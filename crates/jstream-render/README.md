@@ -823,6 +823,14 @@ another size pushes it out (`turning_model_options_off_frees_their_targets`). A 
 whose layer is left as it is (ADR-0246) uses none of them, so after `IDLE_TICKS` of
 that its next draw makes them again. A compositor that never ends a tick keeps them as
 before.
+
+The devices this crate and the Windows platform open take `MemoryHints::MemoryUsage`:
+the allocator's blocks stay small (64 MiB at most), so a target larger than that, a
+multisampled or surface target among them, gets a heap of its own, released when it is
+freed, rather than sharing a large block with an allocation that outlives it and keeps
+the block resident. Every `IDLE_TICKS` ticks `end_tick` logs the allocator's allocated
+and reserved bytes at `info` (`gpu memory`) when the reserve moved by 64 MiB or more,
+so a profile can tell memory the engine holds from memory the allocator keeps.
 | `ResourceCache` entries | While a frame uses them; then retired until the GPU finishes the last frame that used them, and handed back as `Reclaimed` |
 
 **`ResourceCache`.** A frame runs `begin_frame`, `upload`, `import` or `layer` for each

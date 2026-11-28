@@ -302,6 +302,8 @@ pub struct Compositor {
     /// How many ticks [`Self::end_tick`] has ended: what the compositor keeps for itself
     /// is let go [`IDLE_TICKS`] after the last tick that used it.
     ticks: u64,
+    /// The allocator reserve [`Self::log_gpu_memory`] last logged.
+    logged_reserve: u64,
     /// How many sets of targets were made, for tests.
     #[cfg(test)]
     targets_made: usize,
@@ -748,6 +750,32 @@ impl Compositor {
         {
             self.scene_depth = None;
         }
+        if now.is_multiple_of(IDLE_TICKS) {
+            self.log_gpu_memory();
+        }
+    }
+
+    /// Logs the device allocator's bytes, allocated and reserved, when its reserve moved
+    /// by 64 MiB or more since the last line: so a profile can tell memory the engine
+    /// still holds from memory the allocator keeps in blocks a few live allocations pin.
+    /// Backends without a suballocator report nothing.
+    fn log_gpu_memory(&mut self) {
+        const STEP: u64 = 64 << 20;
+        let Some(report) = self.gpu.device.generate_allocator_report() else {
+            return;
+        };
+        let reserved = report.total_reserved_bytes;
+        if self.logged_reserve.abs_diff(reserved) < STEP {
+            return;
+        }
+        self.logged_reserve = reserved;
+        let mib = |bytes: u64| bytes >> 20;
+        tracing::info!(
+            allocated_mib = mib(report.total_allocated_bytes),
+            reserved_mib = mib(reserved),
+            blocks = report.blocks.len(),
+            "gpu memory"
+        );
     }
 
     /// The bytes of the model targets kept, whether a model's surface depth and frame
@@ -2414,6 +2442,7 @@ impl Compositor {
             blending: Blending::Linear,
             backdrop: None,
             ticks: 0,
+            logged_reserve: 0,
             resolve_layout,
             resolve_input,
             resolve_sampler,
