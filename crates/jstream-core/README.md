@@ -5515,7 +5515,11 @@ on the frame grid, multiples of the base frame period on the media clock
 the next is due, at most 4 ms at a time, rather than waking every millisecond; it and
 the mixer thread take the host's `ThreadPriority` as they start. A mix that stops being drawn hands
 its ring to the collector; the rest drop before the compositor and the context. A
-target the platform refuses is fatal: the session could not be fed.
+target the platform refuses is fatal: the session could not be fed. After a tick's last
+submit the draw ends the compositor's tick (`Compositor::end_tick`), which lets go of the
+targets it keeps for drawing models that no draw has used for a few seconds
+([jstream-render › Resources kept across frames](../jstream-render/README.md#design)),
+then ends the cache's frame.
 
 **Capture path** (ARCH › GPU pipeline, step 6). Opening the program stage asks the
 platform's `GpuInterop` for its device. With one, the render thread's compositor opens on that
