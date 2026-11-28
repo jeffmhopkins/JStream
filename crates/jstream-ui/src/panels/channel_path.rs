@@ -81,8 +81,9 @@ pub fn parts(name: &str) -> Vec<String> {
 }
 
 /// `parts` as a name, which [`parts`] reads back: joined by `.`, each part's own joining
-/// dots made `·`; or, when a part is a file or domain name ([`file_like`], `intro.mp4`),
-/// joined by ` › ` so that part keeps its dots, `Video › intro.mp4 › Volume`.
+/// dots made `·`; or, when a part is a file or domain name ([`file_like`], `intro.mp4`)
+/// or the dotted name would read as one (`Logo.v2`), joined by ` › `, so it still reads
+/// back as its parts: `intro.mp4 › Volume`, `Logo › v2`.
 pub fn join<S: AsRef<str>>(parts: &[S]) -> String {
     let parts: Vec<&str> = parts
         .iter()
@@ -112,7 +113,14 @@ pub fn join<S: AsRef<str>>(parts: &[S]) -> String {
                 .replace('›', "·")
         })
         .collect();
-    shown.join(if files { " › " } else { "." })
+    // Dots would read back as one part when a part is a file or domain name, or when
+    // the whole name reads as one (`Logo.v2`, `Cam.zoom`): ` › ` then.
+    let dotted = shown.join(".");
+    if files || (shown.len() > 1 && file_like(&dotted)) {
+        shown.join(" › ")
+    } else {
+        dotted
+    }
 }
 
 /// A name for a new channel that a setting follows: the path from what owns the setting
@@ -468,6 +476,13 @@ mod tests {
         let name = join(&["intro.mp4", "Volume"]);
         assert_eq!(name, "intro.mp4 › Volume");
         assert_eq!(parts(&name), ["intro.mp4", "Volume"]);
+        // Parts whose dotted join would read as a file name join with `›` instead.
+        for path in [["Logo", "v2"], ["Cam", "zoom"], ["clip", "mp4"]] {
+            let name = join(&path);
+            assert_eq!(name, format!("{} › {}", path[0], path[1]));
+            assert_eq!(parts(&name), path, "{name} reads back");
+        }
+        assert_eq!(join(&["Logo", "Opacity"]), "Logo.Opacity");
     }
 
     #[test]
