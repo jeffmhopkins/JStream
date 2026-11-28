@@ -1035,12 +1035,16 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                 let c = c.as_ref()?;
                 Some(request.with_value(|r| {
                     let ends = key_ends.get_untracked();
+                    // A new channel is named by the setting's path (`Logo.Opacity`).
+                    let label = studio.descriptors.with_untracked(|d| {
+                        crate::panels::channel_path::map_path(c, d, &r.target, &r.label)
+                    });
                     key_edits(
                         c,
                         &KeyMapping {
                             chord: &chord,
                             target: &r.target,
-                            label: &r.label,
+                            label: &label,
                             scene: studio.selection.with_untracked(|s| s.scene.clone()),
                             ends,
                             fade_ms: fade.get_untracked() as u32,
