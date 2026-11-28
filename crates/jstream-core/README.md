@@ -2747,8 +2747,8 @@ darken the scene under a bloom
 (`a_depth_bloom_does_not_darken_a_rectangle_over_shared_models`). A faded or additive
 model in that draw writes no depth, and a model whose blend reads the picture under it
 keeps its layer. Program's own layer is used for that draw only when its scene shares. A model that shares does not carry `Item::depth`, so the view depth is not a
-copy of its private depth image. `Compositor::blend_scene_depth` max-blends the scene
-depth into the view depth, which holds the opaque and masked primitives of every fully
+copy of its private depth image. When the view depth is the canvas's size (one of another size has every model drawn into it instead), `Compositor::blend_scene_depth` max-blends the scene
+depth into it, which holds the opaque and masked primitives of every fully
 drawn model that shared, so `draw_view_depth` does not draw those again: such a model
 with no blended material is skipped, and one with some has only those drawn
 (`draw_model_blended_depth`), as its own layer's view depth holds them at half alpha or
@@ -2757,8 +2757,15 @@ it whole at half opacity or more
 (`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
 every model's draw and every layer's pose, so `scene_shares` stops at the second model
 that can rather than counting them all. The private
-layer and depth are cleared to transparent, the layer names an empty box so a composite
-draws none of it, and any window they had is dropped. The box
+layer and depth, which the item still names and nothing draws, are held at one texel
+each (`stub_skipped_model`) rather than at the canvas's size, placed as the canvas with
+any window they had dropped, and cleared to transparent once: the layer names an empty
+box so a composite draws none of it. `claim_layers` keeps that size as it keeps a
+windowed layer's, and the model's own draw makes both again at its size when it stops
+sharing (`a_shared_model_holds_one_texel_of_layer_and_depth`). The pass runs whenever
+the scene shares and any of those models has a pose this frame, even one alone: a model
+beside one whose upload was refused is drawn by the pass, since its own layer was left
+undrawn for it (`a_model_shows_beside_one_whose_upload_is_refused`). The box
 step draws the shadow maps then, before a later chain replaces the pictures they read.
 After the shared pass the composite names no content box, so a scene filter reads the
 whole picture
