@@ -8073,7 +8073,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:2aa20f9d53582f27", by = "agent:gizmo-thread", note = "Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions." }
+stamp = { hash = "b3:d2bd38aec1c61c7e", by = "agent:claude", note = "Inspector bullet adds the #1859 steps: Y clicked into still drags and loses the focus, while with typed text in it a drag changes nothing and Escape restores the value | merge: main's #1863 adds the 3D gizmos bullet (gizmos.spec.js); this branch's Inspector #1859 steps are unaffected and both bullets read correctly together | kept from the merged side: Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
