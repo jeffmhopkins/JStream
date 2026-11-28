@@ -186,7 +186,7 @@ stamp = { hash = "b3:c06c302493ca4828", by = "agent:claude", note = "The retarge
 stamp = { hash = "b3:737259c9f9481f49", by = "agent:scene-folders", note = "Edited: Folder gains scene?, each owner (the scene list, or one scene's keyframes and timelines) with its own tree (ADR-0222). The scenes line already lists timelines and folder?; holds. | Renumbered ADR-0219 to ADR-0222, the train's final number for this change, and merged the train again (no conflict); re-read the renamed links and references in this section, nothing else changed." }
 
 ["ARCH#gpu-pipeline"."body"]
-stamp = { hash = "b3:20f7bd728b82b765", by = "agent:claude", note = "Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
+stamp = { hash = "b3:38c9b16cf4853273", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."dep:docs/adr/0004-wgpu-with-native-interop.md"]
 stamp = { hash = "b3:4dd2ed0785be217e" }
@@ -198,7 +198,7 @@ stamp = { hash = "b3:97b1d6f51853aa49", by = "agent:mac1", note = "added the mac
 stamp = { hash = "b3:194faaebd60d25f3", by = "agent:claude", note = "Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-platform-macos/src/gpu/metal.rs"]
-stamp = { hash = "b3:0d32fbd2096075a6", by = "agent:claude", note = "Re-read: the platform devices now ask for TEXTURE_COMPRESSION_BC and model textures upload as the loader compressed them (ADR-0269); the pipeline steps (capture, import, render, encode) and the 3D depth text name neither, so they hold." }
+stamp = { hash = "b3:e85ba9a49ec92499", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-platform-macos/src/gpu/retire.rs"]
 stamp = { hash = "b3:12e320b777c8ed49", by = "agent:mac1", note = "added the macOS paragraph (IOSurface wrap, release ordered by a shared event signalled after the reading submit, planar encode targets next); covers now include the macOS gpu module and ADR-0063" }
@@ -213,13 +213,13 @@ stamp = { hash = "b3:74636e2565276acc" }
 stamp = { hash = "b3:ae85c2ad20c6b7bb", by = "agent:f7-builder", note = "Step 5 and the built-so-far paragraph now say the encode targets go to NVENC or AMF directly where the vendor runtime opens, else the MFT (ADR-0217); EncodeGpu gained only a vendor() accessor, the copy and fences are unchanged" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-platform-windows/src/gpu/mod.rs"]
-stamp = { hash = "b3:e64cf77b8897494f", by = "agent:claude", note = "Re-read: the platform devices now ask for TEXTURE_COMPRESSION_BC and model textures upload as the loader compressed them (ADR-0269); the pipeline steps (capture, import, render, encode) and the 3D depth text name neither, so they hold." }
+stamp = { hash = "b3:180c7335a3adf472", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/Cargo.toml"]
 stamp = { hash = "b3:d8980baa4f07826b", by = "agent:effects-perf", note = "Re-read against cheaper depth bloom, ambient occlusion and volumetric fog shaders and a per-filter bench: the pipeline's steps, the compositor's passes, the view depth a depth-reading scene filter gets (one more draw into a half-float 1/w layer) and how filters draw into Rgba16Float layers are as described; only the work inside three filters' fragment shaders changed." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/README.md"]
-stamp = { hash = "b3:db66b45a3fc0aa82", by = "agent:claude", note = "Re-read: the platform devices now ask for TEXTURE_COMPRESSION_BC and model textures upload as the loader compressed them (ADR-0269); the pipeline steps (capture, import, render, encode) and the 3D depth text name neither, so they hold. | kept from the merged side: The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
+stamp = { hash = "b3:578881e2e36b9e30", by = "agent:claude", note = "Re-read against the render README's last edit (the compact chain golden and memory test in Testing); the pipeline text, with its compact_textures sentence (ADR-0270), still holds. | kept from the merged side: The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/composite.rs"]
 stamp = { hash = "b3:180ad23d23def296", by = "agent:grok", note = "Two or more sharing models draw into the scene depth; one model and a filtered model keep a layer and its view depth. | kept from the merged side: Model texture text now says each slot's source goes on the parts it names by material, node or mesh (ADR-0250)" }
@@ -234,7 +234,7 @@ stamp = { hash = "b3:d8dcca97fe057313", by = "agent:hologram", note = "Re-read: 
 stamp = { hash = "b3:707dce782a77152e", by = "agent:grok", note = "Re-read the model-depth sentences. Opaque models share one Depth32Float and hide each other per pixel; blended and additive models test without writing; cards test every occluder (ADR-0256)." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/cache.rs"]
-stamp = { hash = "b3:18778a5ab404d391", by = "agent:claude", note = "Re-read: model layers are still placed flat as Placement::Layer; the window is a render detail the section doesn't state" }
+stamp = { hash = "b3:be946f59c2410351", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/color.rs"]
 stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied this PR's commit (aa37bc1e) onto wave/alpha5, which already has #1298; re-read: the background sentence says the fade between backgrounds is in the project's blending space, matching color.rs and scene.rs" }
@@ -243,7 +243,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the model-depth sentences. Opaque models share one Depth32Float and hide each other per pixel; blended and additive models test without writing; cards test every occluder (ADR-0256)." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:82ca29551102d22c", by = "agent:claude-3d-review", note = "The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
+stamp = { hash = "b3:b0324eb1a0f174b3", by = "agent:claude", note = "Re-read after cargo fmt of the render sources: formatting only; the pipeline text still holds. | kept from the merged side: The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Step 4 text now says an encode target is a native NV12 texture or a two-plane R8Unorm/Rg8Unorm frame over one surface (Metal), the pass writing plane views or the two textures, and the submit handing its textures back in PRESENT; matches convert/mod.rs | kept from the merged side: Re-read the SubmitLock and timestamp-span paragraphs: staging, locking and the spans' command buffers are untouched; the count sits beside each submit. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The sentence on units timed one frame in four, each submit of a unit's work bracketed by timestamps, still holds and now covers the conversion and readback submits" }
@@ -561,25 +561,25 @@ stamp = { hash = "b3:e2466de961093c0f", by = "agent:grok", note = "Re-read the m
 stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Re-read the one-scene compositor and filter harness paragraphs against #1680: apply_filter/apply_filter_into still draw any image into a layer of the reported size without per-frame allocation; units are described in render Filters." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/gpu.rs"]
-stamp = { hash = "b3:8cd0d8771e58004d", by = "agent:claude", note = "Replayed on #1812: re-read for block-compressed model textures (bc.rs, BC1/BC3, normal maps RGBA8) and the model source's texture_size; the section's text holds with the earlier items and the GPU parts beside it" }
+stamp = { hash = "b3:a5ec561a16f0a0f0", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/image.rs"]
-stamp = { hash = "b3:df65b8f64f97c762", by = "agent:triage-n0lh12", note = "comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers" }
+stamp = { hash = "b3:a0fc651a28a92159", by = "agent:claude", note = "Re-read after cargo fmt of the render sources: formatting only; the pipeline text still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/ingest.rs"]
-stamp = { hash = "b3:34112162b6e1206d", by = "agent:claude", note = "Re-read the SubmitLock and timestamp-span paragraphs: staging, locking and the spans' command buffers are untouched; the count sits beside each submit. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes." }
+stamp = { hash = "b3:25a35da82895ebd2", by = "agent:claude", note = "Re-read after cargo fmt of the render sources: formatting only; the pipeline text still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/ingest.wgsl"]
-stamp = { hash = "b3:2f7b6aff23c8f25c", by = "agent:claude", note = "This branch: the program stage's and preview's caches hold a frame only items draw at its drawn size, floored at the plan over every mix (#1139). The upload is still converted by the ingest compute pass to premultiplied linear Rgba16Float, which can now also write a smaller texture as a box mean of the frame's texels; cache retirement after the fence is unchanged. The section's one added sentence holds." }
+stamp = { hash = "b3:58063cb9b57f7415", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/lib.rs"]
 stamp = { hash = "b3:610c2ac2fae0191e", by = "agent:claude", note = "Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/mip.wgsl"]
-stamp = { hash = "b3:c76c1c661fc62d4a", by = "agent:sharpen-small-insets", note = "Review r1 N1-N4: level 0's per-axis read count restated as about 2^k (+ a few), stale region/sampler comments fixed, and a note that one crop can fill MAX_CHAINS; no behaviour change" }
+stamp = { hash = "b3:7bf5544ab08890dd", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/mips.rs"]
-stamp = { hash = "b3:d3fbff92bbc3e30a", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
+stamp = { hash = "b3:43cfc6f4a7653876", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/depth_resolve.rs"]
 stamp = { hash = "b3:7dd8143517bd263e", by = "agent:claude", note = "Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
@@ -660,25 +660,25 @@ stamp = { hash = "b3:e653c8257135f3e4", by = "agent:claude", note = "Edited the 
 stamp = { hash = "b3:811f95022d553f79", by = "agent:claude", note = "Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/sky.rs"]
-stamp = { hash = "b3:e4642391b1fe2cbe", by = "agent:claude-sun", note = "Backdrop clause says pictures pinned in the sky, the first near straight ahead, citing ADR-0198; matches sky.rs/sky.wgsl and the render README bullet" }
+stamp = { hash = "b3:dc64b587c5228d3a", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/sky.wgsl"]
-stamp = { hash = "b3:887deda1fc2d10e3", by = "agent:claude", note = "Re-read: the GPU pipeline outline doesn't describe star sampling; unchanged by the star pop fix" }
+stamp = { hash = "b3:450c49b2e88517a2", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/sky/tests.rs"]
-stamp = { hash = "b3:8f580751053f2b6c", by = "agent:claude", note = "Re-read: the GPU pipeline outline doesn't describe star sampling; unchanged by the star pop fix" }
+stamp = { hash = "b3:120af38b3cf82362", by = "agent:claude", note = "Re-read after cargo fmt of the render sources: formatting only; the pipeline text still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/sky_common.wgsl"]
 stamp = { hash = "b3:6c72739ac4e99f87", by = "agent:claude", note = "sky bake (ADR-0174): the backdrop sentence now says nebulae and the band are baked once per seed into cube maps and stars stay procedural; one full-canvas pass, its layer under every item and no view depth are unchanged; no other sentence of the section describes the sky" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/sky_deep.wgsl"]
-stamp = { hash = "b3:39c41247fbc2a652", by = "agent:claude", note = "sky bake (ADR-0174): the backdrop sentence now says nebulae and the band are baked once per seed into cube maps and stars stay procedural; one full-canvas pass, its layer under every item and no view depth are unchanged; no other sentence of the section describes the sky" }
+stamp = { hash = "b3:80431a6af89d481e", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/spans.rs"]
 stamp = { hash = "b3:ff6a503454cc9714", by = "agent:claude", note = "Added that the render thread names parts inside a unit and profile.get reports them as gpu_parts inside gpu_ms; checked against spans.rs and the meter." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/tests.rs"]
-stamp = { hash = "b3:44876ea8b39982dd", by = "agent:grok", note = "Re-read the model-depth sentences. Opaque models share one Depth32Float and hide each other per pixel; blended and additive models test without writing; cards test every occluder (ADR-0256)." }
+stamp = { hash = "b3:4f20ba2e7dd48921", by = "agent:claude", note = "Edited: the 3D item paragraph says compact_textures holds uploads and chains in 8-bit sRGB and a sky's nebulae packed, a reflected panorama's chain whole (ADR-0270); re-read the rest against the render and platform diffs." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/tests/blend.rs"]
 stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1230: five backdrop modes; the blending space picks linear (ADR-0082) or the encoded target with one decode pass after the last item (ADR-0126); output stays premultiplied linear FP16." }
@@ -687,7 +687,7 @@ stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1
 stamp = { hash = "b3:07f489d1eaf30d51", by = "agent:claude", note = "tests/content.rs gains a_kept_layer_shows_a_still_again_after_its_texture_was_missing: a kept layer drawn a draw fewer, then with a new image of the same pixels, then with a new image in the same place, is drawn each time and shows the right pixels in both spaces. No code changed; the kept-layer and patch text (ADR-0194, ADR-0201) says the same and holds. | kept from the merged side: In srgb blending the decode pass now copies and decodes only the box the items reached over a transparent background, and is skipped for an empty pass; edited the sentence that said one decode pass follows the last item. Pipeline order, formats, targets and what a layer holds afterwards are unchanged" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/tests/minified.rs"]
-stamp = { hash = "b3:0db97f69d5547fdf", by = "agent:sharpen-small-insets", note = "Review r1 N1-N4: level 0's per-axis read count restated as about 2^k (+ a few), stale region/sampler comments fixed, and a note that one crop can fill MAX_CHAINS; no behaviour change" }
+stamp = { hash = "b3:4c42daf88cfc5acf", by = "agent:claude", note = "Re-read after cargo fmt of the render sources: formatting only; the pipeline text still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/tests/three_d.rs"]
 stamp = { hash = "b3:78169ed6f93d6714", by = "agent:claude", note = "Re-read against SceneCamera.fixed_aperture (0.191, ADR-0223) on the latest alpha.13 train: nothing here describes the camera's depth-of-field fields or the protocol number, so it holds." }
@@ -729,7 +729,7 @@ stamp = { hash = "b3:ef7242fa7aa1c16e", by = "agent:claude", note = "MCP README 
 stamp = { hash = "b3:f76069f4cf4f12b3", by = "agent:grok", note = "Re-read the new serverInfo.version bullet: it names the workspace release version and the 0.0.0 crate version, matching build.rs and server.rs; the tool list is unchanged." }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/schema/tools.snap"]
-stamp = { hash = "b3:a23714c9f51a8b8e", by = "agent:claude", note = "Re-read: tools.snap only gained model_compress_textures in studio.set_rendering's schema; tools grouped by noun and the schema-size notes hold." }
+stamp = { hash = "b3:485f31ae69bdf3aa", by = "agent:claude", note = "Re-read: tools.snap only gained compact_textures in studio.set_rendering's schema; the MCP design text is unchanged by it." }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/design.rs"]
 stamp = { hash = "b3:3158ce44de84a0d0", by = "agent:claude-seq-names", note = "The MCP guidance gained one sentence on naming channels as paths; nothing about the server's shape changed" }
@@ -891,7 +891,7 @@ stamp = { hash = "b3:dfafd6bdd1057e8a" }
 stamp = { hash = "b3:469e300ae477e5ef", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["ARCH#protocol"."body"]
-stamp = { hash = "b3:aedf3e5fae34d852", by = "agent:claude", note = "Edited the reflections bullet: studio.set_rendering since 0.207 also says whether a model's textures are block compressed as it loads (ADR-0269); re-read the rest of the protocol overview, which 0.207's optional field leaves as it was." }
+stamp = { hash = "b3:9879a2463e7d06b2", by = "agent:claude", note = "Edited: the studio.set_rendering sentence adds since 0.208 whether the textures made from frames are held compact (ADR-0270)." }
 
 ["ARCH#protocol"."dep:crates/jstream-protocol/README.md#compatibility"]
 stamp = { hash = "b3:67ec83c0550e4875", by = "agent:claude", note = "This branch: the protocol history gives folder recordings; the mock mirrors the folder rules; snapshots regenerated. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds. | merge: Main's #1846 adds filter_enabled at 0.199; the history gives folder recordings from 0.200; snapshots regenerated with both; re-read, holds. | kept from the merged side: #1819: one more ValueTarget (filter_enabled) and the 0.198 bump; the protocol summary names no value target list, so it still holds | merge: merged #1838, which took protocol 0.198 (source.sizes lists a model's named objects); this PR's filter_enabled moves to 0.199 in version.rs, the versions opening, bindings, compatibility and doc comments, with snapshots regenerated over both" }
@@ -942,10 +942,10 @@ stamp = { hash = "b3:a1b61e848724b465", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:bb29b13aa73f3452", by = "agent:claude@session_016ERA9mo5DEBTfSnbDSx5n6", note = "U1 after merging main at f0cb974 (#301 close handshake, #324 browser error event, #247 --ui-dir, #373 asset paths): Binary streams bullet holds at 0.20 (main still 0.19); server and ws_web changes from main don't touch the frame path" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:fed3858f3d7ab205", by = "agent:claude", note = "Edited the reflections bullet: studio.set_rendering since 0.207 also says whether a model's textures are block compressed as it loads (ADR-0269); re-read the rest of the protocol overview, which 0.207's optional field leaves as it was. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:adaf089a9eba1f73", by = "agent:claude", note = "Edited: the studio.set_rendering sentence adds since 0.208 whether the textures made from frames are held compact (ADR-0270). | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:ab8506a7be56baa9", by = "agent:claude", note = "Edited the reflections bullet: studio.set_rendering since 0.207 also says whether a model's textures are block compressed as it loads (ADR-0269); re-read the rest of the protocol overview, which 0.207's optional field leaves as it was. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:34dad8c8ea57b858", by = "agent:claude", note = "Edited: the studio.set_rendering sentence adds since 0.208 whether the textures made from frames are held compact (ADR-0270). | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/activity.rs"]
 stamp = { hash = "b3:6b71548f3a460259", by = "agent:claude", note = "Agent activity now leaves out the desktop hotkeys client via the new jstream_protocol::HOTKEYS_CLIENT_NAME; re-read the section, it holds (wording added where it names the activity filter or the hotkeys client)" }
@@ -1083,7 +1083,7 @@ stamp = { hash = "b3:e99368087bddda14", by = "agent:claude", note = "quality.pro
 stamp = { hash = "b3:44b97b6fe464bb0d", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/rendering.rs"]
-stamp = { hash = "b3:642c9a232d0d8e00", by = "agent:claude", note = "Edited the reflections bullet: studio.set_rendering since 0.207 also says whether a model's textures are block compressed as it loads (ADR-0269); re-read the rest of the protocol overview, which 0.207's optional field leaves as it was." }
+stamp = { hash = "b3:38419f5dcaf39672", by = "agent:claude", note = "Edited: the studio.set_rendering sentence adds since 0.208 whether the textures made from frames are held compact (ADR-0270)." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced" }
@@ -1107,7 +1107,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Proto
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "Re-read and edited: adds values.set, values.list and values.changed (0.78, ADR-0102) as runtime state never saved nor undone, beside the pack commands; the mock answers them as the engine Review round 1: bind_problem now refuses a hotkey-bound values.set with a bad name or oversized value, the protocol README's values paragraph says so, values.rs's doc says pages will read values in part 2, and the mock gained a values test; the paragraph still holds." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:32e691ad2afc9033", by = "agent:claude", note = "Edited the reflections bullet: studio.set_rendering since 0.207 also says whether a model's textures are block compressed as it loads (ADR-0269); re-read the rest of the protocol overview, which 0.207's optional field leaves as it was. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:cb6526c53d15354a", by = "agent:claude", note = "Edited: the studio.set_rendering sentence adds since 0.208 whether the textures made from frames are held compact (ADR-0270). | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: the YouTube bullet says that since 0.38 a running output's audience comes in the youtube.stats event and the query lists it with the day's quota estimate, by which audience reads slow and stop first (ADR-0041 §3, §5), the chat rate following with chat polling; its protocol README input changed by B1's version-paragraph wording only; matches the README, the schema snapshots and the examples; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's parity fixture text into the protocol README's Contents (display capture screen, a webcam with its paired input), which this section doesn't describe; the body, snapshots and sources came in unchanged, so the YouTube bullet holds" }
@@ -1797,7 +1797,7 @@ stamp = { hash = "b3:27f4505ffe21a4f8" }
 stamp = { hash = "b3:a3534f5166f5dcb5", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#design"."file:apps/jstream-cli/src/run/tests.rs"]
-stamp = { hash = "b3:dea799b93b289727", by = "agent:claude", note = "Re-read: run/tests.rs's studio get JSON expectation gained model_compress_textures; the CLI's design text (query results printed as the engine returns them) holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:9b0b83fa918f5739", by = "agent:claude", note = "Re-read: only run/tests.rs's studio get expectation gained compact_textures; the design text names no rendering switch and prints none, still holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#purpose"."body"]
 stamp = { hash = "b3:1c9936a59c9c02c5", by = "agent:perf-thread", note = "Contents now lists bench.rs, the jstream-cli bench command (#1220); it is still a client through Control and the protocol types only" }
@@ -1827,7 +1827,7 @@ stamp = { hash = "b3:27f4505ffe21a4f8" }
 stamp = { hash = "b3:a3534f5166f5dcb5", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#purpose"."file:apps/jstream-cli/src/run/tests.rs"]
-stamp = { hash = "b3:dea799b93b289727", by = "agent:claude", note = "Re-read: run/tests.rs's studio get JSON expectation gained model_compress_textures; the CLI's purpose text (query results printed as the engine returns them) holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:9b0b83fa918f5739", by = "agent:claude", note = "Re-read: run/tests.rs's studio get JSON expectation gained compact_textures (true, 0.208); the CLI's purpose text names no rendering switch, still holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#usage"."body"]
 stamp = { hash = "b3:79b531ed98c88d35", by = "agent:recordings-thread", note = "output status now prints the recording's file and the engine's recordings folder on lines of their own, and output.state_changed prints the file when a recording goes active (0.201); both lines added here and tested" }
@@ -1851,7 +1851,7 @@ stamp = { hash = "b3:a3534f5166f5dcb5", by = "agent:recordings-thread", note = "
 stamp = { hash = "b3:d1962b901efc71a0", by = "agent:claude", note = "After merging main: the diff from main here is this branch's one sentence (the mock refuses a 3D model limit outside its choices, as mock.rs does); #1861's mock output.status text is untouched by it. | kept from the merged side: the mock still answers output.status with no encoder session, and now says it reports no recording_file or recordings_folder, which matches mock.rs" }
 
 ["CRATE-jstream-control#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:aedf3e5fae34d852", by = "agent:claude", note = "Re-read the mock's studio.set_rendering refusals: model_compress_textures is a bool with nothing to refuse, and the mock keeps it for studio.get as it does the other switches (compressing_model_textures_turns_off_and_on drives it), so the section holds." }
+stamp = { hash = "b3:9879a2463e7d06b2", by = "agent:claude", note = "Re-read the trait and mock design against ARCH protocol's added 0.208 clause: the mock's studio.set_rendering applies RenderFeatures::with, which carries compact_textures; nothing in the section names the switches; still holds." }
 
 ["CRATE-jstream-control#design"."dep:docs/adr/0006-mcp-full-access.md"]
 stamp = { hash = "b3:fbe7c61707faa7bd" }
@@ -2220,7 +2220,7 @@ stamp = { hash = "b3:a62400ef2b0e1ee2", by = "agent:claude", note = "Only jtunne
 stamp = { hash = "b3:7a663e85538afe02", by = "agent:claude", note = "Edited: a model source is built under the rendering settings' limits with whether its textures are compressed (Context.limits.model, ADR-0269); live.rs's model_limits carries model_compress_textures, and the rest of the sources text holds." }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:8c5c52bd0220f944", by = "agent:claude-3d-review", note = "snapshot.rs changed only in draw_view_depth, depth_models and the sharing check renamed scene_shares; the section's list of what snapshot.rs holds is unchanged" }
+stamp = { hash = "b3:90017743838d88ec", by = "agent:claude", note = "Re-read the Snapshot entry: snapshot.rs now also sets the compositor's compact textures from the shot's rendering features (in prime and each frame); the entry describes what the file draws, which is unchanged. | kept from the merged side: snapshot.rs changed only in draw_view_depth, depth_models and the sharing check renamed scene_shares; the section's list of what snapshot.rs holds is unchanged" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot/groups.rs"]
 stamp = { hash = "b3:21fd4f392d245f9c", by = "agent:issues-thread", note = "3D group paragraph edited: a group shares a scene's space once (a second item draws it flat), nesting counted in groups, a legacy-transform child boxed by groups::legacy_box, and a transition's ends kept in group space (TrackGroups) and placed each frame by sample_track/groups::resolved_track with the group's live values and motion; matches place_items, visuals_into, layer_pose and fill_tracks" }
@@ -2361,7 +2361,7 @@ stamp = { hash = "b3:ce8c055c7c5a5a81", by = "agent:claude-1555", note = "#1555:
 stamp = { hash = "b3:f9eaf42ad6f5fc05", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/tests/mcp.rs"]
-stamp = { hash = "b3:5b81762a414d3cfe", by = "agent:claude", note = "Re-read: tests/mcp.rs's studio.get expectation gained model_compress_textures (true); the section's description of the MCP agent test (driving the engine in-process) holds." }
+stamp = { hash = "b3:38310367ac893331", by = "agent:claude", note = "Re-read the tests entry: tests/mcp.rs's studio.get expectation gained compact_textures (true); what the tests cover is unchanged." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/tests/scenarios.rs"]
 stamp = { hash = "b3:ba27dae8f7be423f", by = "agent:claude-1555", note = "#1555: scenarios.rs passes a drop count to capture_drops; windows_gpu.rs only rewords a log line; listed tests unchanged" }
@@ -2388,7 +2388,7 @@ stamp = { hash = "b3:b06218b261a54303", by = "agent:mute-thread", note = "Re-rea
 stamp = { hash = "b3:4ee9cbb0a1cf48c1", by = "agent:narrow-hot-sections", note = "Now Design plus Engine and sessions; the other subsections moved out unchanged as their own sections. Re-read against lib.rs, engine.rs and session.rs, the narrowed covers: the shared-state handle, hello and client IDs, handshake_required, request IDs, completed futures, and the calls the server answers all hold; Cargo.toml moved to #dependencies. depends_on keeps ARCH#protocol, ADR-0013 and control#design, and names the protocol's #design and #calls (the envelope and the call model it follows) instead of its whole design; R-API-004 moved to #calls" }
 
 ["CRATE-jstream-core#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:aedf3e5fae34d852", by = "agent:claude", note = "Re-read Engine and sessions: stale only through ARCH#protocol's added 0.207 clause on studio.set_rendering; the session envelope and handshake text hold." }
+stamp = { hash = "b3:9879a2463e7d06b2", by = "agent:claude", note = "Re-read the engine and sessions design against ARCH protocol's added 0.208 clause: it names studio.set_rendering only as answered before the collection lock, still true for compact_textures." }
 
 ["CRATE-jstream-core#design"."dep:docs/adr/0013-command-model.md"]
 stamp = { hash = "b3:dfafd6bdd1057e8a" }
@@ -2526,10 +2526,10 @@ stamp = { hash = "b3:b130bf5e07b7c463", by = "agent:claude", note = "States audi
 stamp = { hash = "b3:2f0ccf65293d111c", by = "agent:claude", note = "After merging main: the diff from main in engine.rs is this branch's rendering_call refusal (model_limit_refusal before the lock) and redraw in place of publish_render after the switches change; #1861 didn't touch engine.rs, and this section describes neither. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#program-scene"."body"]
-stamp = { hash = "b3:281add9659b33204", by = "agent:claude", note = "Edited the studio.set_rendering sentence: the 3D model limits with model_compress_textures (ADR-0269) become the ModelLimits the sources load under; re-read the refusals and persistence text around it, which hold (an older rendering.json reads compression as on)." }
+stamp = { hash = "b3:65cbddba9be2d2bc", by = "agent:claude", note = "Edited: the studio.set_rendering sentence says each frame's compositor holds uploads, chains and sky bakes compact as compact_textures says (ADR-0270); re-read the rest against the protocol's transitions section." }
 
 ["CRATE-jstream-core#program-scene"."dep:crates/jstream-protocol/README.md#transitions"]
-stamp = { hash = "b3:8d82c8e5821f9b33", by = "agent:claude", note = "Edited the studio.set_rendering sentence: the 3D model limits with model_compress_textures (ADR-0269) become the ModelLimits the sources load under; re-read the refusals and persistence text around it, which hold (an older rendering.json reads compression as on)." }
+stamp = { hash = "b3:a55241f4969c994f", by = "agent:claude", note = "Edited: the studio.set_rendering sentence says each frame's compositor holds uploads, chains and sky bakes compact as compact_textures says (ADR-0270); re-read the rest against the protocol's transitions section." }
 
 ["CRATE-jstream-core#program-scene"."file:crates/jstream-core/src/studio.rs"]
 stamp = { hash = "b3:e533e1e263e161ec", by = "agent:claude", note = "ST5: the studio keeps Studio::fades beside program's transition, a new fade replaces the item's last, a reversal with no delay starts as far along as the last had still to go (ShowFade::after), and each plan ends finished fades (end_fades); plan_program replaces plan_with in the text; matches studio.rs and transition.rs." }
@@ -2607,7 +2607,7 @@ stamp = { hash = "b3:dd9dbcda681737d4", by = "agent:claude", note = "Re-stamped 
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-stamped after the train merges dropped this PR's stamp. Re-read the audio clip paragraph and test list against show_audio.rs, shows.rs and tests/shows.rs: opacity-0 show-audio items for when_shown or media sources, seeks, the floor, live values under gestures and bindings, hand takeover, the release on stop, a clip on a second track keeping its source up, and no faders moved in rehearsal. | kept from the merged side: Re-read: tests/shows.rs changed only by folder: None in a TimelineInfo literal; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#snapshots"."body"]
-stamp = { hash = "b3:0b5424edcdcd9920", by = "agent:claude-3d-review", note = "Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
+stamp = { hash = "b3:6065f38c23e7a3bb", by = "agent:claude", note = "Edited: prime sets compact textures before warm_3d, so the sky bake pipeline made is the one the stage uses. Re-read the rest against snapshot.rs, which also sets compact_textures on each frame's compositor before its uploads. | kept from the merged side: Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
 
 ["CRATE-jstream-core#snapshots"."dep:crates/jstream-protocol/README.md#filters"]
 stamp = { hash = "b3:e29de3cf1d63fcb3", by = "agent:claude-settings", note = "This branch: one set of blend modes and a project blending space (ADR-0126, protocol 0.101, schema 12). r2 N1: the _srgb modes' range now reads 0.75 to 0.100, the last version before 0.101, in the BlendMode doc and the protocol README (schema snapshot regenerated)." }
@@ -2649,7 +2649,7 @@ stamp = { hash = "b3:413aa99979862ab5", by = "agent:claude-timelines", note = "A
 stamp = { hash = "b3:5ae57d8cd8b5fcc1", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to snapshot.rs, chain.rs, effect_packs.rs, pack_store.rs, pack_source.rs, filter_assets.rs, live.rs, audio_sources.rs, forget.rs, kinds.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#filters, README.md#geometry, matching what it relies on" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:8c5c52bd0220f944", by = "agent:claude-3d-review", note = "Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
+stamp = { hash = "b3:90017743838d88ec", by = "agent:claude", note = "Edited: prime sets compact textures before warm_3d, so the sky bake pipeline made is the one the stage uses. Re-read the rest against snapshot.rs, which also sets compact_textures on each frame's compositor before its uploads. | kept from the merged side: Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot/probes.rs"]
 stamp = { hash = "b3:59f7faf81423e628", by = "agent:claude", note = "Model maps paragraph now says texture slots resolve one picture each into ModelMaps::textures (ADR-0250); nested pass-through text checked for the 180-degree/flip case" }
@@ -2751,7 +2751,7 @@ stamp = { hash = "b3:50e82dc508a130ff", by = "agent:claude", note = "re-read aft
 stamp = { hash = "b3:85d6d3d377d6c4d2", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#snapshots"]
-stamp = { hash = "b3:0b5424edcdcd9920", by = "agent:claude-3d-review", note = "Its dependency jstream-core#snapshots changed only in how a shared model's view depth is drawn; nothing the daemon's design says depends on that" }
+stamp = { hash = "b3:6065f38c23e7a3bb", by = "agent:claude", note = "Re-read the startup text that cites core Snapshots' priming: priming still compiles each scene ahead of its first frame; the added detail (compact textures set before warm_3d) changes nothing the daemon says. | kept from the merged side: Its dependency jstream-core#snapshots changed only in how a shared model's view depth is drawn; nothing the daemon's design says depends on that" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#wasm-plugins"]
 stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in full after the train merge. Its stale inputs were core's audit-log and logging sections (mute sentences, MIDI binding debug log), which change nothing it says; its option list names --jtunnel-midi and --ptz-camera, both parsed in args.rs." }
@@ -3705,7 +3705,7 @@ stamp = { hash = "b3:554c388c2e28fd56", by = "agent:mac1-vt", note = "macOS para
 stamp = { hash = "b3:3acee7da88d02f8e", by = "agent:grok", note = "The GPU-frame design does not mention crash dumps. The crate-map row gained a minidump and does not change this section." }
 
 ["CRATE-jstream-platform#gpu-frames"."dep:docs/ARCHITECTURE.md#gpu-pipeline"]
-stamp = { hash = "b3:20f7bd728b82b765", by = "agent:claude", note = "GPU pipeline section changed only in which models share the scene depth; GPU frame lifetime unaffected" }
+stamp = { hash = "b3:38c9b16cf4853273", by = "agent:claude", note = "Re-read against ARCH gpu-pipeline's new compact_textures sentence: it concerns uploads, chains and the sky bake inside the compositor, not GPU frames' import, sync or NV12 path; the section still holds." }
 
 ["CRATE-jstream-platform#gpu-frames"."dep:docs/RULES.md#unsafe"]
 stamp = { hash = "b3:4e4a50b071e5d372", by = "agent:wave-owner", note = "Merged main (wave/m1 and wave/m2) into wave/m3. The crate map, against wave/m3, gains main's MediaDecoders and paths in the platform row, the jstream-browser row, platform-windows without the CEF backend, the outputs row, the ADR-0058 links and the apps row's desktop, daemon and browser-helper text, beside wave/m3's CLAP rows. RULES#unsafe, against wave/m3, adds main's jstream-browser (ADR-0046) and jstream-browser-helper (ADR-0048, its RunWinMain export) to the unsafe list beside wave/m3's jstream-plugin-clap, and keeps the plugin-clap reachability rule. The GPU-frame types and who may use unsafe with them still hold." }
@@ -3888,7 +3888,7 @@ stamp = { hash = "b3:e90021cb9dabb1ff", by = "agent:a2656", note = "#634's notes
 stamp = { hash = "b3:38ba364ae3bdb286", by = "agent:frame-probe", note = "Re-read: the OpenH264 row names OpenH264Decoder as the VideoDecoder for the engine's own H.264 streams (ADR-0140), the opt-in openh264-download test also round-trips a stream through Cisco's encoder and decoder, and the crate summary, lib.rs doc and the crate-map row say the same; VaapiCodecs::video_decoder routes H.264 to the store's decoder and lists it once installed. ADR-0061 links now cite ADR-0140, which supersedes it" }
 
 ["CRATE-jstream-platform-linux#purpose"."file:crates/jstream-platform-linux/src/gpu.rs"]
-stamp = { hash = "b3:25b1031d0a36bddb", by = "agent:claude", note = "Re-read: the LinuxGpu row says the engine's wgpu device on Vulkan; gpu.rs now also requests TEXTURE_COMPRESSION_BC where the adapter has it (ADR-0269), which the section doesn't list feature by feature, so it holds." }
+stamp = { hash = "b3:97bf813cec652582", by = "agent:claude", note = "Re-read: gpu.rs's device now also asks for RG11B10UFLOAT_RENDERABLE where the adapter has it (ADR-0270); the purpose text names no device feature, still holds." }
 
 ["CRATE-jstream-platform-linux#purpose"."file:crates/jstream-platform-linux/src/gpu/blit.rs"]
 stamp = { hash = "b3:9614d6d8a4fe3359", by = "agent:claude@session_01K4N6DrL8C1KSQcuHTvpBcs", note = "blit.rs adds Pass::Nv12 (two planes) with its fragment shader reading luma from the R8 plane and chroma from the RG8 plane at half coordinates, through the shared YUV conversion; matches the section's NV12 conversion sentence | kept from the merged side: blit.rs gains Pass (Copy, Yuyv) with with_pass, the YUV shader and yuv_params (CPU path's matrices and ranges), and Ring::convert drawing a YCbCr frame into a free slot; the section's ring description (crop, opaque, slots reused once free) and its YUYV conversion sentence hold | kept from the merged side: Only Ring's doc changed (used by its capture thread, PipeWire's or V4L2's); the section's ring copy description (crop, opaque, slots reused once free) still holds" }
@@ -4332,7 +4332,7 @@ stamp = { hash = "b3:c1314a66435e638c", by = "agent:claude-mac1", note = "Re-rea
 stamp = { hash = "b3:eb53c04cbb06e389", by = "agent:mac1-vt", note = "MetalGpu row describes the planar NV12 IOSurface encode targets; VideoToolboxCodecs row describes on_context taking them with no copy after the GPU write and holding each until encoded; the not-here-yet list drops encode targets | merge: After merging #1767, re-read the backends table and gpu/ rows: encode_target builds GpuFrame::planar over an NV12 IOSurface, which is #1767's API, and VideoToolbox encodes it; Cargo summary matches | merge: The train merge brought only #1767, already merged here via its head; re-read the backends table and gpu/ rows: encode_target builds GpuFrame::planar and VideoToolbox encodes it, summary matches | merge: Conflict resolved: webcam row from #1765, MetalGpu row keeps this PR's planar encode targets, Not-here-yet drops the encode-target item and keeps #1765's decoder wording; summary names both | kept from the merged side: MetalGpu row and ScreenCaptureKit's GPU path added; NoGpuInterop row reworded; 'not here yet' list now planar encode targets and webcam/decoder GPU frames; tests paragraph names the release list and the Metal readback test" }
 
 ["CRATE-jstream-platform-macos#purpose"."file:crates/jstream-platform-macos/src/gpu/metal.rs"]
-stamp = { hash = "b3:0d32fbd2096075a6", by = "agent:claude", note = "Re-read: the MetalGpu row describes the engine's wgpu device on Metal and IOSurface wrapping; metal.rs now also requests TEXTURE_COMPRESSION_BC where the adapter has it (ADR-0269), which the row doesn't enumerate, so it holds." }
+stamp = { hash = "b3:e85ba9a49ec92499", by = "agent:claude", note = "Re-read: gpu/metal.rs's device now also asks for RG11B10UFLOAT_RENDERABLE where the adapter has it (ADR-0270); the purpose text names no device feature, still holds." }
 
 ["CRATE-jstream-platform-macos#purpose"."file:crates/jstream-platform-macos/src/gpu/retire.rs"]
 stamp = { hash = "b3:12e320b777c8ed49", by = "agent:mac1", note = "MetalGpu row and ScreenCaptureKit's GPU path added; NoGpuInterop row reworded; 'not here yet' list now planar encode targets and webcam/decoder GPU frames; tests paragraph names the release list and the Metal readback test" }
@@ -4515,7 +4515,7 @@ stamp = { hash = "b3:74636e2565276acc" }
 stamp = { hash = "b3:ae85c2ad20c6b7bb", by = "agent:f7-builder", note = "Re-read against the direct NVENC/AMF encoders: the MfCodecs row now says the GPU path tries the vendor's encoder (codec/direct/) before the MFT, with JSTREAM_DIRECT_ENCODERS=off; R-UNSAFE-004's exception for the hand-written NVENC/AMF declarations (ADR-0217); the tests paragraph lists the direct encoders' platform-independent tests and the _directly hw-tests; open questions add the hardware run each vendor still needs" }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/gpu/mod.rs"]
-stamp = { hash = "b3:e64cf77b8897494f", by = "agent:claude", note = "Re-read: the WindowsGpu row describes the DX12 wgpu device and its priority classes; gpu/mod.rs now also requests TEXTURE_COMPRESSION_BC where the adapter has it (ADR-0269), which the row doesn't enumerate, so it holds." }
+stamp = { hash = "b3:180c7335a3adf472", by = "agent:claude", note = "Re-read: gpu/mod.rs's device now also asks for RG11B10UFLOAT_RENDERABLE where the adapter has it (ADR-0270); the purpose text and table name no device feature, still hold." }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/gpu_priority.rs"]
 stamp = { hash = "b3:ecf80e74bae566ed", by = "agent:claude", note = "WindowsGpu's row says the first device open asks for the highest GPU scheduling class (realtime, else high) and the high CPU priority class, that JSTREAM_GPU_PRIORITY and JSTREAM_CPU_PRIORITY lower either, and cites ADR-0195; the tests paragraph lists the GPU and CPU class choice among the helpers tested on every platform; the rest of the map is unchanged" }
@@ -4818,16 +4818,16 @@ stamp = { hash = "b3:67ec83c0550e4875", by = "agent:claude", note = "This branch
 stamp = { hash = "b3:1783d2b84f435d63", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:fed3858f3d7ab205", by = "agent:claude", note = "Re-read: snapshots regenerated for 0.207's optional model_compress_textures on RenderFeatures and RenderFeaturesChange, a new optional field with a serde default (true), the additive minor case this section describes. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:adaf089a9eba1f73", by = "agent:claude", note = "Re-read: protocol.snap and examples.snap regenerated for the optional compact_textures on RenderFeatures and RenderFeaturesChange, a minor additive change old clients ignore; still holds. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:ab8506a7be56baa9", by = "agent:claude", note = "Re-read: snapshots regenerated for 0.207's optional model_compress_textures on RenderFeatures and RenderFeaturesChange, a new optional field with a serde default (true), the additive minor case this section describes. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:34dad8c8ea57b858", by = "agent:claude", note = "Re-read: protocol.snap and examples.snap regenerated for the optional compact_textures on RenderFeatures and RenderFeaturesChange, a minor additive change old clients ignore; still holds. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:32e691ad2afc9033", by = "agent:claude", note = "Re-read: snapshots regenerated for 0.207's optional model_compress_textures on RenderFeatures and RenderFeaturesChange, a new optional field with a serde default (true), the additive minor case this section describes. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:cb6526c53d15354a", by = "agent:claude", note = "Re-read: protocol.snap and examples.snap regenerated for the optional compact_textures on RenderFeatures and RenderFeaturesChange, a minor additive change old clients ignore; still holds. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#contents-calls"."body"]
 stamp = { hash = "b3:1aa4cc033a8a89e4", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
@@ -4869,7 +4869,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "trans
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:narrow-hot-sections", note = "Split out of #purpose (fresh on main): text moved unchanged as its own section (a list continued under a new heading). Its text and files are those it was verified against there; covers narrowed to query.rs, keyframe.rs, youtube.rs, transition.rs, kind.rs, settings.rs, event.rs, plugin.rs, preview.rs, profile.rs, activity.rs, the modules its text names; #purpose still covers all of src/**" }
 
 ["CRATE-jstream-protocol#contents-commands"."body"]
-stamp = { hash = "b3:a20789f1b8a3e1df", by = "agent:claude", note = "Edited: studio.set_rendering's RenderFeatures entry names model_compress_textures since 0.207; re-read the rest of the commands list, unchanged." }
+stamp = { hash = "b3:8b00ffbb0767778b", by = "agent:claude", note = "Edited: studio.set_rendering's entry lists compact_textures since 0.208." }
 
 ["CRATE-jstream-protocol#contents-commands"."file:crates/jstream-protocol/src/command.rs"]
 stamp = { hash = "b3:8fe5d82778b839e7", by = "agent:claude", note = "This branch: output.set_path's doc covers folder outputs. Renumbered since: ADR-0260 to 0261 and protocol 0.199 to 0.200 (#1844 and #1846 take those); re-read, holds." }
@@ -4887,7 +4887,7 @@ stamp = { hash = "b3:db97a2e123937010", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re-read against error.rs, id.rs and version.rs: added ShowId to the client-chosen IDs; EntityKind::Show needs no mention here; PROTOCOL_VERSION described generically." }
 
 ["CRATE-jstream-protocol#contents-errors"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:32e691ad2afc9033", by = "agent:claude", note = "Re-read: version.rs only moved PROTOCOL_VERSION to 0.207; the errors, IDs and versions contents hold. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:cb6526c53d15354a", by = "agent:claude", note = "Re-read: only version.rs moved to 0.208; no error code or refusal changed, the section still holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#contents-geometry"."body"]
 stamp = { hash = "b3:f51db24756c732a2", by = "agent:claude", note = "lens_blur listed beside CameraView::blur_at (ADR-0223); camera.rs exports it and view() uses it for a fixed-aperture camera." }
@@ -4968,7 +4968,7 @@ stamp = { hash = "b3:64afda8ae42e8f88", by = "agent:wave-owner", note = "Renumbe
 stamp = { hash = "b3:eba75e16024ecfb0", by = "agent:claude", note = "Re-read envelope, versioning and tagging: version.rs's bump to 0.202 is a minor addition, as the semver rule here says; lib.rs only re-exports the new constants." }
 
 ["CRATE-jstream-protocol#design"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:32e691ad2afc9033", by = "agent:claude", note = "Re-read the envelope and versioning text: version.rs only moved PROTOCOL_VERSION to 0.207; the handshake and the examples' old version numbers hold. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:cb6526c53d15354a", by = "agent:claude", note = "Re-read: the bump to 0.208 is an optional field with a serde default, as the design's additive rule asks; still holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#encoder-profiles"."body"]
 stamp = { hash = "b3:7fa91f8463ac660e", by = "agent:f6b", note = "Edited: every codec streams (HEVC/AV1 via enhanced RTMP) and records to MP4; ranges, defaults and the output.start failure on a missing encoder unchanged. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
@@ -5244,7 +5244,7 @@ stamp = { hash = "b3:e99368087bddda14", by = "agent:claude", note = "quality.pro
 stamp = { hash = "b3:44b97b6fe464bb0d", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/rendering.rs"]
-stamp = { hash = "b3:642c9a232d0d8e00", by = "agent:claude", note = "Re-read: rendering.rs gained the optional model_compress_textures and version.rs is 0.207; the crate's purpose holds." }
+stamp = { hash = "b3:38419f5dcaf39672", by = "agent:claude", note = "Re-read: rendering.rs gained the optional compact_textures and version.rs is 0.208; the crate's purpose names no single switch, still holds." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced" }
@@ -5268,7 +5268,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Addit
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "New file in this PR: names, sizes, prefix_covers, SharedValue and the limits. It is described in the shared-values section, which covers it; the Purpose text holds." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:32e691ad2afc9033", by = "agent:claude", note = "Re-read: rendering.rs gained the optional model_compress_textures and version.rs is 0.207; the crate's purpose holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:cb6526c53d15354a", by = "agent:claude", note = "Re-read: rendering.rs gained the optional compact_textures and version.rs is 0.208; the crate's purpose names no single switch, still holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: contents list youtube.stats among the queries and events and AudienceStatsInfo, QuotaInfo and StatsPolling in youtube.rs; the version paragraph says 0.38 for YouTube audience stats and, after review B1, that 0.34 to 0.37 are assigned to other open bumps (#629, #642, #682, #653), which the PR API confirms are open, with only #653 on wave/m1-3; matches event.rs, query.rs, youtube.rs, lib.rs, version.rs and the fixtures; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's Contents text on the parity fixture (a display capture screen never placed for no-audio cases, a webcam with its paired input); event.rs, fixtures.rs, lib.rs, query.rs, version.rs and youtube.rs came in unchanged, so the youtube contents and 0.38 version text hold" }
@@ -5319,7 +5319,7 @@ stamp = { hash = "b3:8faf499b9753a233", by = "agent:claude-timelines", note = "R
 stamp = { hash = "b3:c1cee8744d20f009", by = "agent:scene-folders", note = "Renumbered for the train (0.189 is #1721's): the scene-folder text now says since 0.190; re-read the changed lines, nothing else moved. | Renumbered ADR-0219 to ADR-0222, the train's final number for this change, and merged the train again (no conflict); re-read the renamed links and references in this section, nothing else changed." }
 
 ["CRATE-jstream-protocol#transitions"."body"]
-stamp = { hash = "b3:8d82c8e5821f9b33", by = "agent:claude", note = "Edited studio.set_rendering: lists model_compress_textures (since 0.207), what it does (BC1/BC3/BC5 at load, counted by model_max_mib, decoded for a GPU without BC), that a change rebuilds model sources, and that an absent one reads as on; re-read the rest of the call's text, which holds." }
+stamp = { hash = "b3:a55241f4969c994f", by = "agent:claude", note = "Edited studio.set_rendering: compact_textures (since 0.208), what it holds compact, that a scene's chain holds light past 1 as 1 and a panorama's stays whole, when a change takes effect, and that a file leaving it out reads it as on." }
 
 ["CRATE-jstream-protocol#transitions"."file:crates/jstream-protocol/src/transition.rs"]
 stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Section now says a move takes camera_path (line default, orbit) and scene.switch's via passes through family keyframes on one curve, with its errors (ADR-0166)" }
@@ -5331,13 +5331,13 @@ stamp = { hash = "b3:26ea7e2a977f5c8b", by = "agent:release-thread", note = "mer
 stamp = { hash = "b3:abc973f4355bada5", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to history.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#versions"."body"]
-stamp = { hash = "b3:1c1f970af1e58c9f", by = "agent:claude", note = "Edited: opens on 0.207 for model_compress_textures (ADR-0269), followed by 0.203 and older as they were; the readme test checks the opening. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
+stamp = { hash = "b3:cd8944153fdad921", by = "agent:claude", note = "Edited: opens on 0.208 for compact_textures (ADR-0270), followed by 0.207 and older as they were. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/pack.rs"]
 stamp = { hash = "b3:a917a113335c2bb5", by = "agent:narrow-hot-sections", note = "Split out of #purpose (fresh on main): the PROTOCOL_VERSION changelog that ended the Geometry bullet, moved unchanged as its own paragraph. Its text and files are those it was verified against there; covers narrowed to version.rs, pack.rs, the modules its text names; #purpose still covers all of src/**" }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:32e691ad2afc9033", by = "agent:claude", note = "Edited: opens on 0.207 for model_compress_textures (ADR-0269), followed by 0.203 and older as they were; the readme test checks the opening. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
+stamp = { hash = "b3:cb6526c53d15354a", by = "agent:claude", note = "Edited: opens on 0.208 for compact_textures (ADR-0270), followed by 0.207 and older as they were. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
 
 ["CRATE-jstream-protocol#video-mixes"."body"]
 stamp = { hash = "b3:3e94b7834ed65fd5", by = "agent:grok", note = "Re-read the divisor sentence. fps_divisor is relative to the base rate, 30 by default or 60 after canvas.set_frame_rate, so 60 doubles every mix." }
@@ -5352,7 +5352,7 @@ stamp = { hash = "b3:83fd3bbd406c7796", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to youtube.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-render#design"."body"]
-stamp = { hash = "b3:8f9d4fbab961adfc", by = "agent:claude", note = "Edited the model upload paragraph for ADR-0269 (textures go up as the loader holds them, RGBA8/BC1/BC3/BC5, decoded to RGBA8 without BC or after a memory retry leaves a non-block level 0, normal z made in the shader, both tests named), the GpuModel resource row (BC5), and the device paragraph (the engine's devices ask for TEXTURE_COMPRESSION_BC too); re-read the neighbouring retry and banding text, which holds." }
+stamp = { hash = "b3:77daab31fe886a09", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."dep:docs/RULES.md#R-RT-002"]
 stamp = { hash = "b3:24c0e2f735f7e770" }
@@ -5367,7 +5367,7 @@ stamp = { hash = "b3:194faaebd60d25f3", by = "agent:claude", note = "Re-read: sh
 stamp = { hash = "b3:707dce782a77152e", by = "agent:grok", note = "Re-read the composite depth paragraph. Occluders draw first via fs_model, which tests and optionally writes the view-depth texel; blended and additive models only test. The cube/rod test is named." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/cache.rs"]
-stamp = { hash = "b3:18778a5ab404d391", by = "agent:claude", note = "Placement::Layer now notes Image::window; Models paragraph names windowed and seen_box; MSAA and depth target rows say four sizes kept" }
+stamp = { hash = "b3:be946f59c2410351", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/color.rs"]
 stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied this PR's commit (aa37bc1e) onto wave/alpha5, which already has #1298; re-read: the Color bullet says over_black and mix blend in the Blending space given, encoded for srgb and linear light for linear, matching color.rs and scene.rs" }
@@ -5376,7 +5376,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the composite depth paragraph. Occluders draw first via fs_model, which tests and optionally writes the view-depth texel; blended and additive models only test. The cube/rod test is named." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:82ca29551102d22c", by = "agent:claude-3d-review", note = "compositor.rs gained draw_model_blended_depth and model/mod.rs a blended_only flag on draw_depth and has_blended; the pass, depth target and pipeline descriptions here are untouched by that and still hold" }
+stamp = { hash = "b3:b0324eb1a0f174b3", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in the render sources; the passes and resources text still holds. | kept from the merged side: compositor.rs gained draw_model_blended_depth and model/mod.rs a blended_only flag on draw_depth and has_blended; the pass, depth target and pipeline descriptions here are untouched by that and still hold" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Step 6 says submit transitions both plane textures of a two-plane frame to PRESENT, as convert/mod.rs now does | kept from the merged side: Re-read the submit statements: every submit is made exactly as on main, with a thread-local count beside it. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The composite, resolve, readback and NV12 steps described here are as before" }
@@ -5694,25 +5694,25 @@ stamp = { hash = "b3:e2466de961093c0f", by = "agent:grok", note = "Re-read the c
 stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Re-read against #1680: VideoFilter::fit clones and rescales settings only when the input's texel scale changes, so the steady path still allocates nothing per item; no new thread, I/O or freed images." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/gpu.rs"]
-stamp = { hash = "b3:8cd0d8771e58004d", by = "agent:claude", note = "Replayed on #1812: re-read for block-compressed model textures (bc.rs, BC1/BC3, normal maps RGBA8) and the model source's texture_size; the section's text holds with the earlier items and the GPU parts beside it" }
+stamp = { hash = "b3:a5ec561a16f0a0f0", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/image.rs"]
-stamp = { hash = "b3:df65b8f64f97c762", by = "agent:triage-n0lh12", note = "comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers" }
+stamp = { hash = "b3:a0fc651a28a92159", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in the render sources; the passes and resources text still holds." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/ingest.rs"]
-stamp = { hash = "b3:34112162b6e1206d", by = "agent:claude", note = "Re-read the submit statements (ingest's own submit, one command buffer and one queue.submit for composite and resolve, readback and NV12 submits): every submit is made exactly as before, with a thread-local count beside it. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes." }
+stamp = { hash = "b3:25a35da82895ebd2", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in the render sources; the passes and resources text still holds." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/ingest.wgsl"]
-stamp = { hash = "b3:2f7b6aff23c8f25c", by = "agent:claude", note = "Passes step 1 now describes upload_rgba8_into's smaller texture (box mean in premultiplied linear, rewrite into the same texture, Image::full); the ResourceCache paragraph describes upload_drawn's record_draw measurement, planned first size, power-of-two scale with quarter headroom, 1/16 floor, 256x256 floor and hysteresis, with the lavapipe numbers measured for this change; the resource table still holds." }
+stamp = { hash = "b3:58063cb9b57f7415", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/lib.rs"]
 stamp = { hash = "b3:610c2ac2fae0191e", by = "agent:claude", note = "Re-read: shared pass lists every fully drawn normal model's opaque primitives then all transparent ones (faded and additive items wholly transparent); fs_depth keeps the half-opacity limit for private layers; additive_opaque pipeline removed" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/mip.wgsl"]
-stamp = { hash = "b3:c76c1c661fc62d4a", by = "agent:sharpen-small-insets", note = "Review r1 N1-N4: level 0's per-axis read count restated as about 2^k (+ a few), stale region/sampler comments fixed, and a note that one crop can fill MAX_CHAINS; no behaviour change" }
+stamp = { hash = "b3:7bf5544ab08890dd", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/mips.rs"]
-stamp = { hash = "b3:d3fbff92bbc3e30a", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
+stamp = { hash = "b3:43cfc6f4a7653876", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/depth_resolve.rs"]
 stamp = { hash = "b3:7dd8143517bd263e", by = "agent:claude", note = "Re-read: shared pass lists every fully drawn normal model's opaque primitives then all transparent ones (faded and additive items wholly transparent); fs_depth keeps the half-opacity limit for private layers; additive_opaque pipeline removed" }
@@ -5793,25 +5793,25 @@ stamp = { hash = "b3:e653c8257135f3e4", by = "agent:claude", note = "Edited step
 stamp = { hash = "b3:811f95022d553f79", by = "agent:claude", note = "Re-read: shared pass lists every fully drawn normal model's opaque primitives then all transparent ones (faded and additive items wholly transparent); fs_depth keeps the half-opacity limit for private layers; additive_opaque pipeline removed" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/sky.rs"]
-stamp = { hash = "b3:e4642391b1fe2cbe", by = "agent:claude-sun", note = "sky.rs/sky.wgsl draw up to four pinned pictures (ADR-0198); lib.rs exports MAX_SKY_PICTURES; the resource table's sky row still holds" }
+stamp = { hash = "b3:dc64b587c5228d3a", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/sky.wgsl"]
-stamp = { hash = "b3:887deda1fc2d10e3", by = "agent:claude", note = "Re-read: no sky star detail here; shader change doesn't touch the design notes" }
+stamp = { hash = "b3:450c49b2e88517a2", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/sky/tests.rs"]
-stamp = { hash = "b3:8f580751053f2b6c", by = "agent:claude", note = "Re-read: no sky star detail here; shader change doesn't touch the design notes" }
+stamp = { hash = "b3:120af38b3cf82362", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in the render sources; the passes and resources text still holds." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/sky_common.wgsl"]
 stamp = { hash = "b3:6c72739ac4e99f87", by = "agent:claude", note = "sky bake (ADR-0174): added the bake pipeline and per-seed cube maps to the resources table with their lifetime (4 seeds, 900 draws); the sky row still holds (a uniform and bind group per draw); passes, formats of layers, model and ResourceCache text describe code this change does not touch; a bake is a bounded one-off on the render thread, within R-RT-002" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/sky_deep.wgsl"]
-stamp = { hash = "b3:39c41247fbc2a652", by = "agent:claude", note = "sky bake (ADR-0174): added the bake pipeline and per-seed cube maps to the resources table with their lifetime (4 seeds, 900 draws); the sky row still holds (a uniform and bind group per draw); passes, formats of layers, model and ResourceCache text describe code this change does not touch; a bake is a bounded one-off on the render thread, within R-RT-002" }
+stamp = { hash = "b3:80431a6af89d481e", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/spans.rs"]
 stamp = { hash = "b3:ff6a503454cc9714", by = "agent:claude", note = "Same change (gpu_part, gpu_unit_part, span part bits); the section's only timing text is the readback wait counted in profile.get's finish phase, which still holds." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/tests.rs"]
-stamp = { hash = "b3:44876ea8b39982dd", by = "agent:grok", note = "Re-read the composite depth paragraph. Occluders draw first via fs_model, which tests and optionally writes the view-depth texel; blended and additive models only test. The cube/rod test is named." }
+stamp = { hash = "b3:4f20ba2e7dd48921", by = "agent:claude", note = "Edited: compact uploads (fs_compact into Rgba8UnormSrgb, Written, holds_upload_now in ResourceCache), compact chains (MipFormat, panorama chains always full, level groups without a sampler), the bake pipelines and packed maps in the resource table, the device's RG11B10UFLOAT_RENDERABLE. Re-read the passes and resources against the diff." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/tests/blend.rs"]
 stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1230: step 3 now describes the Blending::Srgb pass (encoded clear, ENCODED pipelines, decode via a full backdrop copy and fs_decode) and the exact-at-1 curves; the tests in tests/blend.rs check every mode in both spaces." }
@@ -5820,7 +5820,7 @@ stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1
 stamp = { hash = "b3:07f489d1eaf30d51", by = "agent:claude", note = "tests/content.rs gains a_kept_layer_shows_a_still_again_after_its_texture_was_missing: a kept layer drawn a draw fewer, then with a new image of the same pixels, then with a new image in the same place, is drawn each time and shows the right pixels in both spaces. No code changed; the kept-layer and patch text (ADR-0194, ADR-0201) says the same and holds. | kept from the merged side: Edited step 3: with Blending::Srgb the copy and fs_decode draw cover only the drawn box over a transparent background, none for an empty pass, naming the new test. Checked the Wipe (#1449) and layer content (#1070) passages: the box decoded is the same covered box they describe, the wipe and resolve steps are unchanged" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/tests/minified.rs"]
-stamp = { hash = "b3:0db97f69d5547fdf", by = "agent:sharpen-small-insets", note = "Review r1 N1-N4: level 0's per-axis read count restated as about 2^k (+ a few), stale region/sampler comments fixed, and a note that one crop can fill MAX_CHAINS; no behaviour change" }
+stamp = { hash = "b3:4c42daf88cfc5acf", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in the render sources; the passes and resources text still holds." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/tests/three_d.rs"]
 stamp = { hash = "b3:78169ed6f93d6714", by = "agent:claude", note = "Depth of field paragraph says the far blur is the view's, scaled by zoom and focus for a fixed-aperture camera (ADR-0223); place.rs and model/focus.rs read it from CameraView; transition.rs takes fixed_aperture from the camera moved to." }
@@ -6141,7 +6141,7 @@ stamp = { hash = "b3:e2466de961093c0f", by = "agent:grok", note = "Re-read where
 stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Added Pixel units (ADR-0211, #1680): px and px/s settings of built-in kinds scaled by the input's texels per extent pixel in VideoFilter::fit before the pass draws, per axis or by the geometric mean, ints rounded, caps kept; border frame_slice, depth kinds and pack effects unscaled; reach in texels, video_filter_outset in extent pixels, pad in texels. Bounded filters now say reach is in input texels." }
 
 ["CRATE-jstream-render#purpose"."body"]
-stamp = { hash = "b3:46d729b1c9566f8d", by = "agent:claude-3d-review", note = "Edited: added draw_model_blended_depth beside draw_model_depth; the rest of the view-depth and shared-pass text re-read against compositor.rs and model/mod.rs, where draw_depth only gained a blended_only flag and GpuModel a has_blended" }
+stamp = { hash = "b3:48ced1d8adc9eeb5", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs. | kept from the merged side: Edited: added draw_model_blended_depth beside draw_model_depth; the rest of the view-depth and shared-pass text re-read against compositor.rs and model/mod.rs, where draw_depth only gained a blended_only flag and GpuModel a has_blended" }
 
 ["CRATE-jstream-render#purpose"."dep:crates/jstream-platform/README.md#gpu-frames"]
 stamp = { hash = "b3:554c388c2e28fd56", by = "agent:mac1-vt", note = "upstream GPU-frames and pipeline text changed for macOS encode targets and the planar pair; render's purpose (from #1767) already names Nv12Target::plane_textures and gpu_frame | merge: #1767's merged step 4 says the NV12 pass writes GpuFrame::planar pairs too; render's purpose already says it renders into an encode target's plane views, which covers both, so it holds | merge: The train merge brought only #1767, already merged here; render's purpose says it renders into an encode target's plane views, which covers the planar pair, so it holds | merge: Train merge brought #1765 webcam GPU frames, sampled like capture frames; render's purpose covers them and the plane-view NV12 pass, holds | kept from the merged side: Nv12Converter bullet now lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes; matches convert/mod.rs and the platform's GPU frames section | kept from the merged side: #1767: Nv12Converter bullet lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes, matching convert/mod.rs; merged the train's #1761, whose ARCH On macOS paragraph (Metal interop, planar targets planned) agrees with it | kept from the merged side: ARCH gpu-pipeline gained a macOS paragraph only; render's purpose is unchanged by it | merge: Train merge of #1767 (db1e07a, two-plane NV12 encode targets): re-read; #1767's added lines are present, no text conflicts. | kept from the merged side: Re-read against the GPU-frames and GPU-pipeline edits, which only add macOS webcams as another IOSurface producer; render still imports Bgra8UnormSrgb frames as before, nothing here changes | merge: Train merge brought #1767: render's NV12 pass writes planar pairs too; the purpose text about sampling capture frames on the engine device covers webcam GPU frames, holds" }
@@ -6150,7 +6150,7 @@ stamp = { hash = "b3:554c388c2e28fd56", by = "agent:mac1-vt", note = "upstream G
 stamp = { hash = "b3:a2b6fb6e591a93b7" }
 
 ["CRATE-jstream-render#purpose"."dep:docs/ARCHITECTURE.md#gpu-pipeline"]
-stamp = { hash = "b3:20f7bd728b82b765", by = "agent:claude", note = "Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged" }
+stamp = { hash = "b3:38c9b16cf4853273", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."dep:docs/adr/0004-wgpu-with-native-interop.md"]
 stamp = { hash = "b3:4dd2ed0785be217e" }
@@ -6171,7 +6171,7 @@ stamp = { hash = "b3:d8980baa4f07826b", by = "agent:effects-perf", note = "Re-re
 stamp = { hash = "b3:707dce782a77152e", by = "agent:grok", note = "Re-read the 3D model bullet. Layers are still drawn per model and sorted at the centre; the composite now depth-tests them (ADR-0256), so that sort does not pick which surface covers a pixel." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/cache.rs"]
-stamp = { hash = "b3:18778a5ab404d391", by = "agent:claude", note = "Image::window, Window, GpuModel::seen_box and cache set_window/draws_small are inside the purpose's scope; nothing it states changed" }
+stamp = { hash = "b3:be946f59c2410351", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/color.rs"]
 stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied this PR's commit (aa37bc1e) onto wave/alpha5, which already has #1298; re-read: Color::over_black and mix take a Blending; the purpose names no colour space for them, so it holds" }
@@ -6180,7 +6180,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the 3D model bullet. Layers are still drawn per model and sorted at the centre; the composite now depth-tests them (ADR-0256), so that sort does not pick which surface covers a pixel." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:82ca29551102d22c", by = "agent:claude-3d-review", note = "Edited: added draw_model_blended_depth beside draw_model_depth; the rest of the view-depth and shared-pass text re-read against compositor.rs and model/mod.rs, where draw_depth only gained a blended_only flag and GpuModel a has_blended" }
+stamp = { hash = "b3:b0324eb1a0f174b3", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in compositor.rs, image.rs, ingest.rs and sky/tests.rs; the scope text still holds. | kept from the merged side: Edited: added draw_model_blended_depth beside draw_model_depth; the rest of the view-depth and shared-pass text re-read against compositor.rs and model/mod.rs, where draw_depth only gained a blended_only flag and GpuModel a has_blended" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Nv12Converter bullet now lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes; matches convert/mod.rs and the platform's GPU frames section | kept from the merged side: lib.rs exports one more function, submits_on_this_thread; the purpose, device opening and SubmitLock text is unchanged by a counter. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The section's lists of what the crate draws, converts and reads back still hold" }
@@ -6498,25 +6498,25 @@ stamp = { hash = "b3:e2466de961093c0f", by = "agent:grok", note = "Re-read the 3
 stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Re-read against the filter unit scaling (#1680): the model layer paragraph (fewer pixels than its extent, filters run over it) still holds; no API listed here changed." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/gpu.rs"]
-stamp = { hash = "b3:8cd0d8771e58004d", by = "agent:claude", note = "Replayed on #1812: re-read for block-compressed model textures (bc.rs, BC1/BC3, normal maps RGBA8) and the model source's texture_size; the section's text holds with the earlier items and the GPU parts beside it" }
+stamp = { hash = "b3:a5ec561a16f0a0f0", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/image.rs"]
-stamp = { hash = "b3:df65b8f64f97c762", by = "agent:triage-n0lh12", note = "comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers" }
+stamp = { hash = "b3:a0fc651a28a92159", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in compositor.rs, image.rs, ingest.rs and sky/tests.rs; the scope text still holds." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/ingest.rs"]
-stamp = { hash = "b3:34112162b6e1206d", by = "agent:claude", note = "lib.rs exports one more function, submits_on_this_thread; the purpose, device opening and SubmitLock text is unchanged by a counter. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes." }
+stamp = { hash = "b3:25a35da82895ebd2", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in compositor.rs, image.rs, ingest.rs and sky/tests.rs; the scope text still holds." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/ingest.wgsl"]
-stamp = { hash = "b3:2f7b6aff23c8f25c", by = "agent:claude", note = "Added upload_drawn/draw_uploads_small to the ResourceCache bullet; the rest (uploads premultiplied Rgba16Float, extents, imports) still holds since a drawn-small upload is still Rgba16Float premultiplied linear, placed at its frame's extent." }
+stamp = { hash = "b3:58063cb9b57f7415", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/lib.rs"]
 stamp = { hash = "b3:610c2ac2fae0191e", by = "agent:claude", note = "Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/mip.wgsl"]
-stamp = { hash = "b3:c76c1c661fc62d4a", by = "agent:sharpen-small-insets", note = "Review r1 N1-N4: level 0's per-axis read count restated as about 2^k (+ a few), stale region/sampler comments fixed, and a note that one crop can fill MAX_CHAINS; no behaviour change" }
+stamp = { hash = "b3:7bf5544ab08890dd", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/mips.rs"]
-stamp = { hash = "b3:d3fbff92bbc3e30a", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
+stamp = { hash = "b3:43cfc6f4a7653876", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/depth_resolve.rs"]
 stamp = { hash = "b3:7dd8143517bd263e", by = "agent:claude", note = "Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged" }
@@ -6597,25 +6597,25 @@ stamp = { hash = "b3:e653c8257135f3e4", by = "agent:claude", note = "Edited the 
 stamp = { hash = "b3:811f95022d553f79", by = "agent:claude", note = "Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/sky.rs"]
-stamp = { hash = "b3:e4642391b1fe2cbe", by = "agent:claude-sun", note = "SkyDraw.pictures is an array of MAX_SKY_PICTURES (4) SkyPictures drawn bottom first through bindings 7-10 (ADR-0198); the README sky bullet says so and links ADR-0198; golden test covers two pictures; re-read after merging the train's render changes" }
+stamp = { hash = "b3:dc64b587c5228d3a", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/sky.wgsl"]
-stamp = { hash = "b3:887deda1fc2d10e3", by = "agent:claude", note = "Sky stars paragraph: a pixel looks at neighbouring rows and columns within six star widths (at most two cells), and star_weight fades a star over the last 20% of its cell's share; arrival picture opacity noted; new slow-warp golden named" }
+stamp = { hash = "b3:450c49b2e88517a2", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/sky/tests.rs"]
-stamp = { hash = "b3:8f580751053f2b6c", by = "agent:claude", note = "Sky stars paragraph: a pixel looks at neighbouring rows and columns within six star widths (at most two cells), and star_weight fades a star over the last 20% of its cell's share; arrival picture opacity noted; new slow-warp golden named" }
+stamp = { hash = "b3:120af38b3cf82362", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in compositor.rs, image.rs, ingest.rs and sky/tests.rs; the scope text still holds." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/sky_common.wgsl"]
 stamp = { hash = "b3:6c72739ac4e99f87", by = "agent:claude", note = "sky bake (ADR-0174): re-read the section; the sky backdrop bullet now says the nebulae and band are baked per seed into two cube maps by sky_deep.wgsl and read by sky.wgsl, and names the two new tests; the rest of the scene, placement, transition, API and lost-device text is untouched by a change inside draw_sky" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/sky_deep.wgsl"]
-stamp = { hash = "b3:39c41247fbc2a652", by = "agent:claude", note = "sky bake (ADR-0174): re-read the section; the sky backdrop bullet now says the nebulae and band are baked per seed into two cube maps by sky_deep.wgsl and read by sky.wgsl, and names the two new tests; the rest of the scene, placement, transition, API and lost-device text is untouched by a change inside draw_sky" }
+stamp = { hash = "b3:80431a6af89d481e", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/spans.rs"]
 stamp = { hash = "b3:ff6a503454cc9714", by = "agent:claude", note = "compositor.rs gains Compositor::gpu_part, lib.rs re-exports gpu_unit_part, spans.rs records a part per span; grepped this section for timing, spans and exports: it describes none of them, and its 3D and filter text still holds." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/tests.rs"]
-stamp = { hash = "b3:44876ea8b39982dd", by = "agent:grok", note = "Re-read the 3D model bullet. Layers are still drawn per model and sorted at the centre; the composite now depth-tests them (ADR-0256), so that sort does not pick which surface covers a pixel." }
+stamp = { hash = "b3:4f20ba2e7dd48921", by = "agent:claude", note = "Edited: an upload is Rgba16Float, or Rgba8UnormSrgb with set_compact_textures on; the sky paragraph says a compact bake packs the nebulae into Rg11b10Ufloat (ADR-0270). Re-read the rest of the scope against the diff of mips.rs, image.rs, ingest.rs, sky.rs, cache.rs and compositor.rs." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/tests/blend.rs"]
 stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1230: the blend bullet lists five backdrop modes (no _srgb), and a new bullet describes set_blending, the encoded target in srgb and the decode pass; checked against blend.rs, compositor.rs and both shaders." }
@@ -6624,7 +6624,7 @@ stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1
 stamp = { hash = "b3:07f489d1eaf30d51", by = "agent:claude", note = "tests/content.rs gains a_kept_layer_shows_a_still_again_after_its_texture_was_missing: a kept layer drawn a draw fewer, then with a new image of the same pixels, then with a new image in the same place, is drawn each time and shows the right pixels in both spaces. No code changed; the kept-layer and patch text (ADR-0194, ADR-0201) says the same and holds. | kept from the merged side: Edited the set_blending bullet: the srgb decode reads a backdrop copy of the target, or of the items' box alone over a transparent background. Checked the rest of the section's blending, layer and nested-scene bullets against compositor.rs: record_composite's draws, backdrop modes and the linear result are as described; tests/content.rs gained one test and its helpers are unchanged" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/tests/minified.rs"]
-stamp = { hash = "b3:0db97f69d5547fdf", by = "agent:sharpen-small-insets", note = "Review r1 N1-N4: level 0's per-axis read count restated as about 2^k (+ a few), stale region/sampler comments fixed, and a note that one crop can fill MAX_CHAINS; no behaviour change" }
+stamp = { hash = "b3:4c42daf88cfc5acf", by = "agent:claude", note = "Re-read after cargo fmt: only line wrapping moved in compositor.rs, image.rs, ingest.rs and sky/tests.rs; the scope text still holds." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/tests/three_d.rs"]
 stamp = { hash = "b3:78169ed6f93d6714", by = "agent:claude", note = "Re-read against SceneCamera.fixed_aperture (0.191, ADR-0223) on the latest alpha.13 train: nothing here describes the camera's depth-of-field fields or the protocol number, so it holds." }
@@ -6642,7 +6642,7 @@ stamp = { hash = "b3:68a52e1f0e4858d2", by = "agent:smooth-paths", note = "trans
 stamp = { hash = "b3:9b1c8d0332d202f3", by = "agent:claude", note = "Depth layers: added Compositor::depth_layer and ResourceCache::depth_layer to the view depth bullet and the cache bullet; re-read the bullets on layers, render_view_depth and draw_model_depth against image.rs, compositor.rs and cache.rs" }
 
 ["CRATE-jstream-render#testing"."body"]
-stamp = { hash = "b3:4b0fbf2685820058", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+stamp = { hash = "b3:86b8bb425eede837", by = "agent:claude", note = "Edited: the minification goldens' text adds the compact chain golden and its measurements, and the allocator-report memory test through tests.rs's new allocated helper." }
 
 ["CRATE-jstream-render#testing"."dep:docs/RULES.md#R-TEST-003"]
 stamp = { hash = "b3:56dea7b43ab3b19d" }
@@ -6654,7 +6654,7 @@ stamp = { hash = "b3:7db1a4e21a6cee80" }
 stamp = { hash = "b3:e2b28a2df72d9e17" }
 
 ["CRATE-jstream-render#testing"."file:crates/jstream-render/src/tests.rs"]
-stamp = { hash = "b3:44876ea8b39982dd", by = "agent:grok", note = "Re-read the harness. tests.rs's item helper sets occludes so a carried model depth writes; the lavapipe and WARP pixel checks are unchanged." }
+stamp = { hash = "b3:4f20ba2e7dd48921", by = "agent:claude", note = "Edited: the minification goldens' text adds the compact chain golden and its measurements, and the allocator-report memory test through tests.rs's new allocated helper." }
 
 ["CRATE-jstream-server#design"."body"]
 stamp = { hash = "b3:596be38bceaf186b", by = "agent:claude", note = "ask bullet and table add: closing the listener or stopping the server ends a held ask as closed with 503 (#1802 B1), mapped addresses compared as IPv4 (N2); test closing_the_listener_ends_a_held_ask | kept from the merged side: Announcing it: records, timing, local-network-only answers (on_link), once-a-second group answers, legacy answers repeating the question, goodbye; checked against announce.rs and serve_with_shutdown; socket2 in Dependencies (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
@@ -6663,7 +6663,7 @@ stamp = { hash = "b3:596be38bceaf186b", by = "agent:claude", note = "ask bullet 
 stamp = { hash = "b3:d1962b901efc71a0", by = "agent:claude", note = "After merging main: the control design dependency only gains the mock's model-limit refusal sentence, which the server's design doesn't touch. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-server#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:aedf3e5fae34d852", by = "agent:claude", note = "Re-read the transports and session design: stale only through ARCH#protocol's added 0.207 clause on studio.set_rendering, which this section doesn't describe; it holds." }
+stamp = { hash = "b3:9879a2463e7d06b2", by = "agent:claude", note = "Re-read the listening, admission and session design against ARCH protocol's added 0.208 clause on studio.set_rendering: the server carries calls without reading rendering switches; still holds." }
 
 ["CRATE-jstream-server#design"."dep:docs/RULES.md#R-SEC-002"]
 stamp = { hash = "b3:b37f83f15f9a48ed", by = "agent:claude", note = "Announcing it: records, timing, local-network-only answers (on_link), once-a-second group answers, legacy answers repeating the question, goodbye; checked against announce.rs and serve_with_shutdown; socket2 in Dependencies (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
@@ -7479,7 +7479,7 @@ stamp = { hash = "b3:a0d68f21062accb6", by = "agent:claude", note = "Review roun
 stamp = { hash = "b3:3e35d148593c0cf0", by = "agent:ptz-builder", note = """ADR-0153 §3: added desktop_ptz and set_ptz to host.rs, the ptz_controllers.rs bullet, ptz and setPtz to the global's list, and the Devices page's "Accept a PTZ controller" paragraph""" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/rendering.rs"]
-stamp = { hash = "b3:25822f39a552763b", by = "agent:claude", note = "Edited the 3D rendering page text: the 3D model limits group opens with the Compress model textures toggle (0.207, compress_textures, its test); re-read the rest of the page's description, which holds." }
+stamp = { hash = "b3:85678669c2abf2c3", by = "agent:claude", note = "Edited: the 3D rendering page's Texture memory group with the Compact textures toggle (0.208, compact_textures, its test) before the 3D model limits." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/screenshot.rs"]
 stamp = { hash = "b3:cb07004e872fb0bf", by = "agent:claude", note = "Re-read after renumbering this PR's ADR from 0162 to 0163 (0162 is taken by #1571): only the ADR number and link in this section's inputs changed; what the earlier note checked still holds." }
@@ -7518,7 +7518,7 @@ stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the 
 stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#purpose"."body"]
-stamp = { hash = "b3:4b7914367a7e5666", by = "agent:claude", note = "Edited the Settings 3D rendering description: the 3D model limits group opens with the Compress model textures toggle (since 0.207, model_compress_textures, sent with compress_textures, ADR-0269, its test); re-read the rest of the rendering page text, which holds. | kept from the merged side: New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
+stamp = { hash = "b3:aa47eade0462a725", by = "agent:claude", note = "Re-read: rendering.rs gained compact_textures and its toggle; the crate's purpose text still holds. | kept from the merged side: New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-ui"]
 stamp = { hash = "b3:8b72f650cbef12f9" }
@@ -7845,7 +7845,7 @@ stamp = { hash = "b3:a0d68f21062accb6", by = "agent:claude", note = "Review roun
 stamp = { hash = "b3:3e35d148593c0cf0", by = "agent:ptz-builder", note = "ADR-0153 §3: the UI gains the Devices page's PTZ controller setting, which the design section covers; the purpose holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/rendering.rs"]
-stamp = { hash = "b3:25822f39a552763b", by = "agent:claude", note = "Edited the Settings 3D rendering description: the 3D model limits group opens with the Compress model textures toggle (since 0.207, model_compress_textures, sent with compress_textures, ADR-0269, its test); re-read the rest of the rendering page text, which holds." }
+stamp = { hash = "b3:85678669c2abf2c3", by = "agent:claude", note = "Re-read: rendering.rs gained compact_textures and its toggle; the crate's purpose text still holds." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/screenshot.rs"]
 stamp = { hash = "b3:cb07004e872fb0bf", by = "agent:claude", note = "Re-read after renumbering this PR's ADR from 0162 to 0163 (0162 is taken by #1571): only the ADR number and link in this section's inputs changed; what the earlier note checked still holds." }
@@ -8634,7 +8634,7 @@ stamp = { hash = "b3:57db58043cad8447", by = "agent:claude", note = "Step 1 keep
 stamp = { hash = "b3:c8c409d7a23f218e", by = "agent:claude", note = "This branch: Start all still starts recordings; going live unchanged. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:6dfebbd1bcc8907d", by = "agent:claude", note = "Re-read: stale only through UI-FEATURES#header, which gained the Compress model textures toggle on the 3D rendering page; this walkthrough doesn't describe that page's settings, so it holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:23f0c1eca25111a5", by = "agent:claude", note = "Re-read against UI-FEATURES header's new Texture memory group: this part of the guide names no 3D rendering setting, so it still holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:6b4fef46a600f06e", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -8646,7 +8646,7 @@ stamp = { hash = "b3:b0c30ed930416f76", by = "agent:recordings-thread", note = "
 stamp = { hash = "b3:c8c409d7a23f218e", by = "agent:claude", note = "This branch: the record steps rewritten for folder recordings into Videos › JStream. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:6dfebbd1bcc8907d", by = "agent:claude", note = "Re-read: stale only through UI-FEATURES#header, which gained the Compress model textures toggle on the 3D rendering page; this walkthrough doesn't describe that page's settings, so it holds. | kept from the merged side: Recording section now says an empty folder is Videos or Movies on macOS, the help shows its full path, and a running recording's Outputs row shows its file" }
+stamp = { hash = "b3:23f0c1eca25111a5", by = "agent:claude", note = "Re-read against UI-FEATURES header's new Texture memory group: this part of the guide names no 3D rendering setting, so it still holds. | kept from the merged side: Recording section now says an empty folder is Videos or Movies on macOS, the help shows its full path, and a running recording's Outputs row shows its file" }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:6b4fef46a600f06e", by = "agent:recordings-thread", note = "Recording section now says an empty folder is Videos or Movies on macOS, the help shows its full path, and a running recording's Outputs row shows its file" }
@@ -8676,7 +8676,7 @@ stamp = { hash = "b3:004a982aa9267782", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:a626a35cd0d7a0b1", by = "agent:claude-seq-names", note = "Re-read the first-scene walkthrough against the docking change (DK-10 now notes the Sequence panel's sizes ride with the dock): the walkthrough never touches the Sequence panel or layouts' persistence, so it still holds" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:6dfebbd1bcc8907d", by = "agent:claude", note = "Re-read: stale only through UI-FEATURES#header, which gained the Compress model textures toggle on the 3D rendering page; this walkthrough doesn't describe that page's settings, so it holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:23f0c1eca25111a5", by = "agent:claude", note = "Re-read against UI-FEATURES header's new Texture memory group: this part of the guide names no 3D rendering setting, so it still holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#inspector"]
 stamp = { hash = "b3:c543b9884c4afcdc", by = "agent:claude-audio-picker", note = "Adding a source: its properties now pick an audio input's or desktop audio's device from a list; edited" }
@@ -8967,7 +8967,7 @@ stamp = { hash = "b3:cff01f3b41e04a7a", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:5998cd6fc462c40e", by = "agent:claude", note = "After merging main: ARCH persistence only gains this branch's additive rendering.json sentence; the heading block holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["RULES#compatibility"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:aedf3e5fae34d852", by = "agent:claude", note = "Re-read: the section heads the compatibility rules and depends on ARCH#protocol, whose change is an additive optional field (0.207), within R-API-001." }
+stamp = { hash = "b3:9879a2463e7d06b2", by = "agent:claude", note = "Re-read R-API-001 and the section against ARCH protocol's added 0.208 clause: compact_textures is an optional field with a serde default, the additive minor change the rule allows." }
 
 ["RULES#dependencies"."body"]
 stamp = { hash = "b3:9b1de3f0c0d6da7f", by = "agent:dxc-packaging", note = "R-DEP-001 now names the DXC DLLs as a shipped binary under Microsoft's terms beside the CEF exception (ADR-0175); the other rules are unchanged" }
@@ -9636,7 +9636,7 @@ stamp = { hash = "b3:bfd4be7f3c095278", by = "agent:hologram", note = "FL-11 now
 stamp = { hash = "b3:5200ad1639fb5998", by = "agent:claude", note = "Re-read: filters.rs only spells out folder: false in a test output; the filters table holds." }
 
 ["UI-FEATURES#header"."body"]
-stamp = { hash = "b3:6dfebbd1bcc8907d", by = "agent:claude", note = "Edited HD-01's 3D rendering page: the 3D model limits group is led since 0.207 by Compress model textures, on until changed (ADR-0269); the rest of the row is as it was. | kept from the merged side: HD-07 now names the engine's own recordings folder (Videos, or Movies on macOS) rather than only Videos; the Record button's behaviour is unchanged" }
+stamp = { hash = "b3:23f0c1eca25111a5", by = "agent:claude", note = "Edited HD-01: the 3D rendering page lists the Texture memory group with Compact textures since 0.208 (ADR-0270). | kept from the merged side: HD-07 now names the engine's own recordings folder (Videos, or Movies on macOS) rather than only Videos; the Record button's behaviour is unchanged" }
 
 ["UI-FEATURES#header"."file:crates/jstream-ui/src/about.rs"]
 stamp = { hash = "b3:ac16cb6f337012da", by = "agent:claude", note = "HD-10's About now says the facts sit on the property grid's columns in plain text with one muted row of links (C22); the outputs change doesn't touch the header's Go Live or stats" }

@@ -1855,7 +1855,9 @@ call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
 (`LiveSources::set_features`), and the 3D model limits (with `model_compress_textures`, ADR-0269) become the `ModelLimits` the
 sources' `Context` loads model files under (`live::model_limits`), every `model` source
-built again when they changed, and the engine re-plans when one changed and, with the
+built again when they changed, each frame's compositor holds its uploads, mip chains and
+sky bakes compact as `compact_textures` says (`Compositor::set_compact_textures`, ADR-0270),
+and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
 for the desktop app and the daemon), which the next start reads back. A file that can't
@@ -2276,7 +2278,8 @@ compiles no shader on its first frame of a scene it never showed: on Direct3D 12
 scene's shaders take seconds, which was a stall at the output's start or at the switch.
 A scene with a camera also has what a 3D scene alone draws with made
 (`Compositor::warm_3d`, after setting the samples its models draw with, so their
-multisampled pipelines are made too), whether or not anything in it draws yet. A primed draw has
+multisampled pipelines are made too, and whether its textures are compact, so the sky
+bake's pipeline is the one it will use), whether or not anything in it draws yet. A primed draw has
 images and filters of its own, dropped after it, so it leaves the snapshots' cache and
 GPU memory as they were. It runs only with a GPU context to share (`SharedGpu::lends`,
 and the snapshot thread skips the job when the context won't open, so nothing is drawn

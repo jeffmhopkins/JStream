@@ -104,6 +104,15 @@ pub struct RenderFeatures {
     /// samples no BC texture is given them decoded either way. Absent means `true`.
     #[serde(default = "model_compress_textures")]
     pub model_compress_textures: bool,
+    /// Whether the engine holds the textures it makes from frames compact (since 0.208,
+    /// ADR-0270): uploaded pictures and frames and the mip chains of what is placed in
+    /// 3D, drawn small or shown on a model in 8-bit sRGB rather than half floats, and a
+    /// sky's baked nebulae packed into three small floats, each half the GPU memory.
+    /// Off keeps them as half floats, which hold light past 1 in a chain made from a
+    /// scene. A reflected panorama's chain is always kept whole. A picture already
+    /// uploaded keeps its format until it is uploaded again. Absent means `true`.
+    #[serde(default = "compact_textures")]
+    pub compact_textures: bool,
 }
 
 /// The sizes a reflection probe's faces may be, in pixels a side (ADR-0170 decision 3).
@@ -147,6 +156,10 @@ pub const MODEL_TEXTURE_SIDES: [u32; 4] = [2048, 4096, 8192, 16_384];
 
 fn model_compress_textures() -> bool {
     RenderFeatures::DEFAULT.model_compress_textures
+}
+
+fn compact_textures() -> bool {
+    RenderFeatures::DEFAULT.compact_textures
 }
 
 fn model_max_mib() -> u32 {
@@ -218,6 +231,7 @@ impl RenderFeatures {
         model_max_textures: 64,
         model_max_texture_side: 4096,
         model_compress_textures: true,
+        compact_textures: true,
     };
 
     /// Whether a scene filter of `kind_id` is drawn: `false` only for a filter kind a
@@ -264,6 +278,7 @@ impl RenderFeatures {
             model_compress_textures: change
                 .model_compress_textures
                 .unwrap_or(self.model_compress_textures),
+            compact_textures: change.compact_textures.unwrap_or(self.compact_textures),
         }
     }
 
@@ -347,6 +362,10 @@ pub struct RenderFeaturesChange {
     /// keep it (since 0.207).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_compress_textures: Option<bool>,
+    /// Whether the textures the engine makes from frames are held compact, or left out
+    /// to keep it (since 0.208).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact_textures: Option<bool>,
 }
 
 impl RenderFeaturesChange {
@@ -452,6 +471,7 @@ mod tests {
             read.model_compress_textures,
             "a model's textures compressed before 0.207"
         );
+        assert!(read.compact_textures, "compact frame textures before 0.208");
         assert_eq!(RenderFeatures::default(), RenderFeatures::DEFAULT);
     }
 

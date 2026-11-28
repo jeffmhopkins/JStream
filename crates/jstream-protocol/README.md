@@ -85,7 +85,8 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `MODEL_RESOLUTION_RANGE`, which a fixed `model_resolution` may be since then too, and
   `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, and the 3D model limits
   since 0.203, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
-  `MODEL_TEXTURE_SIDES`, and `model_compress_textures` since 0.207),
+  `MODEL_TEXTURE_SIDES`, and `model_compress_textures` since 0.207, and
+  `compact_textures` since 0.208),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store`, `ptz.focus`, `item.show`,
@@ -413,7 +414,9 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.207 because the 3D rendering settings carry whether a 3D model's
+`PROTOCOL_VERSION` is 0.208 because the 3D rendering settings carry whether the engine holds
+the textures it makes from frames compact (`compact_textures`, on by default,
+[ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md)); 0.207 because the 3D rendering settings carry whether a 3D model's
 textures are block compressed as its file loads (`model_compress_textures`, on by default,
 [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)); 0.203 because the 3D rendering settings (`studio.set_rendering`,
 `studio.get`'s `rendering`) carry the limits a 3D model loaded from a file is held to:
@@ -2027,8 +2030,9 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   floor_reflections?, reflection_probes?, max_probe_resolution?,
   screen_space_reflections?, screen_space_steps?, model_resolution?,
   min_model_resolution?, model_antialiasing?, model_max_mib?, model_max_triangles?,
-  model_max_textures?, model_max_texture_side?, model_compress_textures?}` (0.147, the
-  four `model_max_` since 0.203, `model_compress_textures` since 0.207,
+  model_max_textures?, model_max_texture_side?, model_compress_textures?,
+  compact_textures?}` (0.147, the four `model_max_` since 0.203,
+  `model_compress_textures` since 0.207, `compact_textures` since 0.208,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
   `model_antialiasing` since 0.196, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
@@ -2080,7 +2084,15 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   and data as BC1, or BC3 with alpha, and normal maps as BC5, a quarter to an eighth of the
   memory, which is what `model_max_mib` then counts; off keeps them as straight RGBA8. A
   GPU that samples no BC texture is given them decoded either way.
-  A change to any of them loads every model source's file again under the new limits. Any other value is
+  A change to any of them loads every model source's file again under the new limits.
+  `compact_textures` (on by default) holds the textures the engine makes from frames in
+  half the GPU memory ([ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md)):
+  uploaded pictures and CPU frames, and the mip chains of what is placed in 3D, drawn small
+  or shown on a model, in 8-bit sRGB rather than half floats, and a sky's baked nebulae
+  packed into three small floats where the GPU can draw them. A chain made from a scene
+  then holds light past 1 as 1; a reflected panorama's chain is always kept whole. A
+  change makes chains and bakes again as they next draw, and each picture as it is next
+  uploaded. Any other value is
   `invalid_argument` on its field (`RenderFeaturesChange::model_limit_refusal`). All are on
   until set but `screen_space_reflections`, which is off (`RenderFeatures::DEFAULT`,
   [ADR-0185](../../docs/adr/0185-how-reflections-landed-off-by-default.md)). An application setting, like
@@ -2091,7 +2103,7 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   leaves out as 16, a `model_resolution` it leaves out as 0, a
   `min_model_resolution` it leaves out as 50, a `model_antialiasing` it leaves out
   as 4, a `model_max_` limit it leaves out as its default, and a
-  `model_compress_textures` it leaves out as on.
+  `model_compress_textures` or `compact_textures` it leaves out as on.
 
 An `Easing` is `ease_in_out`, `ease_out`, `linear` or `spring`, and since 0.99
 ([ADR-0129](../../docs/adr/0129-keyframe-timing-and-more-easings.md)) `ease_in` (cubic),

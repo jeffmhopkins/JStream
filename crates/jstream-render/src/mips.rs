@@ -106,19 +106,80 @@ impl Region {
 
 /// What builds every chain: for level 0, one pipeline per way a source sample is read,
 /// each reading the chain's region; for the levels below, one that halves the level
-/// above; and the samplers.
+/// above; and the samplers. One set of pipelines per chain format, the compact one made
+/// the first time a compact chain is built.
 pub(crate) struct MipPipelines {
+    full: FormatPipelines,
+    compact: std::sync::OnceLock<FormatPipelines>,
+    shader: wgpu::ShaderModule,
+    first_layout: wgpu::PipelineLayout,
+    next_layout: wgpu::PipelineLayout,
+    /// The layout of a chain's region, level 0's second group.
+    region_layout: wgpu::BindGroupLayout,
+    /// What a level below the first reads the level above through: its texels only.
+    /// `mip.wgsl` reads every texel with `textureLoad`, so no sampler is bound, and a
+    /// device that keeps a buffer for each bind group's samplers (D3D12) keeps none for
+    /// a chain's levels.
+    level_layout: wgpu::BindGroupLayout,
+    /// Trilinear with 16× anisotropy: what the composite pass reads a chain with.
+    pub(crate) anisotropic: wgpu::Sampler,
+}
+
+/// The pipelines that write one chain format.
+struct FormatPipelines {
     premultiplied: wgpu::RenderPipeline,
     straight: wgpu::RenderPipeline,
     srgb: wgpu::RenderPipeline,
     opaque: wgpu::RenderPipeline,
     next: wgpu::RenderPipeline,
-    /// The layout of a chain's region, level 0's second group.
-    region_layout: wgpu::BindGroupLayout,
-    /// Linear, one level: what a level reads the one above with.
-    linear: wgpu::Sampler,
-    /// Trilinear with 16× anisotropy: what the composite pass reads a chain with.
-    pub(crate) anisotropic: wgpu::Sampler,
+}
+
+impl FormatPipelines {
+    fn new(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        (first_layout, next_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let pipeline = |pipeline_layout: &wgpu::PipelineLayout, entry: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("jstream-render-mip"),
+                layout: Some(pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        Self {
+            premultiplied: pipeline(first_layout, "fs_premultiplied"),
+            straight: pipeline(first_layout, "fs_straight"),
+            srgb: pipeline(first_layout, "fs_srgb"),
+            opaque: pipeline(first_layout, "fs_opaque"),
+            next: pipeline(next_layout, "fs_next"),
+        }
+    }
 }
 
 impl MipPipelines {
@@ -140,6 +201,19 @@ impl MipPipelines {
                 count: None,
             }],
         });
+        let level_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("jstream-render-mip-level"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
         let first_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("jstream-render-mip-first"),
             bind_group_layouts: &[Some(layout), Some(&region_layout)],
@@ -147,58 +221,24 @@ impl MipPipelines {
         });
         let next_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("jstream-render-mip"),
-            bind_group_layouts: &[Some(layout)],
+            bind_group_layouts: &[Some(&level_layout)],
             immediate_size: 0,
         });
-        let pipeline = |pipeline_layout: &wgpu::PipelineLayout, vs: &str, entry: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("jstream-render-mip"),
-                layout: Some(pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vs),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: MIP_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let full = FormatPipelines::new(
+            device,
+            &shader,
+            (&first_layout, &next_layout),
+            MipFormat::Full.texture_format(),
+        );
         let clamp = wgpu::AddressMode::ClampToEdge;
         Self {
-            premultiplied: pipeline(&first_layout, "vs", "fs_premultiplied"),
-            straight: pipeline(&first_layout, "vs", "fs_straight"),
-            srgb: pipeline(&first_layout, "vs", "fs_srgb"),
-            opaque: pipeline(&first_layout, "vs", "fs_opaque"),
-            next: pipeline(&next_layout, "vs", "fs_next"),
+            full,
+            compact: std::sync::OnceLock::new(),
+            shader,
+            first_layout,
+            next_layout,
             region_layout,
-            linear: device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("jstream-render-mip-linear"),
-                address_mode_u: clamp,
-                address_mode_v: clamp,
-                address_mode_w: clamp,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-                ..Default::default()
-            }),
+            level_layout,
             // wgpu clamps the anisotropy to 1 on an adapter without anisotropic
             // filtering, and every filter must be linear for it.
             anisotropic: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -214,10 +254,45 @@ impl MipPipelines {
             }),
         }
     }
+
+    /// The pipelines that write `format`, made now if they weren't.
+    fn of(&self, device: &wgpu::Device, format: MipFormat) -> &FormatPipelines {
+        match format {
+            MipFormat::Full => &self.full,
+            MipFormat::Compact => self.compact.get_or_init(|| {
+                FormatPipelines::new(
+                    device,
+                    &self.shader,
+                    (&self.first_layout, &self.next_layout),
+                    format.texture_format(),
+                )
+            }),
+        }
+    }
 }
 
-/// The format of a chain: premultiplied linear, as uploads and layers.
-const MIP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// What a chain's texels are held as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MipFormat {
+    /// `Rgba16Float`, premultiplied linear like an upload: eight bytes a texel, and
+    /// light past 1 kept, as a panorama a surface reflects needs.
+    Full,
+    /// `Rgba8UnormSrgb`, premultiplied linear encoded as sRGB, which the sampler
+    /// decodes before it filters: four bytes a texel, half of [`Self::Full`]. An sRGB
+    /// step is under half a code value of what an 8-bit picture or frame showed, and
+    /// light past 1 is held as 1.
+    Compact,
+}
+
+impl MipFormat {
+    /// The texture format a chain of this kind is held in.
+    pub(crate) fn texture_format(self) -> wgpu::TextureFormat {
+        match self {
+            MipFormat::Full => wgpu::TextureFormat::Rgba16Float,
+            MipFormat::Compact => wgpu::TextureFormat::Rgba8UnormSrgb,
+        }
+    }
+}
 
 /// Level 0's uniform: two `vec4<f32>`, the region in source texels and the level's size.
 const REGION_BYTES: u64 = 32;
@@ -233,12 +308,13 @@ pub(crate) struct Mips {
     region: Region,
     /// How many levels below the region's own size level 0 is, at most [`MAX_SKIP`].
     skip: u32,
+    /// What its texels are held as.
+    format: MipFormat,
     /// Level 0's second group: the region in source texels, and level 0's size.
     region_group: wgpu::BindGroup,
     /// Each level's render-target view, level 0 first.
     targets: Vec<wgpu::TextureView>,
-    /// Level `i`'s input for level `i + 1`: its view (and the linear sampler, which the
-    /// shared image layout binds and `mip.wgsl` no longer reads).
+    /// Level `i`'s input for level `i + 1`: its view alone.
     inputs: Vec<wgpu::BindGroup>,
     /// The image's generation at the last build, or [`NEVER`].
     built: AtomicU64,
@@ -257,14 +333,14 @@ pub(crate) fn level_count(width: u32, height: u32) -> u32 {
 
 impl Mips {
     /// A chain of `region` of an image, not built yet, whose level 0 is `skip` levels
-    /// below the region's size, at most [`MAX_SKIP`].
+    /// below the region's size, at most [`MAX_SKIP`], held as `format`.
     pub(crate) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
         pipelines: &MipPipelines,
-        region: Region,
-        skip: u32,
+        (region, skip): (Region, u32),
+        format: MipFormat,
     ) -> Self {
         let skip = skip.min(MAX_SKIP);
         let (width, height) = (
@@ -303,7 +379,7 @@ impl Mips {
             mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: MIP_FORMAT,
+            format: format.texture_format(),
             // `COPY_SRC` so a test can read back what the passes wrote.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
@@ -318,33 +394,41 @@ impl Mips {
                 ..Default::default()
             })
         };
-        let bind = |view: &wgpu::TextureView, sampler: &wgpu::Sampler| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("jstream-render-mips"),
-                layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                ],
-            })
-        };
         let targets: Vec<wgpu::TextureView> = (0..levels).map(level).collect();
         let inputs = targets[..targets.len() - 1]
             .iter()
-            .map(|view| bind(view, &pipelines.linear))
+            .map(|view| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("jstream-render-mip-level"),
+                    layout: &pipelines.level_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    }],
+                })
+            })
             .collect();
         let whole = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("jstream-render-mips"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&whole),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&pipelines.anisotropic),
+                },
+            ],
+        });
         Self {
-            bind_group: bind(&whole, &pipelines.anisotropic),
+            bind_group,
             whole: (texture.clone(), whole),
             region,
             skip,
+            format,
             region_group,
             targets,
             inputs,
@@ -363,6 +447,11 @@ impl Mips {
     /// How many levels below the region's size level 0 is.
     pub(crate) fn skip(&self) -> u32 {
         self.skip
+    }
+
+    /// What the chain's texels are held as.
+    pub(crate) fn format(&self) -> MipFormat {
+        self.format
     }
 
     /// How many times the chain was recorded.
@@ -387,12 +476,14 @@ impl Mips {
     /// Records the passes that rebuild the chain from `image`.
     pub(crate) fn record(
         &self,
+        device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         pipelines: &MipPipelines,
         image: &Image,
     ) {
         #[cfg(test)]
         self.builds.fetch_add(1, Ordering::Relaxed);
+        let pipelines = pipelines.of(device, self.format);
         let first = match image.alpha() {
             Alpha::Premultiplied => &pipelines.premultiplied,
             Alpha::Straight => &pipelines.straight,

@@ -310,6 +310,15 @@ pub fn compress_textures(on: bool) -> RenderFeaturesChange {
     }
 }
 
+/// The change that turns holding the textures made from frames compact on or off (since
+/// 0.208, ADR-0270) and leaves the rest.
+pub fn compact_textures(on: bool) -> RenderFeaturesChange {
+    RenderFeaturesChange {
+        compact_textures: Some(on),
+        ..RenderFeaturesChange::default()
+    }
+}
+
 /// What the anti-aliasing option reads for `samples`.
 fn antialiasing_label(samples: u32) -> String {
     if samples <= 1 {
@@ -522,6 +531,24 @@ pub fn RenderingSettings() -> impl IntoView {
             }
         });
     };
+    let compact = move |on: bool| {
+        if features.get_untracked().is_none() {
+            return;
+        }
+        let change = compact_textures(on);
+        features.update(|now| *now = now.map(|now| now.with(&change)));
+        error.set(None);
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        spawn_local(async move {
+            if let Err(message) = set(&*control, change).await {
+                let back = compact_textures(!on);
+                features.try_update(|now| *now = now.map(|now| now.with(&back)));
+                error.try_set(Some(message));
+            }
+        });
+    };
     let limit = move |limit: Limit, chosen: u32| {
         let Some(was) = features.get_untracked().map(|now| limit.get(&now)) else {
             return;
@@ -696,6 +723,26 @@ pub fn RenderingSettings() -> impl IntoView {
                                 " %"
                             </label>
                             <p class="help">"Automatic never goes below this."</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <section class="prop-section rendering-texture-memory">
+                <h4 class="eyebrow">"Texture memory"</h4>
+                <div class="prop-grid">
+                    <div class="prop-row rendering-compact-textures">
+                        <label class="prop-label check" for="setting-rendering-compact-textures">"Compact textures"</label>
+                        <div class="prop-control">
+                            <input
+                                type="checkbox"
+                                class="toggle"
+                                id="setting-rendering-compact-textures"
+                                aria-label="Compact textures"
+                                prop:checked=move || features.get().is_some_and(|now| now.compact_textures)
+                                on:change=move |event| compact(event_target_checked(&event))
+                            />
+                            <Info text="Pictures, video frames and the mipmaps of anything placed in 3D, drawn small or shown on a model are held in 8-bit colour rather than half floats, and a sky's nebulae are baked into a smaller format, each in half the GPU memory. Off, a mipmap of a scene keeps light brighter than white. Pictures already loaded change as they next load." />
+                            <p class="help">"Half the GPU memory for pictures, mipmaps and the sky."</p>
                         </div>
                     </div>
                 </div>
@@ -954,5 +1001,27 @@ mod tests {
         assert!(!compressed());
         now(set(&control, super::compress_textures(true))).expect("set");
         assert!(compressed());
+    }
+
+    /// Compact textures read as on, the engine's default, and turn off and on again.
+    #[test]
+    fn compact_textures_turn_off_and_on() {
+        let control = MockEngine::new().connect();
+        now(control.hello(Hello {
+            protocol: PROTOCOL_VERSION,
+            client_name: "test".into(),
+        }))
+        .expect("hello");
+        let compact = || {
+            now(read(&control))
+                .expect("read")
+                .expect("an engine with switches")
+                .compact_textures
+        };
+        assert!(compact());
+        now(set(&control, super::compact_textures(false))).expect("set");
+        assert!(!compact());
+        now(set(&control, super::compact_textures(true))).expect("set");
+        assert!(compact());
     }
 }

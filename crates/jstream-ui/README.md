@@ -425,6 +425,10 @@ Contents ([Design](#design) explains the choices):
   size is fixed, `min_model_resolution`, sent with `min_model_resolution`), and a 3D
   anti-aliasing select (Off, 2x, 4x or 8x multisampling, `model_antialiasing`, sent with
   `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), then
+  a "Texture memory" group with a Compact textures toggle (since 0.208,
+  `compact_textures`, sent with `compact_textures`,
+  [ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md),
+  `compact_textures_turn_off_and_on`), then
   a "3D model limits" group: a Compress model textures toggle (since 0.207,
   `model_compress_textures`, sent with `compress_textures`,
   [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md),

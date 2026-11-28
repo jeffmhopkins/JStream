@@ -153,8 +153,9 @@ pub(crate) struct SkyRuntime {
     deep_sampler: wgpu::Sampler,
     /// The stand-in bake of a sky with no nebula and no band: one black texel a face.
     blank_deep: wgpu::TextureView,
-    /// The bake's pipeline, built the first time a sky with nebulae or a band draws.
-    baker: Option<Baker>,
+    /// The bake's pipelines, full then packed, each built the first time a sky with
+    /// nebulae or a band draws with it.
+    bakers: [Option<Baker>; 2],
     /// The seeds' bakes, most recently drawn first, at most [`MAX_BAKES`].
     bakes: Vec<Bake>,
     /// How many skies were drawn, not counting the ones a layer already held: the clock
@@ -257,10 +258,29 @@ const BAKE_IDLE_DRAWS: u64 = 900;
 const NEBULA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const GALAXY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
-/// The pipeline that bakes a deep sky (`sky_deep.wgsl`).
+/// A packed bake's nebulae (`sky_deep.wgsl`'s `fs_packed`): the light of each colour
+/// and how pale its heart is, three small floats in four bytes a texel, half of
+/// [`NEBULA_FORMAT`]'s eight. `sky.wgsl` makes the four weights from them. Their six
+/// bits of mantissa hold each to within about 1.6 % of its value, and none is negative.
+const PACKED_NEBULA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg11b10Ufloat;
+
+/// Where in the shader's values ([`sky_values`]) the flag for a packed bake goes:
+/// `horizon.w`, 1 for one.
+const PACKED_AT: usize = 19;
+
+/// Whether `gpu` can draw a packed bake ([`PACKED_NEBULA_FORMAT`]).
+fn packs(gpu: &Gpu) -> bool {
+    gpu.device
+        .features()
+        .contains(wgpu::Features::RG11B10UFLOAT_RENDERABLE)
+}
+
+/// The pipeline that bakes a deep sky (`sky_deep.wgsl`), in one of its two layouts.
 struct Baker {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    /// Whether its nebulae are packed ([`PACKED_NEBULA_FORMAT`]).
+    packed: bool,
 }
 
 /// One seed's nebulae and galaxy band (ADR-0174), as cube maps of [`BAKE_FACE`] read
@@ -269,13 +289,24 @@ struct Baker {
 /// bake serves every setting of its seed.
 struct Bake {
     seed: u32,
+    /// Whether its nebulae are packed ([`PACKED_NEBULA_FORMAT`]).
+    packed: bool,
     /// The nebulae: the light of each of the two colours, then of each one's sum of
-    /// channels.
+    /// channels; packed, the light of each colour and how pale its heart is.
     nebula: wgpu::TextureView,
     /// The band's light, in red.
     galaxy: wgpu::TextureView,
     /// [`SkyRuntime::draws`] when a sky last read it.
     used: u64,
+}
+
+/// The format of a bake's nebulae, `packed` or not.
+fn nebula_format(packed: bool) -> wgpu::TextureFormat {
+    if packed {
+        PACKED_NEBULA_FORMAT
+    } else {
+        NEBULA_FORMAT
+    }
 }
 
 /// Each face of a cube map, in layer order (+x, -x, +y, -y, +z, -z): the direction a
@@ -291,7 +322,8 @@ const FACES: [[[f32; 3]; 3]; 6] = [
 ];
 
 impl Baker {
-    fn new(gpu: &Gpu) -> Self {
+    /// The baker of `packed` bakes, or of full ones.
+    fn new(gpu: &Gpu, packed: bool) -> Self {
         let device = &gpu.device;
         const SOURCE: &str = concat!(
             include_str!("sky_common.wgsl"),
@@ -344,15 +376,19 @@ impl Baker {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs"),
+                entry_point: Some(if packed { "fs_packed" } else { "fs" }),
                 compilation_options: Default::default(),
-                targets: &[target(NEBULA_FORMAT), target(GALAXY_FORMAT)],
+                targets: &[target(nebula_format(packed)), target(GALAXY_FORMAT)],
             }),
             multiview_mask: None,
             cache: None,
         };
         let pipeline = gpu.built.render(device, SOURCE, &(), &pipeline);
-        Self { pipeline, layout }
+        Self {
+            pipeline,
+            layout,
+            packed,
+        }
     }
 
     /// Bakes `seed`'s deep sky: every face of both cube maps, one pass a face.
@@ -375,7 +411,7 @@ impl Baker {
                 view_formats: &[],
             })
         };
-        let nebula = cube("jstream-render-sky-nebula", NEBULA_FORMAT);
+        let nebula = cube("jstream-render-sky-nebula", nebula_format(self.packed));
         let galaxy = cube("jstream-render-sky-galaxy", GALAXY_FORMAT);
         let face_of = |texture: &wgpu::Texture, face: u32| {
             texture.create_view(&wgpu::TextureViewDescriptor {
@@ -456,6 +492,7 @@ impl Baker {
         };
         Bake {
             seed,
+            packed: self.packed,
             nebula: whole(&nebula),
             galaxy: whole(&galaxy),
             used,
@@ -668,7 +705,7 @@ impl SkyRuntime {
             blank_table,
             deep_sampler,
             blank_deep,
-            baker: None,
+            bakers: [None, None],
             bakes: Vec::new(),
             draws: 0,
             #[cfg(test)]
@@ -676,24 +713,33 @@ impl SkyRuntime {
         }
     }
 
-    /// Makes the bake's pipeline now, not at the first sky with nebulae or a band.
-    pub(crate) fn warm(&mut self, gpu: &Gpu) {
-        self.baker.get_or_insert_with(|| Baker::new(gpu));
+    /// Makes the bake's pipeline now, not at the first sky with nebulae or a band: the
+    /// packed one for a `compact` compositor on a device that can draw it.
+    pub(crate) fn warm(&mut self, gpu: &Gpu, compact: bool) {
+        let packed = compact && packs(gpu);
+        self.bakers[usize::from(packed)].get_or_insert_with(|| Baker::new(gpu, packed));
     }
 
     /// Puts `seed`'s bake first in [`Self::bakes`], as the one drawn last, making it now
-    /// if no kept one is its. The one read longest ago past [`MAX_BAKES`] is let go.
-    fn bake(&mut self, gpu: &Gpu, seed: u32) {
+    /// if no kept one is its, `packed` or not as asked. The one read longest ago past
+    /// [`MAX_BAKES`] is let go.
+    fn bake(&mut self, gpu: &Gpu, seed: u32, packed: bool) {
         let now = self.draws;
-        let bake = match self.bakes.iter().position(|bake| bake.seed == seed) {
+        let found = self
+            .bakes
+            .iter()
+            .position(|bake| bake.seed == seed && bake.packed == packed);
+        let bake = match found {
             Some(at) => self.bakes.remove(at),
             None => {
                 #[cfg(test)]
                 {
                     self.baked += 1;
                 }
-                self.baker
-                    .get_or_insert_with(|| Baker::new(gpu))
+                // The seed's bake the other way is no longer read.
+                self.bakes.retain(|bake| bake.seed != seed);
+                self.bakers[usize::from(packed)]
+                    .get_or_insert_with(|| Baker::new(gpu, packed))
                     .bake(gpu, seed, now)
             }
         };
@@ -703,13 +749,15 @@ impl SkyRuntime {
 
     /// Draws `sky` into `target`, a layer of this compositor, replacing every texel.
     /// A layer that holds this sky already, drawn here and not written since, is left
-    /// as it is.
+    /// as it is. A `compact` compositor reads a packed bake where the device can draw
+    /// one ([`PACKED_NEBULA_FORMAT`]).
     pub(crate) fn draw(
         &mut self,
         gpu: &Gpu,
         owner: &Owner,
         sky: &SkyDraw<'_>,
         target: &Image,
+        compact: bool,
     ) -> Result<(), RenderError> {
         let Some(view) = target.target().filter(|_| target.owner().is(owner)) else {
             return Err(RenderError::Invalid {
@@ -735,7 +783,13 @@ impl SkyRuntime {
         let shown = sky
             .pictures
             .map(|picture| picture.filter(|picture| picture.image.owner().is(owner)));
-        let values = sky_values(sky, (image, &shown), &camera);
+        // Only a sky that shows nebulae or a band needs its seed's bake.
+        let deep = sky.deep.nebula > 0.0 || sky.deep.galaxy > 0.0;
+        let packed = compact && packs(gpu);
+        let mut values = sky_values(sky, (image, &shown), &camera);
+        if deep && packed {
+            values[PACKED_AT] = 1.0;
+        }
         let pinned = shown.map(|picture| picture.map(|picture| picture.image));
         let bits = values.map(f32::to_bits);
         self.kept.retain(|kept| kept.target.strong_count() > 0);
@@ -747,15 +801,13 @@ impl SkyRuntime {
             return Ok(());
         }
         self.draws += 1;
-        // Only a sky that shows nebulae or a band needs its seed's bake.
-        let deep = sky.deep.nebula > 0.0 || sky.deep.galaxy > 0.0;
         // Bakes no sky has read for a while are let go, whatever sky this one is.
         let now = self.draws;
         self.bakes.retain(|bake| {
             (deep && bake.seed == sky.deep.seed) || now - bake.used < BAKE_IDLE_DRAWS
         });
         if deep {
-            self.bake(gpu, sky.deep.seed);
+            self.bake(gpu, sky.deep.seed, packed);
         }
         let (nebula, galaxy) = match self.bakes.first().filter(|_| deep) {
             Some(bake) => (&bake.nebula, &bake.galaxy),

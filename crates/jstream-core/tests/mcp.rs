@@ -134,7 +134,8 @@ fn an_mcp_agent_drives_the_engine_in_process() {
                 "model_max_triangles": 2_000_000,
                 "model_max_textures": 64,
                 "model_max_texture_side": 4096,
-                "model_compress_textures": true
+                "model_compress_textures": true,
+                "compact_textures": true
             }
         })
     );

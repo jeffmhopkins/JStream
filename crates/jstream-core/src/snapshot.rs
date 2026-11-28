@@ -6372,6 +6372,7 @@ fn prime(shot: &Shot, at: MediaTime, compositor: &mut Compositor) {
         // At the samples its models will draw with, so the multisampled pipelines are
         // made too though no model has loaded yet.
         compositor.set_model_antialiasing(shot.features.model_antialiasing);
+        compositor.set_compact_textures(shot.features.compact_textures);
         compositor.warm_3d();
     }
     let Ok(canvas) = shot.canvas() else { return };
@@ -6933,6 +6934,8 @@ pub(crate) fn compose_metered(
     } else {
         shot.features.model_antialiasing
     });
+    // Its uploads, chains and sky bakes are held compact as the switch asks (ADR-0270).
+    compositor.set_compact_textures(shot.features.compact_textures);
     // A follow camera no frame has drawn for a while starts again at rest.
     chains.cameras().sweep(at);
     let uploads = Instant::now();

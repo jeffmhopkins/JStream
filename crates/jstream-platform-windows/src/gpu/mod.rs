@@ -248,13 +248,15 @@ impl GpuInterop for WindowsGpu {
             // Timestamp queries where the adapter has them, so the compositor can time
             // effect-pack passes on this device (#349), the adapter's own format
             // features, so it draws models with every sample count it can (ADR-0242),
-            // and BC textures, so a model's compressed textures go up as they are
-            // (ADR-0269).
+            // BC textures, so a model's compressed textures go up as they are
+            // (ADR-0269), and drawing into `Rg11b10Ufloat`, so a sky's bake is packed
+            // (ADR-0270).
             required_features: wgpu::Features::TEXTURE_FORMAT_NV12
                 | (adapter.features()
                     & (wgpu::Features::TIMESTAMP_QUERY
                         | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-                        | wgpu::Features::TEXTURE_COMPRESSION_BC)),
+                        | wgpu::Features::TEXTURE_COMPRESSION_BC
+                        | wgpu::Features::RG11B10UFLOAT_RENDERABLE)),
             ..Default::default()
         }))
         .ok_or_else(|| not_ready("request_device"))?

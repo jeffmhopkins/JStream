@@ -1054,3 +1054,87 @@ fn golden_sky_a_slow_warp_fades_its_stars_in_and_out() {
         "a star popped in: a pixel {most} brighter than any around it was"
     );
 }
+
+/// A compact compositor's bake is packed (`Rg11b10Ufloat`, half the memory) where the
+/// device can draw into it, and draws the same sky as a full bake to within a few sRGB
+/// steps a channel, looking along the band and into the nebulae. Turning compact off
+/// bakes the seed again, full.
+#[test]
+fn golden_sky_a_packed_bake_draws_the_same_sky() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let views = [[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]].map(|aim| SkyDraw {
+        camera: looking([0.0; 3], aim),
+        ..deep(1.0, 1.0, 3)
+    });
+    let full: Vec<Snapshot> = views
+        .iter()
+        .map(|view| shot(&mut opened.compositor, view))
+        .collect();
+    assert_eq!(opened.compositor.sky_bakes(), 1);
+    opened.compositor.set_compact_textures(true);
+    let packs = opened
+        .compositor
+        .device_features()
+        .contains(wgpu::Features::RG11B10UFLOAT_RENDERABLE);
+    for (view, want) in views.iter().zip(&full) {
+        let got = shot(&mut opened.compositor, view);
+        let worst = got
+            .rgba()
+            .iter()
+            .zip(want.rgba())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 3, "packed differs by {worst} sRGB steps");
+        assert!(total(&got) > 20_000, "the deep sky still glows");
+    }
+    assert_eq!(
+        opened.compositor.sky_bakes(),
+        if packs { 2 } else { 1 },
+        "packed once, where the device can"
+    );
+    assert_eq!(opened.compositor.sky_bakes_kept(), 1, "the full bake goes");
+    opened.compositor.set_compact_textures(false);
+    let again = shot(&mut opened.compositor, &views[0]);
+    assert_eq!(again.rgba(), full[0].rgba());
+}
+
+/// What a packed bake saves, measured from the device's allocator where it reports one:
+/// the nebulae of one seed, baked full and then packed, each kept while the other is
+/// made. The packed one takes half.
+#[test]
+fn a_packed_bake_takes_half_the_memory() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    if !opened
+        .compositor
+        .device_features()
+        .contains(wgpu::Features::RG11B10UFLOAT_RENDERABLE)
+    {
+        return;
+    }
+    let nebula =
+        |compositor: &Compositor| crate::tests::allocated(compositor, "jstream-render-sky-nebula");
+    shot(&mut opened.compositor, &deep(1.0, 1.0, 5));
+    let Some(full) = nebula(&opened.compositor) else {
+        return;
+    };
+    opened.compositor.set_compact_textures(true);
+    // Another seed, so the full bake is still kept while the packed one is made.
+    shot(&mut opened.compositor, &deep(1.0, 1.0, 6));
+    let both = nebula(&opened.compositor).expect("reported before");
+    let packed = both - full;
+    let mib = |bytes: u64| bytes as f64 / f64::from(1 << 20);
+    let _ = std::io::Write::write_fmt(
+        &mut std::io::stderr(),
+        format_args!(
+            "nebula bake: full {:.1} MiB, packed {:.1} MiB\n",
+            mib(full),
+            mib(packed)
+        ),
+    );
+    assert!(packed * 100 <= full * 55, "{packed} of {full}");
+}

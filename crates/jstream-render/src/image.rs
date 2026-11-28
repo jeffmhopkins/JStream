@@ -18,8 +18,8 @@ use jstream_platform::{FrameSync, GpuFrame};
 use crate::color::srgb_channel_to_linear;
 use crate::error::RenderError;
 use crate::gpu::Gpu;
-use crate::ingest::{Ingest, Planes};
-use crate::mips::{Mips, Region};
+use crate::ingest::{Ingest, Planes, Written};
+use crate::mips::{MipFormat, Mips, Region};
 
 /// How many mip chains an image keeps, one per crop it was placed in 3D or drawn small
 /// with, the most recently used first. An animated crop makes a chain per crop, so older ones go.
@@ -27,6 +27,12 @@ const MAX_CHAINS: usize = 4;
 
 /// The format uploaded images are stored in: premultiplied linear light.
 pub(crate) const UPLOAD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// The format a compact upload is stored in (ADR-0270): the same premultiplied linear
+/// light encoded as sRGB, which the sampler decodes before it filters, in half the
+/// memory. An upload's bytes are 8-bit sRGB, so a texel with alpha 1 holds the byte it
+/// was given; a partly transparent one is within half a code value of its light.
+pub(crate) const COMPACT_UPLOAD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// The format of a composited scene placed as an image: the composite pass's own,
 /// premultiplied linear light, the same as an upload.
@@ -86,6 +92,8 @@ pub(crate) struct Maker<'a> {
     pub sampler: &'a wgpu::Sampler,
     pub owner: &'a Owner,
     pub ingest: &'a Mutex<Option<Ingest>>,
+    /// Whether uploads are made compact ([`COMPACT_UPLOAD_FORMAT`]).
+    pub compact: bool,
 }
 
 /// A sampled image on the compositor's device.
@@ -127,7 +135,7 @@ pub struct Image {
     mips: Arc<Mutex<Vec<Arc<Mips>>>>,
     /// An upload's bind group for the conversion that writes it ([`crate::ingest`]);
     /// `None` for every other image.
-    ingest: Option<wgpu::BindGroup>,
+    ingest: Option<Written>,
     /// The size of the frame an upload holds, which its texture can be smaller than
     /// (#1139), or of the picture a layer drawn smaller stands for (ADR-0249); the
     /// texture's own size for every other image.
@@ -322,19 +330,19 @@ impl Image {
         &self.generation
     }
 
-    /// The mip chain of `region` starting `skip` levels down, made by `make` the first
-    /// time it is asked for. The chain stays on the image, and goes when the image does
-    /// or when [`MAX_CHAINS`] newer ones pushed it out.
+    /// The mip chain of `region` starting `skip` levels down, held as `format`, made by
+    /// `make` the first time it is asked for. The chain stays on the image, and goes
+    /// when the image does or when [`MAX_CHAINS`] newer ones pushed it out.
     pub(crate) fn chain(
         &self,
-        region: Region,
-        skip: u32,
+        (region, skip): (Region, u32),
+        format: MipFormat,
         make: impl FnOnce() -> Mips,
     ) -> Arc<Mips> {
         let mut chains = self.mips.lock().unwrap_or_else(PoisonError::into_inner);
-        let found = chains
-            .iter()
-            .position(|chain| chain.region() == region && chain.skip() == skip);
+        let found = chains.iter().position(|chain| {
+            chain.region() == region && chain.skip() == skip && chain.format() == format
+        });
         let chain = match found {
             Some(index) => chains.remove(index),
             None => Arc::new(make()),
@@ -366,6 +374,13 @@ impl Image {
     pub(crate) fn chain_skips(&self) -> Vec<u32> {
         let chains = self.mips.lock().unwrap_or_else(PoisonError::into_inner);
         chains.iter().map(|chain| chain.skip()).collect()
+    }
+
+    /// The texture format of each chain the image keeps, the most recently used first.
+    #[cfg(test)]
+    pub(crate) fn chain_formats(&self) -> Vec<wgpu::TextureFormat> {
+        let chains = self.mips.lock().unwrap_or_else(PoisonError::into_inner);
+        chains.iter().map(|chain| chain.whole.0.format()).collect()
     }
 
     pub(crate) fn alpha(&self) -> Alpha {
@@ -465,7 +480,7 @@ impl Image {
     pub(crate) fn is_upload(&self) -> bool {
         self.alpha == Alpha::Premultiplied
             && self.target.is_none()
-            && self.texture.format() == UPLOAD_FORMAT
+            && matches!(self.texture.format(), UPLOAD_FORMAT | COMPACT_UPLOAD_FORMAT)
             && self.ingest.is_some()
     }
 }
@@ -537,17 +552,24 @@ fn upload_planes(
         });
     }
     check_dimension(maker.gpu, width, height)?;
+    // A compact upload is drawn into; a full one written as storage.
+    let (format, written) = if maker.compact {
+        (
+            COMPACT_UPLOAD_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        )
+    } else {
+        (UPLOAD_FORMAT, wgpu::TextureUsages::STORAGE_BINDING)
+    };
     let texture = maker.gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("jstream-render-image"),
         size: extent(width, height),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: UPLOAD_FORMAT,
+        format,
         // `COPY_SRC` so a test can read back what the conversion wrote.
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::STORAGE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | written | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let mut ingest = maker.ingest.lock().unwrap_or_else(PoisonError::into_inner);
@@ -555,7 +577,7 @@ fn upload_planes(
         Some(ingest) => ingest,
         empty => empty.insert(Ingest::new(maker.gpu)?),
     };
-    let bind = ingest.image_bind_group(maker.gpu, &texture);
+    let bind = ingest.written(maker.gpu, &texture);
     ingest.convert(maker.gpu, &bind, planes, to)?;
     let mut image = finish(maker, texture, width, height, Alpha::Premultiplied, None);
     image.ingest = Some(bind);
