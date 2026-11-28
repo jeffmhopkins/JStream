@@ -3513,7 +3513,7 @@ stamp = { hash = "b3:e377cd1ec7217983", by = "agent:claude", note = "Server bull
 stamp = { hash = "b3:bfa973e45abbebf9", by = "agent:claude-audio-picker", note = "Re-read: tools.rs only adds capture.targets guidance for audio_input and desktop_audio device targets" }
 
 ["CRATE-jstream-media#purpose"."body"]
-stamp = { hash = "b3:a100221a686ce552", by = "agent:claude", note = "Edited the 3D models bullet for ADR-0269: ModelTexture::compress (BC1/BC3/BC5 via model/bc.rs, large levels on all cores), encoding, rgba decode, halve decoding a non-block level 0, bytes as held, compress_textures in ModelLimits, and Model sharing primitives and textures across with_materials copies; re-read the rest of the bullet, which holds." }
+stamp = { hash = "b3:b6dc0756fe2315f2", by = "agent:claude", note = "Model texture mips now read a byte's linear value from a 256-entry table and find a linear value's sRGB byte among 255 thresholds; both give what powf does (an_srgb_byte_is_found_as_computed, run over every float in 0..1 in release). The BC encoder picks indices with a plain loop instead of min_by, same bytes. Added the tables to the mips sentence; the rest holds." }
 
 ["CRATE-jstream-media#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-media"]
 stamp = { hash = "b3:18137b74917731cc" }
@@ -3537,10 +3537,10 @@ stamp = { hash = "b3:1d2c5fbae960d299" }
 stamp = { hash = "b3:e9781e5c790d4f08", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["CRATE-jstream-media#purpose"."file:crates/jstream-media/src/model.rs"]
-stamp = { hash = "b3:121d681418d6f912", by = "agent:claude", note = "Edited the 3D models bullet for ADR-0269: ModelTexture::compress (BC1/BC3/BC5 via model/bc.rs, large levels on all cores), encoding, rgba decode, halve decoding a non-block level 0, bytes as held, compress_textures in ModelLimits, and Model sharing primitives and textures across with_materials copies; re-read the rest of the bullet, which holds." }
+stamp = { hash = "b3:6457bce765b8ae99", by = "agent:claude", note = "Model texture mips now read a byte's linear value from a 256-entry table and find a linear value's sRGB byte among 255 thresholds; both give what powf does (an_srgb_byte_is_found_as_computed, run over every float in 0..1 in release). The BC encoder picks indices with a plain loop instead of min_by, same bytes. Added the tables to the mips sentence; the rest holds." }
 
 ["CRATE-jstream-media#purpose"."file:crates/jstream-media/src/model/bc.rs"]
-stamp = { hash = "b3:14ea5812146f4cf8", by = "agent:claude", note = "Edited the 3D models bullet for ADR-0269: ModelTexture::compress (BC1/BC3/BC5 via model/bc.rs, large levels on all cores), encoding, rgba decode, halve decoding a non-block level 0, bytes as held, compress_textures in ModelLimits, and Model sharing primitives and textures across with_materials copies; re-read the rest of the bullet, which holds." }
+stamp = { hash = "b3:8632775d725d327e", by = "agent:claude", note = "Model texture mips now read a byte's linear value from a 256-entry table and find a linear value's sRGB byte among 255 thresholds; both give what powf does (an_srgb_byte_is_found_as_computed, run over every float in 0..1 in release). The BC encoder picks indices with a plain loop instead of min_by, same bytes. Added the tables to the mips sentence; the rest holds." }
 
 ["CRATE-jstream-media#purpose"."file:crates/jstream-media/src/model/pick.rs"]
 stamp = { hash = "b3:97441509b65eb6bf", by = "agent:claude", note = "Edited the 3D models bullet for ADR-0269: ModelTexture::compress (BC1/BC3/BC5 via model/bc.rs, large levels on all cores), encoding, rgba decode, halve decoding a non-block level 0, bytes as held, compress_textures in ModelLimits, and Model sharing primitives and textures across with_materials copies; re-read the rest of the bullet, which holds." }
@@ -3585,7 +3585,7 @@ stamp = { hash = "b3:c69287ef170e0374", by = "agent:r9bzj2", note = "Re-read aft
 stamp = { hash = "b3:58e5f293bd798f39", by = "agent:f6b", note = "Edited for fmp4's VideoConfig (avc1/avcC, hvc1/hvcC complete arrays, av01/av1C), the ftyp brands, the per-codec first-keyframe rule, HevcDecoderConfig::to_bytes_complete, and removed HEVC/AV1 in MP4 from Not yet. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
 
 ["CRATE-jstream-mux#purpose"."dep:crates/jstream-media/README.md#purpose"]
-stamp = { hash = "b3:a100221a686ce552", by = "agent:claude", note = "Re-read: stale only through jstream-media's purpose, whose 3D model paragraph gained texture compression; the muxers use only Packets, which didn't change." }
+stamp = { hash = "b3:b6dc0756fe2315f2", by = "agent:claude", note = "Re-read against jstream-media's purpose change: it only adds how model texture mips are computed (tables in place of powf), which this section doesn't describe or rely on." }
 
 ["CRATE-jstream-mux#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-mux"]
 stamp = { hash = "b3:cc699c75167f9edd" }
@@ -3717,7 +3717,7 @@ stamp = { hash = "b3:4dd2ed0785be217e" }
 stamp = { hash = "b3:adeff21649840b2b", by = "agent:claude", note = "This branch: UserFolder::Videos, RECORDINGS_DIR and LAST_RECORDING_FILE. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["CRATE-jstream-platform#purpose"."dep:crates/jstream-media/README.md#purpose"]
-stamp = { hash = "b3:a100221a686ce552", by = "agent:claude", note = "Re-read: stale only through jstream-media's purpose, whose 3D model paragraph gained texture compression; this crate's traits and its use of jstream-media's frame types are unchanged." }
+stamp = { hash = "b3:b6dc0756fe2315f2", by = "agent:claude", note = "Re-read against jstream-media's purpose change: it only adds how model texture mips are computed (tables in place of powf), which this section doesn't describe or rely on." }
 
 ["CRATE-jstream-platform#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-platform"]
 stamp = { hash = "b3:ee2cb26ac3f01c54", by = "agent:vcam-242", note = "depends_on, the VcamSink 'registering is the app's job' and paths.rs citations and lib.rs's doc now cite ADR-0066, which keeps registration in the app and the data-folder rule; crate-map dep changed only by the same swap" }
@@ -6837,7 +6837,7 @@ stamp = { hash = "b3:978d925ff849ccba", by = "agent:claude", note = "contents ad
 stamp = { hash = "b3:d8e958873d7d4f75", by = "agent:lane-d", note = "Added UiSettingsView and Server::ui_settings: the host reads UI settings and watches for changes; the purpose list (ui_settings.rs) still holds." }
 
 ["CRATE-jstream-sources#purpose"."body"]
-stamp = { hash = "b3:297c57be76baa940", by = "agent:claude", note = "Edited the glTF texture text: with compress_textures on, each texture is compressed once on load (BC5 normal maps, BC1 or BC3 else), the memory limit counts compressed bytes so halving happens only when they don't fit, and one image read as two kinds is two textures; re-read the surrounding limits and halving text, which holds with compressed bytes." }
+stamp = { hash = "b3:e1926132f25f8a7e", by = "agent:claude", note = "The glTF loader now names textures while it reads materials and builds them after (decode, shrink, mips, compression) on one thread per core, in file order, first error in that order kept; the 4x slack check moved there, the texture count is refused before any decode; Files keeps every failed read/decode and returns the one the load stopped at. Edited the limits and compression sentences and added the threads and the load-time measurement." }
 
 ["CRATE-jstream-sources#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-sources"]
 stamp = { hash = "b3:2479fd3ec2ea0017", by = "agent:claude", note = "Adds the midi_particles kind (#1224's note particles) beside the other ADR-0137 MIDI kinds: same input and channel settings, same CPU painter at 30 fps that settles while nothing moves. The crate map's jstream-sources row and the kinds list now name it" }
@@ -6942,13 +6942,13 @@ stamp = { hash = "b3:001189530918dc34", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:807429596e960d3f", by = "agent:issues-thread", note = "merge: Merge of #1711 at a0278b0 (its train merge bdff8a7 with bc989e1's per-action holds and single-action hotkey.clear, protocol 0.187): the train's show scene, PTZ value-binding (ADR-0209), media seek and length text landed beside this PR's ADR-0218 sentences; re-read, the bound-state rebuild and Control::read gate text still holds and agrees with the merged code." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf.rs"]
-stamp = { hash = "b3:91fffa5f90bf6e84", by = "agent:claude", note = "Edited the glTF texture text: with compress_textures on, each texture is compressed once on load (BC5 normal maps, BC1 or BC3 else), the memory limit counts compressed bytes so halving happens only when they don't fit, and one image read as two kinds is two textures; re-read the surrounding limits and halving text, which holds with compressed bytes." }
+stamp = { hash = "b3:b2baed235efc99c9", by = "agent:claude", note = "The glTF loader now names textures while it reads materials and builds them after (decode, shrink, mips, compression) on one thread per core, in file order, first error in that order kept; the 4x slack check moved there, the texture count is refused before any decode; Files keeps every failed read/decode and returns the one the load stopped at. Edited the limits and compression sentences and added the threads and the load-time measurement." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf/tests.rs"]
-stamp = { hash = "b3:050c88377911b250", by = "agent:claude", note = "Edited the glTF texture text: with compress_textures on, each texture is compressed once on load (BC5 normal maps, BC1 or BC3 else), the memory limit counts compressed bytes so halving happens only when they don't fit, and one image read as two kinds is two textures; re-read the surrounding limits and halving text, which holds with compressed bytes." }
+stamp = { hash = "b3:1fc2e0b1fb2c43c1", by = "agent:claude", note = "The glTF loader now names textures while it reads materials and builds them after (decode, shrink, mips, compression) on one thread per core, in file order, first error in that order kept; the 4x slack check moved there, the texture count is refused before any decode; Files keeps every failed read/decode and returns the one the load stopped at. Edited the limits and compression sentences and added the threads and the load-time measurement." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/mod.rs"]
-stamp = { hash = "b3:c339226e8d6e538b", by = "agent:claude", note = "Re-read the model kind's caps paragraph, which I edited: vertices and indices are held to the memory limit as built, textures may take up to four times it while read and are then fitted by halving the largest (fit_textures, warn log), as gltf.rs and model/mod.rs do." }
+stamp = { hash = "b3:3715757e62bdbaf4", by = "agent:claude", note = "The glTF loader now names textures while it reads materials and builds them after (decode, shrink, mips, compression) on one thread per core, in file order, first error in that order kept; the 4x slack check moved there, the texture count is refused before any decode; Files keeps every failed read/decode and returns the one the load stopped at. Edited the limits and compression sentences and added the threads and the load-time measurement." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/tests.rs"]
 stamp = { hash = "b3:93f2fca3a1893268", by = "agent:claude", note = "Model bullet now names texture_region and texture_region_N on ShownTexture" }

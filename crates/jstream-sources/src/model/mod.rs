@@ -10,7 +10,7 @@
 
 mod gltf;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use jstream_media::model::shapes::Shape;
 use jstream_media::model::{Lighting, Material, Model};
@@ -694,16 +694,29 @@ fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError
         ctx,
         root,
         path: &path,
-        error: None,
+        errors: Mutex::new(Vec::new()),
     };
     let limits = jstream_media::model::ModelLimits {
         texture_side: texture_side(settings)?.min(model_limits.texture_side),
         ..model_limits
     };
     let loaded = gltf::load_within(&bytes, &mut files, limits);
-    // A failed read or decode keeps its own error, which names the file it was about.
-    if let Some(err) = files.error {
-        return Err(err);
+    // A failed read or decode keeps its own error, which names the file it was about:
+    // the one the load stopped at, of those that failed (images decode on several
+    // threads, so more than one may have).
+    let mut errors = files
+        .errors
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
+    if !errors.is_empty() {
+        let at = match &loaded {
+            Err(stopped) => errors
+                .iter()
+                .position(|(message, _)| *message == stopped.0)
+                .unwrap_or(0),
+            Ok(_) => 0,
+        };
+        return Err(errors.swap_remove(at).1);
     }
     let (model, ignored) = loaded.map_err(|err| SourceError::Model {
         path: path.clone(),
@@ -728,8 +741,20 @@ struct Files<'a> {
     ctx: &'a Context,
     root: AssetRoot,
     path: &'a str,
-    /// The first read or decode that failed, kept whole.
-    error: Option<SourceError>,
+    /// Each read or decode that failed, kept whole, with the message the loader got.
+    errors: Mutex<Vec<(String, SourceError)>>,
+}
+
+impl Files<'_> {
+    /// Keeps `err` and gives the loader its message.
+    fn failed(&self, err: SourceError) -> gltf::LoadError {
+        let message = err.to_string();
+        self.errors
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((message.clone(), err));
+        gltf::LoadError(message)
+    }
 }
 
 impl gltf::Resources for Files<'_> {
@@ -749,20 +774,12 @@ impl gltf::Resources for Files<'_> {
                     .max_file_bytes
                     .max(self.ctx.limits.model.bytes),
             )
-            .map_err(|err| {
-                let message = err.to_string();
-                self.error.get_or_insert(err);
-                gltf::LoadError(message)
-            })
+            .map_err(|err| self.failed(err))
     }
 
-    fn decode(&mut self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), gltf::LoadError> {
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), gltf::LoadError> {
         let path = format!("{} ({name})", self.path);
-        let decoded = decode(bytes, &path, &self.ctx.limits).map_err(|err| {
-            let message = err.to_string();
-            self.error.get_or_insert(err);
-            gltf::LoadError(message)
-        })?;
+        let decoded = decode(bytes, &path, &self.ctx.limits).map_err(|err| self.failed(err))?;
         let (width, height) = (decoded.width, decoded.height);
         let rgba = decoded
             .frames

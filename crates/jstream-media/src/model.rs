@@ -521,23 +521,65 @@ fn whole_blocks(width: u32, height: u32) -> bool {
     width.is_multiple_of(4) && height.is_multiple_of(4)
 }
 
+/// A linear-light value, clamped to 0 to 1, as the byte of its sRGB encoding.
+fn srgb_byte(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let v = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (v * 255.0 + 0.5) as u8
+}
+
+/// A value, clamped to 0 to 1, as a byte.
+fn encode_linear(c: f32) -> u8 {
+    (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+}
+
+/// [`srgb_byte`] without a `powf`: the count of the 255 thresholds at or below `c`,
+/// where threshold `v` is the least value [`srgb_byte`] makes `v` or more of. Being
+/// rising, it gives the same byte for every value (`an_srgb_byte_is_found_as_computed`).
+fn encode_srgb(c: f32) -> u8 {
+    static THRESHOLDS: std::sync::OnceLock<[f32; 255]> = std::sync::OnceLock::new();
+    let thresholds = THRESHOLDS.get_or_init(|| {
+        std::array::from_fn(|at| {
+            let v = at as u8 + 1;
+            // The least f32 in 0 to 1 that makes `v`: a search over the bit patterns,
+            // which rise with the value for positive floats.
+            let (mut lo, mut hi) = (0u32, 1.0f32.to_bits());
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if srgb_byte(f32::from_bits(mid)) >= v {
+                    hi = mid;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+            f32::from_bits(lo)
+        })
+    });
+    // `clamp` keeps a NaN, which casts to 0.
+    if c.is_nan() {
+        return 0;
+    }
+    thresholds.partition_point(|t| *t <= c) as u8
+}
+
 fn downsample(above: &[u8], w: u32, h: u32, nw: u32, nh: u32, color: TextureColor) -> Vec<u8> {
-    let decode = |v: u8| -> f32 {
-        let c = f32::from(v) / 255.0;
+    // Each of a byte's 256 values once, not a `powf` for every texel read.
+    let decoded: [f32; 256] = std::array::from_fn(|v| {
+        let c = f32::from(v as u8) / 255.0;
         match color {
             TextureColor::Linear => c,
             TextureColor::Srgb if c <= 0.04045 => c / 12.92,
             TextureColor::Srgb => ((c + 0.055) / 1.055).powf(2.4),
         }
-    };
-    let encode = |c: f32| -> u8 {
-        let c = c.clamp(0.0, 1.0);
-        let v = match color {
-            TextureColor::Linear => c,
-            TextureColor::Srgb if c <= 0.003_130_8 => c * 12.92,
-            TextureColor::Srgb => 1.055 * c.powf(1.0 / 2.4) - 0.055,
-        };
-        (v * 255.0 + 0.5) as u8
+    });
+    let decode = |v: u8| decoded[usize::from(v)];
+    let encode = |c: f32| match color {
+        TextureColor::Linear => encode_linear(c),
+        TextureColor::Srgb => encode_srgb(c),
     };
     let mut out = Vec::with_capacity((nw * nh * 4) as usize);
     for y in 0..nh {
@@ -919,6 +961,51 @@ fn too_large(what: &'static str, got: u64, limit: u64) -> ModelError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sRGB byte found among thresholds is the one computed with `powf`. Every
+    /// `STRIDE`th float from 0 to 1 is tried here; `JSTREAM_EVERY_FLOAT=1` tries all
+    /// of them (about a billion, for a release build).
+    #[test]
+    fn an_srgb_byte_is_found_as_computed() {
+        let stride = if std::env::var_os("JSTREAM_EVERY_FLOAT").is_some() {
+            1
+        } else {
+            9973
+        };
+        let mut bits = 0u32;
+        while bits <= 1.0f32.to_bits() {
+            let c = f32::from_bits(bits);
+            assert_eq!(encode_srgb(c), srgb_byte(c), "{c}");
+            bits += stride;
+        }
+        for c in [
+            -1.0,
+            0.0,
+            1.0,
+            2.0,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ] {
+            assert_eq!(encode_srgb(c), srgb_byte(c), "{c}");
+        }
+        // Each threshold and the float below it.
+        for v in 1..=255u8 {
+            let mut bits = 1.0f32.to_bits();
+            let (mut lo, mut hi) = (0u32, bits);
+            while lo < hi {
+                bits = lo + (hi - lo) / 2;
+                if srgb_byte(f32::from_bits(bits)) >= v {
+                    hi = bits;
+                } else {
+                    lo = bits + 1;
+                }
+            }
+            for c in [f32::from_bits(lo), f32::from_bits(lo.saturating_sub(1))] {
+                assert_eq!(encode_srgb(c), srgb_byte(c), "{c}");
+            }
+        }
+    }
 
     fn triangle(material: usize) -> Primitive {
         let v = |x, y| ModelVertex::new([x, y, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0]);

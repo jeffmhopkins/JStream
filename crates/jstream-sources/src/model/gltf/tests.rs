@@ -2,7 +2,9 @@
 //! every case is in the test and none needs a fixture on disk.
 
 use super::{Ignored, LoadError, Resources, load, load_within};
-use jstream_media::model::{AlphaMode, Model, ModelLimits, TextureEncoding};
+use jstream_media::model::{
+    AlphaMode, Model, ModelLimits, ModelTexture, TextureColor, TextureEncoding, TextureUse,
+};
 use serde_json::{Value, json};
 
 /// Files a test's `.gltf` names, and a decoder that turns any bytes into a 2x2 image of
@@ -19,7 +21,7 @@ impl Resources for Files {
             .ok_or_else(|| LoadError(format!("no file {uri}")))
     }
 
-    fn decode(&mut self, bytes: &[u8], _: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+    fn decode(&self, bytes: &[u8], _: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
         let v = bytes.first().copied().unwrap_or(0);
         Ok((2, 2, vec![v; 16]))
     }
@@ -435,7 +437,7 @@ impl Resources for Reads {
         Ok(self.0.clone())
     }
 
-    fn decode(&mut self, _: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+    fn decode(&self, _: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
         Err(LoadError(format!("no image {name}")))
     }
 }
@@ -463,7 +465,7 @@ impl Resources for Big {
         Ok(vec![0; 100 * 1024 * 1024])
     }
 
-    fn decode(&mut self, _: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+    fn decode(&self, _: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
         Err(LoadError(format!("no image {name}")))
     }
 }
@@ -502,17 +504,17 @@ fn two_spellings_of_one_file_are_read_once() {
     assert_eq!(reads.1, 1);
 }
 
-/// Counts decodes, to show the texture cap stops before decoding the 65th.
+/// Counts decodes, to show the texture cap stops before decoding any.
 #[derive(Default)]
-struct Counting(usize);
+struct Counting(std::sync::atomic::AtomicUsize);
 
 impl Resources for Counting {
     fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
         Err(LoadError(format!("no file {uri}")))
     }
 
-    fn decode(&mut self, _: &[u8], _: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
-        self.0 += 1;
+    fn decode(&self, _: &[u8], _: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok((2, 2, vec![9; 16]))
     }
 }
@@ -551,7 +553,8 @@ fn the_texture_cap_stops_before_decoding_past_it() {
     let mut counting = Counting::default();
     let err = load(&glb(&doc, &bin), &mut counting).expect_err("refused");
     assert!(err.0.contains("more than 64 textures"), "{err:?}");
-    assert_eq!(counting.0, 64);
+    // Images are decoded once every material is read, so none was.
+    assert_eq!(counting.0.into_inner(), 0);
 }
 
 #[test]
@@ -702,10 +705,123 @@ impl Resources for Wide {
         Err(LoadError(format!("no file {uri}")))
     }
 
-    fn decode(&mut self, bytes: &[u8], _: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+    fn decode(&self, bytes: &[u8], _: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
         let v = bytes.first().copied().unwrap_or(0);
         Ok((64, 32, vec![v; 64 * 32 * 4]))
     }
+}
+
+/// Refuses an image whose first byte is 0, after a wait for the first of them, so the
+/// later one fails first; decodes any other as [`Wide`] does.
+struct Failing;
+
+impl Resources for Failing {
+    fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
+        Err(LoadError(format!("no file {uri}")))
+    }
+
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        match bytes {
+            [0, 1, ..] => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                Err(LoadError(format!("{name} is broken")))
+            }
+            [0, ..] => Err(LoadError(format!("{name} is broken"))),
+            _ => Wide.decode(bytes, name),
+        }
+    }
+}
+
+/// A file of `images`, each one material's base colour, every image its own bytes.
+fn textured(images: &[[u8; 4]]) -> Vec<u8> {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let mut list = Vec::new();
+    for image in images {
+        let at = bin.len();
+        bin.extend(image);
+        let views = doc["bufferViews"].as_array_mut().expect("an array");
+        views.push(json!({ "buffer": 0, "byteOffset": at, "byteLength": 4 }));
+        list.push(json!({ "bufferView": views.len() - 1 }));
+    }
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!(list);
+    doc["textures"] = json!(
+        (0..images.len())
+            .map(|i| json!({ "source": i }))
+            .collect::<Vec<_>>()
+    );
+    doc["materials"] = json!(
+        (0..images.len())
+            .map(|i| json!({ "pbrMetallicRoughness": { "baseColorTexture": { "index": i } } }))
+            .collect::<Vec<_>>()
+    );
+    let primitive = doc["meshes"][0]["primitives"][0].clone();
+    doc["meshes"][0]["primitives"] = json!(
+        (0..images.len())
+            .map(|i| {
+                let mut p = primitive.clone();
+                p["material"] = json!(i);
+                p
+            })
+            .collect::<Vec<_>>()
+    );
+    glb(&doc, &bin)
+}
+
+/// Textures are built on several threads, and come out in the file's order, each as
+/// one built alone would be. Of two that fail, the error is the first's in that order,
+/// though the second failed sooner.
+#[test]
+fn textures_built_at_once_keep_their_order_and_the_first_error() {
+    let images: Vec<[u8; 4]> = (1..=8).map(|v| [v * 20, 0, 0, 0]).collect();
+    let (model, _) = load(&textured(&images), &mut Failing).expect("loads");
+    assert_eq!(model.textures().len(), 8);
+    for (texture, image) in model.textures().iter().zip(&images) {
+        let mut alone = ModelTexture::new(64, 32, vec![image[0]; 64 * 32 * 4], TextureColor::Srgb)
+            .expect("a texture");
+        alone.compress(TextureUse::Color);
+        assert_eq!(*texture, alone);
+    }
+    let broken = [
+        [9, 9, 9, 9],
+        [0, 1, 0, 0],
+        [9, 9, 9, 9],
+        [0, 2, 0, 0],
+        [9, 9, 9, 9],
+    ];
+    for _ in 0..4 {
+        let err = load(&textured(&broken), &mut Failing).expect_err("refused");
+        assert_eq!(err.0, "image 1 is broken");
+    }
+}
+
+/// Past the slack the memory limit leaves textures while they are read, the file is
+/// refused at the texture that takes them past it, as when built one after another.
+#[test]
+fn textures_past_the_slack_are_refused_in_order() {
+    let file = textured(&[[9, 9, 9, 9]; 6]);
+    // Each texture is 64 x 32 of BC3, 2768 bytes with its mips. Four times 8 KiB holds
+    // all six (and halving fits them in 8 KiB after); four times 3000 bytes holds four.
+    let (model, _) = load_within(
+        &file,
+        &mut Wide,
+        ModelLimits {
+            bytes: 8 << 10,
+            ..ModelLimits::DEFAULT
+        },
+    )
+    .expect("loads");
+    assert_eq!(model.textures().len(), 6);
+    let err = load_within(
+        &file,
+        &mut Wide,
+        ModelLimits {
+            bytes: 3000,
+            ..ModelLimits::DEFAULT
+        },
+    )
+    .expect_err("refused");
+    assert!(err.0.contains("textures take more than 0 MiB"), "{err:?}");
 }
 
 /// The source's `texture_size` caps a texture's longer side: one past it is halved
@@ -897,4 +1013,130 @@ fn compressed_textures_count_as_their_blocks() {
     let (kept, halvings) = load_within(&file, &mut Wide, tight).expect("loads");
     assert_eq!(halvings.1, 0, "nothing halved");
     assert_eq!(kept.textures()[0].width(), 64);
+}
+
+/// Decodes with the image source's own decoders, as the engine does.
+struct Decoders(crate::Limits);
+
+impl Resources for Decoders {
+    fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
+        Err(LoadError(format!("no file {uri}")))
+    }
+
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        let decoded = crate::image::decode::decode(bytes, name, &self.0)
+            .map_err(|err| LoadError(err.to_string()))?;
+        let rgba = decoded.frames.into_iter().next().expect("a frame").0;
+        Ok((decoded.width, decoded.height, rgba))
+    }
+}
+
+/// A `side`-square RGB PNG with detail in it, so it compresses and decodes as a
+/// painted texture does: a normal map's bumps, or colour bands with grain.
+fn detailed_png(side: u32, seed: u32, normal: bool) -> Vec<u8> {
+    let mut texels = Vec::with_capacity((side * side * 3) as usize);
+    for y in 0..side {
+        for x in 0..side {
+            let grain = (x.wrapping_mul(374_761_393)
+                ^ y.wrapping_mul(668_265_263)
+                ^ seed.wrapping_mul(2_246_822_519))
+            .wrapping_mul(3_266_489_917)
+                >> 28;
+            texels.extend(if normal {
+                [(96 + x % 64 + grain) as u8, (96 + y % 64) as u8, 250]
+            } else {
+                [
+                    ((x / 8 + seed) % 256) as u8 ^ grain as u8,
+                    (y / 8 % 256) as u8,
+                    ((x + y) / 16 % 256) as u8,
+                ]
+            });
+        }
+    }
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, side, side);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("a header");
+    writer.write_image_data(&texels).expect("written");
+    writer.finish().expect("finished");
+    png
+}
+
+/// How long a model of 21 textures of 2048 texels a side (6 of them normal maps) takes
+/// to load, with its textures compressed and without: the measure behind the loader's
+/// threads and tables. Run it in a release build:
+/// `cargo test --release -p jstream-sources textured_model_load_time -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check: prints times"]
+#[allow(
+    clippy::print_stderr,
+    reason = "the times are the measurement; --nocapture shows them"
+)]
+fn textured_model_load_time() {
+    const TEXTURES: usize = 21;
+    const NORMALS: usize = 6;
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let mut images = Vec::new();
+    for i in 0..TEXTURES {
+        let png = detailed_png(2048, i as u32, i < NORMALS);
+        let at = bin.len();
+        bin.extend(&png);
+        bin.resize(bin.len().next_multiple_of(4), 0);
+        let views = doc["bufferViews"].as_array_mut().expect("an array");
+        views.push(json!({ "buffer": 0, "byteOffset": at, "byteLength": png.len() }));
+        images.push(json!({ "bufferView": views.len() - 1, "mimeType": "image/png" }));
+    }
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!(images);
+    doc["textures"] = json!(
+        (0..TEXTURES)
+            .map(|i| json!({ "source": i }))
+            .collect::<Vec<_>>()
+    );
+    // A material for each colour texture, the first six with a normal map.
+    let materials: Vec<Value> = (NORMALS..TEXTURES)
+        .map(|i| {
+            let mut m = json!({ "pbrMetallicRoughness": { "baseColorTexture": { "index": i } } });
+            if i - NORMALS < NORMALS {
+                m["normalTexture"] = json!({ "index": i - NORMALS });
+            }
+            m
+        })
+        .collect();
+    let primitive = doc["meshes"][0]["primitives"][0].clone();
+    doc["meshes"][0]["primitives"] = json!(
+        (0..materials.len())
+            .map(|m| {
+                let mut p = primitive.clone();
+                p["material"] = json!(m);
+                p
+            })
+            .collect::<Vec<_>>()
+    );
+    doc["materials"] = json!(materials);
+    let file = glb(&doc, &bin);
+    let roomy = ModelLimits {
+        bytes: 4 << 30,
+        ..ModelLimits::DEFAULT
+    };
+    for compress_textures in [false, true] {
+        let started = std::time::Instant::now();
+        let (model, _) = load_within(
+            &file,
+            &mut Decoders(crate::Limits::default()),
+            ModelLimits {
+                compress_textures,
+                ..roomy
+            },
+        )
+        .expect("loads");
+        let bytes: u64 = model.textures().iter().map(|t| t.bytes()).sum();
+        eprintln!(
+            "compressed {compress_textures}: {:.2} s, {} textures, {} MiB",
+            started.elapsed().as_secs_f64(),
+            model.textures().len(),
+            bytes >> 20
+        );
+    }
 }
