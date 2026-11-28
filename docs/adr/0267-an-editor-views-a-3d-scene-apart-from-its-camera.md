@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0264"
+id = "ADR-0267"
 title = "An editor views a 3D scene apart from its camera"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0264: An editor views a 3D scene apart from its camera
+# ADR-0267: An editor views a 3D scene apart from its camera
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
@@ -30,7 +30,7 @@ is edited, and the viewport can be set to look through it or the camera set to w
 the viewport is.
 
 The canvas picture comes from the engine as a preview stream of the scene
-([ADR-0117 §6](0117-gpu-preview-on-the-program-stage.md)), drawn through the scene's
+([ADR-0117 §6](0117-real-time-video-thread-model.md)), drawn through the scene's
 camera with everything that moves it (camera motion, a follow camera, a live aim, a 3D
 group, a Move's glide, autofocus). An editor's view needs the engine to draw one stream
 through another camera, without changing anything else that draws the scene.
@@ -39,7 +39,7 @@ through another camera, without changing anything else that draws the scene.
 ## Decision
 
 1. **A preview stream can show its scene through an editor's view.**
-   `preview.set_view {channel, view?}` (protocol 0.201) shows an open stream of a 3D
+   `preview.set_view {channel, view?}` (protocol 0.204) shows an open stream of a 3D
    scene through `view`, a `SceneCamera`, in place of the scene's camera. Only that
    stream changes: the program, outputs, other streams of the scene and
    `scene.drawn_camera` still see the scene's camera. Nothing is stored, undone or

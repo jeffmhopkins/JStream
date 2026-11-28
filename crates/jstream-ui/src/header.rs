@@ -492,7 +492,9 @@ pub fn Header(
                         reload_project();
                     }
                     Event::CollectionFileChanged { .. } => reload_project(),
-                    Event::OutputStateChanged { output_id, state } => {
+                    Event::OutputStateChanged {
+                        output_id, state, ..
+                    } => {
                         let known = rows.try_update(|rows| {
                             rows.iter_mut()
                                 .find(|row| row.info.output_id == output_id)
@@ -1105,6 +1107,8 @@ mod tests {
             state,
             key_set: true,
             cleartext: false,
+            recording_file: None,
+            recordings_folder: None,
         }
     }
 

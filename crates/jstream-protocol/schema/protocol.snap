@@ -410,7 +410,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Shows the scene one of this session's open preview streams of a 3D scene shows\nthrough `view`, an editor's view of it (since 0.201, ADR-0264), in place of the\nscene's camera, and with nothing moving it: no camera motion, follow camera, live\naim, 3D group, Move or autofocus. Only that stream's pictures change: the program,\nevery output, every other stream of the scene and `scene.drawn_camera` still show\nthe scene's own camera, and nothing is stored or undone. A scene nested in it is\ndrawn through its own camera. Omitted `view` shows the scene through its own\ncamera again. The view lasts until `preview.show` moves the stream to another\npicture, which shows that one through its own camera, and while the scene is 2D it\nis kept but the scene is drawn as it is. Setting the view it has already succeeds\nand changes nothing. Fails with `invalid_argument` on `channel` for a channel this\nsession doesn't have open, or a stream of the program or of a source, and on\n`view` for a camera `scene.set_camera` would refuse.",
+          "description": "Shows the scene one of this session's open preview streams of a 3D scene shows\nthrough `view`, an editor's view of it (since 0.204, ADR-0267), in place of the\nscene's camera, and with nothing moving it: no camera motion, follow camera, live\naim, 3D group, Move or autofocus. Only that stream's pictures change: the program,\nevery output, every other stream of the scene and `scene.drawn_camera` still show\nthe scene's own camera, and nothing is stored or undone. A scene nested in it is\ndrawn through its own camera. Omitted `view` shows the scene through its own\ncamera again. The view lasts until `preview.show` moves the stream to another\npicture, which shows that one through its own camera, and while the scene is 2D it\nis kept but the scene is drawn as it is. Setting the view it has already succeeds\nand changes nothing. Fails with `invalid_argument` on `channel` for a channel this\nsession doesn't have open, or a stream of the program or of a source, and on\n`view` for a camera `scene.set_camera` would refuse.",
           "properties": {
             "channel": {
               "description": "The channel the stream was opened on.",
@@ -8255,6 +8255,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/OutputId",
               "description": "The output."
             },
+            "recording_file": {
+              "description": "With `active`, the file a recording output writes this run, as\n`output.status`'s `recording_file` names it (since 0.201): a folder output's\nstart picks a new one each time. Absent for every other state and kind, and\nfrom a server older than 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "state": {
               "$ref": "#/$defs/OutputState",
               "description": "Its new state."
@@ -15695,6 +15702,20 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/OutputId",
               "description": "The output reported on."
             },
+            "recording_file": {
+              "description": "The file a recording output writes while it runs, by its finished name (it is\nwritten as `<name>.part` until the output stops): for a folder output, the\nnew `JStream_<date>_<time>.<ext>` its start picked (ADR-0262). An absolute\npath on the engine's machine. Absent while the output isn't recording, for\nevery other output kind, and from a server older than 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "recordings_folder": {
+              "description": "The engine's own recordings folder, which a folder recording output with an\nempty `path` records into (ADR-0262): `JStream` in the person's Videos\nfolder (`Movies` on macOS). An absolute path on the engine's machine, so a\nclient can show it rather than guess. Reported for a `record` output only.\nAbsent when the engine has no folder of its own, and from a server older\nthan 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "state": {
               "$ref": "#/$defs/OutputState",
               "description": "Its current state."
@@ -21100,5 +21121,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.201"
+  "title": "JStream protocol 0.204"
 }

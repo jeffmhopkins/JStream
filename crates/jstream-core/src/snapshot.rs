@@ -4789,7 +4789,7 @@ struct PassCamera {
     moves: Option<Arc<CameraMoves>>,
     /// Its scene family: whose live aim turns it (ADR-0152).
     family: SceneId,
-    /// The scene whose pass it is, which an editor's view names (ADR-0264).
+    /// The scene whose pass it is, which an editor's view names (ADR-0267).
     scene: SceneId,
     /// The 3D group its family's camera rides with (ADR-0164 §5): its numbers are in
     /// that group's space, placed through the group item as each frame is drawn.
@@ -5607,7 +5607,7 @@ pub(crate) struct LiveParams {
     /// `scene.drive_camera` and `scene.aim_camera` gave its camera, drawn on top of the
     /// camera and its moves. A family without one draws its camera as it is.
     aims: BTreeMap<SceneId, crate::aim::Aim>,
-    /// An editor's view of one scene (`preview.set_view`, ADR-0264): that scene's pass
+    /// An editor's view of one scene (`preview.set_view`, ADR-0267): that scene's pass
     /// is drawn through this camera as it is, nothing moving it. Only the preview
     /// thread sets it, on its own copy, for the one stream that shows the view.
     view: Option<(SceneId, SceneCamera)>,
@@ -5744,7 +5744,7 @@ impl LiveParams {
     }
 
     /// These values with `scene` drawn through the editor's view `camera`
-    /// (ADR-0264), for one preview stream's pictures.
+    /// (ADR-0267), for one preview stream's pictures.
     pub(crate) fn with_view(&self, scene: SceneId, camera: SceneCamera) -> Self {
         Self {
             view: Some((scene, camera)),
@@ -11264,7 +11264,7 @@ fn moved_camera(
         Some(glide) => glide.camera(at).or(base)?,
         None => base?,
     };
-    // An editor's view of the scene is drawn as it is (ADR-0264): what moves the scene's
+    // An editor's view of the scene is drawn as it is (ADR-0267): what moves the scene's
     // camera doesn't move it.
     if let Some(view) = live.view_of(planned) {
         return Some(view);
@@ -12437,7 +12437,7 @@ pub(crate) mod tests {
         assert_eq!(seen(&live, "kf"), Some(moved(300.0)));
     }
 
-    /// An editor's view (ADR-0264) is what a pass of the scene it names draws through,
+    /// An editor's view (ADR-0267) is what a pass of the scene it names draws through,
     /// as it is: its camera motion doesn't move it, though it moves the scene's own
     /// camera; a view of another scene, or of a 2D scene, changes nothing; and a pass
     /// seen through a view is not noted as the scene's drawn camera.

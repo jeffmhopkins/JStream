@@ -362,7 +362,7 @@ impl Audit {
     /// and `values.set`, which carries data, not a change to the studio, and may come
     /// many times a second (ADR-0102 decision 7), `preview.report`, a view's counts
     /// once a second (ADR-0132), `preview.request_keyframe`, a decoder catching up, and
-    /// `preview.set_view`, an editor's view moving many times a second (ADR-0264).
+    /// `preview.set_view`, an editor's view moving many times a second (ADR-0267).
     pub(crate) fn records(call: &Call) -> bool {
         match call {
             Call::Action {

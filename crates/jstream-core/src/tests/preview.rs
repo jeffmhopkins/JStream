@@ -1672,7 +1672,7 @@ fn cameras() -> Vec<Edit> {
     ]
 }
 
-/// An editor's view (`preview.set_view`, ADR-0264): a scene stream the program stage
+/// An editor's view (`preview.set_view`, ADR-0267): a scene stream the program stage
 /// draws moves to the preview thread, which draws the scene with the view; the view
 /// goes with `preview.show`, and a stream with none goes back to the stage.
 #[test]

@@ -1197,9 +1197,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   for it alone to take a screenshot (0.71,
   [ADR-0096](adr/0096-item-lock-and-png-preview-frames.md)); `preview.show` (0.188) moves
   an open stream to another scene on its channel, keeping its encoder where nothing else
-  shares it, `preview.set_view` (0.201) shows a 3D scene's stream through an editor's view
+  shares it, `preview.set_view` (0.204) shows a 3D scene's stream through an editor's view
   in place of the scene's camera, for that stream alone
-  ([ADR-0264](adr/0264-an-editor-views-a-3d-scene-apart-from-its-camera.md)),
+  ([ADR-0267](adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)),
   `preview.request_keyframe` asks it for a keyframe at once, and `preview.unsubscribe`
   or the session's end closes it. Each frame is a fixed 32-byte header (channel, codec,
   keyframe, size, presentation time, `rev`) and the picture, and every hop that queues
@@ -1995,6 +1995,8 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
 - **Recordings:** a folder recording output with no folder of its own records into
   `JStream` in the person's Videos folder (`Movies` on macOS), which the apps name
   (`Engine::with_recordings_folder`); each start makes a new `JStream_<date>_<time>.mp4`.
+  `output.status` reports that folder for a `record` output and the file a running
+  recording writes (protocol 0.201), so clients show the real path.
 - **App settings:** `jstream.toml` in the platform config directory.
 - **Secrets** (stream keys, OAuth tokens) are kept in the OS credential store. On
   Linux, where no Secret Service is reachable, they are kept in a `0600` `secrets` file

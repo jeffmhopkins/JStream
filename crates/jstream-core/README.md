@@ -443,7 +443,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   draws through a camera (a nested scene's, the root's, the show scene's and a chain
   phase's) notes that camera in the frame's meter by the pass's scene
   (`DrawMeter::drew_camera`), which `scene.drawn_camera` reads, unless it draws through
-  an editor's view (`LiveParams::with_view`, ADR-0264): `moved_camera` then gives the
+  an editor's view (`LiveParams::with_view`, ADR-0267): `moved_camera` then gives the
   view itself, for the pass of the scene the view names (`PassCamera::scene`), with no
   glide, motion, aim, group or autofocus applied.
   `Shot::chain_cost` is what its
@@ -670,7 +670,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
 
 - **Preview** (`preview/`): `preview.subscribe`, `preview.unsubscribe`, `preview.show`
   (another scene on an open stream), `preview.set_view` (a 3D scene's stream through an
-  editor's view, ADR-0264) and `preview.request_keyframe`, the program
+  editor's view, ADR-0267) and `preview.request_keyframe`, the program
   mix, one scene, one of the collection's sources alone (`snapshot::plan_source`) or a
   draft source the collection doesn't hold as small pictures sent to the session that asked as binary frames
   (`Control::binary`), in H.264 on a `jstream-encode` session (software, or for one stream the program stage draws the hardware encoder) when the
@@ -3908,8 +3908,8 @@ hub's own streams draw the new scene as a keyframe.
 keyframe flag and wakes the hub (`preview_keyframe_asks_for_a_keyframe_at_once`); the
 audit log leaves it out, as it does `preview.report`.
 
-**Editor views** (`preview.set_view`, 0.201,
-[ADR-0264](../../docs/adr/0264-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
+**Editor views** (`preview.set_view`, 0.204,
+[ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
 `SessionPreviews::set_view` keeps the view on the stream with the scene it was set for
 (`PreviewStream::view`), so a view never shows another scene, and `show` clears it; a
 channel not open, or a stream of the program, a source or a draft, is `invalid_argument`
@@ -4371,7 +4371,11 @@ first free `JStream_<date>_<time>.mp4` there in the machine's local time, with `
 empty folder is the engine's own, which the host names with `with_recordings_folder`;
 an engine without one, or a folder that is not absolute on this machine, fails the
 start with `action_failed` before the output goes `starting`, and a folder that can't
-be made or written fails it after.
+be made or written fails it after. The running pipeline keeps the file it records to
+(`Running::recording`, by its finished name), so `output.status` reports it as
+`recording_file` while the output runs and the `active` `output.state_changed` names it
+too; a `record` output's status also carries the engine's own folder,
+`recordings_folder`, when the host named one (protocol 0.201).
 
 **Stream keys.** `with_key_store` injects the OS credential store
 (`jstream_platform::StreamKeyStore`). `output.set_key` checks that the output is in the
@@ -4988,7 +4992,10 @@ the inputs' latest control changes. Folder recordings' state (`Shared::recording
 ADR-0262: the engine's own recordings folder and the last recording's encoding) is a
 leaf lock: `output.start` takes it alone for the fallback encoding, then under the
 collection and gate locks to resolve an empty folder, and alone again to note the
-encoding once the recording is active, writing the file after releasing it. The live data (`Shared::data`, ADR-0171) is a leaf lock of its own: the
+encoding once the recording is active, writing the file after releasing it.
+`output.status` fills `recording_file` and `recordings_folder` after the query has
+released the collection lock, taking the gate, then the collection lock, then the
+recordings lock, each alone. The live data (`Shared::data`, ADR-0171) is a leaf lock of its own: the
 receiver's thread takes it alone to put a state message and set the watches on its key,
 `data.list` and `data.get` take it alone, outside the collection lock, a `grid`
 source's painter takes it under its own drawing lock to read its keys (on the paint
@@ -5214,7 +5221,7 @@ a client view's counts once a second, and only `profile.get` reads them
 `preview.request_keyframe`, a client's decoder catching up, which changes nothing in the studio,
 nor `preview.set_view`, an editor's view of a scene, which changes nothing in the studio
 either and may move many times a second
-([ADR-0264](../../docs/adr/0264-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
+([ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
 
 `AuditSink` is a trait because the host chooses the sink (a file in the data
 directory, memory in tests, its own view in a UI), the same kind of host-injection

@@ -792,6 +792,7 @@ mod tests {
         let stopped = Event::OutputStateChanged {
             output_id: OutputId::new("o"),
             state: OutputState::Stopped,
+            recording_file: None,
         };
         ids.held.push_back(changed("me", "req_2"));
         ids.held.push_back(stopped.clone());
@@ -809,6 +810,7 @@ mod tests {
         Event::OutputStateChanged {
             output_id: OutputId::new(format!("o{n}")),
             state: OutputState::Active,
+            recording_file: None,
         }
     }
 

@@ -492,7 +492,7 @@ impl SessionPreviews {
             if changed {
                 tracing::debug!(channel, scene = ?scene, "preview stream shows another picture");
                 *shown = scene;
-                // The new picture is seen through its own camera (ADR-0264).
+                // The new picture is seen through its own camera (ADR-0267).
                 *lock(&stream.view) = None;
             }
             changed
@@ -504,7 +504,7 @@ impl SessionPreviews {
         Ok(changed)
     }
 
-    /// `preview.set_view` (ADR-0264): the scene the stream on `channel` shows is drawn
+    /// `preview.set_view` (ADR-0267): the scene the stream on `channel` shows is drawn
     /// through `view` from its next picture, or through its own camera again for `None`,
     /// until [`show`](Self::show) moves the stream to another picture.
     ///
@@ -601,7 +601,7 @@ pub(crate) struct PreviewStream {
     settings: PreviewSettings,
     /// The scene it shows, or `None` for the program mix; `preview.show` changes it.
     scene: Mutex<Option<SceneId>>,
-    /// The editor's view it shows its scene through (`preview.set_view`, ADR-0264), with
+    /// The editor's view it shows its scene through (`preview.set_view`, ADR-0267), with
     /// the scene it was set for; `preview.show` clears it.
     view: Mutex<Option<(SceneId, SceneCamera)>>,
     /// The collection's source it shows alone instead.
@@ -718,7 +718,7 @@ impl PreviewStream {
     }
 
     /// The editor's view it shows its scene through now, with that scene, if it has one
-    /// for the scene it shows (ADR-0264).
+    /// for the scene it shows (ADR-0267).
     fn view(&self) -> Option<(SceneId, SceneCamera)> {
         let scene = self.scene()?;
         lock(&self.view)
@@ -790,7 +790,7 @@ struct Work {
     /// rather than ask again on every pass. It lasts for the stream's life, so after a
     /// one-off failure the hub keeps drawing it until the client subscribes again.
     unstaged: bool,
-    /// The live values its editor's view was last drawn with (ADR-0264): the channel's,
+    /// The live values its editor's view was last drawn with (ADR-0267): the channel's,
     /// the view, and the copy with the view, kept while neither changes so a still view
     /// is not drawn again.
     viewed: Option<Viewed>,
@@ -834,7 +834,7 @@ impl Work {
     }
 
     /// The live values to draw the stream with: the channel's `live`, with `view` when
-    /// the stream shows its scene through an editor's view (ADR-0264), the same copy
+    /// the stream shows its scene through an editor's view (ADR-0267), the same copy
     /// while neither changes.
     fn values(
         &mut self,
@@ -1618,13 +1618,13 @@ fn send_pictures(
 }
 
 /// Whether `stream` is one the program stage draws for, given its `work` so far: a
-/// stream of the program or of a scene not seen through an editor's view (ADR-0264), in
+/// stream of the program or of a scene not seen through an editor's view (ADR-0267), in
 /// H.264 when the engine has an encoder, or in JPEG or PNG (ADR-0117 §6).
 fn stageable(stream: &PreviewStream, work: Option<&Work>, can_stage: bool) -> bool {
     can_stage
         && stream.source_id.is_none()
         && stream.draft.is_none()
-        // The stage draws each scene once, through its own camera (ADR-0264).
+        // The stage draws each scene once, through its own camera (ADR-0267).
         && stream.view().is_none()
         && work.is_none_or(|work| !work.unstaged)
         && match work.map_or(stream.codec, |work| work.codec) {

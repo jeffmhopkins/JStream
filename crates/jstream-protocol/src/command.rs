@@ -1769,7 +1769,7 @@ pub enum Action {
         scene_id: Option<SceneId>,
     },
     /// Shows the scene one of this session's open preview streams of a 3D scene shows
-    /// through `view`, an editor's view of it (since 0.201, ADR-0264), in place of the
+    /// through `view`, an editor's view of it (since 0.204, ADR-0267), in place of the
     /// scene's camera, and with nothing moving it: no camera motion, follow camera, live
     /// aim, 3D group, Move or autofocus. Only that stream's pictures change: the program,
     /// every output, every other stream of the scene and `scene.drawn_camera` still show
