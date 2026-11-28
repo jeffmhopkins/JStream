@@ -710,6 +710,13 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   `scrollWidth` stays within its `clientWidth` at the dialog's width and when a
   720-wide viewport clamps the dialog; the Nearest on top check sits in front of its
   text, and the Roll field keeps room for its number.
+- **3D gizmos** (`gizmos.spec.js`): in Main given the framing camera, selecting Backdrop
+  with the Move tool shows a gizmo of three arrows; dragging the x arrow right commits one
+  revision whose `item.set_geometry` moves the centre's x past 1000 and keeps y at 540
+  and the depth at 0; R swaps the arrows for three rings, and dragging the roll ring a
+  quarter round from its right to its bottom reads `Roll +8x–9x°` while it moves and
+  commits a rotation within 3° of 90 as the next revision, with the centre kept; one undo
+  is one more revision; D and K hide the gizmo and V shows it again.
 - **Fly mode** (`fly.spec.js`): in a scene given a camera, F turns on camera mode and
   fly mode and the pill reads "fly ×1.00"; W held sends live values and shows the
   "Unsaved camera" bar with no revision, and its Save (as after each step below) sends one

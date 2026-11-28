@@ -21,6 +21,7 @@ pub mod camera;
 pub mod crop;
 pub mod drawn;
 pub mod fly;
+pub mod gizmo;
 pub mod group;
 pub mod live;
 pub mod live_aim;
@@ -73,6 +74,8 @@ const CROP_HANDLE_SIZE: f32 = 12.0;
 const GUIDE: &str = "#ff4fd8";
 /// The outline of an item under the pointer.
 const HOVER: &str = "rgba(138,180,255,0.6)";
+/// A gizmo handle under the pointer or being dragged.
+const GIZMO_LIT: &str = "#ffd84d";
 /// The outline of an item that is neither selected nor under the pointer, drawn only
 /// while the live picture isn't under the boxes, since then they are all there is to see.
 const IDLE: &str = "rgba(154,161,172,0.55)";
@@ -207,6 +210,19 @@ enum Action {
         /// The camera the scene was seen through at the press.
         view: CameraView,
     },
+    /// Drags a handle of the selected item's move or rotate gizmo in a 3D scene
+    /// (`gizmo.rs`): slides the moved items along a scene axis, or turns them by one of
+    /// their angles.
+    Gizmo {
+        /// The handle dragged.
+        handle: gizmo::Handle,
+        /// How the pointer's moves become a distance or an angle.
+        grab: gizmo::Grab,
+        /// Each moved item with its geometry when the drag started.
+        starts: Vec<(ItemId, ItemGeometry)>,
+        /// The camera the scene was seen through at the press.
+        view: CameraView,
+    },
     /// Draws a marquee from `from`: the items it touches are selected, with `base`.
     Marquee {
         /// Where the press was.
@@ -319,6 +335,10 @@ pub fn Canvas() -> impl IntoView {
     Effect::new(move |_| store_camera_controls(camera_controls.get()));
     // What a drag on an item does in a 3D scene besides sliding it on its depth plane.
     let item_pose = RwSignal::new(None::<camera::Pose>);
+    // The gizmo handle under the pointer, and the one dragged with how far it has gone,
+    // for its highlight and readout.
+    let gizmo_over = RwSignal::new(None::<gizmo::Handle>);
+    let gizmo_drag = RwSignal::new(None::<(gizmo::Handle, f64)>);
     // Fly mode, camera mode's look-around mode (`fly.rs`): the keys fly the camera and
     // the mouse turns it. The keys held, the wheel's scale of the scene's own speed, the
     // time of the last frame while the keys fly (`None` when no frame is coming), and
@@ -1065,6 +1085,40 @@ pub fn Canvas() -> impl IntoView {
             .collect()
     };
 
+    // The gizmo the selection shows in a 3D scene: the move arrows with the Move tool,
+    // the rings with the Turn tool, none in camera mode, with the Depth tool, in crop
+    // mode or while a locked item is selected.
+    let gizmo_kind = move |current: &Layout, selection: &[(ItemId, ItemGeometry)]| {
+        if current.camera.is_none()
+            || camera_mode.get_untracked()
+            || flying.get_untracked()
+            || crop_mode.get_untracked()
+            || selection.is_empty()
+            || selection.iter().any(|(id, _)| current.is_locked(id))
+        {
+            return None;
+        }
+        match item_pose.get_untracked() {
+            None => Some(gizmo::Kind::Move),
+            Some(camera::Pose::Turn) => Some(gizmo::Kind::Rotate),
+            Some(camera::Pose::Depth) => None,
+        }
+    };
+    // The gizmo handle under `point`, on the primary selected item, with the camera it
+    // is seen through.
+    let gizmo_handle_at = move |current: &Layout,
+                                fit: Viewport,
+                                point: Point|
+          -> Option<(gizmo::Handle, CameraView)> {
+        let selection = selected_boxes(current);
+        let kind = gizmo_kind(current, &selection)?;
+        let view = seen_in(current)?;
+        let (_, primary) = selection.first()?;
+        let shown = gizmo::gizmo(kind, primary, &view, fit.canvas_len(gizmo::ARM_PX))?;
+        let handle = gizmo::handle_at(&shown, point, fit.canvas_len(gizmo::GRAB_PX))?;
+        Some((handle, view))
+    };
+
     // The canvas point under a pointer at client coordinates `x`, `y`, measured from
     // the frame wherever the pointer is.
     let canvas_at = move |x: i32, y: i32| -> Option<(Viewport, Point)> {
@@ -1085,79 +1139,90 @@ pub fn Canvas() -> impl IntoView {
     let pointer_at = move |event: &ev::PointerEvent| canvas_at(event.client_x(), event.client_y());
 
     // Starts a drag: captures the pointer and remembers what it does.
-    let start = move |event: &ev::PointerEvent,
-                      point: Point,
-                      mut action: Action,
-                      current: &Layout| {
-        let moving: Vec<ItemId> = match &action {
-            Action::One { item_id, .. } | Action::Crop { item_id, .. } => vec![item_id.clone()],
-            Action::Group(gesture) => gesture.starts.iter().map(|(id, _)| id.clone()).collect(),
-            Action::Pose { starts, .. } => starts.iter().map(|(id, _)| id.clone()).collect(),
-            Action::Marquee { .. } | Action::Orbit { .. } => Vec::new(),
-        };
-        // In a 3D scene a move follows the pointer on the moved box's depth plane, so
-        // the gesture starts from the plane point under the press.
-        let seen = seen_in(current);
-        let plane = match (&mut action, seen) {
-            (Action::One { gesture, .. }, Some(view)) if gesture.kind == GestureKind::Move => {
-                let start = gesture.start;
-                camera::on_plane(&start, &view, point).map(|origin| {
-                    gesture.origin = origin;
-                    (view, start)
-                })
-            }
-            (Action::Group(gesture), Some(view)) if gesture.kind == GroupKind::Move => {
-                gesture.starts.first().map(|(_, g)| *g).and_then(|start| {
+    let start =
+        move |event: &ev::PointerEvent, point: Point, mut action: Action, current: &Layout| {
+            let moving: Vec<ItemId> = match &action {
+                Action::One { item_id, .. } | Action::Crop { item_id, .. } => vec![item_id.clone()],
+                Action::Group(gesture) => gesture.starts.iter().map(|(id, _)| id.clone()).collect(),
+                Action::Pose { starts, .. } | Action::Gizmo { starts, .. } => {
+                    starts.iter().map(|(id, _)| id.clone()).collect()
+                }
+                Action::Marquee { .. } | Action::Orbit { .. } => Vec::new(),
+            };
+            // In a 3D scene a move follows the pointer on the moved box's depth plane, so
+            // the gesture starts from the plane point under the press.
+            let seen = seen_in(current);
+            let plane = match (&mut action, seen) {
+                (Action::One { gesture, .. }, Some(view)) if gesture.kind == GestureKind::Move => {
+                    let start = gesture.start;
                     camera::on_plane(&start, &view, point).map(|origin| {
                         gesture.origin = origin;
                         (view, start)
                     })
-                })
+                }
+                (Action::Group(gesture), Some(view)) if gesture.kind == GroupKind::Move => {
+                    gesture.starts.first().map(|(_, g)| *g).and_then(|start| {
+                        camera::on_plane(&start, &view, point).map(|origin| {
+                            gesture.origin = origin;
+                            (view, start)
+                        })
+                    })
+                }
+                _ => None,
+            };
+            let selected = chosen.get_untracked();
+            let targets = SnapTargets::new(
+                current.canvas,
+                current
+                    .seen_boxes(&selected)
+                    .filter(|(id, _)| !moving.contains(id))
+                    .map(|(_, geometry)| geometry),
+            );
+            if let Some(element) = area.get_untracked() {
+                let _captured = element.set_pointer_capture(event.pointer_id());
             }
-            _ => None,
+            active.set(match &action {
+                Action::One { gesture, .. } => Some(Active::One(gesture.kind)),
+                Action::Crop { .. } => Some(Active::Crop),
+                Action::Group(gesture) => Some(Active::Group(gesture.kind)),
+                Action::Marquee { .. }
+                | Action::Orbit { .. }
+                | Action::Pose { .. }
+                | Action::Gizmo { .. } => None,
+            });
+            gizmo_drag.set(match &action {
+                Action::Gizmo { handle, .. } => Some((*handle, 0.0)),
+                _ => None,
+            });
+            // A box drag opens a gesture, so the output follows it before the drop. On a
+            // keyframe scene its values are the keyframe's (protocol 0.53, #846): they name
+            // the keyframe, as its commit does.
+            let gesture = match (&action, session, current.scene.as_ref()) {
+                (
+                    Action::One { .. }
+                    | Action::Crop { .. }
+                    | Action::Group(_)
+                    | Action::Pose { .. }
+                    | Action::Gizmo { .. },
+                    Some(session),
+                    Some((scene_id, _)),
+                ) => {
+                    // Unique for the session, so a remounted canvas never reuses one.
+                    session.get().map(|open| {
+                        let id = GestureId::new(studio.fresh_id(&open, "drag"));
+                        live::Live::new(id, scene_id.clone(), session, problem)
+                    })
+                }
+                _ => None,
+            };
+            live.set_value(gesture);
+            drag.set_value(Some(Drag {
+                action,
+                pointer: Pointer::new(point),
+                targets,
+                plane,
+            }));
         };
-        let selected = chosen.get_untracked();
-        let targets = SnapTargets::new(
-            current.canvas,
-            current
-                .seen_boxes(&selected)
-                .filter(|(id, _)| !moving.contains(id))
-                .map(|(_, geometry)| geometry),
-        );
-        if let Some(element) = area.get_untracked() {
-            let _captured = element.set_pointer_capture(event.pointer_id());
-        }
-        active.set(match &action {
-            Action::One { gesture, .. } => Some(Active::One(gesture.kind)),
-            Action::Crop { .. } => Some(Active::Crop),
-            Action::Group(gesture) => Some(Active::Group(gesture.kind)),
-            Action::Marquee { .. } | Action::Orbit { .. } | Action::Pose { .. } => None,
-        });
-        // A box drag opens a gesture, so the output follows it before the drop. On a
-        // keyframe scene its values are the keyframe's (protocol 0.53, #846): they name
-        // the keyframe, as its commit does.
-        let gesture = match (&action, session, current.scene.as_ref()) {
-            (
-                Action::One { .. } | Action::Crop { .. } | Action::Group(_) | Action::Pose { .. },
-                Some(session),
-                Some((scene_id, _)),
-            ) => {
-                // Unique for the session, so a remounted canvas never reuses one.
-                session.get().map(|open| {
-                    let id = GestureId::new(studio.fresh_id(&open, "drag"));
-                    live::Live::new(id, scene_id.clone(), session, problem)
-                })
-            }
-            _ => None,
-        };
-        live.set_value(gesture);
-        drag.set_value(Some(Drag {
-            action,
-            pointer: Pointer::new(point),
-            targets,
-            plane,
-        }));
-    };
 
     // Moves the shown 3D scene's camera by `change`, unsaved and live on output: a wheel
     // turn, or a flight in fly mode. `false` when no 3D scene is shown.
@@ -1420,6 +1485,22 @@ pub fn Canvas() -> impl IntoView {
             start(&event, point, action, &current);
             return;
         }
+        // A handle of the selected item's gizmo in a 3D scene moves or turns every
+        // unlocked selected item by it.
+        if let Some((handle, view)) = gizmo_handle_at(&current, fit, point)
+            && let Some((_, primary)) = selection.first()
+            && let Some(grab) =
+                gizmo::grab(handle, primary, &view, point, fit.canvas_len(gizmo::ARM_PX))
+        {
+            let action = Action::Gizmo {
+                handle,
+                grab,
+                starts: selection,
+                view,
+            };
+            start(&event, point, action, &current);
+            return;
+        }
         let Some(hit) = hit(&current, point) else {
             let base = if shift {
                 chosen.get_untracked()
@@ -1511,6 +1592,16 @@ pub fn Canvas() -> impl IntoView {
             }
             if hovered.get_untracked().is_some() {
                 hovered.set(None);
+            }
+            return;
+        }
+        let over = gizmo_handle_at(&current, fit, point).map(|(handle, _)| handle);
+        if gizmo_over.get_untracked() != over {
+            gizmo_over.set(over);
+        }
+        if over.is_some() {
+            if cursor.get_untracked() != "grab" {
+                cursor.set("grab");
             }
             return;
         }
@@ -1616,6 +1707,29 @@ pub fn Canvas() -> impl IntoView {
                     show(placed);
                 }
             }
+            Action::Gizmo {
+                handle,
+                grab,
+                starts,
+                view,
+            } => {
+                let at = current.pointer.follow(point, event.shift_key());
+                if let Some(amount) = gizmo::amount(grab, view, at, fit.scale) {
+                    let placed: Vec<(ItemId, ItemGeometry)> = starts
+                        .iter()
+                        .filter_map(|(id, g)| {
+                            Some((id.clone(), gizmo::apply(*handle, *g, amount)?))
+                        })
+                        .collect();
+                    gizmo_drag.set(Some((*handle, amount)));
+                    if !placed.is_empty() {
+                        live.with_value(|l| {
+                            l.iter().for_each(|l| l.show(placed.clone(), Vec::new()));
+                        });
+                        show(placed);
+                    }
+                }
+            }
             Action::Marquee { from, to, base } => {
                 *to = point;
                 marquee.set(Some((*from, *to)));
@@ -1689,6 +1803,7 @@ pub fn Canvas() -> impl IntoView {
         };
         drag.set_value(None);
         active.set(None);
+        gizmo_drag.set(None);
         guides.set(Vec::new());
         marquee.set(None);
         let (starts, crop_starts): live::Values = match finished.action {
@@ -1726,7 +1841,7 @@ pub fn Canvas() -> impl IntoView {
                 vec![(item_id, start)],
             ),
             Action::Group(gesture) => (gesture.starts, Vec::new()),
-            Action::Pose { starts, .. } => (starts, Vec::new()),
+            Action::Pose { starts, .. } | Action::Gizmo { starts, .. } => (starts, Vec::new()),
         };
         let moved: Vec<(ItemId, ItemGeometry)> = preview.with_untracked(|shown| {
             shown
@@ -2460,6 +2575,122 @@ pub fn Canvas() -> impl IntoView {
         }
     };
 
+    // The primary selected item's move or rotate gizmo in a 3D scene (`gizmo.rs`): an
+    // arrow or a ring per axis in its colour, the one under the pointer or dragged
+    // highlighted, and during a drag a readout of how far it has gone.
+    let gizmo_view = move || {
+        let fit = viewport.get()?;
+        // Tracked, so the gizmo follows the tools and the selection.
+        let _tools = (
+            camera_mode.get(),
+            item_pose.get(),
+            flying.get(),
+            crop_mode.get(),
+        );
+        let view = seen_now()?;
+        let geometry = *shown_selection().first()?;
+        let kind = layout.with(|l| {
+            let l = l.as_ref()?;
+            let selection: Vec<(ItemId, ItemGeometry)> =
+                chosen.get().into_iter().map(|id| (id, geometry)).collect();
+            gizmo_kind(l, &selection)
+        })?;
+        let shown = gizmo::gizmo(kind, &geometry, &view, fit.canvas_len(gizmo::ARM_PX))?;
+        let dragged = gizmo_drag.get();
+        let lit = dragged.map(|(h, _)| h).or_else(|| gizmo_over.get());
+        let head = fit.canvas_len(11.0);
+        let origin = shown.origin;
+        let parts = shown
+            .parts
+            .into_iter()
+            .map(|part| {
+                let axis = match part.handle {
+                    gizmo::Handle::Arrow(axis) | gizmo::Handle::Ring(axis) => axis,
+                };
+                let colour = if lit == Some(part.handle) {
+                    GIZMO_LIT
+                } else {
+                    axis.colour()
+                };
+                let lines = part
+                    .lines
+                    .iter()
+                    .map(|line| {
+                        let points = line.iter().fold(String::new(), |mut points, at| {
+                            points.push_str(&format!("{},{} ", at.x, at.y));
+                            points
+                        });
+                        view! {
+                            <polyline
+                                points=points
+                                fill="none"
+                                stroke=colour
+                                stroke-width="2.5"
+                                stroke-linejoin="round"
+                                vector-effect="non-scaling-stroke"
+                            />
+                        }
+                    })
+                    .collect_view();
+                // An arrow's head points along it; one seen end-on is a dot.
+                let tip = part.tip.map(|tip| {
+                    let (dx, dy) = (tip.x - origin.x, tip.y - origin.y);
+                    let length = (dx * dx + dy * dy).sqrt();
+                    if length < head {
+                        return view! {
+                            <circle
+                                cx=tip.x
+                                cy=tip.y
+                                r=head * 0.45
+                                fill=colour
+                            />
+                        }
+                        .into_any();
+                    }
+                    let (ux, uy) = (dx / length, dy / length);
+                    let (bx, by) = (tip.x - ux * head, tip.y - uy * head);
+                    let (px, py) = (-uy * head * 0.45, ux * head * 0.45);
+                    let points = format!(
+                        "{},{} {},{} {},{}",
+                        tip.x + ux * head * 0.3,
+                        tip.y + uy * head * 0.3,
+                        bx + px,
+                        by + py,
+                        bx - px,
+                        by - py
+                    );
+                    view! { <polygon points=points fill=colour /> }.into_any()
+                });
+                view! { <g class="gizmo-handle">{lines}{tip}</g> }
+            })
+            .collect_view();
+        let readout = dragged.map(|(handle, amount)| {
+            pill(
+                fit,
+                gizmo::readout(handle, amount),
+                origin.x,
+                origin.y + fit.canvas_len(gizmo::ARM_PX),
+                12.0,
+                GIZMO_LIT,
+            )
+        });
+        Some(view! {
+            <g class="gizmo">
+                {parts}
+                <circle
+                    cx=origin.x
+                    cy=origin.y
+                    r=fit.canvas_len(3.5)
+                    fill="#fff"
+                    stroke="#1d1d21"
+                    stroke-width="1"
+                    vector-effect="non-scaling-stroke"
+                />
+                {readout}
+            </g>
+        })
+    };
+
     // The selection's chrome: one item's handles and readout, or the group's dashed box,
     // handles and readout.
     let selection_chrome = move || {
@@ -2762,6 +2993,7 @@ pub fn Canvas() -> impl IntoView {
                     {boxes}
                     {guide_lines}
                     {selection_chrome}
+                    {gizmo_view}
                     {marquee_box}
                 </svg>
             </div>
@@ -2785,7 +3017,7 @@ pub fn Canvas() -> impl IntoView {
                         if plain { "true" } else { "false" }
                     }
                     title=move || if shows_3d() {
-                        "Move (V) · drag slides an item on its depth plane · Ctrl-drag: toward or away from the camera · Alt-drag: orbit the camera"
+                        "Move (V) · drag slides an item on its depth plane · its arrows slide it along x, y or z · Ctrl-drag: toward or away from the camera · Alt-drag: orbit the camera"
                     } else {
                         "Move / resize (V) · Shift: half speed or add to selection · Ctrl: no snap while moving, stretch on handles · Alt on a handle: crop"
                     }
@@ -2829,7 +3061,7 @@ pub fn Canvas() -> impl IntoView {
                         class="canvas-tool"
                         aria-label="Turn"
                         aria-pressed=move || pressed(!camera_mode.get() && item_pose.get() == Some(camera::Pose::Turn))
-                        title="Turn (R) · drag sideways turns an item, up and down tilts it"
+                        title="Turn (R) · its rings turn an item about one axis · drag elsewhere sideways turns it, up and down tilts it"
                         on:click=move |_| {
                             camera_mode.set(false);
                             item_pose.set(Some(camera::Pose::Turn));
