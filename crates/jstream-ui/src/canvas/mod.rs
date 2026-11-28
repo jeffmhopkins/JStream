@@ -75,7 +75,7 @@ const CROP_HANDLE_SIZE: f32 = 12.0;
 const GUIDE: &str = "#ff4fd8";
 /// The outline of an item under the pointer.
 const HOVER: &str = "rgba(138,180,255,0.6)";
-/// The object of the sole selected model item picked in the Sources panel (ADR-0263),
+/// The object of the sole selected model item picked in the Sources panel (ADR-0268),
 /// with what its gizmo and box need: its model's source and settings, its box at rest in
 /// fractions of the model's, and its pose as shown.
 #[derive(Clone, Debug, PartialEq)]
@@ -255,7 +255,7 @@ enum Action {
         view: CameraView,
     },
     /// Drags a handle of the gizmo of a model's object picked in the Sources panel
-    /// (ADR-0263): slides its offset along one of the model's axes, or turns it by one of
+    /// (ADR-0268): slides its offset along one of the model's axes, or turns it by one of
     /// its angles, live through its model's `object_poses` setting.
     ObjectGizmo(Box<ObjectDrag>),
     /// Draws a marquee from `from`: the items it touches are selected, with `base`.
@@ -375,7 +375,7 @@ pub fn Canvas() -> impl IntoView {
     let gizmo_over = RwSignal::new(None::<gizmo::Handle>);
     let gizmo_drag = RwSignal::new(None::<(gizmo::Handle, f64)>);
     // An object's pose while its gizmo drags it, and after the drop until the collection
-    // has it (ADR-0263): the item, the object's name and its pose.
+    // has it (ADR-0268): the item, the object's name and its pose.
     let object_live = RwSignal::new(None::<(ItemId, String, Pose)>);
     // The object picked in the Sources panel, while its model item is the only one
     // selected.
@@ -1974,7 +1974,7 @@ pub fn Canvas() -> impl IntoView {
                 return;
             }
             // An object's pose commits as one `source.set_settings`, ending the gesture its
-            // live values opened: one undo step (ADR-0263).
+            // live values opened: one undo step (ADR-0268).
             Action::ObjectGizmo(drag) => {
                 let ObjectDrag { picked, pose, .. } = *drag;
                 let gesture = live.with_value(Clone::clone);
@@ -2890,7 +2890,7 @@ pub fn Canvas() -> impl IntoView {
         })
     };
 
-    // The box of the object picked in the Sources panel, at its pose as shown (ADR-0263).
+    // The box of the object picked in the Sources panel, at its pose as shown (ADR-0268).
     let picked_box = move || {
         let picked = picked_object.get()?;
         let view = seen_now()?;

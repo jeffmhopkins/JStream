@@ -10,7 +10,7 @@
 //! and `rotation_deg` about the item's own normal. A ring's drag adds to that one angle,
 //! so it is exactly a turn about the drawn ring for the item it is drawn on.
 //!
-//! An object of a model picked in the Sources panel (ADR-0263) has the same gizmo on its
+//! An object of a model picked in the Sources panel (ADR-0268) has the same gizmo on its
 //! own [`Frame`]: arrows along the model's axes as the item places them, which slide its
 //! offset, and rings about the gimbal axes of its own tilt, turn and roll, carried into
 //! the scene the same way.
@@ -19,7 +19,7 @@
 //! sends the moved geometry, or the object's pose, as any other drag (live values, one
 //! commit on release).
 //!
-//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0094-scene-cameras.md, docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md
+//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0094-scene-cameras.md, docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md
 
 use crate::canvas::transform::Point;
 use crate::object_poses::Pose;
@@ -238,7 +238,7 @@ impl Frame {
         }
     }
 
-    /// The frame of a model's object (ADR-0263) whose centre is at `origin` in the
+    /// The frame of a model's object (ADR-0268) whose centre is at `origin` in the
     /// scene: `axes` are the model's x, y and z as the item places them, each the scene
     /// vector of one of the model's pixels, and `rotation_deg` the object's own tilt, turn
     /// and roll. Its arrows are along those axes and its rings about the gimbal axes of
@@ -565,7 +565,7 @@ pub fn apply(handle: Handle, start: ItemGeometry, amount: f64) -> Option<ItemGeo
     Some(moved)
 }
 
-/// `start`, an object's pose (ADR-0263), moved by `amount` of `handle` on `frame`: its
+/// `start`, an object's pose (ADR-0268), moved by `amount` of `handle` on `frame`: its
 /// offset slid along an arrow's axis by that many scene pixels, in the model's pixels, or
 /// its angle turned that many degrees (kept within ±180°).
 pub fn apply_pose(handle: Handle, start: Pose, amount: f64, frame: &Frame) -> Pose {

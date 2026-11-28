@@ -427,11 +427,11 @@ struct Look {
     textures: Vec<ShownTexture>,
     /// The source the model reflects.
     reflection: Option<SourceId>,
-    /// Where its named objects stand within it (ADR-0263), in the model's pixels.
+    /// Where its named objects stand within it (ADR-0268), in the model's pixels.
     poses: Vec<(String, ObjectPose)>,
 }
 
-/// The `object_poses` setting (ADR-0263), which the engine has checked against its
+/// The `object_poses` setting (ADR-0268), which the engine has checked against its
 /// type: each named object's offset, in the model's pixels, and its angles. Settings
 /// saved before it existed have none.
 fn object_poses(settings: &Settings) -> Vec<(String, ObjectPose)> {

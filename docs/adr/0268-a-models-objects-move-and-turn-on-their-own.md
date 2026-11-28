@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0263"
+id = "ADR-0268"
 title = "A model's objects move and turn on their own"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0263: A model's objects move and turn on their own
+# ADR-0268: A model's objects move and turn on their own
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted

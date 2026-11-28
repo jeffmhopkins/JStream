@@ -429,7 +429,7 @@ fn model_to_scene(
     })
 }
 
-/// The gizmo frame of one object of a model item at `pose` (ADR-0263): its posed centre
+/// The gizmo frame of one object of a model item at `pose` (ADR-0268): its posed centre
 /// in the scene, and the model's axes as the item places them. `None` when the item
 /// draws no single model or the placement isn't valid.
 pub fn object_frame(
@@ -452,7 +452,7 @@ pub fn object_frame(
     super::gizmo::Frame::object(origin, axes, pose.rotation)
 }
 
-/// The edges of one object's box at `pose` (ADR-0263), turned and moved as the engine
+/// The edges of one object's box at `pose` (ADR-0268), turned and moved as the engine
 /// draws the object, as SVG path data like [`object_edges`]. `None` when a corner is
 /// behind the camera or the placement isn't valid.
 pub fn posed_object_edges(

@@ -841,7 +841,7 @@ pub struct Studio {
     /// The object of a model item the pointer is over in the Sources panel, by its
     /// index in [`Self::objects`]: the canvas shows that object's box.
     pub hovered_object: RwSignal<Option<(ItemId, usize)>>,
-    /// The object of a model item picked in the Sources panel (ADR-0263), by its name:
+    /// The object of a model item picked in the Sources panel (ADR-0268), by its name:
     /// while that item is the one selected, the Inspector edits the object's pose and
     /// the canvas's gizmo moves it. Any other selection lets it go.
     pub selected_object: RwSignal<Option<(ItemId, String)>>,
@@ -1397,7 +1397,7 @@ impl Studio {
         self.selection.set(next);
     }
 
-    /// Selects the model item `item_id` alone and its object `name` (ADR-0263).
+    /// Selects the model item `item_id` alone and its object `name` (ADR-0268).
     pub fn select_object(&self, item_id: ItemId, name: String) {
         self.select_items([item_id.clone()]);
         self.selected_object.set(Some((item_id, name)));

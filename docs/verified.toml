@@ -945,10 +945,10 @@ stamp = { hash = "b3:a1b61e848724b465", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:bb29b13aa73f3452", by = "agent:claude@session_016ERA9mo5DEBTfSnbDSx5n6", note = "U1 after merging main at f0cb974 (#301 close handshake, #324 browser error event, #247 --ui-dir, #373 asset paths): Binary streams bullet holds at 0.20 (main still 0.19); server and ws_web changes from main don't touch the frame path" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:a9b9ee5978f3c53c", by = "agent:claude", note = "Re-read: the protocol bump to 0.202 adds one setting type, consistent with the section's additive versioning and kind-descriptor description. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:faff46c6c53c21c8", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:f21abffa8b2b170b", by = "agent:claude", note = "Re-read: the protocol bump to 0.202 adds one setting type, consistent with the section's additive versioning and kind-descriptor description. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:cb9551c5ccd6efba", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/activity.rs"]
 stamp = { hash = "b3:6b71548f3a460259", by = "agent:claude", note = "Agent activity now leaves out the desktop hotkeys client via the new jstream_protocol::HOTKEYS_CLIENT_NAME; re-read the section, it holds (wording added where it names the activity filter or the hotkeys client)" }
@@ -1038,7 +1038,7 @@ stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re
 stamp = { hash = "b3:0abc1408609095ff", by = "agent:claude", note = "Edited: since 0.99 item.set_timing and the three easings; mock and fixtures match" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/kind.rs"]
-stamp = { hash = "b3:f0e5ea17394eae50", by = "agent:claude", note = "Re-read: the protocol bump to 0.202 adds one setting type, consistent with the section's additive versioning and kind-descriptor description." }
+stamp = { hash = "b3:57db83ad47be5129", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/lib.rs"]
 stamp = { hash = "b3:f66e7be11c9579c8", by = "agent:claude", note = "Re-read: the protocol bump to 0.202 adds one setting type, consistent with the section's additive versioning and kind-descriptor description." }
@@ -1110,7 +1110,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Proto
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "Re-read and edited: adds values.set, values.list and values.changed (0.78, ADR-0102) as runtime state never saved nor undone, beside the pack commands; the mock answers them as the engine Review round 1: bind_problem now refuses a hotkey-bound values.set with a bad name or oversized value, the protocol README's values paragraph says so, values.rs's doc says pages will read values in part 2, and the mock gained a values test; the paragraph still holds." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read: the protocol bump to 0.202 adds one setting type, consistent with the section's additive versioning and kind-descriptor description. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:3be94b5104fdb5f0", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: the YouTube bullet says that since 0.38 a running output's audience comes in the youtube.stats event and the query lists it with the day's quota estimate, by which audience reads slow and stop first (ADR-0041 §3, §5), the chat rate following with chat polling; its protocol README input changed by B1's version-paragraph wording only; matches the README, the schema snapshots and the examples; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's parity fixture text into the protocol README's Contents (display capture screen, a webcam with its paired input), which this section doesn't describe; the body, snapshots and sources came in unchanged, so the YouTube bullet holds" }
@@ -3516,7 +3516,7 @@ stamp = { hash = "b3:e377cd1ec7217983", by = "agent:claude", note = "Server bull
 stamp = { hash = "b3:bfa973e45abbebf9", by = "agent:claude-audio-picker", note = "Re-read: tools.rs only adds capture.targets guidance for audio_input and desktop_audio device targets" }
 
 ["CRATE-jstream-media#purpose"."body"]
-stamp = { hash = "b3:251cc49090edf5cd", by = "agent:claude", note = "Re-read the 3D models bullet: added Model::with_object_poses and ObjectPose (ADR-0263), which pose an unrigged model's named objects about their box centres and keep the file's bounds and objects." }
+stamp = { hash = "b3:0a732e0033bb64f4", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-media#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-media"]
 stamp = { hash = "b3:18137b74917731cc" }
@@ -3540,7 +3540,7 @@ stamp = { hash = "b3:1d2c5fbae960d299" }
 stamp = { hash = "b3:e9781e5c790d4f08", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["CRATE-jstream-media#purpose"."file:crates/jstream-media/src/model.rs"]
-stamp = { hash = "b3:2ff229019af6c6bc", by = "agent:claude", note = "Re-read the 3D models bullet: added Model::with_object_poses and ObjectPose (ADR-0263), which pose an unrigged model's named objects about their box centres and keep the file's bounds and objects." }
+stamp = { hash = "b3:330930a9b09fe8ea", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-media#purpose"."file:crates/jstream-media/src/model/pick.rs"]
 stamp = { hash = "b3:29d8d416c70d0f18", by = "agent:claude", note = "Primitive now carries its node's and mesh's names (Primitive::names); 3D models bullet says so" }
@@ -3585,7 +3585,7 @@ stamp = { hash = "b3:c69287ef170e0374", by = "agent:r9bzj2", note = "Re-read aft
 stamp = { hash = "b3:58e5f293bd798f39", by = "agent:f6b", note = "Edited for fmp4's VideoConfig (avc1/avcC, hvc1/hvcC complete arrays, av01/av1C), the ftyp brands, the per-codec first-keyframe rule, HevcDecoderConfig::to_bytes_complete, and removed HEVC/AV1 in MP4 from Not yet. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
 
 ["CRATE-jstream-mux#purpose"."dep:crates/jstream-media/README.md#purpose"]
-stamp = { hash = "b3:251cc49090edf5cd", by = "agent:claude", note = "Re-read: depends on media's purpose, whose change only adds per-object model poses; nothing here uses models." }
+stamp = { hash = "b3:0a732e0033bb64f4", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-mux#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-mux"]
 stamp = { hash = "b3:cc699c75167f9edd" }
@@ -3717,7 +3717,7 @@ stamp = { hash = "b3:4dd2ed0785be217e" }
 stamp = { hash = "b3:adeff21649840b2b", by = "agent:claude", note = "This branch: UserFolder::Videos, RECORDINGS_DIR and LAST_RECORDING_FILE. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["CRATE-jstream-platform#purpose"."dep:crates/jstream-media/README.md#purpose"]
-stamp = { hash = "b3:251cc49090edf5cd", by = "agent:claude", note = "Re-read: depends on media's purpose, whose change only adds per-object model poses; nothing here uses models." }
+stamp = { hash = "b3:0a732e0033bb64f4", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-platform#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-platform"]
 stamp = { hash = "b3:ee2cb26ac3f01c54", by = "agent:vcam-242", note = "depends_on, the VcamSink 'registering is the app's job' and paths.rs citations and lib.rs's doc now cite ADR-0066, which keeps registration in the app and the data-folder rule; crate-map dep changed only by the same swap" }
@@ -4818,16 +4818,16 @@ stamp = { hash = "b3:67ec83c0550e4875", by = "agent:claude", note = "This branch
 stamp = { hash = "b3:1783d2b84f435d63", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:a9b9ee5978f3c53c", by = "agent:claude", note = "Re-read: 0.202 is an additive minor; snapshots regenerated with the new param type and version, old clients unaffected. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:faff46c6c53c21c8", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:f21abffa8b2b170b", by = "agent:claude", note = "Re-read: 0.202 is an additive minor; snapshots regenerated with the new param type and version, old clients unaffected. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:cb9551c5ccd6efba", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read: 0.202 is an additive minor; snapshots regenerated with the new param type and version, old clients unaffected. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:3be94b5104fdb5f0", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#contents-calls"."body"]
 stamp = { hash = "b3:1aa4cc033a8a89e4", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
@@ -4842,7 +4842,7 @@ stamp = { hash = "b3:d5d383e84ebb65b1", by = "agent:recordings-thread", note = "
 stamp = { hash = "b3:0abc1408609095ff", by = "agent:claude", note = "Edited: item.set_timing in the command list and ItemOverride's timing since 0.99; KeyframeTiming and Bezier exported" }
 
 ["CRATE-jstream-protocol#contents-calls"."file:crates/jstream-protocol/src/kind.rs"]
-stamp = { hash = "b3:f0e5ea17394eae50", by = "agent:claude", note = "Re-read Kinds and settings: ParamType gained object_poses (0.202); the bullet names ParamType and its checks generally, still true." }
+stamp = { hash = "b3:57db83ad47be5129", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-protocol#contents-calls"."file:crates/jstream-protocol/src/plugin.rs"]
 stamp = { hash = "b3:6cb703ab4a561160", by = "agent:claude", note = "events list names pairing.asked and pairing.ask_ended (0.193); plugin.rs places pairing.answer under never like pairing.start" }
@@ -4887,7 +4887,7 @@ stamp = { hash = "b3:db97a2e123937010", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re-read against error.rs, id.rs and version.rs: added ShowId to the client-chosen IDs; EntityKind::Show needs no mention here; PROTOCOL_VERSION described generically." }
 
 ["CRATE-jstream-protocol#contents-errors"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read: the version bump to 0.202 changes no error code or its wording. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:3be94b5104fdb5f0", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#contents-geometry"."body"]
 stamp = { hash = "b3:f51db24756c732a2", by = "agent:claude", note = "lens_blur listed beside CameraView::blur_at (ADR-0223); camera.rs exports it and view() uses it for a fixed-aperture camera." }
@@ -4968,7 +4968,7 @@ stamp = { hash = "b3:64afda8ae42e8f88", by = "agent:wave-owner", note = "Renumbe
 stamp = { hash = "b3:f66e7be11c9579c8", by = "agent:claude", note = "Re-read: the new param type follows the additive minor-bump rule this section states; lib.rs only re-exports the MAX_OBJECT_* constants." }
 
 ["CRATE-jstream-protocol#design"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read: the new param type follows the additive minor-bump rule this section states; lib.rs only re-exports the MAX_OBJECT_* constants. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:3be94b5104fdb5f0", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#encoder-profiles"."body"]
 stamp = { hash = "b3:7fa91f8463ac660e", by = "agent:f6b", note = "Edited: every codec streams (HEVC/AV1 via enhanced RTMP) and records to MP4; ranges, defaults and the output.start failure on a missing encoder unchanged. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
@@ -5037,10 +5037,10 @@ stamp = { hash = "b3:fceeb10f75609450", by = "agent:claude-timelines", note = "R
 stamp = { hash = "b3:63f5f776809ecbaf", by = "agent:claude-timelines", note = "Re-read after #1171 round 1: B1 (route_audio and the meters read the drawn copy, so a child a switched keyframe hides is silent, with an engine test), N2 (no Move when program is the scene's own family), N1 engine tests (cue, seek, hotkey); section Drawing bullet now covers a switched scene on program through its own keyframe scene, matching ADR-0116 decision 3." }
 
 ["CRATE-jstream-protocol#kinds"."body"]
-stamp = { hash = "b3:7ce840807f54e280", by = "agent:claude", note = "Added object_poses (since 0.202) to the parameter types: a map of object names to offset and rotation, with MAX_OBJECT_POSES, MAX_OBJECT_NAME, MAX_OBJECT_OFFSET and MAX_OBJECT_ROTATION." }
+stamp = { hash = "b3:67c6a587078fe3fc", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-protocol#kinds"."file:crates/jstream-protocol/src/kind.rs"]
-stamp = { hash = "b3:f0e5ea17394eae50", by = "agent:claude", note = "Added object_poses (since 0.202) to the parameter types: a map of object names to offset and rotation, with MAX_OBJECT_POSES, MAX_OBJECT_NAME, MAX_OBJECT_OFFSET and MAX_OBJECT_ROTATION." }
+stamp = { hash = "b3:57db83ad47be5129", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-protocol#kinds"."file:crates/jstream-protocol/src/settings.rs"]
 stamp = { hash = "b3:12085313843efe02", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to kind.rs, settings.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
@@ -5196,7 +5196,7 @@ stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re
 stamp = { hash = "b3:0abc1408609095ff", by = "agent:claude", note = "Re-read against ADR-0129 (keyframe timing in switches into a keyframe, item.set_timing, ease_in/hold/cubic_bezier, protocol 0.99 and schema 9 placeholders); holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/kind.rs"]
-stamp = { hash = "b3:f0e5ea17394eae50", by = "agent:claude", note = "Re-read the contents list: ParamType::ObjectPoses and the MAX_OBJECT_* bounds sit in kind.rs, which Kinds describes; the list's crate-level claims still hold." }
+stamp = { hash = "b3:57db83ad47be5129", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/lib.rs"]
 stamp = { hash = "b3:f66e7be11c9579c8", by = "agent:claude", note = "Re-read the contents list: ParamType::ObjectPoses and the MAX_OBJECT_* bounds sit in kind.rs, which Kinds describes; the list's crate-level claims still hold." }
@@ -5268,7 +5268,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Addit
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "New file in this PR: names, sizes, prefix_covers, SharedValue and the limits. It is described in the shared-values section, which covers it; the Purpose text holds." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read the contents list: ParamType::ObjectPoses and the MAX_OBJECT_* bounds sit in kind.rs, which Kinds describes; the list's crate-level claims still hold. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:3be94b5104fdb5f0", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: contents list youtube.stats among the queries and events and AudienceStatsInfo, QuotaInfo and StatsPolling in youtube.rs; the version paragraph says 0.38 for YouTube audience stats and, after review B1, that 0.34 to 0.37 are assigned to other open bumps (#629, #642, #682, #653), which the PR API confirms are open, with only #653 on wave/m1-3; matches event.rs, query.rs, youtube.rs, lib.rs, version.rs and the fixtures; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's Contents text on the parity fixture (a display capture screen never placed for no-audio cases, a webcam with its paired input); event.rs, fixtures.rs, lib.rs, query.rs, version.rs and youtube.rs came in unchanged, so the youtube contents and 0.38 version text hold" }
@@ -5331,13 +5331,13 @@ stamp = { hash = "b3:26ea7e2a977f5c8b", by = "agent:release-thread", note = "mer
 stamp = { hash = "b3:abc973f4355bada5", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to history.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#versions"."body"]
-stamp = { hash = "b3:1ada11e29eb5b131", by = "agent:claude", note = "Version line now reads 0.202 for object_poses (ADR-0263) ahead of main's 0.201 recording_file entry, merged from main. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
+stamp = { hash = "b3:44f466555fc6e5e6", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/pack.rs"]
 stamp = { hash = "b3:a917a113335c2bb5", by = "agent:narrow-hot-sections", note = "Split out of #purpose (fresh on main): the PROTOCOL_VERSION changelog that ended the Geometry bullet, moved unchanged as its own paragraph. Its text and files are those it was verified against there; covers narrowed to version.rs, pack.rs, the modules its text names; #purpose still covers all of src/**" }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Version line now reads 0.202 for object_poses (ADR-0263) ahead of main's 0.201 recording_file entry, merged from main. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
+stamp = { hash = "b3:3be94b5104fdb5f0", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
 
 ["CRATE-jstream-protocol#video-mixes"."body"]
 stamp = { hash = "b3:3e94b7834ed65fd5", by = "agent:grok", note = "Re-read the divisor sentence. fps_divisor is relative to the base rate, 30 by default or 60 after canvas.set_frame_rate, so 60 doubles every mix." }
@@ -6843,7 +6843,7 @@ stamp = { hash = "b3:978d925ff849ccba", by = "agent:claude", note = "contents ad
 stamp = { hash = "b3:d8e958873d7d4f75", by = "agent:lane-d", note = "Added UiSettingsView and Server::ui_settings: the host reads UI settings and watches for changes; the purpose list (ui_settings.rs) still holds." }
 
 ["CRATE-jstream-sources#purpose"."body"]
-stamp = { hash = "b3:206e26ef8ff27b19", by = "agent:claude", note = "Added object_poses to the model kind's bullet: live, advanced, group Objects, offsets in stand-in px converted to model units, rigged models unposed (ADR-0263)." }
+stamp = { hash = "b3:68f034ab5a10b158", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-sources#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-sources"]
 stamp = { hash = "b3:2479fd3ec2ea0017", by = "agent:claude", note = "Adds the midi_particles kind (#1224's note particles) beside the other ADR-0137 MIDI kinds: same input and channel settings, same CPU painter at 30 fps that settles while nothing moves. The crate map's jstream-sources row and the kinds list now name it" }
@@ -6954,10 +6954,10 @@ stamp = { hash = "b3:92cc5f61a6cc09f4", by = "agent:claude", note = "Model bulle
 stamp = { hash = "b3:94723dde5a9ee054", by = "agent:claude", note = "Model bullet now lists the texture slots and ShownTexture (material, node or mesh name); glTF names reach Primitive::names" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/mod.rs"]
-stamp = { hash = "b3:293e6ceecf9ad9b0", by = "agent:claude", note = "Added object_poses to the model kind's bullet: live, advanced, group Objects, offsets in stand-in px converted to model units, rigged models unposed (ADR-0263)." }
+stamp = { hash = "b3:827bebb1c0f254f2", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/tests.rs"]
-stamp = { hash = "b3:71662610298a89dd", by = "agent:claude", note = "Added object_poses to the model kind's bullet: live, advanced, group Objects, offsets in stand-in px converted to model units, rigged models unposed (ADR-0263)." }
+stamp = { hash = "b3:d756735f03504c94", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/page_api.rs"]
 stamp = { hash = "b3:509723931fa8733c", by = "agent:claude", note = "LiveData now gives texts(input), each message's JSON text made once on first ask and shared; the browser feed sends that text and compares messages by DataText::same. Updated the LiveData bullet and the page_api_data paragraph to say so and to name benches/page_data.rs; entries/get_from/changes text still holds." }
@@ -7098,7 +7098,7 @@ stamp = { hash = "b3:67cb3de4e6103ee0", by = "agent:help-about", note = "Re-read
 stamp = { hash = "b3:b0fabe46ab68dffb" }
 
 ["CRATE-jstream-ui#canvas"."body"]
-stamp = { hash = "b3:d70363ce0f27da45", by = "agent:claude", note = "Gizmos bullet: handles drawn on gizmo::Frame (Frame::item, camera::object_frame via Frame::object), Action::ObjectGizmo with apply_pose, live through Live::show_edits, committed by model::commit_edits, posed box from posed_object_edges." }
+stamp = { hash = "b3:c7d88a13fc206320", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#canvas"."dep:docs/adr/0022-item-transform-and-canvas.md"]
 stamp = { hash = "b3:af178dd41ff64ab0" }
@@ -7107,7 +7107,7 @@ stamp = { hash = "b3:af178dd41ff64ab0" }
 stamp = { hash = "b3:ff923b70ae781b73" }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/camera.rs"]
-stamp = { hash = "b3:15380889cff14ca8", by = "agent:claude", note = "Gizmos bullet: handles drawn on gizmo::Frame (Frame::item, camera::object_frame via Frame::object), Action::ObjectGizmo with apply_pose, live through Live::show_edits, committed by model::commit_edits, posed box from posed_object_edges." }
+stamp = { hash = "b3:04913094d00bf750", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/crop.rs"]
 stamp = { hash = "b3:0d5a4398d75a02a3", by = "agent:3d-groups", note = "Re-read the 3D scenes and crop paragraphs: crop.rs changed only a test SceneInfo initialiser. The canvas still outlines and drags a group's item as one box; outlining a 3D group by its children (ADR-0164 §6) is a follow-up, so nothing here is wrong." }
@@ -7119,22 +7119,22 @@ stamp = { hash = "b3:1a5171b59eb73762", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:e1584c2fdd6f49fe", by = "agent:look-around-thread", note = "Merged the train's live-aim keyboard hold text with the Fly mode bullet; both re-read against mod.rs, live_aim.rs and fly.rs" }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/gizmo.rs"]
-stamp = { hash = "b3:cb2e390429432ac4", by = "agent:claude", note = "Gizmos bullet: handles drawn on gizmo::Frame (Frame::item, camera::object_frame via Frame::object), Action::ObjectGizmo with apply_pose, live through Live::show_edits, committed by model::commit_edits, posed box from posed_object_edges." }
+stamp = { hash = "b3:11ffd2721e6c7408", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/group.rs"]
 stamp = { hash = "b3:a729afb2ccc6feea", by = "agent:claude-ui-features", note = "Whole PR against wave/m1-3: rewrote the intro (group.rs added; model.rs lays out), 'Selecting and dragging' (Shift-click add/remove, marquee from canvas or margin, Ctrl+A, double click shows the Inspector, pointer followed over .canvas-view via client coordinates; the canvas tools stop pointerdown and dblclick so neither reaches the canvas), arrow nudges of every selected box, added 'Several selected' (group.rs: dashed box 4px out, knob at 42px, readout 12px below via group_readout_text, scale from the far side keeping aspect unless Ctrl, down to MIN_GROUP_SIZE 20, a corner by the larger change, rotate about the bounds centre with 45-degree Ctrl steps, group move snapping its bounds via snap_bounds unless rotated) and 'Crop' (not built: needs source.sizes). Undoable edits: model::set_geometry is one batch with an item.set_geometry per item; Awaiting counts in-flight commits; mod.rs's show() replaces only a gesture's own items so a nudge in flight stays drawn; a failed commit now drops its own geometries unless a later gesture replaced them (N5), as the new sentence says. transform.rs only made with_box pub(crate); snap.rs gained Bounds::around/meets and snap_bounds. The wave merge (studio mode, #304) touched none of these files." }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/live.rs"]
-stamp = { hash = "b3:cde7849204df59f9", by = "agent:claude", note = "Gizmos bullet: handles drawn on gizmo::Frame (Frame::item, camera::object_frame via Frame::object), Action::ObjectGizmo with apply_pose, live through Live::show_edits, committed by model::commit_edits, posed box from posed_object_edges." }
+stamp = { hash = "b3:e370dacef3ba9265", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/live_aim.rs"]
 stamp = { hash = "b3:a5ad680026f05fb2", by = "agent:issues-thread", note = "Re-read after merging the train: the live aim paragraph says a button holds its axis from one drive on press to one stop on release, pointer captured and let go on pointerup, pointercancel or lostpointercapture, never on leave, and Space or Enter holds it (repeats ignored) until keyup or blur (#1707); matches live_aim.rs." }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:a4de8e0564762a41", by = "agent:claude", note = "Gizmos bullet: handles drawn on gizmo::Frame (Frame::item, camera::object_frame via Frame::object), Action::ObjectGizmo with apply_pose, live through Live::show_edits, committed by model::commit_edits, posed box from posed_object_edges." }
+stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/model.rs"]
-stamp = { hash = "b3:028f0b85a530bf94", by = "agent:claude", note = "Gizmos bullet: handles drawn on gizmo::Frame (Frame::item, camera::object_frame via Frame::object), Action::ObjectGizmo with apply_pose, live through Live::show_edits, committed by model::commit_edits, posed box from posed_object_edges." }
+stamp = { hash = "b3:76502d54ecb8de44", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/monitor.rs"]
 stamp = { hash = "b3:30b296a585fd26dd", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train changed neither canvas/ nor this text; the preview paragraph (moving the open stream with preview.show, Stream::showing after preview::SETTLE, the skip asking preview.request_keyframe) and the monitor sentence still match preview.rs, mod.rs and monitor.rs" }
@@ -7155,7 +7155,7 @@ stamp = { hash = "b3:8207aab1afa325b5", by = "agent:claude", note = "The preview
 stamp = { hash = "b3:6815581f86e0828c", by = "agent:claude-crop-ui", note = "Re-read against the whole PR. Body: the Crop bullet (crop mode from the tool, C or the menu; V, Move, Escape and a scene switch leave it; Alt crops on the box's handles; amber chrome and the ghost; the readout's crop, cropped and no source size yet, and with no size the box's handles resize as usual, review N1) and Layout::sized. crop.rs (new): Picture::of over ItemGeometry::content with flips and fill clipping, CropGesture in the rotated frame clamped to the extent and MIN_SIZE, settled, clear and readout. mod.rs: Action::Crop, single_handle (crop handles on the picture; without a picture the box's handles resize, with Alt too), on_move, end and cancel, the keys, the drawing and the toolbar. model.rs: CanvasItem.crop and source_size, Layout::sized and item, and the commit's crops after its geometries in one ends_gesture batch. live.rs: Values carries crops, so live.set sends item.set_crop beside item.set_geometry. transform.rs: rotate and from_local are pub(crate) for crop.rs, otherwise unchanged." }
 
 ["CRATE-jstream-ui#design"."body"]
-stamp = { hash = "b3:03545c3eb2326743", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all. | kept from the merged side: the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
+stamp = { hash = "b3:e6143c696f5ab5fb", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | kept from the merged side: the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
 
 ["CRATE-jstream-ui#design"."dep:crates/jstream-control/README.md#design"]
 stamp = { hash = "b3:040bda13012e92c5", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
@@ -7179,7 +7179,7 @@ stamp = { hash = "b3:a1522a5c39a7a3bf", by = "agent:mappings-thread", note = "Re
 stamp = { hash = "b3:3017b6184ed2062d", by = "agent:claude", note = "#1566: full-res desktop preview now gated on host::own_engine (moved from browse.rs's local_engine), so a desktop app on a remote engine sizes to the stage; restage acts only on the newest resize timeout. Re-read against that" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/camera.rs"]
-stamp = { hash = "b3:15380889cff14ca8", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:04913094d00bf750", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/crop.rs"]
 stamp = { hash = "b3:0d5a4398d75a02a3", by = "agent:3d-groups", note = "Re-read the scene Properties dialog and Duplicate scene paragraphs; added the Share the 3D space check and the Moves with picker (anchor_choices, scene.set_camera_anchor after the camera) and that a scene copy keeps its camera anchor as the copy of its item, as clipboard.rs does. Other covered files changed only test SceneInfo initialisers." }
@@ -7191,22 +7191,22 @@ stamp = { hash = "b3:1a5171b59eb73762", by = "agent:claude", note = "Scanned the
 stamp = { hash = "b3:e1584c2fdd6f49fe", by = "agent:look-around-thread", note = "After merging the alpha.13 train: session, events and state choices unchanged by fly mode" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/gizmo.rs"]
-stamp = { hash = "b3:cb2e390429432ac4", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:11ffd2721e6c7408", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/group.rs"]
 stamp = { hash = "b3:a729afb2ccc6feea", by = "agent:claude-ui-features", note = "Whole PR against wave/m1-3: the Selection bullet is rewritten for store.rs's Selection.also (primary item plus others, with_items/toggled, reconcile promoting the next item) and sources.rs highlighting every selected row with Shift-click toggling. Canvas files (mod.rs with multi-select, marquee, group gestures, the tools' dblclick stop, per-item preview and dropping a failed commit's geometries; group.rs; model.rs; snap.rs; transform.rs) are described in #canvas, and nothing here names them beyond the Selection bullet. style.css from this PR: only .stage-overlay overflow: visible. Merge of wave/m1-3 (#304): the body adds the Studio mode bullet and six panels with Transitions in the Workspace bullet, and style.css adds the .studio, .preset and .inline-label rules, all through classes, so the Styles/CSP bullet (no inline style, font-src self) still holds." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/live.rs"]
-stamp = { hash = "b3:cde7849204df59f9", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:e370dacef3ba9265", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/live_aim.rs"]
 stamp = { hash = "b3:a5ad680026f05fb2", by = "agent:issues-thread", note = "Re-read after merging the train (#1707): the live aim buttons capture the pointer and take Space/Enter; no design choice (connecting, state, styles, CSP) changes, and the buttons set no style attribute." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:a4de8e0564762a41", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/model.rs"]
-stamp = { hash = "b3:028f0b85a530bf94", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:76502d54ecb8de44", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/monitor.rs"]
 stamp = { hash = "b3:30b296a585fd26dd", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train's #1759 changed this section's text (dock bands: dock::Edge, Zone::Bottom(n), EdgeView's .new-band strip, Arrangement::tidy; links, toasts, settings errors and About's facts keeping the browser's menu), not canvas/ or projector.rs; the studio-mode monitor and Projectors bullets hold with this PR's preview.show moves and keyframe requests" }
@@ -7278,7 +7278,7 @@ stamp = { hash = "b3:44e1c0b2c52b494b", by = "agent:mappings-thread", note = "Re
 stamp = { hash = "b3:dc0d2acec7063c0f", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): the workspace bullet's bands and the chrome.rs bullet hold beside the train's design text; re-read. | kept from the merged side: Re-read: a new Design bullet explains chrome.rs (window contextmenu swallow, chrome::swallow, TEXT, selectstart and the captured pointerdown clear, Menus::open leaving text fields to the browser)." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/object_poses.rs"]
-stamp = { hash = "b3:5c5d249bc6c85902", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:5a1e0e1bd95d09b4", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/pairing.rs"]
 stamp = { hash = "b3:a39702d83a2ed3cb", by = "agent:claude", note = "Settings › Devices: allowNetwork applies at once and answers why not; the restart notes are gone for both switches; checked the pairing.rs and host.rs text. | kept from the merged side: desktop global field list has announce and setAnnounce; the Pairing paragraph describes the checkbox as pairing.rs builds it (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
@@ -7332,7 +7332,7 @@ stamp = { hash = "b3:5200ad1639fb5998", by = "agent:claude", note = "A folder re
 stamp = { hash = "b3:37432ca6939a64aa", by = "agent:issues-thread", note = "Edited EditDrag paragraph: after a refused live.set the drag sends no more, so the refusal shows once" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/inspector.rs"]
-stamp = { hash = "b3:e9e4ec427aea273b", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:89211e2b598197b2", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/item_map.rs"]
 stamp = { hash = "b3:7865b772a80c17d7", by = "agent:claude-mapping-ui", note = "Updated Controller learn, Map control, Mapping mode and Mapping targets for the mode per mapping, one override and any offsets per target, set_enabled, the Audio tab, row_context on number fields and default_prevented, something_in_front, pointer capture and pointercancel, and ui_scale::pointer for the row menu and the drag; read each against the code" }
@@ -7383,7 +7383,7 @@ stamp = { hash = "b3:ddc71649629df74f", by = "agent:release-alpha13", note = "It
 stamp = { hash = "b3:4ec64e495f8be469", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/properties.rs"]
-stamp = { hash = "b3:27e9879c0eb7eed1", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:cc3e23efae71a471", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/ptz.rs"]
 stamp = { hash = "b3:42f7f7ac7487d951", by = "agent:release-alpha13", note = "Review round 1 (B1, B2, N1, N3): the pad stops a drive when the focus leaves it or the window, Near and Far stop on cancel, blur, leaving manual and cleanup, stops go to the camera driven, and the camera list saves one at a time; the PTZ panel bullet now lists the new stops. | merge: The alpha.13 train merged #1716, #1714, #1735, #1738, #1740, #1697, #1708, #1705, #1681, #1709, #1742 into this section's inputs. Re-read: each PR's added lines here are in the merged text, apart from protocol versions renumbered in order (checked line by line against every PR head), and no conflict resolution or merge fix contradicts it." }
@@ -7449,7 +7449,7 @@ stamp = { hash = "b3:6214130ac830b4e0", by = "agent:show-integrator", note = "Th
 stamp = { hash = "b3:619402a04ea67cf6", by = "agent:claude", note = "Edited the scene-row menu, Filters panel and nested-scene bullets: Edit filters… opens Properties/Scene properties on Filters (open_filters), Properties and Edit filters lead, Sources backs out of a nested scene via holder/step_trail; re-read the rest, holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:8130f81c84b5e751", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:1a0ad42f3d77f86b", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/stats.rs"]
 stamp = { hash = "b3:39b2900e7da4d722", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
@@ -7494,7 +7494,7 @@ stamp = { hash = "b3:076299ee126c849d" }
 stamp = { hash = "b3:d53f81d7653d743a", by = "agent:release-alpha13", note = "Added Control PTZ cameras on the Devices page, the ptzCameras and setPtzCameras globals, and the PTZ panel bullet, checked against ptz_cameras.rs, host.rs and panels/ptz.rs. | merge: The alpha.13 train merged #1716, #1714, #1735, #1738, #1740, #1697, #1708, #1705, #1681, #1709, #1742 into this section's inputs. Re-read: each PR's added lines here are in the merged text, apart from protocol versions renumbered in order (checked line by line against every PR head), and no conflict resolution or merge fix contradicts it." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/store.rs"]
-stamp = { hash = "b3:a83aeab466f17afc", by = "agent:claude", note = "Sources panel paragraph: a click on an object's row picks it (select_object, picked_object) and Selecting items drops it; the properties form summarises object_poses with Reset all." }
+stamp = { hash = "b3:592a572aa6a398ae", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/ui_scale.rs"]
 stamp = { hash = "b3:66b0d58e3bbe08ee", by = "agent:claude", note = "Re-read with ui_scale.rs: the new UI scale bullet (UiScale, STEPS, the browser's storage, webview zoom in the app, CSS zoom and --ui-scale in a browser, css/rect/pointer/window_size where things are placed by the pointer, pixel_ratio for streams) and host.rs's set_desktop_zoom match the code; style.css only adds the menu-scale rules and divides vh/vw by --ui-scale." }
@@ -7521,7 +7521,7 @@ stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the 
 stamp = { hash = "b3:b21d7fa5b17d1358", by = "agent:claude", note = "Re-read: no new module, state store or style mechanism; the Save bar is a style.css class like the keyframe banner, no inline style | merge: #1816 added the data trigger form (style.css selectors shared with .midi-trigger-form, keys-and-midi spec and its README entry); re-read, nothing in this section about the camera Save bar changes | kept from the merged side: Re-read: the design choices hold; the data trigger form reuses the trigger-new layout and the When::Midi path to bindings, Learn polls notes beside controls, and no new dependency or context was added" }
 
 ["CRATE-jstream-ui#purpose"."body"]
-stamp = { hash = "b3:1abc87411129290b", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:6f7a2d537aca3503", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-ui"]
 stamp = { hash = "b3:8b72f650cbef12f9" }
@@ -7542,7 +7542,7 @@ stamp = { hash = "b3:a1522a5c39a7a3bf", by = "agent:mappings-thread", note = "Re
 stamp = { hash = "b3:3017b6184ed2062d", by = "agent:claude", note = "#1566: full-res desktop preview now gated on host::own_engine (moved from browse.rs's local_engine), so a desktop app on a remote engine sizes to the stage; restage acts only on the newest resize timeout. Re-read against that" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/camera.rs"]
-stamp = { hash = "b3:15380889cff14ca8", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:04913094d00bf750", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/crop.rs"]
 stamp = { hash = "b3:0d5a4398d75a02a3", by = "agent:3d-groups", note = "Re-read the store and scene Properties bullets: Collection still carries SceneInfo as reported, now with camera_anchor, and the dialog's edits stay tested natively (a new test covers the share switch and anchor). The covered files' other changes are test initialisers." }
@@ -7554,22 +7554,22 @@ stamp = { hash = "b3:1a5171b59eb73762", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:e1584c2fdd6f49fe", by = "agent:look-around-thread", note = "After merging the alpha.13 train: crate summary still holds; fly mode lives in the Canvas section" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/gizmo.rs"]
-stamp = { hash = "b3:cb2e390429432ac4", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:11ffd2721e6c7408", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/group.rs"]
 stamp = { hash = "b3:a729afb2ccc6feea", by = "agent:claude-ui-features", note = "Contents still holds for the whole PR: the Store bullet names the Selection (store.rs's new also list is below this level); the Canvas bullet's 'draws the selected scene's item boxes ... edits their geometry with the pointer and the keyboard' covers mod.rs's multi-select, marquee and group gestures, group.rs, the tools' dblclick stop, the per-item preview and a failed commit dropping its geometries; sources.rs's Shift-click is within Scenes and sources in Design; model.rs, snap.rs and transform.rs changes are internal to the canvas. The wave merge added the studio.rs line in Panels, which is wave's own text." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/live.rs"]
-stamp = { hash = "b3:cde7849204df59f9", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:e370dacef3ba9265", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/live_aim.rs"]
 stamp = { hash = "b3:a5ad680026f05fb2", by = "agent:issues-thread", note = "Re-read after merging the alpha.13 train: live_aim.rs only changes how its buttons hold and release an axis (#1707); the crate's purpose, layering and contents list still hold." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:a4de8e0564762a41", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/model.rs"]
-stamp = { hash = "b3:028f0b85a530bf94", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:76502d54ecb8de44", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/monitor.rs"]
 stamp = { hash = "b3:30b296a585fd26dd", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train's #1759 rewrote this section's Dock and Workspace bullets (each outer Edge holds bands as many as are in use; stacks decided again on a ResizeObserver), checked against dock.rs and workspace.rs, and left canvas/ and projector.rs alone; the Canvas bullet's Monitor of the program or any scene, which this PR moves with preview.show, still holds" }
@@ -7641,7 +7641,7 @@ stamp = { hash = "b3:44e1c0b2c52b494b", by = "agent:mappings-thread", note = "Re
 stamp = { hash = "b3:dc0d2acec7063c0f", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): the Dock bullet combines the bands with the train's Show layout; the Workspace bullet combines the ResizeObserver with the Show panel's Run view; the Menus bullet adds chrome.rs after the train's Keys and MIDI triggers bullet. | kept from the merged side: Re-read: the Menus bullet now lists chrome.rs; app.rs installs it, lib.rs declares it, tree.rs's tool bar and dialog.rs swallow with it." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/object_poses.rs"]
-stamp = { hash = "b3:5c5d249bc6c85902", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:5a1e0e1bd95d09b4", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/pairing.rs"]
 stamp = { hash = "b3:a39702d83a2ed3cb", by = "agent:claude", note = "host.rs allow_network now answers None or a problem string and pairing.rs drops the restart notes; the purpose list still holds. | kept from the merged side: host.rs desktop_announce and set_announce, pairing.rs AnnounceSetting under NetworkAccessSetting (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
@@ -7695,7 +7695,7 @@ stamp = { hash = "b3:5200ad1639fb5998", by = "agent:claude", note = "Re-read: th
 stamp = { hash = "b3:37432ca6939a64aa", by = "agent:issues-thread", note = "gesture.rs stops sending live values after the first refusal; purpose holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/inspector.rs"]
-stamp = { hash = "b3:e9e4ec427aea273b", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:89211e2b598197b2", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/item_map.rs"]
 stamp = { hash = "b3:7865b772a80c17d7", by = "agent:claude-mapping-ui", note = "The purpose bullets name the same modules; map_target.rs and map_control.rs gained modes, Bypass and the Audio tab, which the design entries describe; re-read against the changed files, holds" }
@@ -7746,7 +7746,7 @@ stamp = { hash = "b3:ddc71649629df74f", by = "agent:release-alpha13", note = "It
 stamp = { hash = "b3:4ec64e495f8be469", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/properties.rs"]
-stamp = { hash = "b3:27e9879c0eb7eed1", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:cc3e23efae71a471", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/ptz.rs"]
 stamp = { hash = "b3:42f7f7ac7487d951", by = "agent:release-alpha13", note = "Review round 1 (B1, B2, N1, N3): the pad stops a drive when the focus leaves it or the window, Near and Far stop on cancel, blur, leaving manual and cleanup, stops go to the camera driven, and the camera list saves one at a time; the module bullets still hold. | merge: The alpha.13 train merged #1716, #1714, #1735, #1738, #1740, #1697, #1708, #1705, #1681, #1709, #1742 into this section's inputs. Re-read: each PR's added lines here are in the merged text, apart from protocol versions renumbered in order (checked line by line against every PR head), and no conflict resolution or merge fix contradicts it." }
@@ -7812,7 +7812,7 @@ stamp = { hash = "b3:6214130ac830b4e0", by = "agent:show-integrator", note = "Th
 stamp = { hash = "b3:619402a04ea67cf6", by = "agent:claude", note = "item_menu.rs, scene_properties.rs, source_properties.rs, scenes.rs and sources.rs changed behaviour (Edit filters opens Properties on Filters, menu order, Sources back-out) but not what each module is; the module list holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:8130f81c84b5e751", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:1a0ad42f3d77f86b", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/stats.rs"]
 stamp = { hash = "b3:39b2900e7da4d722", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -7857,7 +7857,7 @@ stamp = { hash = "b3:076299ee126c849d" }
 stamp = { hash = "b3:d53f81d7653d743a", by = "agent:release-alpha13", note = "Host detection names desktop_ptz_cameras and set_ptz_cameras; module bullets for ptz_cameras.rs and panels/ptz.rs. | merge: The alpha.13 train merged #1716, #1714, #1735, #1738, #1740, #1697, #1708, #1705, #1681, #1709, #1742 into this section's inputs. Re-read: each PR's added lines here are in the merged text, apart from protocol versions renumbered in order (checked line by line against every PR head), and no conflict resolution or merge fix contradicts it." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/store.rs"]
-stamp = { hash = "b3:a83aeab466f17afc", by = "agent:claude", note = "Added the Object poses module (object_poses.rs) to the contents, and the picked object to the Inspector and properties-form entries (ADR-0263); the rest of the list still matches the files changed." }
+stamp = { hash = "b3:592a572aa6a398ae", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/ui_scale.rs"]
 stamp = { hash = "b3:66b0d58e3bbe08ee", by = "agent:claude", note = "Re-read with the UI scale: the purpose still holds; ui_scale.rs is one more module of the UI, and the pointer conversions in menu, dialog, workspace, number, learn, events, sequence and canvas change no purpose." }
@@ -8679,7 +8679,7 @@ stamp = { hash = "b3:ab8694d38ae655c8", by = "agent:claude", note = "Merged the 
 stamp = { hash = "b3:66e66b9efb65bfcd", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#inspector"]
-stamp = { hash = "b3:e2cf9fe2fb064ab3", by = "agent:claude", note = "Re-read against the OB-12 and new IN-13 rows: the walkthrough's scene steps don't touch model objects and still hold." }
+stamp = { hash = "b3:419c402ab284c6c9", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#menus"]
 stamp = { hash = "b3:c4b1df27b03af988", by = "agent:preview-toggle", note = "Added two sentences on Disable/Enable live preview from the canvas right-click menu; the rest of the section is untouched by the change." }
@@ -8688,7 +8688,7 @@ stamp = { hash = "b3:c4b1df27b03af988", by = "agent:preview-toggle", note = "Add
 stamp = { hash = "b3:e8fcc2e69060d66e", by = "agent:claude", note = "Re-read: step 4 only says to watch meters and mute or set a fader; the mixer's right-click mapping (UI-FEATURES#mixer) isn't described here" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#objects"]
-stamp = { hash = "b3:db2971d308ce0821", by = "agent:claude", note = "Re-read against the OB-12 and new IN-13 rows: the walkthrough's scene steps don't touch model objects and still hold." }
+stamp = { hash = "b3:bc0560828af8d231", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#scenes"]
 stamp = { hash = "b3:33f6aacd5f22551a", by = "agent:claude", note = "Upstream CM-02/03/04, SC-11, OB-01 and OB-10 changed menu order, Edit filters opening Properties on Filters and the Sources back-out button; this walkthrough names New scene, Add source, Copy/Paste, Duplicate scene and Pop out, none of which moved; holds" }
@@ -9477,7 +9477,7 @@ stamp = { hash = "b3:b21d7fa5b17d1358", by = "agent:claude", note = "Re-read: no
 stamp = { hash = "b3:e9175ca26f4bc080", by = "agent:claude-mapping-ui", note = "Added to the control-button bullet that a mapping is an Offset or an Override on a segmented control and that a bypassed mapping is dimmed and struck through with a --warn pill; read against style.css's .map-row, .map-bypass and button.learn.bypassed" }
 
 ["UI-DESIGN#forms"."file:crates/jstream-ui/src/panels/properties.rs"]
-stamp = { hash = "b3:27e9879c0eb7eed1", by = "agent:claude", note = "Re-read: the object_poses control is a plain text summary and a small (sm) Reset all button inside the standard .field.prop layout; no new form styling." }
+stamp = { hash = "b3:cc3e23efae71a471", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-DESIGN#forms"."file:crates/jstream-ui/style.css"]
 stamp = { hash = "b3:b21d7fa5b17d1358", by = "agent:claude", note = "Re-read: no form styles changed | merge: #1816 added the data trigger form (style.css selectors shared with .midi-trigger-form, keys-and-midi spec and its README entry); re-read, nothing in this section about the camera Save bar changes | kept from the merged side: style.css: the data trigger form takes the MIDI form's inline field widths; its fields are labelled inputs and selects as this section describes, with the reason a trigger is refused shown under it, and Next disabled until it is valid" }
@@ -9537,7 +9537,7 @@ stamp = { hash = "b3:076299ee126c849d", by = "agent:claude-ui-features", note = 
 stamp = { hash = "b3:52e8b7d8b0f457d1", by = "agent:claude", note = "Re-read against hover 3D bounding boxes (camera::bounds_edges, object_edges) and the Sources object rows (SourceObjects, hovered_object, object_row); CV-15 and OB-12 and the README text match the code" }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/camera.rs"]
-stamp = { hash = "b3:15380889cff14ca8", by = "agent:claude", note = "Re-read the 3D tools paragraph: added that a picked model object takes the gizmo, its arrows on the model's axes and rings about its own centre, one undo step of object_poses." }
+stamp = { hash = "b3:04913094d00bf750", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/crop.rs"]
 stamp = { hash = "b3:0d5a4398d75a02a3", by = "agent:3d-groups", note = "Re-read this section's rows for the covered file: its only change is camera_anchor: None in test SceneInfo initialisers (protocol 0.125), so no feature it describes changed." }
@@ -9549,22 +9549,22 @@ stamp = { hash = "b3:1a5171b59eb73762", by = "agent:claude", note = "Re-read row
 stamp = { hash = "b3:e1584c2fdd6f49fe", by = "agent:look-around-thread", note = "CV-11 keeps the train's live-aim pointer-capture text and names the Fly button; fly paragraph re-read against fly.rs" }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/gizmo.rs"]
-stamp = { hash = "b3:cb2e390429432ac4", by = "agent:claude", note = "Re-read the 3D tools paragraph: added that a picked model object takes the gizmo, its arrows on the model's axes and rings about its own centre, one undo step of object_poses." }
+stamp = { hash = "b3:11ffd2721e6c7408", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/group.rs"]
 stamp = { hash = "b3:a729afb2ccc6feea", by = "agent:claude", note = "this branch set CV-03 to 🟡: the program scene's live picture is under the boxes while it is the selected scene (U4p, #302), another scene shows a placeholder, other scenes need previews for any target (D36); group.rs and mod.rs carry the wave's multi-select and main's preview, and the other CV rows hold" }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/live.rs"]
-stamp = { hash = "b3:cde7849204df59f9", by = "agent:claude", note = "Re-read the 3D tools paragraph: added that a picked model object takes the gizmo, its arrows on the model's axes and rings about its own centre, one undo step of object_poses." }
+stamp = { hash = "b3:e370dacef3ba9265", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/live_aim.rs"]
 stamp = { hash = "b3:a5ad680026f05fb2", by = "agent:issues-thread", note = "Re-read after merging the train (no canvas rows changed there): CV-11 says the live aim press captures the pointer, passing over a button sends nothing, and Space or Enter holds one until keyup or blur (#1707); matches live_aim.rs and the scene-cameras e2e test." }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:a4de8e0564762a41", by = "agent:claude", note = "Re-read the 3D tools paragraph: added that a picked model object takes the gizmo, its arrows on the model's axes and rings about its own centre, one undo step of object_poses." }
+stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/model.rs"]
-stamp = { hash = "b3:028f0b85a530bf94", by = "agent:claude", note = "Re-read the 3D tools paragraph: added that a picked model object takes the gizmo, its arrows on the model's axes and rings about its own centre, one undo step of object_poses." }
+stamp = { hash = "b3:76502d54ecb8de44", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/monitor.rs"]
 stamp = { hash = "b3:30b296a585fd26dd", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train's UI-FEATURES edits (#1759: HD-01's menus dropping from their button, DK-01's dock bands, CM-09's right-click list) are outside this section, and it changed neither canvas/ nor store.rs; CV-03's preview.show (0.188) and preview.request_keyframe text is intact and matches the canvas code" }
@@ -9585,7 +9585,7 @@ stamp = { hash = "b3:8207aab1afa325b5", by = "agent:claude", note = "CV-03 holds
 stamp = { hash = "b3:6815581f86e0828c", by = "agent:claude-crop-ui", note = "Re-read against the whole PR. Body: CV-04, CV-08 and CV-11 are done, and their notes match the code; CV-08 now says the box's handles resize as usual with no size (review N1). crop.rs gives the picture, the crop gesture, Clear crop's uncropped extent and the readout; mod.rs the crop mode, Alt crop, the amber chrome and ghost, the Crop tool and the pill texts; model.rs commits box and crop as one batch; live.rs streams item.set_crop live; store.rs supplies sizes from source.sizes and source.size_changed, with the canvas size for a nested scene, and leaves crop mode on a scene switch; transform.rs only makes rotate and from_local pub(crate)." }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/store.rs"]
-stamp = { hash = "b3:a83aeab466f17afc", by = "agent:claude", note = "Re-read the 3D tools paragraph: added that a picked model object takes the gizmo, its arrows on the model's axes and rings about its own centre, one undo step of object_poses." }
+stamp = { hash = "b3:592a572aa6a398ae", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#dialogs"."body"]
 stamp = { hash = "b3:004a982aa9267782", by = "agent:claude", note = "DL-03 has the Real lens check under Depth of field (ADR-0223, protocol 0.191), keeping the blur as it toggles." }
@@ -9660,19 +9660,19 @@ stamp = { hash = "b3:3932f0d470907ec5", by = "agent:ui-design", note = "#1590 B1
 stamp = { hash = "b3:43d7d2caa0d5c7df", by = "agent:issues-thread", note = "Re-read HD-11 against the Video settings size fields becoming NumberField (#1734): presets or a typed side of 1 to 8192 still holds, as the field keeps typed values to that range." }
 
 ["UI-FEATURES#inspector"."body"]
-stamp = { hash = "b3:e2cf9fe2fb064ab3", by = "agent:claude", note = "Added IN-13 Model object: the Object section's Name, Position X/Y/Z and Rotation Tilt/Turn/Roll, live drags with one source.set_settings commit, Reset and Whole model, plus the Properties summary." }
+stamp = { hash = "b3:419c402ab284c6c9", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#inspector"."file:crates/jstream-ui/src/panels/inspector.rs"]
-stamp = { hash = "b3:e9e4ec427aea273b", by = "agent:claude", note = "Added IN-13 Model object: the Object section's Name, Position X/Y/Z and Rotation Tilt/Turn/Roll, live drags with one source.set_settings commit, Reset and Whole model, plus the Properties summary." }
+stamp = { hash = "b3:89211e2b598197b2", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#inspector"."file:crates/jstream-ui/src/panels/properties.rs"]
-stamp = { hash = "b3:27e9879c0eb7eed1", by = "agent:claude", note = "Added IN-13 Model object: the Object section's Name, Position X/Y/Z and Rotation Tilt/Turn/Roll, live drags with one source.set_settings commit, Reset and Whole model, plus the Properties summary." }
+stamp = { hash = "b3:cc3e23efae71a471", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#keyboard"."body"]
 stamp = { hash = "b3:29b17652496e44e3", by = "agent:gizmo-thread", note = "KB-01 now says the Turn tool's gizmo shows rings in place of Move's arrows; the keys themselves are unchanged." }
 
 ["UI-FEATURES#keyboard"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:a4de8e0564762a41", by = "agent:claude", note = "Re-read KB-01: no key changed; Move and Turn keys act on a picked object's gizmo the same way." }
+stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#keyboard"."file:crates/jstream-ui/src/canvas/transform.rs"]
 stamp = { hash = "b3:6815581f86e0828c", by = "agent:claude-crop-ui", note = "Re-read against the whole PR: KB-01 (C toggles crop mode, V leaves it) and KB-02 (Alt on a handle crops; Shift halves a crop drag's speed) match on_key and single_handle in mod.rs, which leaves Alt a plain resize while no size is known; transform.rs only makes rotate and from_local pub(crate) for crop.rs and changes no key." }
@@ -9708,19 +9708,19 @@ stamp = { hash = "b3:e8fcc2e69060d66e", by = "agent:claude", note = "Added that 
 stamp = { hash = "b3:66cf47f1d28dd678", by = "agent:claude", note = "Added that a right-click on a row's fader, dB field or readout opens the fader's menu and one on the mute button the mute's, now that the row holds two learn buttons (data-map on each)" }
 
 ["UI-FEATURES#objects"."body"]
-stamp = { hash = "b3:db2971d308ce0821", by = "agent:claude", note = "OB-12 now says a click picks the object (highlighted row, posed box, gizmo, Inspector IN-13) and that selecting items drops the pick; rigged models' objects aren't posed." }
+stamp = { hash = "b3:bc0560828af8d231", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/labels.rs"]
 stamp = { hash = "b3:2b7aa2fc5f25f12a", by = "agent:scene-folders", note = "Re-read: labels.rs gained a TimelineInfo literal field and store.rs plan_summary a sequence count; the objects rows describe neither; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:8130f81c84b5e751", by = "agent:claude", note = "OB-12 now says a click picks the object (highlighted row, posed box, gizmo, Inspector IN-13) and that selecting items drops the pick; rigged models' objects aren't posed." }
+stamp = { hash = "b3:1a0ad42f3d77f86b", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/tree.rs"]
 stamp = { hash = "b3:c4c082d984b5bb6d", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): re-read against style.css with the train's rules plus this branch's user-select list (with a[href], .settings-error, .toast, .about-facts dd), the flush .dropdown and the .new-band strip; nothing in this section changes. | kept from the merged side: Re-read against style.css: the change turns user-select off on body and back on for text fields and readable text, stretches .top-menu to the bar's height and hangs .dropdown flush under it with square top corners; nothing in this section changes." }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/store.rs"]
-stamp = { hash = "b3:a83aeab466f17afc", by = "agent:claude", note = "OB-12 now says a click picks the object (highlighted row, posed box, gizmo, Inspector IN-13) and that selecting items drops the pick; rigged models' objects aren't posed." }
+stamp = { hash = "b3:592a572aa6a398ae", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
 
 ["UI-FEATURES#outputs"."body"]
 stamp = { hash = "b3:6b4fef46a600f06e", by = "agent:recordings-thread", note = "row summary now names the engine's own folder from output.status (Recordings from an older engine) and a running recording's file; tooltip and settings help text match outputs.rs" }

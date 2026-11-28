@@ -282,7 +282,7 @@ pub enum ParamType {
     /// `blink_hz` to 0 (steady). At most [`MAX_LOOKS`] entries; [`LOOK_ABSENT`] names the
     /// look of a cell the data doesn't have. Its default names only that one.
     Looks,
-    /// Where a 3D model's named objects stand within it (since 0.202), so a UI can move
+    /// Where a 3D model's named objects stand within it (since 0.206), so a UI can move
     /// and turn each one on its own. Its value is an object from an object's name, as
     /// `source.sizes` lists the model's `objects`, to a pose:
     /// `{"offset": [x, y, z], "rotation": [x, y, z]}`. `offset` moves the object in the

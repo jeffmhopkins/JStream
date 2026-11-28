@@ -260,7 +260,7 @@ Contents ([Design](#design) explains the choices):
   hotkey and timeline with a check for the label),
   with the edits they send to a scene, a source, a hotkey or a timeline tested natively), the Inspector (`inspector.rs`: the selected item's box, fit, 3D, crop,
   blending, scene switches and hotkeys in the tabs `Tab` lists, and above its Transform
-  tab the object of a 3D model picked in the Sources panel (`ObjectSection`, ADR-0263), with the stored tab and the
+  tab the object of a 3D model picked in the Sources panel (`ObjectSection`, ADR-0268), with the stored tab and the
   arrow keys' steps tested natively, or the selected scene's objects, uses and transitions, in
   sections whose folds `Folds` remembers by title, and ahead of either the Show page
   while the Show panel's selection names something in the open show), the
@@ -494,7 +494,7 @@ Contents ([Design](#design) explains the choices):
   and no grant while a list is on its way), `suggested_id`, `not_granted` and the row
   texts, tested natively, the section's re-reads (on `plugin.uninstalled` too), grants
   and remove dialog against a fake engine that notes each list, or fails one.
-- **Object poses** (`object_poses.rs`, [ADR-0263](../../docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md)):
+- **Object poses** (`object_poses.rs`, [ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)):
   a `model` source's `object_poses` setting as the Inspector and the canvas's gizmo edit
   one object of it: `Pose` (an offset in the model's pixels and degrees about the
   object's centre, `Pose::with` keeping a field within the protocol's bounds and an
@@ -640,7 +640,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   3D bounding box on the canvas, and a click picks it (`Studio::select_object`, held in
   `selected_object` and read by `picked_object` while the model's item is the only one
   selected): its row is highlighted, the Inspector shows its pose, and the canvas its
-  posed box and gizmo (OB-12, ADR-0263). Selecting items drops the pick.
+  posed box and gizmo (OB-12, ADR-0268). Selecting items drops the pick.
   A scene that one of the object's filters uses (a scene mask, or another kind's scene
   setting, on its source's chain or its own effects) is a child row under it with a role
   badge (OB-05); under a plain object they start open, under a nested scene they open
@@ -979,7 +979,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   looks" (`clip_launcher`, the states a JTunnel clip slot sends). Each change sends the
   whole object, refused in the form while a state is empty or over 63 bytes, two rows
   share a state, or the table is over 32 rows (the preset replaces the whole table); `rows` and `value` turn the object into rows and back, tested natively. A model's
-  `object_poses` (protocol 0.202) reads the names of the objects moved, or "None moved",
+  `object_poses` (protocol 0.206) reads the names of the objects moved, or "None moved",
   with Reset all, which sends `{}`; the Inspector and the canvas edit one object
   (`object_poses.rs`). A font setting (an `asset` that takes
   `ttf` or `otf` and only font types, `takes_fonts`) is a list from `font.list`
@@ -2288,7 +2288,7 @@ each time its scene changes.
   amount (`gizmo::readout`: `Move X +120 px`, `Roll +45.0°`). It is shown live and
   committed as a move drag is: one undo step, on a keyframe scene as its overrides.
   The handles are drawn on a `gizmo::Frame`: `Frame::item` for an item, and for the
-  object of a model picked in the Sources panel (ADR-0263) `camera::object_frame`, whose
+  object of a model picked in the Sources panel (ADR-0268) `camera::object_frame`, whose
   centre is the object's posed box's and whose arrows are the model's x, y and z as the
   item places it (`gizmo::Frame::object`, which also carries its rings, the gimbal axes
   of the object's own angles, into the scene and flips their sense for a mirrored

@@ -414,7 +414,7 @@ pub async fn commit_camera(
 }
 
 /// What one `live.set` sends: each moved item's geometry, each cropped item's crop, and
-/// other live edits (a model's object poses, ADR-0263).
+/// other live edits (a model's object poses, ADR-0268).
 pub type LiveValues = (Vec<(ItemId, ItemGeometry)>, Vec<(ItemId, Crop)>, Vec<Edit>);
 
 /// Shows the items at these geometries and crops, and the scene through `camera`, on
@@ -443,7 +443,7 @@ pub async fn live_set(
 
 /// Commits `edits` as one batch, ending `gesture` if its live values reached the engine,
 /// and returns the revision it produced: a drag of something other than a box, such as
-/// a model's object pose (ADR-0263).
+/// a model's object pose (ADR-0268).
 pub async fn commit_edits(
     control: &dyn Control,
     edits: Vec<Edit>,

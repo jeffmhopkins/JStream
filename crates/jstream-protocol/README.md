@@ -411,11 +411,11 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.202 because a `model` source's `object_poses` setting, of the new
+`PROTOCOL_VERSION` is 0.206 because a `model` source's `object_poses` setting, of the new
 parameter type `object_poses` (`ParamType::ObjectPoses`), moves and turns each of the
 model's named objects on its own: an offset in the model's pixels and three angles about
 the object's centre, per name ([Kinds](#kinds),
-[ADR-0263](../../docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md)); 0.201 because `output.status` names the file a recording
+[ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)); 0.201 because `output.status` names the file a recording
 output writes while it runs (`recording_file`) and, for a `record` output, the engine's
 own recordings folder (`recordings_folder`), and `output.state_changed` names the file
 when a recording goes `active` ([Outputs](#outputs)); 0.200 because a `record` output can name a folder (`folder`) that
@@ -1261,7 +1261,7 @@ never a type per kind.
   `LOOK_CELL_COLOR` (`"cell"`, the cell's own colour), `brightness` 0 to 1 and `blink_hz`
   0 to `MAX_BLINK_HZ`, any other field refused; `LOOK_ABSENT` (`"absent"`) names the look
   of a cell the data doesn't have, for the `grid` kind's cells; `object_poses`, since
-  0.202: an object of at most `MAX_OBJECT_POSES` entries, each an object's name as
+  0.206: an object of at most `MAX_OBJECT_POSES` entries, each an object's name as
   `source.sizes` lists a model's `objects` (1 to `MAX_OBJECT_NAME` bytes) set to a pose,
   `{"offset": [x, y, z], "rotation": [x, y, z]}`, each optional for zeros: `offset` in the
   model's own space and the pixels its size and depth are reported in, each within

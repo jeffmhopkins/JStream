@@ -72,7 +72,7 @@ Contents:
   node's, else its mesh's) with the union of those primitives' rest-pose boxes, in file
   order, at most `MAX_OBJECTS` (256), for an editor to list and outline.
   `Model::with_object_poses` draws an unrigged model with some of those objects moved
-  ([ADR-0263](../../docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md)): each
+  ([ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)): each
   `ObjectPose` turns its object's vertices, normals and tangents about the centre of its
   box (z, then y, then x, `ObjectPose::matrix`) and moves them by its offset, in model
   units. The model's bounds and objects stay those of the file, and its version and

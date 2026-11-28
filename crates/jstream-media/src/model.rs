@@ -453,7 +453,7 @@ pub struct Object {
     pub bounds: Bounds,
 }
 
-/// Where one named object of a model stands within it (ADR-0263): turned about its box
+/// Where one named object of a model stands within it (ADR-0268): turned about its box
 /// centre by `rotation_deg`, about z, then y, then x as an item's `rotation_deg`,
 /// `turn_deg` and `tilt_deg` turn it, then moved by `offset` in the model's own units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -701,7 +701,7 @@ impl Model {
     }
 
     /// The same model with some of its named objects moved and turned, under a new
-    /// version (ADR-0263): each primitive drawn for an object `poses` names (by the first
+    /// version (ADR-0268): each primitive drawn for an object `poses` names (by the first
     /// name it is drawn for, as [`Self::objects`] groups them) is turned about that
     /// object's box centre and then moved, its normals and tangents turned with it. The
     /// bounds and the objects' boxes stay the file's, so the item that places the model

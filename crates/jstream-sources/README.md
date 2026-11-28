@@ -464,7 +464,7 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   no-op by default) lets a running source add to its kind's descriptor; a model's adds
   its file's animation names to `animation`'s description, which `kind.describe` with
   its `source_id` returns (#1497). `object_poses` (live, advanced, in the group
-  `Objects`, [ADR-0263](../../docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md))
+  `Objects`, [ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md))
   moves and turns the file's named objects, each by its name as `source.sizes` lists
   it: an offset in the stand-in's pixels below, which the model's look converts to model
   units, and degrees about the object's own centre; settings saved without it move

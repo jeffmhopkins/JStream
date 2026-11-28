@@ -317,7 +317,7 @@ fn ref_row(studio: Studio, r: SceneRef, depth: usize) -> impl IntoView {
 
 /// One object of a model item's source (protocol 0.198): its name, under the model's
 /// row. The pointer over it shows that object's box on the canvas; a click selects the
-/// model's item and the object (ADR-0263), which the Inspector and the canvas's gizmo
+/// model's item and the object (ADR-0268), which the Inspector and the canvas's gizmo
 /// then move and turn. It has no tag, star or eye, and isn't dragged.
 fn object_row(
     studio: Studio,

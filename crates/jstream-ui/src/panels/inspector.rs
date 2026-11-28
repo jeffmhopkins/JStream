@@ -1018,7 +1018,7 @@ fn ItemHeader(item: ItemId) -> impl IntoView {
     }
 }
 
-/// The object of a model item picked in the Sources panel (ADR-0263), on the Transform
+/// The object of a model item picked in the Sources panel (ADR-0268), on the Transform
 /// tab above the item's own fields: its name, its position (an offset in the model's
 /// pixels) and its tilt, turn and roll about its centre, each a field that follows a drag
 /// live and commits one `source.set_settings` of the model's `object_poses`, Reset,
@@ -1179,7 +1179,7 @@ impl FieldDrag {
     }
 
     /// Shows `edit`'s value on output, opening the gesture with the first: a box's
-    /// geometry or crop, or a source's live setting (a model's object pose, ADR-0263).
+    /// geometry or crop, or a source's live setting (a model's object pose, ADR-0268).
     fn show(self, edit: &Edit) {
         let values = live_values(edit);
         if values.is_none() && !matches!(edit, Edit::SourceSetSettings { .. }) {

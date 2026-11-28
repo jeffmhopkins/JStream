@@ -38,7 +38,7 @@ struct State {
     latest: Option<Values>,
     /// The newest camera not yet sent, for an orbit or dolly (ADR-0094).
     latest_camera: Option<SceneCamera>,
-    /// The newest other live edits not yet sent: a model's object poses (ADR-0263).
+    /// The newest other live edits not yet sent: a model's object poses (ADR-0268).
     latest_edits: Option<Vec<Edit>>,
     end: Option<End>,
     /// Whether a call is in flight.

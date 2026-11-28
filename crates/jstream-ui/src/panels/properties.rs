@@ -609,7 +609,7 @@ fn input_for(
     }
 }
 
-/// A model's object poses (ADR-0263), which the Inspector and the canvas's gizmo edit
+/// A model's object poses (ADR-0268), which the Inspector and the canvas's gizmo edit
 /// one object at a time: here, the names of the objects moved and a button that puts
 /// them all back where the file has them.
 fn object_poses_input(

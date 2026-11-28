@@ -432,7 +432,7 @@ fn a_texture_size_must_be_one_of_its_choices() {
     assert!(err.to_string().contains("`512`"), "{err}");
 }
 
-/// ADR-0263: `object_poses` moves a named object live, its offset in the pixels the
+/// ADR-0268: `object_poses` moves a named object live, its offset in the pixels the
 /// stand-in reports the model in.
 #[test]
 fn an_object_pose_moves_a_named_object_live_in_the_models_pixels() {
