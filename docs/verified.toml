@@ -2019,7 +2019,7 @@ stamp = { hash = "b3:7340afc60977b334", by = "agent:lane-d-wave-sync", note = "m
 stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
 
 ["CRATE-jstream-core#contents-media"."body"]
-stamp = { hash = "b3:afb9e5645217b253", by = "agent:grok", note = "The GPU-part sentence now counts the shared scene pass as a model draw; a private layer still reads its view depth from the pass." }
+stamp = { hash = "b3:490e6e6b21a4b21a", by = "agent:claude", note = "Re-read the Preview bullet: staged H.264 sessions now note up to four hardware pictures and the GPU encode-target feed (#1831); runtime and other bullets unaffected." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/activity.rs"]
 stamp = { hash = "b3:b0dde17f176fcfac", by = "agent:claude", note = "ST5's activity.rs change makes the show scene a root of the activity gains; the mixer bullet's 'heard only while the Program mix shows it' holds, since overlays are part of what the program mix draws; Audio routing has the detail." }
@@ -2055,7 +2055,7 @@ stamp = { hash = "b3:0f6b7abbd7ac3daf", by = "agent:claude", note = "captures.rs
 stamp = { hash = "b3:7416a336d0373eaf", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/preview/mod.rs"]
-stamp = { hash = "b3:8075d6481df3afad", by = "agent:claude", note = "preview/mod.rs: SharedEncode counts its streams so preview.show's alone check isn't raised by a reader (#1807), plus a test-only hold; re-read, the Preview bullet still holds" }
+stamp = { hash = "b3:1ded6bea3acc9490", by = "agent:claude", note = "Re-read the Preview bullet: staged H.264 sessions now note up to four hardware pictures and the GPU encode-target feed (#1831); runtime and other bullets unaffected." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/profile/meter.rs"]
 stamp = { hash = "b3:07a40f0bcea71225", by = "agent:claude", note = "Profile paragraph now says a model's draw part includes its view depth read from the depth its pass tested; the scene's view depth stays its own part" }
@@ -2091,13 +2091,13 @@ stamp = { hash = "b3:d263f555754dff6b", by = "agent:capture-cost", note = "Re-re
 stamp = { hash = "b3:6529bae4e9c99c4e", by = "agent:claude", note = "runtime/gpu.rs gained SharedGpu::lends (whether the engine has an interop). Re-read the media pipeline bullet: where the render thread composites and when it falls back are unchanged." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/mod.rs"]
-stamp = { hash = "b3:09b508a3a9c1ec32", by = "agent:issues-thread", note = "Re-read: the runtime bullet (one program stage, captures of the program, mixes and warm scenes, monitored scenes) still holds; the warm still upload is described under Runtime and Snapshots, render.rs's new WarmStills slot mirrors WarmModels" }
+stamp = { hash = "b3:d5260eb52940c9ee", by = "agent:claude", note = "Re-read the Preview bullet: staged H.264 sessions now note up to four hardware pictures and the GPU encode-target feed (#1831); runtime and other bullets unaffected." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/pass_guard.rs"]
 stamp = { hash = "b3:44c17519f371b5fa", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:9f06932aa6ccce1d", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds | merge: main's #1860 changed only the render thread's first-tick grid timing in pipeline.rs and a frame-grid test in tests.rs; nothing here about recording files changed, so this section still holds | kept from the merged side: #1851: the render thread's first tick now waits for the next frame-grid tick instead of drawing at the clock; re-read, this section names no first-tick timing and still holds" }
+stamp = { hash = "b3:ad00d4f4302a3c9f", by = "agent:claude", note = "Re-read the Preview bullet: staged H.264 sessions now note up to four hardware pictures and the GPU encode-target feed (#1831); runtime and other bullets unaffected." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
@@ -2235,7 +2235,7 @@ stamp = { hash = "b3:59f7faf81423e628", by = "agent:claude", note = "Model maps 
 stamp = { hash = "b3:b6e5b71fa7887155", by = "agent:a13-train", note = "Re-read the Snapshot bullet: snapshot.rs only gained Visual::covers_canvas set from a boxed canvas layer and a wider still check in moves_only_the_camera; the bullet's planning description still holds" }
 
 ["CRATE-jstream-core#contents-tests"."body"]
-stamp = { hash = "b3:77097ecd5f6f96ec", by = "agent:claude", note = "This branch: the folder recording tests (new file each start, engine's own folder, last recording's encoding). Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
+stamp = { hash = "b3:4a100c58c7dd1442", by = "agent:claude", note = "Re-read the gpu_capture.rs list: added the staged preview encoding from GPU encode targets, and the skip count without TEXTURE_FORMAT_NV12 is now five; preview.rs helpers made pub(super) only." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/aim/tests.rs"]
 stamp = { hash = "b3:ed73b276a16e5ff2", by = "agent:ptz-builder", note = "#1181 (ADR-0152, 0.118): scene.drive_camera, scene.aim_camera and scene.camera_aim, a live aim per scene family drawn after camera moves, and PTZ controller endpoints (one LAN address, allowlisted, sessions that translate VISCA); also #1423's round 4 nits; added the controller emulator and live aim tests and their covers; then renumbered its ADR from 0151 to 0152, since #1483 takes 0151" }
@@ -2286,7 +2286,7 @@ stamp = { hash = "b3:a7451c0eadbeed08", by = "agent:wave-owner", note = "New sec
 stamp = { hash = "b3:e73d91de750f94aa", by = "agent:claude", note = "Re-read: test files only gained the mode field on literals (ADR-0203); the test map holds" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/gpu_capture.rs"]
-stamp = { hash = "b3:2d986b896efdc1ae", by = "agent:claude", note = "Added the folder recording tests: a new file each start, an empty folder into the engine's own folder or failing without one, the last recording's encoding taken and saved." }
+stamp = { hash = "b3:e06aac054173d7e1", by = "agent:claude", note = "Re-read the gpu_capture.rs list: added the staged preview encoding from GPU encode targets, and the skip count without TEXTURE_FORMAT_NV12 is now five; preview.rs helpers made pub(super) only." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/groups3d.rs"]
 stamp = { hash = "b3:0373dd31b0976ca6", by = "agent:claude", note = "New tests: groups3d a_camera_only_glide_moves_only_the_scene_it_goes_to (#1801), transitions a_held_screen_moves_from_the_time_its_shown_end_does (#1797), and preview_show_moves_a_stream_to_another_scene_on_its_encoder now holds the sessions across the show (#1807); the files are listed already and the descriptions hold" }
@@ -2316,7 +2316,7 @@ stamp = { hash = "b3:99a37eeb176bb544", by = "agent:claude-settings", note = "Ad
 stamp = { hash = "b3:40ac482aba32da7b", by = "agent:claude-daw", note = "Added the live-data page API test (keys as they land, a key that goes as null) to the page_api.rs list." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/preview.rs"]
-stamp = { hash = "b3:80672c00c44ca74d", by = "agent:claude", note = "tests now expect a webcam's auto spec to carry canvas_fps 30; the tests list notes the canvas-rate and NV12 choice" }
+stamp = { hash = "b3:214d3f5e51cc27a6", by = "agent:claude", note = "Re-read the gpu_capture.rs list: added the staged preview encoding from GPU encode targets, and the skip count without TEXTURE_FORMAT_NV12 is now five; preview.rs helpers made pub(super) only." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/projects.rs"]
 stamp = { hash = "b3:daecbc0b6d0e1dca", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -2493,7 +2493,7 @@ stamp = { hash = "b3:3f942a92ceb9d300", by = "agent:recordings-thread", note = "
 stamp = { hash = "b3:b7dbe1b3935b3df8", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to outputs.rs, youtube.rs, runtime/pipeline.rs, runtime/publish.rs, runtime/sink.rs, runtime/vcam.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#outputs, matching what it relies on" }
 
 ["CRATE-jstream-core#outputs"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:9f06932aa6ccce1d", by = "agent:recordings-thread", note = "added that the running pipeline keeps its recording's file (Running::recording), output.status reports recording_file and recordings_folder, and the active output.state_changed names the file (0.201); the folder-naming text still matches recordings.rs | merge: main's #1860 changed only the render thread's first-tick grid timing in pipeline.rs and a frame-grid test in tests.rs; nothing here about recording files changed, so this section still holds | kept from the merged side: #1851: the render thread's first tick now waits for the next frame-grid tick instead of drawing at the clock; re-read, this section names no first-tick timing and still holds" }
+stamp = { hash = "b3:ad00d4f4302a3c9f", by = "agent:claude", note = "Re-read against pipeline.rs: attach_preview/attach_tap gained a GPU claim and targets; output sessions, reclaim of preview hardware and output.status counts are unchanged." }
 
 ["CRATE-jstream-core#outputs"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to outputs.rs, youtube.rs, runtime/pipeline.rs, runtime/publish.rs, runtime/sink.rs, runtime/vcam.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#outputs, matching what it relies on" }
@@ -2508,7 +2508,7 @@ stamp = { hash = "b3:7555920d25b26a7d", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:25f97d745679c9e0", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to outputs.rs, youtube.rs, runtime/pipeline.rs, runtime/publish.rs, runtime/sink.rs, runtime/vcam.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#outputs, matching what it relies on" }
 
 ["CRATE-jstream-core#preview-streams"."body"]
-stamp = { hash = "b3:7af1a4b09771dd16", by = "agent:claude", note = "draft.rs builds the draft at the base rate so its webcam asks the same format as the collection's; checked against the section" }
+stamp = { hash = "b3:1d4cc39ad4cf31ff", by = "agent:claude", note = "Re-read the program-stage paragraph against preview/mod.rs: open_staged_h264 opens a hardware Prefer session on the stage context via claim_context, keeps the claim only on VideoPath::Gpu, SharedEncode::show reclaims for its new tap; CPU-frame cases unchanged." }
 
 ["CRATE-jstream-core#preview-streams"."dep:crates/jstream-protocol/README.md#binary-streams"]
 stamp = { hash = "b3:2285def08af58d78", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train changed neither preview/, protocol#binary-streams nor this text; the Moving a stream paragraph (SessionPreviews::show, Staged::show, SharedEncode::show, VideoTap::cut, Frames::prune) and its test names still match the code" }
@@ -2520,7 +2520,7 @@ stamp = { hash = "b3:0f6b7abbd7ac3daf", by = "agent:claude", note = "draft.rs bu
 stamp = { hash = "b3:7416a336d0373eaf", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to preview/**, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#binary-streams, matching what it relies on" }
 
 ["CRATE-jstream-core#preview-streams"."file:crates/jstream-core/src/preview/mod.rs"]
-stamp = { hash = "b3:8075d6481df3afad", by = "agent:claude", note = "Edited Moving a stream: a staged stream has its SharedEncode alone by its streams count (incremented in Staged::open once held, decremented in Staged's Drop), not the Arc strong count a reader raises (#1807); matches preview/mod.rs" }
+stamp = { hash = "b3:1ded6bea3acc9490", by = "agent:claude", note = "Re-read the program-stage paragraph against preview/mod.rs: open_staged_h264 opens a hardware Prefer session on the stage context via claim_context, keeps the claim only on VideoPath::Gpu, SharedEncode::show reclaims for its new tap; CPU-frame cases unchanged." }
 
 ["CRATE-jstream-core#privacy"."body"]
 stamp = { hash = "b3:b130bf5e07b7c463", by = "agent:claude", note = "States audio inputs open while the stage runs, including while an H.264 program preview is open (Jeff chose the OBS behaviour)." }
@@ -2550,7 +2550,7 @@ stamp = { hash = "b3:809a41a805e4184a", by = "agent:ptz-builder", note = "renumb
 stamp = { hash = "b3:a6a96bdb468660b0", by = "agent:claude", note = "Re-read: lib.rs only adds the private recordings module; a recording output still needs no publish target, as the purpose says." }
 
 ["CRATE-jstream-core#runtime"."body"]
-stamp = { hash = "b3:712be9c7b65b326e", by = "agent:claude", note = "#1851: edited the render-thread paragraph: every tick, the first included and the one after a first draw alone, falls on on_frame_grid, so a stream's first two frames are a whole period apart" }
+stamp = { hash = "b3:de5821b885be4257", by = "agent:claude", note = "Re-read the GPU-path paragraphs: noted that a staged preview session opens on the context with a claim and gets a GPU tap whose targets attach_preview allocates; ring, feeds_gpu and readback rules hold as written." }
 
 ["CRATE-jstream-core#runtime"."dep:docs/ARCHITECTURE.md#threading"]
 stamp = { hash = "b3:265cc716fca78aa0", by = "agent:issues-thread", note = "Render thread still reads parameter-channel values for placement/crop/camera; live gains reach the mixer through route_audio, no new thread or lock; holds" }
@@ -2571,13 +2571,13 @@ stamp = { hash = "b3:d263f555754dff6b", by = "agent:capture-cost", note = "Re-re
 stamp = { hash = "b3:6529bae4e9c99c4e", by = "agent:claude", note = "runtime/gpu.rs gained SharedGpu::lends only. Re-read the paragraph on the engine's one context: SharedGpu still opens the device once and lends it to every stage, the preview, the snapshot thread and the browser engine, and a failed open is not kept." }
 
 ["CRATE-jstream-core#runtime"."file:crates/jstream-core/src/runtime/mod.rs"]
-stamp = { hash = "b3:09b508a3a9c1ec32", by = "agent:issues-thread", note = "Re-read the render thread paragraph: added that after its draws it uploads warm stills from held pixels only (keep_warm_stills) and that replaced warm capture, model and still lists go to the collector (Garbage::Warm, WarmModels, WarmStills); DrawFn now takes the warm models and stills together, which the section does not name" }
+stamp = { hash = "b3:d5260eb52940c9ee", by = "agent:claude", note = "Re-read the GPU-path paragraphs: noted that a staged preview session opens on the context with a claim and gets a GPU tap whose targets attach_preview allocates; ring, feeds_gpu and readback rules hold as written." }
 
 ["CRATE-jstream-core#runtime"."file:crates/jstream-core/src/runtime/pass_guard.rs"]
 stamp = { hash = "b3:44c17519f371b5fa", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
 
 ["CRATE-jstream-core#runtime"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:9f06932aa6ccce1d", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds | merge: main's #1860 changed only the render thread's first-tick grid timing in pipeline.rs and a frame-grid test in tests.rs; nothing here about recording files changed, so this section still holds | kept from the merged side: #1851: edited the render-thread paragraph: every tick, the first included and the one after a first draw alone, falls on on_frame_grid, so a stream's first two frames are a whole period apart" }
+stamp = { hash = "b3:ad00d4f4302a3c9f", by = "agent:claude", note = "Re-read the GPU-path paragraphs: noted that a staged preview session opens on the context with a claim and gets a GPU tap whose targets attach_preview allocates; ring, feeds_gpu and readback rules hold as written." }
 
 ["CRATE-jstream-core#runtime"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:a5c0c5084d9af49ea", note = "#562: output.status gains cleartext (protocol 0.37), by jstream-protocol's OutputKind::sends_key_in_cleartext / rtmp_url_sends_key_in_cleartext (plain rtmp:// to a non-loopback host). connect_rtmp's paragraph now names jstream_protocol::rtmp_url_sends_key_in_cleartext, the rule output.status reports as cleartext, and still logs the host only, never the path; matches publish.rs. | merge: merged wave/m1-4 at 7d24529. Changed input: publish.rs: #753 (main, reached wave/m1-3 in its sync #761) says LivePublish::send_tag drops tags while the link is down, and that a link reported Reconnecting while up but not yet stable still sends. It is a doc comment on behaviour Design describes (the 30 s window after a quick re-drop); the Runtime text says nothing it contradicts; holds." }
