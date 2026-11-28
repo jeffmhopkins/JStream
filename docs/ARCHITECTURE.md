@@ -1197,7 +1197,10 @@ The wire format, versioning, error codes and compatibility policy are designed i
   for it alone to take a screenshot (0.71,
   [ADR-0096](adr/0096-item-lock-and-png-preview-frames.md)); `preview.show` (0.188) moves
   an open stream to another scene on its channel, keeping its encoder where nothing else
-  shares it, `preview.request_keyframe` asks it for a keyframe at once, and `preview.unsubscribe`
+  shares it, `preview.set_view` (0.201) shows a 3D scene's stream through an editor's view
+  in place of the scene's camera, for that stream alone
+  ([ADR-0264](adr/0264-an-editor-views-a-3d-scene-apart-from-its-camera.md)),
+  `preview.request_keyframe` asks it for a keyframe at once, and `preview.unsubscribe`
   or the session's end closes it. Each frame is a fixed 32-byte header (channel, codec,
   keyframe, size, presentation time, `rev`) and the picture, and every hop that queues
   frames drops up to the next keyframe when full, so a slow client still decodes what

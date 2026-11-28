@@ -2711,6 +2711,7 @@ impl Engine {
                 action @ (Action::PreviewSubscribe { .. }
                 | Action::PreviewUnsubscribe { .. }
                 | Action::PreviewShow { .. }
+                | Action::PreviewSetView { .. }
                 | Action::PreviewRequestKeyframe { .. }),
         } = call
         {
@@ -2918,8 +2919,8 @@ impl Engine {
         Ok(CallResult::Action { result: None })
     }
 
-    /// `preview.subscribe` and `preview.unsubscribe`, on the calling session's
-    /// previews. Nothing here holds the collection lock past reading `rev`.
+    /// `preview.subscribe`, `preview.unsubscribe`, `preview.show`, `preview.set_view` and
+    /// `preview.request_keyframe`, on the calling session's previews. Nothing here holds the collection lock past reading `rev`.
     fn preview_action(
         &self,
         previews: &SessionPreviews,
@@ -3042,6 +3043,10 @@ impl Engine {
                     // the old one unless another stream shows it.
                     self.shared.replan_and_sync();
                 }
+                Ok(CallResult::Action { result: None })
+            }
+            Action::PreviewSetView { channel, view } => {
+                previews.set_view(&self.shared.previews, channel, view)?;
                 Ok(CallResult::Action { result: None })
             }
             Action::PreviewRequestKeyframe { channel } => {

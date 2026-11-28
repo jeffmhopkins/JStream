@@ -89,7 +89,7 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `ptz.store`, `ptz.focus`, `item.show`,
   `item.hide`, `item.toggle`, `privacy.set` (deprecated),
   `audio.reset_loudness`, `preview.subscribe`, `preview.unsubscribe`, `preview.show`,
-  `preview.request_keyframe`, `preview.report`,
+  `preview.request_keyframe`, `preview.set_view` (0.201), `preview.report`,
   `pairing.start`, `pairing.answer` (0.193), `device.revoke`, `youtube.sign_in`, `youtube.sign_out`,
   `youtube.create_broadcast`, `youtube.bind_broadcast`, `youtube.transition_broadcast`,
   `live.set`, `live.cancel`, `plugin.install`, `plugin.grant`, `plugin.enable`, `plugin.uninstall`,
@@ -411,7 +411,10 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.200 because a `record` output can name a folder (`folder`) that
+`PROTOCOL_VERSION` is 0.201 because `preview.set_view` shows a preview stream's 3D scene
+through an editor's view in place of the scene's camera, for that stream alone
+([Binary streams](#binary-streams),
+[ADR-0264](../../docs/adr/0264-an-editor-views-a-3d-scene-apart-from-its-camera.md)); 0.200 because a `record` output can name a folder (`folder`) that
 each `output.start` records a new, timestamped file into, and an empty folder means the
 engine's own recordings folder ([Outputs](#outputs),
 [ADR-0262](../../docs/adr/0262-a-recording-output-records-into-a-folder.md)); 0.199 because a value binding can switch a filter on and off
@@ -3932,6 +3935,20 @@ the JSON text messages of the same connection (0.20,
   a client whose decoder fell behind and dropped pictures resumes from it at once
   rather than at the stream's next regular keyframe, up to 2 s later. It succeeds for a
   channel that isn't open, and the activity log doesn't record it.
+- **Editor views.** `preview.set_view {channel, view?}` (0.201,
+  [ADR-0264](../../docs/adr/0264-an-editor-views-a-3d-scene-apart-from-its-camera.md))
+  shows an open scene stream's 3D scene through `view`, a `SceneCamera`, in place of
+  the scene's own camera: what an editor's viewport shows while it looks around the
+  scene, apart from the camera the scene is seen through on program. The view is drawn
+  as it is: no camera motion, follow camera, live aim, 3D group, Move or autofocus moves
+  it, while the scene's own camera, wherever else it is drawn, goes on moving. Only that
+  stream changes: the program, outputs, other streams of the scene and
+  `scene.drawn_camera` are untouched, and nothing is stored, undone or logged. Omitted
+  `view` goes back to the scene's camera; `preview.show` to another picture drops the
+  view; a 2D scene keeps it but is drawn as it is, through no camera; a scene nested in
+  the shown one draws through its own camera. A channel not open, or a stream of the
+  program or of a source, fails with `invalid_argument` naming `channel`, and a camera
+  `scene.set_camera` would refuse names `view`.
 - **Draft sources.** A `source` stream (`PreviewDraft {kind, settings?}`, 0.49) shows a
   source the collection doesn't hold, alone, as an item covering the canvas would show
   it and with no filters: what a `display`, `window` or `webcam` source with those

@@ -151,7 +151,8 @@ covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/au
   slows and then stops the audience reads as it runs low. A refresh token Google
   refuses signs the engine out.
 - **Audit log** (`audit.rs`): one `AuditEntry` per executed batch, undo, redo and action
-  (but `live.set`, `live.cancel`, `values.set`, `preview.report` and `preview.request_keyframe`),
+  (but `live.set`, `live.cancel`, `values.set`, `preview.report`, `preview.request_keyframe`
+  and `preview.set_view`),
   and one per gesture that ends without a commit, sent to
   the `AuditSink` the host injects with `with_audit` (none by default). `AuditMemory`
   keeps entries in memory; `AuditFile` writes them as JSON lines to a size-capped
@@ -441,7 +442,10 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   starts. A family with a follow camera ignores its anchor. Each colour pass a frame
   draws through a camera (a nested scene's, the root's, the show scene's and a chain
   phase's) notes that camera in the frame's meter by the pass's scene
-  (`DrawMeter::drew_camera`), which `scene.drawn_camera` reads.
+  (`DrawMeter::drew_camera`), which `scene.drawn_camera` reads, unless it draws through
+  an editor's view (`LiveParams::with_view`, ADR-0264): `moved_camera` then gives the
+  view itself, for the pass of the scene the view names (`PassCamera::scene`), with no
+  glide, motion, aim, group or autofocus applied.
   `Shot::chain_cost` is what its
   scene chains, item effects and, for the running outputs, output stage add to each
   frame, for `stats.tick`'s `chains`.
@@ -665,7 +669,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
 -->
 
 - **Preview** (`preview/`): `preview.subscribe`, `preview.unsubscribe`, `preview.show`
-  (another scene on an open stream) and `preview.request_keyframe`, the program
+  (another scene on an open stream), `preview.set_view` (a 3D scene's stream through an
+  editor's view, ADR-0264) and `preview.request_keyframe`, the program
   mix, one scene, one of the collection's sources alone (`snapshot::plan_source`) or a
   draft source the collection doesn't hold as small pictures sent to the session that asked as binary frames
   (`Control::binary`), in H.264 on a `jstream-encode` session (software, or for one stream the program stage draws the hardware encoder) when the
@@ -1147,7 +1152,10 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   scene, and a hub stream to another scene, each going on with a keyframe and its times,
   and refusing a channel not open, a source's stream and a missing scene;
   `preview.request_keyframe` making the next picture a keyframe, and succeeding on a channel not
-  open), the
+  open; `preview.set_view` moving a staged scene stream to the preview thread, which draws
+  it with the view, the view going with `preview.show` and the stream back to the stage,
+  and refusing a channel not open, the program's or a source's stream and a camera
+  `scene.set_camera` would refuse), the
   collection file (`src/tests/collection.rs`: created when missing with the sample
   labels at `rev` 0, batches, an undo
   and a redo each saved, a saved collection loaded by a new engine with its `rev` and
@@ -3900,6 +3908,23 @@ hub's own streams draw the new scene as a keyframe.
 keyframe flag and wakes the hub (`preview_keyframe_asks_for_a_keyframe_at_once`); the
 audit log leaves it out, as it does `preview.report`.
 
+**Editor views** (`preview.set_view`, 0.201,
+[ADR-0264](../../docs/adr/0264-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
+`SessionPreviews::set_view` keeps the view on the stream with the scene it was set for
+(`PreviewStream::view`), so a view never shows another scene, and `show` clears it; a
+channel not open, or a stream of the program, a source or a draft, is `invalid_argument`
+naming `channel`, and a camera `SceneCamera::validate` refuses names `view`. A stream
+with a view isn't `stageable`: the hub draws it, with its scene's snapshot and
+`LiveParams::with_view`, a copy of the channel's live values naming the scene and the
+view, kept in its `Work` (`Work::values`) while neither changes so a still view isn't
+drawn again. `moved_camera` draws the view, for the pass of the scene it names, in place
+of the scene's camera and before its glide, camera motion, live aim, 3D group and
+autofocus, and the compositor doesn't note that pass with `DrawMeter::drew_camera`, so
+`scene.drawn_camera` keeps the scene's own. Once the view goes the stream is staged
+again (`an_editors_view_is_drawn_by_the_preview_thread`,
+`preview_set_view_is_checked`, `an_editors_view_draws_its_scene_as_it_is`); the audit
+log leaves it out, as an editor's view moves many times a second.
+
 A scene stream's session is handed over the same way, with its scene: a **monitored
 scene**. The engine publishes the scenes it plans for streams (`RenderHub::publish_scenes`,
 after the program's plan) and the render thread adopts them with the program's snapshot,
@@ -5186,7 +5211,10 @@ for pages, not a change to the studio, and may be set many times a second (ADR-0
 decision 7, [Shared values](#shared-values)). Nor does `preview.report`: it carries
 a client view's counts once a second, and only `profile.get` reads them
 ([ADR-0132](../../docs/adr/0132-bench-gates-views-and-quality-probe.md)). Nor does
-`preview.request_keyframe`, a client's decoder catching up, which changes nothing in the studio.
+`preview.request_keyframe`, a client's decoder catching up, which changes nothing in the studio,
+nor `preview.set_view`, an editor's view of a scene, which changes nothing in the studio
+either and may move many times a second
+([ADR-0264](../../docs/adr/0264-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
 
 `AuditSink` is a trait because the host chooses the sink (a file in the data
 directory, memory in tests, its own view in a UI), the same kind of host-injection
