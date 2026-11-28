@@ -178,8 +178,7 @@ impl Targets {
         (self.kept.len(), surfaces)
     }
 
-    /// The bytes the kept targets hold, for tests.
-    #[cfg(test)]
+    /// The bytes the kept targets hold, for tests and the GPU memory log.
     pub(super) fn held_bytes(&self) -> u64 {
         self.kept
             .iter()

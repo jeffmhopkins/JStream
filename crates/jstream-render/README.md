@@ -233,7 +233,8 @@ and calls this crate.
   for the frame that draws it, so the platform can reuse the texture afterwards. An image no frame references is freed only after the GPU has finished the
   last frame that used it, and the cache hands it back as `Reclaimed` so the caller
   picks the thread that drops it
-  ([ARCH › Threads](../../docs/ARCHITECTURE.md#threading)).
+  ([ARCH › Threads](../../docs/ARCHITECTURE.md#threading)). `bytes` says about how much GPU memory its
+  textures take, live and retired, for the GPU memory log.
 
 - **Transitions** (`transition.rs`, [ADR-0029](../../docs/adr/0029-transitions.md)):
   a `Track` is one item's part in a transition: a `Pair` that interpolates between two
@@ -811,6 +812,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | A video delay filter's held frames | Its `VideoFilter`: reused as the ring turns; dropped when the input size changes or the delay is set to 0 ([Filters](#filters)) |
 | A multi-pass filter's scratch layers | Its `VideoFilter`: reused by the next call at the same size; replaced for a new size, and dropped when a call asks for fewer ([Filters](#filters)) |
 | A filter draw's uniform buffers | Its `VideoFilter`: rewritten by the next call's same draw; made again for another compositor or parameter size, and dropped when a call draws fewer times. They hold no texture ([Filters](#filters)) |
+| `ResourceCache` entries | While a frame uses them; then retired until the GPU finishes the last frame that used them, and handed back as `Reclaimed` |
 
 "Once idle" above means `Compositor::end_tick`, which the engine calls once after each
 tick's last submit: what the compositor keeps for itself to draw models with (their
@@ -830,8 +832,11 @@ multisampled or surface target among them, gets a heap of its own, released when
 freed, rather than sharing a large block with an allocation that outlives it and keeps
 the block resident. Every `IDLE_TICKS` ticks `end_tick` logs the allocator's allocated
 and reserved bytes at `info` (`gpu memory`) when the reserve moved by 64 MiB or more,
-so a profile can tell memory the engine holds from memory the allocator keeps.
-| `ResourceCache` entries | While a frame uses them; then retired until the GPU finishes the last frame that used them, and handed back as `Reclaimed` |
+beside the bytes of the model targets the compositor keeps and of the caller's cache
+(`note_cache_bytes`, from `ResourceCache::bytes`), so a profile can tell memory the
+engine holds, and where, from memory the allocator keeps. A compositor that draws now
+and then (the engine's snapshot thread) calls `let_go_of_kept` once it goes idle, which
+lets go of all of it at once.
 
 **`ResourceCache`.** A frame runs `begin_frame`, `upload`, `import` or `layer` for each
 image it draws, its passes, then `end_frame`. `upload` keyed by an ID reuses the entry when the
@@ -2204,7 +2209,8 @@ the newest composite; `render_into` refuses a layer the scene places, a wrong si
 and a non-layer; `rewrite_rgba8` keeps the texture and changes the pixels and refuses
 a layer; the cache reuses a texture per key, rewrites it for a new version and
 replaces it for a new size; an unused entry is handed back only after the frame fence
-(not while its frame is still being built). Alpha edges: a 2x1
+(not while its frame is still being built); the cache counts its textures' bytes until
+they are handed back (`the_cache_counts_the_bytes_its_textures_take`). Alpha edges: a 2x1
 opaque-red-then-transparent upload drawn half a pixel off and at scale 2 keeps red
 at 255 where it is partly covered (straight filtering gave 187 on lavapipe); an
 imported sRGB texture is read as straight alpha, and a premultiplied `Unorm` import

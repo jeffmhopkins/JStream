@@ -3124,8 +3124,7 @@ impl ModelRuntime {
     }
 
     /// The bytes of the depth buffers and multisampled targets kept, and whether a
-    /// surface depth and a frame bind group are, for tests.
-    #[cfg(test)]
+    /// surface depth and a frame bind group are, for tests and the GPU memory log.
     pub(crate) fn held(&self) -> (u64, bool, bool) {
         let depth: u64 = self
             .depth
@@ -3207,8 +3206,7 @@ impl ModelRuntime {
     }
 }
 
-/// Bytes of one texel of `format`, for tests that count what is kept.
-#[cfg(test)]
+/// Bytes of one texel of `format`, for counting what is kept.
 fn texel_bytes(format: wgpu::TextureFormat) -> u64 {
     match format {
         wgpu::TextureFormat::Depth32Float => 4,

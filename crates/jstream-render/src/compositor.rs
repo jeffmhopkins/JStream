@@ -304,6 +304,8 @@ pub struct Compositor {
     ticks: u64,
     /// The allocator reserve [`Self::log_gpu_memory`] last logged.
     logged_reserve: u64,
+    /// What [`Self::note_cache_bytes`] last said the caller's cache holds, for the log.
+    cache_bytes: u64,
     /// How many sets of targets were made, for tests.
     #[cfg(test)]
     targets_made: usize,
@@ -755,6 +757,27 @@ impl Compositor {
         }
     }
 
+    /// Whether the next [`Self::end_tick`] may log the GPU memory line, so a caller
+    /// works out [`Self::note_cache_bytes`] only then.
+    pub fn logs_memory_next(&self) -> bool {
+        (self.ticks + 1).is_multiple_of(IDLE_TICKS)
+    }
+
+    /// Says how many bytes the caller's `ResourceCache` holds
+    /// ([`crate::ResourceCache::bytes`]), which the GPU memory line reports beside what
+    /// this compositor keeps for itself.
+    pub fn note_cache_bytes(&mut self, bytes: u64) {
+        self.cache_bytes = bytes;
+    }
+
+    /// Lets go at once of everything [`Self::end_tick`] lets go of once idle, for a
+    /// compositor that draws now and then rather than every tick (the snapshot thread's):
+    /// its next draw makes what it needs again.
+    pub fn let_go_of_kept(&mut self) {
+        self.ticks += IDLE_TICKS + 1;
+        self.end_tick();
+    }
+
     /// Logs the device allocator's bytes, allocated and reserved, when its reserve moved
     /// by 64 MiB or more since the last line: so a profile can tell memory the engine
     /// still holds from memory the allocator keeps in blocks a few live allocations pin.
@@ -770,10 +793,13 @@ impl Compositor {
         }
         self.logged_reserve = reserved;
         let mib = |bytes: u64| bytes >> 20;
+        let (models, ..) = self.models.held();
         tracing::info!(
             allocated_mib = mib(report.total_allocated_bytes),
             reserved_mib = mib(reserved),
             blocks = report.blocks.len(),
+            model_targets_mib = mib(models),
+            cache_mib = mib(self.cache_bytes),
             "gpu memory"
         );
     }
@@ -2443,6 +2469,7 @@ impl Compositor {
             backdrop: None,
             ticks: 0,
             logged_reserve: 0,
+            cache_bytes: 0,
             resolve_layout,
             resolve_input,
             resolve_sampler,
