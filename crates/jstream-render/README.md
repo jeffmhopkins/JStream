@@ -576,7 +576,8 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    are drawn as before. The pipeline is the item's blend mode's: `One, OneMinusSrcAlpha`
    on colour and alpha for `normal`. A mode that reads the backdrop ends the pass: the
    texels its polygon's bounding box covers (a texel of margin, clipped) are copied
-   into the backdrop, a grow-only `Rgba16Float` texture, and a new pass draws the item,
+   into the backdrop, an `Rgba16Float` texture that grows to the largest target that
+   reads it and is let go once idle (below), and a new pass draws the item,
    whose `fs_<mode>` loads the backdrop at its own pixel and writes the W3C composite
    with blending off, and the items after it (ADR-0082).    No depth buffer, unless an
    item carries a model's depth (`Item::depth`, ADR-0107 decision 7), or the pass resumes
@@ -823,7 +824,11 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 tick's last submit: what the compositor keeps for itself to draw models with (their
 depth, multisampled and surface-depth targets, the frame bind group holding shadow maps
 and reflected pictures, depth of field's layers and filter) and the scene depth target
-goes once no draw has used it for `IDLE_TICKS` (240) ticks. So turning anti-aliasing
+goes once no draw has used it for `IDLE_TICKS` (240) ticks. Every `IDLE_TICKS` ticks it
+also lets go of the backdrop that blend modes read if no draw since needed all of it, so
+one grown for a large draw shrinks back to what the draws after it read
+([ADR-0272](../../docs/adr/0272-gpu-memory-goes-back-once-a-large-draw-is-over.md),
+`a_backdrop_grown_for_a_large_draw_shrinks_once_idle`). So turning anti-aliasing
 down, screen-space reflections, shadows or depth of field off, or removing the last
 model, frees what it held within a few seconds instead of keeping it until something of
 another size pushes it out (`turning_model_options_off_frees_their_targets`). A model
@@ -831,11 +836,15 @@ whose layer is left as it is (ADR-0246) uses none of them, so after `IDLE_TICKS`
 that its next draw makes them again. A compositor that never ends a tick keeps them as
 before.
 
-The devices this crate and the Windows platform open take `MemoryHints::MemoryUsage`:
-the allocator's blocks stay small (64 MiB at most), so a target larger than that, a
-multisampled or surface target among them, gets a heap of its own, released when it is
-freed, rather than sharing a large block with an allocation that outlives it and keeps
-the block resident. Every `IDLE_TICKS` ticks `end_tick` logs the allocator's allocated
+The devices this crate and every platform open take `jstream_platform::memory_hints`:
+the allocator's blocks stay small (4 MiB, growing to 8 MiB), so a texture larger than
+that, a layer or target at 1080p among them, gets memory of its own, released when it is
+freed, and a block that smaller live textures pin holds at most 8 MiB. With wgpu's
+`MemoryUsage` blocks of up to 64 MiB, the targets of the 3D extras, once freed, left
+blocks behind that the textures made meanwhile kept: in `cargo xtask perf3d` on
+lavapipe, 160 MiB of reserve over what was allocated after the extras went off, against
+56 MiB with these, at the same frame times (ADR-0272;
+`the_device_suballocates_from_small_blocks`). Every `IDLE_TICKS` ticks `end_tick` logs the allocator's allocated
 and reserved bytes at `info` (`gpu memory`) when the reserve moved by 64 MiB or more,
 beside the bytes of the model targets the compositor keeps and of the caller's cache
 (`note_cache_bytes`, from `ResourceCache::bytes`), so a profile can tell memory the

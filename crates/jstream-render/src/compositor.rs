@@ -195,9 +195,14 @@ pub(crate) const SPARE_RENDERS: u64 = 240;
 pub(crate) const IDLE_TICKS: u64 = 240;
 
 /// The copy of what is below an item that the modes reading it sample (ADR-0082). It
-/// only grows, so targets of different sizes in one frame share it, each copying to the
-/// same texels it reads from.
+/// grows to the largest target that reads it, so targets of different sizes in one frame
+/// share it, each copying to the same texels it reads from. Every `IDLE_TICKS` ticks it is
+/// let go if no draw since needed all of it ([`Compositor::end_tick`], ADR-0272).
 struct Backdrop {
+    /// The most texels each way a scene asked for since [`Compositor::end_tick`] last
+    /// looked: a backdrop larger than that is let go, so one grown for a large draw
+    /// shrinks back once no draw needs it (#1888).
+    asked: (u32, u32),
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
 }
@@ -753,7 +758,24 @@ impl Compositor {
             self.scene_depth = None;
         }
         if now.is_multiple_of(IDLE_TICKS) {
+            self.trim_backdrop();
             self.log_gpu_memory();
+        }
+    }
+
+    /// Lets go of the backdrop when no draw over the last `IDLE_TICKS` ticks needed all
+    /// of it: the next draw that reads one makes it again at the size it needs. It only
+    /// grows between these looks, so a draw of a large canvas (a probe's or a nested
+    /// scene's) no longer holds its size for good.
+    fn trim_backdrop(&mut self) {
+        let Some(backdrop) = &mut self.backdrop else {
+            return;
+        };
+        let (width, height) = (backdrop.texture.width(), backdrop.texture.height());
+        if backdrop.asked.0 < width || backdrop.asked.1 < height {
+            self.backdrop = None;
+        } else {
+            backdrop.asked = (0, 0);
         }
     }
 
@@ -775,6 +797,7 @@ impl Compositor {
     /// its next draw makes what it needs again.
     pub fn let_go_of_kept(&mut self) {
         self.ticks += IDLE_TICKS + 1;
+        self.backdrop = None;
         self.end_tick();
     }
 
@@ -819,6 +842,14 @@ impl Compositor {
                 self.scene_depth.is_some(),
             ],
         )
+    }
+
+    /// The backdrop's width and height, `None` while there is none, for tests.
+    #[cfg(test)]
+    pub(crate) fn backdrop_size(&self) -> Option<(u32, u32)> {
+        self.backdrop
+            .as_ref()
+            .map(|backdrop| (backdrop.texture.width(), backdrop.texture.height()))
     }
 
     /// How many sets of multisampled model targets are kept, and how many hold a
@@ -3260,9 +3291,14 @@ impl Compositor {
 
     /// Grows the backdrop to hold `width` by `height` texels at least.
     fn ensure_backdrop(&mut self, width: u32, height: u32) {
-        let (have_w, have_h) = self.backdrop.as_ref().map_or((0, 0), |backdrop| {
-            (backdrop.texture.width(), backdrop.texture.height())
-        });
+        let (have_w, have_h, asked) = match &mut self.backdrop {
+            Some(backdrop) => {
+                backdrop.asked = (backdrop.asked.0.max(width), backdrop.asked.1.max(height));
+                let (w, h) = (backdrop.texture.width(), backdrop.texture.height());
+                (w, h, backdrop.asked)
+            }
+            None => (0, 0, (width, height)),
+        };
         if have_w >= width && have_h >= height {
             return;
         }
@@ -3286,7 +3322,11 @@ impl Compositor {
                     resource: wgpu::BindingResource::TextureView(&view),
                 }],
             });
-        self.backdrop = Some(Backdrop { texture, bind });
+        self.backdrop = Some(Backdrop {
+            asked,
+            texture,
+            bind,
+        });
     }
 
     /// The composite pass: clear `target` (`Rgba16Float`) to the background and draw

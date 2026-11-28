@@ -334,6 +334,10 @@ into an encode target's plane views (`Nv12Converter`). Windows' video encoders t
 encode targets on the context they reached through `Codecs::on_context`, and the
 engine's render thread converts each video mix's composite into the next of that mix's
 ring of them and pushes it to the mix's sessions on that path.
+Every wgpu device the engine opens, each platform's and `jstream-render`'s own, takes
+`memory_hints()`: allocator blocks of 4 MiB growing to 8 MiB, so a large texture gets
+memory of its own, given back when it is freed, and a block that a few live textures pin
+holds little ([ADR-0272](../../docs/adr/0272-gpu-memory-goes-back-once-a-large-draw-is-over.md)).
 On Linux, `LinuxGpu` opens the device on Vulkan, and the portal capture
 (`PortalCapture::on_context`) imports PipeWire's DMA-BUF frames there and copies each
 into a ring of RGBA textures of its own on the context's queue, so its frames need no
