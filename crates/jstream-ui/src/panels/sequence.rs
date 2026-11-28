@@ -17,8 +17,10 @@
 
 use crate::app::SessionContext;
 use crate::dialog::Info;
+use crate::dock::SequenceSizes;
 use crate::icons::Icon;
 use crate::menu::{Entry, Menus};
+use crate::panels::channel_path::{self, LaneRow};
 use crate::panels::channels::{live_values, new_channel, open_channel, search};
 use crate::panels::lane_offers::{
     self, Grip, Offer, bar_points, drag_bar, followed_channel, insert_bar, is_switch, kinds_needed,
@@ -26,6 +28,7 @@ use crate::panels::lane_offers::{
 };
 use crate::panels::learn::follows;
 use crate::panels::number::NumberField;
+use crate::panels::seq_layout::{Grip, GripOf, SeqFolds, Sizes};
 use crate::panels::seq_zoom;
 use crate::panels::show::time::Viewport;
 use crate::session::Session;
@@ -816,7 +819,8 @@ pub fn Sequence() -> impl IntoView {
             None => {
                 let channel = studio.collection.with_untracked(|c| {
                     new_channel(
-                        &offer.label,
+                        // `Logo › Blur › Radius` as a path, `Logo.Blur.Radius`.
+                        &channel_path::join(&channel_path::parts(&offer.label)),
                         Some(scene.clone()),
                         offer.at,
                         c.as_ref().map_or(&[][..], |c| &c.channels[..]),
@@ -1571,17 +1575,70 @@ fn Lanes(
             (1.0 - fy) as f32,
         )
     };
-    let lanes = timeline
-        .lanes
-        .iter()
-        .cloned()
+    // The lanes grouped by their channels' paths (`channel_path`), and the folds.
+    // Tracked, so a renamed channel (or one whose name arrives after its lane) regroups
+    // the lanes; a memo, so any other change to the collection rebuilds nothing.
+    let all_lanes = StoredValue::new(timeline.lanes.clone());
+    let names = Memo::new(move |_| {
+        all_lanes.with_value(|lanes| {
+            studio.collection.with(|c| {
+                lanes
+                    .iter()
+                    .enumerate()
+                    .map(|(n, l)| {
+                        let channel = &l.target.channel;
+                        (
+                            n,
+                            c.as_ref()
+                                .map_or_else(|| channel.clone(), |c| c.channel_name(channel)),
+                        )
+                    })
+                    .collect::<Vec<(usize, String)>>()
+            })
+        })
+    });
+    let folds = use_context::<SeqFolds>().unwrap_or_else(SeqFolds::restore);
+    let sizes = Sizes::new();
+    let hidden = move |row: &LaneRow| {
+        let id = id.get_value();
+        channel_path::hidden(row, |k| folds.folded(&id, k))
+    };
+    let lanes = move || {
+        let names = names.get();
+        let rows = channel_path::lane_rows(&names);
+        let mut place: HashMap<usize, (String, String, usize, LaneRow)> = HashMap::new();
+        for row in &rows {
+            if let LaneRow::Lane {
+                index,
+                lead,
+                leaf,
+                depth,
+                ..
+            } = row
+            {
+                place.insert(*index, (lead.clone(), leaf.clone(), *depth, row.clone()));
+            }
+        }
+        let mut lane_views: HashMap<usize, AnyView> = all_lanes
+        .get_value()
+        .into_iter()
         .enumerate()
         .map(|(n, lane)| {
             let colour = format!("seq-lane lane-{}", n % COLOURS);
             let channel = lane.target.channel.clone();
-            let name = studio.collection.with_untracked(|c| {
-                c.as_ref().map_or_else(|| channel.clone(), |c| c.channel_name(&channel))
+            let name = names.get(n).map_or_else(|| channel.clone(), |(_, name)| name.clone());
+            let (lead, leaf, depth, row) = place.remove(&n).unwrap_or_else(|| {
+                (String::new(), name.clone(), 0, LaneRow::Lane {
+                    index: n,
+                    lead: String::new(),
+                    leaf: name.clone(),
+                    depth: 0,
+                    within: Vec::new(),
+                })
             });
+            let row = StoredValue::new(row);
+            let gone = move || row.with_value(|r| hidden(r));
+            let indent = indent(depth);
             // A switch lane (A13): bars where it is on, and points that sit at 0 or 1.
             let switch = is_switch(&lane);
             let lane = StoredValue::new(lane);
@@ -1926,13 +1983,15 @@ fn Lanes(
                 format!("{:.1}%", v * 100.0)
             };
             let open = move |_| open_channel(studio, ch.get_value());
-            view! {
-                <div class=colour class:off=!on>
-                    <div class="seq-lane-head">
+            let title = format!("{name} · open the channel in the Channels panel");
+            let lead = (!lead.is_empty()).then(|| view! { <span class="seq-lane-lead">{lead}</span> });
+            (n, view! {
+                <div class=colour class:off=!on class:hidden=gone>
+                    <div class="seq-lane-head" style:padding-left=indent>
                         <div class="seq-lane-title">
                             <span class="seq-swatch"></span>
-                            <button type="button" class="seq-lane-name" on:click=open title="Open the channel in the Channels panel">
-                                {name}
+                            <button type="button" class="seq-lane-name" on:click=open title=title aria-label=name.clone()>
+                                {lead}<span class="seq-lane-leaf">{leaf}</span>
                             </button>
                             <button type="button" class="seq-mute" class:on=!on on:click=mute
                                 aria-pressed=if on { "false" } else { "true" }
@@ -1946,6 +2005,7 @@ fn Lanes(
                             <span class="seq-meter"><span style:width=meter></span></span>
                             <span class="seq-level">{level}</span>
                         </div>
+                        <Grip sizes=sizes of=GripOf::Rows />
                     </div>
                     <div class="seq-clip">
                     <div
@@ -1975,8 +2035,47 @@ fn Lanes(
                     </div>
                 </div>
             }
+            .into_any())
         })
-        .collect_view();
+        .collect();
+        // The rows in order: each group's header, then what it holds.
+        let tl = id.get_value();
+        rows
+        .into_iter()
+        .map(|row| match row {
+            LaneRow::Lane { index, .. } => lane_views.remove(&index).unwrap_or_else(|| ().into_any()),
+            LaneRow::Group { ref key, ref label, depth, lanes, .. } => {
+                let key = key.clone();
+                let label = label.clone();
+                let row = StoredValue::new(row);
+                let gone = move || row.with_value(|r| hidden(r));
+                let tl = tl.clone();
+                let folded = {
+                    let (tl, key) = (tl.clone(), key.clone());
+                    move || folds.folded(&tl, &key)
+                };
+                let toggle = move |_| folds.toggle(&tl, &key);
+                let count = if lanes == 1 { "1 lane".to_owned() } else { format!("{lanes} lanes") };
+                let folded_too = folded.clone();
+                view! {
+                    <div class="seq-group" class:hidden=gone>
+                        <div class="seq-lane-head seq-group-head" style:padding-left=indent(depth)>
+                            <button type="button" class="seq-fold" on:click=toggle
+                                aria-expanded=move || if folded() { "false" } else { "true" }
+                                title=format!("{label} · click to fold or unfold its lanes")>
+                                <span class="caret" aria-hidden="true">{move || if folded_too() { "▸" } else { "▾" }}</span>
+                                <span class="seq-group-name">{label.clone()}</span>
+                                <span class="hint seq-group-count">{count}</span>
+                            </button>
+                        </div>
+                        <div class="seq-group-area"></div>
+                    </div>
+                }
+                .into_any()
+            }
+        })
+        .collect_view()
+    };
     let close_menu = move || menu.set(None);
     let point_keys = crate::menu::keys(close_menu);
     let snapshot = StoredValue::new(timeline.clone());
@@ -2138,8 +2237,13 @@ fn Lanes(
         })
     };
     let empty = timeline.lanes.is_empty();
+    let names_px = move || format!("{}px", sizes.get().names);
+    let rows_px = move || format!("{}px", sizes.get().rows);
+    let compact = move || sizes.get().rows < SequenceSizes::COMPACT_BELOW;
     view! {
-        <div class="seq-lanes" on:wheel=wheel>
+        <div class="seq-lanes" class:compact=compact on:wheel=wheel
+            style:--seq-names=names_px style:--seq-row=rows_px>
+            <Grip sizes=sizes of=GripOf::Names />
             <div class="seq-ruler-row">
                 <div class="seq-lane-head seq-ruler-head"></div>
                 <div class="seq-clip" node_ref=ruler_clip>
@@ -2162,6 +2266,11 @@ fn Lanes(
             {bar_menu_view}
         </div>
     }
+}
+
+/// How far a row `depth` groups deep is indented: its head's left padding.
+fn indent(depth: usize) -> String {
+    format!("{}px", 10 + 12 * depth)
 }
 
 /// Where a path from [`lane_path`] starts, as its x.

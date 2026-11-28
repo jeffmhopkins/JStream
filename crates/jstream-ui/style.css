@@ -2745,20 +2745,20 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .seq-row select { height: 28px; }
 .seq-editor-buttons { display: flex; justify-content: flex-end; gap: 6px; }
-.seq-lanes { position: relative; display: flex; flex-direction: column; }
-.seq-ruler-row, .seq-lane { display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+.seq-lanes { --seq-names: 220px; --seq-row: 52px; position: relative; display: flex; flex-direction: column; }
+.seq-ruler-row, .seq-lane { display: grid; grid-template-columns: var(--seq-names) minmax(0, 1fr); }
 .seq-ruler { position: relative; height: 22px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .live-aim-readout { align-self: center; padding: 0 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .seq-range { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); pointer-events: none; }
 .seq-point-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: center; padding: 6px 10px; }
 .seq-tick { position: absolute; top: 4px; padding-left: 4px; border-left: 1px solid var(--line); color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .seq-body { position: relative; }
-.seq-head-layer { position: absolute; top: 0; bottom: 0; left: 220px; right: 0; pointer-events: none; overflow: hidden; }
+.seq-head-layer { position: absolute; top: 0; bottom: 0; left: var(--seq-names); right: 0; pointer-events: none; overflow: hidden; }
 /* A time column clips the sequence's frame, which seq_zoom widens and slides to the part
    in view; the zoom bar along the foot is the Show panel's (.show-zoom). */
 .seq-clip { position: relative; min-width: 0; overflow: hidden; }
 .seq-head-frame { position: relative; height: 100%; }
-.seq-zoom-row { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: center; height: 34px; padding-right: 8px; border-top: 1px solid var(--line); }
+.seq-zoom-row { display: grid; grid-template-columns: var(--seq-names) minmax(0, 1fr); align-items: center; height: 34px; padding-right: 8px; border-top: 1px solid var(--line); }
 .seq-zoom-row .show-zoom { margin-left: 8px; }
 .seq-zoom-label { padding-left: 10px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seq-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text-soft); }
@@ -2768,9 +2768,28 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-lane.lane-2 { --lane: var(--warn); }
 .seq-lane.lane-3 { --lane: var(--code-keyword); }
 .seq-lane.off .seq-area { opacity: 0.35; }
-.seq-lane-head { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; padding: 6px 8px 6px 10px; border-right: 1px solid var(--line); background: var(--panel); }
+.seq-lane-head { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; padding: 6px 8px 6px 10px; border-right: 1px solid var(--line); background: var(--panel); }
 .seq-lane-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.seq-lane-name { flex: 1 1 auto; min-width: 0; overflow: hidden; padding: 0; border: none; background: none; color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; text-overflow: ellipsis; }
+.seq-lane-name { flex: 1 1 auto; display: flex; min-width: 0; overflow: hidden; padding: 0; border: none; background: none; color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; text-overflow: ellipsis; }
+/* A long name gives way from its middle: the lead (the path before the last part) is cut
+   first, and the last part last. */
+.seq-lane-lead { flex: 0 1 auto; min-width: 1ch; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 400; }
+.seq-lane-leaf { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.seq-group { display: grid; grid-template-columns: var(--seq-names) minmax(0, 1fr); border-bottom: 1px solid var(--line); }
+.seq-lane.hidden, .seq-group.hidden { display: none; }
+.seq-group-head { padding-top: 3px; padding-bottom: 3px; }
+.seq-fold { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: none; background: none; color: var(--text-soft); font-weight: 600; text-align: left; }
+.seq-fold .caret { flex: 0 0 10px; width: 10px; font-size: 9px; color: var(--dim); }
+.seq-group-name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.seq-group-count { flex: 0 0 auto; font-weight: 400; }
+.seq-group-area { background: color-mix(in srgb, var(--line) 35%, transparent); }
+/* The grips: the names' column's right edge, and each lane's foot for every row. */
+.seq-grip { position: absolute; z-index: 3; touch-action: none; }
+.seq-grip:hover, .seq-grip:focus-visible { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
+.seq-names-grip { top: 0; bottom: 34px; left: calc(var(--seq-names) - 3px); width: 6px; cursor: col-resize; }
+.seq-rows-grip { left: 0; right: 0; bottom: -3px; height: 6px; cursor: row-resize; }
+.seq-lanes.compact .seq-lane-meta { display: none; }
+.seq-lanes.compact .seq-lane:not(.seq-events) .seq-lane-head { padding-top: 0; padding-bottom: 0; }
 button.seq-lane-name:hover:not(:disabled) { background: none; color: var(--link); }
 .seq-swatch { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--lane); }
 .seq-lane-meta { display: flex; align-items: center; gap: 6px; padding-left: 14px; }
@@ -2782,7 +2801,7 @@ button.seq-lane-name:hover:not(:disabled) { background: none; color: var(--link)
 .seq-lane-x { flex: 0 0 auto; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 4px; background: none; color: var(--dim); }
 .seq-lane-x:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .seq-mute.on { background: var(--selected); color: var(--link); border-color: transparent; }
-.seq-area { position: relative; height: 52px; margin: 6px 8px; touch-action: none; cursor: crosshair; }
+.seq-area { position: relative; height: var(--seq-row); margin: 6px 8px; touch-action: none; cursor: crosshair; }
 .seq-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .seq-line { fill: none; stroke: var(--lane); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .seq-lead { fill: none; stroke: var(--lane); stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }

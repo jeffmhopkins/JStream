@@ -735,7 +735,7 @@ stamp = { hash = "b3:f76069f4cf4f12b3", by = "agent:grok", note = "Re-read the n
 stamp = { hash = "b3:2b4214c09fe65f25", by = "agent:claude", note = "This branch: tools.snap changes only via the record kind's folder and set_path's doc. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds. | merge: Main's #1846 changed tools.snap for filter_enabled; it merged cleanly beside this PR's folder text; holds. | kept from the merged side: #1819: FilterEnabled's doc comment reworded (a switch like ADR-0207's, since 0.198) after dropping the edit to accepted ADR-0207; snapshots regenerated; section still holds | merge: merged #1838, which took protocol 0.198 (source.sizes lists a model's named objects); this PR's filter_enabled moves to 0.199 in version.rs, the versions opening, bindings, compatibility and doc comments, with snapshots regenerated over both" }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/design.rs"]
-stamp = { hash = "b3:98ac416ebdc36dd8", by = "agent:claude", note = "design.rs gained the region guidance; ARCH mcp states nothing about model settings" }
+stamp = { hash = "b3:3158ce44de84a0d0", by = "agent:claude-seq-names", note = "The MCP guidance gained one sentence on naming channels as paths; nothing about the server's shape changed" }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/error.rs"]
 stamp = { hash = "b3:824842188b289238" }
@@ -3456,7 +3456,7 @@ stamp = { hash = "b3:528a4d728be121b6" }
 stamp = { hash = "b3:a772352ba69e809b" }
 
 ["CRATE-jstream-mcp#design"."file:crates/jstream-mcp/src/design.rs"]
-stamp = { hash = "b3:98ac416ebdc36dd8", by = "agent:claude", note = "3D models line (sixteen live textures on a material, node or mesh) still holds; the region is a slot detail design.rs gives" }
+stamp = { hash = "b3:3158ce44de84a0d0", by = "agent:claude-seq-names", note = "design.rs's channel guidance now advises path names (Logo.Opacity) for channels; the section's account of the design guidance still holds" }
 
 ["CRATE-jstream-mcp#design"."file:crates/jstream-mcp/src/error.rs"]
 stamp = { hash = "b3:824842188b289238" }
@@ -3489,7 +3489,7 @@ stamp = { hash = "b3:191a30611fc08381", by = "agent:claude", note = "Server bull
 stamp = { hash = "b3:8a8e9ae67d5d5efb" }
 
 ["CRATE-jstream-mcp#purpose"."file:crates/jstream-mcp/src/design.rs"]
-stamp = { hash = "b3:98ac416ebdc36dd8", by = "agent:claude", note = "design.rs adds texture_region guidance; purpose has no model setting detail" }
+stamp = { hash = "b3:3158ce44de84a0d0", by = "agent:claude-seq-names", note = "Only the channel.set guidance sentence gained the Object.Part.setting naming advice; the crate's purpose is unchanged" }
 
 ["CRATE-jstream-mcp#purpose"."file:crates/jstream-mcp/src/error.rs"]
 stamp = { hash = "b3:824842188b289238" }
@@ -7242,7 +7242,7 @@ stamp = { hash = "b3:a59d0547f87fcaa0", by = "agent:claude", note = "Device asks
 stamp = { hash = "b3:94249179cbc368d3", by = "agent:release-alpha13", note = "Re-read: a new Design bullet explains chrome.rs (window contextmenu swallow, chrome::swallow, TEXT, selectstart and the captured pointerdown clear, Menus::open leaving text fields to the browser). | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/dock.rs"]
-stamp = { hash = "b3:f9f5b11a318f45c5", by = "agent:release-alpha13", note = "Train fix: dock.rs's doc names Zone::order as plain code instead of an intra-doc link (cargo doc -D warnings); no behaviour change, section re-read and holds." }
+stamp = { hash = "b3:dc71025dacb3bdb8", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/header.rs"]
 stamp = { hash = "b3:7bd88a135f29a611", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
@@ -7292,8 +7292,11 @@ stamp = { hash = "b3:c7a71ab130f6b344", by = "agent:claude", note = "Channels pa
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/camera_moves.rs"]
 stamp = { hash = "b3:9ef894a936d3949b", by = "agent:release-alpha13", note = "Mappings design bullet re-read against mappings.rs and mapping_index.rs: readers, rows, write_all, name_mods_edits, MappingMode, live_sources reads; Collection.bindings in store.rs; PanelId::Mappings in dock.rs | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text. | kept from the merged side: Re-read: no UI behaviour changed for ADR-0203 yet; Learn still makes a replace binding as described" }
 
+["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/channel_path.rs"]
+stamp = { hash = "b3:a22e1f1f378c6790", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
+
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:15544231b672b657", by = "agent:claude", note = "#1819: the Sequence panel bullet now names each filter's on/off (filter_enabled) among Add lane's switches; channels.rs target_name reads '<filter> · on'" }
+stamp = { hash = "b3:37b8c2f79debf4d3", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/codec_downloads.rs"]
 stamp = { hash = "b3:8ace88861c8cbeba", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
@@ -7344,13 +7347,13 @@ stamp = { hash = "b3:2b7aa2fc5f25f12a", by = "agent:scene-folders", note = "Edit
 stamp = { hash = "b3:cb42d1d8574eb4bc", by = "agent:claude", note = "#1819: the Sequence panel bullet now names each filter's on/off (filter_enabled) among Add lane's switches; channels.rs target_name reads '<filter> · on'" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/learn.rs"]
-stamp = { hash = "b3:ca8b2e08c0fe1a37", by = "agent:mappings-thread", note = "Re-read: the design choices hold; the data trigger form reuses the trigger-new layout and the When::Midi path to bindings, Learn polls notes beside controls, and no new dependency or context was added" }
+stamp = { hash = "b3:68217db65e7c0d5e", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/looks.rs"]
 stamp = { hash = "b3:27025fc74c774e10", by = "agent:issues-thread", note = "Re-read against #1734: rewrote the Number fields bullet for the live drag (one value per animation frame, Ended and Cancelled, live.set gesture in the Inspector, draft in dialogs), number_spec and the list of inputs now using NumberField, and added the Inspector line that a box, 3D or crop drag shows live and is one undo step." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/map_control.rs"]
-stamp = { hash = "b3:08f6d20ea9962d1b", by = "agent:mappings-thread", note = "Re-read: the design choices hold; the data trigger form reuses the trigger-new layout and the When::Midi path to bindings, Learn polls notes beside controls, and no new dependency or context was added" }
+stamp = { hash = "b3:43a9b5158039ae70", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/map_target.rs"]
 stamp = { hash = "b3:d3953193695f0958", by = "agent:claude-mapping-ui", note = "Updated Controller learn, Map control, Mapping mode and Mapping targets for the mode per mapping, one override and any offsets per target, set_enabled, the Audio tab, row_context on number fields and default_prevented, something_in_front, pointer capture and pointercancel, and ui_scale::pointer for the row menu and the drag; read each against the code" }
@@ -7365,7 +7368,7 @@ stamp = { hash = "b3:86706e2ee7e4c9a9", by = "agent:jtunnel-discovery", note = "
 stamp = { hash = "b3:66cf47f1d28dd678", by = "agent:claude", note = "Control button paragraph: row_context now names the data-map field first; the mixer row's fader, dB field, gain readout and mute carry their own learn_id as data-map since the row has two learn buttons" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/mod.rs"]
-stamp = { hash = "b3:2126b69fecd57482", by = "agent:claude-timeline-labels", note = "Shows: labels keep clear (geom::place_marks, cut_room, narrow clips unnamed); Sequences: zoom bar over a Viewport counted as SEQ_LEN, frames in .seq-clip. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:cbe8053de022620f", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/motion.rs"]
 stamp = { hash = "b3:58ec5f54b7ad1151", by = "agent:claude", note = "Re-read: no UI behaviour changed for ADR-0203 yet; Learn still makes a replace binding as described | kept from the merged side: motion.rs: the Palette problem now says bytes; the design's Palette line (saying which pair it left out) still holds" }
@@ -7391,11 +7394,14 @@ stamp = { hash = "b3:12d149b4bf1cd977", by = "agent:claude", note = "Edited the 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/scenes.rs"]
 stamp = { hash = "b3:3f5e2f4b2bb9be24", by = "agent:claude", note = "Edited the scene-row menu, Filters panel and nested-scene bullets: Edit filters… opens Properties/Scene properties on Filters (open_filters), Properties and Edit filters lead, Sources backs out of a nested scene via holder/step_trail; re-read the rest, holds" }
 
+["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/seq_layout.rs"]
+stamp = { hash = "b3:e49f574cb398082a", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
+
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/seq_zoom.rs"]
 stamp = { hash = "b3:256c96e747a4ac8a", by = "agent:claude-timeline-labels", note = "Shows: labels keep clear (geom::place_marks, cut_room, narrow clips unnamed); Sequences: zoom bar over a Viewport counted as SEQ_LEN, frames in .seq-clip. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/sequence.rs"]
-stamp = { hash = "b3:78db467b6a3f253e", by = "agent:claude-timeline-labels", note = "Shows: labels keep clear (geom::place_marks, cut_room, narrow clips unnamed); Sequences: zoom bar over a Viewport counted as SEQ_LEN, frames in .seq-clip. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:b726c6a9d02c21fa", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/show/drop.rs"]
 stamp = { hash = "b3:b43a39b430d67e0b", by = "agent:scene-folders", note = "Edited: the scene list paragraph adds a scene's own folders, then its unfiled keyframes and sequences, moving only under the scene (space_of) by drag or Move to folder; the keyframe paragraph says they drag only under their scene. plan_summary's sequence count and Show media's list-only folder re-read: covered by existing text. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
@@ -7515,10 +7521,10 @@ stamp = { hash = "b3:168440e92dd25c0b", by = "agent:ui-design", note = "#1590 re
 stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: re-read the bands and chrome.rs bullets beside the train's mapping-source design; they hold. | kept from the merged side: Re-read with workspace.rs measuring the stage row at each resize and stacking a portrait canvas when that's larger, and the Workspace bullet that now names stacks: the design section holds. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "Added the Failed/Partial badges on Sources rows and SourceProblemNote in the Inspector and Properties dialog." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#purpose"."body"]
-stamp = { hash = "b3:f1bb050657489b1b", by = "agent:claude", note = "Added SourceProblems to what the store keeps, from source.sizes and source.size_changed." }
+stamp = { hash = "b3:83a020b828460d26", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-ui"]
 stamp = { hash = "b3:8b72f650cbef12f9" }
@@ -7602,7 +7608,7 @@ stamp = { hash = "b3:a59d0547f87fcaa0", by = "agent:claude", note = "device_asks
 stamp = { hash = "b3:94249179cbc368d3", by = "agent:release-alpha13", note = "Re-read: the Menus bullet now lists chrome.rs; app.rs installs it, lib.rs declares it, tree.rs's tool bar and dialog.rs swallow with it. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/dock.rs"]
-stamp = { hash = "b3:f9f5b11a318f45c5", by = "agent:release-alpha13", note = "Train fix: dock.rs's doc names Zone::order as plain code instead of an intra-doc link (cargo doc -D warnings); no behaviour change, section re-read and holds." }
+stamp = { hash = "b3:dc71025dacb3bdb8", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/header.rs"]
 stamp = { hash = "b3:7bd88a135f29a611", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -7652,8 +7658,11 @@ stamp = { hash = "b3:c7a71ab130f6b344", by = "agent:claude", note = "Contents na
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/camera_moves.rs"]
 stamp = { hash = "b3:9ef894a936d3949b", by = "agent:release-alpha13", note = "Contents list the Mappings panel over live_sources and mapping_index with what is tested natively; the module list matches lib.rs and panels/mod.rs after the Map control merge | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text. | kept from the merged side: Re-read: UI only fills mode (motion add, learned bindings replace) on literals; purpose holds" }
 
+["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/channel_path.rs"]
+stamp = { hash = "b3:a22e1f1f378c6790", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
+
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:15544231b672b657", by = "agent:claude", note = "#1819: lane_offers lists each filter's on/off under Switches and channels names a filter_enabled target; purpose unchanged" }
+stamp = { hash = "b3:37b8c2f79debf4d3", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/codec_downloads.rs"]
 stamp = { hash = "b3:8ace88861c8cbeba", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
@@ -7704,13 +7713,13 @@ stamp = { hash = "b3:2b7aa2fc5f25f12a", by = "agent:scene-folders", note = "Re-r
 stamp = { hash = "b3:cb42d1d8574eb4bc", by = "agent:claude", note = "#1819: lane_offers lists each filter's on/off under Switches and channels names a filter_enabled target; purpose unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/learn.rs"]
-stamp = { hash = "b3:ca8b2e08c0fe1a37", by = "agent:mappings-thread", note = "Re-read against this change: the Keys and MIDI triggers bullet now names DataPreset, data_trigger, DataTriggerForm and Learn hearing notes (midi.last_notes); the Mappings bullet says readers lists an overriding keyframe's every row and rows lists each key once; map_control's key wording matches ADR-0208" }
+stamp = { hash = "b3:68217db65e7c0d5e", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/looks.rs"]
 stamp = { hash = "b3:27025fc74c774e10", by = "agent:issues-thread", note = "Re-read against #1734: the contents list still names every touched module (number, inspector, properties, encoders, looks, mixer, scene and source properties, studio, video settings); the change adds no module and no new dependency on the engine." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/map_control.rs"]
-stamp = { hash = "b3:08f6d20ea9962d1b", by = "agent:mappings-thread", note = "Re-read against this change: the Keys and MIDI triggers bullet now names DataPreset, data_trigger, DataTriggerForm and Learn hearing notes (midi.last_notes); the Mappings bullet says readers lists an overriding keyframe's every row and rows lists each key once; map_control's key wording matches ADR-0208" }
+stamp = { hash = "b3:43a9b5158039ae70", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/map_target.rs"]
 stamp = { hash = "b3:d3953193695f0958", by = "agent:claude-mapping-ui", note = "The purpose bullets name the same modules; map_target.rs and map_control.rs gained modes, Bypass and the Audio tab, which the design entries describe; re-read against the changed files, holds" }
@@ -7725,7 +7734,7 @@ stamp = { hash = "b3:86706e2ee7e4c9a9", by = "agent:jtunnel-discovery", note = "
 stamp = { hash = "b3:66cf47f1d28dd678", by = "agent:claude", note = "Re-read: the purpose lists the panels; the mixer change (data-map on fader, dB field and mute) changes none of it" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/mod.rs"]
-stamp = { hash = "b3:2126b69fecd57482", by = "agent:claude-timeline-labels", note = "Contents list names seq_zoom.rs; the Show label layout lives in panels/show; the rest holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:cbe8053de022620f", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/motion.rs"]
 stamp = { hash = "b3:58ec5f54b7ad1151", by = "agent:claude", note = "Re-read: UI only fills mode (motion add, learned bindings replace) on literals; purpose holds | kept from the merged side: motion.rs: the Palette problem now says bytes, which is what it counts; the purpose section names no unit" }
@@ -7751,11 +7760,14 @@ stamp = { hash = "b3:12d149b4bf1cd977", by = "agent:claude", note = "item_menu.r
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/scenes.rs"]
 stamp = { hash = "b3:3f5e2f4b2bb9be24", by = "agent:claude", note = "item_menu.rs, scene_properties.rs, source_properties.rs, scenes.rs and sources.rs changed behaviour (Edit filters opens Properties on Filters, menu order, Sources back-out) but not what each module is; the module list holds" }
 
+["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/seq_layout.rs"]
+stamp = { hash = "b3:e49f574cb398082a", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
+
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/seq_zoom.rs"]
 stamp = { hash = "b3:256c96e747a4ac8a", by = "agent:claude-timeline-labels", note = "Contents list names seq_zoom.rs; the Show label layout lives in panels/show; the rest holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/sequence.rs"]
-stamp = { hash = "b3:78db467b6a3f253e", by = "agent:claude-timeline-labels", note = "Contents list names seq_zoom.rs; the Show label layout lives in panels/show; the rest holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:b726c6a9d02c21fa", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/show/drop.rs"]
 stamp = { hash = "b3:b43a39b430d67e0b", by = "agent:scene-folders", note = "Re-read: scenes.rs (scene folders under a scene, drags and Move to folder, described in the design section), store.rs plan_summary now counting sequences moved up, show/drop.rs picking Show media only among the scene list's folders, and literal fields in labels.rs and sequence.rs; the purpose's module list holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
@@ -8031,7 +8043,7 @@ stamp = { hash = "b3:30c9d70da9b2b731", by = "agent:ui-parity", note = "scene-re
 stamp = { hash = "b3:fac59ac6bf704731", by = "agent:claude", note = "Re-read: fixtures and the mock daemon are unchanged; only scenes.spec.js's drag assertion changed, which the harness doesn't describe. | merge: main's #1568 made studio mode a two-up (canvas as preview, canvas/monitor.rs program monitor, followed_preview in take_program_and_preview); re-read beside this branch's press pick and optimistic program: picks in studio mode still send studio.set_preview, the hover Program button's scene.switch moves the program label at once, no conflict; store.rs merged keeping both, 496 lib tests and the scenes/studio e2e specs pass. | kept from the merged side: Only studio.spec.js and scenes.spec.js changed; the harness (mock daemon, fixtures, helpers) is unchanged and still as described." }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/sequence.spec.js"]
-stamp = { hash = "b3:9ecc34ef3e31ca1b", by = "agent:claude-timeline-labels", note = "show-labels.spec.js and the new sequence.spec.js test use the existing fixtures; holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:c50507a8c1952035", by = "agent:claude-seq-names", note = "Only sequence.spec.js gained tests; they use the existing connect and showPanel fixtures, no harness change" }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/show-labels.spec.js"]
 stamp = { hash = "b3:717167f4a4f50837", by = "agent:claude-timeline-labels", note = "show-labels.spec.js and the new sequence.spec.js test use the existing fixtures; holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
@@ -8073,7 +8085,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:2aa20f9d53582f27", by = "agent:gizmo-thread", note = "Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions." }
+stamp = { hash = "b3:e988526f1fd881a0", by = "agent:claude-seq-names", note = "Added the Sequence lane names tests (groups, folds, the two grips, kept sizes) to the Sequences entry | merge: Main brought #1863's gizmo specs into the section's inputs; re-read the Sequences entry and the new gizmo entry, both still describe their specs | kept from the merged side: Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
@@ -8199,7 +8211,7 @@ stamp = { hash = "b3:30c9d70da9b2b731", by = "agent:ui-parity", note = "Added th
 stamp = { hash = "b3:fac59ac6bf704731", by = "agent:claude", note = "Edited the scenes.spec.js entry: the reorder drag's press now picks the dragged row, matching the updated assertion (Main selected and on program). | merge: main's #1568 made studio mode a two-up (canvas as preview, canvas/monitor.rs program monitor, followed_preview in take_program_and_preview); re-read beside this branch's press pick and optimistic program: picks in studio mode still send studio.set_preview, the hover Program button's scene.switch moves the program label at once, no conflict; store.rs merged keeping both, 496 lib tests and the scenes/studio e2e specs pass. | kept from the merged side: Studio mode entry rewritten for the two-up tests (side-by-side layout, Transition with swap, Cut without swap, the panel's hint); scenes.spec now checks the preview label instead of the panel's preview picker." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/sequence.spec.js"]
-stamp = { hash = "b3:9ecc34ef3e31ca1b", by = "agent:claude-timeline-labels", note = "Show labels (incl. every stacked cue reachable by a press) and the Sequences zoom bar test match what they assert. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:c50507a8c1952035", by = "agent:claude-seq-names", note = "Added the Sequence lane names tests (groups, folds, the two grips, kept sizes) to the Sequences entry" }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/show-labels.spec.js"]
 stamp = { hash = "b3:717167f4a4f50837", by = "agent:claude-timeline-labels", note = "Show labels (incl. every stacked cue reachable by a press) and the Sequences zoom bar test match what they assert. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
@@ -8667,7 +8679,7 @@ stamp = { hash = "b3:52e8b7d8b0f457d1", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:004a982aa9267782", by = "agent:claude", note = "Re-read against SceneCamera.fixed_aperture (0.191, ADR-0223) on the latest alpha.13 train: nothing here describes the camera's depth-of-field fields or the protocol number, so it holds." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#docking"]
-stamp = { hash = "b3:ab8694d38ae655c8", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: re-read against HD-01 and the menu-button change: the steps hold." }
+stamp = { hash = "b3:a626a35cd0d7a0b1", by = "agent:claude-seq-names", note = "Re-read the first-scene walkthrough against the docking change (DK-10 now notes the Sequence panel's sizes ride with the dock): the walkthrough never touches the Sequence panel or layouts' persistence, so it still holds" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#header"]
 stamp = { hash = "b3:66e66b9efb65bfcd", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -9435,19 +9447,19 @@ stamp = { hash = "b3:74bf6ef3c1268700", by = "agent:claude", note = "merge: wave
 stamp = { hash = "b3:7fa4b50c629a54e7", by = "agent:claude", note = "Added the Icon button rule (28 px, borderless, muted, link-coloured while on, a funnel's count, ⋯ opens what the icons don't show) for C20-C22" }
 
 ["UI-DESIGN#buttons"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "style.css adds only the source problem badge and callout margin; no button styles changed." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "The group header is a plain text button like the lane name; no new button style" }
 
 ["UI-DESIGN#colour"."body"]
 stamp = { hash = "b3:607a672fcb5ff4e3", by = "agent:claude", note = "Added the Problem row (--problem) and the Warning row's partial-load use, which the new badges use." }
 
 ["UI-DESIGN#colour"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "Added the Problem row (--problem) and the Warning row's partial-load use, which the new badges use." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "New Sequence CSS uses the existing tokens (--line, --accent, --muted, --dim, --text-soft) through color-mix; no new colours" }
 
 ["UI-DESIGN#controls"."body"]
 stamp = { hash = "b3:b695b2473bcd0e39", by = "agent:claude", note = "Added the toggle row rule (.toggle-row: label then switch on the right), which Over the canvas now uses as a setting that applies at once." }
 
 ["UI-DESIGN#controls"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "No control styles changed." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "The new grips are 6 px hit strips like the dock's splitters, accent tinted on hover and focus" }
 
 ["UI-DESIGN#copy"."body"]
 stamp = { hash = "b3:9de1c5d0cb4616bb", by = "agent:claude", note = "Added the empty-state rule (icon, short title, one line) used by Live chat, Agent activity and the stats chart (C22)" }
@@ -9456,7 +9468,7 @@ stamp = { hash = "b3:9de1c5d0cb4616bb", by = "agent:claude", note = "Added the e
 stamp = { hash = "b3:94249179cbc368d3", by = "agent:release-alpha13", note = "Re-read against style.css: the change turns user-select off on body and back on for text fields and readable text, stretches .top-menu to the bar's height and hangs .dropdown flush under it with square top corners; nothing in this section changes. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["UI-DESIGN#copy"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "The new notes are callouts with the info icon, .warn for a failure, as the copy rules ask." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "New strings (Resize the lane names, 3 lanes, Drag to resize · double-click for the default size) follow the plain-sentence copy rules" }
 
 ["UI-DESIGN#dialogs"."body"]
 stamp = { hash = "b3:e43457bb6cbd48d0", by = "agent:claude", note = "Added the library rule (Encoders & mixes): 240 px rail of grouped rows with right-aligned summaries, a + per group eyebrow, empty texts, the editor under the pick's name and summary, and the form's Delete/Cancel/Save as the dialog's footer, Close while nothing is open. The libraries body drops the fade since the sticky footer is its last box." }
@@ -9465,7 +9477,7 @@ stamp = { hash = "b3:e43457bb6cbd48d0", by = "agent:claude", note = "Added the l
 stamp = { hash = "b3:94249179cbc368d3", by = "agent:release-alpha13", note = "Re-read against style.css: the change turns user-select off on body and back on for text fields and readable text, stretches .top-menu to the bar's height and hangs .dropdown flush under it with square top corners; nothing in this section changes. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["UI-DESIGN#dialogs"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "The Properties dialog gains the callout above the form; the dialog rules here still hold." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "No dialog CSS changed" }
 
 ["UI-DESIGN#forms"."body"]
 stamp = { hash = "b3:e9175ca26f4bc080", by = "agent:claude-mapping-ui", note = "Added to the control-button bullet that a mapping is an Offset or an Override on a segmented control and that a bypassed mapping is dimmed and struck through with a --warn pill; read against style.css's .map-row, .map-bypass and button.learn.bypassed" }
@@ -9474,7 +9486,7 @@ stamp = { hash = "b3:e9175ca26f4bc080", by = "agent:claude-mapping-ui", note = "
 stamp = { hash = "b3:d7dc35a103517112", by = "agent:claude-audio-picker", note = "Re-read: an audio device picker is the same select as the other capture target lists, so the forms rules hold" }
 
 ["UI-DESIGN#forms"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "No form styles changed." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Re-read the forms rules against style.css: no field, label or form layout rule changed; the new rules are the Sequence lane list's, so it still holds" }
 
 ["UI-DESIGN#menus"."body"]
 stamp = { hash = "b3:4e5c79fe432029f7", by = "agent:claude", note = "Edited the groups bullet: Properties, then Edit filters (which opens Properties on its Filters segment), lead a long menu, per Jeff; style.css change is only the Sources back-out button" }
@@ -9483,28 +9495,34 @@ stamp = { hash = "b3:4e5c79fe432029f7", by = "agent:claude", note = "Edited the 
 stamp = { hash = "b3:dc0d2acec7063c0f", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): re-read: the flush header menu line holds with the train's menus (Mappings, PTZ, Show); the stepped-value row and the rest hold. | kept from the merged side: Re-read with the dropdown now flush under the header bar: added the line that a header menu hangs flush with square top corners and a right-click menu opens at the pointer; the rest holds." }
 
 ["UI-DESIGN#menus"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "No menu styles changed." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Re-read the menus rules against style.css: this change adds no menu or context-menu rules, so the section still describes the menus as drawn" }
 
 ["UI-DESIGN#tabs"."body"]
 stamp = { hash = "b3:ee5f0707d24757bc", by = "agent:claude", note = "The Properties dialogs now pick Settings or Filters with a .segmented whose Filters segment ends with a count; added it as an example of a counted segment." }
 
 ["UI-DESIGN#tabs"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "No tab styles changed." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Re-read the tabs rules against style.css: the dock tabs and segmented controls are untouched by the Sequence CSS added here, so it still holds" }
 
 ["UI-DESIGN#type"."body"]
 stamp = { hash = "b3:a4f3dda3987a0ebb", by = "agent:ui-design", note = "New section. Checked style.css: settings-page-title 15px, eyebrows 11px/600/uppercase/0.06em/--dim on every listed head, activity-meta and filter-summary sans; reworded tabular figures to the in-place numbers that already use them." }
 
 ["UI-DESIGN#type"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "The badge uses the existing 10 px badge type of the page API badge." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Group headers and lane leaves keep weight 600, the lane lead uses the muted 400 weight; no new type sizes" }
 
 ["UI-FEATURES#automation"."body"]
-stamp = { hash = "b3:4206c53896768d3a", by = "agent:claude", note = "#1819: SQ-01 lists whether each filter runs under Switches, as Source › Filter › On, listed even before the kind is described" }
+stamp = { hash = "b3:62483a1f6d252151", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
+
+["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/channel_path.rs"]
+stamp = { hash = "b3:a22e1f1f378c6790", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
 
 ["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:15544231b672b657", by = "agent:claude", note = "#1819: SQ-01 lists whether each filter runs under Switches, as Source › Filter › On, listed even before the kind is described" }
+stamp = { hash = "b3:37b8c2f79debf4d3", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
+
+["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/seq_layout.rs"]
+stamp = { hash = "b3:e49f574cb398082a", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
 
 ["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/sequence.rs"]
-stamp = { hash = "b3:78db467b6a3f253e", by = "agent:claude-timeline-labels", note = "SQ-02 describes the zoom bar, wheel zoom and finer ticks; other rows hold. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:b726c6a9d02c21fa", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
 
 ["UI-FEATURES#beyond"."body"]
 stamp = { hash = "b3:725d52a91131ee07", by = "agent:gizmo-thread", note = "Added the gizmo paragraph to the 3D tools bullet and checked it against canvas/gizmo.rs and the Action::Gizmo drag in mod.rs." }
@@ -9600,13 +9618,13 @@ stamp = { hash = "b3:12d149b4bf1cd977", by = "agent:claude", note = "PropertiesD
 stamp = { hash = "b3:ff195a35cf0bca49", by = "agent:claude", note = "DL-02's Properties dialog shows the source problem note, described in IN-13; the rows still hold." }
 
 ["UI-FEATURES#docking"."body"]
-stamp = { hash = "b3:ab8694d38ae655c8", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: style.css gains .menu-button.open in the menu colour, square at the foot, with an ::after fill down to the bar's edge; re-read, nothing in this section changes." }
+stamp = { hash = "b3:a626a35cd0d7a0b1", by = "agent:claude-seq-names", note = "DK-10 now says the Sequence panel's sizes ride with the dock outside any layout; the rest checked against dock.rs" }
 
 ["UI-FEATURES#docking"."file:crates/jstream-ui/src/app.rs"]
 stamp = { hash = "b3:0f670eb1ccaa86b7", by = "agent:claude", note = "app.rs only adds DevicePrompt to the shell; docking unchanged" }
 
 ["UI-FEATURES#docking"."file:crates/jstream-ui/src/dock.rs"]
-stamp = { hash = "b3:f9f5b11a318f45c5", by = "agent:release-alpha13", note = "Train fix: dock.rs's doc names Zone::order as plain code instead of an intra-doc link (cargo doc -D warnings); no behaviour change, section re-read and holds." }
+stamp = { hash = "b3:dc71025dacb3bdb8", by = "agent:claude-seq-names", note = "DK-10 now says the Sequence panel's sizes ride with the dock outside any layout; the rest checked against dock.rs" }
 
 ["UI-FEATURES#docking"."file:crates/jstream-ui/src/workspace.rs"]
 stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: style.css gains .menu-button.open in the menu colour, square at the foot, with an ::after fill down to the bar's edge; re-read, nothing in this section changes. | kept from the merged side: Re-read with workspace.rs's stacks and the stage-row measuring: the dock rows are unchanged. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
@@ -9801,7 +9819,7 @@ stamp = { hash = "b3:f054e7bcc6774c9c", by = "agent:mute-thread", note = "WS-04 
 stamp = { hash = "b3:ddc71649629df74f", by = "agent:release-alpha13", note = "Added to WS-05 that a NumberField can carry a mapping mark and tag, matching number.rs; the other rows are untouched by the added style rules | merge: Merged main's #1704 (UI scale 50-150% in View, Ctrl+= - 0; ui_scale.rs, app.rs, style.css, desktop set_zoom): number.rs and style.css scale with the UI; theme unchanged | merge: The alpha.13 train merged #1714, #1735, #1738, #1740, #1697, #1708, #1705, #1681, #1709, #1742 into this section's inputs. Re-read: each PR's added lines here are in the merged text, apart from protocol versions renumbered in order (checked line by line against every PR head), and no conflict resolution or merge fix contradicts it. WS-05 combines #1740's live drag text with #1697/#1705's map mark sentence. | merge: Merged #1744 (ADR-0213: live filter settings, opacity, source and master faders and sends) into the alpha.13 train at bd7644b; its protocol 0.180 is renumbered 0.183 after the train's 0.178 to 0.182. Checked that every line #1744 added to this section is in the merged text, apart from the renumbered version mentions and the WS-05 row, which now carries both #1744's live-drag text and #1697's mapping text | kept from the merged side: Re-read with number.rs's drag now measured in the page's CSS pixels (same speed at every UI scale) and style.css's scale rules: the shared-controls rows still hold. | kept from the merged side: Edited WS-05: filter live settings, opacity, gains and sends follow live through live.set (ADR-0213); transition presets apply on release | kept from the merged side: Re-read against #1734: WS-05 now says every numeric input in filters, effects and dialogs takes NumberField, that a drag shows on output live where the engine takes the value live (Inspector live.set gesture, dialog draft) and that filter settings, opacity, sends and presets apply on release." }
 
 ["UI-FEATURES#theme"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:5788141d69f6d7f8", by = "agent:claude", note = "style.css adds only the badge and callout rules; the theme rows still hold." }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "The new CSS uses theme tokens only, so it follows the theme" }
 
 ["UI-FEATURES#transform"."body"]
 stamp = { hash = "b3:debc1228d9f2cecd", by = "agent:ui-design", note = "Heading now Arrange panel (anchor and layout key stay transform); added the layout: icon rows for Align and Distribute with Select 3 or more, small-button rows under Fit, Match, Rotate and Crop with full names as tooltips; checked against transform.rs." }
