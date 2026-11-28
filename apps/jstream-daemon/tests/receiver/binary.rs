@@ -336,7 +336,10 @@ async fn stream_and_record_checked(
             .await
             .expect("the stream and the recording go active within 30 s")
             .expect("the event stream stays open");
-        if let Event::OutputStateChanged { output_id, state } = event {
+        if let Event::OutputStateChanged {
+            output_id, state, ..
+        } = event
+        {
             match state {
                 OutputState::Active if output_id.as_str() == LIVE => active.0 = true,
                 OutputState::Active if output_id.as_str() == REC => active.1 = true,

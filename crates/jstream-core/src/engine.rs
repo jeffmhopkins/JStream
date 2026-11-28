@@ -3163,12 +3163,15 @@ impl Engine {
                     encoder_sessions: _,
                     hardware_sessions: _,
                     cleartext,
+                    recording_file: _,
+                    recordings_folder: _,
                 },
         }) = result
         else {
             return result;
         };
         let (encoder, encoder_sessions, hardware_sessions) = self.encoder_status(&output_id);
+        let (recording_file, recordings_folder) = self.recording_status(&output_id);
         let key_set = match self.key_store() {
             Some(store) => store
                 .is_set(&self.stream_key_name(&output_id))
@@ -3186,8 +3189,38 @@ impl Engine {
                 encoder_sessions,
                 hardware_sessions,
                 cleartext,
+                recording_file,
+                recordings_folder,
             },
         })
+    }
+
+    /// `output.status`'s `recording_file` and `recordings_folder` (ADR-0262): the file
+    /// the output's running recording writes, and for a `record` output the engine's own
+    /// recordings folder. Takes the collection lock, then the recordings lock, each on
+    /// its own, after the query has released both.
+    fn recording_status(&self, output_id: &OutputId) -> (Option<String>, Option<String>) {
+        let recording_file = self.media.as_ref().and_then(|host| {
+            lock(&host.gate)
+                .running
+                .get(output_id)
+                .and_then(Running::recording)
+                .map(|path| path.to_string_lossy().into_owned())
+        });
+        let records = lock(&self.shared.state)
+            .graph
+            .state()
+            .output(output_id)
+            .is_some_and(|output| matches!(output.kind(), OutputKind::Record { .. }));
+        let recordings_folder = if records {
+            lock(&self.shared.recordings)
+                .folder
+                .as_ref()
+                .map(|folder| folder.to_string_lossy().into_owned())
+        } else {
+            None
+        };
+        (recording_file, recordings_folder)
     }
 
     /// The encoder session `output_id` runs on, with the other running outputs that
@@ -3779,16 +3812,23 @@ impl Engine {
                                     );
                                 }) {
                                 Ok(watcher) => {
+                                    let recording_file = running
+                                        .recording()
+                                        .map(|path| path.to_string_lossy().into_owned());
                                     gate.running.insert(output_id.clone(), running);
                                     gate.watchers.insert(output_id.clone(), watcher);
                                     gate.pending = None;
                                     inflight.armed = false;
                                     host.gate_cv.notify_all();
                                     state.outputs.settle(&output_id, OutputState::Active);
-                                    emit_output(
-                                        &mut state,
-                                        &output_id,
-                                        OutputState::Active,
+                                    // A recording names its file (ADR-0262): a folder
+                                    // output's start picked a new one.
+                                    state.subscribers.emit(
+                                        &Event::OutputStateChanged {
+                                            output_id: output_id.clone(),
+                                            state: OutputState::Active,
+                                            recording_file,
+                                        },
                                         &mut wake,
                                     );
                                     if link_down {
@@ -4815,6 +4855,7 @@ fn emit_output(state: &mut State, output_id: &OutputId, step: OutputState, wake:
         &Event::OutputStateChanged {
             output_id: output_id.clone(),
             state: step,
+            recording_file: None,
         },
         wake,
     );
@@ -6766,6 +6807,7 @@ impl State {
                 &Event::OutputStateChanged {
                     output_id: output_id.clone(),
                     state,
+                    recording_file: None,
                 },
                 wake,
             );
@@ -6833,6 +6875,8 @@ impl State {
                         .state()
                         .output(output_id)
                         .is_some_and(|output| output.kind().sends_key_in_cleartext()),
+                    recording_file: None,
+                    recordings_folder: None,
                 },
                 Query::LiveList => QueryResult::LiveList {
                     gestures: self.gestures.list(),

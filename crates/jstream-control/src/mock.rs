@@ -1670,6 +1670,7 @@ impl State {
             self.emit(Event::OutputStateChanged {
                 output_id: output_id.clone(),
                 state,
+                recording_file: None,
             });
         }
         Ok(CallResult::action())
@@ -1769,6 +1770,9 @@ impl State {
                     encoder: None,
                     encoder_sessions: 0,
                     hardware_sessions: 0,
+                    // The mock writes no files and has no recordings folder.
+                    recording_file: None,
+                    recordings_folder: None,
                 }
             }
             Query::SourceList => QueryResult::SourceList {
@@ -7003,6 +7007,7 @@ mod tests {
         engine.emit(Event::OutputStateChanged {
             output_id: OutputId::new("gone"),
             state: OutputState::Stopped,
+            recording_file: None,
         });
         assert_eq!(engine.subscriber_count(), 0);
     }
@@ -7028,6 +7033,7 @@ mod tests {
         let changed = |state| Event::OutputStateChanged {
             output_id: OutputId::new("yt"),
             state,
+            recording_file: None,
         };
         let expected = vec![
             Event::StateChanged {
@@ -7066,6 +7072,8 @@ mod tests {
                     encoder_sessions: 0,
                     hardware_sessions: 0,
                     cleartext: false,
+                    recording_file: None,
+                    recordings_folder: None,
                 }
             }
         );
