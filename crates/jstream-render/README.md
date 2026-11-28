@@ -238,7 +238,8 @@ and calls this crate.
   for the frame that draws it, so the platform can reuse the texture afterwards. An image no frame references is freed only after the GPU has finished the
   last frame that used it, and the cache hands it back as `Reclaimed` so the caller
   picks the thread that drops it
-  ([ARCH › Threads](../../docs/ARCHITECTURE.md#threading)).
+  ([ARCH › Threads](../../docs/ARCHITECTURE.md#threading)). `bytes` says about how much GPU memory its
+  textures take, live and retired, for the GPU memory log.
 
 - **Transitions** (`transition.rs`, [ADR-0029](../../docs/adr/0029-transitions.md)):
   a `Track` is one item's part in a transition: a `Pair` that interpolates between two
@@ -799,13 +800,14 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | Model pipelines (depth prepass, opaque and blended), sampler, frame uniform, 1x1 stand-in textures | Compositor |
+| The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe`; a uniform, six views and a bind group per resample |
 | Sky bake pipeline, and each seed's two cube maps (1024² faces, `Rgba16Float` and `R16Float`, about 63 MB) | Compositor: the pipeline made on the first sky with nebulae or a band, or by `warm_3d`; a seed's maps on its first such sky, kept for the 4 seeds drawn last and dropped when no sky has read them for 900 draws of any sky; a compositor that draws no sky at all keeps what it has |
-| Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, and the merge) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another; a bind group per merge |
-| Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match |
-| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one; the surface resolve pipeline | The size and count of the last four multisampled draws (`model/msaa.rs`), made again for another; none while models draw with one sample; the pipeline with the compositor |
-| Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size |
+| Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, and the merge) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another, and let go once idle (below); a bind group per merge |
+| Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |
+| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one; the surface resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go at once, and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
+| Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
 | `GpuModel` vertex and index buffers, textures with their mips (BC1, BC3 or BC5 as the loader compressed them where the device samples BC, else RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
 | `Nv12Converter` pipelines and layout | The converter |
 | `Nv12Pass` bind group, source view, uniform and plane views | The pass; made again by `bind` when the source or target is replaced |
@@ -816,6 +818,30 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | A multi-pass filter's scratch layers | Its `VideoFilter`: reused by the next call at the same size; replaced for a new size, and dropped when a call asks for fewer ([Filters](#filters)) |
 | A filter draw's uniform buffers | Its `VideoFilter`: rewritten by the next call's same draw; made again for another compositor or parameter size, and dropped when a call draws fewer times. They hold no texture ([Filters](#filters)) |
 | `ResourceCache` entries | While a frame uses them; then retired until the GPU finishes the last frame that used them, and handed back as `Reclaimed` |
+
+"Once idle" above means `Compositor::end_tick`, which the engine calls once after each
+tick's last submit: what the compositor keeps for itself to draw models with (their
+depth, multisampled and surface-depth targets, the frame bind group holding shadow maps
+and reflected pictures, depth of field's layers and filter) and the scene depth target
+goes once no draw has used it for `IDLE_TICKS` (240) ticks. So turning anti-aliasing
+down, screen-space reflections, shadows or depth of field off, or removing the last
+model, frees what it held within a few seconds instead of keeping it until something of
+another size pushes it out (`turning_model_options_off_frees_their_targets`). A model
+whose layer is left as it is (ADR-0246) uses none of them, so after `IDLE_TICKS` of
+that its next draw makes them again. A compositor that never ends a tick keeps them as
+before.
+
+The devices this crate and the Windows platform open take `MemoryHints::MemoryUsage`:
+the allocator's blocks stay small (64 MiB at most), so a target larger than that, a
+multisampled or surface target among them, gets a heap of its own, released when it is
+freed, rather than sharing a large block with an allocation that outlives it and keeps
+the block resident. Every `IDLE_TICKS` ticks `end_tick` logs the allocator's allocated
+and reserved bytes at `info` (`gpu memory`) when the reserve moved by 64 MiB or more,
+beside the bytes of the model targets the compositor keeps and of the caller's cache
+(`note_cache_bytes`, from `ResourceCache::bytes`), so a profile can tell memory the
+engine holds, and where, from memory the allocator keeps. A compositor that draws now
+and then (the engine's snapshot thread) calls `let_go_of_kept` once it goes idle, which
+lets go of all of it at once.
 
 **`ResourceCache`.** A frame runs `begin_frame`, `upload`, `import` or `layer` for each
 image it draws, its passes, then `end_frame`. `upload` keyed by an ID reuses the entry when the
@@ -2189,7 +2215,8 @@ the newest composite; `render_into` refuses a layer the scene places, a wrong si
 and a non-layer; `rewrite_rgba8` keeps the texture and changes the pixels and refuses
 a layer; the cache reuses a texture per key, rewrites it for a new version and
 replaces it for a new size; an unused entry is handed back only after the frame fence
-(not while its frame is still being built). Alpha edges: a 2x1
+(not while its frame is still being built); the cache counts its textures' bytes until
+they are handed back (`the_cache_counts_the_bytes_its_textures_take`). Alpha edges: a 2x1
 opaque-red-then-transparent upload drawn half a pixel off and at scale 2 keeps red
 at 255 where it is partly covered (straight filtering gave 187 on lavapipe); an
 imported sRGB texture is read as straight alpha, and a premultiplied `Unorm` import
