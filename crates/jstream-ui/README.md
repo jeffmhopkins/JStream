@@ -1630,7 +1630,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   bundle's `icon.png` (see [Build](#build)).
 - **Outputs.** The panel reads the outputs, encoder profiles, video mixes, buses and scenes with `state.get`, then
   each output's `output.status`, and re-reads them on `state.changed` and
-  `events.dropped`; `output.state_changed` updates one output's state in place, and a
+  `events.dropped`; `output.state_changed` updates one output's state in place (and a
+  recording's file, which the `active` one names, protocol 0.201), and a
   read that one arrived during is made again rather than applied, so a row never steps
   back to an older state. Since
   #1206 the dock is a compact list: the header has the health (a dot and a word, the
@@ -1665,7 +1666,11 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   refuses those moves; a new mix or encoder applies when it starts again. In the
   desktop app a recording's folder has a Browse… button, opening a folder dialog (a
   folder recording may leave it empty for the engine's own, `NewKind::needs_target`,
-  ADR-0262), and a one-file recording's path one opening a save dialog for an `.mp4`. A
+  ADR-0262), and a one-file recording's path one opening a save dialog for an `.mp4`.
+  For an empty folder the row, its tooltip and the help name the folder a `record`
+  output's `output.status` reported as `recordings_folder` (`own_folder`, protocol
+  0.201), and never guess a platform's Videos or Movies; a running recording's row
+  shows the file it writes (`describe_row`). A
   recording with no profile of its own shows "Last recording's" as its encoder
   (`encoder_name`), since it records with the last recording's encoding. The Video section has an Edit… link (named Edit mix…) and the Encoder section
   one (Edit encoder…), each only while a mix or profile is picked, and New… (New
@@ -2246,6 +2251,27 @@ each time its scene changes.
   pointer, which lets go on `pointerup`, `pointercancel` or `lostpointercapture` and never
   on leaving, and Space or Enter holds it from the keyboard (repeats ignored) until
   `keyup` or `blur`.
+- **Gizmos** (`gizmo.rs`). In a 3D scene the primary selected item shows a gizmo at its
+  centre unless a locked item is selected, in camera mode, with the Depth tool or in
+  crop mode: with the Move tool three arrows along the scene's x, y and z
+  (`gizmo::Kind::Move`, red, green and blue, `ARM_PX` screen pixels long at the item's
+  distance), with the Turn tool three rings (`Kind::Rotate`), one per angle, each drawn
+  about the axis a change of that angle turns the item about (the gimbal axes of
+  `ItemGeometry::place`'s order: `tilt_deg` about the scene's x, `turn_deg` about x
+  turned by the tilt, `rotation_deg` about the item's normal); a billboard has only the
+  roll ring. A press within `GRAB_PX` of a handle (`gizmo::handle_at`, before the item
+  under it is hit) starts an `Action::Gizmo` on every unlocked selected item:
+  `gizmo::grab` fixes how the pointer becomes an amount, `gizmo::amount` reads it on each
+  move and `gizmo::apply` adds it to each item's start. An arrow seen from the side takes
+  the point of its line nearest the pointer's ray, so the item stays under the pointer
+  along it; one pointing at or away from the camera (within about 14°) moves by the
+  drag's height instead, down bringing the item closer. A ring facing the camera enough
+  takes the angle of the pointer's ray on its plane, unwrapped as it goes round; one seen
+  edge-on turns by `RING_DEG_PER_PX` along the line it is on screen. Angles stay within
+  ±180° and a result the engine wouldn't draw is skipped. The handle under the pointer
+  or dragged is drawn yellow, and during a drag a pill under the gizmo reads the axis and
+  amount (`gizmo::readout`: `Move X +120 px`, `Roll +45.0°`). It is shown live and
+  committed as a move drag is: one undo step, on a keyframe scene as its overrides.
 - **Fly mode** (`fly.rs`), camera mode's look-around mode, on F or its button. The stage
   takes the fly keys (`fly::Move::of_code`, by `KeyboardEvent.code`) before any tool's,
   holds them in `fly::Keys` until keyup or blur, and while one moves the camera runs a

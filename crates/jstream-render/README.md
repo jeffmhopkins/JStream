@@ -155,6 +155,11 @@ and calls this crate.
   group has faded), as a card that faded adds no depth. `draw_model_depth(draw, target)` adds a model's
   own per-fragment `1 / w` the same way (`model.wgsl`'s `fs_depth`: both faces, masked
   and blended materials under half alpha discarded), and nothing without a camera.
+  `draw_model_blended_depth(draw, target)` adds only the model's blended primitives, for
+  a fully drawn model of a shared pass: its opaque and masked primitives are in the scene
+  depth that `blend_scene_depth` folds into the same target (ADR-0259 decision 5), less
+  the back faces of one-sided surfaces, which that pass discards
+  (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
   (`model/depth_resolve.rs`): the layer's pass keeps the depth it tested, whose clip

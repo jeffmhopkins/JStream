@@ -2747,8 +2747,16 @@ darken the scene under a bloom
 (`a_depth_bloom_does_not_darken_a_rectangle_over_shared_models`). A faded or additive
 model in that draw writes no depth, and a model whose blend reads the picture under it
 keeps its layer. Program's own layer is used for that draw only when its scene shares. A model that shares does not carry `Item::depth`, so the view depth is not a
-copy of its private depth image. `draw_model_depth` poses the mesh into the view depth,
-and `Compositor::blend_scene_depth` max-blends the scene depth under that. The private
+copy of its private depth image. `Compositor::blend_scene_depth` max-blends the scene
+depth into the view depth, which holds the opaque and masked primitives of every fully
+drawn model that shared, so `draw_view_depth` does not draw those again: such a model
+with no blended material is skipped, and one with some has only those drawn
+(`draw_model_blended_depth`), as its own layer's view depth holds them at half alpha or
+more. A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
+it whole at half opacity or more
+(`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
+every model's draw and every layer's pose, so `scene_shares` stops at the second model
+that can rather than counting them all. The private
 layer and depth are cleared to transparent, the layer names an empty box so a composite
 draws none of it, and any window they had is dropped. The box
 step draws the shadow maps then, before a later chain replaces the pictures they read.
@@ -4371,7 +4379,11 @@ first free `JStream_<date>_<time>.mp4` there in the machine's local time, with `
 empty folder is the engine's own, which the host names with `with_recordings_folder`;
 an engine without one, or a folder that is not absolute on this machine, fails the
 start with `action_failed` before the output goes `starting`, and a folder that can't
-be made or written fails it after.
+be made or written fails it after. The running pipeline keeps the file it records to
+(`Running::recording`, by its finished name), so `output.status` reports it as
+`recording_file` while the output runs and the `active` `output.state_changed` names it
+too; a `record` output's status also carries the engine's own folder,
+`recordings_folder`, when the host named one (protocol 0.201).
 
 **Stream keys.** `with_key_store` injects the OS credential store
 (`jstream_platform::StreamKeyStore`). `output.set_key` checks that the output is in the
@@ -4988,7 +5000,10 @@ the inputs' latest control changes. Folder recordings' state (`Shared::recording
 ADR-0262: the engine's own recordings folder and the last recording's encoding) is a
 leaf lock: `output.start` takes it alone for the fallback encoding, then under the
 collection and gate locks to resolve an empty folder, and alone again to note the
-encoding once the recording is active, writing the file after releasing it. The live data (`Shared::data`, ADR-0171) is a leaf lock of its own: the
+encoding once the recording is active, writing the file after releasing it.
+`output.status` fills `recording_file` and `recordings_folder` after the query has
+released the collection lock, taking the gate, then the collection lock, then the
+recordings lock, each alone. The live data (`Shared::data`, ADR-0171) is a leaf lock of its own: the
 receiver's thread takes it alone to put a state message and set the watches on its key,
 `data.list` and `data.get` take it alone, outside the collection lock, a `grid`
 source's painter takes it under its own drawing lock to read its keys (on the paint

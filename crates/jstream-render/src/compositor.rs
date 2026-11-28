@@ -1026,7 +1026,31 @@ impl Compositor {
         target: &Image,
     ) -> Result<(), RenderError> {
         let errors = self.errors();
-        errors.close(self.models.draw_depth(&self.gpu, &self.owner, draw, target))
+        errors.close(
+            self.models
+                .draw_depth(&self.gpu, &self.owner, draw, target, false),
+        )
+    }
+
+    /// [`Self::draw_model_depth`] of only the model's blended primitives, for a model
+    /// [`Self::draw_shared_models_over`] drew with its item fully drawn: its opaque and
+    /// masked primitives wrote the scene depth, which [`Self::blend_scene_depth`] folds
+    /// into `target`, so drawing them here again would add nothing (ADR-0259 decision
+    /// 5). The one difference from drawing them: a back face of a surface drawn
+    /// one-sided, which shows nothing in the scene, is not in the scene depth either.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_model_depth`].
+    pub fn draw_model_blended_depth(
+        &mut self,
+        draw: &ModelDraw<'_>,
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let errors = self.errors();
+        errors.close(
+            self.models
+                .draw_depth(&self.gpu, &self.owner, draw, target, true),
+        )
     }
 
     /// Clears `targets`, a scene's surface buffer for its screen-space reflections
