@@ -632,7 +632,7 @@ handlers; the real UI makes them work.
 
 | ID | Feature | Requirement | Status | Notes |
 |---|---|---|---|---|
-| KB-01 | Canvas keys | C crop mode, V move tool, Esc deselect, Ctrl+A select all, arrows nudge. | ✅ | Arrows move every selected item but a locked one, as one edit. Esc also leaves crop mode, and so does switching scenes. In a 3D scene K toggles camera mode, F fly mode (W A S D fly the camera, Space and Shift raise and lower it, Q and E roll it, R levels it, the mouse turns it, Enter saves the view), D picks the Depth tool and R the Turn tool, V goes back to Move, and Esc leaves fly mode, then camera mode, first ([Beyond the prototype](#beyond)). |
+| KB-01 | Canvas keys | C crop mode, V move tool, Esc deselect, Ctrl+A select all, arrows nudge. | ✅ | Arrows move every selected item but a locked one, as one edit. Esc also leaves crop mode, and so does switching scenes. In a 3D scene K toggles camera mode, F fly mode (W A S D fly the camera, Space and Shift raise and lower it, Q and E roll it, R levels it, the mouse turns it, Enter saves the view), D picks the Depth tool and R the Turn tool (whose gizmo shows rings in place of the Move tool's arrows), V goes back to Move, and Esc leaves fly mode, then camera mode, first ([Beyond the prototype](#beyond)). |
 | KB-02 | Modifiers | Shift half speed or add; Ctrl no snap, stretch, 45° steps; Alt crops. | ✅ | Alt on a handle crops while the source's size is known (CV-08); Shift halves a crop drag's speed too. In a 3D scene Alt-drag orbits the camera and Alt+Shift-drag dollies it instead, since its boxes have no handles, and Ctrl-drag on an item moves it toward or away from the camera (see [Beyond the prototype](#beyond)). |
 | KB-03 | Undo and redo | Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y. | ✅ | The prototype has none; kept. |
 | KB-04 | Edit keys | Ctrl+D duplicate as reference, Ctrl+Shift+D as clone, Del remove, F2 rename. | ✅ | F2 renames and Del removes in the Scenes and Sources rows (Del deletes a scene or a folder there, through its plan). Ctrl+D and Ctrl+Shift+D duplicate the item as a reference or a clone on the canvas and in its row, and Del on the canvas removes the selection; in a keyframe scene ([SC-07](#scenes)) the duplicates and Del do nothing, as they would change its parent's items. |
@@ -754,7 +754,14 @@ not remove them; they move into the prototype's look.
   them: up pushes them away, down brings them closer, their distance doubling or halving per 200 screen pixels and never nearer than 10 px, so they stay
   under the pointer. Turn (R) turns them about their centre: sideways sets `turn_deg`,
   up and down `tilt_deg`, kept within ±180°; a billboard, which faces the camera anyway, isn't turned. Both are shown live and committed as one
-  undo step, on a keyframe scene as its overrides. Camera mode (K, the camera button)
+  undo step, on a keyframe scene as its overrides. The selected item also shows a gizmo
+  at its centre (`canvas/gizmo.rs`): with Move, red, green and blue arrows along the
+  scene's x, y and z, each of which slides the selected items along that axis alone; with
+  Turn, three rings, each turning them by one angle (tilt, turn or roll) about the axis
+  that angle turns them about, only the roll ring on a billboard. The handle under the
+  pointer is drawn yellow, and a pill reads the axis and the amount while it is dragged;
+  each drag is one undo step. There is none in camera mode, with Depth, or while a locked
+  item is selected. Camera mode (K, the camera button)
   hands the mouse to the camera and selects or moves no item, opens no menu and no
   Properties: a left drag orbits, looks around (turns the camera where it stands, its
   target moving), moves (slides camera and target across the picture, the target's

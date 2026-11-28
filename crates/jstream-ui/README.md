@@ -2273,6 +2273,27 @@ each time its scene changes.
   pointer, which lets go on `pointerup`, `pointercancel` or `lostpointercapture` and never
   on leaving, and Space or Enter holds it from the keyboard (repeats ignored) until
   `keyup` or `blur`.
+- **Gizmos** (`gizmo.rs`). In a 3D scene the primary selected item shows a gizmo at its
+  centre unless a locked item is selected, in camera mode, with the Depth tool or in
+  crop mode: with the Move tool three arrows along the scene's x, y and z
+  (`gizmo::Kind::Move`, red, green and blue, `ARM_PX` screen pixels long at the item's
+  distance), with the Turn tool three rings (`Kind::Rotate`), one per angle, each drawn
+  about the axis a change of that angle turns the item about (the gimbal axes of
+  `ItemGeometry::place`'s order: `tilt_deg` about the scene's x, `turn_deg` about x
+  turned by the tilt, `rotation_deg` about the item's normal); a billboard has only the
+  roll ring. A press within `GRAB_PX` of a handle (`gizmo::handle_at`, before the item
+  under it is hit) starts an `Action::Gizmo` on every unlocked selected item:
+  `gizmo::grab` fixes how the pointer becomes an amount, `gizmo::amount` reads it on each
+  move and `gizmo::apply` adds it to each item's start. An arrow seen from the side takes
+  the point of its line nearest the pointer's ray, so the item stays under the pointer
+  along it; one pointing at or away from the camera (within about 14°) moves by the
+  drag's height instead, down bringing the item closer. A ring facing the camera enough
+  takes the angle of the pointer's ray on its plane, unwrapped as it goes round; one seen
+  edge-on turns by `RING_DEG_PER_PX` along the line it is on screen. Angles stay within
+  ±180° and a result the engine wouldn't draw is skipped. The handle under the pointer
+  or dragged is drawn yellow, and during a drag a pill under the gizmo reads the axis and
+  amount (`gizmo::readout`: `Move X +120 px`, `Roll +45.0°`). It is shown live and
+  committed as a move drag is: one undo step, on a keyframe scene as its overrides.
 - **Fly mode** (`fly.rs`), camera mode's look-around mode, on F or its button. The stage
   takes the fly keys (`fly::Move::of_code`, by `KeyboardEvent.code`) before any tool's,
   holds them in `fly::Keys` until keyup or blur, and while one moves the camera runs a
