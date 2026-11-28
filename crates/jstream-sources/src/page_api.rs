@@ -13,7 +13,7 @@ use jstream_protocol::{BusId, Reference, Settings, check_value_name};
 use serde_json::{Value, json};
 
 use crate::SourceError;
-use crate::data::LiveData;
+use crate::data::{DataText, LiveData};
 use crate::midi::{CHANNELS, KEYS, MidiState, NoteEvent};
 use crate::scope::{AudioMeter, AudioScope, METER_BANDS};
 
@@ -313,8 +313,8 @@ pub(crate) struct Feed {
     /// Its change count at the last look.
     data_seen: Option<u64>,
     /// Each key's message as last sent: a key is sent again only when its message is
-    /// another.
-    data_sent: BTreeMap<String, Arc<Value>>,
+    /// another. Its text is the store's, made once for every page.
+    data_sent: BTreeMap<String, DataText>,
 }
 
 impl Feed {
@@ -547,7 +547,7 @@ impl Feed {
             if self.data_seen != Some(changes) {
                 self.data_seen = Some(changes);
                 let input = (!input.is_empty()).then_some(input.as_str());
-                let now = live.entries(input);
+                let now = live.texts(input);
                 let sent = &mut self.data_sent;
                 sent.retain(|key, _| {
                     let kept = now.iter().any(|(k, _)| k == key);
@@ -556,10 +556,11 @@ impl Feed {
                     }
                     kept
                 });
-                for (key, value) in now {
-                    if sent.get(&key).is_none_or(|was| !Arc::ptr_eq(was, &value)) {
-                        data.data.push((key.clone(), Some(value.to_string())));
-                        sent.insert(key, value);
+                for (key, message) in now {
+                    if sent.get(&key).is_none_or(|was| !was.same(&message)) {
+                        data.data
+                            .push((key.clone(), Some(String::from(&**message.text()))));
+                        sent.insert(key, message);
                     }
                 }
             }
@@ -926,6 +927,63 @@ mod tests {
             gone,
             [("clock".to_owned(), None), ("transport".to_owned(), None)]
         );
+    }
+
+    #[test]
+    fn pages_on_the_same_key_share_one_text_made_once() {
+        let grant = Grant {
+            scenes: false,
+            values: Vec::new(),
+            bus: None,
+            midi: None,
+            tempo: false,
+            data: Some("Bitwig".into()),
+        };
+        let live = LiveData::new();
+        live.put("Bitwig", "transport", br#"{ "playing" : true }"#, 0)
+            .expect("taken");
+        let mut one = Feed::new(grant.clone(), 50, None).with_data(live.clone());
+        let mut two = Feed::new(grant, 50, None).with_data(live.clone());
+        let values = BTreeMap::new();
+        let view = PageView {
+            now: at(1000),
+            program: false,
+            preview: false,
+            program_scene: None,
+            preview_scene: None,
+            values: &values,
+            buses: &NO_BUSES,
+        };
+        let sent = |feed: &mut Feed| feed.view(&view).data;
+        let expected = [(
+            "transport".to_owned(),
+            Some(r#"{"playing":true}"#.to_owned()),
+        )];
+        assert_eq!(sent(&mut one), expected);
+        assert_eq!(sent(&mut two), expected, "the same text as before");
+        let text = |feed: &Feed| Arc::clone(feed.data_sent["transport"].text());
+        // One text, so one encode: a second would have made another.
+        assert!(Arc::ptr_eq(&text(&one), &text(&two)));
+        let (_, stored) = live.texts(Some("Bitwig")).remove(0);
+        assert!(Arc::ptr_eq(stored.text(), &text(&one)), "the store's own");
+        // A new message is a new text, which both pages share again.
+        live.put("Bitwig", "transport", br#"{"playing":false}"#, 0)
+            .expect("taken");
+        let view = PageView {
+            now: at(1100),
+            ..view
+        };
+        let again = |feed: &mut Feed| feed.view(&view).data;
+        assert_eq!(
+            again(&mut one),
+            [(
+                "transport".to_owned(),
+                Some(r#"{"playing":false}"#.to_owned())
+            )]
+        );
+        assert_eq!(again(&mut two).len(), 1);
+        assert!(Arc::ptr_eq(&text(&one), &text(&two)));
+        assert!(!Arc::ptr_eq(&text(&one), stored.text()));
     }
 
     #[test]

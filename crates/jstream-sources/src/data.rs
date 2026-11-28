@@ -20,7 +20,7 @@ use crate::color::parse_color;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// A key not refreshed for this long reads as absent: senders resend everything about
 /// once a second.
@@ -181,8 +181,40 @@ pub fn reading(value: Option<&Value>, color: bool) -> DataReading {
     }
 }
 
-struct Entry {
+/// One message as the store holds it: its value, and its JSON text once a reader asks
+/// for it, made once and shared by every reader after.
+#[derive(Debug)]
+struct Message {
     value: Arc<Value>,
+    text: OnceLock<Arc<str>>,
+}
+
+/// A message's JSON text as a page is sent it ([`LiveData::texts`]): made from the
+/// message the first time any reader asks, then shared, so N pages granted a busy sender
+/// encode each message once, not N times.
+#[derive(Clone, Debug)]
+pub struct DataText(Arc<Message>);
+
+impl DataText {
+    /// The message as compact JSON text, as `serde_json` writes the value: made on the
+    /// first call for this message, by whichever reader comes first, and shared after.
+    #[must_use]
+    pub fn text(&self) -> &Arc<str> {
+        self.0
+            .text
+            .get_or_init(|| Arc::from(self.0.value.to_string()))
+    }
+
+    /// Whether `other` is the same message, not only an equal one: a key put again with
+    /// the same bytes is another message.
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+struct Entry {
+    message: Arc<Message>,
     bytes: usize,
     seen_ms: u64,
 }
@@ -257,7 +289,7 @@ impl Store {
 
 fn read(entry: Option<&Entry>, watch: &DataWatch) -> DataReading {
     reading(
-        entry.and_then(|e| field(&e.value, &watch.field)),
+        entry.and_then(|e| field(&e.message.value, &watch.field)),
         watch.color,
     )
 }
@@ -336,7 +368,10 @@ impl LiveData {
         sender.keys.insert(
             key.to_owned(),
             Entry {
-                value: Arc::new(value),
+                message: Arc::new(Message {
+                    value: Arc::new(value),
+                    text: OnceLock::new(),
+                }),
                 bytes: json.len(),
                 seen_ms: now_ms,
             },
@@ -426,7 +461,7 @@ impl LiveData {
             Some(name) => store.inputs.get(name).and_then(|i| i.keys.get(key)),
             None => store.inputs.values().find_map(|i| i.keys.get(key)),
         }
-        .map(|e| Arc::clone(&e.value))
+        .map(|e| Arc::clone(&e.message.value))
     }
 
     /// Every sender with state, by name, and its keys, in order.
@@ -451,7 +486,7 @@ impl LiveData {
                 .map(|i| {
                     i.keys
                         .iter()
-                        .map(|(k, e)| (k.clone(), Arc::clone(&e.value)))
+                        .map(|(k, e)| (k.clone(), Arc::clone(&e.message.value)))
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -459,10 +494,38 @@ impl LiveData {
                 let mut all: BTreeMap<String, Arc<Value>> = BTreeMap::new();
                 for i in store.inputs.values() {
                     for (k, e) in &i.keys {
-                        all.entry(k.clone()).or_insert_with(|| Arc::clone(&e.value));
+                        all.entry(k.clone())
+                            .or_insert_with(|| Arc::clone(&e.message.value));
                     }
                 }
                 all.into_iter().collect()
+            }
+        }
+    }
+
+    /// Every key's message from the sender `input`, or with `None` from whichever sender
+    /// has each key (the first by name), in key order, as [`entries`](Self::entries)
+    /// reads them, by its shared JSON text.
+    #[must_use]
+    pub fn texts(&self, input: Option<&str>) -> Vec<(String, DataText)> {
+        let store = self.lock();
+        let text = |e: &Entry| DataText(Arc::clone(&e.message));
+        match input {
+            Some(name) => store
+                .inputs
+                .get(name)
+                .map(|i| i.keys.iter().map(|(k, e)| (k.clone(), text(e))).collect())
+                .unwrap_or_default(),
+            None => {
+                let mut all: BTreeMap<&str, &Entry> = BTreeMap::new();
+                for i in store.inputs.values() {
+                    for (k, e) in &i.keys {
+                        all.entry(k).or_insert(e);
+                    }
+                }
+                all.into_iter()
+                    .map(|(k, e)| (k.to_owned(), text(e)))
+                    .collect()
             }
         }
     }
@@ -474,7 +537,7 @@ impl LiveData {
             .inputs
             .get(input)
             .and_then(|i| i.keys.get(key))
-            .map(|e| Arc::clone(&e.value))
+            .map(|e| Arc::clone(&e.message.value))
     }
 
     /// A cell that reads `watch` from now on, set to what it reads now. The same watch
@@ -680,6 +743,45 @@ mod tests {
             Ok(()),
             "per sender"
         );
+    }
+
+    #[test]
+    fn a_messages_text_is_made_once_and_shared_until_it_is_put_again() {
+        let data = LiveData::new();
+        data.put("A", "k", br#"{ "b": 1, "a": [1, 2] }"#, 0)
+            .unwrap();
+        data.put("B", "k", b"2", 0).unwrap();
+        data.put("B", "j", b"3", 0).unwrap();
+        let first = data.texts(Some("A"));
+        assert_eq!(first.len(), 1);
+        assert_eq!(
+            &**first[0].1.text(),
+            r#"{"a":[1,2],"b":1}"#,
+            "as serde_json writes it"
+        );
+        let second = data.texts(Some("A"));
+        assert!(second[0].1.same(&first[0].1));
+        assert!(Arc::ptr_eq(second[0].1.text(), first[0].1.text()));
+        // Any sender's: the first by name for each key, as `entries` reads them.
+        let any: Vec<(String, String)> = data
+            .texts(None)
+            .into_iter()
+            .map(|(k, t)| (k, t.text().to_string()))
+            .collect();
+        assert_eq!(
+            any,
+            [
+                ("j".to_owned(), "3".to_owned()),
+                ("k".to_owned(), r#"{"a":[1,2],"b":1}"#.to_owned())
+            ]
+        );
+        // The same bytes put again are another message, with a text of its own.
+        data.put("A", "k", br#"{ "b": 1, "a": [1, 2] }"#, 0)
+            .unwrap();
+        let third = data.texts(Some("A"));
+        assert!(!third[0].1.same(&first[0].1));
+        assert_eq!(third[0].1.text(), first[0].1.text());
+        assert!(data.texts(Some("C")).is_empty());
     }
 
     #[test]
