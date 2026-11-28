@@ -49,8 +49,8 @@ fn file_like(text: &str) -> bool {
 }
 
 /// `name`'s parts, trimmed, empty ones left out. A name with no join is one part. A `›`
-/// always joins; a `.` joins as [`joins`] says, except in a stretch between `›`s that
-/// reads as a file or domain name ([`file_like`]).
+/// always joins; a `.` joins as `joins` says, except in a stretch between `›`s that
+/// reads as a file or domain name (`file_like`).
 pub fn parts(name: &str) -> Vec<String> {
     let mut out = Vec::new();
     for stretch in name.split('›') {
@@ -81,7 +81,7 @@ pub fn parts(name: &str) -> Vec<String> {
 }
 
 /// `parts` as a name, which [`parts`] reads back: joined by `.`, each part's own joining
-/// dots made `·`; or, when a part is a file or domain name ([`file_like`], `intro.mp4`)
+/// dots made `·`; or, when a part is a file or domain name (`file_like`, `intro.mp4`)
 /// or the dotted name would read as one (`Logo.v2`), joined by ` › `, so it still reads
 /// back as its parts: `intro.mp4 › Volume`, `Logo › v2`.
 pub fn join<S: AsRef<str>>(parts: &[S]) -> String {
