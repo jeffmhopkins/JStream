@@ -708,6 +708,19 @@ impl Compositor {
         self.models.set_samples(&self.gpu, samples)
     }
 
+    /// Sets the post-process anti-aliasing 3D models are smoothed with after they are
+    /// drawn, multisampled or not (ADR-0265): the shared scene pass once its models are
+    /// resolved, before the cards are drawn over them, and a model's own layer before its
+    /// filters run. [`PostAntialiasing::Off`], what a new compositor has, adds no pass.
+    pub fn set_model_post_antialiasing(&mut self, post: crate::PostAntialiasing) {
+        self.models.set_post_antialiasing(post);
+    }
+
+    /// The post-process anti-aliasing [`Self::set_model_post_antialiasing`] last set.
+    pub fn model_post_antialiasing(&self) -> crate::PostAntialiasing {
+        self.models.post_antialiasing()
+    }
+
     /// The samples set by [`Self::set_model_antialiasing`], as the device draws them.
     pub fn model_antialiasing(&self) -> u32 {
         self.models.samples()
@@ -1546,6 +1559,8 @@ impl Compositor {
                     .map(|views| [&views[0], &views[1], &views[2]]),
             );
             target.mark_changed();
+        } else if multi.is_none() && depth_cleared {
+            self.models.smooth_shared(&self.gpu, target);
         }
         if let Some(layers) = surface {
             // No step drew, so none cleared the buffer: it holds no surface.

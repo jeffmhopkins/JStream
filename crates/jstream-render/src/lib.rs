@@ -55,8 +55,8 @@ pub use image::{Image, Seen, Window};
 pub use jstream_protocol::BlendMode;
 pub use model::{
     CardDraw, Environment, GpuModel, LightKind, Lighting, LiveTexture, MAX_EMISSIVE_STRENGTH,
-    MAX_SCENE_LIGHTS, MAX_SHADOW_MAPS, MaterialDrive, ModelDraw, ProbeLookup, SHADOW_MAP_PX,
-    SceneLight, SeenModel, ShadowMap, SharedModel,
+    MAX_SCENE_LIGHTS, MAX_SHADOW_MAPS, MaterialDrive, ModelDraw, PostAntialiasing, ProbeLookup,
+    SHADOW_MAP_PX, SceneLight, SeenModel, ShadowMap, SharedModel,
 };
 pub use probe::ProbeFace;
 pub use readback::{Copier, READBACK_DEPTH, ReadbackFormat, ReadbackRing};

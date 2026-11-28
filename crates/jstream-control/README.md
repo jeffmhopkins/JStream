@@ -405,7 +405,8 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   of `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
   `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
   `MODEL_RESOLUTION_RANGE`, a `min_model_resolution` outside it, or a
-  `model_antialiasing` that isn't one of `MODEL_ANTIALIASING`; it only keeps the switches for `studio.get`, since the
+  `model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, or an unknown
+  `model_post_antialiasing`; it only keeps the switches for `studio.get`, since the
   mock draws nothing), `item.show`,
   `item.hide` and `item.toggle` as the engine applies them (the `item.set_visible`, a
   `rev` and `state.changed`, logged for undo conflicts but no undo step, with no effect

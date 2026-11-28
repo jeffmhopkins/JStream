@@ -2096,6 +2096,7 @@ pub(crate) fn actions() -> Vec<Action> {
             change: crate::RenderFeaturesChange {
                 shadows: Some(false),
                 volumetric_fog: Some(true),
+                model_post_antialiasing: Some(crate::PostAntialiasing::Fxaa),
                 ..crate::RenderFeaturesChange::default()
             },
         },

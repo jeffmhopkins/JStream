@@ -18,8 +18,8 @@ use crate::app::SessionContext;
 use crate::dialog::Info;
 use jstream_control::Control;
 use jstream_protocol::{
-    Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_RESOLUTION_RANGE, PROBE_RESOLUTIONS, Query,
-    QueryResult, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS,
+    Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_RESOLUTION_RANGE, PROBE_RESOLUTIONS,
+    PostAntialiasing, Query, QueryResult, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -182,6 +182,21 @@ pub fn model_antialiasing(samples: u32) -> RenderFeaturesChange {
         ..RenderFeaturesChange::default()
     }
 }
+
+/// The change that sets the post-process anti-aliasing 3D models are smoothed with and
+/// leaves the switches (ADR-0265).
+pub fn model_post_antialiasing(post: PostAntialiasing) -> RenderFeaturesChange {
+    RenderFeaturesChange {
+        model_post_antialiasing: Some(post),
+        ..RenderFeaturesChange::default()
+    }
+}
+
+/// The post-process passes the option offers, with their values and labels.
+const POST_PASSES: [(PostAntialiasing, &str, &str); 2] = [
+    (PostAntialiasing::Off, "off", "Off"),
+    (PostAntialiasing::Fxaa, "fxaa", "FXAA"),
+];
 
 /// What the anti-aliasing option reads for `samples`.
 fn antialiasing_label(samples: u32) -> String {
@@ -359,6 +374,27 @@ pub fn RenderingSettings() -> impl IntoView {
             }
         });
     };
+    let post = move |chosen: PostAntialiasing| {
+        let Some(was) = features
+            .get_untracked()
+            .map(|now| now.model_post_antialiasing)
+        else {
+            return;
+        };
+        let change = model_post_antialiasing(chosen);
+        features.update(|now| *now = now.map(|now| now.with(&change)));
+        error.set(None);
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        spawn_local(async move {
+            if let Err(message) = set(&*control, change).await {
+                let back = model_post_antialiasing(was);
+                features.try_update(|now| *now = now.map(|now| now.with(&back)));
+                error.try_set(Some(message));
+            }
+        });
+    };
     let smoothing = move |chosen: u32| {
         let Some(was) = features.get_untracked().map(|now| now.model_antialiasing) else {
             return;
@@ -466,6 +502,30 @@ pub fn RenderingSettings() -> impl IntoView {
                                 }).collect_view()}
                             </select>
                             <p class="help">"Smooths the edges of 3D models."</p>
+                        </div>
+                    </div>
+                    <div class="prop-row rendering-model-post-antialiasing">
+                        <label class="prop-label" for="setting-rendering-model-post-antialiasing">
+                            "3D edge smoothing"
+                            <Info text="A pass over 3D models once they are drawn that finds stepped edges and blends across them. FXAA costs about a millisecond at 1080p and pairs well with fewer samples above; it also softens fine texture a little." />
+                        </label>
+                        <div class="prop-control">
+                            <select
+                                id="setting-rendering-model-post-antialiasing"
+                                aria-label="3D edge smoothing"
+                                prop:value=move || features.get().and_then(|now| POST_PASSES.iter().find(|pass| pass.0 == now.model_post_antialiasing).map(|pass| pass.1)).unwrap_or_default()
+                                on:change=move |event| {
+                                    let chosen = event_target_value(&event);
+                                    if let Some(pass) = POST_PASSES.iter().find(|pass| pass.1 == chosen) {
+                                        post(pass.0);
+                                    }
+                                }
+                            >
+                                {POST_PASSES.into_iter().map(|(_, value, label)| view! {
+                                    <option value=value>{label}</option>
+                                }).collect_view()}
+                            </select>
+                            <p class="help">"Smooths 3D edges after they are drawn."</p>
                         </div>
                     </div>
                     <div class="prop-row rendering-model-resolution">

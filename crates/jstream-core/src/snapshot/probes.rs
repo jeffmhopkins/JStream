@@ -306,9 +306,12 @@ pub(super) fn draw_probes(
         // A try counts whether or not it draws, so one that can't keeps no slot.
         chains.probe_tries.insert(run.key.clone(), frame);
         // A probe's faces are small and read blurred: its models aren't multisampled
-        // (ADR-0242 decision 4), and the frame's are again after it.
+        // (ADR-0242 decision 4) or smoothed after (ADR-0265), and the frame's are again
+        // after it.
         let samples = compositor.model_antialiasing();
+        let post = compositor.model_post_antialiasing();
         compositor.set_model_antialiasing(1);
+        compositor.set_model_post_antialiasing(jstream_render::PostAntialiasing::Off);
         let captured = capture(
             compositor,
             (cache, chains),
@@ -317,6 +320,7 @@ pub(super) fn draw_probes(
             (live, captures),
         );
         compositor.set_model_antialiasing(samples);
+        compositor.set_model_post_antialiasing(post);
         if !captured? {
             continue;
         }

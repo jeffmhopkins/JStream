@@ -635,6 +635,17 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "model_post_antialiasing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PostAntialiasing"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The post-process anti-aliasing 3D models are smoothed with, or left out to keep\nit (since 0.202)."
+            },
             "model_resolution": {
               "description": "How many pixels 3D models are drawn with, 0 to let the engine choose or a whole\npercentage in [`MODEL_RESOLUTION_RANGE`] (one of [`MODEL_RESOLUTIONS`] until\n0.194), or left out to keep it (since 0.178). `studio.set_rendering` refuses any\nother value.",
               "format": "uint32",
@@ -13655,6 +13666,21 @@ source: crates/jstream-protocol/src/fixtures.rs
         }
       ]
     },
+    "PostAntialiasing": {
+      "description": "A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.202).",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No pass: the models' edges are as their samples leave them.",
+          "type": "string"
+        },
+        {
+          "const": "fxaa",
+          "description": "Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on\na modest GPU. It softens stepped edges, and a little of fine texture with them.",
+          "type": "string"
+        }
+      ]
+    },
     "PreviewCodec": {
       "description": "How a preview stream's pictures are encoded.",
       "oneOf": [
@@ -17321,6 +17347,11 @@ source: crates/jstream-protocol/src/fixtures.rs
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "model_post_antialiasing": {
+          "$ref": "#/$defs/PostAntialiasing",
+          "default": "off",
+          "description": "The post-process anti-aliasing 3D models are smoothed with after they are drawn\n(ADR-0265, since 0.202), on top of `model_antialiasing` or in place of it: a\nfull-screen pass that finds edges by contrast and blends across them. `off`, the\ndefault, adds no pass."
         },
         "model_resolution": {
           "default": 0,
@@ -21069,5 +21100,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.200"
+  "title": "JStream protocol 0.202"
 }

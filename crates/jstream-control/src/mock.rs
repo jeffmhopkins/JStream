@@ -1505,6 +1505,14 @@ impl State {
                         ),
                     ));
                 }
+                if change.model_post_antialiasing
+                    == Some(jstream_protocol::PostAntialiasing::Unknown)
+                {
+                    return Err(ProtocolError::invalid_argument(
+                        "model_post_antialiasing",
+                        "3D models are smoothed with off or fxaa".to_owned(),
+                    ));
+                }
                 if let Some(samples) = change.model_antialiasing
                     && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
                 {

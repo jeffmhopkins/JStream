@@ -12351,6 +12351,21 @@ source: crates/jstream-mcp/src/tests.rs
       "description": "Runs one `studio` operation: set `op.type` to one of `studio.set_preview` (action), `studio.set_warm` (action), `studio.set_rendering` (action), `studio.get` (query). An action has side effects and is never undone; the answer only says it was accepted. A query only reads. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
         "$defs": {
+          "PostAntialiasing": {
+            "description": "A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.202).",
+            "oneOf": [
+              {
+                "const": "off",
+                "description": "No pass: the models' edges are as their samples leave them.",
+                "type": "string"
+              },
+              {
+                "const": "fxaa",
+                "description": "Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on\na modest GPU. It softens stepped edges, and a little of fine texture with them.",
+                "type": "string"
+              }
+            ]
+          },
           "SceneId": {
             "description": "A scene in the collection.",
             "type": "string"
@@ -12451,6 +12466,17 @@ source: crates/jstream-mcp/src/tests.rs
                       "integer",
                       "null"
                     ]
+                  },
+                  "model_post_antialiasing": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PostAntialiasing"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The post-process anti-aliasing 3D models are smoothed with, or left out to keep\nit (since 0.202)."
                   },
                   "model_resolution": {
                     "description": "How many pixels 3D models are drawn with, 0 to let the engine choose or a whole\npercentage in [`MODEL_RESOLUTION_RANGE`] (one of [`MODEL_RESOLUTIONS`] until\n0.194), or left out to keep it (since 0.178). `studio.set_rendering` refuses any\nother value.",

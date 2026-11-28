@@ -6370,6 +6370,7 @@ fn prime(shot: &Shot, at: MediaTime, compositor: &mut Compositor) {
         // At the samples its models will draw with, so the multisampled pipelines are
         // made too though no model has loaded yet.
         compositor.set_model_antialiasing(shot.features.model_antialiasing);
+        compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
         compositor.warm_3d();
     }
     let Ok(canvas) = shot.canvas() else { return };
@@ -6926,6 +6927,7 @@ pub(crate) fn compose_metered(
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
     // for (ADR-0242), and one while the GPU is short of time (`Chains::economy`).
+    compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
     compositor.set_model_antialiasing(if chains.economy {
         1
     } else {
@@ -12001,6 +12003,18 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
         ProtocolError::ActionFailed { reason } | ProtocolError::Internal { reason }
             if reason.starts_with("no wgpu adapter")
     )
+}
+
+/// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
+fn post_antialiasing(
+    features: jstream_protocol::RenderFeatures,
+) -> jstream_render::PostAntialiasing {
+    match features.model_post_antialiasing {
+        jstream_protocol::PostAntialiasing::Fxaa => jstream_render::PostAntialiasing::Fxaa,
+        jstream_protocol::PostAntialiasing::Off | jstream_protocol::PostAntialiasing::Unknown => {
+            jstream_render::PostAntialiasing::Off
+        }
+    }
 }
 
 #[cfg(test)]

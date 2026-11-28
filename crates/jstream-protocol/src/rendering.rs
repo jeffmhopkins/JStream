@@ -74,6 +74,31 @@ pub struct RenderFeatures {
     /// reads as. A count the GPU can't draw draws with the most it can below it.
     #[serde(default = "model_antialiasing")]
     pub model_antialiasing: u32,
+    /// The post-process anti-aliasing 3D models are smoothed with after they are drawn
+    /// (ADR-0265, since 0.202), on top of `model_antialiasing` or in place of it: a
+    /// full-screen pass that finds edges by contrast and blends across them. `off`, the
+    /// default, adds no pass.
+    #[serde(default)]
+    pub model_post_antialiasing: PostAntialiasing,
+}
+
+/// A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.202).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PostAntialiasing {
+    /// No pass: the models' edges are as their samples leave them.
+    #[default]
+    Off,
+    /// Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on
+    /// a modest GPU. It softens stepped edges, and a little of fine texture with them.
+    Fxaa,
+    /// A pass this version of the protocol doesn't know. Never sent; produced only when
+    /// parsing a pass from a newer server, so a client from 0.202 on can still read
+    /// `studio.get` when a later pass is set. The engine refuses it in
+    /// `studio.set_rendering` with `invalid_argument`.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
 }
 
 /// The sizes a reflection probe's faces may be, in pixels a side (ADR-0170 decision 3).
@@ -145,6 +170,7 @@ impl RenderFeatures {
         model_resolution: 0,
         min_model_resolution: 50,
         model_antialiasing: 4,
+        model_post_antialiasing: PostAntialiasing::Off,
     };
 
     /// Whether a scene filter of `kind_id` is drawn: `false` only for a filter kind a
@@ -180,6 +206,9 @@ impl RenderFeatures {
                 .min_model_resolution
                 .unwrap_or(self.min_model_resolution),
             model_antialiasing: change.model_antialiasing.unwrap_or(self.model_antialiasing),
+            model_post_antialiasing: change
+                .model_post_antialiasing
+                .unwrap_or(self.model_post_antialiasing),
         }
     }
 
@@ -243,6 +272,10 @@ pub struct RenderFeaturesChange {
     /// `studio.set_rendering` refuses any other count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_antialiasing: Option<u32>,
+    /// The post-process anti-aliasing 3D models are smoothed with, or left out to keep
+    /// it (since 0.202).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_post_antialiasing: Option<PostAntialiasing>,
 }
 
 #[cfg(test)]
@@ -291,6 +324,24 @@ mod tests {
         assert!(!read.screen_space_reflections && read.screen_space_steps == 16);
         assert_eq!(read.model_resolution, 0, "the engine chooses");
         assert_eq!(read.min_model_resolution, 50, "every size it has");
+        assert_eq!(
+            read.model_post_antialiasing,
+            super::PostAntialiasing::Off,
+            "no post-process pass"
+        );
         assert_eq!(RenderFeatures::default(), RenderFeatures::DEFAULT);
+    }
+
+    #[test]
+    fn a_post_pass_a_newer_server_names_reads_as_unknown() {
+        let read: RenderFeatures =
+            serde_json::from_str(r#"{"model_post_antialiasing":"fxaa"}"#).expect("parses");
+        assert_eq!(read.model_post_antialiasing, super::PostAntialiasing::Fxaa);
+        let read: RenderFeatures =
+            serde_json::from_str(r#"{"model_post_antialiasing":"later"}"#).expect("parses");
+        assert_eq!(
+            read.model_post_antialiasing,
+            super::PostAntialiasing::Unknown
+        );
     }
 }

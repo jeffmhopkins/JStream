@@ -67,7 +67,13 @@ and calls this crate.
   ([ADR-0251](../../docs/adr/0251-a-models-layer-holds-only-its-part-of-the-canvas.md)).
   When another model in the scene is drawn the same way, those models are not drawn into
   their layers: they share the scene's colour and depth
-  ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)). One that keeps
+  ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
+  `Compositor::set_model_post_antialiasing` adds a post-process pass after either
+  (`PostAntialiasing::Fxaa`, `model/fxaa.wgsl`, `model/smooth.rs`): the shared pass's
+  colour resolves into a scratch target the pass reads back into the scene target before
+  the cards, and a model's own layer is copied there and smoothed back before its
+  filters; off by default, and off for a probe's faces
+  ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). One that keeps
   the layer is tested when the scene composites it, as that record describes. The shared
   pass is drawn at the same samples: its steps draw into one multisampled colour, depth
   and surface buffer of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
@@ -807,6 +813,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, which a shared scene pass uses too, the merge, and its depth-only seed) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another; a bind group per merge |
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match |
 | Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size and count of the last four multisampled draws (`model/msaa.rs`), made again for another; none while models draw with one sample; the pipeline with the compositor |
+| Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size |
 | `GpuModel` vertex and index buffers, textures with their mips (BC1 or BC3 where the device samples them, a normal map RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
 | `Nv12Converter` pipelines and layout | The converter |

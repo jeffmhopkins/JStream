@@ -4747,3 +4747,55 @@ fn a_multisampled_shared_surface_matches_the_single_sampled_one_inside() {
         }
     }
 }
+
+/// ADR-0265: FXAA over the shared pass softens its edges at one sample and on top of
+/// multisampling, a lone model's own layer too, and leaves the models' insides and the
+/// background as they were.
+#[test]
+fn fxaa_softens_the_models_edges_and_nothing_else() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let shared = turned_pair(&cube, camera);
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        let items = [crate::tests::item(
+            layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            return;
+        }
+        let mut shots = Vec::new();
+        for post in [crate::PostAntialiasing::Off, crate::PostAntialiasing::Fxaa] {
+            compositor.set_model_post_antialiasing(post);
+            let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+            compositor
+                .draw_shared_models(&layer, &shared)
+                .expect("the models draw");
+            let alone = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+            compositor
+                .draw_model(&shared[0].draw, &alone)
+                .expect("the model draws");
+            shots.push((shown(compositor, &layer), shown(compositor, &alone)));
+        }
+        let (off, fxaa) = (&shots[0], &shots[1]);
+        for (name, a, b) in [("shared", &off.0, &fxaa.0), ("alone", &off.1, &fxaa.1)] {
+            let (before, after) = (edge_texels(a), edge_texels(b));
+            assert!(
+                after > before + 20,
+                "{name} at {samples}x: FXAA softens more edge texels, {before} then {after}"
+            );
+            for (x, y) in [(40, 50), (4, 4), (80, 50), (150, 95)] {
+                assert_near(rgb(b, x, y), rgb(a, x, y), (x, y));
+            }
+        }
+    }
+}

@@ -164,6 +164,8 @@ struct Kept {
     model: std::sync::Weak<Uploaded>,
     posed: u64,
     samples: u32,
+    /// The post-process pass it was smoothed with (ADR-0265).
+    post: PostAntialiasing,
     /// The frame's uniform: its placement, camera, lighting, shadow views, sky, floor
     /// and probe.
     frame: Vec<u8>,
@@ -187,11 +189,12 @@ impl Kept {
             [Option<&Image>; FRAME_TEXTURES],
             [bool; FRAME_TEXTURES],
         ),
-        samples: u32,
+        (samples, post): (u32, PostAntialiasing),
     ) {
         self.model = Arc::downgrade(model);
         self.posed = model.posed.lock().unwrap_or_else(PoisonError::into_inner).1;
         self.samples = samples;
+        self.post = post;
         self.frame.clear();
         self.frame.extend_from_slice(frame);
         self.maps = maps.map(|map| map.map(Image::seen));
@@ -241,6 +244,7 @@ impl PartialEq for Kept {
             && self.model.ptr_eq(&other.model)
             && self.posed == other.posed
             && self.samples == other.samples
+            && self.post == other.post
             && self.frame == other.frame
             && self.maps == other.maps
             && self.chained == other.chained
@@ -1046,6 +1050,10 @@ pub(crate) struct ModelRuntime {
     /// What a multisampled shared scene pass draws over, copied into its samples first
     /// (ADR-0264).
     seed: msaa::Seed,
+    /// The post-process anti-aliasing models are smoothed with after they are drawn
+    /// (ADR-0265), and its passes.
+    post: PostAntialiasing,
+    smoothing: smooth::Smoothing,
     /// The model's view depth (ADR-0143 decision 4), keeping the larger value.
     depth_only: wgpu::RenderPipeline,
     /// The view depth read from a layer's own tested depth instead.
@@ -1365,6 +1373,8 @@ impl ModelRuntime {
             msaa: msaa::Targets::default(),
             surface_resolve: msaa::SurfaceResolve::new(gpu),
             seed: msaa::Seed::new(gpu),
+            post: PostAntialiasing::Off,
+            smoothing: smooth::Smoothing::new(gpu),
             depth_only,
             depth_resolve: depth_resolve::DepthResolve::new(gpu),
             surface,
@@ -2254,14 +2264,18 @@ impl ModelRuntime {
             gpu.submit_work(encoder.finish());
             drop(submitting);
         }
-        Some(SharedMulti { drawn, samples })
+        Some(SharedMulti {
+            drawn,
+            samples,
+            size,
+        })
     }
 
     /// Resolves what a multisampled shared scene pass drew (ADR-0264): its colour into
     /// `target`, its depth into `depth`, the single-sampled scene depth the cards test,
     /// and its surface buffer, when it had one, into `surface`.
     pub(crate) fn end_shared_multi(
-        &self,
+        &mut self,
         gpu: &Gpu,
         multi: &SharedMulti,
         (target, depth): (&wgpu::TextureView, &wgpu::TextureView),
@@ -2274,7 +2288,16 @@ impl ModelRuntime {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("jstream-render-model-msaa-resolve"),
             });
-        msaa::record_colour_resolve(&mut encoder, &multi.drawn.colour, target);
+        // Smoothed after (ADR-0265), the colour resolves into the pass's scratch target,
+        // which the pass reads into `target`.
+        if self.post == PostAntialiasing::Off {
+            msaa::record_colour_resolve(&mut encoder, &multi.drawn.colour, target);
+        } else {
+            let size = multi.size;
+            let scratch = self.smoothing.scratch(gpu, size);
+            msaa::record_colour_resolve(&mut encoder, &multi.drawn.colour, scratch);
+            self.smoothing.record(gpu, &mut encoder, self.post, target);
+        }
         self.depth_resolve
             .record_scene(gpu, &mut encoder, &multi.drawn.depth, depth);
         if let (Some((_, bind)), Some(layers)) = (&multi.drawn.surface, surface) {
@@ -2524,7 +2547,7 @@ impl ModelRuntime {
             asked.fill(
                 (model, draw, owner),
                 (&frame, maps, chains.map(|chain| chain.is_some())),
-                self.samples,
+                (self.samples, self.post),
             );
             asked.hold(target, view_depth.map(|(depth, _)| depth), &how);
             let held = self
@@ -2836,6 +2859,11 @@ impl ModelRuntime {
         ) = (&multi, &beside)
         {
             self.surface_resolve.record(&mut encoder, bind, *views);
+        }
+        // A model's own layer is smoothed as the shared pass is (ADR-0265).
+        if share.is_none() && !in_texture && !matches!(how, DrawAs::Surface(_)) {
+            self.smoothing
+                .record_in_place(gpu, &mut encoder, self.post, (target.texture(), view));
         }
         if let Some((_, depth_view)) = view_depth {
             self.record_view_depth(
@@ -3250,6 +3278,40 @@ impl ModelRuntime {
         self.samples
     }
 
+    /// Sets the post-process anti-aliasing models are smoothed with from now on
+    /// (ADR-0265).
+    pub(crate) fn set_post_antialiasing(&mut self, post: PostAntialiasing) {
+        self.post = post;
+    }
+
+    /// The post-process anti-aliasing [`Self::set_post_antialiasing`] last set.
+    pub(crate) fn post_antialiasing(&self) -> PostAntialiasing {
+        self.post
+    }
+
+    /// Smooths `target`, a layer a single-sampled shared scene pass just drew, in place
+    /// with the post-process anti-aliasing set (ADR-0265). Nothing when it is off.
+    pub(crate) fn smooth_shared(&mut self, gpu: &Gpu, target: &Image) {
+        let Some(view) = target.target() else {
+            return;
+        };
+        if self.post == PostAntialiasing::Off {
+            return;
+        }
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("jstream-render-model-smooth"),
+            });
+        self.smoothing
+            .record_in_place(gpu, &mut encoder, self.post, (target.texture(), view));
+        gpu.submit_work(encoder.finish());
+        drop(submitting);
+        target.mark_changed();
+    }
+
     /// The samples a model's layer is drawn with, as [`Self::set_samples`] last set it.
     pub(crate) fn samples(&self) -> u32 {
         self.samples
@@ -3654,6 +3716,7 @@ pub(crate) struct Share<'a> {
 pub(crate) struct SharedMulti {
     drawn: Drawn,
     samples: u32,
+    size: (u32, u32),
 }
 
 impl SharedMulti {
@@ -4345,6 +4408,8 @@ mod bc;
 mod depth_resolve;
 pub(crate) mod focus;
 mod msaa;
+mod smooth;
+pub use smooth::PostAntialiasing;
 
 #[cfg(test)]
 mod tests;
