@@ -12363,6 +12363,11 @@ source: crates/jstream-mcp/src/tests.rs
                 "const": "fxaa",
                 "description": "Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on\na modest GPU. It softens stepped edges, and a little of fine texture with them.",
                 "type": "string"
+              },
+              {
+                "const": "temporal",
+                "description": "Temporal anti-aliasing (ADR-0266, since 0.203): the scene's shared 3D pass drawn\nwith one sample whose position moves a little each frame, blended along each\nmodel's motion into the frames before. The smoothest edges for the least GPU time,\nat the cost of a little softness, and a trace behind fast motion that\n`model_temporal_history` trades against steadiness. A model drawn into its own\nlayer keeps its samples instead.",
+                "type": "string"
               }
             ]
           },
@@ -12480,6 +12485,15 @@ source: crates/jstream-mcp/src/tests.rs
                   },
                   "model_resolution": {
                     "description": "How many pixels 3D models are drawn with, 0 to let the engine choose or a whole\npercentage in [`MODEL_RESOLUTION_RANGE`] (one of [`MODEL_RESOLUTIONS`] until\n0.194), or left out to keep it (since 0.178). `studio.set_rendering` refuses any\nother value.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "model_temporal_history": {
+                    "description": "The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to\nkeep it (since 0.203). `studio.set_rendering` refuses any other.",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [

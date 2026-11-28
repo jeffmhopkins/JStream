@@ -4799,3 +4799,95 @@ fn fxaa_softens_the_models_edges_and_nothing_else() {
         }
     }
 }
+
+/// ADR-0266: the temporal pass settles a still scene's edges on their mean coverage over
+/// its jittered frames, keeps the models' insides and the sky as they are, and leaves no
+/// ghost where a model was once it moves.
+#[test]
+fn temporal_antialiasing_softens_still_edges_and_leaves_no_ghost() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let blue = compositor
+        .upload_rgba8(1, 1, &[0, 0, 255, 255])
+        .expect("a pixel uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    let sky = [crate::tests::item(
+        &blue,
+        Placement::Geometry(boxed(80.0, 50.0, 400.0)),
+        Crop::NONE,
+        1.0,
+    )];
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let frame = |compositor: &mut Compositor, shared: &[SharedModel<'_>]| {
+        compositor
+            .render_into(
+                &Scene {
+                    canvas,
+                    background: Color::TRANSPARENT,
+                    items: &sky,
+                },
+                &layer,
+            )
+            .expect("the sky draws");
+        compositor
+            .draw_shared_models_over(&layer, shared)
+            .expect("the models draw");
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    // A blend of the red front face and the blue sky at an edge.
+    let soft = |shot: &Snapshot| {
+        let mut blended = 0;
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let [r, g, b] = rgb(shot, x, y);
+                if g <= 2 && (8..=247).contains(&r) && (8..=247).contains(&b) {
+                    blended += 1;
+                }
+            }
+        }
+        blended
+    };
+    compositor.set_model_antialiasing(1);
+    let shared = turned_pair(&cube, camera);
+    let hard = frame(compositor, &shared);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let mut shot = frame(compositor, &shared);
+    for _ in 0..16 {
+        shot = frame(compositor, &shared);
+    }
+    let (before, after) = (soft(&hard), soft(&shot));
+    assert!(
+        after > before + 40,
+        "the temporal pass softens still edges: {before} then {after}"
+    );
+    for (x, y) in [(40, 50), (120, 50), (80, 10), (80, 90)] {
+        assert_near(rgb(&shot, x, y), rgb(&hard, x, y), (x, y));
+    }
+    // The left cube moves 30 px right in one frame: where it was is sky again at once.
+    let mut moved = turned_pair(&cube, camera);
+    moved[0].draw.geometry = {
+        let mut geometry = boxed(70.0, 50.0, 40.0);
+        geometry.rotation_deg = finite(20.0);
+        geometry
+    };
+    let shot = frame(compositor, &moved);
+    let at = rgb(&shot, 30, 50);
+    assert!(
+        at[0] < 40 && at[2] > 215,
+        "no ghost of the cube where it was: {at:?}"
+    );
+    assert_near(rgb(&shot, 70, 50), FRONT, (70, 50));
+    // Off again, its history goes.
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Off);
+    assert_eq!(soft(&frame(compositor, &shared)), before);
+}

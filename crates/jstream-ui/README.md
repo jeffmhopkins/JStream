@@ -418,8 +418,11 @@ Contents ([Design](#design) explains the choices):
   size is fixed, `min_model_resolution`, sent with `min_model_resolution`), and a 3D
   anti-aliasing select (Off, 2x, 4x or 8x multisampling, `model_antialiasing`, sent with
   `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), and a 3D
-  edge smoothing select (Off or FXAA, `model_post_antialiasing`, sent with
-  `model_post_antialiasing`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A typed
+  edge smoothing select (Off, FXAA or Temporal (TAA), `model_post_antialiasing`, sent with
+  `model_post_antialiasing`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
+  [ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)) and a Temporal history select (Least ghosting 70%, Responsive 80%, Balanced 90% or Smoothest
+  95%, `history_label`,
+  disabled unless the smoothing is Temporal, sent with `model_temporal_history`). A typed
   percentage is rounded and held to `MODEL_RESOLUTION_RANGE` (`typed_percent`). It reads the switches with
   `studio.get` each time the page opens and sends `studio.set_rendering` naming only the
   switch changed, putting back only that switch with an error if the engine refuses; an

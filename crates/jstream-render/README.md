@@ -68,12 +68,7 @@ and calls this crate.
   When another model in the scene is drawn the same way, those models are not drawn into
   their layers: they share the scene's colour and depth
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
-  `Compositor::set_model_post_antialiasing` adds a post-process pass after either
-  (`PostAntialiasing::Fxaa`, `model/fxaa.wgsl`, `model/smooth.rs`): the shared pass's
-  colour resolves into a scratch target the pass reads back into the scene target before
-  the cards, and a model's own layer is copied there and smoothed back before its
-  filters; off by default, and off for a probe's faces
-  ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). One that keeps
+  One that keeps
   the layer is tested when the scene composites it, as that record describes. The shared
   pass is drawn at the same samples: its steps draw into one multisampled colour, depth
   and surface buffer of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
@@ -81,6 +76,23 @@ and calls this crate.
   into the scene depth as the farthest of each texel's samples (`fs_scene` in
   `depth_resolve.wgsl`)
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
+  `Compositor::set_model_post_antialiasing` adds a post-process pass after either
+  (`PostAntialiasing::Fxaa`, `model/fxaa.wgsl`, `model/smooth.rs`): the shared pass's
+  colour resolves into a scratch target the pass reads back into the scene target before
+  the cards, and a model's own layer is copied there and smoothed back before its
+  filters; off by default, and off for a probe's faces
+  ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)).
+  `PostAntialiasing::Temporal { history }` instead draws a shared pass drawn over its
+  target (`draw_shared_models_over`, with or without a surface buffer) with one sample,
+  its clip transform moved by the frame's Halton (2, 3) offset, and its depth prepass
+  writing each texel's screen motion into a motion buffer (`fs_velocity`, `Rg16Float`)
+  from the model's clip transform now and on the frame before (kept by its place in the
+  pass, the model and the target); then `model/taa.wgsl` blends the picture into the
+  target's history (two pictures, read and written in turn, for 4 targets at most) along
+  that motion, a neighbour's where the texel has none, clipped to the neighbourhood's
+  colours. A model's own layer, a mirror and a probe's faces are not temporal; turning it
+  off drops the histories
+  ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the
   `Environment`, the camera, the stars, the deep sky, the warp and travel, and an opacity) into a canvas-sized layer, every
@@ -814,6 +826,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match |
 | Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size and count of the last four multisampled draws (`model/msaa.rs`), made again for another; none while models draw with one sample; the pipeline with the compositor |
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another |
+| Temporal anti-aliasing (ADR-0266): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer are dropped when the pass is turned off; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size |
 | `GpuModel` vertex and index buffers, textures with their mips (BC1 or BC3 where the device samples them, a normal map RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
 | `Nv12Converter` pipelines and layout | The converter |
@@ -1020,7 +1033,9 @@ with perspective, clip `z` is `NEAR_W`, so `z / w = NEAR_W / w` and the GPU's ow
 is linear in the model's depth. Opaque and masked primitives draw twice in the one pass.
 First a depth prepass (`fs_prepass`, which discards what `fs` discards: below the floor
 cut, a back face of a single-sided material, a masked texel under its cutoff) writes
-depth and no colour. Then their shading draws with an `Equal` test and no depth writes,
+depth and no colour (in a temporal pass, ADR-0266, `fs_velocity` instead: the same
+discards, and the texel's screen motion from the model's clip transform on the frame
+before, kept in the frame uniform beside this frame's without its offset). Then their shading draws with an `Equal` test and no depth writes,
 so a pixel that several surfaces cover is shaded once, at the nearest, and not once a
 surface: the shading is by far the dearer part (up to five textures, eight lights, the
 shadow taps and the sky), and a model seen from inside, such as a room or a cockpit, has

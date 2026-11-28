@@ -29,6 +29,9 @@ const SOURCE: &str = concat!(
 
 /// The depth format: reversed, so `f32`'s precision near 0 is spent far away.
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The motion buffer a temporal pass reads (ADR-0266): screen motion in texture
+/// coordinates.
+pub(crate) const VELOCITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// Bytes of one vertex: position, normal, tangent, texture coordinate and colour.
 const VERTEX_STRIDE: u64 = jstream_media::model::VERTEX_BYTES;
 /// The most point, spot and directional lights a `scene`-lit model is shaded with
@@ -63,7 +66,10 @@ const FRAME_BYTES: u64 = 64
     + ENVIRONMENT_BYTES
     + 16
     + PROBE_BYTES
-    + 16;
+    + 16
+    + MOTION_BYTES;
+/// Bytes of the motion transforms at the frame uniform's end (ADR-0266): two `mat4x4`.
+const MOTION_BYTES: u64 = 128;
 /// Bytes of the reflection probe in the frame uniform: five `vec4`.
 const PROBE_BYTES: u64 = 80;
 /// The frame's textures: the shadow maps, then the environment's picture, then the
@@ -663,6 +669,11 @@ impl PartialEq for SeenModel {
 }
 
 impl GpuModel {
+    /// The upload this is, by address: one for every clone of it.
+    pub(crate) fn identity(&self) -> usize {
+        Arc::as_ptr(&self.inner).addr()
+    }
+
     /// Each texture's format as uploaded.
     #[cfg(test)]
     pub(crate) fn texture_formats(&self) -> Vec<wgpu::TextureFormat> {
@@ -1054,6 +1065,11 @@ pub(crate) struct ModelRuntime {
     /// (ADR-0265), and its passes.
     post: PostAntialiasing,
     smoothing: smooth::Smoothing,
+    /// Each temporal-pass model's clip transform now and before (ADR-0266), by
+    /// [`TemporalStep::key`].
+    motion: std::collections::HashMap<u64, Motion>,
+    /// Counts the shared passes drawn for the temporal pass, which pick its jitter.
+    temporal_tick: u64,
     /// The model's view depth (ADR-0143 decision 4), keeping the larger value.
     depth_only: wgpu::RenderPipeline,
     /// The view depth read from a layer's own tested depth instead.
@@ -1375,6 +1391,8 @@ impl ModelRuntime {
             seed: msaa::Seed::new(gpu),
             post: PostAntialiasing::Off,
             smoothing: smooth::Smoothing::new(gpu),
+            motion: std::collections::HashMap::new(),
+            temporal_tick: 0,
             depth_only,
             depth_resolve: depth_resolve::DepthResolve::new(gpu),
             surface,
@@ -2234,6 +2252,33 @@ impl ModelRuntime {
         gpu.submit_work(encoder.finish());
     }
 
+    /// The clip transform the model `temporal` names had on the pass's frame before
+    /// (ADR-0266), and `clip` kept as its transform now: `clip` itself on its first
+    /// frame. Models no pass has drawn for a while are forgotten.
+    fn motion_before(&mut self, temporal: TemporalStep<'_>, clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
+        const FORGET_AFTER: u64 = 600;
+        if self.motion.len() > 512 {
+            self.motion
+                .retain(|_, kept| kept.tick + FORGET_AFTER > temporal.tick);
+        }
+        let kept = self.motion.entry(temporal.key).or_insert(Motion {
+            tick: temporal.tick,
+            now: clip,
+            prev: clip,
+        });
+        if kept.tick != temporal.tick {
+            // A frame missed between them is no motion to blend across.
+            kept.prev = if kept.tick + 1 == temporal.tick {
+                kept.now
+            } else {
+                clip
+            };
+            kept.tick = temporal.tick;
+        }
+        kept.now = clip;
+        kept.prev
+    }
+
     /// The multisampled targets a shared scene pass of `size` draws into at this
     /// runtime's samples (ADR-0264), with a surface buffer's when `surface`: `None` when
     /// it draws single-sampled. When `under` is given, the layer the pass draws over, its
@@ -2290,7 +2335,7 @@ impl ModelRuntime {
             });
         // Smoothed after (ADR-0265), the colour resolves into the pass's scratch target,
         // which the pass reads into `target`.
-        if self.post == PostAntialiasing::Off {
+        if self.post != PostAntialiasing::Fxaa {
             msaa::record_colour_resolve(&mut encoder, &multi.drawn.colour, target);
         } else {
             let size = multi.size;
@@ -2540,6 +2585,21 @@ impl ModelRuntime {
                 )
             }),
         );
+        // Drawn for a temporal pass (ADR-0266), the samples move by the frame's jitter,
+        // and the motion transforms hold where the model is now and was before.
+        let mut frame = frame;
+        if let Some(temporal) = share.and_then(|share| share.temporal) {
+            let prev = self.motion_before(temporal, clip);
+            let moved = jittered(clip, temporal.jitter, (width, height));
+            frame[..64].copy_from_slice(&f32_bytes(
+                &moved.iter().flatten().copied().collect::<Vec<_>>(),
+            ));
+            let at = (FRAME_BYTES - MOTION_BYTES / 2) as usize;
+            frame[at..at + 64].copy_from_slice(&f32_bytes(
+                &prev.iter().flatten().copied().collect::<Vec<_>>(),
+            ));
+        }
+        let frame = frame;
         // A layer that still holds this very draw is left as it is (ADR-0246).
         let keeps = share.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
         if keeps {
@@ -2715,7 +2775,10 @@ impl ModelRuntime {
             // A shared scene pass's surface buffer (ADR-0259), cleared with its depth
             // and kept across the models' steps.
             let shared_surface = share.and_then(|share| share.surface);
-            let surface_clear = share.is_none_or(|share| share.clear_depth);
+            // Drawn for a temporal pass, the compositor clears it first (ADR-0266): the
+            // prepass steps draw only depth and motion.
+            let surface_clear =
+                share.is_none_or(|share| share.clear_depth && share.temporal.is_none());
             let kept = |view| {
                 Some(wgpu::RenderPassColorAttachment {
                     view,
@@ -2759,6 +2822,30 @@ impl ModelRuntime {
                 &pipelines.additive
             };
             let phase = share.map(|share| share.phase);
+            // A temporal pass's prepass draws its depth and the motion buffer only.
+            let motion = share
+                .and_then(|share| share.temporal)
+                .filter(|_| matches!(phase, Some(SharePhase::Prepass)));
+            let motion_target = motion.map(|temporal| {
+                [Some(wgpu::RenderPassColorAttachment {
+                    view: temporal.velocity,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })]
+            });
+            let attachments = match &motion_target {
+                Some(target) => &target[..],
+                None => attachments,
+            };
+            let prepass = if motion.is_some() {
+                &pipelines.prepass_velocity
+            } else {
+                prepass
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model"),
                 color_attachments: attachments,
@@ -3281,6 +3368,10 @@ impl ModelRuntime {
     /// Sets the post-process anti-aliasing models are smoothed with from now on
     /// (ADR-0265).
     pub(crate) fn set_post_antialiasing(&mut self, post: PostAntialiasing) {
+        if !post.is_temporal() {
+            self.smoothing.drop_temporal();
+            self.motion.clear();
+        }
         self.post = post;
     }
 
@@ -3295,7 +3386,7 @@ impl ModelRuntime {
         let Some(view) = target.target() else {
             return;
         };
-        if self.post == PostAntialiasing::Off {
+        if self.post != PostAntialiasing::Fxaa {
             return;
         }
         let lock = gpu.submit.clone();
@@ -3307,6 +3398,58 @@ impl ModelRuntime {
             });
         self.smoothing
             .record_in_place(gpu, &mut encoder, self.post, (target.texture(), view));
+        gpu.submit_work(encoder.finish());
+        drop(submitting);
+        target.mark_changed();
+    }
+
+    /// What a shared scene pass into a target of `size` drawn for the temporal pass needs
+    /// (ADR-0266): its motion buffer, cleared, this frame's jitter and the pass's frame.
+    pub(crate) fn begin_temporal(
+        &mut self,
+        gpu: &Gpu,
+        size: (u32, u32),
+    ) -> (wgpu::TextureView, [f32; 2], u64) {
+        self.temporal_tick += 1;
+        let tick = self.temporal_tick;
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("jstream-render-model-velocity-clear"),
+            });
+        let velocity = self.smoothing.velocity(gpu, &mut encoder, size);
+        gpu.submit_work(encoder.finish());
+        drop(submitting);
+        (velocity, smooth::jitter(tick), tick)
+    }
+
+    /// Runs the temporal pass over `target`, which a shared scene pass just drew with
+    /// `velocity` beside it (ADR-0266), with the history kept under `key`.
+    pub(crate) fn end_temporal(
+        &mut self,
+        gpu: &Gpu,
+        target: &Image,
+        (velocity, key): (&wgpu::TextureView, u64),
+    ) {
+        let (Some(view), PostAntialiasing::Temporal { history }) = (target.target(), self.post)
+        else {
+            return;
+        };
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("jstream-render-model-taa"),
+            });
+        self.smoothing.record_temporal(
+            gpu,
+            &mut encoder,
+            (target.texture(), view),
+            (velocity, key, f32::from(history) / 100.0),
+        );
         gpu.submit_work(encoder.finish());
         drop(submitting);
         target.mark_changed();
@@ -3426,6 +3569,9 @@ struct LayerPipelines {
     /// [`Self::additive`] in a shared pass that writes a surface buffer, whose three
     /// targets it leaves as they are.
     additive_surface: wgpu::RenderPipeline,
+    /// The depth prepass of a shared pass a temporal pass reads, which writes the motion
+    /// buffer (`fs_velocity`, `Rg16Float`) as its only target (ADR-0266).
+    prepass_velocity: wgpu::RenderPipeline,
 }
 
 /// The layer's pipelines drawn with `samples` (ADR-0242), of the model shader and its
@@ -3447,7 +3593,7 @@ fn layer_pipelines(
     }
     // With `surface`, the pass also has a surface buffer's three targets, which only
     // the opaque shading writes (`fs_with_surface`, ADR-0170 decision 4).
-    let pipeline = |kind: Kind, surface: bool| {
+    let pipeline = |kind: Kind, surface: bool, velocity: bool| {
         let unwritten = Some(wgpu::ColorTargetState {
             format: LAYER_FORMAT,
             blend: None,
@@ -3496,8 +3642,14 @@ fn layer_pipelines(
             beside.clone(),
             beside,
         ];
+        let velocity_target = [Some(wgpu::ColorTargetState {
+            format: VELOCITY_FORMAT,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
         let desc = wgpu::RenderPipelineDescriptor {
             label: Some(match (kind, surface) {
+                _ if velocity => "jstream-render-model-prepass-velocity",
                 (Kind::Prepass, false) => "jstream-render-model-prepass",
                 (Kind::Opaque, false) => "jstream-render-model-opaque",
                 (Kind::Blended, false) => "jstream-render-model-blended",
@@ -3553,6 +3705,7 @@ fn layer_pipelines(
             fragment: Some(wgpu::FragmentState {
                 module: shader,
                 entry_point: Some(match kind {
+                    Kind::Prepass if velocity => "fs_velocity",
                     Kind::Prepass => "fs_prepass",
                     Kind::Opaque if surface => "fs_with_surface",
                     Kind::Additive => "fs",
@@ -3561,7 +3714,13 @@ fn layer_pipelines(
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 // The prepass draws in the colour pass, so it has its target, and
                 // writes none of it.
-                targets: if surface { &targets[..] } else { &targets[..1] },
+                targets: if velocity {
+                    &velocity_target[..]
+                } else if surface {
+                    &targets[..]
+                } else {
+                    &targets[..1]
+                },
             }),
             multiview_mask: None,
             cache: None,
@@ -3570,17 +3729,18 @@ fn layer_pipelines(
     };
     LayerPipelines {
         plain: [
-            pipeline(Kind::Prepass, false),
-            pipeline(Kind::Opaque, false),
-            pipeline(Kind::Blended, false),
+            pipeline(Kind::Prepass, false, false),
+            pipeline(Kind::Opaque, false, false),
+            pipeline(Kind::Blended, false, false),
         ],
         surface: [
-            pipeline(Kind::Prepass, true),
-            pipeline(Kind::Opaque, true),
-            pipeline(Kind::Blended, true),
+            pipeline(Kind::Prepass, true, false),
+            pipeline(Kind::Opaque, true, false),
+            pipeline(Kind::Blended, true, false),
         ],
-        additive: pipeline(Kind::Additive, false),
-        additive_surface: pipeline(Kind::Additive, true),
+        additive: pipeline(Kind::Additive, false, false),
+        additive_surface: pipeline(Kind::Additive, true, false),
+        prepass_velocity: pipeline(Kind::Prepass, false, true),
     }
 }
 
@@ -3709,6 +3869,44 @@ pub(crate) struct Share<'a> {
     /// steps and resolved into the target after the last (ADR-0264), and its samples.
     /// `None` draws into the target single-sampled.
     pub(crate) multi: Option<(&'a wgpu::TextureView, u32)>,
+    /// The temporal pass this shared pass is drawn for (ADR-0266): its jitter, the
+    /// motion buffer the prepass writes, and what this model's motion is kept under.
+    pub(crate) temporal: Option<TemporalStep<'a>>,
+}
+
+/// What a shared pass step drawn for a temporal pass needs (ADR-0266).
+#[derive(Clone, Copy)]
+pub(crate) struct TemporalStep<'a> {
+    /// The offset of this frame's samples, in pixels.
+    pub(crate) jitter: [f32; 2],
+    /// The motion buffer (`Rg16Float`, the target's size), written by the prepass.
+    pub(crate) velocity: &'a wgpu::TextureView,
+    /// Which model of which pass this is, from frame to frame.
+    pub(crate) key: u64,
+    /// The pass's frame: a model's transform moves to "before" when it changes.
+    pub(crate) tick: u64,
+}
+
+/// A model's clip transform this frame and the one before (ADR-0266).
+struct Motion {
+    tick: u64,
+    now: [[f32; 4]; 4],
+    prev: [[f32; 4]; 4],
+}
+
+/// `clip` with its samples moved by `jitter` pixels on a target of `size`: every clip
+/// position's x and y moved by that many pixels' worth of its w.
+fn jittered(clip: [[f32; 4]; 4], jitter: [f32; 2], (width, height): (u32, u32)) -> [[f32; 4]; 4] {
+    let dx = 2.0 * jitter[0] / width.max(1) as f32;
+    let dy = -2.0 * jitter[1] / height.max(1) as f32;
+    clip.map(|column| {
+        [
+            column[0] + dx * column[3],
+            column[1] + dy * column[3],
+            column[2],
+            column[3],
+        ]
+    })
 }
 
 /// The multisampled targets of a shared scene pass (ADR-0264), from
@@ -4138,7 +4336,10 @@ fn frame_bytes(
     // scene pass passes the item's own. Then whether its surface is left out of the
     // shared pass's surface buffer.
     values.extend([opacity, if no_surface { 1.0 } else { 0.0 }, 0.0, 0.0]);
-    values.resize((FRAME_BYTES / 4) as usize, 0.0);
+    // No motion: the clip transform now and before (ADR-0266).
+    values.resize(((FRAME_BYTES - MOTION_BYTES) / 4) as usize, 0.0);
+    values.extend(clip.iter().flatten());
+    values.extend(clip.iter().flatten());
     f32_bytes(&values)
 }
 

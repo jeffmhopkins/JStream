@@ -268,4 +268,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0263](0263-reflections-draw-models-in-one-shared-pass.md) | Reflections draw a scene's models in one shared pass | superseded | agent | [ADR-0264](0264-the-shared-3d-pass-is-multisampled.md) |
 | [ADR-0264](0264-the-shared-3d-pass-is-multisampled.md) | The shared 3D pass is multisampled | accepted | agent |  |
 | [ADR-0265](0265-post-process-anti-aliasing-of-3d-models.md) | Post-process anti-aliasing of 3D models | accepted | agent |  |
+| [ADR-0266](0266-temporal-anti-aliasing-of-the-shared-3d-pass.md) | Temporal anti-aliasing of the shared 3D pass | accepted | agent |  |
 <!-- @generated end adr-index -->

@@ -1389,12 +1389,32 @@ impl Compositor {
         // Multisampled at the models' samples (ADR-0264): the steps draw into one
         // colour, depth and surface buffer of those samples, resolved once after the
         // last. What the pass draws over is copied into the samples first.
-        let multi = self.models.begin_shared_multi(
-            &self.gpu,
-            (target.width(), target.height()),
-            surface.is_some(),
-            keep_color.then_some(&target_view),
-        );
+        // The temporal pass (ADR-0266) runs over a scene pass drawn over its sky, with one
+        // sample, jittered, beside a motion buffer its prepass writes.
+        let temporal = (keep_color && self.models.post_antialiasing().is_temporal()).then(|| {
+            self.models
+                .begin_temporal(&self.gpu, (target.width(), target.height()))
+        });
+        let history_key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            Arc::as_ptr(target.identity()).addr().hash(&mut hasher);
+            hasher.finish()
+        };
+        let multi = if temporal.is_some() {
+            None
+        } else {
+            self.models.begin_shared_multi(
+                &self.gpu,
+                (target.width(), target.height()),
+                surface.is_some(),
+                keep_color.then_some(&target_view),
+            )
+        };
+        if let (Some(_), Some(layers)) = (&temporal, surface) {
+            // Its prepass steps draw only depth and motion, so none clears the buffer.
+            self.models.clear_surface(&self.gpu, &self.owner, layers)?;
+        }
         let depth = match &multi {
             Some(multi) => multi.depth().clone(),
             None => scene_depth.clone(),
@@ -1431,6 +1451,21 @@ impl Compositor {
                 multi: pass_colour
                     .as_ref()
                     .map(|(colour, samples)| (colour, *samples)),
+                temporal: temporal.as_ref().map(|(velocity, jitter, tick)| {
+                    // Which model of the pass this is: its place in `models` and what it
+                    // draws, kept from frame to frame for its motion.
+                    use std::hash::{Hash, Hasher};
+                    let at = (std::ptr::from_ref(model).addr() - models.as_ptr().addr())
+                        / std::mem::size_of::<SharedModel<'_>>().max(1);
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    (history_key, at, model.draw.model.identity()).hash(&mut hasher);
+                    crate::model::TemporalStep {
+                        jitter: *jitter,
+                        velocity,
+                        key: hasher.finish(),
+                        tick: *tick,
+                    }
+                }),
             };
             let chains: Vec<Option<Arc<Mips>>> = model
                 .draw
@@ -1559,6 +1594,9 @@ impl Compositor {
                     .map(|views| [&views[0], &views[1], &views[2]]),
             );
             target.mark_changed();
+        } else if let (Some((velocity, _, _)), true) = (&temporal, depth_cleared) {
+            self.models
+                .end_temporal(&self.gpu, target, (velocity, history_key));
         } else if multi.is_none() && depth_cleared {
             self.models.smooth_shared(&self.gpu, target);
         }

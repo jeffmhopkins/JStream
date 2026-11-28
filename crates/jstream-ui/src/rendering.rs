@@ -20,6 +20,7 @@ use jstream_control::Control;
 use jstream_protocol::{
     Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_RESOLUTION_RANGE, PROBE_RESOLUTIONS,
     PostAntialiasing, Query, QueryResult, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS,
+    TEMPORAL_HISTORY,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -193,10 +194,31 @@ pub fn model_post_antialiasing(post: PostAntialiasing) -> RenderFeaturesChange {
 }
 
 /// The post-process passes the option offers, with their values and labels.
-const POST_PASSES: [(PostAntialiasing, &str, &str); 2] = [
+const POST_PASSES: [(PostAntialiasing, &str, &str); 3] = [
     (PostAntialiasing::Off, "off", "Off"),
     (PostAntialiasing::Fxaa, "fxaa", "FXAA"),
+    (PostAntialiasing::Temporal, "temporal", "Temporal (TAA)"),
 ];
+
+/// The change that sets how much of the frames before the temporal pass keeps and leaves
+/// the switches (ADR-0266).
+pub fn model_temporal_history(percent: u32) -> RenderFeaturesChange {
+    RenderFeaturesChange {
+        model_temporal_history: Some(percent),
+        ..RenderFeaturesChange::default()
+    }
+}
+
+/// What the temporal history option reads for `percent`.
+fn history_label(percent: u32) -> String {
+    let name = match percent {
+        70 => "Least ghosting",
+        80 => "Responsive",
+        90 => "Balanced",
+        _ => "Smoothest",
+    };
+    format!("{name} ({percent}%)")
+}
 
 /// What the anti-aliasing option reads for `samples`.
 fn antialiasing_label(samples: u32) -> String {
@@ -395,6 +417,27 @@ pub fn RenderingSettings() -> impl IntoView {
             }
         });
     };
+    let history = move |chosen: u32| {
+        let Some(was) = features
+            .get_untracked()
+            .map(|now| now.model_temporal_history)
+        else {
+            return;
+        };
+        let change = model_temporal_history(chosen);
+        features.update(|now| *now = now.map(|now| now.with(&change)));
+        error.set(None);
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        spawn_local(async move {
+            if let Err(message) = set(&*control, change).await {
+                let back = model_temporal_history(was);
+                features.try_update(|now| *now = now.map(|now| now.with(&back)));
+                error.try_set(Some(message));
+            }
+        });
+    };
     let smoothing = move |chosen: u32| {
         let Some(was) = features.get_untracked().map(|now| now.model_antialiasing) else {
             return;
@@ -507,7 +550,7 @@ pub fn RenderingSettings() -> impl IntoView {
                     <div class="prop-row rendering-model-post-antialiasing">
                         <label class="prop-label" for="setting-rendering-model-post-antialiasing">
                             "3D edge smoothing"
-                            <Info text="A pass over 3D models once they are drawn that finds stepped edges and blends across them. FXAA costs about a millisecond at 1080p and pairs well with fewer samples above; it also softens fine texture a little." />
+                            <Info text="A pass over 3D models once they are drawn. FXAA finds stepped edges and blends across them, about a millisecond at 1080p, and pairs well with fewer samples above; it also softens fine texture a little. Temporal (TAA) draws the scene's models with one sample that moves a little each frame and blends the frames together: the smoothest edges for the least GPU time, a little soft, with a faint trace behind fast motion." />
                         </label>
                         <div class="prop-control">
                             <select
@@ -526,6 +569,30 @@ pub fn RenderingSettings() -> impl IntoView {
                                 }).collect_view()}
                             </select>
                             <p class="help">"Smooths 3D edges after they are drawn."</p>
+                        </div>
+                    </div>
+                    <div class="prop-row rendering-model-temporal-history">
+                        <label class="prop-label" for="setting-rendering-model-temporal-history">
+                            "Temporal history"
+                            <Info text="How much of each frame Temporal (TAA) takes from the frames before. More is smoother and steadier; less leaves less of a trace behind fast motion. Only used while 3D edge smoothing is Temporal." />
+                        </label>
+                        <div class="prop-control">
+                            <select
+                                id="setting-rendering-model-temporal-history"
+                                aria-label="Temporal history"
+                                prop:disabled=move || features.get().is_none_or(|now| now.model_post_antialiasing != PostAntialiasing::Temporal)
+                                prop:value=move || features.get().map(|now| now.model_temporal_history.to_string()).unwrap_or_default()
+                                on:change=move |event| {
+                                    if let Ok(chosen) = event_target_value(&event).parse::<u32>() {
+                                        history(chosen);
+                                    }
+                                }
+                            >
+                                {TEMPORAL_HISTORY.into_iter().map(|percent| view! {
+                                    <option value=percent.to_string()>{history_label(percent)}</option>
+                                }).collect_view()}
+                            </select>
+                            <p class="help">"Steadiness against ghosting."</p>
                         </div>
                     </div>
                     <div class="prop-row rendering-model-resolution">

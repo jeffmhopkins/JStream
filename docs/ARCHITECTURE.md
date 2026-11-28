@@ -868,7 +868,11 @@ The wire format, versioning, error codes and compatibility policy are designed i
   ([ADR-0200](adr/0200-the-size-3d-models-are-drawn-at-is-a-rendering-switch.md)), and
   since 0.194 the smallest size the engine may lower them to, and since 0.196 the
   samples their edges are anti-aliased with
-  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)).
+  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), since 0.202 a
+  post-process pass over them
+  ([ADR-0265](adr/0265-post-process-anti-aliasing-of-3d-models.md)), and since 0.203
+  a temporal one with its history
+  ([ADR-0266](adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store` and `ptz.focus` move the physical heads the host lists by name, and the
@@ -1466,7 +1470,10 @@ half-opacity limit [ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md) re
 A model that reflects its scene shares as well: when the scene's screen-space reflections
 read a surface buffer, the shared pass writes it as it shades. The shared pass draws at the
 models' anti-aliasing samples and resolves once after its last model, its depth into the
-single-sample scene depth the cards test. A card is tested against the same depth, so one that sorts in front of a model but
+single-sample scene depth the cards test. With temporal anti-aliasing on, it draws one
+sample moved by a sub-pixel offset each frame instead, its prepass writes each model's
+screen motion, and a pass blends the picture into the frames before along it
+([ADR-0266](adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)). A card is tested against the same depth, so one that sorts in front of a model but
 passes behind it is hidden where the model is nearer. A scene with no model has no depth
 target. In a Fade between
 two scenes each side's items keep their own camera, a Move between two 3D scenes

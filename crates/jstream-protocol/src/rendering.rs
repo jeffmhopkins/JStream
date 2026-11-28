@@ -80,6 +80,19 @@ pub struct RenderFeatures {
     /// default, adds no pass.
     #[serde(default)]
     pub model_post_antialiasing: PostAntialiasing,
+    /// How much of each frame the `temporal` pass takes from the frames before, a
+    /// percentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.203): more is smoother
+    /// and steadier, less ghosts less behind fast motion. 90, the default, is what a file
+    /// or client that leaves it out reads as.
+    #[serde(default = "model_temporal_history")]
+    pub model_temporal_history: u32,
+}
+
+/// The history weights the temporal pass may take, percentages (ADR-0266).
+pub const TEMPORAL_HISTORY: [u32; 4] = [70, 80, 90, 95];
+
+fn model_temporal_history() -> u32 {
+    TEMPORAL_HISTORY[2]
 }
 
 /// A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.202).
@@ -92,6 +105,13 @@ pub enum PostAntialiasing {
     /// Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on
     /// a modest GPU. It softens stepped edges, and a little of fine texture with them.
     Fxaa,
+    /// Temporal anti-aliasing (ADR-0266, since 0.203): the scene's shared 3D pass drawn
+    /// with one sample whose position moves a little each frame, blended along each
+    /// model's motion into the frames before. The smoothest edges for the least GPU time,
+    /// at the cost of a little softness, and a trace behind fast motion that
+    /// `model_temporal_history` trades against steadiness. A model drawn into its own
+    /// layer keeps its samples instead.
+    Temporal,
     /// A pass this version of the protocol doesn't know. Never sent; produced only when
     /// parsing a pass from a newer server, so a client from 0.202 on can still read
     /// `studio.get` when a later pass is set. The engine refuses it in
@@ -171,6 +191,7 @@ impl RenderFeatures {
         min_model_resolution: 50,
         model_antialiasing: 4,
         model_post_antialiasing: PostAntialiasing::Off,
+        model_temporal_history: 90,
     };
 
     /// Whether a scene filter of `kind_id` is drawn: `false` only for a filter kind a
@@ -209,6 +230,9 @@ impl RenderFeatures {
             model_post_antialiasing: change
                 .model_post_antialiasing
                 .unwrap_or(self.model_post_antialiasing),
+            model_temporal_history: change
+                .model_temporal_history
+                .unwrap_or(self.model_temporal_history),
         }
     }
 
@@ -276,6 +300,10 @@ pub struct RenderFeaturesChange {
     /// it (since 0.202).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_post_antialiasing: Option<PostAntialiasing>,
+    /// The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to
+    /// keep it (since 0.203). `studio.set_rendering` refuses any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_temporal_history: Option<u32>,
 }
 
 #[cfg(test)]
@@ -329,6 +357,7 @@ mod tests {
             super::PostAntialiasing::Off,
             "no post-process pass"
         );
+        assert_eq!(read.model_temporal_history, 90);
         assert_eq!(RenderFeatures::default(), RenderFeatures::DEFAULT);
     }
 

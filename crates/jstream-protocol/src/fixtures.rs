@@ -2097,6 +2097,7 @@ pub(crate) fn actions() -> Vec<Action> {
                 shadows: Some(false),
                 volumetric_fog: Some(true),
                 model_post_antialiasing: Some(crate::PostAntialiasing::Fxaa),
+                model_temporal_history: Some(80),
                 ..crate::RenderFeaturesChange::default()
             },
         },
@@ -3896,6 +3897,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             warm_gpu_mib: Some(2048),
             rendering: Some(crate::RenderFeatures {
                 shadows: false,
+                model_post_antialiasing: crate::PostAntialiasing::Temporal,
                 ..crate::RenderFeatures::ALL
             }),
             show: Some(Box::new(crate::RunningShow {

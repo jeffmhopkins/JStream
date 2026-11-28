@@ -189,7 +189,7 @@ pub use query::{
 };
 pub use rendering::{
     MODEL_ANTIALIASING, MODEL_RESOLUTION_RANGE, MODEL_RESOLUTIONS, PROBE_RESOLUTIONS,
-    PostAntialiasing, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS,
+    PostAntialiasing, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS, TEMPORAL_HISTORY,
 };
 pub use schema::json_schema;
 pub use settings::{AssetRoot, Reference, Settings};

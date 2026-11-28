@@ -1845,9 +1845,10 @@ decision 1) are an application setting too, answered before the collection lock
 (`Engine::rendering_call`): a `screen_space_steps` that isn't one of
 `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
 `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
-`MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, or a
-`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, or a `model_post_antialiasing` this
-version doesn't know, is `invalid_argument` and changes nothing; otherwise each switch the
+`MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, a
+`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, a `model_post_antialiasing`
+this version doesn't know, or a `model_temporal_history` that isn't one of
+`TEMPORAL_HISTORY`, is `invalid_argument` and changes nothing; otherwise each switch the
 call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
 (`LiveSources::set_features`), and the engine re-plans when one changed and, with the
@@ -3036,7 +3037,7 @@ depth (`Compositor::draw_shared_models`,
 [ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)), so a nearer
 model hides a farther one, with its item's opacity and blend, lit by the scene's
 lights as that face sees them and its environment, unshadowed, with one sample
-(ADR-0242 decision 4) and with no probe, so a capture never reads itself. Each model is
+(ADR-0242 decision 4), no post-process or temporal pass (ADR-0265, ADR-0266) and no probe, so a capture never reads itself. Each model is
 placed as its layer would be whether or not the scene pass drew that layer
 (`pass_models`): a model that shares the scene pass has none. The cards are then
 composited over the models through the face camera, tested against that depth
@@ -5454,7 +5455,8 @@ set with the blending space as the frame starts), and a probe's capture draws th
 one, setting the frame's back after it
 ([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). The switches'
 `model_post_antialiasing` is set the same way, economy or not
-(`Compositor::set_model_post_antialiasing`), and a probe's capture turns it off while it
+(`Compositor::set_model_post_antialiasing`), `temporal` with the switches'
+`model_temporal_history` ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)), and a probe's capture turns it off while it
 draws ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
 (not the program's) never lowers it itself. The size goes to the meter each tick
 (`DrawMeter::model_percent`), and `profile.get` reports it as the drawer's

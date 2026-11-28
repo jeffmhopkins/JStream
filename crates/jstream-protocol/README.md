@@ -84,7 +84,8 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   with `MODEL_RESOLUTIONS`, and `min_model_resolution` since 0.194, with
   `MODEL_RESOLUTION_RANGE`, which a fixed `model_resolution` may be since then too, and
   `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, and
-  `model_post_antialiasing` since 0.202, with `PostAntialiasing`),
+  `model_post_antialiasing` since 0.202, with `PostAntialiasing`, and
+  `model_temporal_history` since 0.203, with `TEMPORAL_HISTORY`),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store`, `ptz.focus`, `item.show`,
@@ -412,7 +413,9 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.202 because the rendering switches gain
+`PROTOCOL_VERSION` is 0.203 because `model_post_antialiasing` gains `temporal`, temporal
+anti-aliasing of the shared 3D pass, with `model_temporal_history`, how much of the frames
+before it keeps (`TEMPORAL_HISTORY`, [ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)); 0.202 because the rendering switches gain
 `model_post_antialiasing`, a post-process anti-aliasing pass over 3D models (`off` or
 `fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)); 0.200 because a `record` output can name a folder (`folder`) that
 each `output.start` records a new, timestamped file into, and an empty folder means the
@@ -2017,10 +2020,11 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
 - `studio.set_rendering {shadows?, ambient_occlusion?, volumetric_fog?,
   floor_reflections?, reflection_probes?, max_probe_resolution?,
   screen_space_reflections?, screen_space_steps?, model_resolution?,
-  min_model_resolution?, model_antialiasing?, model_post_antialiasing?}` (0.147,
+  min_model_resolution?, model_antialiasing?, model_post_antialiasing?,
+  model_temporal_history?}` (0.147,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
-  `model_antialiasing` since 0.196, `model_post_antialiasing` since 0.202, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
+  `model_antialiasing` since 0.196, `model_post_antialiasing` since 0.202, `model_temporal_history` since 0.203, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 1) sets the 3D rendering switches (`RenderFeatures`): each one it names takes
   its value, and the rest keep theirs (`RenderFeaturesChange`). A switch that is off
   draws its effect in no scene, whatever a light (`shadows`) or a scene filter
@@ -2053,11 +2057,17 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   `invalid_argument` on `model_antialiasing`; a count the GPU can't draw draws with the
   most it can below it ([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)).
   `model_post_antialiasing` is a full-screen pass that smooths 3D models after they are
-  drawn, on top of their samples or in place of them: `off` (the default) or `fxaa`
+  drawn, on top of their samples or in place of them: `off` (the default), `fxaa`
   (`PostAntialiasing`,
-  [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A value
-  this server doesn't know parses as an unknown pass, which `studio.set_rendering` refuses as
-  `invalid_argument` on `model_post_antialiasing`. All are on
+  [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)) or, since
+  0.203, `temporal`: the scene's shared 3D pass drawn with one jittered sample and blended
+  along each model's motion into the frames before, a model in its own layer keeping its
+  samples ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
+  A value this server doesn't know parses as an unknown pass, which `studio.set_rendering`
+  refuses as `invalid_argument` on `model_post_antialiasing`. `model_temporal_history` is
+  how much of each frame `temporal` takes from the frames before: 70, 80, 90 (the
+  default) or 95 percent (`TEMPORAL_HISTORY`), and any other is `invalid_argument` on
+  `model_temporal_history`. All are on
   until set but `screen_space_reflections`, which is off (`RenderFeatures::DEFAULT`,
   [ADR-0185](../../docs/adr/0185-how-reflections-landed-off-by-default.md)). An application setting, like
   `studio.set_warm`: no `rev`, never undone, no event, whatever collection is open, and
@@ -2066,7 +2076,8 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   reads as on (`screen_space_reflections` as off), a cap it leaves out as 512, steps it
   leaves out as 16, a `model_resolution` it leaves out as 0, a
   `min_model_resolution` it leaves out as 50, a `model_antialiasing` it leaves out
-  as 4, and a `model_post_antialiasing` it leaves out as `off`.
+  as 4, a `model_post_antialiasing` it leaves out as `off`, and a
+  `model_temporal_history` it leaves out as 90.
 
 An `Easing` is `ease_in_out`, `ease_out`, `linear` or `spring`, and since 0.99
 ([ADR-0129](../../docs/adr/0129-keyframe-timing-and-more-easings.md)) `ease_in` (cubic),
@@ -3310,7 +3321,8 @@ after 1.0:
   and reads its folder as a file's path; it never sends `folder`, so what it creates
   still records to one file. `model_post_antialiasing` (0.202, ADR-0265) is an added field
   that an older client ignores, and its `PostAntialiasing` parses a value it doesn't know
-  as an unknown pass, so a later pass doesn't break a 0.202 client's `studio.get`. 0.13 adds the `EntityKind` value
+  as an unknown pass, so a later pass doesn't break a 0.202 client's `studio.get`:
+  0.203's `temporal` reads as one there, and `model_temporal_history` is an added field. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,

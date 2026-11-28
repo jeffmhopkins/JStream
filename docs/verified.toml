@@ -186,7 +186,7 @@ stamp = { hash = "b3:c06c302493ca4828", by = "agent:claude", note = "The retarge
 stamp = { hash = "b3:737259c9f9481f49", by = "agent:scene-folders", note = "Edited: Folder gains scene?, each owner (the scene list, or one scene's keyframes and timelines) with its own tree (ADR-0222). The scenes line already lists timelines and folder?; holds. | Renumbered ADR-0219 to ADR-0222, the train's final number for this change, and merged the train again (no conflict); re-read the renamed links and references in this section, nothing else changed." }
 
 ["ARCH#gpu-pipeline"."body"]
-stamp = { hash = "b3:2eed3cfaebee1d33", by = "agent:aa-thread", note = "Shared pass now multisampled at the models' samples with one resolve (ADR-0264); added that sentence and moved ADR-0263 links to ADR-0264, which restates it" }
+stamp = { hash = "b3:5c073c3f85391be1", by = "agent:aa-thread", note = "Re-read the 3D scene pass paragraph: added that with temporal AA on the shared pass draws one jittered sample, writes motion in its prepass and blends into history (ADR-0266); the MSAA sentence before it still holds." }
 
 ["ARCH#gpu-pipeline"."dep:docs/adr/0004-wgpu-with-native-interop.md"]
 stamp = { hash = "b3:4dd2ed0785be217e" }
@@ -219,7 +219,7 @@ stamp = { hash = "b3:813757b8f56afa0e", by = "agent:aa-thread", note = "Edited t
 stamp = { hash = "b3:d8980baa4f07826b", by = "agent:effects-perf", note = "Re-read against cheaper depth bloom, ambient occlusion and volumetric fog shaders and a per-filter bench: the pipeline's steps, the compositor's passes, the view depth a depth-reading scene filter gets (one more draw into a half-float 1/w layer) and how filters draw into Rgba16Float layers are as described; only the work inside three filters' fragment shaders changed." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/README.md"]
-stamp = { hash = "b3:1f15f68b0090be87", by = "agent:aa-thread", note = "Re-read after the FXAA addition: the render README's model-layer paragraph now describes the post-process pass; this section's shared-pass multisampling sentence still holds, and post AA is described in the render README and ADR-0265" }
+stamp = { hash = "b3:e35279d71c939469", by = "agent:aa-thread", note = "Re-read the 3D scene pass paragraph: added that with temporal AA on the shared pass draws one jittered sample, writes motion in its prepass and blends into history (ADR-0266); the MSAA sentence before it still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/composite.rs"]
 stamp = { hash = "b3:180ad23d23def296", by = "agent:grok", note = "Two or more sharing models draw into the scene depth; one model and a filtered model keep a layer and its view depth. | kept from the merged side: Model texture text now says each slot's source goes on the parts it names by material, node or mesh (ADR-0250)" }
@@ -243,7 +243,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the model-depth sentences. Opaque models share one Depth32Float and hide each other per pixel; blended and additive models test without writing; cards test every occluder (ADR-0256)." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:99ea97a999d9cad9", by = "agent:aa-thread", note = "Re-read after the FXAA addition: the render README's model-layer paragraph now describes the post-process pass; this section's shared-pass multisampling sentence still holds, and post AA is described in the render README and ADR-0265" }
+stamp = { hash = "b3:b71873a1dbd088f8", by = "agent:aa-thread", note = "Re-read the 3D scene pass paragraph: added that with temporal AA on the shared pass draws one jittered sample, writes motion in its prepass and blends into history (ADR-0266); the MSAA sentence before it still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Step 4 text now says an encode target is a native NV12 texture or a two-plane R8Unorm/Rg8Unorm frame over one surface (Metal), the pass writing plane views or the two textures, and the submit handing its textures back in PRESENT; matches convert/mod.rs | kept from the merged side: Re-read the SubmitLock and timestamp-span paragraphs: staging, locking and the spans' command buffers are untouched; the count sits beside each submit. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The sentence on units timed one frame in four, each submit of a unit's work bracketed by timestamps, still holds and now covers the conversion and readback submits" }
@@ -618,10 +618,10 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: re
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Re-read after the FXAA addition: the render README's model-layer paragraph now describes the post-process pass; this section's shared-pass multisampling sentence still holds, and post AA is described in the render README and ADR-0265" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:feb6d2fea7480ab0", by = "agent:aa-thread", note = "Re-read after the FXAA addition: the render README's model-layer paragraph now describes the post-process pass; this section's shared-pass multisampling sentence still holds, and post AA is described in the render README and ADR-0265" }
+stamp = { hash = "b3:22de9ab5e013a638", by = "agent:aa-thread", note = "Re-read the 3D scene pass paragraph: added that with temporal AA on the shared pass draws one jittered sample, writes motion in its prepass and blends into history (ADR-0266); the MSAA sentence before it still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/model.wgsl"]
-stamp = { hash = "b3:1d27a3f89283e03c", by = "agent:claude-reflections", note = "3D scene pass paragraph: a screen-space reflection no longer keeps a model's layer; the shared pass writes the surface buffer (ADR-0263); rest unchanged" }
+stamp = { hash = "b3:8bc7c3faa5cd4a06", by = "agent:aa-thread", note = "Re-read the 3D scene pass paragraph: added that with temporal AA on the shared pass draws one jittered sample, writes motion in its prepass and blends into history (ADR-0266); the MSAA sentence before it still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/msaa.rs"]
 stamp = { hash = "b3:ee4a2f13d5dbd777", by = "agent:aa-thread", note = "Shared pass now multisampled at the models' samples with one resolve (ADR-0264); added that sentence and moved ADR-0263 links to ADR-0264, which restates it" }
@@ -630,7 +630,7 @@ stamp = { hash = "b3:ee4a2f13d5dbd777", by = "agent:aa-thread", note = "Shared p
 stamp = { hash = "b3:0effae8df7e5f27a", by = "agent:aa-thread", note = "Shared pass now multisampled at the models' samples with one resolve (ADR-0264); added that sentence and moved ADR-0263 links to ADR-0264, which restates it" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/smooth.rs"]
-stamp = { hash = "b3:c0532400bfad4977", by = "agent:aa-thread", note = "Re-read after the FXAA addition: the render README's model-layer paragraph now describes the post-process pass; this section's shared-pass multisampling sentence still holds, and post AA is described in the render README and ADR-0265" }
+stamp = { hash = "b3:a7c6d6dc439dd08e", by = "agent:aa-thread", note = "Re-read the 3D scene pass paragraph: added that with temporal AA on the shared pass draws one jittered sample, writes motion in its prepass and blends into history (ADR-0266); the MSAA sentence before it still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/surface_merge.wgsl"]
 stamp = { hash = "b3:f94e7b79f61a1a67", by = "agent:claude-reflections", note = "3D scene pass paragraph: a screen-space reflection no longer keeps a model's layer; the shared pass writes the surface buffer (ADR-0263); rest unchanged" }
@@ -638,8 +638,11 @@ stamp = { hash = "b3:f94e7b79f61a1a67", by = "agent:claude-reflections", note = 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/surface_resolve.wgsl"]
 stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited the 3D model paragraph: drawn multisampled with the switches' samples, resolved before filters, 4 until set (ADR-0242); re-read the Windows path, model and depth parts against render's model/msaa.rs, gpu.rs and the platform device features change." }
 
+["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/taa.wgsl"]
+stamp = { hash = "b3:990532f627b47587", by = "agent:aa-thread", note = "Re-read the 3D scene pass paragraph: added that with temporal AA on the shared pass draws one jittered sample, writes motion in its prepass and blends into history (ADR-0266); the MSAA sentence before it still holds." }
+
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:2ea584c8d7e5eb85", by = "agent:aa-thread", note = "Re-read after the FXAA addition: the render README's model-layer paragraph now describes the post-process pass; this section's shared-pass multisampling sentence still holds, and post AA is described in the render README and ADR-0265" }
+stamp = { hash = "b3:ae804324b383d63a", by = "agent:aa-thread", note = "Re-read the 3D scene pass paragraph: added that with temporal AA on the shared pass draws one jittered sample, writes motion in its prepass and blends into history (ADR-0266); the MSAA sentence before it still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:367528b84f143e21", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
@@ -741,7 +744,7 @@ stamp = { hash = "b3:ef7242fa7aa1c16e", by = "agent:claude", note = "MCP README 
 stamp = { hash = "b3:f76069f4cf4f12b3", by = "agent:grok", note = "Re-read the new serverInfo.version bullet: it names the workspace release version and the 0.0.0 crate version, matching build.rs and server.rs; the tool list is unchanged." }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/schema/tools.snap"]
-stamp = { hash = "b3:a13d4d056a3f3a8d", by = "agent:aa-thread", note = "Read: tools.snap changed only because the studio tool's schema gained model_post_antialiasing, generated from the protocol as this section says" }
+stamp = { hash = "b3:93f1d47827c4db32", by = "agent:aa-thread", note = "Re-read: tools.snap changes only by the set_rendering schema gaining model_temporal_history and the temporal value; the MCP section's description of the tools still holds." }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/design.rs"]
 stamp = { hash = "b3:98ac416ebdc36dd8", by = "agent:claude", note = "design.rs gained the region guidance; ARCH mcp states nothing about model settings" }
@@ -903,10 +906,10 @@ stamp = { hash = "b3:dfafd6bdd1057e8a" }
 stamp = { hash = "b3:469e300ae477e5ef", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["ARCH#protocol"."body"]
-stamp = { hash = "b3:4985ec90dae668bc", by = "agent:claude", note = "This branch: the protocol history gives folder recordings; the mock mirrors the folder rules; snapshots regenerated. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
+stamp = { hash = "b3:f00cadecec8275b2", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."dep:crates/jstream-protocol/README.md#compatibility"]
-stamp = { hash = "b3:d9b017c4d96076bf", by = "agent:aa-thread", note = "Read the control protocol summary: the new switch is an additive minor-version field covered by protocol#compatibility; the mock refusal mirrors the engine; nothing here changes" }
+stamp = { hash = "b3:7ba03de380cef3bd", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."dep:crates/jstream-protocol/README.md#design"]
 stamp = { hash = "b3:4ee9cbb0a1cf48c1", by = "agent:narrow-hot-sections", note = "Covers narrowed to the three crates' code (src/**) and the protocol's schema snapshots: their READMEs and Cargo.toml dropped, since each README section is checked by its own covers and the manifests by the crate map and crate READMEs. In place of hashing the protocol README whole, depends_on names the sections this summary says the design lives in: protocol #design (envelope, versioning), #compatibility and #errors. Re-read the summary; unchanged and holds" }
@@ -930,7 +933,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "edited the capture.targets entry to add devices with formats at 0.90" }
 
 ["ARCH#protocol"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:1c72f515ac1f128a", by = "agent:aa-thread", note = "Read the control protocol summary: the new switch is an additive minor-version field covered by protocol#compatibility; the mock refusal mirrors the engine; nothing here changes" }
+stamp = { hash = "b3:4874664fd9f2a171", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Replaced 'No input fires them yet' with the engine firing MIDI bindings since 0.179 from inputs let run them, with releases; value bindings gain the mute and visibility switches; added a Mutes from an action bullet; bus and source deletes remove the hotkeys naming them." }
@@ -954,10 +957,10 @@ stamp = { hash = "b3:a1b61e848724b465", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:bb29b13aa73f3452", by = "agent:claude@session_016ERA9mo5DEBTfSnbDSx5n6", note = "U1 after merging main at f0cb974 (#301 close handshake, #324 browser error event, #247 --ui-dir, #373 asset paths): Binary streams bullet holds at 0.20 (main still 0.19); server and ws_web changes from main don't touch the frame path" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:a25abe715ad93bf0", by = "agent:aa-thread", note = "Read the control protocol summary: the new switch is an additive minor-version field covered by protocol#compatibility; the mock refusal mirrors the engine; nothing here changes" }
+stamp = { hash = "b3:088193524a86737d", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:ca8eeca7cda88b0c", by = "agent:aa-thread", note = "Read the control protocol summary: the new switch is an additive minor-version field covered by protocol#compatibility; the mock refusal mirrors the engine; nothing here changes" }
+stamp = { hash = "b3:5618438802f5877a", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/activity.rs"]
 stamp = { hash = "b3:6b71548f3a460259", by = "agent:claude", note = "Agent activity now leaves out the desktop hotkeys client via the new jstream_protocol::HOTKEYS_CLIENT_NAME; re-read the section, it holds (wording added where it names the activity filter or the hotkeys client)" }
@@ -1008,7 +1011,7 @@ stamp = { hash = "b3:54af259d299228fc", by = "agent:claude@session_01FGswf8bzTLh
 stamp = { hash = "b3:db97a2e123937010", by = "agent:claude", note = "Edited: since 0.99 item.set_timing and the three easings; mock and fixtures match" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/fixtures.rs"]
-stamp = { hash = "b3:e94f15c3645eeed9", by = "agent:aa-thread", note = "Read the control protocol summary: the new switch is an additive minor-version field covered by protocol#compatibility; the mock refusal mirrors the engine; nothing here changes" }
+stamp = { hash = "b3:d7fc0c1771e05e57", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/frames.rs"]
 stamp = { hash = "b3:5fc2e1a197c77868", by = "agent:release-thread", note = "Queries bullet adds video.frames and the frame sheet scene.switch_and_watch answers with; the protocol inputs add frames.rs (FrameStrip, FrameSheet, SheetFrame), both ops in command.rs, query.rs and envelope.rs, plugin scopes, fixtures and snapshots; control README notes the mock answers both with internal. Renumbered to tentative 0.78 (0.76 and 0.77 held by other PRs), restoring item.set_locked's since 0.71; main merged up to #1109 with nothing there touching frame sheets. | merge: merged main (#1111 0.76, #1122 0.77, #1127 0.78 shared values, #1144 section split) and renumbered frame sheets from 0.78 to 0.82 per the release queue (snapshots regenerated); video.frames now says protocol 0.82 beside main's shared values at 0.78 | merge: wave/alpha4 into #1080 (protocol 0.82): the merge brought into crates/jstream-protocol/src/frames.rs no merged PR, only the conflict resolution. The protocol summary keeps #1080's frame-sheet clause (0.82) beside #1125's item.set_motion (0.81); snapshots, fixtures and frames.rs match. | merge: main into wave/alpha4 (second sync): main didn't change crates/jstream-protocol/src/frames.rs. ARCH#protocol has #1041's Codec downloads bullet (0.69) beside the wave's 0.80 to 0.86 clauses; mock, snapshots and protocol sources match." }
@@ -1050,7 +1053,7 @@ stamp = { hash = "b3:0abc1408609095ff", by = "agent:claude", note = "Edited: sin
 stamp = { hash = "b3:53a91a0fd2352131", by = "agent:claude", note = "kind.rs's new ParamType::Looks (0.156) and its schema, now with a control-character pattern and bytes note, and the examples.snap fixture that shows it; the protocol section's account holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/lib.rs"]
-stamp = { hash = "b3:57cccfdc76fa7a31", by = "agent:aa-thread", note = "Read the control protocol summary: the new switch is an additive minor-version field covered by protocol#compatibility; the mock refusal mirrors the engine; nothing here changes" }
+stamp = { hash = "b3:4a6d0fa9c9010ab2", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/live.rs"]
 stamp = { hash = "b3:b65a3df1b54eeca5", by = "agent:release-alpha13", note = "merge: Merged #1744 (ADR-0213: live filter settings, opacity, source and master faders and sends) into the alpha.13 train at bd7644b; its protocol 0.180 is renumbered 0.183 after the train's 0.178 to 0.182. Checked that every line #1744 added to this section is in the merged text, apart from the renumbered version mentions and the WS-05 row, which now carries both #1744's live-drag text and #1697's mapping text | merge: Merged main after #1699 landed there as protocol 0.179 (profile.get's GPU submits per frame); it merged cleanly beside the train apart from the versions paragraph. The train moves its own versions up one (39a9…: 0.180 shows, 0.181 several actions per key or trigger, 0.182 PTZ axes, 0.183 timer restart, 0.184 live drags), and the versions paragraph lists 0.184 down to 0.177 with #1699's 0.179 in place. Re-read this section's version mentions after the shift: each names its feature's new number | kept from the merged side: Live values bullet renumbered to since 0.180; the content is unchanged and still matches live.rs and mock.rs" }
@@ -1095,7 +1098,7 @@ stamp = { hash = "b3:e99368087bddda14", by = "agent:claude", note = "quality.pro
 stamp = { hash = "b3:81f511726060df49", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/rendering.rs"]
-stamp = { hash = "b3:d3900508fa8639dd", by = "agent:aa-thread", note = "Read the control protocol summary: the new switch is an additive minor-version field covered by protocol#compatibility; the mock refusal mirrors the engine; nothing here changes" }
+stamp = { hash = "b3:fa2b05cbfb2b53b5", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced" }
@@ -1119,7 +1122,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Proto
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "Re-read and edited: adds values.set, values.list and values.changed (0.78, ADR-0102) as runtime state never saved nor undone, beside the pack commands; the mock answers them as the engine Review round 1: bind_problem now refuses a hotkey-bound values.set with a bad name or oversized value, the protocol README's values paragraph says so, values.rs's doc says pages will read values in part 2, and the mock gained a values test; the paragraph still holds." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:aa-thread", note = "Read the control protocol summary: the new switch is an additive minor-version field covered by protocol#compatibility; the mock refusal mirrors the engine; nothing here changes" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:aa-thread", note = "Re-read the reflections bullet: it now names 0.202's post-process pass and 0.203's temporal pass with its history, as the protocol README does." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: the YouTube bullet says that since 0.38 a running output's audience comes in the youtube.stats event and the query lists it with the day's quota estimate, by which audience reads slow and stop first (ADR-0041 §3, §5), the chat rate following with chat polling; its protocol README input changed by B1's version-paragraph wording only; matches the README, the schema snapshots and the examples; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's parity fixture text into the protocol README's Contents (display capture screen, a webcam with its paired input), which this section doesn't describe; the body, snapshots and sources came in unchanged, so the YouTube bullet holds" }
@@ -1782,7 +1785,7 @@ stamp = { hash = "b3:cb2e88cc7f3f5138", by = "agent:mac-browser", note = "The RE
 stamp = { hash = "b3:6b139f7a258f08e0", by = "agent:claude-perf-suite", note = "The bench stays a protocol client; its design now names every call it uses (adding quality.probe and kind.list); scenario sources are made by its batch and cleaned up." }
 
 ["CRATE-jstream-cli#design"."dep:crates/jstream-control/README.md#design"]
-stamp = { hash = "b3:21457e3bb96db5ae", by = "agent:aa-thread", note = "The CLI design names no rendering switch; only run/tests.rs's expected studio.get line gained model_post_antialiasing off, and control#design's edit is the mock's new refusal" }
+stamp = { hash = "b3:e4a330711054754b", by = "agent:aa-thread", note = "Re-read: the parser, block_on and connector seam are untouched; only a test's expected rendering JSON gained model_temporal_history." }
 
 ["CRATE-jstream-cli#design"."file:apps/jstream-cli/Cargo.toml"]
 stamp = { hash = "b3:e0012441d40d5541", by = "agent:claude@session_01S5wwtX3BX1XjmFQac6uajZ", note = "Cargo.toml only moves the package version to version.workspace = true (0.1.0-alpha.1, the release version, docs/runbooks/release.md); the section names no version, so it still holds" }
@@ -1809,7 +1812,7 @@ stamp = { hash = "b3:27f4505ffe21a4f8" }
 stamp = { hash = "b3:c486977d3fcf67ab", by = "agent:camera-controls", note = "Re-read the mock and capture-item parts against the mock's new device controls and the controls lines in capture targets; nothing there describes that output, so it holds." }
 
 ["CRATE-jstream-cli#design"."file:apps/jstream-cli/src/run/tests.rs"]
-stamp = { hash = "b3:fd6d24a88ba16665", by = "agent:aa-thread", note = "The CLI design names no rendering switch; only run/tests.rs's expected studio.get line gained model_post_antialiasing off, and control#design's edit is the mock's new refusal" }
+stamp = { hash = "b3:05621a358900f874", by = "agent:aa-thread", note = "Re-read: the parser, block_on and connector seam are untouched; only a test's expected rendering JSON gained model_temporal_history." }
 
 ["CRATE-jstream-cli#purpose"."body"]
 stamp = { hash = "b3:1c9936a59c9c02c5", by = "agent:perf-thread", note = "Contents now lists bench.rs, the jstream-cli bench command (#1220); it is still a client through Control and the protocol types only" }
@@ -1839,7 +1842,7 @@ stamp = { hash = "b3:27f4505ffe21a4f8" }
 stamp = { hash = "b3:c486977d3fcf67ab", by = "agent:camera-controls", note = "Re-read: capture targets output stays in run.rs; it now adds a line per camera control, which the purpose's contents list needs no change for (#1196)." }
 
 ["CRATE-jstream-cli#purpose"."file:apps/jstream-cli/src/run/tests.rs"]
-stamp = { hash = "b3:fd6d24a88ba16665", by = "agent:aa-thread", note = "Only run/tests.rs's expected studio.get line gained model_post_antialiasing off; the CLI's purpose text names no rendering switches" }
+stamp = { hash = "b3:05621a358900f874", by = "agent:aa-thread", note = "Re-read: the only change is the run tests' expected switches string gaining model_temporal_history; the client's purpose and contents are unchanged." }
 
 ["CRATE-jstream-cli#usage"."body"]
 stamp = { hash = "b3:f02f18defd56a0be", by = "agent:claude", note = "This branch: output.set_path's folder form for folder recording outputs. Renumbered since: ADR-0260 to 0261 and protocol 0.199 to 0.200 (#1844 and #1846 take those); re-read, holds." }
@@ -1860,10 +1863,10 @@ stamp = { hash = "b3:27f4505ffe21a4f8" }
 stamp = { hash = "b3:c486977d3fcf67ab", by = "agent:camera-controls", note = "Edited the capture targets row: each device's camera controls are listed after its formats (name, value, range, step, default, auto or manual). Checked against run.rs and capture_targets_prints_each_target." }
 
 ["CRATE-jstream-control#design"."body"]
-stamp = { hash = "b3:21457e3bb96db5ae", by = "agent:aa-thread", note = "Edited: the mock's studio.set_rendering refusals now include an unknown model_post_antialiasing, as the engine's" }
+stamp = { hash = "b3:e4a330711054754b", by = "agent:aa-thread", note = "Re-read the mock rendering bullet: it now names an unknown model_post_antialiasing or a model_temporal_history outside TEMPORAL_HISTORY as refused, matching mock.rs." }
 
 ["CRATE-jstream-control#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:4985ec90dae668bc", by = "agent:claude", note = "This branch: the mock mirrors record_target_problem and the folder rules. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
+stamp = { hash = "b3:f00cadecec8275b2", by = "agent:aa-thread", note = "Re-read the mock rendering bullet: it now names an unknown model_post_antialiasing or a model_temporal_history outside TEMPORAL_HISTORY as refused, matching mock.rs." }
 
 ["CRATE-jstream-control#design"."dep:docs/adr/0006-mcp-full-access.md"]
 stamp = { hash = "b3:fbe7c61707faa7bd" }
@@ -1884,7 +1887,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "edited the capture.targets bullet to name the mock webcam and its two formats" }
 
 ["CRATE-jstream-control#design"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:1c72f515ac1f128a", by = "agent:aa-thread", note = "Edited: the mock's studio.set_rendering refusals now include an unknown model_post_antialiasing, as the engine's" }
+stamp = { hash = "b3:4874664fd9f2a171", by = "agent:aa-thread", note = "Re-read the mock rendering bullet: it now names an unknown model_post_antialiasing or a model_temporal_history outside TEMPORAL_HISTORY as refused, matching mock.rs." }
 
 ["CRATE-jstream-control#design"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Mock section now lists source.mute and bus.mute as applied like item.show (rev, no undo step, unchanged emits nothing, not_found), bus among the deletes that remove bindings, and source and bus among a hotkey's checked named objects; checked against mock.rs." }
@@ -1923,7 +1926,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "the mock's capture.targets gains MOCK_DEVICE with two formats; the purpose still holds" }
 
 ["CRATE-jstream-control#purpose"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:1c72f515ac1f128a", by = "agent:aa-thread", note = "Mock gained the unknown model_post_antialiasing refusal; the purpose list (mock answers studio.set_rendering as the engine does) still holds" }
+stamp = { hash = "b3:4874664fd9f2a171", by = "agent:aa-thread", note = "Re-read: the mock now also refuses a model_temporal_history outside TEMPORAL_HISTORY; the crate's purpose and contents still hold." }
 
 ["CRATE-jstream-control#purpose"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Re-read the contents list: mock.rs and mock/audio.rs gained the mute actions and bus_muted; the list of files and roles holds." }
@@ -1986,7 +1989,7 @@ stamp = { hash = "b3:2d6cfa635e9b2786", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:dfafd6bdd1057e8a", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, history.rs, kinds.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on 0013-command-model.md, RULES.md#R-API-004, README.md#batches, matching what it relies on" }
 
 ["CRATE-jstream-core#calls"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:e62b9ba443e18b59", by = "agent:aa-thread", note = "Edited the rendering_call list: an unknown model_post_antialiasing is invalid_argument and changes nothing" }
+stamp = { hash = "b3:c77c70c62ea6a34d", by = "agent:aa-thread", note = "Re-read the Actions bullet: studio.set_rendering is still an action answered before the collection lock; the new switch adds no call." }
 
 ["CRATE-jstream-core#calls"."file:crates/jstream-core/src/history.rs"]
 stamp = { hash = "b3:3396a70c4ea3f458", by = "agent:lane-d", note = "collection.* dispatch through collection_call before the generic path; the call flow, saving after batches and audit described here still hold. | merge: main→wave sync brings #1264 (one shared engine GPU context; snapshots draw pages and captures), #1353/#1412/#1414/#1418/#1438 (effect-pack and shader-source renames, undo conflicts), #1395/#1401 (shader source from Add source), #1405/#1416 (browser follows program fps), #1408/#1409/#1425 (render bounds and mips), #1391, #1397, #1400 (ADR-0143), #1434 (readback thread) and #1443 (TCP_NODELAY); re-read against the merged inputs, the wave's text and main's auto-merged edits both still hold | kept from the merged side: Re-read: no call changed; state.changed from the engine's own upgrade is described in Snapshots and Undo, and the calls' result shapes are as written." }
@@ -2010,7 +2013,7 @@ stamp = { hash = "b3:33fcb69cb463e192", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:8df9596f17158db4", by = "agent:claude", note = "This branch: with_recordings_folder and with_last_recording_file, recordings.rs. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["CRATE-jstream-core#contents-engine"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:e62b9ba443e18b59", by = "agent:aa-thread", note = "Read the engine contents list: engine.rs's only change is one more invalid_argument in rendering_call, which this list does not enumerate" }
+stamp = { hash = "b3:c77c70c62ea6a34d", by = "agent:aa-thread", note = "Re-read the engine, kinds, history, gestures, session and events bullets: engine.rs only adds the model_temporal_history check to the rendering call, which none of them describe; all still hold." }
 
 ["CRATE-jstream-core#contents-engine"."file:crates/jstream-core/src/events.rs"]
 stamp = { hash = "b3:0e08de8c8f119e9c", by = "agent:claude", note = "ST5: the Engine bullet now says set_show_scene saves the collection file at once (Shared::save_marker, #1748) and that State::set_show_scene_item_shown shows and hides the show scene's items for the runner; checked against engine.rs." }
@@ -2139,7 +2142,7 @@ stamp = { hash = "b3:e3e51b3180721327", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:3252a4c530fbf708", by = "agent:claude", note = "Added ADR-0203: motion replace via Offsets::on/base, effect and light/sky replace before adds (materials add-only), value bindings sum adds onto last moved replace or Graph::stored_value with enabled, camera replace pulled by amount" }
 
 ["CRATE-jstream-core#contents-motion"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:e62b9ba443e18b59", by = "agent:aa-thread", note = "Read: engine.rs change is a rendering_call refusal, unrelated to motion, scenes or timelines" }
+stamp = { hash = "b3:c77c70c62ea6a34d", by = "agent:aa-thread", note = "Re-read the motion, reactive, driven, channels, shows, keyframe-tracks and transitions bullets: engine.rs's only change is the rendering switches' temporal-history check, which none of them describe." }
 
 ["CRATE-jstream-core#contents-motion"."file:crates/jstream-core/src/follow.rs"]
 stamp = { hash = "b3:d555833a9c49c454", by = "agent:claude", note = "Added ADR-0203: motion replace via Offsets::on/base, effect and light/sky replace before adds (materials add-only), value bindings sum adds onto last moved replace or Graph::stored_value with enabled, camera replace pulled by amount" }
@@ -2232,7 +2235,7 @@ stamp = { hash = "b3:a62400ef2b0e1ee2", by = "agent:claude", note = "Only jtunne
 stamp = { hash = "b3:d87fd2319e11c1bc", by = "agent:claude", note = "Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:f8f50b03e4df731d", by = "agent:aa-thread", note = "snapshot.rs only moved the post_antialiasing helper above the test module for clippy; nothing this section says changed" }
+stamp = { hash = "b3:0f730f3e3cab006a", by = "agent:aa-thread", note = "Re-read the clock, live sources, audio sources, JTunnel and snapshot bullets: snapshot.rs only passes the temporal pass and its history to the compositor with the other switches, which the Snapshot bullet does not detail; all still holds." }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot/groups.rs"]
 stamp = { hash = "b3:21fd4f392d245f9c", by = "agent:issues-thread", note = "3D group paragraph edited: a group shares a scene's space once (a second item draws it flat), nesting counted in groups, a legacy-transform child boxed by groups::legacy_box, and a transition's ends kept in group space (TrackGroups) and placed each frame by sample_track/groups::resolved_track with the group's live values and motion; matches place_items, visuals_into, layer_pose and fill_tracks" }
@@ -2373,7 +2376,7 @@ stamp = { hash = "b3:ce8c055c7c5a5a81", by = "agent:claude-1555", note = "#1555:
 stamp = { hash = "b3:05a828f592c4ddf3", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/tests/mcp.rs"]
-stamp = { hash = "b3:0b13e23fa62dc5b6", by = "agent:aa-thread", note = "Read: tests/mcp.rs's studio.get expectation gained model_post_antialiasing off; the test list is unchanged" }
+stamp = { hash = "b3:48f7b7a8b4948f94", by = "agent:aa-thread", note = "Re-read the tests inventory: tests/mcp.rs still drives the engine through an MCP agent; only its expected switches JSON gained model_temporal_history, so the list holds." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/tests/scenarios.rs"]
 stamp = { hash = "b3:ba27dae8f7be423f", by = "agent:claude-1555", note = "#1555: scenarios.rs passes a drop count to capture_drops; windows_gpu.rs only rewords a log line; listed tests unchanged" }
@@ -2391,7 +2394,7 @@ stamp = { hash = "b3:33fcb69cb463e192", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:a698a0d57d259839", by = "agent:claude", note = "engine.rs: pairing.answer joins the server-answered calls; design unchanged" }
 
 ["CRATE-jstream-core#design"."dep:crates/jstream-control/README.md#design"]
-stamp = { hash = "b3:21457e3bb96db5ae", by = "agent:aa-thread", note = "Read Engine and sessions: engine.rs's change is one more studio.set_rendering refusal, which this section does not list; still holds" }
+stamp = { hash = "b3:e4a330711054754b", by = "agent:aa-thread", note = "Re-read Engine and sessions: handles, hello, request IDs and the unsupported calls are untouched; engine.rs only gains the temporal-history check, and the control and ARCH#protocol deps only add that switch." }
 
 ["CRATE-jstream-core#design"."dep:crates/jstream-protocol/README.md#calls"]
 stamp = { hash = "b3:b06218b261a54303", by = "agent:mute-thread", note = "Re-read against the protocol's note that a few actions move rev: sessions run them inside call like any action; holds." }
@@ -2400,13 +2403,13 @@ stamp = { hash = "b3:b06218b261a54303", by = "agent:mute-thread", note = "Re-rea
 stamp = { hash = "b3:4ee9cbb0a1cf48c1", by = "agent:narrow-hot-sections", note = "Now Design plus Engine and sessions; the other subsections moved out unchanged as their own sections. Re-read against lib.rs, engine.rs and session.rs, the narrowed covers: the shared-state handle, hello and client IDs, handshake_required, request IDs, completed futures, and the calls the server answers all hold; Cargo.toml moved to #dependencies. depends_on keeps ARCH#protocol, ADR-0013 and control#design, and names the protocol's #design and #calls (the envelope and the call model it follows) instead of its whole design; R-API-004 moved to #calls" }
 
 ["CRATE-jstream-core#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:4985ec90dae668bc", by = "agent:claude", note = "This branch: output starts resolve folder recordings; design text unaffected. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
+stamp = { hash = "b3:f00cadecec8275b2", by = "agent:aa-thread", note = "Re-read Engine and sessions: handles, hello, request IDs and the unsupported calls are untouched; engine.rs only gains the temporal-history check, and the control and ARCH#protocol deps only add that switch." }
 
 ["CRATE-jstream-core#design"."dep:docs/adr/0013-command-model.md"]
 stamp = { hash = "b3:dfafd6bdd1057e8a" }
 
 ["CRATE-jstream-core#design"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:e62b9ba443e18b59", by = "agent:aa-thread", note = "Read Engine and sessions: engine.rs's change is one more studio.set_rendering refusal, which this section does not list; still holds" }
+stamp = { hash = "b3:c77c70c62ea6a34d", by = "agent:aa-thread", note = "Re-read Engine and sessions: handles, hello, request IDs and the unsupported calls are untouched; engine.rs only gains the temporal-history check, and the control and ARCH#protocol deps only add that switch." }
 
 ["CRATE-jstream-core#design"."file:crates/jstream-core/src/lib.rs"]
 stamp = { hash = "b3:a6a96bdb468660b0", by = "agent:claude", note = "Re-read: a new leaf lock and two builders, no new thread or async runtime; the design's threads and locking summary still hold." }
@@ -2472,7 +2475,7 @@ stamp = { hash = "b3:d7cfd4c7dc40542e", by = "agent:issues-thread", note = "Edit
 stamp = { hash = "b3:528cc00425e292bf", by = "agent:claude", note = "This branch: Shared::recordings is a leaf lock, taken alone or under the collection and gate locks. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["CRATE-jstream-core#locking"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:e62b9ba443e18b59", by = "agent:aa-thread", note = "Read: engine.rs change takes no lock and adds none; lock order unchanged" }
+stamp = { hash = "b3:c77c70c62ea6a34d", by = "agent:aa-thread", note = "Re-read the lock order: set_rendering still takes only the rendering file lock before the collection lock, and the new check runs with no new lock." }
 
 ["CRATE-jstream-core#locking"."file:crates/jstream-core/src/session.rs"]
 stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "merge: merged main (#1111 0.76, #1122 0.77, #1127 0.78 shared values, #1144 section split) and renumbered frame sheets from 0.78 to 0.82 per the release queue (snapshots regenerated); re-read against the frame-sheet change and what main brought, and it holds | kept from the merged side: Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, the modules its text names; #purpose still covers all of src/** and tests/**" }
@@ -2481,7 +2484,7 @@ stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "mer
 stamp = { hash = "b3:50e82dc508a130ff", by = "agent:claude", note = "merged #1711's head a0278b0 (alpha.13 train, protocol 0.187) under ADR-0202's data triggers, now 0.189: values-thread warn and bound-action debug lines now name data triggers, which run through the same path (engine.rs 'a bound action failed')" }
 
 ["CRATE-jstream-core#logging"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:e62b9ba443e18b59", by = "agent:aa-thread", note = "Read: engine.rs change logs nothing new; the command span logging is unchanged" }
+stamp = { hash = "b3:c77c70c62ea6a34d", by = "agent:aa-thread", note = "Re-read: session and command spans and outcome levels are unchanged; a refused model_temporal_history is an invalid_argument logged at debug like any call." }
 
 ["CRATE-jstream-core#logging"."file:crates/jstream-core/src/session.rs"]
 stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "merge: merged main (#1111 0.76, #1122 0.77, #1127 0.78 shared values, #1144 section split) and renumbered frame sheets from 0.78 to 0.82 per the release queue (snapshots regenerated); re-read against the frame-sheet change and what main brought, and it holds | kept from the merged side: Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, the modules its text names; #purpose still covers all of src/** and tests/**" }
@@ -2535,13 +2538,13 @@ stamp = { hash = "b3:8075d6481df3afad", by = "agent:claude", note = "Edited Movi
 stamp = { hash = "b3:b130bf5e07b7c463", by = "agent:claude", note = "States audio inputs open while the stage runs, including while an H.264 program preview is open (Jeff chose the OBS behaviour)." }
 
 ["CRATE-jstream-core#privacy"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:e62b9ba443e18b59", by = "agent:aa-thread", note = "Read: engine.rs change is a rendering_call refusal; nothing about privacy changed" }
+stamp = { hash = "b3:c77c70c62ea6a34d", by = "agent:aa-thread", note = "Re-read: no privacy screen, privacy.set refused, microphones decided by the collection; engine.rs's temporal-history check touches none of it." }
 
 ["CRATE-jstream-core#program-scene"."body"]
-stamp = { hash = "b3:7ffc9ad6f83a99b8", by = "agent:aa-thread", note = "Read: stale only through protocol#transitions, whose studio.set_rendering paragraph gained model_post_antialiasing; program-scene rules don't involve rendering switches" }
+stamp = { hash = "b3:a72b2fc2f7cce3e0", by = "agent:aa-thread", note = "Re-read the 3D rendering switches paragraph: it lists model_temporal_history outside TEMPORAL_HISTORY as refused, as Engine::rendering_call does; the transitions dep only adds the field to set_rendering." }
 
 ["CRATE-jstream-core#program-scene"."dep:crates/jstream-protocol/README.md#transitions"]
-stamp = { hash = "b3:5c357171f4ea212d", by = "agent:aa-thread", note = "Read: stale only through protocol#transitions, whose studio.set_rendering paragraph gained model_post_antialiasing; program-scene rules don't involve rendering switches" }
+stamp = { hash = "b3:b12ce6b825427621", by = "agent:aa-thread", note = "Re-read the 3D rendering switches paragraph: it lists model_temporal_history outside TEMPORAL_HISTORY as refused, as Engine::rendering_call does; the transitions dep only adds the field to set_rendering." }
 
 ["CRATE-jstream-core#program-scene"."file:crates/jstream-core/src/studio.rs"]
 stamp = { hash = "b3:e533e1e263e161ec", by = "agent:claude", note = "ST5: the studio keeps Studio::fades beside program's transition, a new fade replaces the item's last, a reversal with no delay starts as far along as the last had still to go (ShowFade::after), and each plan ends finished fades (end_fades); plan_program replaces plan_with in the text; matches studio.rs and transition.rs." }
@@ -2559,7 +2562,7 @@ stamp = { hash = "b3:809a41a805e4184a", by = "agent:ptz-builder", note = "renumb
 stamp = { hash = "b3:a6a96bdb468660b0", by = "agent:claude", note = "Re-read: lib.rs only adds the private recordings module; a recording output still needs no publish target, as the purpose says." }
 
 ["CRATE-jstream-core#runtime"."body"]
-stamp = { hash = "b3:4b1962038d4fc2a0", by = "agent:aa-thread", note = "Edited: the frame sets model_post_antialiasing with the samples, economy or not, and a probe capture turns it off (ADR-0265) | kept from the merged side: #1851: edited the render-thread paragraph: every tick, the first included and the one after a first draw alone, falls on on_frame_grid, so a stream's first two frames are a whole period apart" }
+stamp = { hash = "b3:77185b2d43985df0", by = "agent:aa-thread", note = "Re-read the anti-aliasing paragraph: the switches' model_post_antialiasing is set each frame, temporal with model_temporal_history, and a probe's capture turns it off, matching snapshot.rs and probes.rs. | kept from the merged side: #1851: edited the render-thread paragraph: every tick, the first included and the one after a first draw alone, falls on on_frame_grid, so a stream's first two frames are a whole period apart" }
 
 ["CRATE-jstream-core#runtime"."dep:docs/ARCHITECTURE.md#threading"]
 stamp = { hash = "b3:265cc716fca78aa0", by = "agent:issues-thread", note = "Render thread still reads parameter-channel values for placement/crop/camera; live gains reach the mixer through route_audio, no new thread or lock; holds" }
@@ -2619,7 +2622,7 @@ stamp = { hash = "b3:dd9dbcda681737d4", by = "agent:claude", note = "Re-stamped 
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-stamped after the train merges dropped this PR's stamp. Re-read the audio clip paragraph and test list against show_audio.rs, shows.rs and tests/shows.rs: opacity-0 show-audio items for when_shown or media sources, seeks, the floor, live values under gestures and bindings, hand takeover, the release on stop, a clip on a second track keeping its source up, and no faders moved in rehearsal. | kept from the merged side: Re-read: tests/shows.rs changed only by folder: None in a TimelineInfo literal; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#snapshots"."body"]
-stamp = { hash = "b3:6e034704b1e007be", by = "agent:aa-thread", note = "Only links moved from ADR-0263 to ADR-0264, which restates it with decision 6 changed; the core's shared-pass description still holds (core code unchanged)" }
+stamp = { hash = "b3:47a790bb6d97b781", by = "agent:aa-thread", note = "Re-read the priming, shared-model and probe-capture paragraphs: a probe's faces now say they get no post-process or temporal pass, as probes.rs turns the post pass off and draw_shared_models is never temporal; snapshot.rs passes the temporal history each frame." }
 
 ["CRATE-jstream-core#snapshots"."dep:crates/jstream-protocol/README.md#filters"]
 stamp = { hash = "b3:e29de3cf1d63fcb3", by = "agent:claude-settings", note = "This branch: one set of blend modes and a project blending space (ADR-0126, protocol 0.101, schema 12). r2 N1: the _srgb modes' range now reads 0.75 to 0.100, the last version before 0.101, in the BlendMode doc and the protocol README (schema snapshot regenerated)." }
@@ -2661,7 +2664,7 @@ stamp = { hash = "b3:413aa99979862ab5", by = "agent:claude-timelines", note = "A
 stamp = { hash = "b3:5ae57d8cd8b5fcc1", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to snapshot.rs, chain.rs, effect_packs.rs, pack_store.rs, pack_source.rs, filter_assets.rs, live.rs, audio_sources.rs, forget.rs, kinds.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#filters, README.md#geometry, matching what it relies on" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:f8f50b03e4df731d", by = "agent:aa-thread", note = "snapshot.rs only moved the post_antialiasing helper above the test module for clippy; nothing this section says changed" }
+stamp = { hash = "b3:0f730f3e3cab006a", by = "agent:aa-thread", note = "Re-read the priming, shared-model and probe-capture paragraphs: a probe's faces now say they get no post-process or temporal pass, as probes.rs turns the post pass off and draw_shared_models is never temporal; snapshot.rs passes the temporal history each frame." }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot/probes.rs"]
 stamp = { hash = "b3:3a5418ec66495a9c", by = "agent:aa-thread", note = "Read the shared-pass and probe text: probes.rs now also turns post AA off during a capture and snapshot.rs sets it per frame; described in core#runtime, nothing here contradicts it" }
@@ -2763,7 +2766,7 @@ stamp = { hash = "b3:50e82dc508a130ff", by = "agent:claude", note = "re-read aft
 stamp = { hash = "b3:8c7fdfb0a7044ee3", by = "agent:claude", note = "This branch: the Recordings bullet (Videos/JStream, last-recording.json, collection file v24). Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#snapshots"]
-stamp = { hash = "b3:6e034704b1e007be", by = "agent:aa-thread", note = "Stale only through core#snapshots, whose links changed; nothing in the daemon's design depends on the shared pass's samples" }
+stamp = { hash = "b3:47a790bb6d97b781", by = "agent:aa-thread", note = "Re-read: the snapshots dep only adds that a probe's faces get no post-process or temporal pass; the daemon's engine, session and backend wiring is unaffected." }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#wasm-plugins"]
 stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in full after the train merge. Its stale inputs were core's audit-log and logging sections (mute sentences, MIDI binding debug log), which change nothing it says; its option list names --jtunnel-midi and --ptz-camera, both parsed in args.rs." }
@@ -3714,7 +3717,7 @@ stamp = { hash = "b3:554c388c2e28fd56", by = "agent:mac1-vt", note = "macOS para
 stamp = { hash = "b3:3acee7da88d02f8e", by = "agent:grok", note = "The GPU-frame design does not mention crash dumps. The crate-map row gained a minidump and does not change this section." }
 
 ["CRATE-jstream-platform#gpu-frames"."dep:docs/ARCHITECTURE.md#gpu-pipeline"]
-stamp = { hash = "b3:2eed3cfaebee1d33", by = "agent:aa-thread", note = "Stale only through ARCH#gpu-pipeline, which gained a sentence on shared-pass multisampling; GPU frame import is untouched" }
+stamp = { hash = "b3:5c073c3f85391be1", by = "agent:aa-thread", note = "Re-read: the gpu-pipeline dep only adds the temporal shared-pass sentence; frames on the GPU, NV12 and encode targets are unaffected." }
 
 ["CRATE-jstream-platform#gpu-frames"."dep:docs/RULES.md#unsafe"]
 stamp = { hash = "b3:4e4a50b071e5d372", by = "agent:wave-owner", note = "Merged main (wave/m1 and wave/m2) into wave/m3. The crate map, against wave/m3, gains main's MediaDecoders and paths in the platform row, the jstream-browser row, platform-windows without the CEF backend, the outputs row, the ADR-0058 links and the apps row's desktop, daemon and browser-helper text, beside wave/m3's CLAP rows. RULES#unsafe, against wave/m3, adds main's jstream-browser (ADR-0046) and jstream-browser-helper (ADR-0048, its RunWinMain export) to the unsafe list beside wave/m3's jstream-plugin-clap, and keeps the plugin-clap reachability rule. The GPU-frame types and who may use unsafe with them still hold." }
@@ -4821,22 +4824,22 @@ stamp = { hash = "b3:8ef7f24e2cd4259d", by = "agent:frame-probe", note = "Re-rea
 stamp = { hash = "b3:a4c7601fed9fa659", by = "agent:f6b", note = "Shares encoder.rs; only VideoCodec's doc comment changed, OpenH264 download text unaffected. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
 
 ["CRATE-jstream-protocol#compatibility"."body"]
-stamp = { hash = "b3:d9b017c4d96076bf", by = "agent:aa-thread", note = "Edited: added that model_post_antialiasing is an added field and that PostAntialiasing parses an unknown value, so a later pass doesn't break a 0.202 client" }
+stamp = { hash = "b3:7ba03de380cef3bd", by = "agent:aa-thread", note = "Re-read: a 0.202 client reads 0.203's temporal as an unknown pass and ignores model_temporal_history as an added field; the snapshots only gain those." }
 
 ["CRATE-jstream-protocol#compatibility"."dep:docs/RULES.md#R-API-001"]
 stamp = { hash = "b3:1783d2b84f435d63", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:a25abe715ad93bf0", by = "agent:aa-thread", note = "Edited: added that model_post_antialiasing is an added field and that PostAntialiasing parses an unknown value, so a later pass doesn't break a 0.202 client" }
+stamp = { hash = "b3:088193524a86737d", by = "agent:aa-thread", note = "Re-read: a 0.202 client reads 0.203's temporal as an unknown pass and ignores model_temporal_history as an added field; the snapshots only gain those." }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:ca8eeca7cda88b0c", by = "agent:aa-thread", note = "Edited: added that model_post_antialiasing is an added field and that PostAntialiasing parses an unknown value, so a later pass doesn't break a 0.202 client" }
+stamp = { hash = "b3:5618438802f5877a", by = "agent:aa-thread", note = "Re-read: a 0.202 client reads 0.203's temporal as an unknown pass and ignores model_temporal_history as an added field; the snapshots only gain those." }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:aa-thread", note = "Edited: added that model_post_antialiasing is an added field and that PostAntialiasing parses an unknown value, so a later pass doesn't break a 0.202 client" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:aa-thread", note = "Re-read: a 0.202 client reads 0.203's temporal as an unknown pass and ignores model_temporal_history as an added field; the snapshots only gain those." }
 
 ["CRATE-jstream-protocol#contents-calls"."body"]
 stamp = { hash = "b3:1aa4cc033a8a89e4", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
@@ -4878,7 +4881,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "trans
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:narrow-hot-sections", note = "Split out of #purpose (fresh on main): text moved unchanged as its own section (a list continued under a new heading). Its text and files are those it was verified against there; covers narrowed to query.rs, keyframe.rs, youtube.rs, transition.rs, kind.rs, settings.rs, event.rs, plugin.rs, preview.rs, profile.rs, activity.rs, the modules its text names; #purpose still covers all of src/**" }
 
 ["CRATE-jstream-protocol#contents-commands"."body"]
-stamp = { hash = "b3:0ca819ee2bc16142", by = "agent:aa-thread", note = "Edited: studio.set_rendering's rendering.rs note now names model_post_antialiasing since 0.202 with PostAntialiasing" }
+stamp = { hash = "b3:ba91b8d0a890b3db", by = "agent:aa-thread", note = "Re-read the studio.set_rendering entry: it now lists model_temporal_history since 0.203 with TEMPORAL_HISTORY, as rendering.rs exports." }
 
 ["CRATE-jstream-protocol#contents-commands"."file:crates/jstream-protocol/src/command.rs"]
 stamp = { hash = "b3:8fe5d82778b839e7", by = "agent:claude", note = "This branch: output.set_path's doc covers folder outputs. Renumbered since: ADR-0260 to 0261 and protocol 0.199 to 0.200 (#1844 and #1846 take those); re-read, holds." }
@@ -4896,7 +4899,7 @@ stamp = { hash = "b3:db97a2e123937010", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re-read against error.rs, id.rs and version.rs: added ShowId to the client-chosen IDs; EntityKind::Show needs no mention here; PROTOCOL_VERSION described generically." }
 
 ["CRATE-jstream-protocol#contents-errors"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:aa-thread", note = "Read: version.rs only bumps PROTOCOL_VERSION to 0.202; the IDs-and-versions line names PROTOCOL_VERSION without a number" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:aa-thread", note = "Re-read: errors, IDs and PROTOCOL_VERSION as described; version.rs only moved to 0.203." }
 
 ["CRATE-jstream-protocol#contents-geometry"."body"]
 stamp = { hash = "b3:f51db24756c732a2", by = "agent:claude", note = "lens_blur listed beside CameraView::blur_at (ADR-0223); camera.rs exports it and view() uses it for a fixed-aperture camera." }
@@ -4926,7 +4929,7 @@ stamp = { hash = "b3:f04efc8b542328fd", by = "agent:claude", note = "Added solid
 stamp = { hash = "b3:38199752a9326fb8", by = "agent:claude", note = "Parity cases now check folder paths (relative, DOS device last) and set_path's file rule on a file output; the line now says path and folder." }
 
 ["CRATE-jstream-protocol#contents-schema"."file:crates/jstream-protocol/src/fixtures.rs"]
-stamp = { hash = "b3:e94f15c3645eeed9", by = "agent:aa-thread", note = "Read: fixtures.rs's studio.set_rendering fixture now sets model_post_antialiasing fxaa so the schema-literal coverage test sees it; the section's description of fixtures and snapshots holds" }
+stamp = { hash = "b3:d7fc0c1771e05e57", by = "agent:aa-thread", note = "Re-read: fixtures.rs sets model_temporal_history 80 and the temporal pass in a fixture; the schema and parity description still holds and the snapshots were regenerated." }
 
 ["CRATE-jstream-protocol#contents-schema"."file:crates/jstream-protocol/src/parity.rs"]
 stamp = { hash = "b3:28d8cdad90bb4545", by = "agent:claude", note = "This branch: parity cases for folder paths. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
@@ -4974,10 +4977,10 @@ stamp = { hash = "b3:b1f1a1a0e75365c4", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:64afda8ae42e8f88", by = "agent:wave-owner", note = "Renumber only: #1364 (pairing.start's network, ADR-0130) merged into the wave with its placeholder protocol 0.101; the release queue gives it 0.97, the next number after 0.96, so every 0.101 in code comments, docs and the schema snapshots now reads 0.97 and nothing else changed" }
 
 ["CRATE-jstream-protocol#design"."file:crates/jstream-protocol/src/lib.rs"]
-stamp = { hash = "b3:57cccfdc76fa7a31", by = "agent:aa-thread", note = "Read Envelope and versioning: an added field and enum value is a minor bump, as done; nothing in the design changes" }
+stamp = { hash = "b3:4a6d0fa9c9010ab2", by = "agent:aa-thread", note = "Re-read envelope and versioning: handshake, requests and size limits unchanged; lib.rs only exports TEMPORAL_HISTORY and version.rs is 0.203." }
 
 ["CRATE-jstream-protocol#design"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:aa-thread", note = "Read Envelope and versioning: an added field and enum value is a minor bump, as done; nothing in the design changes" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:aa-thread", note = "Re-read envelope and versioning: handshake, requests and size limits unchanged; lib.rs only exports TEMPORAL_HISTORY and version.rs is 0.203." }
 
 ["CRATE-jstream-protocol#encoder-profiles"."body"]
 stamp = { hash = "b3:7fa91f8463ac660e", by = "agent:f6b", note = "Edited: every codec streams (HEVC/AV1 via enhanced RTMP) and records to MP4; ranges, defaults and the output.start failure on a missing encoder unchanged. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
@@ -5166,7 +5169,7 @@ stamp = { hash = "b3:54af259d299228fc", by = "agent:claude@session_01FGswf8bzTLh
 stamp = { hash = "b3:db97a2e123937010", by = "agent:claude", note = "Re-read against ADR-0129 (keyframe timing in switches into a keyframe, item.set_timing, ease_in/hold/cubic_bezier, protocol 0.99 and schema 9 placeholders); holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/fixtures.rs"]
-stamp = { hash = "b3:e94f15c3645eeed9", by = "agent:aa-thread", note = "Read the purpose and its contents list: rendering.rs gains PostAntialiasing and the switch, re-exported from lib.rs; the list's rendering.rs entry (in contents-commands) names it; purpose text still holds" }
+stamp = { hash = "b3:d7fc0c1771e05e57", by = "agent:aa-thread", note = "Re-read: still layer-1 wire types; rendering.rs gains the temporal pass and TEMPORAL_HISTORY, fixtures.rs sets it, version.rs is 0.203, none of which changes the purpose or contents list." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/frames.rs"]
 stamp = { hash = "b3:5fc2e1a197c77868", by = "agent:release-thread", note = "Added video.frames to the queries, scene.switch_and_watch to the actions, a Frame sheets bullet for frames.rs (FrameStrip with its limits and check, FrameSheet, SheetFrame), and the frame sheets to the version history. Renumbered to tentative 0.78 (0.76 and 0.77 held by other PRs), restoring item.set_locked's since 0.71; main merged up to #1109 with nothing there touching frame sheets. | merge: merged main (#1111 0.76, #1122 0.77, #1127 0.78 shared values, #1144 section split) and renumbered frame sheets from 0.78 to 0.82 per the release queue (snapshots regenerated); re-read against the frame-sheet change and what main brought, and it holds | merge: wave/alpha4 into #1080 (protocol 0.82): the merge brought into crates/jstream-protocol/src/frames.rs no merged PR, only the conflict resolution. The file list holds: frames.rs (#1080), command.rs, fixtures.rs (scene.switch_and_watch and the item actions both), plugin.rs, lib.rs and query.rs carry the merged motion; version.rs is 0.82. | merge: main into wave/alpha4 (second sync): main didn't change crates/jstream-protocol/src/frames.rs. command.rs, fixtures.rs, lib.rs, plugin.rs and query.rs carry #1041's codec downloads (codec.downloads, codec.download, codec.delete, protocol 0.69, people-only) beside the wave's motion work (0.80 to 0.86); lib.rs's Docs line now names both #motion and #codec-downloads (the one conflict in it). frames.rs is the wave's and unchanged by main." }
@@ -5208,7 +5211,7 @@ stamp = { hash = "b3:0abc1408609095ff", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:53a91a0fd2352131", by = "agent:claude", note = "kind.rs adds ParamType::Looks with check_looks, its constants and JSON Schema; this round adds the schema's propertyNames pattern (no control characters) and a note that names count bytes; the purpose still holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/lib.rs"]
-stamp = { hash = "b3:57cccfdc76fa7a31", by = "agent:aa-thread", note = "Read the purpose and its contents list: rendering.rs gains PostAntialiasing and the switch, re-exported from lib.rs; the list's rendering.rs entry (in contents-commands) names it; purpose text still holds" }
+stamp = { hash = "b3:4a6d0fa9c9010ab2", by = "agent:aa-thread", note = "Re-read: still layer-1 wire types; rendering.rs gains the temporal pass and TEMPORAL_HISTORY, fixtures.rs sets it, version.rs is 0.203, none of which changes the purpose or contents list." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/live.rs"]
 stamp = { hash = "b3:b65a3df1b54eeca5", by = "agent:release-alpha13", note = "merge: Merged #1744 (ADR-0213: live filter settings, opacity, source and master faders and sends) into the alpha.13 train at bd7644b; its protocol 0.180 is renumbered 0.183 after the train's 0.178 to 0.182. Checked that every line #1744 added to this section is in the merged text, apart from the renumbered version mentions and the WS-05 row, which now carries both #1744's live-drag text and #1697's mapping text | merge: Merged main after #1699 landed there as protocol 0.179 (profile.get's GPU submits per frame); it merged cleanly beside the train apart from the versions paragraph. The train moves its own versions up one (39a9…: 0.180 shows, 0.181 several actions per key or trigger, 0.182 PTZ axes, 0.183 timer restart, 0.184 live drags), and the versions paragraph lists 0.184 down to 0.177 with #1699's 0.179 in place. Re-read this section's version mentions after the shift: each names its feature's new number | kept from the merged side: Version now 0.180 (0.178 and 0.179 are claimed by open PRs); live.rs doc comment updated; purpose holds" }
@@ -5253,7 +5256,7 @@ stamp = { hash = "b3:e99368087bddda14", by = "agent:claude", note = "quality.pro
 stamp = { hash = "b3:81f511726060df49", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/rendering.rs"]
-stamp = { hash = "b3:d3900508fa8639dd", by = "agent:aa-thread", note = "Read the purpose and its contents list: rendering.rs gains PostAntialiasing and the switch, re-exported from lib.rs; the list's rendering.rs entry (in contents-commands) names it; purpose text still holds" }
+stamp = { hash = "b3:fa2b05cbfb2b53b5", by = "agent:aa-thread", note = "Re-read: still layer-1 wire types; rendering.rs gains the temporal pass and TEMPORAL_HISTORY, fixtures.rs sets it, version.rs is 0.203, none of which changes the purpose or contents list." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced" }
@@ -5277,7 +5280,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Addit
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "New file in this PR: names, sizes, prefix_covers, SharedValue and the limits. It is described in the shared-values section, which covers it; the Purpose text holds." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:aa-thread", note = "Read the purpose and its contents list: rendering.rs gains PostAntialiasing and the switch, re-exported from lib.rs; the list's rendering.rs entry (in contents-commands) names it; purpose text still holds" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:aa-thread", note = "Re-read: still layer-1 wire types; rendering.rs gains the temporal pass and TEMPORAL_HISTORY, fixtures.rs sets it, version.rs is 0.203, none of which changes the purpose or contents list." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: contents list youtube.stats among the queries and events and AudienceStatsInfo, QuotaInfo and StatsPolling in youtube.rs; the version paragraph says 0.38 for YouTube audience stats and, after review B1, that 0.34 to 0.37 are assigned to other open bumps (#629, #642, #682, #653), which the PR API confirms are open, with only #653 on wave/m1-3; matches event.rs, query.rs, youtube.rs, lib.rs, version.rs and the fixtures; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's Contents text on the parity fixture (a display capture screen never placed for no-audio cases, a webcam with its paired input); event.rs, fixtures.rs, lib.rs, query.rs, version.rs and youtube.rs came in unchanged, so the youtube contents and 0.38 version text hold" }
@@ -5328,7 +5331,7 @@ stamp = { hash = "b3:8faf499b9753a233", by = "agent:claude-timelines", note = "R
 stamp = { hash = "b3:c1cee8744d20f009", by = "agent:scene-folders", note = "Renumbered for the train (0.189 is #1721's): the scene-folder text now says since 0.190; re-read the changed lines, nothing else moved. | Renumbered ADR-0219 to ADR-0222, the train's final number for this change, and merged the train again (no conflict); re-read the renamed links and references in this section, nothing else changed." }
 
 ["CRATE-jstream-protocol#transitions"."body"]
-stamp = { hash = "b3:5c357171f4ea212d", by = "agent:aa-thread", note = "Edited the studio.set_rendering paragraph: model_post_antialiasing (off/fxaa), unknown refused, left out reads as off" }
+stamp = { hash = "b3:b12ce6b825427621", by = "agent:aa-thread", note = "Re-read the set_rendering entry: model_temporal_history in the signature and since 0.203, temporal described as the shared pass's jittered history, the history values and refusal, and its default of 90." }
 
 ["CRATE-jstream-protocol#transitions"."file:crates/jstream-protocol/src/transition.rs"]
 stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Section now says a move takes camera_path (line default, orbit) and scene.switch's via passes through family keyframes on one curve, with its errors (ADR-0166)" }
@@ -5340,13 +5343,13 @@ stamp = { hash = "b3:26ea7e2a977f5c8b", by = "agent:release-thread", note = "mer
 stamp = { hash = "b3:abc973f4355bada5", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to history.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#versions"."body"]
-stamp = { hash = "b3:26fe7033d9a0aea3", by = "agent:aa-thread", note = "Edited: PROTOCOL_VERSION is 0.202 for model_post_antialiasing (ADR-0265), ahead of #1861's 0.201; renumber at landing if needed" }
+stamp = { hash = "b3:24e57884f04dd6d3", by = "agent:aa-thread", note = "Re-read the opening: 0.203 for temporal and model_temporal_history (ADR-0266), then 0.202 for FXAA, matching version.rs; the readme test passes." }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/pack.rs"]
 stamp = { hash = "b3:a917a113335c2bb5", by = "agent:narrow-hot-sections", note = "Split out of #purpose (fresh on main): the PROTOCOL_VERSION changelog that ended the Geometry bullet, moved unchanged as its own paragraph. Its text and files are those it was verified against there; covers narrowed to version.rs, pack.rs, the modules its text names; #purpose still covers all of src/**" }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:aa-thread", note = "Edited: PROTOCOL_VERSION is 0.202 for model_post_antialiasing (ADR-0265), ahead of #1861's 0.201; renumber at landing if needed" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:aa-thread", note = "Re-read the opening: 0.203 for temporal and model_temporal_history (ADR-0266), then 0.202 for FXAA, matching version.rs; the readme test passes." }
 
 ["CRATE-jstream-protocol#video-mixes"."body"]
 stamp = { hash = "b3:3e94b7834ed65fd5", by = "agent:grok", note = "Re-read the divisor sentence. fps_divisor is relative to the base rate, 30 by default or 60 after canvas.set_frame_rate, so 60 doubles every mix." }
@@ -5361,7 +5364,7 @@ stamp = { hash = "b3:83fd3bbd406c7796", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to youtube.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-render#design"."body"]
-stamp = { hash = "b3:727d8d02b027977b", by = "agent:aa-thread", note = "Edited: resource table gains the FXAA pipeline, sampler and scratch target row" }
+stamp = { hash = "b3:65dfbbd84a944719", by = "agent:aa-thread", note = "Re-read the prepass paragraph (fs_velocity in a temporal pass, motion from the previous clip in the frame uniform) and the resources table's temporal row (pipeline, motion buffer, 2 history pictures for up to 4 targets, transforms forgotten after 600 passes), matching model/mod.rs and smooth.rs." }
 
 ["CRATE-jstream-render#design"."dep:docs/RULES.md#R-RT-002"]
 stamp = { hash = "b3:24c0e2f735f7e770" }
@@ -5385,7 +5388,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the composite depth paragraph. Occluders draw first via fs_model, which tests and optionally writes the view-depth texel; blended and additive models only test. The cube/rod test is named." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:99ea97a999d9cad9", by = "agent:aa-thread", note = "Edited: resource table gains the FXAA pipeline, sampler and scratch target row" }
+stamp = { hash = "b3:b71873a1dbd088f8", by = "agent:aa-thread", note = "Re-read the prepass paragraph (fs_velocity in a temporal pass, motion from the previous clip in the frame uniform) and the resources table's temporal row (pipeline, motion buffer, 2 history pictures for up to 4 targets, transforms forgotten after 600 passes), matching model/mod.rs and smooth.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Step 6 says submit transitions both plane textures of a two-plane frame to PRESENT, as convert/mod.rs now does | kept from the merged side: Re-read the submit statements: every submit is made exactly as on main, with a thread-local count beside it. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The composite, resolve, readback and NV12 steps described here are as before" }
@@ -5760,10 +5763,10 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: th
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Edited: resource table gains the FXAA pipeline, sampler and scratch target row" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:feb6d2fea7480ab0", by = "agent:aa-thread", note = "Edited: resource table gains the FXAA pipeline, sampler and scratch target row" }
+stamp = { hash = "b3:22de9ab5e013a638", by = "agent:aa-thread", note = "Re-read the prepass paragraph (fs_velocity in a temporal pass, motion from the previous clip in the frame uniform) and the resources table's temporal row (pipeline, motion buffer, 2 history pictures for up to 4 targets, transforms forgotten after 600 passes), matching model/mod.rs and smooth.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/model.wgsl"]
-stamp = { hash = "b3:1d27a3f89283e03c", by = "agent:claude-reflections", note = "Added draw_shared_models_over_with_surface, seed_surface (fs_depth), the item.opacity.y no-surface flag, the additive-with-surface pipeline in the resource table, and the two-size scene depth cache; ADR links now ADR-0263" }
+stamp = { hash = "b3:8bc7c3faa5cd4a06", by = "agent:aa-thread", note = "Re-read the prepass paragraph (fs_velocity in a temporal pass, motion from the previous clip in the frame uniform) and the resources table's temporal row (pipeline, motion buffer, 2 history pictures for up to 4 targets, transforms forgotten after 600 passes), matching model/mod.rs and smooth.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/msaa.rs"]
 stamp = { hash = "b3:ee4a2f13d5dbd777", by = "agent:aa-thread", note = "Resource table row for multisampled targets now names the shared pass, its seed and scene-depth resolve pipelines; ADR-0263 mentions moved to ADR-0264; nothing here claimed the shared pass is one sample" }
@@ -5772,7 +5775,7 @@ stamp = { hash = "b3:ee4a2f13d5dbd777", by = "agent:aa-thread", note = "Resource
 stamp = { hash = "b3:0effae8df7e5f27a", by = "agent:aa-thread", note = "Resource table row for multisampled targets now names the shared pass, its seed and scene-depth resolve pipelines; ADR-0263 mentions moved to ADR-0264; nothing here claimed the shared pass is one sample" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/smooth.rs"]
-stamp = { hash = "b3:c0532400bfad4977", by = "agent:aa-thread", note = "Edited: resource table gains the FXAA pipeline, sampler and scratch target row" }
+stamp = { hash = "b3:a7c6d6dc439dd08e", by = "agent:aa-thread", note = "Re-read the prepass paragraph (fs_velocity in a temporal pass, motion from the previous clip in the frame uniform) and the resources table's temporal row (pipeline, motion buffer, 2 history pictures for up to 4 targets, transforms forgotten after 600 passes), matching model/mod.rs and smooth.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/surface_merge.wgsl"]
 stamp = { hash = "b3:f94e7b79f61a1a67", by = "agent:claude-reflections", note = "Added draw_shared_models_over_with_surface, seed_surface (fs_depth), the item.opacity.y no-surface flag, the additive-with-surface pipeline in the resource table, and the two-size scene depth cache; ADR links now ADR-0263" }
@@ -5780,8 +5783,11 @@ stamp = { hash = "b3:f94e7b79f61a1a67", by = "agent:claude-reflections", note = 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/surface_resolve.wgsl"]
 stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited: resources table gains the multisampled model targets and surface resolve pipeline (model/msaa.rs), Models says prepass and Equal shading are per sample with the colour resolved in-pass, and the surface buffer paragraph says the multisampled surface resolves to the nearest sample (ADR-0242); re-read the model, depth-of-field, surface and adapter parts against model/mod.rs, msaa.rs, compositor.rs and gpu.rs." }
 
+["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/taa.wgsl"]
+stamp = { hash = "b3:990532f627b47587", by = "agent:aa-thread", note = "Re-read the prepass paragraph (fs_velocity in a temporal pass, motion from the previous clip in the frame uniform) and the resources table's temporal row (pipeline, motion buffer, 2 history pictures for up to 4 targets, transforms forgotten after 600 passes), matching model/mod.rs and smooth.rs." }
+
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:2ea584c8d7e5eb85", by = "agent:aa-thread", note = "Edited: resource table gains the FXAA pipeline, sampler and scratch target row" }
+stamp = { hash = "b3:ae804324b383d63a", by = "agent:aa-thread", note = "Re-read the prepass paragraph (fs_velocity in a temporal pass, motion from the previous clip in the frame uniform) and the resources table's temporal row (pipeline, motion buffer, 2 history pictures for up to 4 targets, transforms forgotten after 600 passes), matching model/mod.rs and smooth.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:367528b84f143e21", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
@@ -6162,7 +6168,7 @@ stamp = { hash = "b3:e2466de961093c0f", by = "agent:grok", note = "Re-read where
 stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Added Pixel units (ADR-0211, #1680): px and px/s settings of built-in kinds scaled by the input's texels per extent pixel in VideoFilter::fit before the pass draws, per axis or by the geometric mean, ints rounded, caps kept; border frame_slice, depth kinds and pack effects unscaled; reach in texels, video_filter_outset in extent pixels, pad in texels. Bounded filters now say reach is in input texels." }
 
 ["CRATE-jstream-render#purpose"."body"]
-stamp = { hash = "b3:7704fffeeb92c8ff", by = "agent:aa-thread", note = "Edited: the model-layer paragraph describes set_model_post_antialiasing, the scratch target and where the FXAA pass runs" }
+stamp = { hash = "b3:80e2e4a31c0338e2", by = "agent:aa-thread", note = "Re-read the model layer bullet: moved the FXAA and temporal paragraphs after the shared-pass MSAA one so 'One that keeps the layer' follows its antecedent; temporal applies only to draw_shared_models_over(_with_surface), as paint_shared's keep_color gate does, mirrors and probes use draw_shared_models." }
 
 ["CRATE-jstream-render#purpose"."dep:crates/jstream-platform/README.md#gpu-frames"]
 stamp = { hash = "b3:554c388c2e28fd56", by = "agent:mac1-vt", note = "upstream GPU-frames and pipeline text changed for macOS encode targets and the planar pair; render's purpose (from #1767) already names Nv12Target::plane_textures and gpu_frame | merge: #1767's merged step 4 says the NV12 pass writes GpuFrame::planar pairs too; render's purpose already says it renders into an encode target's plane views, which covers both, so it holds | merge: The train merge brought only #1767, already merged here; render's purpose says it renders into an encode target's plane views, which covers the planar pair, so it holds | merge: Train merge brought #1765 webcam GPU frames, sampled like capture frames; render's purpose covers them and the plane-view NV12 pass, holds | kept from the merged side: Nv12Converter bullet now lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes; matches convert/mod.rs and the platform's GPU frames section | kept from the merged side: #1767: Nv12Converter bullet lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes, matching convert/mod.rs; merged the train's #1761, whose ARCH On macOS paragraph (Metal interop, planar targets planned) agrees with it | kept from the merged side: ARCH gpu-pipeline gained a macOS paragraph only; render's purpose is unchanged by it | merge: Train merge of #1767 (db1e07a, two-plane NV12 encode targets): re-read; #1767's added lines are present, no text conflicts. | kept from the merged side: Re-read against the GPU-frames and GPU-pipeline edits, which only add macOS webcams as another IOSurface producer; render still imports Bgra8UnormSrgb frames as before, nothing here changes | merge: Train merge brought #1767: render's NV12 pass writes planar pairs too; the purpose text about sampling capture frames on the engine device covers webcam GPU frames, holds" }
@@ -6171,7 +6177,7 @@ stamp = { hash = "b3:554c388c2e28fd56", by = "agent:mac1-vt", note = "upstream G
 stamp = { hash = "b3:a2b6fb6e591a93b7" }
 
 ["CRATE-jstream-render#purpose"."dep:docs/ARCHITECTURE.md#gpu-pipeline"]
-stamp = { hash = "b3:2eed3cfaebee1d33", by = "agent:aa-thread", note = "Model layer paragraph: added the shared pass's multisampled targets, seed copy and farthest-sample depth resolve (ADR-0264); links moved to ADR-0264" }
+stamp = { hash = "b3:5c073c3f85391be1", by = "agent:aa-thread", note = "Re-read the model layer bullet: moved the FXAA and temporal paragraphs after the shared-pass MSAA one so 'One that keeps the layer' follows its antecedent; temporal applies only to draw_shared_models_over(_with_surface), as paint_shared's keep_color gate does, mirrors and probes use draw_shared_models." }
 
 ["CRATE-jstream-render#purpose"."dep:docs/adr/0004-wgpu-with-native-interop.md"]
 stamp = { hash = "b3:4dd2ed0785be217e" }
@@ -6201,7 +6207,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the 3D model bullet. Layers are still drawn per model and sorted at the centre; the composite now depth-tests them (ADR-0256), so that sort does not pick which surface covers a pixel." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:99ea97a999d9cad9", by = "agent:aa-thread", note = "Edited: the model-layer paragraph describes set_model_post_antialiasing, the scratch target and where the FXAA pass runs" }
+stamp = { hash = "b3:b71873a1dbd088f8", by = "agent:aa-thread", note = "Re-read the model layer bullet: moved the FXAA and temporal paragraphs after the shared-pass MSAA one so 'One that keeps the layer' follows its antecedent; temporal applies only to draw_shared_models_over(_with_surface), as paint_shared's keep_color gate does, mirrors and probes use draw_shared_models." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Nv12Converter bullet now lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes; matches convert/mod.rs and the platform's GPU frames section | kept from the merged side: lib.rs exports one more function, submits_on_this_thread; the purpose, device opening and SubmitLock text is unchanged by a counter. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The section's lists of what the crate draws, converts and reads back still hold" }
@@ -6576,10 +6582,10 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: th
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Edited: the model-layer paragraph describes set_model_post_antialiasing, the scratch target and where the FXAA pass runs" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:feb6d2fea7480ab0", by = "agent:aa-thread", note = "Edited: the model-layer paragraph describes set_model_post_antialiasing, the scratch target and where the FXAA pass runs" }
+stamp = { hash = "b3:22de9ab5e013a638", by = "agent:aa-thread", note = "Re-read the model layer bullet: moved the FXAA and temporal paragraphs after the shared-pass MSAA one so 'One that keeps the layer' follows its antecedent; temporal applies only to draw_shared_models_over(_with_surface), as paint_shared's keep_color gate does, mirrors and probes use draw_shared_models." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/model.wgsl"]
-stamp = { hash = "b3:1d27a3f89283e03c", by = "agent:claude-reflections", note = "Model bullet still holds: sharing models skip their layers (ADR-0263 now), one that keeps its layer is tested at composite; only the ADR link changed" }
+stamp = { hash = "b3:8bc7c3faa5cd4a06", by = "agent:aa-thread", note = "Re-read the model layer bullet: moved the FXAA and temporal paragraphs after the shared-pass MSAA one so 'One that keeps the layer' follows its antecedent; temporal applies only to draw_shared_models_over(_with_surface), as paint_shared's keep_color gate does, mirrors and probes use draw_shared_models." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/msaa.rs"]
 stamp = { hash = "b3:ee4a2f13d5dbd777", by = "agent:aa-thread", note = "Model layer paragraph: added the shared pass's multisampled targets, seed copy and farthest-sample depth resolve (ADR-0264); links moved to ADR-0264" }
@@ -6588,7 +6594,7 @@ stamp = { hash = "b3:ee4a2f13d5dbd777", by = "agent:aa-thread", note = "Model la
 stamp = { hash = "b3:0effae8df7e5f27a", by = "agent:aa-thread", note = "Model layer paragraph: added the shared pass's multisampled targets, seed copy and farthest-sample depth resolve (ADR-0264); links moved to ADR-0264" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/smooth.rs"]
-stamp = { hash = "b3:c0532400bfad4977", by = "agent:aa-thread", note = "Edited: the model-layer paragraph describes set_model_post_antialiasing, the scratch target and where the FXAA pass runs" }
+stamp = { hash = "b3:a7c6d6dc439dd08e", by = "agent:aa-thread", note = "Re-read the model layer bullet: moved the FXAA and temporal paragraphs after the shared-pass MSAA one so 'One that keeps the layer' follows its antecedent; temporal applies only to draw_shared_models_over(_with_surface), as paint_shared's keep_color gate does, mirrors and probes use draw_shared_models." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/surface_merge.wgsl"]
 stamp = { hash = "b3:f94e7b79f61a1a67", by = "agent:claude-reflections", note = "Model bullet still holds: sharing models skip their layers (ADR-0263 now), one that keeps its layer is tested at composite; only the ADR link changed" }
@@ -6596,8 +6602,11 @@ stamp = { hash = "b3:f94e7b79f61a1a67", by = "agent:claude-reflections", note = 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/surface_resolve.wgsl"]
 stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited: the model paragraph says layers draw multisampled with set_model_antialiasing's count (1 until set, stepping down to what the device draws), colour resolved in-pass, surface resolved to the nearest sample, lit cards single-sampled (ADR-0242); checked against model/mod.rs, msaa.rs, surface_resolve.wgsl, compositor.rs, gpu.rs and the new tests." }
 
+["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/taa.wgsl"]
+stamp = { hash = "b3:990532f627b47587", by = "agent:aa-thread", note = "Re-read the model layer bullet: moved the FXAA and temporal paragraphs after the shared-pass MSAA one so 'One that keeps the layer' follows its antecedent; temporal applies only to draw_shared_models_over(_with_surface), as paint_shared's keep_color gate does, mirrors and probes use draw_shared_models." }
+
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:2ea584c8d7e5eb85", by = "agent:aa-thread", note = "Edited: the model-layer paragraph describes set_model_post_antialiasing, the scratch target and where the FXAA pass runs" }
+stamp = { hash = "b3:ae804324b383d63a", by = "agent:aa-thread", note = "Re-read the model layer bullet: moved the FXAA and temporal paragraphs after the shared-pass MSAA one so 'One that keeps the layer' follows its antecedent; temporal applies only to draw_shared_models_over(_with_surface), as paint_shared's keep_color gate does, mirrors and probes use draw_shared_models." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:367528b84f143e21", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
@@ -6693,10 +6702,10 @@ stamp = { hash = "b3:44876ea8b39982dd", by = "agent:grok", note = "Re-read the h
 stamp = { hash = "b3:596be38bceaf186b", by = "agent:claude", note = "ask bullet and table add: closing the listener or stopping the server ends a held ask as closed with 503 (#1802 B1), mapped addresses compared as IPv4 (N2); test closing_the_listener_ends_a_held_ask | kept from the merged side: Announcing it: records, timing, local-network-only answers (on_link), once-a-second group answers, legacy answers repeating the question, goodbye; checked against announce.rs and serve_with_shutdown; socket2 in Dependencies (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
 
 ["CRATE-jstream-server#design"."dep:crates/jstream-control/README.md#design"]
-stamp = { hash = "b3:21457e3bb96db5ae", by = "agent:aa-thread", note = "Read: stale only through control#design (the mock's new refusal); the server's listening and session design is untouched" }
+stamp = { hash = "b3:e4a330711054754b", by = "agent:aa-thread", note = "Re-read: it depends on control#design, whose change is only the mock's temporal-history refusal; the server's design is unaffected." }
 
 ["CRATE-jstream-server#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:4985ec90dae668bc", by = "agent:claude", note = "This branch: control and ARCH#protocol gained the folder record kind; the server doesn't read output kinds. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
+stamp = { hash = "b3:f00cadecec8275b2", by = "agent:aa-thread", note = "Re-read: it depends on control#design, whose change is only the mock's temporal-history refusal; the server's design is unaffected." }
 
 ["CRATE-jstream-server#design"."dep:docs/RULES.md#R-SEC-002"]
 stamp = { hash = "b3:b37f83f15f9a48ed", by = "agent:claude", note = "Announcing it: records, timing, local-network-only answers (on_link), once-a-second group answers, legacy answers repeating the question, goodbye; checked against announce.rs and serve_with_shutdown; socket2 in Dependencies (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
@@ -7182,7 +7191,7 @@ stamp = { hash = "b3:6815581f86e0828c", by = "agent:claude-crop-ui", note = "Re-
 stamp = { hash = "b3:23f7f0968446395b", by = "agent:claude", note = "This branch: the add-output dialog's Folder field and browse, Last recording's, Duplicate sharing the folder. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds. | merge: Main's #1846 adds filters' on/off as switches in the bindings text; re-read beside this PR's outputs text, holds. | kept from the merged side: Re-read against hover 3D bounding boxes (camera::bounds_edges, object_edges) and the Sources object rows (SourceObjects, hovered_object, object_row); CV-15 and OB-12 and the README text match the code | kept from the merged side: #1819: the Sequence panel bullet now names each filter's on/off (filter_enabled) among Add lane's switches; channels.rs target_name reads '<filter> · on' | merge: merged #1838's Sources panel model-object text; the Sequence panel's filter on/off wording from this PR is unchanged and still holds" }
 
 ["CRATE-jstream-ui#design"."dep:crates/jstream-control/README.md#design"]
-stamp = { hash = "b3:21457e3bb96db5ae", by = "agent:aa-thread", note = "Edited: the 3D rendering page now has a 3D edge smoothing select (Off or FXAA) sent as model_post_antialiasing" }
+stamp = { hash = "b3:e4a330711054754b", by = "agent:aa-thread", note = "Re-read: rendering.rs's new select follows the page's existing send-one-switch design; the control dep only adds the mock's temporal-history refusal." }
 
 ["CRATE-jstream-ui#design"."dep:docs/adr/0045-leptos-web-ui.md"]
 stamp = { hash = "b3:b0a2a9cd68f6facd" }
@@ -7500,7 +7509,7 @@ stamp = { hash = "b3:a0d68f21062accb6", by = "agent:claude", note = "Review roun
 stamp = { hash = "b3:3e35d148593c0cf0", by = "agent:ptz-builder", note = """ADR-0153 §3: added desktop_ptz and set_ptz to host.rs, the ptz_controllers.rs bullet, ptz and setPtz to the global's list, and the Devices page's "Accept a PTZ controller" paragraph""" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/rendering.rs"]
-stamp = { hash = "b3:8aa962bce2bd5b68", by = "agent:aa-thread", note = "Edited: the 3D rendering page now has a 3D edge smoothing select (Off or FXAA) sent as model_post_antialiasing" }
+stamp = { hash = "b3:dfc7cae9e653e47f", by = "agent:aa-thread", note = "Re-read: rendering.rs's new select follows the page's existing send-one-switch design; the control dep only adds the mock's temporal-history refusal." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/screenshot.rs"]
 stamp = { hash = "b3:cb07004e872fb0bf", by = "agent:claude", note = "Re-read after renumbering this PR's ADR from 0162 to 0163 (0162 is taken by #1571): only the ADR number and link in this section's inputs changed; what the earlier note checked still holds." }
@@ -7539,7 +7548,7 @@ stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the 
 stamp = { hash = "b3:b21d7fa5b17d1358", by = "agent:claude", note = "Re-read: no new module, state store or style mechanism; the Save bar is a style.css class like the keyframe banner, no inline style | merge: #1816 added the data trigger form (style.css selectors shared with .midi-trigger-form, keys-and-midi spec and its README entry); re-read, nothing in this section about the camera Save bar changes | kept from the merged side: Re-read: the design choices hold; the data trigger form reuses the trigger-new layout and the When::Midi path to bindings, Learn polls notes beside controls, and no new dependency or context was added" }
 
 ["CRATE-jstream-ui#purpose"."body"]
-stamp = { hash = "b3:5399863cdfbe0422", by = "agent:aa-thread", note = "Read the purpose; rendering.rs gained the 3D edge smoothing select, described in ui#design's rendering page text; purpose still holds" }
+stamp = { hash = "b3:0a824f4a15c8599e", by = "agent:aa-thread", note = "Re-read the rendering page entry: edge smoothing lists Off, FXAA and Temporal (TAA), and the Temporal history select's four labels, disabled unless Temporal, sent with model_temporal_history, matching rendering.rs and history_label." }
 
 ["CRATE-jstream-ui#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-ui"]
 stamp = { hash = "b3:8b72f650cbef12f9" }
@@ -7857,7 +7866,7 @@ stamp = { hash = "b3:a0d68f21062accb6", by = "agent:claude", note = "Review roun
 stamp = { hash = "b3:3e35d148593c0cf0", by = "agent:ptz-builder", note = "ADR-0153 §3: the UI gains the Devices page's PTZ controller setting, which the design section covers; the purpose holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/rendering.rs"]
-stamp = { hash = "b3:8aa962bce2bd5b68", by = "agent:aa-thread", note = "Read the purpose; rendering.rs gained the 3D edge smoothing select, described in ui#design's rendering page text; purpose still holds" }
+stamp = { hash = "b3:dfc7cae9e653e47f", by = "agent:aa-thread", note = "Re-read the rendering page entry: edge smoothing lists Off, FXAA and Temporal (TAA), and the Temporal history select's four labels, disabled unless Temporal, sent with model_temporal_history, matching rendering.rs and history_label." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/screenshot.rs"]
 stamp = { hash = "b3:cb07004e872fb0bf", by = "agent:claude", note = "Re-read after renumbering this PR's ADR from 0162 to 0163 (0162 is taken by #1571): only the ADR number and link in this section's inputs changed; what the earlier note checked still holds." }
@@ -8640,7 +8649,7 @@ stamp = { hash = "b3:57db58043cad8447", by = "agent:claude", note = "Step 1 keep
 stamp = { hash = "b3:c8c409d7a23f218e", by = "agent:claude", note = "This branch: Start all still starts recordings; going live unchanged. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:3ce1731a904a53aa", by = "agent:aa-thread", note = "Stale only through UI-FEATURES#header, which gained the 3D edge smoothing option; this walkthrough doesn't mention the rendering page's options" }
+stamp = { hash = "b3:d68c0f27d61dc713", by = "agent:aa-thread", note = "Re-read: going live doesn't touch 3D smoothing; HD-01's added temporal option changes nothing here." }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:522d4677352f12d8", by = "agent:claude", note = "This branch: Start all still starts recordings; going live unchanged. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
@@ -8652,7 +8661,7 @@ stamp = { hash = "b3:87d5733226860b40", by = "agent:claude", note = "Rewritten: 
 stamp = { hash = "b3:c8c409d7a23f218e", by = "agent:claude", note = "This branch: the record steps rewritten for folder recordings into Videos › JStream. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:3ce1731a904a53aa", by = "agent:aa-thread", note = "Stale only through UI-FEATURES#header, which gained the 3D edge smoothing option; this walkthrough doesn't mention the rendering page's options" }
+stamp = { hash = "b3:d68c0f27d61dc713", by = "agent:aa-thread", note = "Re-read: recording doesn't touch 3D smoothing; HD-01's added temporal option changes nothing here." }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:522d4677352f12d8", by = "agent:claude", note = "This branch: the record steps rewritten for folder recordings into Videos › JStream. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
@@ -8682,7 +8691,7 @@ stamp = { hash = "b3:004a982aa9267782", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:ab8694d38ae655c8", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: re-read against HD-01 and the menu-button change: the steps hold." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:3ce1731a904a53aa", by = "agent:aa-thread", note = "Stale only through UI-FEATURES#header, which gained the 3D edge smoothing option; this walkthrough doesn't mention the rendering page's options" }
+stamp = { hash = "b3:d68c0f27d61dc713", by = "agent:aa-thread", note = "Re-read: the first-scene walkthrough doesn't mention the rendering settings, so HD-01's added temporal option changes nothing here." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#inspector"]
 stamp = { hash = "b3:c543b9884c4afcdc", by = "agent:claude-audio-picker", note = "Adding a source: its properties now pick an audio input's or desktop audio's device from a list; edited" }
@@ -8973,7 +8982,7 @@ stamp = { hash = "b3:cff01f3b41e04a7a", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:3f0fec2d0ccd0034", by = "agent:claude", note = "Re-read: persistence changed only by the crash-dump ADR link renumber (to 0261) and its DACL note; no compatibility promise touched. | merge: #1850's persistence additions (collection version for recording folders, last-recording.json version 1) follow the existing compatibility rules; no rule text changes | kept from the merged side: This branch: file version 24 migrates older files, with a v24 fixture, as the rule asks. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["RULES#compatibility"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:4985ec90dae668bc", by = "agent:claude", note = "This branch: file version 24 migrates older files, with a v24 fixture, as the rule asks. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
+stamp = { hash = "b3:f00cadecec8275b2", by = "agent:aa-thread", note = "Re-read R-API-001/002: the ARCH#protocol change only names the 0.202 and 0.203 additions, both minor additions consistent with protocol semver." }
 
 ["RULES#dependencies"."body"]
 stamp = { hash = "b3:9b1de3f0c0d6da7f", by = "agent:dxc-packaging", note = "R-DEP-001 now names the DXC DLLs as a shipped binary under Microsoft's terms beside the CEF exception (ADR-0175); the other rules are unchanged" }
@@ -9633,7 +9642,7 @@ stamp = { hash = "b3:bfd4be7f3c095278", by = "agent:hologram", note = "FL-11 now
 stamp = { hash = "b3:5200ad1639fb5998", by = "agent:claude", note = "Re-read: filters.rs only spells out folder: false in a test output; the filters table holds." }
 
 ["UI-FEATURES#header"."body"]
-stamp = { hash = "b3:3ce1731a904a53aa", by = "agent:aa-thread", note = "Edited HD-01's 3D rendering page list: 3D edge smoothing, Off or FXAA, since 0.202" }
+stamp = { hash = "b3:d68c0f27d61dc713", by = "agent:aa-thread", note = "Re-read HD-01's rendering clause: 3D edge smoothing gains Temporal (TAA) with Temporal history from Least ghosting (70%) to Smoothest (95%), Balanced by default, as the UI's history_label and the protocol default of 90." }
 
 ["UI-FEATURES#header"."file:crates/jstream-ui/src/about.rs"]
 stamp = { hash = "b3:ac16cb6f337012da", by = "agent:claude", note = "HD-10's About now says the facts sit on the property grid's columns in plain text with one muted row of links (C22); the outputs change doesn't touch the header's Go Live or stats" }

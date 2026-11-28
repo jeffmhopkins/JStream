@@ -12011,6 +12011,11 @@ fn post_antialiasing(
 ) -> jstream_render::PostAntialiasing {
     match features.model_post_antialiasing {
         jstream_protocol::PostAntialiasing::Fxaa => jstream_render::PostAntialiasing::Fxaa,
+        jstream_protocol::PostAntialiasing::Temporal => {
+            jstream_render::PostAntialiasing::Temporal {
+                history: u8::try_from(features.model_temporal_history.min(100)).unwrap_or(90),
+            }
+        }
         jstream_protocol::PostAntialiasing::Off | jstream_protocol::PostAntialiasing::Unknown => {
             jstream_render::PostAntialiasing::Off
         }
