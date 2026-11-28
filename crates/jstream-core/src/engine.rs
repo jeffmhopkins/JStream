@@ -5401,6 +5401,9 @@ struct State {
     /// Each source's length in milliseconds as `source.size_changed` last announced it,
     /// for a source with a known length (a `media` file): runtime state like `sizes`.
     durations: BTreeMap<SourceId, u64>,
+    /// Each source's failure or warning as `source.size_changed` last announced it
+    /// (protocol 0.202), for a source that has one: runtime state like `sizes`.
+    problems: BTreeMap<SourceId, crate::live::Problem>,
     /// The size of each capture the program stage runs, as its render thread reports
     /// it: what a `display`, `window` or `webcam` source's size comes from.
     capture_sizes: BTreeMap<CaptureKey, FrameSize>,
@@ -6898,6 +6901,7 @@ impl State {
                         .sources()
                         .map(|source| {
                             let known = self.sizes.get(source.id());
+                            let problem = self.problems.get(source.id());
                             SourceSize {
                                 source_id: source.id().clone(),
                                 size: known.map(|(size, _, _)| pixel_size(*size)),
@@ -6906,6 +6910,8 @@ impl State {
                                 objects: known
                                     .map(|(_, _, objects)| model_objects(objects))
                                     .unwrap_or_default(),
+                                error: problem.and_then(|p| p.error.clone()),
+                                warning: problem.and_then(|p| p.warning.clone()),
                             }
                         })
                         .collect(),
@@ -7440,12 +7446,16 @@ impl State {
             live,
             sizes,
             durations,
+            problems,
             capture_sizes,
             subscribers,
             ..
         } = self;
         let state = graph.state();
-        let mut emit = |source_id: &SourceId, known: Option<&Known>, duration_ms: Option<u64>| {
+        let mut emit = |source_id: &SourceId,
+                        known: Option<&Known>,
+                        duration_ms: Option<u64>,
+                        problem: &crate::live::Problem| {
             subscribers.emit(
                 &Event::SourceSizeChanged {
                     source_id: source_id.clone(),
@@ -7455,6 +7465,8 @@ impl State {
                     objects: known
                         .map(|(_, _, objects)| model_objects(objects))
                         .unwrap_or_default(),
+                    error: problem.error.clone(),
+                    warning: problem.warning.clone(),
                 },
                 wake,
             );
@@ -7462,13 +7474,15 @@ impl State {
         let gone: BTreeSet<SourceId> = sizes
             .keys()
             .chain(durations.keys())
+            .chain(problems.keys())
             .filter(|id| state.source(id).is_none())
             .cloned()
             .collect();
         for source_id in &gone {
             sizes.remove(source_id);
             durations.remove(source_id);
-            emit(source_id, None, None);
+            problems.remove(source_id);
+            emit(source_id, None, None, &crate::live::Problem::default());
         }
         for source in state.sources() {
             let source_id = source.id();
@@ -7485,12 +7499,19 @@ impl State {
                 },
             };
             let duration_ms = live.duration_ms(source_id);
+            let problem = live.problem(source_id);
             if sizes.get(source_id) == now.as_ref()
                 && durations.get(source_id).copied() == duration_ms
+                && problems.get(source_id).cloned().unwrap_or_default() == problem
             {
                 continue;
             }
-            emit(source_id, now.as_ref(), duration_ms);
+            emit(source_id, now.as_ref(), duration_ms, &problem);
+            if problem == crate::live::Problem::default() {
+                problems.remove(source_id);
+            } else {
+                problems.insert(source_id.clone(), problem);
+            }
             match now {
                 Some(size) => sizes.insert(source_id.clone(), size),
                 None => sizes.remove(source_id),

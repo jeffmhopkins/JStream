@@ -39,7 +39,7 @@ use crate::panels::scenes::RenameField;
 use crate::panels::tree::{
     Filter, Reorder, SearchBar, Side, Star, Tool, ToolBar, dropped_at, indent,
 };
-use crate::store::{Collection, Studio, apply, plan_delete, plan_summary};
+use crate::store::{Collection, SourceProblem, Studio, apply, plan_delete, plan_summary};
 use jstream_control::protocol::{
     BusInfo, DeleteTarget, Edit, FilterId, FilterInfo, ItemId, LabelId, Reference, SceneId,
     SceneInfo, SceneRole, SourceId, SourceInfo, SourceKind,
@@ -596,6 +596,12 @@ pub fn Sources() -> impl IntoView {
                 })
             }
         };
+        // A source that failed to start, or shows its file only in part, says so on its
+        // row: the badge's tip is the engine's reason, which names the file.
+        let problem_badge = {
+            let id = source_id.clone();
+            move || studio.problems.with(|p| p.get(&id).cloned())
+        };
         let key = item_id.to_string();
         // A nested scene's item is selected in its own scene, which the panel then shows,
         // but a group's child in a keyframe's tree in the keyframe, which overrides it.
@@ -926,6 +932,25 @@ pub fn Sources() -> impl IntoView {
                 <LabelChips labels=labels />
                 {move || page_badge().map(|tip| view! {
                     <span class="page-api-badge" title=tip.clone() aria-label=tip>"API"</span>
+                })}
+                {move || problem_badge().map(|problem| {
+                    let failed = matches!(problem, SourceProblem::Failed(_));
+                    let tip = if failed {
+                        format!("Failed to load: {}", problem.text())
+                    } else {
+                        problem.text().to_owned()
+                    };
+                    view! {
+                        <span
+                            class="source-problem-badge"
+                            class:failed=failed
+                            title=tip.clone()
+                            aria-label=tip
+                            role=failed.then_some("alert")
+                        >
+                            {if failed { "Failed" } else { "Partial" }}
+                        </span>
+                    }
                 })}
                 <button
                     type="button"

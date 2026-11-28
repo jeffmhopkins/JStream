@@ -1810,3 +1810,56 @@ fn fitting_reads_the_state_only_when_needed() {
     fit_captures(&mut placed, unread).expect("fits");
     assert_eq!(placed, before);
 }
+
+/// `source sizes` prints why a source failed to load, under its line.
+#[test]
+fn source_sizes_prints_a_failed_load() {
+    use jstream_control::protocol::{PixelSize, QueryResult, SourceSize};
+    let size = |id: &str, size, error: Option<&str>, warning: Option<&str>| SourceSize {
+        source_id: SourceId::new(id),
+        size,
+        depth: None,
+        duration_ms: None,
+        objects: Vec::new(),
+        error: error.map(str::to_owned),
+        warning: warning.map(str::to_owned),
+    };
+    let result = QueryResult::SourceSizes {
+        sources: vec![
+            size(
+                "cam",
+                Some(PixelSize {
+                    width: 1280,
+                    height: 720,
+                }),
+                None,
+                None,
+            ),
+            size(
+                "ship",
+                None,
+                Some("asset `ship.glb` is not a model JStream can draw: it is an FBX file"),
+                None,
+            ),
+            size(
+                "tri",
+                Some(PixelSize {
+                    width: 512,
+                    height: 256,
+                }),
+                None,
+                Some("The file's cameras are not drawn: JStream doesn't read them."),
+            ),
+        ],
+    };
+    let mut out = Vec::new();
+    super::write_query(&mut out, &result).expect("written");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "cam 1280x720\n\
+         ship no size\n  \
+         FAILED: asset `ship.glb` is not a model JStream can draw: it is an FBX file\n\
+         tri 512x256\n  \
+         warning: The file's cameras are not drawn: JStream doesn't read them.\n"
+    );
+}

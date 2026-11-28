@@ -78,6 +78,15 @@ pub(crate) trait LiveHost: Send + Sync {
     fn replan(&self);
 }
 
+/// Why a source shows nothing, or what it leaves out, as `source.sizes` reports it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Problem {
+    /// Why its last start failed.
+    pub(crate) error: Option<String>,
+    /// What of its file it doesn't show.
+    pub(crate) warning: Option<String>,
+}
+
 /// The live sources of one engine. Lives in the engine state, under the collection lock.
 pub(crate) struct LiveSources {
     registry: Arc<Registry>,
@@ -168,6 +177,9 @@ struct Entry {
     /// (`SourceKind::keeps_time`, a `timer`'s style); `None` starts it at its install.
     anchor: Option<MediaTime>,
     running: Option<Running>,
+    /// Why its last build failed, for a person to read (naming its file), while it
+    /// failed: `source.sizes` reports it, so a failure is never only a log line.
+    failed: Option<String>,
 }
 
 impl Entry {
@@ -547,6 +559,7 @@ impl LiveSources {
                 ticket: 0,
                 anchor: None,
                 running: None,
+                failed: None,
             });
             let settings = built_from(kind, source.settings());
             if entry.kind == kind && entry.settings == settings {
@@ -773,6 +786,10 @@ impl LiveSources {
         let plan = self.plan;
         self.audio_changed = true;
         self.installs += 1;
+        entry.failed = match &built.result {
+            Ok(_) | Err(SourceError::NotBuilt { .. }) => None,
+            Err(err) => Some(err.to_string()),
+        };
         let running = match built.result {
             Ok(source) => Some({
                 let start = entry.anchor.unwrap_or_else(|| self.worker.now());
@@ -1045,6 +1062,25 @@ impl LiveSources {
 
     /// The size `source.sizes` reports for `source_id`'s live instance, if it runs and
     /// has made a frame.
+    /// Why `source_id` shows nothing, if its last build failed, and else what of its
+    /// file its running instance doesn't show ([`Source::warning`]): `source.sizes`'s
+    /// `error` and `warning` (protocol 0.202).
+    pub(crate) fn problem(&self, source_id: &SourceId) -> Problem {
+        let Some(entry) = self.entries.get(source_id) else {
+            return Problem::default();
+        };
+        if let Some(error) = &entry.failed {
+            return Problem {
+                error: Some(error.clone()),
+                warning: None,
+            };
+        }
+        Problem {
+            error: None,
+            warning: entry.running.as_ref().and_then(|r| r.source.warning()),
+        }
+    }
+
     pub(crate) fn size(&self, source_id: &SourceId) -> Option<FrameSize> {
         self.entries.get(source_id)?.running.as_ref()?.size
     }

@@ -377,7 +377,7 @@ impl SourceKind for ModelKind {
 
     /// Reads and builds the model, so this blocks on I/O, decoding and checking.
     fn create(&self, settings: &Settings, ctx: &Context) -> Result<Box<dyn Source>, SourceError> {
-        let base = build(settings, ctx)?;
+        let (base, ignored) = build(settings, ctx)?;
         let look = Look::of(settings)?;
         let play = Play::of(settings, base.as_ref())?;
         let shown = base.as_ref().map(|base| look.apply(base));
@@ -390,6 +390,7 @@ impl SourceKind for ModelKind {
             play,
             fps: ctx.program_fps().max(1),
             shown,
+            ignored,
         }))
     }
 }
@@ -662,7 +663,8 @@ fn texture_side(settings: &Settings) -> Result<u32, SourceError> {
     }
 }
 
-fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError> {
+/// With what of the file isn't drawn, each a short phrase ("morph targets").
+fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String>), SourceError> {
     let shape = setting(settings, "shape")?
         .as_str()
         .ok_or_else(|| SourceError::Setting {
@@ -680,10 +682,10 @@ fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError
                 param: "shape".into(),
                 reason: err.to_string(),
             })?;
-        return Ok(Some(Base::Shape(model)));
+        return Ok((Some(Base::Shape(model)), Vec::new()));
     }
     let Some((root, path)) = source::asset(settings, "file")? else {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     };
     let bytes = ctx.assets.read(root, &path, ctx.limits.max_file_bytes)?;
     let mut files = Files {
@@ -693,18 +695,29 @@ fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError
         error: None,
     };
     let loaded = gltf::load_within(&bytes, &mut files, texture_side(settings)?);
-    // A failed read or decode keeps its own error, which names the file it was about.
-    if let Some(err) = files.error {
-        return Err(err);
-    }
-    let (model, ignored) = loaded.map_err(|err| SourceError::Model {
-        path: path.clone(),
-        reason: err.0,
+    let (model, ignored) = loaded.map_err(|err| {
+        // A file the model names that isn't there says where it has to be.
+        let hint = match files.error {
+            Some(SourceError::AssetRead {
+                kind: std::io::ErrorKind::NotFound,
+                ..
+            }) => {
+                " A .gltf's .bin and image files must be beside it, at the paths it names; \
+                 or export a .glb, which holds them inside it."
+            }
+            _ => "",
+        };
+        SourceError::Model {
+            path: path.clone(),
+            reason: format!("{}.{hint}", err.0.trim_end_matches('.')),
+        }
     })?;
-    for what in ignored.0 {
-        tracing::info!(path = %path, "the model's {what} are not drawn");
+    let ignored: Vec<&str> = ignored.0.into_iter().collect();
+    if !ignored.is_empty() {
+        tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
     }
-    Ok(Some(Base::File(model)))
+    let ignored = ignored.iter().map(|&what| what.to_owned()).collect();
+    Ok((Some(Base::File(model)), ignored))
 }
 
 /// The files a `.gltf` names, read beside it under the same asset root.
@@ -786,6 +799,8 @@ struct ModelSource {
     /// The program's frame rate, which a playing clip moves on at.
     fps: u32,
     shown: Option<ShownModel>,
+    /// What of the file isn't drawn ([`Source::warning`]).
+    ignored: Vec<String>,
 }
 
 impl ModelSource {
@@ -887,6 +902,15 @@ impl Source for ModelSource {
 
     fn model(&self) -> Option<ShownModel> {
         self.shown.clone()
+    }
+
+    fn warning(&self) -> Option<String> {
+        (!self.ignored.is_empty()).then(|| {
+            format!(
+                "The file's {} are not drawn: JStream doesn't read them.",
+                self.ignored.join(", ")
+            )
+        })
     }
 }
 

@@ -188,6 +188,13 @@ pub trait Source: Send {
         None
     }
 
+    /// What of its file the source loaded but doesn't show, said for a person to read
+    /// ("morph targets and cameras are not drawn"), so a partial load isn't silent.
+    /// `None` (the default) when it shows the whole file, and for every kind without one.
+    fn warning(&self) -> Option<String> {
+        None
+    }
+
     /// The light this source puts where an item places it (ADR-0143 decision 1), for
     /// the `light` kind, whose [`frame`](Self::frame) is a transparent pixel. `None`
     /// (the default) for every other kind.
@@ -484,7 +491,10 @@ impl AssetRoots {
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > max_bytes {
             return Err(SourceError::TooLarge {
                 path: path.to_owned(),
-                what: format!("the file is over {max_bytes} bytes"),
+                what: format!(
+                    "the file is over {}, the most a file may be",
+                    size_text(max_bytes)
+                ),
             });
         }
         Ok(bytes)
@@ -531,6 +541,18 @@ impl AssetRoots {
         // The root is the host's own configuration, so it is trusted as it resolves now.
         let base = base.canonicalize().map_err(read_err(path))?;
         Ok(Some(base))
+    }
+}
+
+/// `bytes` for a person to read: in MiB from one up, else in bytes.
+pub(crate) fn size_text(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    if bytes >= MIB {
+        #[allow(clippy::cast_precision_loss, reason = "a size shown to one decimal")]
+        let mib = bytes as f64 / MIB as f64;
+        format!("{mib:.1} MiB")
+    } else {
+        format!("{bytes} bytes")
     }
 }
 
