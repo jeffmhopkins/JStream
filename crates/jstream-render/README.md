@@ -297,12 +297,17 @@ and calls this crate.
   compositor of the context, and with `Compositor::warm_3d` for what a 3D scene alone
   draws with (the sky's two pipelines, its bake's, the scene passes' depth pipelines and
   a model layer's at the samples `set_model_antialiasing` set and at one, otherwise made
-  at the first draw that needs them, and the compositor's own panorama blur;
-  `warming_3d_makes_the_model_layers_pipelines_at_its_samples`). This covers the blend, depth,
-  model, sky, sky bake and filter pipelines; the mip, panorama blur, resolve, wipe, probe
-  resampling, NV12 and ingest ones are still each compositor's own. At most 1024 are kept, the oldest let go first (a pack's shader
+  at the first draw that needs them, and the panorama blur's and probe resampling's;
+  `warming_3d_makes_the_model_layers_pipelines_at_its_samples`,
+  `warming_3d_makes_the_probe_and_blur_pipelines_for_the_device`). This covers the blend, depth,
+  model, sky, sky bake, panorama blur, probe resampling and filter pipelines; the mip,
+  resolve, wipe, NV12 and ingest ones are still each compositor's own, all made with it. At most 1024 are kept, the oldest let go first (a pack's shader
   edited over and over keeps only the versions a compositor still holds, 4 a filter). `Compositor::pipelines_made` counts the
-  ones made on the device, so a draw that leaves it as it was waited for no compile.
+  ones made on the device, so a draw that leaves it as it was waited for no compile, and
+  `pipeline_waits_on_this_thread` (a `PipelineWaits`) what the calling thread spent on
+  pipelines none had ready: how many it made, how many it waited for while another
+  thread made them, and the time both took (`the_thread_counts_what_it_made_and_waited_for`).
+  A drawer reads it after each frame to log the frames that stalled on a compile.
   `Compositor::open` is the other
   path: no interop (the fakes, CI, a headless machine). It opens a device itself,
   a hardware adapter first by default (`OpenOptions::hardware`), with the software

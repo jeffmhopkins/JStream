@@ -5,7 +5,8 @@
 //! The faces are layers this compositor made, each the scene drawn from the probe's
 //! centre through a 90-degree camera on a square canvas. The panorama is a layer four
 //! faces wide and two high, in the scene's axes. The pipeline is built the first time a
-//! probe resamples, so a compositor that never draws one pays nothing for it.
+//! probe resamples, so a compositor that never draws one pays nothing for it, or found
+//! made by another compositor on the device (`warm_3d` makes it).
 
 use crate::error::RenderError;
 use crate::gpu::Gpu;
@@ -31,10 +32,11 @@ pub(crate) struct ProbeRuntime {
 
 impl ProbeRuntime {
     pub(crate) fn new(gpu: &Gpu) -> Self {
+        const SOURCE: &str = include_str!("probe.wgsl");
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("jstream-render-probe"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("probe.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
         });
         let mut entries = vec![
             wgpu::BindGroupLayoutEntry {
@@ -75,7 +77,9 @@ impl ProbeRuntime {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        // Found among the device's (`pipelines.rs`), so one the snapshot thread made
+        // priming a scene is ready for the program stage.
+        let desc = wgpu::RenderPipelineDescriptor {
             label: Some("jstream-render-probe"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -103,7 +107,8 @@ impl ProbeRuntime {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        };
+        let pipeline = gpu.built.render(device, SOURCE, &(), &desc);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("jstream-render-probe"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,

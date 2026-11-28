@@ -1858,7 +1858,8 @@ sources' `Context` loads model files under (`live::model_limits`), every `model`
 built again when they changed, and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
-for the desktop app and the daemon), which the next start reads back. A file that can't
+for the desktop app and the daemon), which the next start reads back. A change then
+primes every scene, with the file's lock released (*Priming*, under *Snapshots*). A file that can't
 be read is logged and read as none, and a switch it leaves out takes its default (on, but screen-space reflections off, and
 models drawn with 4 samples, ADR-0242). `studio.get`
 reports them as `rendering`. Every plan reads them (see *Snapshots*).
@@ -2264,7 +2265,9 @@ transition's track takes its endpoint's, and a pair whose ends differ switches h
 A nested scene's items blend with its own layer, so a transition flattens a nested
 scene into its items only when it and they are all `normal`.
 
-**Priming.** When a collection is opened, and when the engine gets its backends, every
+**Priming.** When a collection is opened, when the engine gets its backends, and when
+`studio.set_rendering` changes a switch (one turned on draws with pipelines no scene
+needed before: a shadow map's, a screen-space reflection's), every
 scene of it is planned alone, as a frame sheet of that scene plans it (reaching no
 source), and queued to the snapshot thread (`SnapshotWorker::prime`), which draws each
 once, at most 256 pixels on its longer side, with no captures and no readback, and
@@ -2281,7 +2284,13 @@ images and filters of its own, dropped after it, so it leaves the snapshots' cac
 GPU memory as they were. It runs only with a GPU context to share (`SharedGpu::lends`,
 and the snapshot thread skips the job when the context won't open, so nothing is drawn
 on a software device of its own);
-a scene that fails to draw is logged at `debug`. Not primed: a scene made or changed
+a scene that fails to draw is logged at `debug`. A rendering change primes the scenes
+beside the program stage, which takes the change at once: its next frame waits only for
+what the snapshot thread hasn't made yet. A program frame that waited for a pipeline
+is logged at `info` ("a program frame stalled on pipeline compiles", with how many it
+made and waited for, the time that took and the frame's), from
+`jstream_render::pipeline_waits_on_this_thread`, which is how a stall the priming
+missed shows. Not primed: a scene made or changed
 after the collection opened, which is compiled where it is first drawn (its preview,
 while it is edited); a source's filters while the source has no frame; and each
 compositor's own uploads and bakes (a still's texture, a sky seed's cube maps, a model's

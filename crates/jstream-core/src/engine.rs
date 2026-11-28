@@ -536,6 +536,13 @@ impl Engine {
         {
             crate::rendering_file::save(path, features);
         }
+        drop(file);
+        // A switch turned on draws with pipelines no scene needed before (a shadow
+        // map's, a screen-space reflection's): the snapshot thread makes them beside the
+        // program stage, so its first frame with them waits for fewer.
+        if saved.is_some() {
+            self.prime_scenes();
+        }
         Some(Ok(CallResult::action()))
     }
 

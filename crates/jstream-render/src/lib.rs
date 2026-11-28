@@ -58,6 +58,7 @@ pub use model::{
     MAX_SCENE_LIGHTS, MAX_SHADOW_MAPS, MaterialDrive, ModelDraw, ProbeLookup, SHADOW_MAP_PX,
     SceneLight, SeenModel, ShadowMap, SharedModel,
 };
+pub use pipelines::{PipelineWaits, waits_on_this_thread as pipeline_waits_on_this_thread};
 pub use probe::ProbeFace;
 pub use readback::{Copier, READBACK_DEPTH, ReadbackFormat, ReadbackRing};
 pub use scene::{Color, Crop, Item, LegacyTransform, Output, Placement, Scene, Snapshot};
