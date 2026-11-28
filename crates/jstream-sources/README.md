@@ -463,7 +463,13 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `next_change` asks for the next program frame while it moves. `Source::describe` (a
   no-op by default) lets a running source add to its kind's descriptor; a model's adds
   its file's animation names to `animation`'s description, which `kind.describe` with
-  its `source_id` returns (#1497). Its frame is a transparent stand-in at the model's bounds, the
+  its `source_id` returns (#1497). `object_poses` (live, advanced, in the group
+  `Objects`, [ADR-0263](../../docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md))
+  moves and turns the file's named objects, each by its name as `source.sizes` lists
+  it: an offset in the stand-in's pixels below, which the model's look converts to model
+  units, and degrees about the object's own centre; settings saved without it move
+  nothing, and a rigged model's objects stay where its skeleton puts them
+  (`media::Model::with_object_poses`). Its frame is a transparent stand-in at the model's bounds, the
   longer side 512 px (`NATURAL_SIDE`), which is the size a new item takes, and
   `Source::model` hands the engine the model, which an item draws in the stand-in's
   place (`jstream-core`'s README).
