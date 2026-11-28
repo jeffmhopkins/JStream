@@ -2341,7 +2341,7 @@ is not a view of the show.
 <a id="build"></a>
 ## Build
 <!-- @section
-covers = ["crates/jstream-ui/index.html", "crates/jstream-ui/Trunk.toml", "crates/jstream-ui/Cargo.toml", "crates/jstream-ui/build.rs", "crates/jstream-ui/src/main.rs"]
+covers = ["crates/jstream-ui/index.html", "crates/jstream-ui/Trunk.toml", "crates/jstream-ui/Cargo.toml", "crates/jstream-ui/src/main.rs"]
 depends_on = ["docs/adr/0045-leptos-web-ui.md"]
 -->
 

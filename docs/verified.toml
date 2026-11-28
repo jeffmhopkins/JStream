@@ -7091,9 +7091,6 @@ stamp = { hash = "b3:af6a2f05c03972d9", by = "agent:look-around-thread", note = 
 ["CRATE-jstream-ui#build"."file:crates/jstream-ui/Trunk.toml"]
 stamp = { hash = "b3:f87a888e55181fde" }
 
-["CRATE-jstream-ui#build"."file:crates/jstream-ui/build.rs"]
-stamp = { hash = "b3:454674563c4457c7", by = "agent:claude", note = "added build.rs's 4 MiB wasm stack and why, and build.rs to the covers" }
-
 ["CRATE-jstream-ui#build"."file:crates/jstream-ui/index.html"]
 stamp = { hash = "b3:67cb3de4e6103ee0", by = "agent:help-about", note = "Re-read: Cargo.toml now takes version.workspace; index.html copies apps/jstream-desktop/icons/icon.png into dist as icon.png (copy-file) and links it as the favicon; the dist contents paragraph names it; built locally with trunk 0.21.14 and the dist holds icon.png" }
 

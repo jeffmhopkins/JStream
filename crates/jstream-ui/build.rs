@@ -6,7 +6,7 @@
 //! link argument from here survives a `RUSTFLAGS` that CI sets, which a `.cargo` config's
 //! `rustflags` would not.
 //!
-//! Docs: crates/jstream-ui/README.md#design
+//! Docs: crates/jstream-ui/README.md#build
 
 /// 4 MiB: four times the default, still a small part of the page's memory.
 const STACK_BYTES: u32 = 4 * 1024 * 1024;
