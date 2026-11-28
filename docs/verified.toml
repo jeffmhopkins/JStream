@@ -2235,7 +2235,7 @@ stamp = { hash = "b3:59f7faf81423e628", by = "agent:claude", note = "Model maps 
 stamp = { hash = "b3:b6e5b71fa7887155", by = "agent:a13-train", note = "Re-read the Snapshot bullet: snapshot.rs only gained Visual::covers_canvas set from a boxed canvas layer and a wider still check in moves_only_the_camera; the bullet's planning description still holds" }
 
 ["CRATE-jstream-core#contents-tests"."body"]
-stamp = { hash = "b3:fdd9f2d6fde49481", by = "agent:claude", note = "Added the source_sizes test of a model whose file is FBX or missing reporting why and recovering." }
+stamp = { hash = "b3:8570f681e840c9e6", by = "agent:claude", note = "added the absolute-path model test to the source_sizes sentence; the rest of the tests list is unchanged" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/aim/tests.rs"]
 stamp = { hash = "b3:ed73b276a16e5ff2", by = "agent:ptz-builder", note = "#1181 (ADR-0152, 0.118): scene.drive_camera, scene.aim_camera and scene.camera_aim, a live aim per scene family drawn after camera moves, and PTZ controller endpoints (one LAN address, allowlisted, sessions that translate VISCA); also #1423's round 4 nits; added the controller emulator and live aim tests and their covers; then renumbered its ADR from 0151 to 0152, since #1483 takes 0151" }
@@ -2337,7 +2337,7 @@ stamp = { hash = "b3:169cf336925477d0", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-read after the train merges: the shows tests in tests/shows.rs are listed in the Shows section; this list's descriptions still hold. | kept from the merged side: Re-read: the listed core test files changed only by folder: None and scene_id: None in TimelineInfo and folder.create literals; no test was added or dropped there, so the list holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/source_sizes.rs"]
-stamp = { hash = "b3:ce770f08ac88000b", by = "agent:claude", note = "source_sizes test checks the error clears at once; parity test skips build-only size events" }
+stamp = { hash = "b3:bb459f972a68f169", by = "agent:claude", note = "added the absolute-path model test to the source_sizes sentence; the rest of the tests list is unchanged" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/sources.rs"]
 stamp = { hash = "b3:9316c1271c93876e", by = "agent:claude", note = "Added the source_sizes test of a model whose file is FBX or missing reporting why and recovering." }

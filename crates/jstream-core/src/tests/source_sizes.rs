@@ -373,3 +373,84 @@ fn a_source_whose_file_fails_to_load_reports_why() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// One triangle as a `.glb`: the JSON chunk and the binary chunk holding its positions.
+fn triangle_glb() -> Vec<u8> {
+    let positions: Vec<u8> = [0.0f32, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let mut json = serde_json::to_vec(&json!({
+        "asset": { "version": "2.0" },
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+        "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                        "min": [0.0, 0.0, 0.0], "max": [2.0, 1.0, 0.0] }],
+        "bufferViews": [{ "buffer": 0, "byteLength": 36 }],
+        "buffers": [{ "byteLength": 36 }],
+    }))
+    .expect("json");
+    while json.len() % 4 != 0 {
+        json.push(b' ');
+    }
+    let total = 12 + 8 + json.len() + 8 + positions.len();
+    let mut glb = Vec::new();
+    glb.extend(b"glTF");
+    glb.extend(2u32.to_le_bytes());
+    glb.extend(u32::try_from(total).expect("small").to_le_bytes());
+    glb.extend(u32::try_from(json.len()).expect("small").to_le_bytes());
+    glb.extend(b"JSON");
+    glb.extend(&json);
+    glb.extend(u32::try_from(positions.len()).expect("small").to_le_bytes());
+    glb.extend(b"BIN\0");
+    glb.extend(&positions);
+    glb
+}
+
+/// A `.glb` named by its absolute path loads as one named under the collection's
+/// folder does: the same model, the same size, no error.
+#[test]
+fn a_model_by_absolute_path_loads_as_a_collection_one_does() {
+    let dir = std::env::temp_dir().join(format!("jstream-core-abs-model-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("made");
+    std::fs::write(dir.join("tri.glb"), triangle_glb()).expect("written");
+    let engine = Engine::new()
+        .with_collection_file(dir.join("scenes.json"))
+        .expect("collection file");
+    let control = connected(&engine);
+    let relative = Edit::SourceCreate {
+        source_id: SourceId::new("rel"),
+        name: "rel".into(),
+        kind: SourceKind::Builtin {
+            kind: "model".into(),
+        },
+        settings: Settings(
+            [(
+                "file".to_owned(),
+                json!({"type": "asset", "root": "collection", "path": "tri.glb"}),
+            )]
+            .into_iter()
+            .collect(),
+        ),
+        duplicated_from: None,
+    };
+    batch(
+        &control,
+        edits(vec![model("abs", &dir.join("tri.glb")), relative]),
+    )
+    .expect("created");
+    assert!(engine.settle_sources(), "built in time");
+    let reported = sizes(&control);
+    let of = |id: &str| {
+        reported
+            .iter()
+            .find(|s| s.source_id.as_str() == id)
+            .cloned()
+            .expect("listed")
+    };
+    let (abs, rel) = (of("abs"), of("rel"));
+    assert_eq!(abs.error, None, "{abs:?}");
+    assert_eq!(abs.size, size(512, 256));
+    assert_eq!((abs.size, abs.depth), (rel.size, rel.depth));
+    let _ = std::fs::remove_dir_all(&dir);
+}
