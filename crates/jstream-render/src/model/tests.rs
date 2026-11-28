@@ -4499,3 +4499,251 @@ fn warming_3d_makes_the_model_layers_pipelines_at_its_samples() {
         );
     }
 }
+
+/// Two cubes turned about the view axis, so each shows slanted edges, and far enough
+/// apart that neither's edge meets the other's: the scene of the shared-pass
+/// anti-aliasing tests (ADR-0264).
+fn turned_pair<'a>(cube: &'a crate::GpuModel, camera: SceneCamera) -> [SharedModel<'a>; 2] {
+    [40.0, 120.0].map(|x| {
+        let mut geometry = boxed(x, 50.0, 40.0);
+        geometry.rotation_deg = finite(20.0);
+        SharedModel {
+            draw: ModelDraw {
+                model: cube,
+                geometry,
+                camera: Some(camera),
+                lighting: Lighting::Unlit,
+                lights: None,
+                shadows: &[],
+                environment: None,
+                floor: None,
+                materials: &[],
+                textures: &[],
+                reflection: None,
+                probe: None,
+            },
+            opacity: 1.0,
+            blend: crate::BlendMode::Normal,
+            reflects: false,
+        }
+    })
+}
+
+/// The texels of `shot` neither the background (black) nor the cube's front face
+/// (red) nor within a level of either: a blend of the two at an edge.
+fn edge_texels(shot: &Snapshot) -> usize {
+    let mut blended = 0;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let [r, g, b] = rgb(shot, x, y);
+            if g <= 2 && b <= 2 && (8..=247).contains(&r) {
+                blended += 1;
+            }
+        }
+    }
+    blended
+}
+
+/// ADR-0264 (#1866): a shared scene pass is drawn at the models' samples, so two models
+/// in it have soft edges as one model alone in its own layer does, and none at one
+/// sample. Inside the models it is the picture a single-sampled pass draws.
+#[test]
+fn a_shared_pass_is_multisampled_at_the_models_samples() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let shared = turned_pair(&cube, camera);
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        let items = [crate::tests::item(
+            layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    let mut shots = Vec::new();
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            return;
+        }
+        let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_shared_models(&layer, &shared)
+            .expect("the models draw");
+        shots.push(shown(compositor, &layer));
+    }
+    // The left cube alone in its own layer, at 4.
+    let alone = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .draw_model(&shared[0].draw, &alone)
+        .expect("the model draws");
+    let alone = shown(compositor, &alone);
+    let (single, multi) = (&shots[0], &shots[1]);
+    assert_eq!(edge_texels(single), 0, "one sample leaves hard edges");
+    let soft = edge_texels(multi);
+    assert!(
+        soft > 40,
+        "4 samples soften the shared pass's edges: {soft}"
+    );
+    let mut differing = 0;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH / 2 {
+            let (a, b) = (rgb(multi, x, y), rgb(&alone, x, y));
+            if (0..3).any(|c| a[c].abs_diff(b[c]) > 3) {
+                differing += 1;
+            }
+        }
+    }
+    assert!(
+        differing <= 4,
+        "the shared pass's edge is the lone model's: {differing} texels differ"
+    );
+    for (x, y) in [(40, 50), (120, 50), (4, 4), (80, 50)] {
+        assert_near(rgb(multi, x, y), rgb(single, x, y), (x, y));
+    }
+}
+
+/// ADR-0264: a multisampled shared pass drawn over what its target holds keeps that
+/// picture where no model is, and a card behind a model still tests the scene depth
+/// the pass resolved: the model hides it.
+#[test]
+fn a_multisampled_shared_pass_keeps_what_it_draws_over_and_hides_cards() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    if compositor.set_model_antialiasing(4) != 4 {
+        return;
+    }
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let blue = compositor
+        .upload_rgba8(1, 1, &[0, 0, 255, 255])
+        .expect("a pixel uploads");
+    let white = compositor
+        .upload_rgba8(1, 1, &[255, 255, 255, 255])
+        .expect("a pixel uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    // A blue "sky" over the whole layer first.
+    let sky = [crate::tests::item(
+        &blue,
+        Placement::Geometry(boxed(80.0, 50.0, 400.0)),
+        Crop::NONE,
+        1.0,
+    )];
+    compositor
+        .render_into(
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &sky,
+            },
+            &layer,
+        )
+        .expect("the sky draws");
+    let mut shared = turned_pair(&cube, camera);
+    shared[0].draw.geometry.depth_px = finite(40.0);
+    compositor
+        .draw_shared_models_over(&layer, &shared)
+        .expect("the models draw");
+    // A white card behind the left cube.
+    let card = [Item {
+        camera: Some(camera),
+        ..crate::tests::item(
+            &white,
+            Placement::Geometry(boxed(40.0, 50.0, 80.0)),
+            Crop::NONE,
+            1.0,
+        )
+    }];
+    compositor
+        .render_over(
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &card,
+            },
+            &layer,
+        )
+        .expect("the card draws");
+    let items = [crate::tests::item(
+        &layer,
+        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+        Crop::NONE,
+        1.0,
+    )];
+    let shot = render(compositor, &items);
+    assert_near(rgb(&shot, 40, 50), FRONT, (40, 50));
+    assert_near(rgb(&shot, 120, 50), FRONT, (120, 50));
+    assert_near(rgb(&shot, 80, 10), [0, 0, 255], (80, 10));
+    assert_near(rgb(&shot, 80, 90), [0, 0, 255], (80, 90));
+    // The card shows where the cube isn't.
+    assert_near(rgb(&shot, 70, 50), [255, 255, 255], (70, 50));
+}
+
+/// ADR-0264: a multisampled shared pass's surface buffer resolves to the one a
+/// single-sampled pass writes, inside the models and where there are none.
+#[test]
+fn a_multisampled_shared_surface_matches_the_single_sampled_one_inside() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let sphere = compositor
+        .upload_model(&grey_sphere())
+        .expect("the model uploads");
+    let lights = [ambient(1.0)];
+    let shared = [40.0, 120.0].map(|x| SharedModel {
+        draw: ModelDraw {
+            model: &sphere,
+            geometry: boxed(x, 50.0, 50.0),
+            camera: Some(camera),
+            lighting: Lighting::Scene,
+            lights: Some(&lights[..]),
+            shadows: &[],
+            environment: None,
+            floor: None,
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        },
+        opacity: 1.0,
+        blend: crate::BlendMode::Normal,
+        reflects: true,
+    });
+    let mut drawn = Vec::new();
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            return;
+        }
+        let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+        let colour = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_shared_models_over_with_surface(
+                &colour,
+                &shared,
+                [&beside[0], &beside[1], &beside[2]],
+            )
+            .expect("the models draw");
+        drawn.push(beside.each_ref().map(|layer| read_layer(compositor, layer)));
+    }
+    for (n, (single, multi)) in drawn[0].iter().zip(&drawn[1]).enumerate() {
+        for (x, y) in [(40, 50), (30, 45), (120, 50), (128, 58), (2, 2), (80, 50)] {
+            let (one, four) = (
+                single.pixel(x, y).expect("inside"),
+                multi.pixel(x, y).expect("inside"),
+            );
+            assert!(
+                one.iter().zip(four).all(|(a, b)| a.abs_diff(b) <= 2),
+                "layer {n} at ({x}, {y}): {one:?} single-sampled, {four:?} with 4"
+            );
+        }
+    }
+}

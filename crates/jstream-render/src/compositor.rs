@@ -1359,12 +1359,40 @@ impl Compositor {
         };
         self.ensure_scene_depth(target.width(), target.height());
         self.depth_on = true;
-        let depth = self
+        let scene_depth = self
             .scene_depth
             .as_ref()
             .expect("ensure_scene_depth just set it")
             .view
             .clone();
+        let target_view = target
+            .target()
+            .filter(|_| target.owner().is(&self.owner))
+            .ok_or_else(|| RenderError::Invalid {
+                what: "layer",
+                detail: "the target is not a layer this compositor made".into(),
+            })?
+            .clone();
+        // Multisampled at the models' samples (ADR-0264): the steps draw into one
+        // colour, depth and surface buffer of those samples, resolved once after the
+        // last. What the pass draws over is copied into the samples first.
+        let multi = self.models.begin_shared_multi(
+            &self.gpu,
+            (target.width(), target.height()),
+            surface.is_some(),
+            keep_color.then_some(&target_view),
+        );
+        let depth = match &multi {
+            Some(multi) => multi.depth().clone(),
+            None => scene_depth.clone(),
+        };
+        let pass_surface = match (&multi, &surface_views) {
+            (Some(multi), Some(_)) => multi.surface().map(|views| views.map(Clone::clone)),
+            (_, views) => views.clone(),
+        };
+        let pass_colour = multi
+            .as_ref()
+            .map(|multi| (multi.colour().clone(), multi.samples()));
         let mut color_cleared = false;
         let mut depth_cleared = false;
         let step = |this: &mut Self,
@@ -1383,10 +1411,13 @@ impl Compositor {
                 blend: model.blend,
                 force_transparent: model.is_transparent(),
                 prims,
-                surface: surface_views
+                surface: pass_surface
                     .as_ref()
                     .map(|views| [&views[0], &views[1], &views[2]]),
                 writes_surface: model.reflects,
+                multi: pass_colour
+                    .as_ref()
+                    .map(|(colour, samples)| (colour, *samples)),
             };
             let chains: Vec<Option<Arc<Mips>>> = model
                 .draw
@@ -1504,6 +1535,17 @@ impl Compositor {
             color_cleared = true;
             depth_cleared = true;
             run_at = run_end;
+        }
+        if let (Some(multi), true) = (&multi, depth_cleared) {
+            self.models.end_shared_multi(
+                &self.gpu,
+                multi,
+                (&target_view, &scene_depth),
+                surface_views
+                    .as_ref()
+                    .map(|views| [&views[0], &views[1], &views[2]]),
+            );
+            target.mark_changed();
         }
         if let Some(layers) = surface {
             // No step drew, so none cleared the buffer: it holds no surface.

@@ -15,7 +15,7 @@ a single canvas.
 ## Purpose
 <!-- @section
 covers = ["crates/jstream-render/src/**", "crates/jstream-render/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md", "crates/jstream-platform/README.md#gpu-frames"]
+depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "crates/jstream-platform/README.md#gpu-frames"]
 -->
 
 One scene, composited on the GPU with wgpu
@@ -67,8 +67,14 @@ and calls this crate.
   ([ADR-0251](../../docs/adr/0251-a-models-layer-holds-only-its-part-of-the-canvas.md)).
   When another model in the scene is drawn the same way, those models are not drawn into
   their layers: they share the scene's colour and depth
-  ([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)). One that keeps
-  the layer is tested when the scene composites it, as that record describes.
+  ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)). One that keeps
+  the layer is tested when the scene composites it, as that record describes. The shared
+  pass is drawn at the same samples: its steps draw into one multisampled colour, depth
+  and surface buffer of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
+  what the target held, `msaa_seed.wgsl`), resolved once after the last step, the depth
+  into the scene depth as the farthest of each texel's samples (`fs_scene` in
+  `depth_resolve.wgsl`)
+  ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the
   `Environment`, the camera, the stars, the deep sky, the warp and travel, and an opacity) into a canvas-sized layer, every
@@ -424,7 +430,7 @@ steps stay in
 ## Design
 <!-- @section
 covers = ["crates/jstream-render/src/**"]
-depends_on = ["docs/RULES.md#R-RT-002", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
+depends_on = ["docs/RULES.md#R-RT-002", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
 -->
 
 `render` does not wait on the control plane and does no file or network I/O
@@ -574,7 +580,7 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    whose `fs_<mode>` loads the backdrop at its own pixel and writes the W3C composite
    with blending off, and the items after it (ADR-0082).    No depth buffer, unless an
    item carries a model's depth (`Item::depth`, ADR-0107 decision 7), or the pass resumes
-   over models drawn into the scene depth (ADR-0263): then `load` sets
+   over models drawn into the scene depth (ADR-0264): then `load` sets
    `depth_on`, makes the scene depth target (`Depth32Float`, kept for the last two sizes drawn, so a
    frame that draws its canvas and a probe's face doesn't make it again for each) and,
    the first time, `DepthPipelines` (every blend pipeline in both spaces again, tested
@@ -582,7 +588,7 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    the depth, writing it or only testing, and `depth_writer`). A pass that starts the
    target clears the depth to 0. One that resumes over models already drawn into it
    (`Compositor::render_over`) loads the colour and the depth. Models that share the scene
-   were drawn into both by `Compositor::draw_shared_models` before that resume (ADR-0263):
+   were drawn into both by `Compositor::draw_shared_models` before that resume (ADR-0264):
    opaque primitives of every one, then transparent primitives far to near. The layer
    then names no content box (`Image::mark_everywhere`): the models can cover any texel,
    so a filter reads the whole picture rather than the cards drawn over them. A model that
@@ -800,7 +806,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Sky bake pipeline, and each seed's two cube maps (1024² faces, `Rgba16Float` and `R16Float`, about 63 MB) | Compositor: the pipeline made on the first sky with nebulae or a band, or by `warm_3d`; a seed's maps on its first such sky, kept for the 4 seeds drawn last and dropped when no sky has read them for 900 draws of any sky; a compositor that draws no sky at all keeps what it has |
 | Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, which a shared scene pass uses too, the merge, and its depth-only seed) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another; a bind group per merge |
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match |
-| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one; the surface resolve pipeline | The size and count of the last four multisampled draws (`model/msaa.rs`), made again for another; none while models draw with one sample; the pipeline with the compositor |
+| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size and count of the last four multisampled draws (`model/msaa.rs`), made again for another; none while models draw with one sample; the pipeline with the compositor |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size |
 | `GpuModel` vertex and index buffers, textures with their mips (BC1 or BC3 where the device samples them, a normal map RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
 | `Nv12Converter` pipelines and layout | The converter |
@@ -1021,9 +1027,9 @@ triangles still draw in index order, so of two of its own in one plane the later
 (`golden_model_opaque_primitives_show_the_nearest_in_any_order_and_the_first_in_a_plane`).
 Blended primitives follow, far to near by their centres, testing without writing. Across
 models that share a scene, that order is one list: every model's opaque primitives, then
-every transparent primitive far to near, into the scene's colour and depth (ADR-0263).
+every transparent primitive far to near, into the scene's colour and depth (ADR-0264).
 A model that keeps a layer of its own still has this depth to itself, and the scene
-tests the layer afterwards, as ADR-0263 records for that path. There
+tests the layer afterwards, as ADR-0264 records for that path. There
 is no cull: a mirrored map (`Solid::mirrored`) swaps which face is the front, so the
 shader discards back faces itself unless the material is double-sided. A back face of a
 double-sided material turns its normal and tangent over together, so a normal map tilts
@@ -1235,7 +1241,7 @@ material's alpha is under one half nothing is drawn, as for its view depth
 `a_surface_drawn_with_the_layer_merges_as_a_second_draw_would`).
 `Compositor::draw_shared_models_over_with_surface(target, models, surface)` has a shared
 scene pass write the buffer itself
-([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision 9):
+([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision 9):
 its pipelines carry the three targets beside the colour, cleared with the scene depth on
 the pass's first step, and only the opaque shading (`fs_with_surface`) writes them, so the
 nearest opaque fragment of all the sharing models wins. A model that isn't

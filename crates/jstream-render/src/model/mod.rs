@@ -1043,6 +1043,9 @@ pub(crate) struct ModelRuntime {
     /// multisampled surface buffer.
     msaa: msaa::Targets,
     surface_resolve: msaa::SurfaceResolve,
+    /// What a multisampled shared scene pass draws over, copied into its samples first
+    /// (ADR-0264).
+    seed: msaa::Seed,
     /// The model's view depth (ADR-0143 decision 4), keeping the larger value.
     depth_only: wgpu::RenderPipeline,
     /// The view depth read from a layer's own tested depth instead.
@@ -1361,6 +1364,7 @@ impl ModelRuntime {
             samples: 1,
             msaa: msaa::Targets::default(),
             surface_resolve: msaa::SurfaceResolve::new(gpu),
+            seed: msaa::Seed::new(gpu),
             depth_only,
             depth_resolve: depth_resolve::DepthResolve::new(gpu),
             surface,
@@ -2220,6 +2224,66 @@ impl ModelRuntime {
         gpu.submit_work(encoder.finish());
     }
 
+    /// The multisampled targets a shared scene pass of `size` draws into at this
+    /// runtime's samples (ADR-0264), with a surface buffer's when `surface`: `None` when
+    /// it draws single-sampled. When `under` is given, the layer the pass draws over, its
+    /// picture is first copied into every sample of the colour.
+    pub(crate) fn begin_shared_multi(
+        &mut self,
+        gpu: &Gpu,
+        size: (u32, u32),
+        surface: bool,
+        under: Option<&wgpu::TextureView>,
+    ) -> Option<SharedMulti> {
+        let samples = self.samples;
+        if samples <= 1 {
+            return None;
+        }
+        let resolve = surface.then_some(&self.surface_resolve);
+        let drawn = self.msaa.get(gpu, (size, samples), resolve);
+        if let Some(under) = under {
+            let lock = gpu.submit.clone();
+            let submitting = lock.lock();
+            let mut encoder = gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("jstream-render-model-msaa-seed"),
+                });
+            self.seed
+                .record(gpu, &mut encoder, under, (&drawn.colour, samples));
+            gpu.submit_work(encoder.finish());
+            drop(submitting);
+        }
+        Some(SharedMulti { drawn, samples })
+    }
+
+    /// Resolves what a multisampled shared scene pass drew (ADR-0264): its colour into
+    /// `target`, its depth into `depth`, the single-sampled scene depth the cards test,
+    /// and its surface buffer, when it had one, into `surface`.
+    pub(crate) fn end_shared_multi(
+        &self,
+        gpu: &Gpu,
+        multi: &SharedMulti,
+        (target, depth): (&wgpu::TextureView, &wgpu::TextureView),
+        surface: Option<[&wgpu::TextureView; 3]>,
+    ) {
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("jstream-render-model-msaa-resolve"),
+            });
+        msaa::record_colour_resolve(&mut encoder, &multi.drawn.colour, target);
+        self.depth_resolve
+            .record_scene(gpu, &mut encoder, &multi.drawn.depth, depth);
+        if let (Some((_, bind)), Some(layers)) = (&multi.drawn.surface, surface) {
+            self.surface_resolve.record(&mut encoder, bind, layers);
+        }
+        gpu.submit_work(encoder.finish());
+        drop(submitting);
+    }
+
     /// One step of a shared scene pass: `share` says whether this is the depth prepass,
     /// the opaque shading, or some of the transparent primitives.
     pub(crate) fn draw_shared_step(
@@ -2489,12 +2553,13 @@ impl ModelRuntime {
             _ => None,
         };
         // A lit card's quad covers its whole target, with no edge to smooth (ADR-0242).
-        let samples = if in_texture || share.is_some() {
-            1
-        } else {
-            self.samples
+        // A shared pass draws at its own multisampled colour's samples (ADR-0264).
+        let samples = match share {
+            _ if in_texture => 1,
+            Some(share) => share.multi.map_or(1, |(_, samples)| samples),
+            None => self.samples,
         };
-        let multi = (samples > 1).then(|| {
+        let multi = (samples > 1 && share.is_none()).then(|| {
             let resolve = beside.as_ref().map(|_| &self.surface_resolve);
             self.msaa.get(gpu, ((width, height), samples), resolve)
         });
@@ -2599,7 +2664,19 @@ impl ModelRuntime {
                         store: wgpu::StoreOp::Discard,
                     },
                 }),
-                None => cleared(view),
+                None => match share.and_then(|share| share.multi) {
+                    // A multisampled shared pass keeps its samples between steps.
+                    Some((colour, _)) => Some(wgpu::RenderPassColorAttachment {
+                        view: colour,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: color_load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    None => cleared(view),
+                },
             };
             let surface_views = match (&multi, &beside) {
                 (
@@ -3566,6 +3643,41 @@ pub(crate) struct Share<'a> {
     /// scene. One that doesn't writes no surface there, so the buffer holds none where
     /// it is nearest.
     pub(crate) writes_surface: bool,
+    /// The multisampled colour the pass draws into in place of the target, kept between
+    /// steps and resolved into the target after the last (ADR-0264), and its samples.
+    /// `None` draws into the target single-sampled.
+    pub(crate) multi: Option<(&'a wgpu::TextureView, u32)>,
+}
+
+/// The multisampled targets of a shared scene pass (ADR-0264), from
+/// [`ModelRuntime::begin_shared_multi`].
+pub(crate) struct SharedMulti {
+    drawn: Drawn,
+    samples: u32,
+}
+
+impl SharedMulti {
+    /// The multisampled colour the steps draw into, kept between them.
+    pub(crate) fn colour(&self) -> &wgpu::TextureView {
+        &self.drawn.colour
+    }
+
+    /// The multisampled scene depth the steps test and write.
+    pub(crate) fn depth(&self) -> &wgpu::TextureView {
+        &self.drawn.depth
+    }
+
+    /// The multisampled surface buffer, when the pass writes one.
+    pub(crate) fn surface(&self) -> Option<[&wgpu::TextureView; 3]> {
+        self.drawn
+            .surface
+            .as_ref()
+            .map(|(views, _)| [&views[0], &views[1], &views[2]])
+    }
+
+    pub(crate) fn samples(&self) -> u32 {
+        self.samples
+    }
 }
 
 /// What [`ModelRuntime::draw_as`] draws, and the shared-pass step when this draw is one.

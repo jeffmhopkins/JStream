@@ -2233,7 +2233,7 @@ The engine keeps the keyframe each placed scene is switched to
 ## Snapshots
 <!-- @section
 covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
+depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
 -->
 
 `video.snapshot` returns the program mix as a PNG
@@ -2740,7 +2740,7 @@ of the whole canvas and the model would not show
 (`a_small_model_draws_live_as_a_snapshot_does_from_every_side`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
-([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)); a model alone keeps
+([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)); a model alone keeps
 its window. That draw stays in linear light even when the canvas blends in sRGB. An sRGB
 pass decodes its target when it finishes, and decoding the models' linear texels would
 darken the scene under a bloom
@@ -2784,7 +2784,7 @@ down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer. The mo
 share the scene pass are drawn through that camera in one shared pass into it
 (`draw_mirrored_shared`, `Compositor::draw_shared_models`, in linear light, with their
 items' opacity and blend,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision
 10), placed as `pass_models` poses them whether or not they have a layer, and the cards
 are composited over them tested against its depth (`Compositor::render_over`,
 `a_floor_mirrors_shared_models_in_one_pass`); each other model it shows is drawn again
@@ -3032,7 +3032,7 @@ scene's space, `centre_of`) through six 90° cameras along ±x, ±y and ±z
 capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Every model it shows is
 drawn again through each face camera, all of them in one shared pass into the face with one
 depth (`Compositor::draw_shared_models`,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)), so a nearer
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)), so a nearer
 model hides a farther one, with its item's opacity and blend, lit by the scene's
 lights as that face sees them and its environment, unshadowed, with one sample
 (ADR-0242 decision 4) and with no probe, so a capture never reads itself. Each model is
@@ -3065,7 +3065,7 @@ draws a view depth. Such a chain reads the scene's surface buffer too
 (`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
 scene pass, that pass writes the scene's three `GpuKey::Surface` layers as it shades
 them (`Compositor::draw_shared_models_over_with_surface`,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision 9):
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision 9):
 each opaque item that reflects the scene writes its surface where it is nearest, one that
 doesn't writes none there, and the items it wrote are noted in `Chains::shared_surface`
 for the frame. `draw_surface` then neither clears the buffer nor draws those again; a
