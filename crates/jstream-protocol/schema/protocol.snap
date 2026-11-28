@@ -17381,7 +17381,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         "model_max_mib": {
           "default": 512,
-          "description": "The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex\nand index data and its textures with their mips (since 0.203). One of\n[`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model past\nany of the `model_max_` limits doesn't load, and its source says which.",
+          "description": "The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex\nand index data and its textures with their mips (since 0.203). One of\n[`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model whose\ntextures take it past this loads with its largest textures halved until it fits;\none past it without them, or past the triangle or texture count, doesn't load, and\nits source says which.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
