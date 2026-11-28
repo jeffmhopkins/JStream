@@ -436,6 +436,12 @@ pub fn NumberField(
         let Some(v) = value.get_untracked() else {
             return;
         };
+        // The press doesn't focus the input or start a text selection (#1859): a
+        // browser that focuses it during the drag (WebKit gives the focus back after
+        // the drag's blur) leaves it focused, and a focused field takes a press as a
+        // caret, so every later drag on it did nothing. A press released without a
+        // drag focuses it in `on_up` instead.
+        event.prevent_default();
         dragged.set(None);
         scrub.set_value(Some(Scrub {
             pointer: event.pointer_id(),
@@ -497,10 +503,15 @@ pub fn NumberField(
             event.prevent_default();
             dragged.set(None);
             dropped.set_value(true);
+            blur();
             put(s.value);
             if let Some(live) = live {
                 live.run(Scrubbing::Ended);
             }
+        } else if let Some(el) = input.get_untracked() {
+            // A click without a drag: the field takes typing, its number selected.
+            _ = el.focus();
+            el.select();
         }
     };
     // The click a drag ends with would focus the input through its label: drop it.

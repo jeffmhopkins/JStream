@@ -889,7 +889,13 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   unfocused field steps once per 3 px (Shift a tenth, Ctrl four times, per move so a
   modifier never makes the value jump) and is sent once on release, so it is one edit
   and one undo step; a drag whose release the field never saw ends unsent at the next
-  move with no button held. A field given `live` also hands the dragged value on at
+  move with no button held. A press on an unfocused field takes neither the focus nor a
+  text selection, and the release blurs it, so no browser leaves it focused after a drag
+  (WebKit, the macOS app's webview, gave the focus back mid-drag, and a focused field
+  takes a press as a caret, so every later drag did nothing, #1859); a press released
+  without a drag focuses the field with its number selected, for typing. The number
+  and its caption are `touch-action: none`, so a pen or a touch drags them rather than
+  panning the panel, which would cancel the drag. A field given `live` also hands the dragged value on at
   most once per animation frame while the drag goes (#1734), then says how it ended
   (released, or lost with its start to put back): the Inspector's box, 3D and crop
   fields send those values as a gesture's `live.set` and the release's batch ends the
