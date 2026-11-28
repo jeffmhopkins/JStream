@@ -735,3 +735,83 @@ fn a_texture_past_the_side_asked_is_halved_until_it_fits() {
     assert_eq!(side(16), (16, 8));
     assert_eq!(side(20), (16, 8));
 }
+
+/// glTF's second texture coordinates and `KHR_texture_transform`: a texture names the
+/// set it reads, and the extension moves its coordinates and may name another set.
+#[test]
+fn a_texture_reads_its_set_through_its_transform() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let uv0 = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC2" }),
+    );
+    let uv1 = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.5, 0.5, 0.75, 0.5, 0.5, 0.75]),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC2" }),
+    );
+    let image_at = bin.len();
+    bin.extend([7, 7, 7, 7]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"] = json!(uv0);
+    doc["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_1"] = json!(uv1);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    doc["extensionsUsed"] = json!(["KHR_texture_transform"]);
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["textures"] = json!([{ "source": 0 }]);
+    let quarter_turn = std::f32::consts::FRAC_PI_2;
+    doc["materials"] = json!([{
+        "pbrMetallicRoughness": {
+            "baseColorTexture": { "index": 0, "texCoord": 1 },
+            "metallicRoughnessTexture": {
+                "index": 0,
+                "extensions": { "KHR_texture_transform": {
+                    "offset": [0.25, 0.5], "rotation": quarter_turn, "scale": [2.0, 3.0],
+                    "texCoord": 1
+                } }
+            }
+        },
+        "occlusionTexture": { "index": 0, "texCoord": 2 }
+    }]);
+    let (model, ignored) = load_glb(&doc, &bin).expect("loads");
+    let p = &model.primitives()[0];
+    assert!(
+        p.vertices
+            .iter()
+            .any(|v| v.uv == [1.0, 0.0] && v.uv1 == [0.75, 0.5])
+    );
+    let m = &model.materials()[0];
+    let base = m.base_color_texture.expect("a base texture");
+    assert_eq!(
+        (base.set, base.transform),
+        (1, jstream_media::model::UV_IDENTITY)
+    );
+    // T × R × S: u' = cos·2u + sin·3v + 0.25, v' = −sin·2u + cos·3v + 0.5.
+    let surface = m.metallic_roughness_texture.expect("a surface texture");
+    assert_eq!(surface.set, 1);
+    let want = [0.0, 3.0, 0.25, -2.0, 0.0, 0.5];
+    for (got, want) in surface.transform.iter().zip(want) {
+        assert!((got - want).abs() < 1e-6, "{:?}", surface.transform);
+    }
+    // A third set isn't read: the first is, and that is listed.
+    assert_eq!(m.occlusion_texture.expect("occlusion").set, 0);
+    assert_eq!(
+        ignored.0.into_iter().collect::<Vec<_>>(),
+        vec!["texture coordinate sets past the second"]
+    );
+
+    // A mesh without a second set reads its first there.
+    let attributes = &mut doc["meshes"][0]["primitives"][0]["attributes"];
+    attributes
+        .as_object_mut()
+        .expect("attributes")
+        .remove("TEXCOORD_1");
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    assert!(model.primitives()[0].vertices.iter().all(|v| v.uv1 == v.uv));
+}

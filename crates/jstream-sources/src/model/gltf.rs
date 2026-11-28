@@ -20,13 +20,18 @@ use jstream_media::model::rig::{
 };
 use jstream_media::model::{
     AlphaMode, MAX_MODEL_BYTES, MAX_TEXTURE_SIDE, MAX_TEXTURES, MAX_TRIANGLES, Material, Model,
-    ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef, VERTEX_BYTES, compute_tangents,
+    ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef, UV_IDENTITY, VERTEX_BYTES,
+    compute_tangents,
 };
 use jstream_protocol::{AssetRoot, check_asset_path};
 use serde::Deserialize;
 
 /// Extensions the loader understands. Any other the file *requires* is refused.
-const SUPPORTED: [&str; 2] = ["KHR_materials_unlit", "KHR_materials_emissive_strength"];
+const SUPPORTED: [&str; 3] = [
+    "KHR_materials_unlit",
+    "KHR_materials_emissive_strength",
+    "KHR_texture_transform",
+];
 
 const GLB_MAGIC: u32 = 0x4654_6C67;
 const CHUNK_JSON: u32 = 0x4E4F_534A;
@@ -231,6 +236,43 @@ struct TextureInfo {
     scale: Option<f32>,
     #[serde(default)]
     strength: Option<f32>,
+    #[serde(default)]
+    extensions: TextureInfoExtensions,
+}
+
+#[derive(Deserialize, Default)]
+struct TextureInfoExtensions {
+    #[serde(default, rename = "KHR_texture_transform")]
+    transform: Option<TextureTransform>,
+}
+
+/// glTF's `KHR_texture_transform`: the texture's coordinates scaled, then rotated, then
+/// offset, and maybe read from another set.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TextureTransform {
+    #[serde(default)]
+    offset: [f32; 2],
+    #[serde(default)]
+    rotation: f32,
+    #[serde(default = "unit_scale")]
+    scale: [f32; 2],
+    #[serde(default)]
+    tex_coord: Option<usize>,
+}
+
+fn unit_scale() -> [f32; 2] {
+    [1.0, 1.0]
+}
+
+impl TextureTransform {
+    /// As a [`TextureRef::transform`]: `T × R × S`, with the extension's rotation
+    /// matrix (counter-clockwise in its v-down coordinates).
+    fn matrix(&self) -> [f32; 6] {
+        let (sin, cos) = self.rotation.sin_cos();
+        let ([ox, oy], [sx, sy]) = (self.offset, self.scale);
+        [cos * sx, sin * sy, ox, -sin * sx, cos * sy, oy]
+    }
 }
 
 #[derive(Deserialize)]
@@ -1065,6 +1107,10 @@ impl Builder<'_> {
                 Some(&a) => Some(self.floats(a, 2)?),
                 None => None,
             };
+            let uv1_data = match p.attributes.get("TEXCOORD_1") {
+                Some(&a) => Some(self.floats(a, 2)?),
+                None => None,
+            };
             let color_data = match p.attributes.get("COLOR_0") {
                 Some(&a) => Some(self.colors(a)?),
                 None => None,
@@ -1099,6 +1145,7 @@ impl Builder<'_> {
                 ("NORMAL", &normal_data, 3),
                 ("TANGENT", &tangent_data, 4),
                 ("TEXCOORD_0", &uv_data, 2),
+                ("TEXCOORD_1", &uv1_data, 2),
                 ("COLOR_0", &color_data, 4),
             ] {
                 if data.as_ref().is_some_and(|d| d.len() != count * n) {
@@ -1175,6 +1222,11 @@ impl Builder<'_> {
                     let uv = uv_data
                         .as_ref()
                         .map_or([0.0, 0.0], |d| [at(d, i, 2)[0], at(d, i, 2)[1]]);
+                    // A texture that reads the second set where a mesh has none reads
+                    // its first.
+                    let uv1 = uv1_data
+                        .as_ref()
+                        .map_or(uv, |d| [at(d, i, 2)[0], at(d, i, 2)[1]]);
                     let color = color_data.as_ref().map_or([1.0; 4], |d| {
                         let c = at(d, i, 4);
                         [c[0], c[1], c[2], c[3]]
@@ -1184,6 +1236,7 @@ impl Builder<'_> {
                         normal: flip(normal),
                         tangent,
                         uv,
+                        uv1,
                         color,
                         joints,
                         weights,
@@ -1437,9 +1490,26 @@ impl Builder<'_> {
         let Some(info) = info else {
             return Ok(None);
         };
-        if info.tex_coord != 0 {
-            self.ignored.0.insert("second texture coordinates");
-        }
+        let transform = info.extensions.transform.as_ref();
+        let set = match transform
+            .and_then(|t| t.tex_coord)
+            .unwrap_or(info.tex_coord)
+        {
+            0 => 0,
+            1 => 1,
+            _ => {
+                // Drawn with the first set, as before the second was read.
+                self.ignored
+                    .0
+                    .insert("texture coordinate sets past the second");
+                0
+            }
+        };
+        let reference = |texture: usize| TextureRef {
+            texture,
+            set,
+            transform: transform.map_or(UV_IDENTITY, TextureTransform::matrix),
+        };
         let Some(image) = self.doc.textures.get(info.index).and_then(|t| t.source) else {
             // A texture with no image (or only an extension's): drawn without it.
             self.ignored
@@ -1448,7 +1518,7 @@ impl Builder<'_> {
             return Ok(None);
         };
         if let Some(&built) = self.texture_of.get(&(image, srgb)) {
-            return Ok(Some(TextureRef { texture: built }));
+            return Ok(Some(reference(built)));
         }
         if self.textures.len() >= MAX_TEXTURES {
             return Err(LoadError::new(format!(
@@ -1498,7 +1568,7 @@ impl Builder<'_> {
         let built = self.textures.len();
         self.textures.push(texture);
         self.texture_of.insert((image, srgb), built);
-        Ok(Some(TextureRef { texture: built }))
+        Ok(Some(reference(built)))
     }
 }
 
