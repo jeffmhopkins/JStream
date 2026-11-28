@@ -271,7 +271,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   item, named by its source and property, or on a scene's camera, by the scene and
   property, a value binding, by its target (a PTZ axis as the camera and axis, `Wide
   Zoom`, ADR-0209; a mute or visibility switch as `Mic Mute` or `Logo Visible`,
-  ADR-0207), or a channel's input
+  ADR-0207, a filter's on/off as its owner and kind, `Cam Blur On`), or a channel's input
   ([ADR-0183](../../docs/adr/0183-virtual-control-channels.md)), by the channel's name or
   else its ID), a reader naming the sender winning a
   slot over one naming any, a slot read twice taking `+N`, cut to 40 bytes. The engine
@@ -514,7 +514,9 @@ Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
   colour, metallic, roughness and glow strength, or by material its glow, as it draws
   it. Nothing is stored. A `replace` modifier (ADR-0203) sets a light's or a sky's
   number the same way; a model's materials take none, since their own values are the
-  model's. A painting `data` modifier sets a light's colour, a
+  model's, except the glow strength, whose own value is 1
+  (`MaterialDrive::set_emissive_strength`,
+  [ADR-0260](../../docs/adr/0260-a-replace-sets-a-models-glow-strength.md)). A painting `data` modifier sets a light's colour, a
   model's colour or a material's glow colour instead (`MaterialDrive::set_color` and
   `set_emissive`), and an effect's colour setting the same way (`driven.rs`).
 - **Value bindings** (`value_bindings.rs`,
@@ -2724,6 +2726,10 @@ canvas its box is in, a step of 64, 96, 128 and so on each way, unless filters r
 it, it draws a surface, its camera has depth of field or its box can't be told
 (`model_window`, `GpuModel::seen_box`,
 [ADR-0251](../../docs/adr/0251-a-models-layer-holds-only-its-part-of-the-canvas.md)).
+`claim_layers`, which runs after the models are drawn, keeps such a layer and its depth
+at the size they have. Claimed at the box's size, they would be replaced by blank layers
+of the whole canvas and the model would not show
+(`a_small_model_draws_live_as_a_snapshot_does_from_every_side`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
 ([ADR-0259](../../docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)); a model alone keeps
