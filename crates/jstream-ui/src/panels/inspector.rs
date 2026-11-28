@@ -592,7 +592,7 @@ pub fn Inspector() -> impl IntoView {
                 <div class="inspector">
                     <div class="inspector-top">
                         <ItemHeader item=item.clone() />
-                        <ItemSourceProblem item=item.clone() />
+                        {view! { <ItemSourceProblem item=item.clone() /> }.into_any()}
                         <TabStrip tab=tab scene=scene.clone() item=item.clone() />
                     </div>
                     <Placement scene=scene.clone() item=item.clone() linked=linked tab=tab />

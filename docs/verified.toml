@@ -7080,7 +7080,7 @@ stamp = { hash = "b3:0c768a21be15de21" }
 stamp = { hash = "b3:3adcff769a347c8c" }
 
 ["CRATE-jstream-ui#build"."body"]
-stamp = { hash = "b3:62e74973e55c9e88", by = "agent:help-about", note = "Re-read: Cargo.toml now takes version.workspace; index.html copies apps/jstream-desktop/icons/icon.png into dist as icon.png (copy-file) and links it as the favicon; the dist contents paragraph names it; built locally with trunk 0.21.14 and the dist holds icon.png" }
+stamp = { hash = "b3:aa0a84702c880250", by = "agent:claude", note = "added build.rs's 4 MiB wasm stack and why, and build.rs to the covers" }
 
 ["CRATE-jstream-ui#build"."dep:docs/adr/0045-leptos-web-ui.md"]
 stamp = { hash = "b3:b0a2a9cd68f6facd" }
@@ -7090,6 +7090,9 @@ stamp = { hash = "b3:af6a2f05c03972d9", by = "agent:look-around-thread", note = 
 
 ["CRATE-jstream-ui#build"."file:crates/jstream-ui/Trunk.toml"]
 stamp = { hash = "b3:f87a888e55181fde" }
+
+["CRATE-jstream-ui#build"."file:crates/jstream-ui/build.rs"]
+stamp = { hash = "b3:454674563c4457c7", by = "agent:claude", note = "added build.rs's 4 MiB wasm stack and why, and build.rs to the covers" }
 
 ["CRATE-jstream-ui#build"."file:crates/jstream-ui/index.html"]
 stamp = { hash = "b3:67cb3de4e6103ee0", by = "agent:help-about", note = "Re-read: Cargo.toml now takes version.workspace; index.html copies apps/jstream-desktop/icons/icon.png into dist as icon.png (copy-file) and links it as the favicon; the dist contents paragraph names it; built locally with trunk 0.21.14 and the dist holds icon.png" }
@@ -7332,7 +7335,7 @@ stamp = { hash = "b3:5200ad1639fb5998", by = "agent:claude", note = "A folder re
 stamp = { hash = "b3:37432ca6939a64aa", by = "agent:issues-thread", note = "Edited EditDrag paragraph: after a refused live.set the drag sends no more, so the refusal shows once" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/inspector.rs"]
-stamp = { hash = "b3:df257482b3caf85b", by = "agent:claude", note = "Added the Failed/Partial badges on Sources rows and SourceProblemNote in the Inspector and Properties dialog." }
+stamp = { hash = "b3:1a694d36c420f6b7", by = "agent:claude", note = "the Failed/Partial badge is now SourceProblemBadge, boxed, and the notes are boxed views; the design text still holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/item_map.rs"]
 stamp = { hash = "b3:7865b772a80c17d7", by = "agent:claude-mapping-ui", note = "Updated Controller learn, Map control, Mapping mode and Mapping targets for the mode per mapping, one override and any offsets per target, set_enabled, the Audio tab, row_context on number fields and default_prevented, something_in_front, pointer capture and pointercancel, and ui_scale::pointer for the row menu and the drag; read each against the code" }
@@ -7449,10 +7452,10 @@ stamp = { hash = "b3:e8d609d4e58acdbf", by = "agent:show-docs", note = "Added th
 stamp = { hash = "b3:6214130ac830b4e0", by = "agent:show-integrator", note = "This branch's Show design notes now cite ADR-0215 and ADR-0216; the mixer strip's name carries a source's audio next to the train's EditDrag faders. Merged the alpha.13 train (#1745): Mappings and PTZ panels, live drags (EditDrag, ADR-0213), sequence triggers in the Scenes menu, and their styles. Re-read: holds. | kept from the merged side: Added the Shows bullet: one ShowView/RunView view-model (wire.rs) that every view is a function of; ShowPanel kept by the shell for the Inspector's Show page; every edit one show.set from pure functions (edits.rs, inspect_edits.rs) with commit sending nothing on no change; ripple from lengths; a drag as Grab + gesture::dragged with the Snapper, drawn as ShowPanel::preview and sent on release, Escape drops it; Carry from the Scenes panel; uri-list and host::on_file_drop file drops as one batch (drop::plan_drop); media length not yet known; Next monitor as the canvas's Monitor (still = one-frame stream); --show-* tokens. Workspace bullet now lists Channels, Sequence and Show; Studio mode names Monitor. app.rs, dock.rs, workspace.rs, scenes.rs, inspector.rs, events.rs, host.rs, store.rs and the Show styles in style.css re-read against these." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/source_properties.rs"]
-stamp = { hash = "b3:ff195a35cf0bca49", by = "agent:claude", note = "Added the Failed/Partial badges on Sources rows and SourceProblemNote in the Inspector and Properties dialog." }
+stamp = { hash = "b3:e2c9e85a96b616ae", by = "agent:claude", note = "the Failed/Partial badge is now SourceProblemBadge, boxed, and the notes are boxed views; the design text still holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:7e1a148cf3492b76", by = "agent:claude", note = "Added the Failed/Partial badges on Sources rows and SourceProblemNote in the Inspector and Properties dialog." }
+stamp = { hash = "b3:061de0dd950d9f14", by = "agent:claude", note = "the Failed/Partial badge is now SourceProblemBadge, boxed, and the notes are boxed views; the design text still holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/stats.rs"]
 stamp = { hash = "b3:39b2900e7da4d722", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
@@ -7698,7 +7701,7 @@ stamp = { hash = "b3:5200ad1639fb5998", by = "agent:claude", note = "Re-read: th
 stamp = { hash = "b3:37432ca6939a64aa", by = "agent:issues-thread", note = "gesture.rs stops sending live values after the first refusal; purpose holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/inspector.rs"]
-stamp = { hash = "b3:df257482b3caf85b", by = "agent:claude", note = "Added SourceProblems to what the store keeps, from source.sizes and source.size_changed." }
+stamp = { hash = "b3:1a694d36c420f6b7", by = "agent:claude", note = "the problem badge became its own component and the notes are boxed; behaviour unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/item_map.rs"]
 stamp = { hash = "b3:7865b772a80c17d7", by = "agent:claude-mapping-ui", note = "The purpose bullets name the same modules; map_target.rs and map_control.rs gained modes, Bypass and the Audio tab, which the design entries describe; re-read against the changed files, holds" }
@@ -7815,10 +7818,10 @@ stamp = { hash = "b3:e8d609d4e58acdbf", by = "agent:show-docs", note = "Added th
 stamp = { hash = "b3:6214130ac830b4e0", by = "agent:show-integrator", note = "This branch adds prompter.rs, carry_source, show.pause and show.seek to the Show bullet, with ADRs 0215 and 0216; Merged the alpha.13 train (#1745): Mappings and PTZ panels, live drags (EditDrag, ADR-0213), sequence triggers in the Scenes menu, and their styles. Re-read: the Show bullet and the train's bullets both hold. | kept from the merged side: Added the Show bullet (panels/show/, ADR-0210: files, ShowPanel provided by the shell, what each module does, pure functions tested natively, show.set/show.delete with a media drop's source/scene/folder/item batch, show.play/stop/continue/back/go_to/arm, state.get shows, studio.get show, show.changed). Updated Dock (Show layout, stored dock gains it, save_as_new's first free My layout N), Workspace (Next monitor pane), Store (Collection::shows, Studio::show), events.rs action_text, Canvas (generic Monitor). host.rs on_file_drop bullet re-read and holds; lib.rs Docs line gains UI-FEATURES#show." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/source_properties.rs"]
-stamp = { hash = "b3:ff195a35cf0bca49", by = "agent:claude", note = "Added SourceProblems to what the store keeps, from source.sizes and source.size_changed." }
+stamp = { hash = "b3:e2c9e85a96b616ae", by = "agent:claude", note = "the problem badge became its own component and the notes are boxed; behaviour unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:7e1a148cf3492b76", by = "agent:claude", note = "Added SourceProblems to what the store keeps, from source.sizes and source.size_changed." }
+stamp = { hash = "b3:061de0dd950d9f14", by = "agent:claude", note = "the problem badge became its own component and the notes are boxed; behaviour unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/stats.rs"]
 stamp = { hash = "b3:39b2900e7da4d722", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -9615,7 +9618,7 @@ stamp = { hash = "b3:44587926fc590102", by = "agent:claude-ui-features", note = 
 stamp = { hash = "b3:12d149b4bf1cd977", by = "agent:claude", note = "PropertiesDialog::open_filters and SceneDialog::open_filters open DL-02/DL-03 on the Filters segment; DL-02 already says Properties… in the item menus opens it and DL-03 shows the chain; re-read, holds | kept from the merged side: Re-read after real_lens's doc comment gained the cap note (review N2); the Real lens description still holds." }
 
 ["UI-FEATURES#dialogs"."file:crates/jstream-ui/src/panels/source_properties.rs"]
-stamp = { hash = "b3:ff195a35cf0bca49", by = "agent:claude", note = "DL-02's Properties dialog shows the source problem note, described in IN-13; the rows still hold." }
+stamp = { hash = "b3:e2c9e85a96b616ae", by = "agent:claude", note = "the Properties dialog's note is boxed; it shows the same callout" }
 
 ["UI-FEATURES#docking"."body"]
 stamp = { hash = "b3:a626a35cd0d7a0b1", by = "agent:claude-seq-names", note = "DK-10 now says the Sequence panel's sizes ride with the dock outside any layout; the rest checked against dock.rs" }
@@ -9675,7 +9678,7 @@ stamp = { hash = "b3:43d7d2caa0d5c7df", by = "agent:issues-thread", note = "Re-r
 stamp = { hash = "b3:4f9a9debbe08ab01", by = "agent:claude", note = "Added IN-13, the source problem note under the Inspector's header and in Properties." }
 
 ["UI-FEATURES#inspector"."file:crates/jstream-ui/src/panels/inspector.rs"]
-stamp = { hash = "b3:df257482b3caf85b", by = "agent:claude", note = "Added IN-13, the source problem note under the Inspector's header and in Properties." }
+stamp = { hash = "b3:1a694d36c420f6b7", by = "agent:claude", note = "the Inspector's note is boxed; IN-13 unchanged" }
 
 ["UI-FEATURES#inspector"."file:crates/jstream-ui/src/panels/properties.rs"]
 stamp = { hash = "b3:d7dc35a103517112", by = "agent:claude-audio-picker", note = "The Properties form picks an audio input's or desktop audio's device from the engine's list; edited" }
@@ -9726,7 +9729,7 @@ stamp = { hash = "b3:650e83c6b77d0d26", by = "agent:claude", note = "Added OB-13
 stamp = { hash = "b3:2b7aa2fc5f25f12a", by = "agent:scene-folders", note = "Re-read: labels.rs gained a TimelineInfo literal field and store.rs plan_summary a sequence count; the objects rows describe neither; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:7e1a148cf3492b76", by = "agent:claude", note = "Added OB-13, the Failed and Partial badges on Sources rows." }
+stamp = { hash = "b3:061de0dd950d9f14", by = "agent:claude", note = "the Sources badge is a component of its own; OB-13 unchanged" }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/tree.rs"]
 stamp = { hash = "b3:c4c082d984b5bb6d", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): re-read against style.css with the train's rules plus this branch's user-select list (with a[href], .settings-error, .toast, .about-facts dd), the flush .dropdown and the .new-band strip; nothing in this section changes. | kept from the merged side: Re-read against style.css: the change turns user-select off on body and back on for text fields and readable text, stretches .top-menu to the bar's height and hangs .dropdown flush under it with square top corners; nothing in this section changes." }

@@ -2341,7 +2341,7 @@ is not a view of the show.
 <a id="build"></a>
 ## Build
 <!-- @section
-covers = ["crates/jstream-ui/index.html", "crates/jstream-ui/Trunk.toml", "crates/jstream-ui/Cargo.toml", "crates/jstream-ui/src/main.rs"]
+covers = ["crates/jstream-ui/index.html", "crates/jstream-ui/Trunk.toml", "crates/jstream-ui/Cargo.toml", "crates/jstream-ui/build.rs", "crates/jstream-ui/src/main.rs"]
 depends_on = ["docs/adr/0045-leptos-web-ui.md"]
 -->
 
@@ -2376,6 +2376,13 @@ section, and over the server's size limit for a UI file
 get a 500. A release build keeps its own profile. The UI installs no panic hook, so a
 panic shows in the browser console only as `RuntimeError: unreachable`, with no message
 or location; in a debug build its stack frames are unnamed (`wasm-function[N]`) too.
+
+`build.rs` links the `.wasm` with a 4 MiB stack (`-zstack-size`) in place of the
+linker's 1 MiB. An unoptimised build keeps each view's state in large frames, and
+mounting the whole studio after a connect ran past 1 MiB, which shows in the console as
+`RuntimeError: memory access out of bounds` and leaves the page without its header. A
+link argument from a build script holds under a `RUSTFLAGS` that CI sets, which would
+replace a `.cargo` config's `rustflags`.
 
 CI's `wasm` job builds the UI this way on every PR, with trunk and the `wasm-bindgen`
 CLI downloaded at pinned versions and checked against pinned SHA-256 sums, and runs

@@ -597,10 +597,11 @@ pub fn Sources() -> impl IntoView {
             }
         };
         // A source that failed to start, or shows its file only in part, says so on its
-        // row: the badge's tip is the engine's reason, which names the file.
+        // row: the badge's tip is the engine's reason, which names the file. A component
+        // of its own, boxed, so the row's view stays small on the stack.
         let problem_badge = {
             let id = source_id.clone();
-            move || studio.problems.with(|p| p.get(&id).cloned())
+            move || view! { <SourceProblemBadge source_id=id.clone() /> }.into_any()
         };
         let key = item_id.to_string();
         // A nested scene's item is selected in its own scene, which the panel then shows,
@@ -933,25 +934,7 @@ pub fn Sources() -> impl IntoView {
                 {move || page_badge().map(|tip| view! {
                     <span class="page-api-badge" title=tip.clone() aria-label=tip>"API"</span>
                 })}
-                {move || problem_badge().map(|problem| {
-                    let failed = matches!(problem, SourceProblem::Failed(_));
-                    let tip = if failed {
-                        format!("Failed to load: {}", problem.text())
-                    } else {
-                        problem.text().to_owned()
-                    };
-                    view! {
-                        <span
-                            class="source-problem-badge"
-                            class:failed=failed
-                            title=tip.clone()
-                            aria-label=tip
-                            role=failed.then_some("alert")
-                        >
-                            {if failed { "Failed" } else { "Partial" }}
-                        </span>
-                    }
-                })}
+                {problem_badge}
                 <button
                     type="button"
                     class="hov tree-tool eye"
@@ -1323,6 +1306,37 @@ fn step_trail(c: &Collection, trail: &mut Vec<SceneId>, from: Option<&SceneId>, 
         trail.push(from.clone());
     } else {
         trail.clear();
+    }
+}
+
+/// A source's "Failed" or "Partial" badge on its row, with the engine's reason as its tip
+/// (protocol 0.202). Nothing while the source has no problem.
+#[component]
+fn SourceProblemBadge(source_id: SourceId) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    move || {
+        studio
+            .problems
+            .with(|p| p.get(&source_id).cloned())
+            .map(|problem| {
+                let failed = matches!(problem, SourceProblem::Failed(_));
+                let tip = if failed {
+                    format!("Failed to load: {}", problem.text())
+                } else {
+                    problem.text().to_owned()
+                };
+                view! {
+                    <span
+                        class="source-problem-badge"
+                        class:failed=failed
+                        title=tip.clone()
+                        aria-label=tip
+                        role=failed.then_some("alert")
+                    >
+                        {if failed { "Failed" } else { "Partial" }}
+                    </span>
+                }
+            })
     }
 }
 
