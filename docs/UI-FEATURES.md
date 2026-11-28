@@ -71,11 +71,11 @@ real UI shows the engine's real state instead.
 | [Transitions](#transitions) | 6 | 6 | 0 | 0 | 0 | 0 |
 | [Stream stats, live chat and agent activity](#live-panels) | 4 | 1 | 1 | 0 | 2 | 0 |
 | [Channels and sequences](#automation) | 10 | 1 | 9 | 0 | 0 | 0 |
-| [Mappings](#mappings) | 3 | 0 | 3 | 0 | 0 | 0 |
+| [Mappings](#mappings) | 4 | 1 | 3 | 0 | 0 | 0 |
 | [PTZ cameras](#ptz) | 5 | 5 | 0 | 0 | 0 | 0 |
 | [Show panel](#show) | 22 | 12 | 4 | 0 | 5 | 1 |
 | [Keyboard](#keyboard) | 8 | 7 | 0 | 0 | 0 | 1 |
-| **Total** | **191** | **154** | **22** | **0** | **10** | **5** |
+| **Total** | **194** | **157** | **22** | **0** | **10** | **5** |
 <!-- @generated end ui-summary -->
 
 [Beyond the prototype](#beyond) lists what the real UI has that the prototype doesn't, and
