@@ -79,9 +79,11 @@ Contents ([Design](#design) explains the choices):
   check runs there. Nothing is downloaded. The comparison is tested natively.
 - **Dock** (`dock.rs`): `Dock`, the model of which panel sits where: the `Zone`s
   around the canvas, four inner ones and each outer `Edge`'s bands, as many as are in
-  use, each holding `Group`s of tabbed `PanelId`s, the zones' sizes, and
+  use, each holding `Group`s of tabbed `PanelId`s, the zones' sizes,
   the saved layouts (`Layout`, with Editing, Live and Show built in; a stored dock
-  that predates one gains it). Every change goes
+  that predates one gains it), and the Sequence panel's names column and row height
+  (`SequenceSizes`, kept with the dock but in no layout; a stored dock without them
+  starts them at their defaults). Every change goes
   through it (`place`, `close`, `toggle`, `click_tab`, `resize_zone`, `resize_between`,
   `save_as_new`, which takes the first "My layout N" no saved layout has, `apply`,
   `reset`), and it reads and writes itself as JSON. Tested
@@ -286,6 +288,11 @@ Contents ([Design](#design) explains the choices):
   and each row's Edit, `open`, over the crate's `automation.rs`, every driver that changes
   a scene by itself with what it reaches, tested natively, and `saved_fields.rs`, the test
   that every saved field names where the app shows it),
+  channel names read as paths (`channel_path.rs`: a name's parts, a setting's path that
+  names a channel made for it, and the Sequence panel's lane groups, tested natively),
+  the Sequence panel's grips and folds (`seq_layout.rs`: the names column's and the
+  rows' `Grip`s over the dock's `SequenceSizes`, and `SeqFolds`, the folded lane groups
+  kept in the browser's storage, stored form tested natively),
   the Sequence panel's zoom bar (`seq_zoom.rs`: the Show panel's `Viewport` over a
   sequence counted as one length, each time column's frame and the ruler's step tested
   natively),

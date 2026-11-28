@@ -666,7 +666,14 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   times its column with 0.2 s ticks and a thumb under a third of the bar, a
   double-click on the zoomed lane at half a second adds a point at 0.5 s, a
   double-click on the bar fits the ruler to its column again, and Ctrl+wheel over the
-  lanes zooms in.
+  lanes zooms in. Lanes on channels named `Ship.Cabin.Light`, `Ship.Cabin.Door`,
+  `Ship.Engine.Glow` and `Stage power` sit under Ship (3 lanes) and Cabin (2 lanes),
+  reading Light, Door, Engine.Glow and Stage power; folding Cabin hides its lanes and keeps
+  the fold in the browser's storage, and folding Ship hides Cabin's header too. The
+  names column's grip drags it from 220 to 320 px, a lane's foot drags every row from
+  52 to 92 px and down to 20 px, where the meter line hides; the dock in the browser's
+  storage holds both, ArrowLeft and Home step and reset the column, and a reload keeps
+  the sizes.
 - **Scene transitions** (`transitions.spec.js`): a scene row's Transition in submenu
   checks "Default (Cut)", lists the Cut preset with its kind, and sends
   `scene.set_transitions`, and Manage presets… shows the Transitions tab; a double click

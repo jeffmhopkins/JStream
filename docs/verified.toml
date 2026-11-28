@@ -219,7 +219,7 @@ stamp = { hash = "b3:813757b8f56afa0e", by = "agent:aa-thread", note = "Edited t
 stamp = { hash = "b3:d8980baa4f07826b", by = "agent:effects-perf", note = "Re-read against cheaper depth bloom, ambient occlusion and volumetric fog shaders and a per-filter bench: the pipeline's steps, the compositor's passes, the view depth a depth-reading scene filter gets (one more draw into a half-float 1/w layer) and how filters draw into Rgba16Float layers are as described; only the work inside three filters' fragment shaders changed." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/README.md"]
-stamp = { hash = "b3:be30951a8eab05a4", by = "agent:claude", note = "MaterialDrive gains set_emissive_strength for a replace on glow strength (ADR-0260); the pipeline stages described here are unchanged; merged main's #1838 (shared 3D pass, its own ADR-0259), which doesn't touch material drives, so this ADR is ADR-0260 | kept from the merged side: Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
+stamp = { hash = "b3:52acac7623fc59d3", by = "agent:claude-3d-review", note = "The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/composite.rs"]
 stamp = { hash = "b3:180ad23d23def296", by = "agent:grok", note = "Two or more sharing models draw into the scene depth; one model and a filtered model keep a layer and its view depth. | kept from the merged side: Model texture text now says each slot's source goes on the parts it names by material, node or mesh (ADR-0250)" }
@@ -243,7 +243,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the model-depth sentences. Opaque models share one Depth32Float and hide each other per pixel; blended and additive models test without writing; cards test every occluder (ADR-0256)." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:2535234f0da46e32", by = "agent:triage-n0lh12", note = "comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model | kept from the merged side: Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
+stamp = { hash = "b3:82ca29551102d22c", by = "agent:claude-3d-review", note = "The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Step 4 text now says an encode target is a native NV12 texture or a two-plane R8Unorm/Rg8Unorm frame over one surface (Metal), the pass writing plane views or the two textures, and the submit handing its textures back in PRESENT; matches convert/mod.rs | kept from the merged side: Re-read the SubmitLock and timestamp-span paragraphs: staging, locking and the spans' command buffers are untouched; the count sits beside each submit. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The sentence on units timed one frame in four, each submit of a unit's work bracketed by timestamps, still holds and now covers the conversion and readback submits" }
@@ -615,7 +615,7 @@ stamp = { hash = "b3:8a958c63a1001f5a", by = "agent:claude", note = "Changed the
 stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: replaced 'a 3D model's layer isn't blurred' with ADR-0165's model depth of field: colour and view depth drawn first, four passes gathering neighbours whose blur reaches each pixel; the model draw, lights and placement text still hold" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:5f2d882d1847e60a", by = "agent:claude", note = "MaterialDrive gains set_emissive_strength for a replace on glow strength (ADR-0260); the pipeline stages described here are unchanged; merged main's #1838 (shared 3D pass, its own ADR-0259), which doesn't touch material drives, so this ADR is ADR-0260 | merge: merge of #1840 only fixes doc comments (draw_model's doc in model/mod.rs, ADR-0251 cites); nothing in these sections changes | kept from the merged side: Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer | kept from the merged side: comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model" }
+stamp = { hash = "b3:6912933055048268", by = "agent:claude-3d-review", note = "The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:ed0194c9ccfe4a03", by = "agent:claude", note = "Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
@@ -630,7 +630,7 @@ stamp = { hash = "b3:7837a207c79e93c5", by = "agent:claude", note = "ADR-0197: a
 stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited the 3D model paragraph: drawn multisampled with the switches' samples, resolved before filters, 4 until set (ADR-0242); re-read the Windows path, model and depth parts against render's model/msaa.rs, gpu.rs and the platform device features change." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:aab3168f0bab0aea", by = "agent:claude", note = "MaterialDrive gains set_emissive_strength for a replace on glow strength (ADR-0260); the pipeline stages described here are unchanged; merged main's #1838 (shared 3D pass, its own ADR-0259), which doesn't touch material drives, so this ADR is ADR-0260 | kept from the merged side: Updated for ADR-0259: opaque write only for full-opacity normal items, faded/additive models all transparent, other blends keep a layer" }
+stamp = { hash = "b3:7532e53428b9deb7", by = "agent:claude-3d-review", note = "The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:367528b84f143e21", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
@@ -735,7 +735,7 @@ stamp = { hash = "b3:f76069f4cf4f12b3", by = "agent:grok", note = "Re-read the n
 stamp = { hash = "b3:2b4214c09fe65f25", by = "agent:claude", note = "This branch: tools.snap changes only via the record kind's folder and set_path's doc. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds. | merge: Main's #1846 changed tools.snap for filter_enabled; it merged cleanly beside this PR's folder text; holds. | kept from the merged side: #1819: FilterEnabled's doc comment reworded (a switch like ADR-0207's, since 0.198) after dropping the edit to accepted ADR-0207; snapshots regenerated; section still holds | merge: merged #1838, which took protocol 0.198 (source.sizes lists a model's named objects); this PR's filter_enabled moves to 0.199 in version.rs, the versions opening, bindings, compatibility and doc comments, with snapshots regenerated over both" }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/design.rs"]
-stamp = { hash = "b3:98ac416ebdc36dd8", by = "agent:claude", note = "design.rs gained the region guidance; ARCH mcp states nothing about model settings" }
+stamp = { hash = "b3:3158ce44de84a0d0", by = "agent:claude-seq-names", note = "The MCP guidance gained one sentence on naming channels as paths; nothing about the server's shape changed" }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/error.rs"]
 stamp = { hash = "b3:824842188b289238" }
@@ -2223,7 +2223,7 @@ stamp = { hash = "b3:a62400ef2b0e1ee2", by = "agent:claude", note = "Only jtunne
 stamp = { hash = "b3:d87fd2319e11c1bc", by = "agent:claude", note = "Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:434c9b9381eb524c", by = "agent:claude", note = "Re-read against the claim_layers change in snapshot.rs: the section lists snapshot.rs's role only, which a layer-size fix for windowed model layers doesn't change | merge: Merge of main brought in #1838's snapshot.rs changes (shared 3D pass, objects); the section's description of snapshot.rs still holds | merge: Merge of main brought in #1840, which only moves and rewords draw_model's doc comment in snapshot.rs; the section still holds | kept from the merged side: Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged | kept from the merged side: comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model" }
+stamp = { hash = "b3:8c5c52bd0220f944", by = "agent:claude-3d-review", note = "snapshot.rs changed only in draw_view_depth, depth_models and the sharing check renamed scene_shares; the section's list of what snapshot.rs holds is unchanged" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot/groups.rs"]
 stamp = { hash = "b3:21fd4f392d245f9c", by = "agent:issues-thread", note = "3D group paragraph edited: a group shares a scene's space once (a second item draws it flat), nesting counted in groups, a legacy-transform child boxed by groups::legacy_box, and a transition's ends kept in group space (TrackGroups) and placed each frame by sample_track/groups::resolved_track with the group's live values and motion; matches place_items, visuals_into, layer_pose and fill_tracks" }
@@ -2610,7 +2610,7 @@ stamp = { hash = "b3:dd9dbcda681737d4", by = "agent:claude", note = "Re-stamped 
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-stamped after the train merges dropped this PR's stamp. Re-read the audio clip paragraph and test list against show_audio.rs, shows.rs and tests/shows.rs: opacity-0 show-audio items for when_shown or media sources, seeks, the floor, live values under gestures and bindings, hand takeover, the release on stop, a clip on a second track keeping its source up, and no faders moved in rehearsal. | kept from the merged side: Re-read: tests/shows.rs changed only by folder: None in a TimelineInfo literal; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#snapshots"."body"]
-stamp = { hash = "b3:0a6cb0bfd3e49ea1", by = "agent:claude", note = "Re-read the windowed model layer paragraph (ADR-0251) against the claim_layers fix: added that claim_layers keeps a windowed model layer and its depth at their size, and named the regression test | merge: Merge of main brought in #1838 (shared-pass fixes, ADR-0259 link, model objects) and #1839 (jtunnel); re-read the section and the windowed-layer claim note still holds alongside them | kept from the merged side: Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged" }
+stamp = { hash = "b3:0b5424edcdcd9920", by = "agent:claude-3d-review", note = "Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
 
 ["CRATE-jstream-core#snapshots"."dep:crates/jstream-protocol/README.md#filters"]
 stamp = { hash = "b3:e29de3cf1d63fcb3", by = "agent:claude-settings", note = "This branch: one set of blend modes and a project blending space (ADR-0126, protocol 0.101, schema 12). r2 N1: the _srgb modes' range now reads 0.75 to 0.100, the last version before 0.101, in the BlendMode doc and the protocol README (schema snapshot regenerated)." }
@@ -2625,7 +2625,7 @@ stamp = { hash = "b3:194faaebd60d25f3", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:3a4b70d1f92163a7", by = "agent:claude-audio-picker", note = "Audio sources: an audio_input with a device records Input, desktop_audio with a device records OutputLoopback, without one DefaultOutputLoopback; edited" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/chain.rs"]
-stamp = { hash = "b3:ccb7dcbc2295f40d", by = "agent:claude", note = "Checked chain.rs's diff (folder: false on a test output) and searched the section for recording outputs and paths; nothing it states changed. | merge: Main's #1838 changed snapshot.rs and chain.rs for model objects and ADR-0259, which main's text covers; this PR changed nothing here; re-read the opening, holds. | merge: Main's #1847 adds a small model's layer surviving the frame's layer claim (chain.rs, snapshot.rs) and its README sentence; re-read, this PR changes nothing here, holds. | kept from the merged side: Re-read against ADR-0259: shared models draw in linear light; the bloom test now uses built-in shapes; a faded or additive model writes no depth; a model whose blend reads under it keeps its layer; program's layer only when its scene shares | kept from the merged side: Re-read the windowed model layer paragraph (ADR-0251) against the claim_layers fix: added that claim_layers keeps a windowed model layer and its depth at their size, and named the regression test | merge: Merge of main brought in #1838 (shared-pass fixes, ADR-0259 link, model objects) and #1839 (jtunnel); re-read the section and the windowed-layer claim note still holds alongside them" }
+stamp = { hash = "b3:5c3dd3c2e5543d2b", by = "agent:claude-3d-review", note = "Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/effect_packs.rs"]
 stamp = { hash = "b3:2dea51e38948ab0c", by = "agent:lane-d", note = "Main→wave sync. This branch only merged; the merge brought #1264 (one shared engine GPU context, snapshots draw pages and captures), #1411, #1414 and #1438 (pack and shader-source kinds follow renames; undo conflicts), #1395 and #1401 (shader source from Add source), #1416 (browser pages follow the program fps), #1408, #1409 and #1425 (render bounds and mips), #1391 (still's decoded copy released), #1397, #1400 (ADR-0143), #1434 (readback thread) and #1443 (TCP_NODELAY). Re-read against the merged inputs: the wave's text and main's auto-merged edits both still hold | kept from the merged side: Extended the upgrade paragraph to shader sources (Migration, ShaderSource::migrate, live sync after) and said a shader source loads before its pack verbatim; checked against effect_packs.rs, engine.rs and the new test; dropped the not-yet line for sources. | merge: Merged main after #1411 squash-landed: main now holds #1411's filter-only version of this section; this branch's #1414 text (builtin sources of a missing kind load verbatim and follow renames through upgrade_kinds, with #1411's r1 fixes carried to sources) replaces it. Re-read against the merged code | kept from the merged side: Replaced 'not migrated yet' with the upgrade: older-version settings through Effect::migrate, fitted to the kind, newer ones kept, one revision with state.changed from client engine, saved, logged in undo history; checked against install_effects and Graph::upgrade_filters." }
@@ -2652,7 +2652,7 @@ stamp = { hash = "b3:413aa99979862ab5", by = "agent:claude-timelines", note = "A
 stamp = { hash = "b3:5ae57d8cd8b5fcc1", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to snapshot.rs, chain.rs, effect_packs.rs, pack_store.rs, pack_source.rs, filter_assets.rs, live.rs, audio_sources.rs, forget.rs, kinds.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#filters, README.md#geometry, matching what it relies on" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:434c9b9381eb524c", by = "agent:claude", note = "Re-read the windowed model layer paragraph (ADR-0251) against the claim_layers fix: added that claim_layers keeps a windowed model layer and its depth at their size, and named the regression test | merge: Merge of main brought in #1838 (shared-pass fixes, ADR-0259 link, model objects) and #1839 (jtunnel); re-read the section and the windowed-layer claim note still holds alongside them | merge: Merge of main brought in #1840, which only moves and rewords draw_model's doc comment in snapshot.rs; the section still holds | kept from the merged side: Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged | kept from the merged side: comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model" }
+stamp = { hash = "b3:8c5c52bd0220f944", by = "agent:claude-3d-review", note = "Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot/probes.rs"]
 stamp = { hash = "b3:59f7faf81423e628", by = "agent:claude", note = "Model maps paragraph now says texture slots resolve one picture each into ModelMaps::textures (ADR-0250); nested pass-through text checked for the 180-degree/flip case" }
@@ -2754,7 +2754,7 @@ stamp = { hash = "b3:50e82dc508a130ff", by = "agent:claude", note = "re-read aft
 stamp = { hash = "b3:85d6d3d377d6c4d2", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#snapshots"]
-stamp = { hash = "b3:0a6cb0bfd3e49ea1", by = "agent:claude", note = "Re-read: the daemon design section says nothing about model layers or claim_layers; the snapshots change (windowed model layers kept at their size) doesn't touch what it describes | merge: The snapshots section it depends on gained #1838's shared-pass text; nothing the daemon design describes changed | kept from the merged side: Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged" }
+stamp = { hash = "b3:0b5424edcdcd9920", by = "agent:claude-3d-review", note = "Its dependency jstream-core#snapshots changed only in how a shared model's view depth is drawn; nothing the daemon's design says depends on that" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#wasm-plugins"]
 stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in full after the train merge. Its stale inputs were core's audit-log and logging sections (mute sentences, MIDI binding debug log), which change nothing it says; its option list names --jtunnel-midi and --ptz-camera, both parsed in args.rs." }
@@ -3456,7 +3456,7 @@ stamp = { hash = "b3:528a4d728be121b6" }
 stamp = { hash = "b3:a772352ba69e809b" }
 
 ["CRATE-jstream-mcp#design"."file:crates/jstream-mcp/src/design.rs"]
-stamp = { hash = "b3:98ac416ebdc36dd8", by = "agent:claude", note = "3D models line (sixteen live textures on a material, node or mesh) still holds; the region is a slot detail design.rs gives" }
+stamp = { hash = "b3:3158ce44de84a0d0", by = "agent:claude-seq-names", note = "design.rs's channel guidance now advises path names (Logo.Opacity) for channels; the section's account of the design guidance still holds" }
 
 ["CRATE-jstream-mcp#design"."file:crates/jstream-mcp/src/error.rs"]
 stamp = { hash = "b3:824842188b289238" }
@@ -3489,7 +3489,7 @@ stamp = { hash = "b3:191a30611fc08381", by = "agent:claude", note = "Server bull
 stamp = { hash = "b3:8a8e9ae67d5d5efb" }
 
 ["CRATE-jstream-mcp#purpose"."file:crates/jstream-mcp/src/design.rs"]
-stamp = { hash = "b3:98ac416ebdc36dd8", by = "agent:claude", note = "design.rs adds texture_region guidance; purpose has no model setting detail" }
+stamp = { hash = "b3:3158ce44de84a0d0", by = "agent:claude-seq-names", note = "Only the channel.set guidance sentence gained the Object.Part.setting naming advice; the crate's purpose is unchanged" }
 
 ["CRATE-jstream-mcp#purpose"."file:crates/jstream-mcp/src/error.rs"]
 stamp = { hash = "b3:824842188b289238" }
@@ -5376,7 +5376,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the composite depth paragraph. Occluders draw first via fs_model, which tests and optionally writes the view-depth texel; blended and additive models only test. The cube/rod test is named." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:2535234f0da46e32", by = "agent:triage-n0lh12", note = "comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model | kept from the merged side: Re-read: shared pass lists every fully drawn normal model's opaque primitives then all transparent ones (faded and additive items wholly transparent); fs_depth keeps the half-opacity limit for private layers; additive_opaque pipeline removed" }
+stamp = { hash = "b3:82ca29551102d22c", by = "agent:claude-3d-review", note = "compositor.rs gained draw_model_blended_depth and model/mod.rs a blended_only flag on draw_depth and has_blended; the pass, depth target and pipeline descriptions here are untouched by that and still hold" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Step 6 says submit transitions both plane textures of a two-plane frame to PRESENT, as convert/mod.rs now does | kept from the merged side: Re-read the submit statements: every submit is made exactly as on main, with a thread-local count beside it. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The composite, resolve, readback and NV12 steps described here are as before" }
@@ -5748,7 +5748,7 @@ stamp = { hash = "b3:8a958c63a1001f5a", by = "agent:claude", note = "Rewrote the
 stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: the depth of field paragraph now says models blur as their layer is drawn, and a new paragraph describes ModelFocus's four passes (tiles, reach, pack, gather) as built in model/focus.rs and focus/*.wgsl; the resource table lists its layers and scratch" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:5f2d882d1847e60a", by = "agent:claude", note = "Driven materials paragraph adds set_emissive_strength, set by a replace modifier and applied before the drives' sum (ADR-0260); rest holds; merged main's #1838 (shared 3D pass, its own ADR-0259), which doesn't touch material drives, so this ADR is ADR-0260 | merge: merge of #1840 only fixes doc comments (draw_model's doc in model/mod.rs, ADR-0251 cites); nothing in these sections changes | kept from the merged side: Re-read: shared pass lists every fully drawn normal model's opaque primitives then all transparent ones (faded and additive items wholly transparent); fs_depth keeps the half-opacity limit for private layers; additive_opaque pipeline removed | kept from the merged side: comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model" }
+stamp = { hash = "b3:6912933055048268", by = "agent:claude-3d-review", note = "compositor.rs gained draw_model_blended_depth and model/mod.rs a blended_only flag on draw_depth and has_blended; the pass, depth target and pipeline descriptions here are untouched by that and still hold" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:ed0194c9ccfe4a03", by = "agent:claude", note = "Re-read: shared pass lists every fully drawn normal model's opaque primitives then all transparent ones (faded and additive items wholly transparent); fs_depth keeps the half-opacity limit for private layers; additive_opaque pipeline removed" }
@@ -5763,7 +5763,7 @@ stamp = { hash = "b3:7837a207c79e93c5", by = "agent:claude", note = "ADR-0197: a
 stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited: resources table gains the multisampled model targets and surface resolve pipeline (model/msaa.rs), Models says prepass and Equal shading are per sample with the colour resolved in-pass, and the surface buffer paragraph says the multisampled surface resolves to the nearest sample (ADR-0242); re-read the model, depth-of-field, surface and adapter parts against model/mod.rs, msaa.rs, compositor.rs and gpu.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:aab3168f0bab0aea", by = "agent:claude", note = "Driven materials paragraph adds set_emissive_strength, set by a replace modifier and applied before the drives' sum (ADR-0260); rest holds; merged main's #1838 (shared 3D pass, its own ADR-0259), which doesn't touch material drives, so this ADR is ADR-0260 | kept from the merged side: Re-read: shared pass lists every fully drawn normal model's opaque primitives then all transparent ones (faded and additive items wholly transparent); fs_depth keeps the half-opacity limit for private layers; additive_opaque pipeline removed" }
+stamp = { hash = "b3:7532e53428b9deb7", by = "agent:claude-3d-review", note = "compositor.rs gained draw_model_blended_depth and model/mod.rs a blended_only flag on draw_depth and has_blended; the pass, depth target and pipeline descriptions here are untouched by that and still hold" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:367528b84f143e21", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
@@ -6144,7 +6144,7 @@ stamp = { hash = "b3:e2466de961093c0f", by = "agent:grok", note = "Re-read where
 stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Added Pixel units (ADR-0211, #1680): px and px/s settings of built-in kinds scaled by the input's texels per extent pixel in VideoFilter::fit before the pass draws, per axis or by the geometric mean, ints rounded, caps kept; border frame_slice, depth kinds and pack effects unscaled; reach in texels, video_filter_outset in extent pixels, pad in texels. Bounded filters now say reach is in input texels." }
 
 ["CRATE-jstream-render#purpose"."body"]
-stamp = { hash = "b3:50ede4ff0214dcfd", by = "agent:claude", note = "Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged" }
+stamp = { hash = "b3:46d729b1c9566f8d", by = "agent:claude-3d-review", note = "Edited: added draw_model_blended_depth beside draw_model_depth; the rest of the view-depth and shared-pass text re-read against compositor.rs and model/mod.rs, where draw_depth only gained a blended_only flag and GpuModel a has_blended" }
 
 ["CRATE-jstream-render#purpose"."dep:crates/jstream-platform/README.md#gpu-frames"]
 stamp = { hash = "b3:554c388c2e28fd56", by = "agent:mac1-vt", note = "upstream GPU-frames and pipeline text changed for macOS encode targets and the planar pair; render's purpose (from #1767) already names Nv12Target::plane_textures and gpu_frame | merge: #1767's merged step 4 says the NV12 pass writes GpuFrame::planar pairs too; render's purpose already says it renders into an encode target's plane views, which covers both, so it holds | merge: The train merge brought only #1767, already merged here; render's purpose says it renders into an encode target's plane views, which covers the planar pair, so it holds | merge: Train merge brought #1765 webcam GPU frames, sampled like capture frames; render's purpose covers them and the plane-view NV12 pass, holds | kept from the merged side: Nv12Converter bullet now lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes; matches convert/mod.rs and the platform's GPU frames section | kept from the merged side: #1767: Nv12Converter bullet lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes, matching convert/mod.rs; merged the train's #1761, whose ARCH On macOS paragraph (Metal interop, planar targets planned) agrees with it | kept from the merged side: ARCH gpu-pipeline gained a macOS paragraph only; render's purpose is unchanged by it | merge: Train merge of #1767 (db1e07a, two-plane NV12 encode targets): re-read; #1767's added lines are present, no text conflicts. | kept from the merged side: Re-read against the GPU-frames and GPU-pipeline edits, which only add macOS webcams as another IOSurface producer; render still imports Bgra8UnormSrgb frames as before, nothing here changes | merge: Train merge brought #1767: render's NV12 pass writes planar pairs too; the purpose text about sampling capture frames on the engine device covers webcam GPU frames, holds" }
@@ -6183,7 +6183,7 @@ stamp = { hash = "b3:a2ad2cd7510d1959", by = "agent:claude", note = "re-applied 
 stamp = { hash = "b3:9047dbc99dbc7ed8", by = "agent:grok", note = "Re-read the 3D model bullet. Layers are still drawn per model and sorted at the centre; the composite now depth-tests them (ADR-0256), so that sort does not pick which surface covers a pixel." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/compositor.rs"]
-stamp = { hash = "b3:2535234f0da46e32", by = "agent:triage-n0lh12", note = "comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model | kept from the merged side: Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged" }
+stamp = { hash = "b3:82ca29551102d22c", by = "agent:claude-3d-review", note = "Edited: added draw_model_blended_depth beside draw_model_depth; the rest of the view-depth and shared-pass text re-read against compositor.rs and model/mod.rs, where draw_depth only gained a blended_only flag and GpuModel a has_blended" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/convert/mod.rs"]
 stamp = { hash = "b3:8876931db8ee6e38", by = "agent:mac1-planar", note = "Nv12Converter bullet now lists Nv12Target::plane_textures and gpu_frame beside nv12_texture and Nv12Planes; matches convert/mod.rs and the platform's GPU frames section | kept from the merged side: lib.rs exports one more function, submits_on_this_thread; the purpose, device opening and SubmitLock text is unchanged by a counter. The change adds a per-thread count of the compositor's own GPU submits (jstream_render::submits_on_this_thread), which each drawer's DrawMeter reads at the end of a frame and profile.get reports as DrawerProfile.submits (protocol 0.174). No submit, pass, lock or frame path changes. Re-read after merging main's alpha.11 train, whose conversion and readback now go through Gpu::submit_work and so are counted there. | kept from the merged side: Nv12Converter::submit and the readback ring's submit now go through Compositor::submit_work, so they carry a unit's timestamps when the drawer names one; compositor.rs gained that one wrapper. Nothing drawn, staged or ordered changes: the same command buffers in the same submits under the same lock. The section's lists of what the crate draws, converts and reads back still hold" }
@@ -6555,7 +6555,7 @@ stamp = { hash = "b3:8a958c63a1001f5a", by = "agent:claude", note = "Depth of fi
 stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: the 3D model bullet now says draw_model blurs a model by its own depth when the camera has depth of field (ADR-0165); view depth and placement bullets unchanged" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:5f2d882d1847e60a", by = "agent:claude", note = "MaterialDrive gains set_emissive_strength (ADR-0260); the crate's purpose and layering are unchanged; merged main's #1838 (shared 3D pass, its own ADR-0259), which doesn't touch material drives, so this ADR is ADR-0260 | merge: merge of #1840 only fixes doc comments (draw_model's doc in model/mod.rs, ADR-0251 cites); nothing in these sections changes | kept from the merged side: Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged | kept from the merged side: comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model" }
+stamp = { hash = "b3:6912933055048268", by = "agent:claude-3d-review", note = "Edited: added draw_model_blended_depth beside draw_model_depth; the rest of the view-depth and shared-pass text re-read against compositor.rs and model/mod.rs, where draw_depth only gained a blended_only flag and GpuModel a has_blended" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:ed0194c9ccfe4a03", by = "agent:claude", note = "Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged" }
@@ -6570,7 +6570,7 @@ stamp = { hash = "b3:7837a207c79e93c5", by = "agent:claude", note = "ADR-0197: a
 stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited: the model paragraph says layers draw multisampled with set_model_antialiasing's count (1 until set, stepping down to what the device draws), colour resolved in-pass, surface resolved to the nearest sample, lit cards single-sampled (ADR-0242); checked against model/mod.rs, msaa.rs, surface_resolve.wgsl, compositor.rs, gpu.rs and the new tests." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:aab3168f0bab0aea", by = "agent:claude", note = "MaterialDrive gains set_emissive_strength (ADR-0260); the crate's purpose and layering are unchanged; merged main's #1838 (shared 3D pass, its own ADR-0259), which doesn't touch material drives, so this ADR is ADR-0260 | kept from the merged side: Re-read: models that share draw into the scene colour and depth per ADR-0259; layer path unchanged" }
+stamp = { hash = "b3:7532e53428b9deb7", by = "agent:claude-3d-review", note = "Edited: added draw_model_blended_depth beside draw_model_depth; the rest of the view-depth and shared-pass text re-read against compositor.rs and model/mod.rs, where draw_depth only gained a blended_only flag and GpuModel a has_blended" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:367528b84f143e21", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
@@ -7245,7 +7245,7 @@ stamp = { hash = "b3:a59d0547f87fcaa0", by = "agent:claude", note = "Device asks
 stamp = { hash = "b3:94249179cbc368d3", by = "agent:release-alpha13", note = "Re-read: a new Design bullet explains chrome.rs (window contextmenu swallow, chrome::swallow, TEXT, selectstart and the captured pointerdown clear, Menus::open leaving text fields to the browser). | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/dock.rs"]
-stamp = { hash = "b3:f9f5b11a318f45c5", by = "agent:release-alpha13", note = "Train fix: dock.rs's doc names Zone::order as plain code instead of an intra-doc link (cargo doc -D warnings); no behaviour change, section re-read and holds." }
+stamp = { hash = "b3:dc71025dacb3bdb8", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/header.rs"]
 stamp = { hash = "b3:7bd88a135f29a611", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
@@ -7298,8 +7298,11 @@ stamp = { hash = "b3:060da727bd6ac205", by = "agent:automation-thread", note = "
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/camera_moves.rs"]
 stamp = { hash = "b3:9ef894a936d3949b", by = "agent:release-alpha13", note = "Mappings design bullet re-read against mappings.rs and mapping_index.rs: readers, rows, write_all, name_mods_edits, MappingMode, live_sources reads; Collection.bindings in store.rs; PanelId::Mappings in dock.rs | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text. | kept from the merged side: Re-read: no UI behaviour changed for ADR-0203 yet; Learn still makes a replace binding as described" }
 
+["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/channel_path.rs"]
+stamp = { hash = "b3:a22e1f1f378c6790", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
+
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:15544231b672b657", by = "agent:claude", note = "#1819: the Sequence panel bullet now names each filter's on/off (filter_enabled) among Add lane's switches; channels.rs target_name reads '<filter> · on'" }
+stamp = { hash = "b3:37b8c2f79debf4d3", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/codec_downloads.rs"]
 stamp = { hash = "b3:8ace88861c8cbeba", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
@@ -7350,13 +7353,13 @@ stamp = { hash = "b3:2b7aa2fc5f25f12a", by = "agent:scene-folders", note = "Edit
 stamp = { hash = "b3:cb42d1d8574eb4bc", by = "agent:claude", note = "#1819: the Sequence panel bullet now names each filter's on/off (filter_enabled) among Add lane's switches; channels.rs target_name reads '<filter> · on'" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/learn.rs"]
-stamp = { hash = "b3:ca8b2e08c0fe1a37", by = "agent:mappings-thread", note = "Re-read: the design choices hold; the data trigger form reuses the trigger-new layout and the When::Midi path to bindings, Learn polls notes beside controls, and no new dependency or context was added" }
+stamp = { hash = "b3:68217db65e7c0d5e", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/looks.rs"]
 stamp = { hash = "b3:27025fc74c774e10", by = "agent:issues-thread", note = "Re-read against #1734: rewrote the Number fields bullet for the live drag (one value per animation frame, Ended and Cancelled, live.set gesture in the Inspector, draft in dialogs), number_spec and the list of inputs now using NumberField, and added the Inspector line that a box, 3D or crop drag shows live and is one undo step." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/map_control.rs"]
-stamp = { hash = "b3:08f6d20ea9962d1b", by = "agent:mappings-thread", note = "Re-read: the design choices hold; the data trigger form reuses the trigger-new layout and the When::Midi path to bindings, Learn polls notes beside controls, and no new dependency or context was added" }
+stamp = { hash = "b3:43a9b5158039ae70", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/map_target.rs"]
 stamp = { hash = "b3:d3953193695f0958", by = "agent:claude-mapping-ui", note = "Updated Controller learn, Map control, Mapping mode and Mapping targets for the mode per mapping, one override and any offsets per target, set_enabled, the Audio tab, row_context on number fields and default_prevented, something_in_front, pointer capture and pointercancel, and ui_scale::pointer for the row menu and the drag; read each against the code" }
@@ -7371,7 +7374,7 @@ stamp = { hash = "b3:d0762d9a1ab52ccd", by = "agent:automation-thread", note = "
 stamp = { hash = "b3:66cf47f1d28dd678", by = "agent:claude", note = "Control button paragraph: row_context now names the data-map field first; the mixer row's fader, dB field, gain readout and mute carry their own learn_id as data-map since the row has two learn buttons" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/mod.rs"]
-stamp = { hash = "b3:dfd1d90a000c8465", by = "agent:automation-thread", note = "New Automation bullet: automation::drivers and what each row reaches, in_scene/of_item, the tab, DrivenBy, the Sources badge, open's jumps, Bypass and × through mapping_index, saved_fields.rs; Mappings bullet's Bypass now covers value bindings (enabled_of/set_enabled)" }
+stamp = { hash = "b3:cbe8053de022620f", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/motion.rs"]
 stamp = { hash = "b3:58ec5f54b7ad1151", by = "agent:claude", note = "Re-read: no UI behaviour changed for ADR-0203 yet; Learn still makes a replace binding as described | kept from the merged side: motion.rs: the Palette problem now says bytes; the design's Palette line (saying which pair it left out) still holds" }
@@ -7397,11 +7400,14 @@ stamp = { hash = "b3:12d149b4bf1cd977", by = "agent:claude", note = "Edited the 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/scenes.rs"]
 stamp = { hash = "b3:3f5e2f4b2bb9be24", by = "agent:claude", note = "Edited the scene-row menu, Filters panel and nested-scene bullets: Edit filters… opens Properties/Scene properties on Filters (open_filters), Properties and Edit filters lead, Sources backs out of a nested scene via holder/step_trail; re-read the rest, holds" }
 
+["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/seq_layout.rs"]
+stamp = { hash = "b3:e49f574cb398082a", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
+
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/seq_zoom.rs"]
 stamp = { hash = "b3:256c96e747a4ac8a", by = "agent:claude-timeline-labels", note = "Shows: labels keep clear (geom::place_marks, cut_room, narrow clips unnamed); Sequences: zoom bar over a Viewport counted as SEQ_LEN, frames in .seq-clip. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/sequence.rs"]
-stamp = { hash = "b3:78db467b6a3f253e", by = "agent:claude-timeline-labels", note = "Shows: labels keep clear (geom::place_marks, cut_room, narrow clips unnamed); Sequences: zoom bar over a Viewport counted as SEQ_LEN, frames in .seq-clip. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:b726c6a9d02c21fa", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/show/drop.rs"]
 stamp = { hash = "b3:b43a39b430d67e0b", by = "agent:scene-folders", note = "Edited: the scene list paragraph adds a scene's own folders, then its unfiled keyframes and sequences, moving only under the scene (space_of) by drag or Move to folder; the keyframe paragraph says they drag only under their scene. plan_summary's sequence count and Show media's list-only folder re-read: covered by existing text. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
@@ -7524,10 +7530,10 @@ stamp = { hash = "b3:168440e92dd25c0b", by = "agent:ui-design", note = "#1590 re
 stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: re-read the bands and chrome.rs bullets beside the train's mapping-source design; they hold. | kept from the merged side: Re-read with workspace.rs measuring the stage row at each resize and stacking a portrait canvas when that's larger, and the Workspace bullet that now names stacks: the design section holds. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "New Automation bullet: automation::drivers and what each row reaches, in_scene/of_item, the tab, DrivenBy, the Sources badge, open's jumps, Bypass and × through mapping_index, saved_fields.rs; Mappings bullet's Bypass now covers value bindings (enabled_of/set_enabled)" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#purpose"."body"]
-stamp = { hash = "b3:96d37ae2c44bb023", by = "agent:automation-thread", note = "Contents now name the Mappings panel's Automation tab and the Inspector's Automation section (panels/automation.rs over automation.rs) and the saved_fields.rs test; app.rs provides ShowMotion, sources is pub(crate) for page_api_grant; the rest still holds" }
+stamp = { hash = "b3:83a020b828460d26", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-ui"]
 stamp = { hash = "b3:8b72f650cbef12f9" }
@@ -7614,7 +7620,7 @@ stamp = { hash = "b3:a59d0547f87fcaa0", by = "agent:claude", note = "device_asks
 stamp = { hash = "b3:94249179cbc368d3", by = "agent:release-alpha13", note = "Re-read: the Menus bullet now lists chrome.rs; app.rs installs it, lib.rs declares it, tree.rs's tool bar and dialog.rs swallow with it. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/dock.rs"]
-stamp = { hash = "b3:f9f5b11a318f45c5", by = "agent:release-alpha13", note = "Train fix: dock.rs's doc names Zone::order as plain code instead of an intra-doc link (cargo doc -D warnings); no behaviour change, section re-read and holds." }
+stamp = { hash = "b3:dc71025dacb3bdb8", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/header.rs"]
 stamp = { hash = "b3:7bd88a135f29a611", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -7667,8 +7673,11 @@ stamp = { hash = "b3:060da727bd6ac205", by = "agent:automation-thread", note = "
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/camera_moves.rs"]
 stamp = { hash = "b3:9ef894a936d3949b", by = "agent:release-alpha13", note = "Contents list the Mappings panel over live_sources and mapping_index with what is tested natively; the module list matches lib.rs and panels/mod.rs after the Map control merge | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text. | kept from the merged side: Re-read: UI only fills mode (motion add, learned bindings replace) on literals; purpose holds" }
 
+["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/channel_path.rs"]
+stamp = { hash = "b3:a22e1f1f378c6790", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
+
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:15544231b672b657", by = "agent:claude", note = "#1819: lane_offers lists each filter's on/off under Switches and channels names a filter_enabled target; purpose unchanged" }
+stamp = { hash = "b3:37b8c2f79debf4d3", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/codec_downloads.rs"]
 stamp = { hash = "b3:8ace88861c8cbeba", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
@@ -7719,13 +7728,13 @@ stamp = { hash = "b3:2b7aa2fc5f25f12a", by = "agent:scene-folders", note = "Re-r
 stamp = { hash = "b3:cb42d1d8574eb4bc", by = "agent:claude", note = "#1819: lane_offers lists each filter's on/off under Switches and channels names a filter_enabled target; purpose unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/learn.rs"]
-stamp = { hash = "b3:ca8b2e08c0fe1a37", by = "agent:mappings-thread", note = "Re-read against this change: the Keys and MIDI triggers bullet now names DataPreset, data_trigger, DataTriggerForm and Learn hearing notes (midi.last_notes); the Mappings bullet says readers lists an overriding keyframe's every row and rows lists each key once; map_control's key wording matches ADR-0208" }
+stamp = { hash = "b3:68217db65e7c0d5e", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/looks.rs"]
 stamp = { hash = "b3:27025fc74c774e10", by = "agent:issues-thread", note = "Re-read against #1734: the contents list still names every touched module (number, inspector, properties, encoders, looks, mixer, scene and source properties, studio, video settings); the change adds no module and no new dependency on the engine." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/map_control.rs"]
-stamp = { hash = "b3:08f6d20ea9962d1b", by = "agent:mappings-thread", note = "Re-read against this change: the Keys and MIDI triggers bullet now names DataPreset, data_trigger, DataTriggerForm and Learn hearing notes (midi.last_notes); the Mappings bullet says readers lists an overriding keyframe's every row and rows lists each key once; map_control's key wording matches ADR-0208" }
+stamp = { hash = "b3:43a9b5158039ae70", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/map_target.rs"]
 stamp = { hash = "b3:d3953193695f0958", by = "agent:claude-mapping-ui", note = "The purpose bullets name the same modules; map_target.rs and map_control.rs gained modes, Bypass and the Audio tab, which the design entries describe; re-read against the changed files, holds" }
@@ -7740,7 +7749,7 @@ stamp = { hash = "b3:d0762d9a1ab52ccd", by = "agent:automation-thread", note = "
 stamp = { hash = "b3:66cf47f1d28dd678", by = "agent:claude", note = "Re-read: the purpose lists the panels; the mixer change (data-map on fader, dB field and mute) changes none of it" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/mod.rs"]
-stamp = { hash = "b3:dfd1d90a000c8465", by = "agent:automation-thread", note = "Contents now name the Mappings panel's Automation tab and the Inspector's Automation section (panels/automation.rs over automation.rs) and the saved_fields.rs test; app.rs provides ShowMotion, sources is pub(crate) for page_api_grant; the rest still holds" }
+stamp = { hash = "b3:cbe8053de022620f", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/motion.rs"]
 stamp = { hash = "b3:58ec5f54b7ad1151", by = "agent:claude", note = "Re-read: UI only fills mode (motion add, learned bindings replace) on literals; purpose holds | kept from the merged side: motion.rs: the Palette problem now says bytes, which is what it counts; the purpose section names no unit" }
@@ -7766,11 +7775,14 @@ stamp = { hash = "b3:12d149b4bf1cd977", by = "agent:claude", note = "item_menu.r
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/scenes.rs"]
 stamp = { hash = "b3:3f5e2f4b2bb9be24", by = "agent:claude", note = "item_menu.rs, scene_properties.rs, source_properties.rs, scenes.rs and sources.rs changed behaviour (Edit filters opens Properties on Filters, menu order, Sources back-out) but not what each module is; the module list holds" }
 
+["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/seq_layout.rs"]
+stamp = { hash = "b3:e49f574cb398082a", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
+
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/seq_zoom.rs"]
 stamp = { hash = "b3:256c96e747a4ac8a", by = "agent:claude-timeline-labels", note = "Contents list names seq_zoom.rs; the Show label layout lives in panels/show; the rest holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/sequence.rs"]
-stamp = { hash = "b3:78db467b6a3f253e", by = "agent:claude-timeline-labels", note = "Contents list names seq_zoom.rs; the Show label layout lives in panels/show; the rest holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:b726c6a9d02c21fa", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/show/drop.rs"]
 stamp = { hash = "b3:b43a39b430d67e0b", by = "agent:scene-folders", note = "Re-read: scenes.rs (scene folders under a scene, drags and Move to folder, described in the design section), store.rs plan_summary now counting sequences moved up, show/drop.rs picking Show media only among the scene list's folders, and literal fields in labels.rs and sequence.rs; the purpose's module list holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
@@ -8049,7 +8061,7 @@ stamp = { hash = "b3:30c9d70da9b2b731", by = "agent:ui-parity", note = "scene-re
 stamp = { hash = "b3:fac59ac6bf704731", by = "agent:claude", note = "Re-read: fixtures and the mock daemon are unchanged; only scenes.spec.js's drag assertion changed, which the harness doesn't describe. | merge: main's #1568 made studio mode a two-up (canvas as preview, canvas/monitor.rs program monitor, followed_preview in take_program_and_preview); re-read beside this branch's press pick and optimistic program: picks in studio mode still send studio.set_preview, the hover Program button's scene.switch moves the program label at once, no conflict; store.rs merged keeping both, 496 lib tests and the scenes/studio e2e specs pass. | kept from the merged side: Only studio.spec.js and scenes.spec.js changed; the harness (mock daemon, fixtures, helpers) is unchanged and still as described." }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/sequence.spec.js"]
-stamp = { hash = "b3:9ecc34ef3e31ca1b", by = "agent:claude-timeline-labels", note = "show-labels.spec.js and the new sequence.spec.js test use the existing fixtures; holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:c50507a8c1952035", by = "agent:claude-seq-names", note = "Only sequence.spec.js gained tests; they use the existing connect and showPanel fixtures, no harness change" }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/show-labels.spec.js"]
 stamp = { hash = "b3:717167f4a4f50837", by = "agent:claude-timeline-labels", note = "show-labels.spec.js and the new sequence.spec.js test use the existing fixtures; holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
@@ -8091,7 +8103,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:9aab56bd04fbf231", by = "agent:automation-thread", note = "Mappings entry now describes the Automation tab test: empty state, a motion added to Backdrop listed tagged Motion in the tab, the Inspector section and the row badge, Bypass and Edit | merge: main added the 3D gizmos entry (gizmos.spec.js, #1863); the Mappings entry with the Automation tab test still holds beside it | kept from the merged side: Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions." }
+stamp = { hash = "b3:e988526f1fd881a0", by = "agent:claude-seq-names", note = "Added the Sequence lane names tests (groups, folds, the two grips, kept sizes) to the Sequences entry | merge: Main brought #1863's gizmo specs into the section's inputs; re-read the Sequences entry and the new gizmo entry, both still describe their specs | kept from the merged side: Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
@@ -8217,7 +8229,7 @@ stamp = { hash = "b3:30c9d70da9b2b731", by = "agent:ui-parity", note = "Added th
 stamp = { hash = "b3:fac59ac6bf704731", by = "agent:claude", note = "Edited the scenes.spec.js entry: the reorder drag's press now picks the dragged row, matching the updated assertion (Main selected and on program). | merge: main's #1568 made studio mode a two-up (canvas as preview, canvas/monitor.rs program monitor, followed_preview in take_program_and_preview); re-read beside this branch's press pick and optimistic program: picks in studio mode still send studio.set_preview, the hover Program button's scene.switch moves the program label at once, no conflict; store.rs merged keeping both, 496 lib tests and the scenes/studio e2e specs pass. | kept from the merged side: Studio mode entry rewritten for the two-up tests (side-by-side layout, Transition with swap, Cut without swap, the panel's hint); scenes.spec now checks the preview label instead of the panel's preview picker." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/sequence.spec.js"]
-stamp = { hash = "b3:9ecc34ef3e31ca1b", by = "agent:claude-timeline-labels", note = "Show labels (incl. every stacked cue reachable by a press) and the Sequences zoom bar test match what they assert. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:c50507a8c1952035", by = "agent:claude-seq-names", note = "Added the Sequence lane names tests (groups, folds, the two grips, kept sizes) to the Sequences entry" }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/show-labels.spec.js"]
 stamp = { hash = "b3:717167f4a4f50837", by = "agent:claude-timeline-labels", note = "Show labels (incl. every stacked cue reachable by a press) and the Sequences zoom bar test match what they assert. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
@@ -8685,7 +8697,7 @@ stamp = { hash = "b3:52e8b7d8b0f457d1", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:004a982aa9267782", by = "agent:claude", note = "Re-read against SceneCamera.fixed_aperture (0.191, ADR-0223) on the latest alpha.13 train: nothing here describes the camera's depth-of-field fields or the protocol number, so it holds." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#docking"]
-stamp = { hash = "b3:ab8694d38ae655c8", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: re-read against HD-01 and the menu-button change: the steps hold." }
+stamp = { hash = "b3:a626a35cd0d7a0b1", by = "agent:claude-seq-names", note = "Re-read the first-scene walkthrough against the docking change (DK-10 now notes the Sequence panel's sizes ride with the dock): the walkthrough never touches the Sequence panel or layouts' persistence, so it still holds" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#header"]
 stamp = { hash = "b3:66e66b9efb65bfcd", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -9453,19 +9465,19 @@ stamp = { hash = "b3:74bf6ef3c1268700", by = "agent:claude", note = "merge: wave
 stamp = { hash = "b3:7fa4b50c629a54e7", by = "agent:claude", note = "Added the Icon button rule (28 px, borderless, muted, link-coloured while on, a funnel's count, ⋯ opens what the icons don't show) for C20-C22" }
 
 ["UI-DESIGN#buttons"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "The automation rows reuse .mp-bypass and .chan-x and plain buttons for Edit, as the Mappings tab's rows do" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "The group header is a plain text button like the lane name; no new button style" }
 
 ["UI-DESIGN#colour"."body"]
 stamp = { hash = "b3:ea7c0926626e773b", by = "agent:claude-timeline-labels", note = "Names the two --show-*-count tokens for a stack's +N; the rest holds. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
 
 ["UI-DESIGN#colour"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "New .auto-badge and .auto-* rules use only tokens (--muted, --raised, --faint, --text, --line); no new colour" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "New Sequence CSS uses the existing tokens (--line, --accent, --muted, --dim, --text-soft) through color-mix; no new colours" }
 
 ["UI-DESIGN#controls"."body"]
 stamp = { hash = "b3:b695b2473bcd0e39", by = "agent:claude", note = "Added the toggle row rule (.toggle-row: label then switch on the right), which Over the canvas now uses as a setting that applies at once." }
 
 ["UI-DESIGN#controls"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "No new control kind: rows truncate their what and by text with ellipsis, Bypass is the Mappings tab's pill" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "The new grips are 6 px hit strips like the dock's splitters, accent tinted on hover and focus" }
 
 ["UI-DESIGN#copy"."body"]
 stamp = { hash = "b3:9de1c5d0cb4616bb", by = "agent:claude", note = "Added the empty-state rule (icon, short title, one line) used by Live chat, Agent activity and the stats chart (C22)" }
@@ -9474,7 +9486,7 @@ stamp = { hash = "b3:9de1c5d0cb4616bb", by = "agent:claude", note = "Added the e
 stamp = { hash = "b3:94249179cbc368d3", by = "agent:release-alpha13", note = "Re-read against style.css: the change turns user-select off on body and back on for text fields and readable text, stretches .top-menu to the bar's height and hangs .dropdown flush under it with square top corners; nothing in this section changes. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["UI-DESIGN#copy"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "Empty tab reads 'Nothing here changes by itself.'; one helper line under the tab's tools and in the Inspector section" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "New strings (Resize the lane names, 3 lanes, Drag to resize · double-click for the default size) follow the plain-sentence copy rules" }
 
 ["UI-DESIGN#dialogs"."body"]
 stamp = { hash = "b3:e43457bb6cbd48d0", by = "agent:claude", note = "Added the library rule (Encoders & mixes): 240 px rail of grouped rows with right-aligned summaries, a + per group eyebrow, empty texts, the editor under the pick's name and summary, and the form's Delete/Cancel/Save as the dialog's footer, Close while nothing is open. The libraries body drops the fade since the sticky footer is its last box." }
@@ -9483,7 +9495,7 @@ stamp = { hash = "b3:e43457bb6cbd48d0", by = "agent:claude", note = "Added the l
 stamp = { hash = "b3:94249179cbc368d3", by = "agent:release-alpha13", note = "Re-read against style.css: the change turns user-select off on body and back on for text fields and readable text, stretches .top-menu to the bar's height and hangs .dropdown flush under it with square top corners; nothing in this section changes. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
 
 ["UI-DESIGN#dialogs"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "No dialog changed; Edit opens the existing Scene properties and source Properties dialogs" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "No dialog CSS changed" }
 
 ["UI-DESIGN#forms"."body"]
 stamp = { hash = "b3:e9175ca26f4bc080", by = "agent:claude-mapping-ui", note = "Added to the control-button bullet that a mapping is an Offset or an Override on a segmented control and that a bypassed mapping is dimmed and struck through with a --warn pill; read against style.css's .map-row, .map-bypass and button.learn.bypassed" }
@@ -9492,7 +9504,7 @@ stamp = { hash = "b3:e9175ca26f4bc080", by = "agent:claude-mapping-ui", note = "
 stamp = { hash = "b3:d7dc35a103517112", by = "agent:claude-audio-picker", note = "Re-read: an audio device picker is the same select as the other capture target lists, so the forms rules hold" }
 
 ["UI-DESIGN#forms"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "A bypassed automation row is dimmed and struck through, as the forms rule says of a bypassed mapping; its Bypass is the same pill" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Re-read the forms rules against style.css: no field, label or form layout rule changed; the new rules are the Sequence lane list's, so it still holds" }
 
 ["UI-DESIGN#menus"."body"]
 stamp = { hash = "b3:4e5c79fe432029f7", by = "agent:claude", note = "Edited the groups bullet: Properties, then Edit filters (which opens Properties on its Filters segment), lead a long menu, per Jeff; style.css change is only the Sources back-out button" }
@@ -9501,28 +9513,34 @@ stamp = { hash = "b3:4e5c79fe432029f7", by = "agent:claude", note = "Edited the 
 stamp = { hash = "b3:dc0d2acec7063c0f", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): re-read: the flush header menu line holds with the train's menus (Mappings, PTZ, Show); the stepped-value row and the rest hold. | kept from the merged side: Re-read with the dropdown now flush under the header bar: added the line that a header menu hangs flush with square top corners and a right-click menu opens at the pointer; the rest holds." }
 
 ["UI-DESIGN#menus"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "No menu changed; the new CSS adds no menu styles" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Re-read the menus rules against style.css: this change adds no menu or context-menu rules, so the section still describes the menus as drawn" }
 
 ["UI-DESIGN#tabs"."body"]
 stamp = { hash = "b3:ee5f0707d24757bc", by = "agent:claude", note = "The Properties dialogs now pick Settings or Filters with a .segmented whose Filters segment ends with a count; added it as an example of a counted segment." }
 
 ["UI-DESIGN#tabs"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "Mappings panel's segmented control gains an Automation segment; still one level inside the panel" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Re-read the tabs rules against style.css: the dock tabs and segmented controls are untouched by the Sequence CSS added here, so it still holds" }
 
 ["UI-DESIGN#type"."body"]
 stamp = { hash = "b3:a4f3dda3987a0ebb", by = "agent:ui-design", note = "New section. Checked style.css: settings-page-title 15px, eyebrows 11px/600/uppercase/0.06em/--dim on every listed head, activity-meta and filter-summary sans; reworded tabular figures to the in-place numbers that already use them." }
 
 ["UI-DESIGN#type"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "The automation rows use 13 px body, 12 px for what drives them, eyebrow section heads (.section-head .eyebrow); the tag is 10 px as the API badge is" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Group headers and lane leaves keep weight 600, the lane lead uses the muted 400 weight; no new type sizes" }
 
 ["UI-FEATURES#automation"."body"]
-stamp = { hash = "b3:4206c53896768d3a", by = "agent:claude", note = "#1819: SQ-01 lists whether each filter runs under Switches, as Source › Filter › On, listed even before the kind is described" }
+stamp = { hash = "b3:62483a1f6d252151", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
+
+["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/channel_path.rs"]
+stamp = { hash = "b3:a22e1f1f378c6790", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
 
 ["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:15544231b672b657", by = "agent:claude", note = "#1819: SQ-01 lists whether each filter runs under Switches, as Source › Filter › On, listed even before the kind is described" }
+stamp = { hash = "b3:37b8c2f79debf4d3", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
+
+["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/seq_layout.rs"]
+stamp = { hash = "b3:e49f574cb398082a", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
 
 ["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/sequence.rs"]
-stamp = { hash = "b3:78db467b6a3f253e", by = "agent:claude-timeline-labels", note = "SQ-02 describes the zoom bar, wheel zoom and finer ticks; other rows hold. Re-checked after merging the train's #1792 (the Edit bar's Next: button), which this section's text already covers." }
+stamp = { hash = "b3:b726c6a9d02c21fa", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
 
 ["UI-FEATURES#beyond"."body"]
 stamp = { hash = "b3:725d52a91131ee07", by = "agent:gizmo-thread", note = "Added the gizmo paragraph to the 3D tools bullet and checked it against canvas/gizmo.rs and the Action::Gizmo drag in mod.rs." }
@@ -9618,13 +9636,13 @@ stamp = { hash = "b3:12d149b4bf1cd977", by = "agent:claude", note = "PropertiesD
 stamp = { hash = "b3:619402a04ea67cf6", by = "agent:claude", note = "PropertiesDialog::open_filters and SceneDialog::open_filters open DL-02/DL-03 on the Filters segment; DL-02 already says Properties… in the item menus opens it and DL-03 shows the chain; re-read, holds" }
 
 ["UI-FEATURES#docking"."body"]
-stamp = { hash = "b3:ab8694d38ae655c8", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: style.css gains .menu-button.open in the menu colour, square at the foot, with an ::after fill down to the bar's edge; re-read, nothing in this section changes." }
+stamp = { hash = "b3:a626a35cd0d7a0b1", by = "agent:claude-seq-names", note = "DK-10 now says the Sequence panel's sizes ride with the dock outside any layout; the rest checked against dock.rs" }
 
 ["UI-FEATURES#docking"."file:crates/jstream-ui/src/app.rs"]
 stamp = { hash = "b3:b9ddc525356c79e5", by = "agent:automation-thread", note = "No panel added: the Automation tab lives in the existing Mappings panel; app.rs only provides a context" }
 
 ["UI-FEATURES#docking"."file:crates/jstream-ui/src/dock.rs"]
-stamp = { hash = "b3:f9f5b11a318f45c5", by = "agent:release-alpha13", note = "Train fix: dock.rs's doc names Zone::order as plain code instead of an intra-doc link (cargo doc -D warnings); no behaviour change, section re-read and holds." }
+stamp = { hash = "b3:dc71025dacb3bdb8", by = "agent:claude-seq-names", note = "DK-10 now says the Sequence panel's sizes ride with the dock outside any layout; the rest checked against dock.rs" }
 
 ["UI-FEATURES#docking"."file:crates/jstream-ui/src/workspace.rs"]
 stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: style.css gains .menu-button.open in the menu colour, square at the foot, with an ::after fill down to the bar's edge; re-read, nothing in this section changes. | kept from the merged side: Re-read with workspace.rs's stacks and the stage-row measuring: the dock rows are unchanged. | merge: Train merge of #1701 at c5d5258 (add or replace mappings, audio inputs): re-read; #1701's added lines are present, its protocol bump renumbered 0.177 to 0.186 (version paragraph, since notes), and the core and graph value-binding text keeps #1709's PTZ axis sentences beside #1701's add/replace text." }
@@ -9828,7 +9846,7 @@ stamp = { hash = "b3:f054e7bcc6774c9c", by = "agent:mute-thread", note = "WS-04 
 stamp = { hash = "b3:ddc71649629df74f", by = "agent:release-alpha13", note = "Added to WS-05 that a NumberField can carry a mapping mark and tag, matching number.rs; the other rows are untouched by the added style rules | merge: Merged main's #1704 (UI scale 50-150% in View, Ctrl+= - 0; ui_scale.rs, app.rs, style.css, desktop set_zoom): number.rs and style.css scale with the UI; theme unchanged | merge: The alpha.13 train merged #1714, #1735, #1738, #1740, #1697, #1708, #1705, #1681, #1709, #1742 into this section's inputs. Re-read: each PR's added lines here are in the merged text, apart from protocol versions renumbered in order (checked line by line against every PR head), and no conflict resolution or merge fix contradicts it. WS-05 combines #1740's live drag text with #1697/#1705's map mark sentence. | merge: Merged #1744 (ADR-0213: live filter settings, opacity, source and master faders and sends) into the alpha.13 train at bd7644b; its protocol 0.180 is renumbered 0.183 after the train's 0.178 to 0.182. Checked that every line #1744 added to this section is in the merged text, apart from the renumbered version mentions and the WS-05 row, which now carries both #1744's live-drag text and #1697's mapping text | kept from the merged side: Re-read with number.rs's drag now measured in the page's CSS pixels (same speed at every UI scale) and style.css's scale rules: the shared-controls rows still hold. | kept from the merged side: Edited WS-05: filter live settings, opacity, gains and sends follow live through live.set (ADR-0213); transition presets apply on release | kept from the merged side: Re-read against #1734: WS-05 now says every numeric input in filters, effects and dialogs takes NumberField, that a drag shows on output live where the engine takes the value live (Inspector live.set gesture, dialog draft) and that filter settings, opacity, sends and presets apply on release." }
 
 ["UI-FEATURES#theme"."file:crates/jstream-ui/style.css"]
-stamp = { hash = "b3:f33996cfdab3998f", by = "agent:automation-thread", note = "style.css gained the automation rows and badge styles only; shared controls unchanged" }
+stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "The new CSS uses theme tokens only, so it follows the theme" }
 
 ["UI-FEATURES#transform"."body"]
 stamp = { hash = "b3:debc1228d9f2cecd", by = "agent:ui-design", note = "Heading now Arrange panel (anchor and layout key stay transform); added the layout: icon rows for Align and Distribute with Select 3 or more, small-button rows under Fit, Match, Rotate and Crop with full names as tooltips; checked against transform.rs." }
