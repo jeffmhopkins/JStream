@@ -492,10 +492,14 @@ impl Seen {
                 ),
             };
             match event {
-                Event::OutputStateChanged { output_id, state } if output_id.as_str() == LIVE => {
+                Event::OutputStateChanged {
+                    output_id, state, ..
+                } if output_id.as_str() == LIVE => {
                     self.live.push(state);
                 }
-                Event::OutputStateChanged { output_id, state } if output_id.as_str() == REC => {
+                Event::OutputStateChanged {
+                    output_id, state, ..
+                } if output_id.as_str() == REC => {
                     self.rec.push(state);
                 }
                 Event::StatsTick { seq, .. } => self.ticks.push(seq),

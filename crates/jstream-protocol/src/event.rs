@@ -48,6 +48,12 @@ pub enum Event {
         output_id: OutputId,
         /// Its new state.
         state: OutputState,
+        /// With `active`, the file a recording output writes this run, as
+        /// `output.status`'s `recording_file` names it (since 0.201): a folder output's
+        /// start picks a new one each time. Absent for every other state and kind, and
+        /// from a server older than 0.201.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recording_file: Option<String>,
     },
     /// A source's size changed (ADR-0022 §4, 0.40), including when it became known (its
     /// first frame) or unknown (it stopped, failed, or was deleted). Runtime state, so it

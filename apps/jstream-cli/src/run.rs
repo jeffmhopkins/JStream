@@ -510,6 +510,8 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
             key_set,
             encoder,
             cleartext,
+            recording_file,
+            recordings_folder,
             ..
         } => {
             let key = if *key_set { "set" } else { "not set" };
@@ -532,6 +534,13 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
                 )?;
             }
             writeln!(out)?;
+            // A recording's file and the engine's own recordings folder (0.201).
+            if let Some(file) = recording_file {
+                writeln!(out, "  recording to {file}")?;
+            }
+            if let Some(folder) = recordings_folder {
+                writeln!(out, "  engine's recordings folder: {folder}")?;
+            }
         }
         QueryResult::OutputList { rev, outputs } => {
             writeln!(out, "rev {rev}")?;
@@ -882,8 +891,17 @@ fn write_event(out: &mut dyn Write, event: &Event, json: bool) -> Result<bool, C
             }
             writeln!(out)?;
         }
-        Event::OutputStateChanged { output_id, state } => {
-            writeln!(out, "output.state_changed {output_id} {}", wire_name(state))?;
+        Event::OutputStateChanged {
+            output_id,
+            state,
+            recording_file,
+        } => {
+            write!(out, "output.state_changed {output_id} {}", wire_name(state))?;
+            // A recording going active names its file (0.201).
+            if let Some(file) = recording_file {
+                write!(out, " {file}")?;
+            }
+            writeln!(out)?;
         }
         Event::StudioChanged {
             program_scene,

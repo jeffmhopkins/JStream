@@ -1997,6 +1997,8 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
 - **Recordings:** a folder recording output with no folder of its own records into
   `JStream` in the person's Videos folder (`Movies` on macOS), which the apps name
   (`Engine::with_recordings_folder`); each start makes a new `JStream_<date>_<time>.mp4`.
+  `output.status` reports that folder for a `record` output and the file a running
+  recording writes (protocol 0.201), so clients show the real path.
 - **App settings:** `jstream.toml` in the platform config directory.
 - **Secrets** (stream keys, OAuth tokens) are kept in the OS credential store. On
   Linux, where no Secret Service is reachable, they are kept in a `0600` `secrets` file

@@ -3673,6 +3673,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             encoder_sessions: 2,
             hardware_sessions: 1,
             cleartext: false,
+            recording_file: None,
+            recordings_folder: None,
         },
         QueryResult::OutputStatus {
             output_id: OutputId::new("out_rec"),
@@ -3687,6 +3689,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             encoder_sessions: 2,
             hardware_sessions: 1,
             cleartext: false,
+            recording_file: Some("/home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4".into()),
+            recordings_folder: Some("/home/me/Videos/JStream".into()),
         },
         QueryResult::SourceList {
             rev: Rev(12),
@@ -4613,8 +4617,14 @@ pub(crate) fn events() -> Vec<Event> {
         events.push(Event::OutputStateChanged {
             output_id: OutputId::new("out_yt"),
             state,
+            recording_file: None,
         });
     }
+    events.push(Event::OutputStateChanged {
+        output_id: OutputId::new("out_rec"),
+        state: OutputState::Active,
+        recording_file: Some("/home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4".into()),
+    });
     events.push(Event::StudioChanged {
         program_scene: Some(SceneId::new("scn_2")),
         preview_scene: Some(SceneId::new("scn_1")),

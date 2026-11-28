@@ -942,6 +942,7 @@ fn events_golden_unknown_skipped_and_an_ended_stream_is_disconnected() {
     engine.emit(Event::OutputStateChanged {
         output_id: OutputId::new("out_1"),
         state: OutputState::Reconnecting,
+        recording_file: None,
     });
     let mut out = Vec::new();
     stream_events(events, Some(2), false, &mut out).expect("two events");
@@ -1104,6 +1105,7 @@ fn events_command_waits_for_events_from_another_thread() {
                 engine.emit(Event::OutputStateChanged {
                     output_id: OutputId::new("out_1"),
                     state: OutputState::Active,
+                    recording_file: None,
                 });
                 thread::sleep(Duration::from_millis(5));
             }
@@ -1861,5 +1863,31 @@ fn source_sizes_prints_a_failed_load() {
          FAILED: asset `ship.glb` is not a model JStream can draw: it is an FBX file\n\
          tri 512x256\n  \
          warning: The file's cameras are not drawn: JStream doesn't read them.\n"
+    );
+}
+
+/// `output status` prints the file a running recording writes and the engine's own
+/// recordings folder (protocol 0.201, #1855), each on a line of its own.
+#[test]
+fn output_status_names_the_recording_file_and_folder() {
+    use jstream_control::protocol::{OutputId, OutputState, QueryResult};
+    let result = QueryResult::OutputStatus {
+        output_id: OutputId::new("rec"),
+        state: OutputState::Active,
+        key_set: false,
+        encoder: None,
+        encoder_sessions: 0,
+        hardware_sessions: 0,
+        cleartext: false,
+        recording_file: Some("/home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4".into()),
+        recordings_folder: Some("/home/me/Videos/JStream".into()),
+    };
+    let mut out = Vec::new();
+    super::write_query(&mut out, &result).expect("writes");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "rec: active, stream key not set\n  recording to \
+         /home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4\n  engine's recordings \
+         folder: /home/me/Videos/JStream\n"
     );
 }

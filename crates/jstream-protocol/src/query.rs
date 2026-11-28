@@ -583,6 +583,21 @@ pub enum QueryResult {
         /// 0.37) parses as `false`.
         #[serde(default)]
         cleartext: bool,
+        /// The file a recording output writes while it runs, by its finished name (it is
+        /// written as `<name>.part` until the output stops): for a folder output, the
+        /// new `JStream_<date>_<time>.<ext>` its start picked (ADR-0262). An absolute
+        /// path on the engine's machine. Absent while the output isn't recording, for
+        /// every other output kind, and from a server older than 0.201.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recording_file: Option<String>,
+        /// The engine's own recordings folder, which a folder recording output with an
+        /// empty `path` records into (ADR-0262): `JStream` in the person's Videos
+        /// folder (`Movies` on macOS). An absolute path on the engine's machine, so a
+        /// client can show it rather than guess. Reported for a `record` output only.
+        /// Absent when the engine has no folder of its own, and from a server older
+        /// than 0.201.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recordings_folder: Option<String>,
     },
     /// The result of `source.list`.
     #[serde(rename = "source.list")]

@@ -229,7 +229,9 @@ Every command except `version`, `help` and `mcp` sends `hello` first, as client
   `<id>: <state>, stream key set` (or `not set`), and, while the output runs,
   `, own encoder` or `, encoder shared with <id>, <id>`, then
   `; warning: plain rtmp://, the stream key is sent unencrypted` when the engine reports
-  `cleartext` (protocol 0.37). An empty list prints `no scenes`,
+  `cleartext` (protocol 0.37). Under it, a running recording prints
+  `  recording to <file>`, the file it writes now, and a `record` output prints
+  `  engine's recordings folder: <folder>` (protocol 0.201). An empty list prints `no scenes`,
   `no sources`, `no items` or `no outputs`.
   `video snapshot` prints `rev N, WxH png (N base64 chars)` and does not print the
   payload; `--json` prints the full response.
@@ -255,7 +257,9 @@ Every command except `version`, `help` and `mcp` sends `hello` first, as client
 - **Events** are printed and flushed one by one until `--count` is reached or the
   stream ends. A stream that ends means the engine went away, so it exits with code 3.
   When the server dropped events because the CLI read too slowly, it prints
-  `events.dropped <count>`. A pipeline drop sample prints
+  `events.dropped <count>`. An output's state change prints
+  `output.state_changed <id> <state>`, then the file when a recording goes active
+  (protocol 0.201). A pipeline drop sample prints
   `stats.tick seq <n> capture_frames <n> audio_frames <n> render_ticks <n> encode_frames <n> encode_blocks <n> output_packets <n>`, then `elapsed_ms <n> program_frames <n> cpus <n>` and `cpu_ms <n>` when the tick carries the engine's load (protocol 0.48) and the host reads CPU time, then for each running output (protocol 0.57) `output <id> uptime_ms <n> kbps <n> bytes <n> frames <n> dropped_frames <n> dropped_packets <n> health <waiting|good|fair|poor>`.
   Any other event, `meters.tick` among them, prints as its JSON.
 
