@@ -8085,7 +8085,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:2aa20f9d53582f27", by = "agent:gizmo-thread", note = "Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions." }
+stamp = { hash = "b3:e988526f1fd881a0", by = "agent:claude-seq-names", note = "Added the Sequence lane names tests (groups, folds, the two grips, kept sizes) to the Sequences entry | merge: Main brought #1863's gizmo specs into the section's inputs; re-read the Sequences entry and the new gizmo entry, both still describe their specs | kept from the merged side: Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
