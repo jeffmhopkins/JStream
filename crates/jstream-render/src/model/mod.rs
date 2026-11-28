@@ -2498,11 +2498,14 @@ impl ModelRuntime {
             let resolve = beside.as_ref().map(|_| &self.surface_resolve);
             self.msaa.get(gpu, ((width, height), samples), resolve)
         });
-        let own_depth = match &multi {
-            Some(multi) => multi.depth.clone(),
-            None => self.depth_view(gpu, width, height),
+        // A shared pass draws into its scene depth: no depth of the target's size is
+        // made or kept for it (a probe's face, a mirror).
+        let own_depth = match (&multi, share) {
+            (_, Some(share)) => share.depth.clone(),
+            (Some(multi), None) => multi.depth.clone(),
+            (None, None) => self.depth_view(gpu, width, height),
         };
-        let depth = share.map(|share| share.depth).unwrap_or(&own_depth);
+        let depth = &own_depth;
         let at = self.pipelines_at(gpu, samples);
         // Blended primitives far to near by their centres. A shared pass that draws the
         // whole item as transparent (its opacity or its blend) sorts every primitive.
