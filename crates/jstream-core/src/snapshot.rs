@@ -8075,10 +8075,11 @@ fn track_camera(
     transition.camera(&cameras, (key, track, *seen), elapsed)
 }
 
-/// Whether `owner`'s model is drawn into its scene's shared colour and depth (ADR-0259)
-/// rather than a layer of its own. A model with item filters, source filters, depth of
-/// field, or a screen-space reflection keeps its layer: those passes need an image of
-/// the model alone. A 2D scene has no shared depth.
+/// Whether `owner`'s model is drawn into its scene's shared colour and depth (ADR-0263)
+/// rather than a layer of its own. A model with item filters, source filters or depth
+/// of field keeps its layer: those passes need an image of the model alone. One that
+/// reflects its scene shares, and the pass writes its surface. A 2D scene has no
+/// shared depth.
 /// Whether the model `image` places is drawn into the shared pass, so its private
 /// depth must not be copied into the view depth.
 fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) -> bool {
@@ -8092,24 +8093,20 @@ fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) 
     let SourceRef::Frame(source) = &boxed.source else {
         return false;
     };
-    let Some(shown) = shot
+    if shot
         .frames
         .get(source)
         .and_then(|frame| frame.model.as_ref())
-    else {
+        .is_none()
+    {
         return false;
-    };
-    // A model alone in its scene keeps its layer and its depth (ADR-0259 decision 1):
+    }
+    // A model alone in its scene keeps its layer and its depth (ADR-0263 decision 1):
     // only two or more share.
-    model_shares(shot, &owner, camera, shown) && sharing_models(shot, scene, camera) >= 2
+    model_shares(shot, &owner, camera) && sharing_models(shot, scene, camera) >= 2
 }
 
-fn model_shares(
-    shot: &Shot,
-    owner: &ChainOwner,
-    camera: Option<SceneCamera>,
-    shown: &jstream_sources::ShownModel,
-) -> bool {
+fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) -> bool {
     let Some(camera) = camera else {
         return false;
     };
@@ -8123,21 +8120,16 @@ fn model_shares(
         return false;
     }
     // The shared pass draws `normal` source-over and `additive` added. Any other blend
-    // reads the picture under the whole model, so it keeps its layer (ADR-0259).
+    // reads the picture under the whole model, so it keeps its layer (ADR-0263).
     let blend = scene_pass(shot, scene).and_then(|pass| {
         pass.layers
             .iter()
             .find(|layer| layer.image.boxed_item().is_some_and(|(_, id)| id == item))
             .map(|layer| layer.blend)
     });
-    if blend.is_some_and(|blend| !matches!(blend, BlendMode::Normal | BlendMode::Additive)) {
-        return false;
-    }
-    let reflects = shown.lighting == Lighting::Scene && shown.reflections;
-    if reflects && scene_pass(shot, scene).is_some_and(|pass| pass.surface) {
-        return false;
-    }
-    true
+    // A model that reflects its scene shares too: the pass writes the scene's surface
+    // buffer as it shades it (ADR-0263 decision 9).
+    !blend.is_some_and(|blend| !matches!(blend, BlendMode::Normal | BlendMode::Additive))
 }
 
 /// How many models of scene `scene` [`model_shares`]. One model keeps its own layer,
@@ -8160,14 +8152,15 @@ fn sharing_models(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> 
             let SourceRef::Frame(source) = &boxed.source else {
                 return false;
             };
-            let Some(shown) = shot
+            if shot
                 .frames
                 .get(source)
                 .and_then(|frame| frame.model.as_ref())
-            else {
+                .is_none()
+            {
                 return false;
-            };
-            model_shares(shot, &owner, camera, shown)
+            }
+            model_shares(shot, &owner, camera)
         })
         .count()
 }
@@ -8224,7 +8217,7 @@ fn warm_shared_lights(
         else {
             return false;
         };
-        model_shares(shot, &owner, Some(camera), shown) && shown.lighting == Lighting::Scene
+        model_shares(shot, &owner, Some(camera)) && shown.lighting == Lighting::Scene
     });
     if !needs {
         return;
@@ -8287,7 +8280,7 @@ fn render_models<'a>(
         else {
             continue;
         };
-        if !model_shares(shot, &owner, Some(camera), model_shown) {
+        if !model_shares(shot, &owner, Some(camera)) {
             continue;
         }
         let Some(posed) = layer_pose(
@@ -8404,43 +8397,76 @@ fn render_models<'a>(
             pose(compositor, model, placed.shown);
         }
     }
-    let shared: Vec<jstream_render::SharedModel<'_>> = poses
+    let (drawn_poses, shared): (Vec<usize>, Vec<jstream_render::SharedModel<'_>>) = poses
         .iter()
         .enumerate()
         .filter_map(|(i, pose)| {
             let model = *uploaded.get(i)?;
-            Some(jstream_render::SharedModel {
-                draw: jstream_render::ModelDraw {
-                    model: model?,
-                    geometry: pose.geometry,
-                    camera: Some(camera),
-                    lighting: pose.shown.lighting,
-                    lights: (pose.shown.lighting == Lighting::Scene).then_some(lights.as_slice()),
-                    shadows: if pose.shown.receives_shadows {
-                        &maps
-                    } else {
-                        &[]
+            Some((
+                i,
+                jstream_render::SharedModel {
+                    reflects: pose.shown.lighting == Lighting::Scene && pose.shown.reflections,
+                    draw: jstream_render::ModelDraw {
+                        model: model?,
+                        geometry: pose.geometry,
+                        camera: Some(camera),
+                        lighting: pose.shown.lighting,
+                        lights: (pose.shown.lighting == Lighting::Scene)
+                            .then_some(lights.as_slice()),
+                        shadows: if pose.shown.receives_shadows {
+                            &maps
+                        } else {
+                            &[]
+                        },
+                        environment: environment
+                            .as_ref()
+                            .filter(|_| pose.shown.lighting == Lighting::Scene)
+                            .copied(),
+                        floor: None,
+                        materials: &drives[i].0[..drives[i].1],
+                        textures: &pictures[i].0,
+                        reflection: pictures[i].1,
+                        probe: probes[i],
                     },
-                    environment: environment
-                        .as_ref()
-                        .filter(|_| pose.shown.lighting == Lighting::Scene)
-                        .copied(),
-                    floor: None,
-                    materials: &drives[i].0[..drives[i].1],
-                    textures: &pictures[i].0,
-                    reflection: pictures[i].1,
-                    probe: probes[i],
+                    opacity: pose.opacity,
+                    blend: pose.blend,
                 },
-                opacity: pose.opacity,
-                blend: pose.blend,
-            })
+            ))
         })
-        .collect();
+        .unzip();
     #[cfg(test)]
     chains
         .scene_model_draws
         .set(chains.scene_model_draws.get() + shared.len() as u64);
-    let drawn = compositor.draw_shared_models_over(layer, &shared);
+    // A scene whose chain reads its surface buffer has the pass write it as it shades
+    // (ADR-0170 decision 4, ADR-0259): each opaque item that reflects the scene, whose
+    // surface the buffer then holds without drawing it again.
+    let surface = pass
+        .surface
+        .then(|| {
+            let [Some(a), Some(b), Some(c)] = surface_keys(&pass.scene).map(|key| cache.get(&key))
+            else {
+                return None;
+            };
+            (a.width(), a.height())
+                .eq(&(layer.width(), layer.height()))
+                .then_some([a, b, c])
+        })
+        .flatten();
+    // The items whose surface that writes: drawn opaque, so their shading reaches it.
+    let written: Vec<ItemId> = drawn_poses
+        .iter()
+        .zip(&shared)
+        .filter(|(_, model)| model.reflects && !model.is_transparent())
+        .filter_map(|(&i, _)| match poses.get(i).map(|pose| &pose.owner) {
+            Some(ChainOwner::Item(_, item)) => Some(item.clone()),
+            _ => None,
+        })
+        .collect();
+    let drawn = match surface {
+        Some(targets) => compositor.draw_shared_models_over_with_surface(layer, &shared, targets),
+        None => compositor.draw_shared_models_over(layer, &shared),
+    };
     if let Err(err) = drawn {
         restore(compositor);
         return Err(err);
@@ -8452,6 +8478,13 @@ fn render_models<'a>(
         return Err(err);
     }
     restore(compositor);
+    if surface.is_some() {
+        chains
+            .shared_surface
+            .entry(pass.scene.clone())
+            .or_default()
+            .extend(written);
+    }
     // The cards' composite records only their own box. The models are in the layer
     // too, so a scene filter must read the whole picture, not a rectangle of one item.
     layer.mark_everywhere();
@@ -8609,7 +8642,7 @@ fn draw_model(
         pose(compositor, model, shown);
     }
     if tracked.is_none()
-        && model_shares(shot, owner, camera, shown)
+        && model_shares(shot, owner, camera)
         && sharing_models(shot, scene_id, camera) >= 2
     {
         // The shadow maps are drawn now, before a later chain replaces the pictures
@@ -11018,6 +11051,9 @@ fn draw_surface(
         return Ok(None);
     };
     let targets = [normal, brdf, reflected];
+    // The models the shared pass wrote into the buffer as it shaded them (ADR-0259),
+    // when it wrote it: the buffer holds them already.
+    let shared = chains.shared_surface.get(&pass.scene);
     // Only a model that reflects its scene has a surface: one that doesn't, in front, is
     // nearer in the view depth, which the pass checks.
     let models: Vec<_> = depth_models(
@@ -11029,10 +11065,18 @@ fn draw_surface(
     )
     .into_iter()
     .filter(|drawn| drawn.shown.lighting == Lighting::Scene && drawn.shown.reflections)
+    .filter(|drawn| !shared.is_some_and(|written| written.contains(drawn.item.1)))
     .collect();
-    // One model alone, its surface drawn with its layer this frame at the buffer's size:
-    // merging it would copy it, so its own layers are the buffer.
-    if let [only] = models.as_slice() {
+    if shared.is_some() {
+        // The rest (a faded or additive item of the pass, a model with its own layer)
+        // go in only where they are nearer than what the pass wrote.
+        if models.is_empty() {
+            return Ok(Some(keys));
+        }
+        compositor.seed_surface(targets)?;
+    } else if let [only] = models.as_slice() {
+        // One model alone, its surface drawn with its layer this frame at the buffer's
+        // size: merging it would copy it, so its own layers are the buffer.
         let (scene, item) = only.item;
         let own = model_surface_keys(scene, item);
         let fits = own
@@ -11047,8 +11091,10 @@ fn draw_surface(
         if fits && chains.surfaced.contains(&(scene.clone(), item.clone())) {
             return Ok(Some(own));
         }
+        compositor.clear_surface(targets)?;
+    } else {
+        compositor.clear_surface(targets)?;
     }
-    compositor.clear_surface(targets)?;
     for drawn in models {
         // Its surface drawn with its layer this frame, merged; else drawn again here.
         let (scene, item) = drawn.item;

@@ -1065,6 +1065,7 @@ fn many_models_share_one_depth_across_many_frames() {
                 } else {
                     crate::BlendMode::Additive
                 },
+                reflects: false,
             })
             .collect();
         compositor
@@ -1126,6 +1127,7 @@ fn a_shared_model_hides_a_farther_card() {
         },
         opacity: 1.0,
         blend: crate::BlendMode::Normal,
+        reflects: false,
     }];
     let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
     let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
@@ -1279,6 +1281,7 @@ fn composite_models(
             },
             opacity: *opacity,
             blend: *blend,
+            reflects: false,
         })
         .collect();
     compositor

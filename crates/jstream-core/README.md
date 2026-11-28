@@ -2233,7 +2233,7 @@ The engine keeps the keyframe each placed scene is switched to
 ## Snapshots
 <!-- @section
 covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md"]
+depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0263-models-that-reflect-share-the-scene-pass.md"]
 -->
 
 `video.snapshot` returns the program mix as a PNG
@@ -2740,7 +2740,7 @@ of the whole canvas and the model would not show
 (`a_small_model_draws_live_as_a_snapshot_does_from_every_side`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
-([ADR-0259](../../docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)); a model alone keeps
+([ADR-0263](../../docs/adr/0263-models-that-reflect-share-the-scene-pass.md)); a model alone keeps
 its window. That draw stays in linear light even when the canvas blends in sRGB. An sRGB
 pass decodes its target when it finishes, and decoding the models' linear texels would
 darken the scene under a bloom
@@ -3048,7 +3048,17 @@ switch is on, a 3D scene whose `reflections` is on starts its video chain with t
 `screen_space_reflections` pass at `screen_space_steps` (`Chain::with_screen_reflections`,
 before the scene's own filters, and the whole chain when it has none), so its composite
 draws a view depth. Such a chain reads the scene's surface buffer too
-(`Chain::reads_surface`, `Pass::surface`). Each model item in such a scene that
+(`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
+scene pass, that pass writes the scene's three `GpuKey::Surface` layers as it shades
+them (`Compositor::draw_shared_models_over_with_surface`,
+[ADR-0263](../../docs/adr/0263-models-that-reflect-share-the-scene-pass.md) decision 9):
+each opaque item that reflects the scene writes its surface where it is nearest, one that
+doesn't writes none there, and the items it wrote are noted in `Chains::shared_surface`
+for the frame. `draw_surface` then neither clears the buffer nor draws those again; a
+reflecting model the pass did not write (faded or additive there, or one with its own
+layer) is merged or drawn after `Compositor::seed_surface` sets the buffer's depth from
+what the pass wrote (`shared_models_write_the_surface_buffer_and_reflect_a_card`).
+Otherwise, each model item in such a scene that
 reflects it (`scene`-lit, its source's `reflections` on) draws its surface with its layer, into three `GpuKey::ModelSurface` layers of its layer's size
 (`Compositor::draw_model_with_surface`, noted in `Chains::surfaced` for the frame), so
 it is shaded once. After the view depth, `draw_surface` hands the pass those layers
@@ -3060,8 +3070,9 @@ buffer's size, since a merge would only copy them
 drawn into them again through the scene's camera with the scene's lights, sky and probe
 as its layer was lit, and with its live texture and its materials' drives. A model that
 doesn't reflect writes no surface: in front of one that does, it is nearer in the view
-depth, where the pass leaves the picture as it is. Each reflecting model's surface costs three
-canvas-sized half-float layers (about 48 MB at 1080p) while the pass runs.
+depth, where the pass leaves the picture as it is. Each reflecting model with a layer of its
+own costs three canvas-sized half-float layers for its surface (about 48 MB at 1080p) while
+the pass runs; one in the shared pass costs none.
 `Chains::drew_depth` hands the scene's layers to the pass as `ViewDepth::surface`
 (`a_metal_floor_reflects_a_card_on_screen`, which checks the surface was merged). Since the scene then
 has a chain, a transition shows it as one picture.

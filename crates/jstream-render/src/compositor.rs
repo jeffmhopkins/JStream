@@ -1213,7 +1213,7 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
     ) -> Result<(), RenderError> {
-        self.paint_shared(target, models, false)
+        self.paint_shared(target, models, false, None)
     }
 
     /// [`Self::draw_shared_models`] over what `target` already holds. The depth is
@@ -1226,7 +1226,41 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
     ) -> Result<(), RenderError> {
-        self.paint_shared(target, models, true)
+        self.paint_shared(target, models, true, None)
+    }
+
+    /// [`Self::draw_shared_models_over`], writing what a screen-space reflection reads
+    /// into `surface` too (ADR-0170 decision 4, ADR-0259), three layers of `target`'s
+    /// size, cleared first. The opaque shading writes it, as
+    /// [`Self::draw_model_with_surface`] does a layer's: a model that
+    /// [`SharedModel::reflects`] writes its surface where it is the nearest of them,
+    /// and one that doesn't writes none there. A transparent fragment writes nothing, so
+    /// a faded or additive item is not in the buffer: [`Self::seed_surface`] then lets a
+    /// caller draw such a model into it with [`Self::draw_model_surface`].
+    ///
+    /// # Errors
+    /// As for [`Self::draw_shared_models`], and when a `surface` layer isn't a layer this
+    /// compositor made of `target`'s size.
+    pub fn draw_shared_models_over_with_surface(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        surface: [&Image; 3],
+    ) -> Result<(), RenderError> {
+        self.paint_shared(target, models, true, Some(surface))
+    }
+
+    /// Sets the depth [`Self::merge_model_surface`] and [`Self::draw_model_surface`]
+    /// keep the nearest by from `targets`, a surface buffer that
+    /// [`Self::draw_shared_models_over_with_surface`] wrote, in place of
+    /// [`Self::clear_surface`]: what the shared pass wrote stays where it is nearer
+    /// than what is merged or drawn after it.
+    ///
+    /// # Errors
+    /// As for [`Self::clear_surface`].
+    pub fn seed_surface(&mut self, targets: [&Image; 3]) -> Result<(), RenderError> {
+        let errors = self.errors();
+        errors.close(self.models.seed_surface(&self.gpu, &self.owner, targets))
     }
 
     /// Folds the scene depth into `target`, a depth layer of the same size, keeping
@@ -1273,12 +1307,19 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
         keep_color: bool,
+        surface: Option<[&Image; 3]>,
     ) -> Result<(), RenderError> {
-        if models.is_empty() {
-            return Ok(());
-        }
         let errors = self.errors();
-        let drawn = self.paint_shared_models(target, models, keep_color);
+        if models.is_empty() {
+            // The buffer still holds no surface this frame.
+            return match surface {
+                Some(targets) => {
+                    errors.close(self.models.clear_surface(&self.gpu, &self.owner, targets))
+                }
+                None => Ok(()),
+            };
+        }
+        let drawn = self.paint_shared_models(target, models, keep_color, surface);
         errors.close(drawn)
     }
 
@@ -1288,7 +1329,30 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
         keep_color: bool,
+        surface: Option<[&Image; 3]>,
     ) -> Result<(), RenderError> {
+        let surface_views = match surface {
+            Some(layers) => {
+                let views =
+                    layers.map(|layer| layer.target().filter(|_| layer.owner().is(&self.owner)));
+                let [Some(a), Some(b), Some(c)] = views else {
+                    return Err(RenderError::Invalid {
+                        what: "layer",
+                        detail: "a surface target is not a layer this compositor made".into(),
+                    });
+                };
+                if layers.iter().any(|layer| {
+                    (layer.width(), layer.height()) != (target.width(), target.height())
+                }) {
+                    return Err(RenderError::Invalid {
+                        what: "layer",
+                        detail: "the surface buffer is not the shared pass's size".into(),
+                    });
+                }
+                Some([a.clone(), b.clone(), c.clone()])
+            }
+            None => None,
+        };
         self.ensure_scene_depth(target.width(), target.height());
         self.depth_on = true;
         let depth = self
@@ -1315,6 +1379,10 @@ impl Compositor {
                 blend: model.blend,
                 force_transparent: model.is_transparent(),
                 prims,
+                surface: surface_views
+                    .as_ref()
+                    .map(|views| [&views[0], &views[1], &views[2]]),
+                writes_surface: model.reflects,
             };
             let chains: Vec<Option<Arc<Mips>>> = model
                 .draw
@@ -1432,6 +1500,16 @@ impl Compositor {
             color_cleared = true;
             depth_cleared = true;
             run_at = run_end;
+        }
+        if let Some(layers) = surface {
+            // No step drew, so none cleared the buffer: it holds no surface.
+            if !depth_cleared {
+                self.models.clear_surface(&self.gpu, &self.owner, layers)?;
+            }
+            for layer in layers {
+                layer.mark_changed();
+                layer.set_content(None);
+            }
         }
         Ok(())
     }
