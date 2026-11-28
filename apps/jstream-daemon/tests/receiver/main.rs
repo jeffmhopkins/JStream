@@ -460,9 +460,9 @@ impl Rig {
         self.events()
             .into_iter()
             .filter_map(|event| match event {
-                Event::OutputStateChanged { output_id, state } if output_id.as_str() == id => {
-                    Some(state)
-                }
+                Event::OutputStateChanged {
+                    output_id, state, ..
+                } if output_id.as_str() == id => Some(state),
                 _ => None,
             })
             .collect()
