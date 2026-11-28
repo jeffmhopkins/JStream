@@ -723,7 +723,7 @@ impl Compositor {
     /// targets and buffers this compositor keeps for itself between draws (a model's
     /// depth and multisampled targets, its surface buffer's, the frame bind group that
     /// holds shadow maps and reflection pictures, depth of field's layers and a 3D
-    /// scene's depth) that no draw has used for [`IDLE_TICKS`] ticks are let go, so
+    /// scene's depth) that no draw has used for `IDLE_TICKS` (240) ticks are let go, so
     /// turning a 3D option off or removing a model frees what it held within a bounded
     /// time. A caller that never calls it keeps them as before: until something of
     /// another size or count pushes them out.
