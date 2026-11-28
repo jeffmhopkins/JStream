@@ -142,3 +142,86 @@ few, while an encoder that can't keep up is late on most of its frames), and qua
 0.90 SSIM for Cisco's OpenH264 at software rates
 ([ADR-0145](../../docs/adr/0145-the-quality-probe-reads-back-the-compositor.md)). It sits in a folder of its own because every
 `*.json` beside this file is read as a scene.
+
+<a id="models"></a>
+## The 3D benchmark
+<!-- @section
+covers = ["xtask/src/perf/models.rs", "xtask/perf/models/**", ".github/workflows/perf3d.yml"]
+-->
+
+```sh
+cargo xtask perf3d --openh264 ~/libopenh264-2.6.0-linux64.8.so        # measure
+cargo xtask perf3d --check                                             # judge the run
+cargo xtask perf3d --write-baseline xtask/perf/models/baseline-lavapipe.toml
+```
+
+The scenes above hold a dozen models at most, so a change that saves a little on each
+model barely shows in them. `cargo xtask perf3d` measures one generated 3D scene with
+many: a floor, a sky that lights it, a key light that casts shadows, a reflection probe
+over the set (128 px faces, captured every 30 frames), a `floor_reflection` filter, and
+`--models` built-in models (24 unless given, 10 to 50) in rows of eight, cubes, spheres,
+cylinders and cones in turn. Every even one is a polished metal that reflects the scene
+(`metallic` 1, `roughness` 0.15, `reflections` on) and every odd one a matte that doesn't
+(`roughness` 0.65, `reflections` off), all `scene`-lit. The camera sways slowly, so every
+frame draws every model and no layer is kept from the last. It is built from built-in
+kinds by `scene_edits`, the same each run, so the repository holds no assets.
+
+It builds the daemon with its heap counters
+([jstream-daemon › Design](../../apps/jstream-daemon/README.md#design), feature
+`heap-stats`) and the CLI, starts the daemon as [the runner](#runner) does (under
+`target/perf/run3d/`, on lavapipe, recording the program), sets the canvas (`--canvas`,
+640×360 unless given, so software rendering draws each state at a few frames a second or
+more), and measures the scene in nine states, each after `studio.set_rendering`, a
+settle (`--settle`, 4 s) and a window (`--seconds`, 6 s). Models are always drawn whole
+(`model_resolution` 100), so the engine never lowers their size.
+
+| State | Rendering |
+|---|---|
+| `bare` | shadows, floor reflections, probes and screen-space reflections off; no anti-aliasing |
+| `aa2`, `aa4`, `aa8` | the same, at 2, 4 and 8 samples (8 draws with the most the GPU has) |
+| `full` | every extra on, 4 samples |
+| `full_few` | as `full`, with only the first 8 models shown |
+| `bare_after` | as `bare` again, after `--release-wait` (12 s) more, so what the compositor lets go once idle has gone |
+| `full_again`, `bare_again` | a second cycle: as `full`, then as `bare_after` |
+
+Each row has the program's frames a second, its CPU frame time (mean and p95), its GPU
+time a frame (each program unit's `gpu_ms` over the frames it ran in, added up) and where
+that went (`gpu_parts`), its submits a frame, the allocations and KB the daemon allocated
+a program frame over the window (every thread's, from the heap counters), the heap still
+allocated, the daemon's resident memory, and the fields of the last `gpu memory` log line
+when the compositor wrote one. The summary also gives the cost of each model past the
+first 8 with every extra on (`full` less `full_few`, over the rest), and what the live
+heap and resident memory gained from `bare` to `bare_after` and again to `bare_again`. It is written to
+`target/perf/perf3d/summary.md` and, with every row's full profile, `report.json`
+(`--out` for another folder). On lavapipe the GPU's memory is the daemon's own, so
+resident memory counts the textures and buffers the extras made.
+
+`--check` judges the run against `models/baseline-lavapipe.toml` (`--baseline` for
+another file) and exits non-zero on a regression, naming each:
+
+- a state that drew fewer than 3 frames in its window, or that the baseline lacks;
+- a CPU or GPU time a frame over `time` (3) times the baseline's: hosted runners differ
+  by up to that much, so this catches a several-fold regression;
+- a state's CPU or GPU time over the run's own `bare` time, more than `relative` (1.6)
+  times the same ratio in the baseline: the runner's speed cancels out, so a regression
+  in what anti-aliasing, the extras or more models cost shows here first;
+- allocations or KB a frame over `allocs` (1.5) times the baseline's, plus
+  `allocs_slack` (200) or `alloc_kb_slack` (256): what a frame allocates hardly depends
+  on the runner;
+- `[leak]`: the live heap grown by more than `max_heap_growth_mb` (16) from `bare` to
+  `bare_after` or from `bare_after` to `bare_again`; resident memory grown by more than
+  `max_rss_retained_mb` (512) from `bare` to `bare_after`, what the extras held that
+  turning them off didn't give back; or by more than `max_rss_growth_mb` (128) from
+  `bare_after` to `bare_again`, what a second cycle kept on top of the first's. A leak
+  grows with every cycle; memory an allocator keeps once (glibc's heap, the GPU
+  allocator's blocks) doesn't. On `main` today the first cycle keeps about 330 MB
+  resident and the second about 50 MB more, so `max_rss_retained_mb` only catches a
+  regression past that; lower it as the engine gives more back.
+
+An unknown key or state fails, so a typo can't turn a check off. `--write-baseline
+<file>` writes the run's times and allocations as the file's `[state.*]` tables and
+keeps its `[tolerance]` and `[leak]`; rewrite it from a run on the runner the job uses
+(the job's `report.json` artifact holds the numbers) when a change moves them on
+purpose. The `perf-3d` job in `.github/workflows/perf3d.yml` runs `--check` on `main`,
+on demand, and on a ready PR into `main` that touches what draws 3D, and puts the
+summary in the job summary.

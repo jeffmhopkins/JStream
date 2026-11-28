@@ -1,0 +1,70 @@
+# The 3D benchmark's baseline (`cargo xtask perf3d --check`, xtask/perf/README.md#models):
+# lavapipe on a 4-CPU GitHub-hosted runner. Rewrite the [state.*] tables with
+# `cargo xtask perf3d --write-baseline <this file>` from a run on that runner; the
+# tolerances are kept.
+
+[tolerance]
+time = 3
+relative = 1.6
+allocs = 1.5
+allocs_slack = 200
+alloc_kb_slack = 256
+
+[leak]
+max_heap_growth_mb = 16
+max_rss_retained_mb = 512
+max_rss_growth_mb = 128
+
+[state.bare]
+cpu_frame_ms = 58.3
+gpu_frame_ms = 51.8
+allocs_per_frame = 8352.0
+alloc_kb_per_frame = 1994.0
+
+[state.aa2]
+cpu_frame_ms = 64.8
+gpu_frame_ms = 58.7
+allocs_per_frame = 8338.0
+alloc_kb_per_frame = 1985.8
+
+[state.aa4]
+cpu_frame_ms = 57.9
+gpu_frame_ms = 51.6
+allocs_per_frame = 8491.0
+alloc_kb_per_frame = 2025.9
+
+[state.aa8]
+cpu_frame_ms = 54.1
+gpu_frame_ms = 48.1
+allocs_per_frame = 8028.0
+alloc_kb_per_frame = 1908.0
+
+[state.full]
+cpu_frame_ms = 280.9
+gpu_frame_ms = 282.3
+allocs_per_frame = 16824.0
+alloc_kb_per_frame = 3622.0
+
+[state.full_few]
+cpu_frame_ms = 132.6
+gpu_frame_ms = 130.5
+allocs_per_frame = 6778.0
+alloc_kb_per_frame = 1523.4
+
+[state.bare_after]
+cpu_frame_ms = 53.2
+gpu_frame_ms = 47.4
+allocs_per_frame = 9437.0
+alloc_kb_per_frame = 2769.8
+
+[state.full_again]
+cpu_frame_ms = 245.2
+gpu_frame_ms = 249.4
+allocs_per_frame = 17657.0
+alloc_kb_per_frame = 3794.6
+
+[state.bare_again]
+cpu_frame_ms = 61.2
+gpu_frame_ms = 55.6
+allocs_per_frame = 8219.0
+alloc_kb_per_frame = 2421.3
