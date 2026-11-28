@@ -870,7 +870,8 @@ The wire format, versioning, error codes and compatibility policy are designed i
   samples their edges are anti-aliased with
   ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.203 the limits
   a 3D model loaded from a file is held to (memory, triangles, textures and texture
-  size).
+  size), and since 0.207 whether its textures are block compressed as it loads
+  ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store` and `ptz.focus` move the physical heads the host lists by name, and the

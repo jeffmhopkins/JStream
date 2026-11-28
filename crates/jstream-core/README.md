@@ -213,7 +213,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
   it (#1405), as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for
   the base rate (see [Runtime](#runtime)). A `model` source is built under the 3D model
-  limits the rendering settings set (`Context.limits.model`), and again when they change
+  limits the rendering settings set, with whether its textures are compressed
+  (`Context.limits.model`, ADR-0269), and again when they change
   (`LiveSources::set_features`). The program
   mix shows their frames and advances animations and videos on the media clock, and
   tells a source when it shows it again, unless `source.seek` played it on from a point
@@ -1852,7 +1853,7 @@ decision 1) are an application setting too, answered before the collection lock
 one of its choices (`RenderFeaturesChange::model_limit_refusal`), is `invalid_argument` and changes nothing; otherwise each switch the
 call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
-(`LiveSources::set_features`), and the 3D model limits become the `ModelLimits` the
+(`LiveSources::set_features`), and the 3D model limits (with `model_compress_textures`, ADR-0269) become the `ModelLimits` the
 sources' `Context` loads model files under (`live::model_limits`), every `model` source
 built again when they changed, and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with

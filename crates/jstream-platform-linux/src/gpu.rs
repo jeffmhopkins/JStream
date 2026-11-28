@@ -208,11 +208,13 @@ impl GpuInterop for LinuxGpu {
         if render_node.is_some() {
             required_features |= wgpu::Features::TEXTURE_FORMAT_NV12;
         }
-        // So the compositor can time effect-pack passes on this device (#349), and draw
-        // models with every sample count the adapter can (ADR-0242).
+        // So the compositor can time effect-pack passes on this device (#349), draw
+        // models with every sample count the adapter can (ADR-0242), and upload a
+        // model's compressed textures as they are (ADR-0269).
         required_features |= adapter.features()
             & (wgpu::Features::TIMESTAMP_QUERY
-                | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+                | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | wgpu::Features::TEXTURE_COMPRESSION_BC);
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
             required_features,

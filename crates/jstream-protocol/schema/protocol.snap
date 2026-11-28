@@ -635,6 +635,13 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "model_compress_textures": {
+              "description": "Whether a 3D model's textures are block compressed as it loads, or left out to\nkeep it (since 0.207).",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "model_max_mib": {
               "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.203).",
               "format": "uint32",
@@ -17379,6 +17386,11 @@ source: crates/jstream-protocol/src/fixtures.rs
           "minimum": 0,
           "type": "integer"
         },
+        "model_compress_textures": {
+          "default": true,
+          "description": "Whether a 3D model's textures are block compressed as its file is loaded (since\n0.207, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as\nBC5, a quarter to an eighth of the memory, which is what\n[`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,\nevery texel as the file has it, at up to eight times the memory. A GPU that\nsamples no BC texture is given them decoded either way. Absent means `true`.",
+          "type": "boolean"
+        },
         "model_max_mib": {
           "default": 512,
           "description": "The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex\nand index data and its textures with their mips (since 0.203). One of\n[`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model whose\ntextures take it past this loads with its largest textures halved until it fits;\none past it without them, or past the triangle or texture count, doesn't load, and\nits source says which.",
@@ -21154,5 +21166,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.203"
+  "title": "JStream protocol 0.207"
 }

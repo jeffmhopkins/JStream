@@ -52,9 +52,18 @@ Contents:
   triangles, 512 textures, 16384 px a side, 8 GiB in all. A loader holds a model to
   `ModelLimits`, at most those (`ModelLimits::capped`): `DEFAULT` is 2,000,000
   triangles, 64 textures, 4096 px a side and 512 MiB, and the engine's 3D rendering
-  settings change them. `ModelTexture::halve` drops a texture's top level, so a loader
-  can shrink it to fit without filtering again, and `ModelTexture::bytes` counts its
-  levels. `model::shapes` builds the
+  settings change them, `compress_textures` among them. `ModelTexture::compress` block
+  compresses a texture's levels in place
+  ([ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md),
+  `model/bc.rs`, each large level on all cores): BC5 for a normal map
+  (`TextureUse::Normal`), else BC1 when every texel is opaque and BC3 when not, a
+  texture whose sides aren't whole 4 × 4 blocks left RGBA8. `ModelTexture::encoding`
+  says which, and `ModelTexture::rgba` decodes a level as a GPU samples it (a BC5
+  texel's blue the z of a unit normal). `ModelTexture::halve` drops a texture's top
+  level, so a loader can shrink it to fit without filtering again (a compressed one
+  whose new level 0 isn't whole blocks is decoded to RGBA8 first), and
+  `ModelTexture::bytes` counts its levels as held. A `Model` shares its primitives and
+  textures with each copy `Model::with_materials` makes. `model::shapes` builds the
   built-in plane, cube, sphere, cylinder and cone, a unit across, and `compute_tangents`
   fills tangents from texture coordinates. `Lighting` (`studio`, `unlit` or `scene`, by
   the lights of its 3D scene, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)) is how a model

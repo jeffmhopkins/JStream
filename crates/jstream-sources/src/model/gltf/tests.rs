@@ -2,7 +2,7 @@
 //! every case is in the test and none needs a fixture on disk.
 
 use super::{Ignored, LoadError, Resources, load, load_within};
-use jstream_media::model::{AlphaMode, Model, ModelLimits};
+use jstream_media::model::{AlphaMode, Model, ModelLimits, TextureEncoding};
 use serde_json::{Value, json};
 
 /// Files a test's `.gltf` names, and a decoder that turns any bytes into a 2x2 image of
@@ -727,6 +727,7 @@ fn a_texture_past_the_side_asked_is_halved_until_it_fits() {
     let side = |max_side: u32| {
         let limits = ModelLimits {
             texture_side: max_side,
+            compress_textures: false,
             ..ModelLimits::DEFAULT
         };
         let (model, _) = load_within(&glb(&doc, &bin), &mut Wide, limits).expect("loads");
@@ -802,7 +803,11 @@ fn textures_past_the_memory_limit_are_halved_until_the_model_fits() {
     doc["materials"] = json!([{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }]);
     doc["meshes"][0]["primitives"][0]["material"] = json!(0);
     let file = glb(&doc, &bin);
-    let (whole, ignored) = load_within(&file, &mut Wide, ModelLimits::DEFAULT).expect("loads");
+    let raw = ModelLimits {
+        compress_textures: false,
+        ..ModelLimits::DEFAULT
+    };
+    let (whole, ignored) = load_within(&file, &mut Wide, raw).expect("loads");
     assert_eq!(ignored.1, 0, "nothing halved within the defaults");
     assert_eq!(whole.textures()[0].width(), 64);
     // 64 x 32 RGBA with its mips is about 11 KiB; 4 KiB leaves room for 32 x 16 (about
@@ -812,7 +817,7 @@ fn textures_past_the_memory_limit_are_halved_until_the_model_fits() {
         &mut Wide,
         ModelLimits {
             bytes: 4 << 10,
-            ..ModelLimits::DEFAULT
+            ..raw
         },
     )
     .expect("loads, smaller");
@@ -830,9 +835,66 @@ fn textures_past_the_memory_limit_are_halved_until_the_model_fits() {
         &mut Wide,
         ModelLimits {
             bytes: 2 << 10,
-            ..ModelLimits::DEFAULT
+            ..raw
         },
     )
     .expect_err("too far past");
     assert!(err.0.contains("before they are shrunk"), "{err:?}");
+}
+
+/// Compressed as it loads (ADR-0269), a texture counts against the memory limit as the
+/// blocks it is held in: a colour texture with alpha as BC3 and a normal map as BC5, each
+/// a quarter of its RGBA8, so a limit that halves them as RGBA8 keeps them whole.
+#[test]
+fn compressed_textures_count_as_their_blocks() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let image_at = bin.len();
+    bin.extend([9, 9, 9, 9]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["textures"] = json!([{ "source": 0 }]);
+    doc["materials"] = json!([{
+        "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } },
+        "normalTexture": { "index": 0 }
+    }]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let file = glb(&doc, &bin);
+    let raw = ModelLimits {
+        compress_textures: false,
+        ..ModelLimits::DEFAULT
+    };
+    let (whole, _) = load_within(&file, &mut Wide, raw).expect("loads");
+    let (packed, _) = load_within(&file, &mut Wide, ModelLimits::DEFAULT).expect("loads");
+    // One image read two ways: as colour and as a normal map.
+    assert_eq!(packed.textures().len(), 2);
+    let (colour, normals) = (&packed.textures()[0], &packed.textures()[1]);
+    // `Wide`'s texels are 9 in every channel, alpha too.
+    assert_eq!(colour.encoding(), TextureEncoding::Bc3);
+    assert_eq!(normals.encoding(), TextureEncoding::Bc5);
+    assert_eq!(whole.textures()[0].encoding(), TextureEncoding::Rgba8);
+    // Level 0 of 64 x 32: 128 blocks of 16 bytes.
+    assert_eq!(colour.levels()[0].len(), 128 * 16);
+    assert_eq!(normals.levels()[0].len(), 128 * 16);
+    assert!(colour.bytes() * 3 < whole.textures()[0].bytes());
+    // 8 KiB halves the two RGBA8 textures (about 22 KiB) but holds both compressed.
+    let tight = ModelLimits {
+        bytes: 8 << 10,
+        ..ModelLimits::DEFAULT
+    };
+    let (_, halved) = load_within(
+        &file,
+        &mut Wide,
+        ModelLimits {
+            compress_textures: false,
+            ..tight
+        },
+    )
+    .expect("loads, smaller");
+    assert!(halved.1 > 0);
+    let (kept, halvings) = load_within(&file, &mut Wide, tight).expect("loads");
+    assert_eq!(halvings.1, 0, "nothing halved");
+    assert_eq!(kept.textures()[0].width(), 64);
 }

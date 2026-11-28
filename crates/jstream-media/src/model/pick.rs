@@ -131,7 +131,7 @@ impl Model {
     /// [`Self::ray_hit`] for a posed model: every triangle, skinned.
     fn posed_hit(&self, ray: &Ray, palette: &[Mat4]) -> Option<f64> {
         let mut nearest: Option<f64> = None;
-        for p in &self.primitives {
+        for p in self.primitives.iter() {
             if !ray.counts(&self.materials[p.material].alpha_mode) {
                 continue;
             }
@@ -240,7 +240,7 @@ impl Bvh {
     fn build(model: &Model) -> Self {
         let rest = model.rig.as_ref().map(|r| r.rest()).unwrap_or_default();
         let mut triangles = Vec::with_capacity(model.triangles());
-        for p in &model.primitives {
+        for p in model.primitives.iter() {
             for t in p.indices.chunks_exact(3) {
                 let corners = [t[0], t[1], t[2]].map(|i| {
                     let v = &p.vertices[i as usize];

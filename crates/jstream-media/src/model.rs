@@ -7,6 +7,7 @@
 //! A front face's vertices `a`, `b`, `c` wind so that `(b − a) × (c − a)` points out of
 //! it, which is clockwise on the y-down canvas when it faces the viewer.
 
+mod bc;
 mod pick;
 pub mod rig;
 pub mod shapes;
@@ -31,7 +32,8 @@ pub const MAX_MODEL_BYTES: u64 = 8 << 30;
 /// How large a model a loader builds (the engine's 3D rendering settings set them):
 /// past any of them a file is refused, but for its textures' side, which a loader
 /// scales down to fit. Each is at most its `MAX_` ceiling, which [`Model::new`] holds
-/// every model to.
+/// every model to. With them, whether the loader block compresses the textures
+/// (ADR-0269), which sets what they take of the memory limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ModelLimits {
     /// The most GPU memory: vertex and index data and textures with their mips.
@@ -42,16 +44,20 @@ pub struct ModelLimits {
     pub textures: usize,
     /// The longest side a texture keeps, in texels.
     pub texture_side: u32,
+    /// Whether the textures are block compressed as they are loaded
+    /// ([`ModelTexture::compress`]), or kept as straight RGBA8.
+    pub compress_textures: bool,
 }
 
 impl ModelLimits {
     /// What a loader allows until the engine's settings change it: 512 MiB, 2 million
-    /// triangles, 64 textures of up to 4096 texels a side.
+    /// triangles, 64 textures of up to 4096 texels a side, compressed.
     pub const DEFAULT: Self = Self {
         bytes: 512 << 20,
         triangles: 2_000_000,
         textures: 64,
         texture_side: 4096,
+        compress_textures: true,
     };
 
     /// These limits, each held to its ceiling.
@@ -62,6 +68,7 @@ impl ModelLimits {
             triangles: self.triangles.min(MAX_TRIANGLES),
             textures: self.textures.min(MAX_TEXTURES),
             texture_side: self.texture_side.clamp(1, MAX_TEXTURE_SIDE),
+            compress_textures: self.compress_textures,
         }
     }
 }
@@ -314,12 +321,53 @@ pub enum TextureColor {
     Linear,
 }
 
-/// A texture with its mips, straight RGBA8, built off the render thread.
+/// How a texture's levels hold their texels (ADR-0269).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureEncoding {
+    /// Straight RGBA8, four bytes a texel.
+    Rgba8,
+    /// BC1: opaque colour, 8 bytes for each 4 × 4 block.
+    Bc1,
+    /// BC3: colour with alpha, 16 bytes a block.
+    Bc3,
+    /// BC5: red and green only, 16 bytes a block; a normal map's x and y, its z made
+    /// from them where it is sampled.
+    Bc5,
+}
+
+impl TextureEncoding {
+    /// The bytes of one 4 × 4 block, or `None` for RGBA8.
+    pub fn block_bytes(self) -> Option<usize> {
+        self.block().map(bc::Block::bytes)
+    }
+
+    fn block(self) -> Option<bc::Block> {
+        match self {
+            TextureEncoding::Rgba8 => None,
+            TextureEncoding::Bc1 => Some(bc::Block::Bc1),
+            TextureEncoding::Bc3 => Some(bc::Block::Bc3),
+            TextureEncoding::Bc5 => Some(bc::Block::Bc5),
+        }
+    }
+}
+
+/// What a texture is for, which sets how [`ModelTexture::compress`] holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureUse {
+    /// Colour or data whose four channels are all read: BC1, or BC3 with alpha.
+    Color,
+    /// A normal map, whose red and green are read and blue made from them: BC5.
+    Normal,
+}
+
+/// A texture with its mips, built off the render thread: straight RGBA8, or block
+/// compressed once [`ModelTexture::compress`] holds it so (ADR-0269).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelTexture {
     width: u32,
     height: u32,
     color: TextureColor,
+    encoding: TextureEncoding,
     /// Level 0 first, each half the size of the one before, down to 1x1.
     levels: Vec<Vec<u8>>,
 }
@@ -365,6 +413,7 @@ impl ModelTexture {
             width,
             height,
             color,
+            encoding: TextureEncoding::Rgba8,
             levels,
         })
     }
@@ -384,27 +433,92 @@ impl ModelTexture {
         self.color
     }
 
-    /// Its levels, level 0 first, straight RGBA8 with no row padding.
+    /// How its levels hold their texels.
+    pub fn encoding(&self) -> TextureEncoding {
+        self.encoding
+    }
+
+    /// Its levels, level 0 first, with no row padding: straight RGBA8, or rows of blocks
+    /// as [`ModelTexture::encoding`] says (a level smaller than a block still takes a
+    /// whole one).
     pub fn levels(&self) -> &[Vec<u8>] {
         &self.levels
     }
 
-    /// The bytes all its levels take.
+    /// Level `level` as straight RGBA8: as it is, or decoded as a GPU samples it.
+    ///
+    /// # Panics
+    /// When there is no level `level`.
+    pub fn rgba(&self, level: usize) -> std::borrow::Cow<'_, [u8]> {
+        let texels = &self.levels[level];
+        match self.encoding.block() {
+            None => std::borrow::Cow::Borrowed(texels),
+            Some(block) => {
+                let (w, h) = self.level_size(level);
+                std::borrow::Cow::Owned(bc::decompress(texels, w, h, block))
+            }
+        }
+    }
+
+    /// The width and height of level `level`.
+    pub fn level_size(&self, level: usize) -> (u32, u32) {
+        ((self.width >> level).max(1), (self.height >> level).max(1))
+    }
+
+    /// The bytes all its levels take: what it takes on a GPU that samples it as it is.
     pub fn bytes(&self) -> u64 {
         self.levels.iter().map(|level| level.len() as u64).sum()
     }
 
+    /// Block compresses an RGBA8 texture for `usage` (ADR-0269): BC5 for a normal map,
+    /// else BC1 when every texel is opaque and BC3 when not. False, changing nothing,
+    /// when it is compressed already or its sides aren't whole blocks (a GPU takes a
+    /// compressed texture only in whole blocks at level 0).
+    pub fn compress(&mut self, usage: TextureUse) -> bool {
+        if self.encoding != TextureEncoding::Rgba8 || !whole_blocks(self.width, self.height) {
+            return false;
+        }
+        let encoding = match usage {
+            TextureUse::Normal => TextureEncoding::Bc5,
+            // A level's alpha is its texels' mean, so level 0 opaque is all of it.
+            TextureUse::Color if bc::opaque(&self.levels[0]) => TextureEncoding::Bc1,
+            TextureUse::Color => TextureEncoding::Bc3,
+        };
+        let block = encoding.block().unwrap_or(bc::Block::Bc1);
+        for level in 0..self.levels.len() {
+            let (w, h) = self.level_size(level);
+            self.levels[level] = bc::compress(&self.levels[level], w, h, block);
+        }
+        self.encoding = encoding;
+        true
+    }
+
     /// Halves the texture: its level 1 becomes level 0 and the rest stay, so nothing
-    /// is filtered again. False, changing nothing, for a texture of one level (1 by 1).
+    /// is filtered again. A compressed texture whose new level 0 isn't whole blocks is
+    /// decoded to RGBA8 (it is at most a few texels a side). False, changing nothing,
+    /// for a texture of one level (1 by 1).
     pub fn halve(&mut self) -> bool {
         if self.levels.len() < 2 {
             return false;
+        }
+        if self.encoding != TextureEncoding::Rgba8
+            && !whole_blocks((self.width / 2).max(1), (self.height / 2).max(1))
+        {
+            self.levels = (0..self.levels.len())
+                .map(|level| self.rgba(level).into_owned())
+                .collect();
+            self.encoding = TextureEncoding::Rgba8;
         }
         self.levels.remove(0);
         self.width = (self.width / 2).max(1);
         self.height = (self.height / 2).max(1);
         true
     }
+}
+
+/// Whether a `width` by `height` level is whole 4 × 4 blocks.
+fn whole_blocks(width: u32, height: u32) -> bool {
+    width.is_multiple_of(4) && height.is_multiple_of(4)
 }
 
 fn downsample(above: &[u8], w: u32, h: u32, nw: u32, nh: u32, color: TextureColor) -> Vec<u8> {
@@ -515,9 +629,11 @@ pub struct Object {
 /// that is new for every model built, so a GPU upload can be cached by it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
-    primitives: Vec<Primitive>,
+    /// Shared with each model [`Model::with_materials`] makes of it, as they are the
+    /// most of its memory and it changes neither (ADR-0269).
+    primitives: Arc<[Primitive]>,
     materials: Vec<Material>,
-    textures: Vec<ModelTexture>,
+    textures: Arc<[ModelTexture]>,
     bounds: Bounds,
     objects: Arc<[Object]>,
     rig: Option<Arc<rig::Rig>>,
@@ -664,9 +780,9 @@ impl Model {
             return Err(too_large("bytes of GPU memory", bytes, MAX_MODEL_BYTES));
         }
         Ok(Self {
-            primitives,
+            primitives: primitives.into(),
             materials,
-            textures,
+            textures: textures.into(),
             bounds: Bounds { min, max },
             objects: objects.into(),
             rig,

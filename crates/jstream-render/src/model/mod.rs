@@ -8,7 +8,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use jstream_media::model::{AlphaMode, Model, ModelTexture, TextureColor, TextureRef, rig};
+use jstream_media::model::{
+    AlphaMode, Model, ModelTexture, TextureColor, TextureEncoding, TextureRef, rig,
+};
 use jstream_protocol::{BlendMode, Canvas, ItemGeometry, SceneCamera, Solid, SolidBounds};
 use wgpu::util::DeviceExt;
 
@@ -1402,7 +1404,7 @@ impl ModelRuntime {
             detail_sampler: self.detail_sampler.clone(),
             white: self.white.clone(),
             flat_normal: self.flat_normal.clone(),
-            compress: gpu
+            bc_sampled: gpu
                 .device
                 .features()
                 .contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
@@ -1427,9 +1429,9 @@ pub(crate) struct UploadKit {
     detail_sampler: wgpu::Sampler,
     white: wgpu::TextureView,
     flat_normal: wgpu::TextureView,
-    /// Whether the device samples BC textures, so a model's textures are block
-    /// compressed on upload (`bc.rs`).
-    compress: bool,
+    /// Whether the device samples BC textures, so a model's compressed textures go up
+    /// as the loader compressed them (ADR-0269), not decoded to RGBA8.
+    bc_sampled: bool,
 }
 
 impl UploadKit {
@@ -1460,19 +1462,11 @@ impl UploadKit {
                 });
             }
         }
-        // A normal map stays as it is: BC1's four colours a block would bend its normals
-        // into steps the light shows.
-        let normals: std::collections::BTreeSet<usize> = model
-            .materials()
-            .iter()
-            .filter_map(|m| m.normal_texture.map(|t| t.texture))
-            .collect();
         let mut textures = Vec::with_capacity(model.textures().len());
         #[cfg(test)]
         let mut formats = Vec::with_capacity(model.textures().len());
-        for (index, texture) in model.textures().iter().enumerate() {
-            let compress = self.compress && !normals.contains(&index);
-            let (view, _format, _size) = upload_texture(self, texture, compress)?;
+        for texture in model.textures().iter() {
+            let (view, _format, _size) = upload_texture(self, texture, self.bc_sampled)?;
             #[cfg(test)]
             formats.push((_format, _size));
             textures.push(view);
@@ -3968,12 +3962,14 @@ fn pose_bind(
     (buffer, bind)
 }
 
-/// Uploads `texture` with its mips, and says in what format: block compressed when `compress` and its sides are
-/// whole blocks (`bc.rs`, BC1 when every texel is opaque, else BC3), else as RGBA8.
+/// Uploads `texture` with its mips, and says in what format: as the loader holds it
+/// (straight RGBA8, or BC1, BC3 or BC5, ADR-0269), or decoded to RGBA8 when the device
+/// samples no BC texture (`bc_sampled` false) or the levels it keeps don't start in whole
+/// blocks.
 fn upload_texture(
     kit: &UploadKit,
     texture: &ModelTexture,
-    compress: bool,
+    bc_sampled: bool,
 ) -> Result<(wgpu::TextureView, wgpu::TextureFormat, (u32, u32)), RenderError> {
     let limit = kit.max_texture_dimension_2d;
     if texture.width() > limit || texture.height() > limit {
@@ -3989,21 +3985,24 @@ fn upload_texture(
     // Short of GPU memory, the texture is made without its largest level, then without
     // the next, until it fits: a model drawn a little softer, rather than not at all.
     let mut skip = 0;
-    let (uploaded, format, block, alpha) = loop {
-        let (width, height) = (
-            (texture.width() >> skip).max(1),
-            (texture.height() >> skip).max(1),
-        );
+    let (uploaded, format, block) = loop {
+        let (width, height) = texture.level_size(skip);
         // wgpu takes a compressed texture only in whole blocks at level 0.
-        let compress = compress && width.is_multiple_of(4) && height.is_multiple_of(4);
-        let alpha = compress && !levels[skip..].iter().all(|level| bc::opaque(level));
-        let (format, block) = match (compress, alpha, srgb) {
-            (false, _, true) => (wgpu::TextureFormat::Rgba8UnormSrgb, None),
-            (false, _, false) => (wgpu::TextureFormat::Rgba8Unorm, None),
-            (true, false, true) => (wgpu::TextureFormat::Bc1RgbaUnormSrgb, Some(bc::BC1_BLOCK)),
-            (true, false, false) => (wgpu::TextureFormat::Bc1RgbaUnorm, Some(bc::BC1_BLOCK)),
-            (true, true, true) => (wgpu::TextureFormat::Bc3RgbaUnormSrgb, Some(bc::BC3_BLOCK)),
-            (true, true, false) => (wgpu::TextureFormat::Bc3RgbaUnorm, Some(bc::BC3_BLOCK)),
+        let held = match texture.encoding() {
+            _ if !bc_sampled || !width.is_multiple_of(4) || !height.is_multiple_of(4) => {
+                TextureEncoding::Rgba8
+            }
+            encoding => encoding,
+        };
+        let format = match (held, srgb) {
+            (TextureEncoding::Rgba8, true) => wgpu::TextureFormat::Rgba8UnormSrgb,
+            (TextureEncoding::Rgba8, false) => wgpu::TextureFormat::Rgba8Unorm,
+            (TextureEncoding::Bc1, true) => wgpu::TextureFormat::Bc1RgbaUnormSrgb,
+            (TextureEncoding::Bc1, false) => wgpu::TextureFormat::Bc1RgbaUnorm,
+            (TextureEncoding::Bc3, true) => wgpu::TextureFormat::Bc3RgbaUnormSrgb,
+            (TextureEncoding::Bc3, false) => wgpu::TextureFormat::Bc3RgbaUnorm,
+            // Two channels have no sRGB form: a normal map is linear data.
+            (TextureEncoding::Bc5, _) => wgpu::TextureFormat::Bc5RgUnorm,
         };
         let scope = kit.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let made = kit.device.create_texture(&wgpu::TextureDescriptor {
@@ -4032,7 +4031,7 @@ fn upload_texture(
                         "the GPU is short of memory: a model texture is uploaded without its largest levels"
                     );
                 }
-                break (made, format, block, alpha);
+                break (made, format, held.block_bytes());
             }
             Some(detail) if skip + 1 == levels.len() => {
                 return Err(RenderError::Uncaptured { detail });
@@ -4047,18 +4046,12 @@ fn upload_texture(
     // locked for one band's copy, not a level's, so a thread that submits meanwhile
     // waits for little (ADR-0177). A compressed level's rows are rows of blocks, each
     // four texels high.
-    for (level, texels) in levels[skip..].iter().enumerate() {
-        let width = (texture.width() >> (level + skip)).max(1);
-        let height = (texture.height() >> (level + skip)).max(1);
+    for (level, held) in levels.iter().enumerate().skip(skip) {
+        let (width, _) = texture.level_size(level);
         let (bytes, row, texel_rows, copy_width) = match block {
-            None => (
-                std::borrow::Cow::Borrowed(texels.as_slice()),
-                width as usize * 4,
-                1,
-                width,
-            ),
+            None => (texture.rgba(level), width as usize * 4, 1, width),
             Some(size) => (
-                std::borrow::Cow::Owned(bc::compress(texels, width, height, alpha)),
+                std::borrow::Cow::Borrowed(held.as_slice()),
                 width.div_ceil(4) as usize * size,
                 4,
                 width.div_ceil(4) * 4,
@@ -4070,7 +4063,7 @@ fn upload_texture(
             kit.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &uploaded,
-                    mip_level: level as u32,
+                    mip_level: (level - skip) as u32,
                     origin: wgpu::Origin3d {
                         x: 0,
                         y: (at * band) as u32 * texel_rows,
@@ -4120,7 +4113,6 @@ fn refused_in_test(width: u32, height: u32) -> Option<String> {
     None
 }
 
-mod bc;
 mod depth_resolve;
 pub(crate) mod focus;
 mod msaa;
