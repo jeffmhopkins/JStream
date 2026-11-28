@@ -632,8 +632,65 @@ pub struct Dock {
     pub current: String,
     /// The saved layouts, Editing, Live and Show first.
     pub saved: Vec<Layout>,
+    /// The Sequence panel's own sizes, the same in every layout.
+    pub sequence: SequenceSizes,
     /// The next group ID.
     next_id: u32,
+}
+
+/// The Sequence panel's sizes in pixels: the width of the lane names' column and the
+/// height of a lane's row. Kept with the dock, so they last and are shared as the zones'
+/// sizes are (ADR-0084), but not part of a layout: a layout picked keeps them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SequenceSizes {
+    /// The names' column.
+    pub names: f64,
+    /// A lane's row: the height its curve or bars are drawn in.
+    pub rows: f64,
+}
+
+impl SequenceSizes {
+    /// The names' column's narrowest and widest.
+    pub const NAMES: (f64, f64) = (120.0, 640.0);
+    /// A row's lowest and highest.
+    pub const ROWS: (f64, f64) = (20.0, 240.0);
+    /// Below this height a row shows its name alone, without the meter line.
+    pub const COMPACT_BELOW: f64 = 40.0;
+
+    /// The names' column `from` plus a drag of `dx` pixels, within its limits.
+    pub fn names_dragged(from: f64, dx: f64) -> f64 {
+        (from + dx).clamp(Self::NAMES.0, Self::NAMES.1)
+    }
+
+    /// A row `from` plus a drag of `dy` pixels, within its limits.
+    pub fn rows_dragged(from: f64, dy: f64) -> f64 {
+        (from + dy).clamp(Self::ROWS.0, Self::ROWS.1)
+    }
+
+    /// The sizes `value` holds, each kept within its limits, with the default for one
+    /// it lacks.
+    fn from_value(value: &Value) -> SequenceSizes {
+        let read = |key: &str, (min, max): (f64, f64), default: f64| {
+            value[key]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .map_or(default, |v| v.clamp(min, max))
+        };
+        let default = SequenceSizes::default();
+        SequenceSizes {
+            names: read("names", Self::NAMES, default.names),
+            rows: read("rows", Self::ROWS, default.rows),
+        }
+    }
+}
+
+impl Default for SequenceSizes {
+    fn default() -> Self {
+        SequenceSizes {
+            names: 220.0,
+            rows: 52.0,
+        }
+    }
 }
 
 impl Default for Dock {
@@ -662,6 +719,7 @@ impl Dock {
                     arrangement: show(),
                 },
             ],
+            sequence: SequenceSizes::default(),
             next_id: 100,
         };
         dock.adopt(editing());
@@ -989,6 +1047,10 @@ impl Dock {
                 "name": l.name,
                 "arrangement": arrangement_json(&l.arrangement),
             })).collect::<Vec<_>>(),
+            "sequence": {
+                "names": self.sequence.names,
+                "rows": self.sequence.rows,
+            },
         })
     }
 
@@ -1025,6 +1087,9 @@ impl Dock {
             });
         }
         dock.saved = saved;
+        // A dock from before the Sequence panel's sizes were kept starts them at their
+        // defaults.
+        dock.sequence = SequenceSizes::from_value(&value["sequence"]);
         dock.adopt(arrangement);
         dock.current = value["current"].as_str()?.to_owned();
         Some(dock)
@@ -1370,6 +1435,34 @@ mod tests {
         assert_eq!(back.size(Zone::Left), 320.0);
         assert_eq!(back.saved, dock.saved);
         assert_eq!(back.group_of(Mixer).expect("group").active, Outputs);
+    }
+
+    #[test]
+    fn the_sequence_sizes_last_and_stay_within_limits() {
+        let mut dock = Dock::new();
+        assert_eq!(dock.sequence, SequenceSizes::default());
+        dock.sequence.names = SequenceSizes::names_dragged(220.0, 80.0);
+        dock.sequence.rows = SequenceSizes::rows_dragged(52.0, -40.0);
+        assert_eq!((dock.sequence.names, dock.sequence.rows), (300.0, 20.0));
+        let back = Dock::from_json(&dock.to_json()).expect("parses");
+        assert_eq!(back.sequence, dock.sequence);
+        assert_eq!(back.current, "Editing", "not a change to the layout");
+        assert_eq!(SequenceSizes::names_dragged(200.0, -500.0), 120.0);
+        assert_eq!(SequenceSizes::rows_dragged(200.0, 500.0), 240.0);
+        // A dock kept before the sizes were has the defaults; a bad one is clamped.
+        let old = r#"{"version":1,"current":"Editing","arrangement":{"zones":{},"sizes":{}},
+            "saved":[{"name":"Editing","arrangement":{"zones":{},"sizes":{}}}]}"#;
+        assert_eq!(
+            Dock::from_json(old).expect("parses").sequence,
+            SequenceSizes::default()
+        );
+        let odd = old.replacen(
+            r#""current""#,
+            r#""sequence":{"names":5000,"rows":"tall"},"current""#,
+            1,
+        );
+        let odd = Dock::from_json(&odd).expect("parses").sequence;
+        assert_eq!((odd.names, odd.rows), (640.0, 52.0));
     }
 
     #[test]
