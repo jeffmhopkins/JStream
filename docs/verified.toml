@@ -7527,7 +7527,7 @@ stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the 
 stamp = { hash = "b3:47254195fee7fe0f", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#purpose"."body"]
-stamp = { hash = "b3:83a020b828460d26", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
+stamp = { hash = "b3:f3e91a58572c9b31", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers. | merge: Main's #1873 added SequenceSizes to the dock bullet and channel_path.rs and seq_layout.rs to the contents; re-read them beside this branch's object_poses.rs, Inspector and properties entries, which don't overlap. | kept from the merged side: New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-ui"]
 stamp = { hash = "b3:8b72f650cbef12f9" }
