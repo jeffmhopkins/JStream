@@ -120,7 +120,7 @@ impl SharedTexture {
         // SAFETY: `desc` is fully initialised and `texture` is a valid out-pointer.
         unsafe { d3d11.CreateTexture2D(&desc, None, Some(&mut texture)) }
             .os("ID3D11Device::CreateTexture2D (shared)")?;
-        let texture = texture.ok_or(PlatformError::Os {
+        let texture = texture.ok_or_else(|| PlatformError::Os {
             call: "ID3D11Device::CreateTexture2D",
             code: None,
             message: "returned no texture".into(),
@@ -144,7 +144,7 @@ impl SharedTexture {
             .os("ID3D12Device::OpenSharedHandle (texture)")?;
         Ok(Self {
             d3d11: texture,
-            d3d12: opened.ok_or(PlatformError::Os {
+            d3d12: opened.ok_or_else(|| PlatformError::Os {
                 call: "ID3D12Device::OpenSharedHandle",
                 code: None,
                 message: "returned no resource".into(),
@@ -167,7 +167,7 @@ impl SharedFence {
         // SAFETY: `fence` is a valid out-pointer.
         unsafe { d3d11.CreateFence(0, D3D11_FENCE_FLAG_SHARED, &mut fence) }
             .os("ID3D11Device5::CreateFence (shared)")?;
-        let fence = fence.ok_or(PlatformError::Os {
+        let fence = fence.ok_or_else(|| PlatformError::Os {
             call: "ID3D11Device5::CreateFence",
             code: None,
             message: "returned no fence".into(),
@@ -184,7 +184,7 @@ impl SharedFence {
             .os("ID3D12Device::OpenSharedHandle (fence)")?;
         Ok(Self {
             d3d11: fence,
-            d3d12: opened.ok_or(PlatformError::Os {
+            d3d12: opened.ok_or_else(|| PlatformError::Os {
                 call: "ID3D12Device::OpenSharedHandle",
                 code: None,
                 message: "returned no fence".into(),

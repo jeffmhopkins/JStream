@@ -237,12 +237,13 @@ impl GpuInterop for WindowsGpu {
             .iter()
             .position(|a| dxgi_adapter(a).is_some_and(|d| d3d::adapter_drives_monitor(&d, primary)))
             .unwrap_or(0);
-        let adapter = candidates
-            .into_iter()
-            .nth(index)
-            .ok_or(PlatformError::Unsupported {
-                what: "GPU interop: no DX12 hardware adapter with NV12 textures".into(),
-            })?;
+        let adapter =
+            candidates
+                .into_iter()
+                .nth(index)
+                .ok_or_else(|| PlatformError::Unsupported {
+                    what: "GPU interop: no DX12 hardware adapter with NV12 textures".into(),
+                })?;
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
             // Timestamp queries where the adapter has them, so the compositor can time
@@ -260,7 +261,7 @@ impl GpuInterop for WindowsGpu {
             code: None,
             message: e.to_string(),
         })?;
-        let dxgi = dxgi_adapter(&adapter).ok_or(PlatformError::Os {
+        let dxgi = dxgi_adapter(&adapter).ok_or_else(|| PlatformError::Os {
             call: "wgpu::Adapter::as_hal",
             code: None,
             message: "the adapter is not DX12".into(),
@@ -270,7 +271,7 @@ impl GpuInterop for WindowsGpu {
         // its own reference. `Shared` releases the clone before its wgpu device clone.
         let d3d12 = unsafe { device.as_hal::<Dx12>() }
             .map(|d| d.raw_device().clone())
-            .ok_or(PlatformError::Os {
+            .ok_or_else(|| PlatformError::Os {
                 call: "wgpu::Device::as_hal",
                 code: None,
                 message: "the device is not DX12".into(),
@@ -279,7 +280,7 @@ impl GpuInterop for WindowsGpu {
         // COM identity; it is never used to submit.
         let raw_queue = unsafe { queue.as_hal::<Dx12>() }
             .map(|q| q.as_raw().clone())
-            .ok_or(PlatformError::Os {
+            .ok_or_else(|| PlatformError::Os {
                 call: "wgpu::Queue::as_hal",
                 code: None,
                 message: "the queue is not DX12".into(),
