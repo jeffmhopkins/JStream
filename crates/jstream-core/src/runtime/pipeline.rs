@@ -4534,7 +4534,8 @@ fn render_loop(job: RenderJob) {
         frames.prune(|garbage| collector.free(garbage));
         if frames.mixes.is_empty() {
             // No session to draw for, so no tick is due and none counts as skipped;
-            // the first tick after a session arrives is drawn at the clock. It still
+            // the first tick after a session arrives is the next one on the frame grid,
+            // so its frame and the next are a whole period apart (#1851). It still
             // adopts the latest snapshot, so a gesture never waits on it.
             next = None;
             if !broken {
@@ -4544,7 +4545,21 @@ fn render_loop(job: RenderJob) {
             continue;
         }
         let now = clock.now();
-        let due = next.unwrap_or(now);
+        // A first tick, or the one after a first draw alone, is the next on the grid,
+        // kept while the thread sleeps until it.
+        let due = match next {
+            Some(due) => due,
+            None => match on_frame_grid(now, period) {
+                Some(first) => {
+                    next = Some(first);
+                    first
+                }
+                None => {
+                    report(&fail, "frame time overflow: the first tick".to_string());
+                    break;
+                }
+            },
+        };
         if now < due {
             // Asleep until the tick is due, rather than waking every millisecond to
             // look (ADR-0117 §8); a long wait wakes on the way, for a stop or a session.
@@ -4937,8 +4952,8 @@ fn render_loop(job: RenderJob) {
             );
         }
         next = match after {
-            // After a first draw alone the next tick is drawn at the clock, as the
-            // first is, so the sessions' first frame is followed on time.
+            // After a first draw alone the next tick is the next one on the grid, as
+            // the first is, so the sessions' first frame is followed on time.
             Some(_) if frames.only_primed() => None,
             Some(next) => Some(next),
             None => {
