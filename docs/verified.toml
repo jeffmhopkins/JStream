@@ -8841,13 +8841,13 @@ stamp = { hash = "b3:335639140afddd29", by = "agent:claude", note = "Switch scen
 stamp = { hash = "b3:deafc942594334d1", by = "agent:streamdeck-thread", note = "new section: re-read against the plugin's manifest, inspector, actions, client and tests; the daemon and plugin tests pass against jstream-daemon --lan" }
 
 ["PERF-SUITE#runner"."body"]
-stamp = { hash = "b3:6ef2740094e0f29b", by = "agent:claude-perf-suite", note = "run() now writes report.json before running the bench, and reports both the bench and the threshold failures before returning false; the text says the bench runs after the report is written" }
+stamp = { hash = "b3:83bf1bfb3a1f87f6", by = "agent:claude", note = "Step 5 now says the process columns come from /proc on Linux and PowerShell (Get-Process, Win32_Process) on Windows, blank elsewhere, matching client::process; the rest of the runner steps are unchanged by this diff." }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/assets.rs"]
 stamp = { hash = "b3:df0c7bc5d7765f2b", by = "agent:claude-perf-suite", note = "re-read after B1: the commit only drops three #[allow]s on casts (and a let-and-return); no behaviour the section describes changed" }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/client.rs"]
-stamp = { hash = "b3:4b28a45ac91e63ee", by = "agent:claude-perf-suite", note = "new section: checked against perf/mod.rs and client.rs: build flags, target/perf/run layout with XDG_DATA_HOME, lavapipe default, MCP via jstream-cli mcp, canvas default 1280x720, program.mp4 recording and the --openh264 store copy, settle plus window timing, delete.plan teardown, error rows, churn cycles, report path and table columns, --browser and --scene patterns" }
+stamp = { hash = "b3:a9537decef8c0e41", by = "agent:claude", note = "Step 5 now says the process columns come from /proc on Linux and PowerShell (Get-Process, Win32_Process) on Windows, blank elsewhere, matching client::process; the rest of the runner steps are unchanged by this diff." }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/mod.rs"]
 stamp = { hash = "b3:70c6f49c4657f791", by = "agent:claude-perf-suite", note = "mod.rs only names the base rows (BASE_ROWS: baseline, baseline_after) so [scene.baseline] can set limits; the runner's steps (base scene first and last) are unchanged" }
