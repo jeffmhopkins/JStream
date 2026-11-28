@@ -1137,6 +1137,8 @@ fn queries_match_the_parity_fixture() {
             encoder_sessions: 0,
             hardware_sessions: 0,
             cleartext: false,
+            recording_file: None,
+            recordings_folder: None,
         })
     );
     // `cleartext` follows the output's server URL (#562): Twitch's is plain `rtmp://`,
@@ -1221,6 +1223,7 @@ fn events_reach_every_subscriber_in_order() {
     let changed = |state| Event::OutputStateChanged {
         output_id: OutputId::new("yt"),
         state,
+        recording_file: None,
     };
     let expected = vec![
         Event::StateChanged {
@@ -1433,6 +1436,7 @@ fn outputs_move_through_the_placeholder_state_machine() {
     let changed = |id: &str, state| Event::OutputStateChanged {
         output_id: OutputId::new(id),
         state,
+        recording_file: None,
     };
 
     assert_eq!(status("yt"), OutputState::Stopped);
@@ -5600,6 +5604,101 @@ mod cpu_pipeline {
         );
     }
 
+    /// The children of an MP4 box body `bytes`, as (type, body) pairs.
+    fn child_boxes(bytes: &[u8]) -> Vec<([u8; 4], &[u8])> {
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at + 8 <= bytes.len() {
+            let size = u32::from_be_bytes(bytes[at..at + 4].try_into().expect("4 bytes")) as usize;
+            if size < 8 || at + size > bytes.len() {
+                break;
+            }
+            let kind = bytes[at + 4..at + 8].try_into().expect("4 bytes");
+            found.push((kind, &bytes[at + 8..at + size]));
+            at += size;
+        }
+        found
+    }
+
+    /// The video track's (track 1) sample durations in a fragmented MP4, in order, read
+    /// from every fragment's `trun`.
+    fn video_sample_durations(bytes: &[u8]) -> Vec<u32> {
+        let u32_at = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().expect("4"));
+        let mut durations = Vec::new();
+        for (_, moof) in child_boxes(bytes).into_iter().filter(|(k, _)| k == b"moof") {
+            for (_, traf) in child_boxes(moof).into_iter().filter(|(k, _)| k == b"traf") {
+                let children = child_boxes(traf);
+                let track = children
+                    .iter()
+                    .find(|(k, _)| k == b"tfhd")
+                    .map(|(_, tfhd)| u32_at(tfhd, 4));
+                if track != Some(1) {
+                    continue;
+                }
+                for (_, trun) in children.iter().filter(|(k, _)| k == b"trun") {
+                    let flags = u32_at(trun, 0) & 0x00FF_FFFF;
+                    let count = u32_at(trun, 4) as usize;
+                    let mut at = 8;
+                    if flags & 0x1 != 0 {
+                        at += 4; // data offset
+                    }
+                    if flags & 0x4 != 0 {
+                        at += 4; // first sample flags
+                    }
+                    let per_sample = [0x100, 0x200, 0x400, 0x800]
+                        .iter()
+                        .filter(|bit| flags & **bit != 0)
+                        .count()
+                        * 4;
+                    assert_ne!(flags & 0x100, 0, "the trun gives each sample's duration");
+                    for _ in 0..count {
+                        durations.push(u32_at(trun, at));
+                        at += per_sample;
+                    }
+                }
+            }
+        }
+        durations
+    }
+
+    /// #1851: a recording started while the clock is between two frame-grid ticks
+    /// still has its first two video frames a whole number of frame periods apart, as
+    /// every later pair is, so its decode times step evenly and strictly increase.
+    #[test]
+    fn a_recording_started_off_the_frame_grid_starts_on_it() {
+        let dir = TempDir::new("on-grid");
+        let path = dir.join("show.mp4");
+        let fakes = fakes();
+        // Well clear of any 30 fps tick (33 333 µs apart).
+        fakes.clock.advance(12_345);
+        let (engine, control, mut events) = recording_engine(&fakes, cpu_draw(), &path);
+        drain(&mut events);
+        block_on(control.call(output_call("rec", true))).expect("output.start");
+        assert!(
+            pump_until(&fakes.clock, &fakes.audio, || {
+                engine
+                    .output_stats()
+                    .is_some_and(|stats| stats.video_subscriber.delivered >= 20)
+            }),
+            "media never reached the recording"
+        );
+        block_on(control.call(output_call("rec", false))).expect("output.stop");
+
+        let durations = video_sample_durations(&std::fs::read(&path).expect("the recording"));
+        assert!(durations.len() >= 20, "{durations:?}");
+        // 33 333 µs at the 90 kHz video time scale is 2 999.97 ticks, so a tick of
+        // rounding either way. A pump can skip ticks, so a gap may be several periods,
+        // but never a part of one.
+        let period = 3_000;
+        for (at, duration) in durations.iter().enumerate() {
+            let whole = (duration + period / 2) / period;
+            assert!(
+                whole >= 1 && duration.abs_diff(whole * period) <= whole,
+                "sample {at} lasts {duration} ticks, not a whole number of frames: {durations:?}"
+            );
+        }
+    }
+
     /// #1072: `output.set_path` points a recording at a new file. A running recording
     /// keeps its file; the next start writes the new one, so takes need no delete and
     /// create.
@@ -5716,6 +5815,96 @@ mod cpu_pipeline {
                 "ftyp"
             );
         }
+    }
+
+    /// `rec`'s `output.status`: the file it records to now and the engine's own
+    /// recordings folder (0.201).
+    fn recording_status(control: &InProcessControl) -> (Option<String>, Option<String>) {
+        match query(
+            control,
+            Query::OutputStatus {
+                output_id: OutputId::new("rec"),
+            },
+        ) {
+            Ok(QueryResult::OutputStatus {
+                recording_file,
+                recordings_folder,
+                ..
+            }) => (recording_file, recordings_folder),
+            other => panic!("not an output status: {other:?}"),
+        }
+    }
+
+    /// #1854, #1855: `output.status` names the engine's own recordings folder for a
+    /// `record` output, and while a folder recording runs, the new
+    /// `JStream_<date>_<time>.mp4` its start picked, which the `active` event names too.
+    /// Two starts name two files, and a stopped output names none.
+    #[test]
+    fn output_status_names_each_new_recording_file() {
+        let dir = TempDir::new("status-file");
+        let own = dir.join("Videos").join("JStream");
+        let own_text = own.to_str().expect("a UTF-8 temp path").to_owned();
+        let fakes = fakes();
+        let (engine, control, mut events) =
+            recording_engine(&fakes, cpu_draw(), &dir.join("unused.mp4"));
+        let engine = engine.with_recordings_folder(&own);
+        record_into(&control, "");
+        drain(&mut events);
+        assert_eq!(recording_status(&control), (None, Some(own_text.clone())));
+
+        let record = |on| block_on(control.call(output_call("rec", on)));
+        let media = || {
+            pump_until(&fakes.clock, &fakes.audio, || {
+                engine
+                    .output_stats()
+                    .is_some_and(|stats| stats.video_subscriber.delivered >= 10)
+            })
+        };
+        let mut takes = Vec::new();
+        for take in 1..=2 {
+            record(true).expect("start");
+            let (file, folder) = recording_status(&control);
+            assert_eq!(folder.as_deref(), Some(own_text.as_str()));
+            let file = file.unwrap_or_else(|| panic!("take {take} names no file"));
+            let path = std::path::PathBuf::from(&file);
+            assert_eq!(path.parent(), Some(own.as_path()), "{file}");
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("a file name")
+                .to_owned();
+            assert!(
+                name.starts_with("JStream_") && name.ends_with(".mp4"),
+                "{name}"
+            );
+            // The active event names the same file.
+            let active: Vec<Option<String>> = drain(&mut events)
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::OutputStateChanged {
+                        state: OutputState::Active,
+                        recording_file,
+                        ..
+                    } => Some(recording_file),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(active, vec![Some(file.clone())]);
+            assert!(media(), "media never reached take {take}");
+            record(false).expect("stop");
+            assert_eq!(recording_status(&control).0, None, "a stopped output");
+            assert!(
+                path.exists(),
+                "take {take} is finished under the name reported"
+            );
+            takes.push(name);
+        }
+        assert_ne!(takes[0], takes[1], "each start names a new file");
+        assert_eq!(files_in(&own), {
+            let mut sorted = takes.clone();
+            sorted.sort();
+            sorted
+        });
     }
 
     /// ADR-0262: an empty folder is the engine's own recordings folder, which the host

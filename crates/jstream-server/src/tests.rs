@@ -505,6 +505,7 @@ fn a_batch_a_query_and_events_round_trip() {
             Some(Event::OutputStateChanged {
                 output_id: OutputId::new("out_1"),
                 state,
+                recording_file: None,
             })
         );
     }
@@ -513,6 +514,7 @@ fn a_batch_a_query_and_events_round_trip() {
     let injected = Event::OutputStateChanged {
         output_id: OutputId::new("out_1"),
         state: OutputState::Stopped,
+        recording_file: None,
     };
     engine.emit(injected.clone());
     assert_eq!(next_event(&harness, &mut events), Some(injected));
@@ -1200,6 +1202,7 @@ fn numbered(n: usize) -> Event {
     Event::OutputStateChanged {
         output_id: OutputId::new(format!("{n}-{}", "x".repeat(1000))),
         state: OutputState::Active,
+        recording_file: None,
     }
 }
 

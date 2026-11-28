@@ -7111,6 +7111,141 @@ mod tests {
         );
     }
 
+    /// Two opaque models that share their scene's pass are each drawn once a frame,
+    /// with a scene filter that reads depth: the view depth takes them from the scene
+    /// depth the pass wrote (ADR-0259 decision 5), not from a second draw of each. The
+    /// fog still sees both where they are.
+    #[test]
+    fn a_shared_models_view_depth_is_not_drawn_again() {
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else {
+            return;
+        };
+        let canvas = jstream_protocol::Canvas {
+            width: CANVAS.0,
+            height: CANVAS.1,
+        };
+        let camera = jstream_protocol::SceneCamera::framing(canvas);
+        let f = camera.view(canvas).expect("a view").focal_px();
+        let placed = |x: f32, (width, height): (f32, f32), depth: f32| {
+            let mut geometry = jstream_protocol::ItemGeometry::try_new(
+                jstream_protocol::Vec2::new(x, 18.0).expect("finite"),
+                jstream_protocol::Size::try_new(width, height).expect("positive"),
+            )
+            .expect("valid");
+            geometry.fit_mode = jstream_protocol::FitMode::Stretch;
+            geometry.depth_px = jstream_protocol::Finite32::new(depth).expect("finite");
+            geometry
+        };
+        let mut graph = graph(&[]);
+        let main = SceneId::new("main");
+        apply(
+            &mut graph,
+            vec![
+                Edit::CanvasSetSize {
+                    width: CANVAS.0,
+                    height: CANVAS.1,
+                },
+                Edit::CanvasSetBlending {
+                    blending: jstream_protocol::Blending::Linear,
+                },
+                // Half way into the fog, left of the centre.
+                Edit::ItemSetGeometry {
+                    scene_id: None,
+                    item_id: ItemId::new("cam"),
+                    geometry: placed(8.0, (24.0, 16.0), -f),
+                },
+                // Past the fog's end, over the centre.
+                Edit::ItemSetGeometry {
+                    scene_id: None,
+                    item_id: ItemId::new("logo"),
+                    geometry: placed(32.0, (64.0, 36.0), -4.0 * f),
+                },
+                Edit::SceneSetCamera {
+                    scene_id: main.clone(),
+                    camera: Some(camera),
+                },
+                Edit::FilterAdd {
+                    owner: FilterOwner::Scene {
+                        scene_id: main.clone(),
+                    },
+                    chain: FilterChain::Video,
+                    filter_id: FilterId::new("fog"),
+                    kind: "depth_fog".into(),
+                    settings: [
+                        ("mode", serde_json::json!("linear")),
+                        ("color", serde_json::json!("#000000ff")),
+                        ("start_px", serde_json::json!(f)),
+                        ("end_px", serde_json::json!(3.0 * f)),
+                        ("density", serde_json::json!(0.5)),
+                        ("max", serde_json::json!(1.0)),
+                        ("background", serde_json::json!(false)),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| (k.to_owned(), v))
+                    .collect(),
+                    enabled: Some(true),
+                    index: None,
+                },
+            ],
+        );
+        let plane = {
+            use jstream_sources::SourceKind as _;
+            let kind = jstream_sources::ModelKind::new();
+            let mut settings: jstream_protocol::Settings = kind
+                .descriptor()
+                .params
+                .iter()
+                .map(|p| (p.id.clone(), p.default.clone()))
+                .collect();
+            settings.insert(String::from("shape"), serde_json::json!("plane"));
+            settings.insert(String::from("lighting"), serde_json::json!("unlit"));
+            settings.insert(String::from("color"), serde_json::json!("#ffffff"));
+            kind.create(&settings, &jstream_sources::Context::default())
+                .expect("a model")
+                .model()
+        };
+        let blank = Frame::new(1, 1, &[0, 0, 0, 255], 4).expect("1x1 RGBA8");
+        let shot = snapshot::plan_with(
+            &graph,
+            Some(&main),
+            None,
+            &mut |id| {
+                let frame = match id.as_str() {
+                    "cam" | "logo" => blank.clone().with_model(plane.clone()),
+                    _ => blank.clone(),
+                };
+                Some(Look::frame(frame, None))
+            },
+            &FilterAssets::default(),
+        )
+        .shot;
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let seen = draw_points(
+            &mut compositor,
+            (&mut cache, &mut chains),
+            (&shot, &LiveParams::default()),
+            &[(19, 18), (34, 18)],
+        );
+        assert_eq!(
+            chains.scene_model_draws.get(),
+            2,
+            "each shared model is drawn once: the view depth reads the scene depth"
+        );
+        let luma = |pixel: [u8; 4]| pixel[..3].iter().map(|&c| u32::from(c)).sum::<u32>();
+        assert!(
+            luma(seen[0]) > 400 && luma(seen[0]) < 650,
+            "the near model is half way into the fog: {:?}",
+            seen[0]
+        );
+        assert!(
+            luma(seen[1]) < 60,
+            "the far model is past the fog's end: {:?}",
+            seen[1]
+        );
+    }
+
     /// A depth bloom over a lit model and an additive one in front of it, in sRGB
     /// blending. Sharing the pass must not decode the models' linear colour a second
     /// time: that paints a darkened rectangle, and the bloom around it is what makes the

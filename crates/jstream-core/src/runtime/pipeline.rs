@@ -1767,6 +1767,9 @@ pub(crate) struct Running {
     profiled: Option<StreamGuard>,
     /// Its failure channel's place in the program, given up once its thread is gone.
     registration: Option<Registration>,
+    /// The file a recording writes this run, by its finished name (not `.part`), for
+    /// `output.status`'s `recording_file`. `None` for every other target.
+    recording: Option<std::path::PathBuf>,
     /// Dropped last: when this was the program's last output, that stops the render
     /// and mixer threads.
     program: Option<Arc<Program>>,
@@ -1779,6 +1782,11 @@ impl Running {
 
     pub(crate) fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// The file this run records to, by its finished name, when it is a recording.
+    pub(crate) fn recording(&self) -> Option<&std::path::Path> {
+        self.recording.as_deref()
     }
 
     /// The encoder sessions this output uses.
@@ -3252,6 +3260,10 @@ pub(crate) fn launch(
     let keep = Arc::new(AtomicBool::new(false));
     let info = stream_info(&encoders.feed, origin, &encoders.key.2, program.base_fps)?;
     let publishing = matches!(destination, Destination::Publish(_));
+    let recording = match &destination {
+        Destination::Record(path) => Some(path.clone()),
+        Destination::Publish(_) => None,
+    };
     let sink = Sink::open(destination, &info, Arc::clone(&keep))?;
     let stop = Arc::new(AtomicBool::new(false));
     let drain_by = Arc::new(OnceLock::new());
@@ -3336,6 +3348,7 @@ pub(crate) fn launch(
         meter: None,
         profiled: None,
         registration: Some(registration),
+        recording,
         program: Some(program),
     };
     running.arm_stats(engine);
@@ -3406,6 +3419,7 @@ pub(crate) fn launch_vcam(
         meter: None,
         profiled: None,
         registration: Some(registration),
+        recording: None,
         program: Some(program),
     })
 }
@@ -4531,7 +4545,8 @@ fn render_loop(job: RenderJob) {
         frames.prune(|garbage| collector.free(garbage));
         if frames.mixes.is_empty() {
             // No session to draw for, so no tick is due and none counts as skipped;
-            // the first tick after a session arrives is drawn at the clock. It still
+            // the first tick after a session arrives is the next one on the frame grid,
+            // so its frame and the next are a whole period apart (#1851). It still
             // adopts the latest snapshot, so a gesture never waits on it.
             next = None;
             if !broken {
@@ -4541,7 +4556,21 @@ fn render_loop(job: RenderJob) {
             continue;
         }
         let now = clock.now();
-        let due = next.unwrap_or(now);
+        // A first tick, or the one after a first draw alone, is the next on the grid,
+        // kept while the thread sleeps until it.
+        let due = match next {
+            Some(due) => due,
+            None => match on_frame_grid(now, period) {
+                Some(first) => {
+                    next = Some(first);
+                    first
+                }
+                None => {
+                    report(&fail, "frame time overflow: the first tick".to_string());
+                    break;
+                }
+            },
+        };
         if now < due {
             // Asleep until the tick is due, rather than waking every millisecond to
             // look (ADR-0117 §8); a long wait wakes on the way, for a stop or a session.
@@ -4934,8 +4963,8 @@ fn render_loop(job: RenderJob) {
             );
         }
         next = match after {
-            // After a first draw alone the next tick is drawn at the clock, as the
-            // first is, so the sessions' first frame is followed on time.
+            // After a first draw alone the next tick is the next one on the grid, as
+            // the first is, so the sessions' first frame is followed on time.
             Some(_) if frames.only_primed() => None,
             Some(next) => Some(next),
             None => {
