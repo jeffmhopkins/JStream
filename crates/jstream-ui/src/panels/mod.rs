@@ -12,6 +12,7 @@
 pub mod add_source;
 pub mod agent;
 pub mod audio_read;
+pub mod automation;
 pub mod camera_moves;
 pub mod channels;
 pub mod codec_downloads;
@@ -49,7 +50,7 @@ pub mod seq_zoom;
 pub mod sequence;
 pub mod show;
 pub mod source_properties;
-mod sources;
+pub(crate) mod sources;
 pub mod stats;
 pub mod studio;
 pub mod transform;

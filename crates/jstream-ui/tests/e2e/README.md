@@ -552,7 +552,11 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   hint, and Escape disarming it; and, with a live sender, naming Mod 20 in the Sources
   tab, which makes its channel, shown in the Mappings tab as "Camera roll (Mod 20)" with
   the Mod's live value; and the Triggers tab saying nothing runs yet and no sequence
-  starts by itself, then binding F8 to switch to Intro.
+  starts by itself, then binding F8 to switch to Intro; and the Automation tab saying
+  nothing changes by itself, then, once a motion modifier is added to Backdrop in the
+  Inspector's Motion tab, listing it tagged Motion, as the Inspector's Automation section
+  and the Backdrop row's badge do, its Bypass bypassing it, and its Edit opening the
+  Motion tab.
 - **PTZ cameras** (`ptz.spec.js`, [ADR-0209](../../../../docs/adr/0209-value-bindings-aim-ptz-cameras.md)):
   with no camera listed, the panel's empty state naming `--ptz-camera`; with two
   (`--ptz-camera`), the picker, the head answering, a typed zoom aiming it, the control
