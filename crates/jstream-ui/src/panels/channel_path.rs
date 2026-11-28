@@ -1,0 +1,533 @@
+//! Channel names as paths. A channel's name stays free text (ADR-0183), but the UI reads
+//! it as a path from an object to what it sets, its parts joined by `.`:
+//! `Logo.Opacity`, `Ship.Cabin.Light.Intensity`. A `›` joins parts too, as names made
+//! before paths read (`Logo › Opacity`).
+//!
+//! A `.` joins two parts only between two characters that are neither spaces nor dots
+//! and not both digits, so `Vol. 2`, `1.5x` and `v1.2` stay one part.
+//!
+//! The Sequence panel groups its lanes by these paths ([`lane_rows`]): lanes whose
+//! names share a first part sit under a header named after it, which folds them away,
+//! and each lane shows the rest of its name. Renaming a channel moves its lane to
+//! another group, so a group is made by naming, not by a separate list.
+//!
+//! Docs: docs/UI-FEATURES.md#automation
+
+use crate::panels::map_target::MapTarget;
+use crate::store::Collection;
+use jstream_control::protocol::{
+    BusId, FilterId, FilterOwner, KindDescriptor, SourceId, ValueTarget,
+};
+use std::collections::HashMap;
+
+/// What joins a path's parts in a name this UI makes.
+pub const JOIN: char = '.';
+
+/// Whether the `.` between `before` and `after` joins two parts.
+fn joins(before: Option<char>, after: Option<char>) -> bool {
+    let (Some(b), Some(a)) = (before, after) else {
+        return false;
+    };
+    let plain = |c: char| !c.is_whitespace() && c != '.';
+    plain(b) && plain(a) && !(b.is_ascii_digit() && a.is_ascii_digit())
+}
+
+/// `name`'s parts, trimmed, empty ones left out. A name with no join is one part.
+pub fn parts(name: &str) -> Vec<String> {
+    let chars: Vec<char> = name.chars().collect();
+    let mut out = Vec::new();
+    let mut part = String::new();
+    for (n, &c) in chars.iter().enumerate() {
+        let split = match c {
+            '›' => true,
+            '.' => joins(
+                n.checked_sub(1).and_then(|p| chars.get(p)).copied(),
+                chars.get(n + 1).copied(),
+            ),
+            _ => false,
+        };
+        if split {
+            out.push(std::mem::take(&mut part));
+        } else {
+            part.push(c);
+        }
+    }
+    out.push(part);
+    out.into_iter()
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// `parts` as a name: joined by `.`, each part's own joining dots made `·` so it reads
+/// back as one part.
+pub fn join<S: AsRef<str>>(parts: &[S]) -> String {
+    parts
+        .iter()
+        .map(|p| {
+            let p = p.as_ref().trim();
+            let chars: Vec<char> = p.chars().collect();
+            chars
+                .iter()
+                .enumerate()
+                .map(|(n, &c)| {
+                    let inner = c == '.'
+                        && joins(
+                            n.checked_sub(1).and_then(|p| chars.get(p)).copied(),
+                            chars.get(n + 1).copied(),
+                        );
+                    if inner { '·' } else { c }
+                })
+                .collect::<String>()
+                .replace('›', "·")
+        })
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// A name for a new channel that a setting follows: the path from what owns the setting
+/// to the setting, `Logo.Opacity`, `Logo.Blur.Radius`, `Music.Volume`, `Logo.Visible`.
+/// `setting` is the setting's own name, which names a source's or a filter's setting; a
+/// target this can't place is named by `setting` alone.
+pub fn setting_path(
+    collection: &Collection,
+    descriptors: &HashMap<String, KindDescriptor>,
+    target: &ValueTarget,
+    setting: &str,
+) -> String {
+    let bus = |bus_id: &BusId| {
+        collection
+            .buses
+            .iter()
+            .find(|b| &b.bus_id == bus_id)
+            .map_or_else(|| bus_id.to_string(), |b| b.name.clone())
+    };
+    let owner = |owner: &FilterOwner| match owner {
+        FilterOwner::Source { source_id } => collection.source_name(source_id),
+        _ => "Master".to_owned(),
+    };
+    let filter = |owner: &FilterOwner, filter_id: &FilterId| {
+        let kind = match owner {
+            FilterOwner::Source { source_id } => collection.source(source_id).and_then(|s| {
+                s.filters
+                    .video
+                    .iter()
+                    .chain(&s.filters.audio)
+                    .find(|f| &f.filter_id == filter_id)
+                    .map(|f| f.kind.clone())
+            }),
+            _ => None,
+        };
+        kind.map_or_else(
+            || filter_id.to_string(),
+            |k| {
+                descriptors
+                    .get(&k)
+                    .map_or_else(|| words(&k), |d| d.name.clone())
+            },
+        )
+    };
+    let source = |source_id: &SourceId| collection.source_name(source_id);
+    let path: Vec<String> = match target {
+        ValueTarget::SourceSetting { source_id, .. } => vec![source(source_id), setting.into()],
+        ValueTarget::SourceGain { source_id } => vec![source(source_id), "Volume".into()],
+        ValueTarget::SourceMute { source_id } => vec![source(source_id), "Mute".into()],
+        ValueTarget::FilterSetting {
+            owner: o,
+            filter_id,
+            ..
+        } => vec![owner(o), filter(o, filter_id), setting.into()],
+        ValueTarget::FilterEnabled {
+            owner: o,
+            filter_id,
+        } => vec![owner(o), filter(o, filter_id), "On".into()],
+        ValueTarget::BusGain { bus_id } => vec![bus(bus_id), "Fader".into()],
+        ValueTarget::BusMute { bus_id } => vec![bus(bus_id), "Mute".into()],
+        ValueTarget::SendGain { source_id, bus_id } => {
+            vec![source(source_id), format!("Send to {}", bus(bus_id))]
+        }
+        ValueTarget::ItemVisible { item_id, .. } => vec![
+            collection
+                .item(item_id)
+                .map_or_else(|| item_id.to_string(), |(_, item)| source(&item.source_id)),
+            "Visible".into(),
+        ],
+        _ => vec![setting.into()],
+    };
+    let name = join(&path);
+    if name.is_empty() {
+        "Channel".into()
+    } else {
+        name
+    }
+}
+
+/// [`setting_path`] for anything a mapping drives: an item's property is named after
+/// the item's source, `Logo.Opacity`.
+pub fn map_path(
+    collection: &Collection,
+    descriptors: &HashMap<String, KindDescriptor>,
+    target: &MapTarget,
+    setting: &str,
+) -> String {
+    match target {
+        MapTarget::Value(target) => setting_path(collection, descriptors, target, setting),
+        MapTarget::Item { item, .. } => {
+            let owner = collection
+                .item(item)
+                .map(|(_, i)| collection.source_name(&i.source_id));
+            match owner {
+                Some(owner) => join(&[owner.as_str(), setting]),
+                None => join(&[setting]),
+            }
+        }
+    }
+}
+
+/// A kind ID as words: `color_correction` → `Color correction`.
+fn words(id: &str) -> String {
+    let spaced = id.replace(['_', '-'], " ");
+    let mut chars = spaced.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// `name`, or the first of `name 2`, `name 3` and so on that no name in `taken` has.
+pub fn free_name(name: &str, taken: &[&str]) -> String {
+    let free = |n: &str| !taken.iter().any(|t| t.eq_ignore_ascii_case(n));
+    if free(name) {
+        return name.to_owned();
+    }
+    (2..)
+        .map(|n| format!("{name} {n}"))
+        .find(|n| free(n))
+        .unwrap_or_else(|| name.to_owned())
+}
+
+/// One row of the Sequence panel's lane list, in the order shown.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LaneRow {
+    /// A group's header.
+    Group {
+        /// The group's path, its parts joined by `.`: what its fold is remembered by.
+        key: String,
+        /// What the header says: its own part, or the parts of a group that holds only
+        /// one group joined by `.`, `Ship.Cabin`.
+        label: String,
+        /// How deep it sits: 0 at the top.
+        depth: usize,
+        /// How many lanes it holds, in all.
+        lanes: usize,
+        /// The keys of the groups it sits in, outermost first.
+        within: Vec<String>,
+    },
+    /// A lane.
+    Lane {
+        /// Its index in the timeline's lanes.
+        index: usize,
+        /// The parts its group's header already shows left out, but the last, joined:
+        /// shown faint before [`LaneRow::Lane::leaf`] (`Cabin.Light.`), and the first
+        /// to be cut when the column is narrow.
+        lead: String,
+        /// Its name's last part.
+        leaf: String,
+        /// How deep it sits: 0 at the top.
+        depth: usize,
+        /// The keys of the groups it sits in, outermost first.
+        within: Vec<String>,
+    },
+}
+
+impl LaneRow {
+    /// The keys of the groups this row sits in.
+    pub fn within(&self) -> &[String] {
+        match self {
+            LaneRow::Group { within, .. } | LaneRow::Lane { within, .. } => within,
+        }
+    }
+}
+
+/// A node of the tree of paths: its lanes and child nodes, in the order they first
+/// appear.
+#[derive(Default)]
+struct Node {
+    part: String,
+    items: Vec<Item>,
+}
+
+enum Item {
+    Lane(usize, Vec<String>),
+    Node(Node),
+}
+
+impl Node {
+    fn lanes(&self) -> usize {
+        self.items
+            .iter()
+            .map(|i| match i {
+                Item::Lane(..) => 1,
+                Item::Node(n) => n.lanes(),
+            })
+            .sum()
+    }
+
+    /// Adds lane `index` with the `rest` of its path below this node.
+    fn add(&mut self, index: usize, rest: &[String]) {
+        if rest.len() <= 1 {
+            self.items.push(Item::Lane(index, rest.to_vec()));
+            return;
+        }
+        let found = self.items.iter_mut().find_map(|i| match i {
+            Item::Node(n) if n.part == rest[0] => Some(n),
+            _ => None,
+        });
+        match found {
+            Some(n) => n.add(index, &rest[1..]),
+            None => {
+                let mut n = Node {
+                    part: rest[0].clone(),
+                    items: Vec::new(),
+                };
+                n.add(index, &rest[1..]);
+                self.items.push(Item::Node(n));
+            }
+        }
+    }
+
+    /// Every lane below this node with its path below it.
+    fn flatten(&self, above: &[String], out: &mut Vec<(usize, Vec<String>)>) {
+        let mut here = above.to_vec();
+        here.push(self.part.clone());
+        for item in &self.items {
+            match item {
+                Item::Lane(index, rest) => {
+                    let mut path = here.clone();
+                    path.extend(rest.iter().cloned());
+                    out.push((*index, path));
+                }
+                Item::Node(n) => n.flatten(&here, out),
+            }
+        }
+    }
+}
+
+/// The rows of the lane list for lanes named `names` (each lane's index and its
+/// channel's name), groups first where their first lane was. A group forms where two
+/// or more lanes share a part of their paths; a lane alone under a part shows its whole
+/// rest. A group holding only one group and no lane of its own merges with it into one
+/// header, `Ship.Cabin`.
+pub fn lane_rows(names: &[(usize, String)]) -> Vec<LaneRow> {
+    let mut root = Node::default();
+    for (index, name) in names {
+        let mut path = parts(name);
+        if path.is_empty() {
+            path.push(name.clone());
+        }
+        root.add(*index, &path);
+    }
+    let mut rows = Vec::new();
+    emit(&root.items, 0, &[], &mut rows);
+    rows
+}
+
+/// The rows for `items`, `depth` deep, inside the groups `within`.
+fn emit(items: &[Item], depth: usize, within: &[String], rows: &mut Vec<LaneRow>) {
+    let key = |label: &str| {
+        within
+            .last()
+            .map_or_else(|| label.to_owned(), |k| format!("{k}.{label}"))
+    };
+    for item in items {
+        match item {
+            Item::Lane(index, rest) => rows.push(lane(*index, rest, depth, within)),
+            Item::Node(node) if node.lanes() == 1 => {
+                let mut flat = Vec::new();
+                node.flatten(&[], &mut flat);
+                for (index, path) in flat {
+                    rows.push(lane(index, &path, depth, within));
+                }
+            }
+            Item::Node(node) => {
+                // A run of groups that each hold only one group is one header.
+                let mut label = vec![node.part.clone()];
+                let mut node = node;
+                while let [Item::Node(only)] = node.items.as_slice()
+                    && only.lanes() > 1
+                {
+                    label.push(only.part.clone());
+                    node = only;
+                }
+                let label = label.join(".");
+                let key = key(&label);
+                rows.push(LaneRow::Group {
+                    key: key.clone(),
+                    label,
+                    depth,
+                    lanes: node.lanes(),
+                    within: within.to_vec(),
+                });
+                let mut inside = within.to_vec();
+                inside.push(key);
+                emit(&node.items, depth + 1, &inside, rows);
+            }
+        }
+    }
+}
+
+/// A lane's row: its path's last part as its leaf, the rest as its lead.
+fn lane(index: usize, path: &[String], depth: usize, within: &[String]) -> LaneRow {
+    let (leaf, lead) = path
+        .split_last()
+        .map_or((String::new(), String::new()), |(leaf, lead)| {
+            let lead = if lead.is_empty() {
+                String::new()
+            } else {
+                format!("{}.", lead.join("."))
+            };
+            (leaf.clone(), lead)
+        });
+    LaneRow::Lane {
+        index,
+        lead,
+        leaf,
+        depth,
+        within: within.to_vec(),
+    }
+}
+
+/// Whether `row` is hidden by a folded group it sits in.
+pub fn hidden(row: &LaneRow, folded: impl Fn(&str) -> bool) -> bool {
+    row.within().iter().any(|k| folded(k))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_reads_as_a_path() {
+        assert_eq!(
+            parts("Ship.Cabin.Light.Intensity"),
+            ["Ship", "Cabin", "Light", "Intensity"]
+        );
+        assert_eq!(parts("Logo › Blur › Radius"), ["Logo", "Blur", "Radius"]);
+        assert_eq!(parts("Key light"), ["Key light"]);
+        assert_eq!(parts("Vol. 2"), ["Vol. 2"], "a dot before a space");
+        assert_eq!(parts("Speed 1.5x"), ["Speed 1.5x"], "a decimal point");
+        assert_eq!(parts("Track.2"), ["Track", "2"]);
+        assert_eq!(parts("Wait..."), ["Wait..."]);
+        assert_eq!(parts(".Logo..Opacity."), [".Logo..Opacity."]);
+        assert_eq!(parts("  "), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_joined_path_reads_back_as_its_parts() {
+        let name = join(&["Mr.X", "Vol. 2", "Blur › Radius", " Size "]);
+        assert_eq!(name, "Mr·X.Vol. 2.Blur · Radius.Size");
+        assert_eq!(parts(&name), ["Mr·X", "Vol. 2", "Blur · Radius", "Size"]);
+    }
+
+    #[test]
+    fn a_taken_name_is_numbered() {
+        assert_eq!(free_name("Channel", &[]), "Channel");
+        assert_eq!(free_name("Channel", &["channel", "Channel 2"]), "Channel 3");
+    }
+
+    fn named(names: &[&str]) -> Vec<(usize, String)> {
+        names
+            .iter()
+            .enumerate()
+            .map(|(n, s)| (n, (*s).to_owned()))
+            .collect()
+    }
+
+    fn group(key: &str, label: &str, depth: usize, lanes: usize, within: &[&str]) -> LaneRow {
+        LaneRow::Group {
+            key: key.into(),
+            label: label.into(),
+            depth,
+            lanes,
+            within: within.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    fn lane(index: usize, lead: &str, leaf: &str, depth: usize, within: &[&str]) -> LaneRow {
+        LaneRow::Lane {
+            index,
+            lead: lead.into(),
+            leaf: leaf.into(),
+            depth,
+            within: within.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn lanes_group_by_their_shared_parts() {
+        let rows = lane_rows(&named(&[
+            "Ship.Cabin.Light.Intensity",
+            "Stage power",
+            "Ship.Cabin.Light.Hue",
+            "Ship.Engine.Glow",
+            "Logo.Opacity",
+            "Ship.Cabin.Door",
+        ]));
+        assert_eq!(
+            rows,
+            vec![
+                group("Ship", "Ship", 0, 4, &[]),
+                group("Ship.Cabin", "Cabin", 1, 3, &["Ship"]),
+                group("Ship.Cabin.Light", "Light", 2, 2, &["Ship", "Ship.Cabin"]),
+                lane(
+                    0,
+                    "",
+                    "Intensity",
+                    3,
+                    &["Ship", "Ship.Cabin", "Ship.Cabin.Light"]
+                ),
+                lane(2, "", "Hue", 3, &["Ship", "Ship.Cabin", "Ship.Cabin.Light"]),
+                lane(5, "", "Door", 2, &["Ship", "Ship.Cabin"]),
+                lane(3, "Engine.", "Glow", 1, &["Ship"]),
+                lane(1, "", "Stage power", 0, &[]),
+                lane(4, "Logo.", "Opacity", 0, &[]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_group_of_one_group_is_one_header() {
+        let rows = lane_rows(&named(&["Ship.Cabin.Light", "Ship.Cabin.Door"]));
+        assert_eq!(
+            rows,
+            vec![
+                group("Ship.Cabin", "Ship.Cabin", 0, 2, &[]),
+                lane(0, "", "Light", 1, &["Ship.Cabin"]),
+                lane(1, "", "Door", 1, &["Ship.Cabin"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folded_group_hides_what_it_holds() {
+        let rows = lane_rows(&named(&["A.B.x", "A.B.y", "A.z"]));
+        let shown: Vec<_> = rows
+            .iter()
+            .filter(|r| !hidden(r, |k| k == "A.B"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                group("A", "A", 0, 3, &[]),
+                group("A.B", "B", 1, 2, &["A"]),
+                lane(2, "", "z", 1, &["A"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unnamed_lane_keeps_its_name() {
+        assert_eq!(lane_rows(&named(&[" "])), vec![lane(0, "", " ", 0, &[])]);
+    }
+}
