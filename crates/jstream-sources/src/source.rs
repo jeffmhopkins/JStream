@@ -548,12 +548,17 @@ impl AssetRoots {
 pub(crate) fn size_text(bytes: u64) -> String {
     const MIB: u64 = 1024 * 1024;
     if bytes >= MIB {
-        #[allow(clippy::cast_precision_loss, reason = "a size shown to one decimal")]
-        let mib = bytes as f64 / MIB as f64;
-        format!("{mib:.1} MiB")
+        mib_text(bytes)
     } else {
         format!("{bytes} bytes")
     }
+}
+
+/// `bytes` in MiB to one decimal, rounded to nearest, in whole-number arithmetic.
+pub(crate) fn mib_text(bytes: u64) -> String {
+    const MIB: u128 = 1024 * 1024;
+    let tenths = (u128::from(bytes) * 10 + MIB / 2) / MIB;
+    format!("{}.{} MiB", tenths / 10, tenths % 10)
 }
 
 fn read_err(path: &str) -> impl Fn(std::io::Error) -> SourceError + '_ {
@@ -810,6 +815,15 @@ mod reference_tests {
 mod tests {
     use super::{Opened, check_opened};
     use std::fs::{self, File};
+
+    #[test]
+    fn sizes_read_in_mib_to_one_decimal() {
+        assert_eq!(super::size_text(512), "512 bytes");
+        assert_eq!(super::size_text(1024 * 1024), "1.0 MiB");
+        assert_eq!(super::size_text(1024 * 1024 * 3 / 2), "1.5 MiB");
+        assert_eq!(super::mib_text(536_870_912), "512.0 MiB");
+        assert_eq!(super::mib_text(1024 * 1024 * 99 / 100), "1.0 MiB");
+    }
 
     // The race itself can't be timed in a test, so this checks its two outcomes: the
     // file opened before a swap is compared with what the path names after it.

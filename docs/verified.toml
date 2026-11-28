@@ -6948,7 +6948,7 @@ stamp = { hash = "b3:001189530918dc34", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:807429596e960d3f", by = "agent:issues-thread", note = "merge: Merge of #1711 at a0278b0 (its train merge bdff8a7 with bc989e1's per-action holds and single-action hotkey.clear, protocol 0.187): the train's show scene, PTZ value-binding (ADR-0209), media seek and length text landed beside this PR's ADR-0218 sentences; re-read, the bound-state rebuild and Control::read gate text still holds and agrees with the merged code." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf.rs"]
-stamp = { hash = "b3:a524c6399818f00c", by = "agent:claude", note = "3DS sniff widened, warning cached at build; purpose unchanged" }
+stamp = { hash = "b3:96d03d44ec72829c", by = "agent:claude", note = "size text now uses whole-number MiB arithmetic instead of a float cast; the purpose section's account of load errors still holds" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf/tests.rs"]
 stamp = { hash = "b3:af7f8cd41db607e5", by = "agent:claude", note = "3DS sniff widened, warning cached at build; purpose unchanged" }
@@ -6990,7 +6990,7 @@ stamp = { hash = "b3:4c527e14d1411030", by = "agent:obs-ui-thread", note = "Re-r
 stamp = { hash = "b3:de5d747d556099fb", by = "agent:claude", note = "Whole PR: Kinds gains backdrop (style canvas/muslin/paper, color and accent, texture, scale, light and its position, vignette, grain, seed; all but the size live; about 0.3 s per 1080p) and shape (a rectangle or ellipse drawn at exactly width by height, radius clamped to a pill, solid, linear or radial fill mixed premultiplied in linear light and dithered, an inside border, every setting live); text gains face (regular, bold, condensed_bold, bundled and swapped live), letter_spacing and a shadow (shadow_color, shadow_x, shadow_y, shadow_blur; the frame grows, the background keeps its box); Bundled fonts gives the two new subsets' provenance and hashes; backdrop's Encoder, hash, byte and linear are pub(crate) for shape; the labels say Color (168ae7e); Tests names tests/backdrop.rs, tests/shape.rs and the text face, spacing and shadow tests. The timer kind tried in 6472a01 is out of this PR, and text/mod.rs is back to its round-1 form. merge: #1023 changed none of these inputs; #1024 respelled Colour as Color in the kinds and snapshots, which this PR's new labels already follow." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/source.rs"]
-stamp = { hash = "b3:6c5cabc3a3984a34", by = "agent:claude", note = "Added Source::warning and what SourceError texts now say, the model loader's failure messages (formats by first bytes, cut short, corrupt, glTF 1.0, extensions, missing files, caps with value and limit via cap_hint) and its tests." }
+stamp = { hash = "b3:400c5bf35cdecbc7", by = "agent:claude", note = "size text now uses whole-number MiB arithmetic instead of a float cast; the purpose section's account of load errors still holds" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/still.rs"]
 stamp = { hash = "b3:4b03891b21224c56", by = "agent:claude", note = "Still::frame now decodes under its own decode lock, so frame_if_held and held never wait for a decode; the seam text (shared copy, reload, size check) still holds" }

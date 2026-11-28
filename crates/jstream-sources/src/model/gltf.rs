@@ -64,9 +64,7 @@ pub(crate) fn cap_hint() -> &'static str {
 
 /// `bytes` in MiB, to one decimal.
 fn mib(bytes: u64) -> String {
-    #[allow(clippy::cast_precision_loss, reason = "a size shown to one decimal")]
-    let mib = bytes as f64 / (1024.0 * 1024.0);
-    format!("{mib:.1} MiB")
+    crate::source::mib_text(bytes)
 }
 
 /// What the formats the loader reads are, for an error about a file that isn't one.
