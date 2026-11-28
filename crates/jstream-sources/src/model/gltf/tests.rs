@@ -754,7 +754,7 @@ fn a_texture_past_the_side_asked_is_halved_until_it_fits() {
 /// which it reads, not fail as broken glTF.
 #[test]
 fn a_model_in_another_format_names_it_and_the_formats_read() {
-    let cases: [(&[u8], &str); 9] = [
+    let cases: [(&[u8], &str); 11] = [
         (b"Kaydara FBX Binary  \0\x1a\0", "an FBX file"),
         (b"; FBX 7.4.0 project file\n", "an FBX file"),
         (
@@ -767,6 +767,9 @@ fn a_model_in_another_format_names_it_and_the_formats_read() {
         (b"ply\nformat ascii 1.0\n", "a PLY file"),
         (b"<?xml version=\"1.0\"?><COLLADA>", "a COLLADA (.dae) file"),
         (b"\x89PNG\r\n\x1a\n", "an image, not a model"),
+        // A 3DS file opens with its version chunk, or else its editor chunk.
+        (b"MM\x10\0\0\0\x02\0\x0a\0", "a 3DS file"),
+        (b"MM\x10\0\0\0\x3d\x3d\x0a\0", "a 3DS file"),
     ];
     for (bytes, format) in cases {
         let err = load(bytes, &mut Files::default()).expect_err("refused");

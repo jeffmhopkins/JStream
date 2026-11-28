@@ -726,7 +726,7 @@ stamp = { hash = "b3:528a4d728be121b6" }
 stamp = { hash = "b3:a772352ba69e809b" }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/README.md"]
-stamp = { hash = "b3:a0d97afad9a8c24c", by = "agent:claude", note = "Added the bullet that a call pointing a source at a file reports its load failure in source_loads; the rest (noun tools, events, schema size) is unchanged." }
+stamp = { hash = "b3:9c1dc67ee1dafc2c", by = "agent:claude", note = "the source_loads summary still holds after the settle rule fix" }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/build.rs"]
 stamp = { hash = "b3:f76069f4cf4f12b3", by = "agent:grok", note = "Re-read the new serverInfo.version bullet: it names the workspace release version and the 0.0.0 crate version, matching build.rs and server.rs; the tool list is unchanged." }
@@ -750,7 +750,7 @@ stamp = { hash = "b3:5c306baedd4f5ddc" }
 stamp = { hash = "b3:d74f3cd92947425e", by = "agent:claude", note = "Whole PR: the Design guidance bullet, new in this PR, names the safe area, backdrops, shapes, type, colour, the lower-third, ticker and grouping recipes, fitting boxes to text, keyframe animation and video.snapshot checks, as design.rs and the mcp README's design paragraph have them. No timer." }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/server.rs"]
-stamp = { hash = "b3:064667480fa32891", by = "agent:claude", note = "Added the bullet that a call pointing a source at a file reports its load failure in source_loads; the rest (noun tools, events, schema size) is unchanged." }
+stamp = { hash = "b3:03f97f3343e1f7ae", by = "agent:claude", note = "the source_loads summary still holds after the settle rule fix" }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/stdio.rs"]
 stamp = { hash = "b3:c8ffb4cb6fdf8595" }
@@ -2196,7 +2196,7 @@ stamp = { hash = "b3:c40d0266e4e9845d", by = "agent:claude", note = "This branch
 stamp = { hash = "b3:25f97d745679c9e0", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
 
 ["CRATE-jstream-core#contents-sources"."body"]
-stamp = { hash = "b3:27efe3cc9fbef221", by = "agent:claude", note = "Added that a failed build keeps its error (Problem) and a running source's warning, which source.sizes reports, cleared by the next good build." }
+stamp = { hash = "b3:083706f1a31da6e1", by = "agent:claude", note = "failed cleared when a rebuild is queued; NotBuilt/UnknownKind not failures; text updated" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/activity.rs"]
 stamp = { hash = "b3:b0dde17f176fcfac", by = "agent:claude", note = "ST5: snapshot.rs plans the program through plan_program with the studio's show fades, transition.rs adds ShowFade, activity.rs adds the show scene as an audio root; the Snapshot bullet's description of plan, compose and keyframe drawing holds, and the details sit in Snapshots, Program scene and Audio routing." }
@@ -2220,7 +2220,7 @@ stamp = { hash = "b3:fe95281273611a0b", by = "agent:claude", note = "#1819: name
 stamp = { hash = "b3:a62400ef2b0e1ee2", by = "agent:claude", note = "Only jtunnel tests changed (a stepped media clock and a per-datagram barrier for #1853); the receiver's behaviour described here is unchanged" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/live.rs"]
-stamp = { hash = "b3:4d452ad785c09912", by = "agent:claude", note = "Added that a failed build keeps its error (Problem) and a running source's warning, which source.sizes reports, cleared by the next good build." }
+stamp = { hash = "b3:71907e5c0b5dc05b", by = "agent:claude", note = "failed cleared when a rebuild is queued; NotBuilt/UnknownKind not failures; text updated" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot.rs"]
 stamp = { hash = "b3:434c9b9381eb524c", by = "agent:claude", note = "Re-read against the claim_layers change in snapshot.rs: the section lists snapshot.rs's role only, which a layer-size fix for windowed model layers doesn't change | merge: Merge of main brought in #1838's snapshot.rs changes (shared 3D pass, objects); the section's description of snapshot.rs still holds | merge: Merge of main brought in #1840, which only moves and rewords draw_model's doc comment in snapshot.rs; the section still holds | kept from the merged side: Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged | kept from the merged side: comment only: four ADR-0250 cites on windowed model layers corrected to ADR-0251 and draw_model's doc moved back onto draw_model from WINDOW_STEPS; the section already cites ADR-0251 for windowed layers | merge: merge of main brought #1838 (shared 3D pass fixes, ADR-0259), which main already verified for these sections; this branch's comment-only edits merged cleanly, no new ADR-0250 cite on windowed layers came in, and draw_model's doc is still on draw_model" }
@@ -2247,7 +2247,7 @@ stamp = { hash = "b3:f893dad728d37a4d", by = "agent:smooth-paths", note = "keyfr
 stamp = { hash = "b3:340cab5f57cb3721", by = "agent:smooth-paths", note = "keyframes.rs gains path, refusal and orbit tests under the keyframe scenes it already lists; the rest are constructor fields" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests.rs"]
-stamp = { hash = "b3:719c2f858704a59b", by = "agent:claude", note = "Added the source_sizes test of a model whose file is FBX or missing reporting why and recovering." }
+stamp = { hash = "b3:e208b4fcbb34973e", by = "agent:claude", note = "source_sizes test checks the error clears at once; parity test skips build-only size events" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/activity.rs"]
 stamp = { hash = "b3:1f503152ce8ea35d", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
@@ -2337,7 +2337,7 @@ stamp = { hash = "b3:169cf336925477d0", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-read after the train merges: the shows tests in tests/shows.rs are listed in the Shows section; this list's descriptions still hold. | kept from the merged side: Re-read: the listed core test files changed only by folder: None and scene_id: None in TimelineInfo and folder.create literals; no test was added or dropped there, so the list holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/source_sizes.rs"]
-stamp = { hash = "b3:6b68fc3ca193a210", by = "agent:claude", note = "Added the source_sizes test of a model whose file is FBX or missing reporting why and recovering." }
+stamp = { hash = "b3:ce770f08ac88000b", by = "agent:claude", note = "source_sizes test checks the error clears at once; parity test skips build-only size events" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/sources.rs"]
 stamp = { hash = "b3:9316c1271c93876e", by = "agent:claude", note = "Added the source_sizes test of a model whose file is FBX or missing reporting why and recovering." }
@@ -2640,7 +2640,7 @@ stamp = { hash = "b3:7493aa67968d72f1", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:7340afc60977b334", by = "agent:lane-d-wave-sync", note = "Edited: the follow camera comes from the scene's first enabled follow_pointer effect, follow filters don't block flattening, and a scene with a follow and no camera draws through the framing camera (ADR-0120 d2-d3). | merge: Main→wave sync brought #1460 (the engine draws a 3D scene's view depth for depth_fog, ADR-0143; kinds.rs adds depth_filter_descriptors beside the wave's follow_pointer, chain.rs/snapshot.rs feed depth); re-read the merged section: main's view-depth text and the wave's blending-space background sentence both hold | kept from the merged side: Re-read: the view-depth paragraph (Pass::view_depth, draw_view_depth, Chains::drew_depth, run_one handing it to depth-aware filters) now says a model writes depth whether placed by its layer (ItemBox) or its effects' output (Filtered), matching the B1 fix and the extended test; the scene-lights text from #1458 still holds." }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/live.rs"]
-stamp = { hash = "b3:4d452ad785c09912", by = "agent:claude", note = "Updated the build-failure and Source sizes paragraphs: the error is kept (Entry::failed) and sent with the size, as is a warning; a change of either is a size change." }
+stamp = { hash = "b3:71907e5c0b5dc05b", by = "agent:claude", note = "live.rs change only touches build failure state; snapshot behaviour unchanged" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/model_uploads.rs"]
 stamp = { hash = "b3:761e156c336cdd02", by = "agent:claude", note = "Added the jstream-models paragraph: the program stage's Chains asks the thread for each upload (upload_models_aside, model_uploads.rs added to covers), draws the version before or nothing meanwhile, a refused upload isn't asked again, the thread skips a model a newer one of its source waits behind, uploads owed by a thread that died are refused, other compositors upload inline, and keep_models keeps the warm scenes' models; named the four new tests. live.rs gained only LiveSources::model, a quiet read of a running source's model. Re-read the model, pose and stills paragraphs beside it: they hold." }
@@ -3438,7 +3438,7 @@ stamp = { hash = "b3:f372f4393411319f", by = "agent:claude", note = "New crate: 
 stamp = { hash = "b3:70b18ef3f311952a", by = "agent:claude", note = "wire gains PacketType::Names, MOD_SLOTS, MAX_MOD_NAME, is_mod_name and write_names, and the layout test; README lists them" }
 
 ["CRATE-jstream-mcp#design"."body"]
-stamp = { hash = "b3:2773cde0a80a01b5", by = "agent:claude", note = "Added Files that fail to load: file_sources, the 3 s wait re-reading source.sizes, source_loads entries, not isError, and the warn log." }
+stamp = { hash = "b3:a413a8ef887f073b", by = "agent:claude", note = "load wait paragraph names the new settle rule and the same-size case" }
 
 ["CRATE-jstream-mcp#design"."dep:docs/ARCHITECTURE.md#mcp"]
 stamp = { hash = "b3:1d0c0b546c07d5bc", by = "agent:claude", note = "Added Files that fail to load: file_sources, the 3 s wait re-reading source.sizes, source_loads entries, not isError, and the warn log." }
@@ -3471,7 +3471,7 @@ stamp = { hash = "b3:5c306baedd4f5ddc" }
 stamp = { hash = "b3:d74f3cd92947425e", by = "agent:claude", note = "Whole PR: the design paragraph, new in this PR, matches design.rs: safe area and spacing, a backdrop over a flat colour, shape sources sized to their boxes, faces, sizes, letter spacing and shadow, restrained colour, lower-third and ticker (negative scroll speed, gap_x) recipes, grouping a multi-part graphic as a nested scene whose item effects clip and shadow it, fitting items to source.sizes, keyframe variants with a move preset, crop reveals and delay_ms, and video.snapshot checks; tested by instructions_carry_the_design_guidance; every engine name it cites exists. The timer recipe left with the kind." }
 
 ["CRATE-jstream-mcp#design"."file:crates/jstream-mcp/src/server.rs"]
-stamp = { hash = "b3:064667480fa32891", by = "agent:claude", note = "Added Files that fail to load: file_sources, the 3 s wait re-reading source.sizes, source_loads entries, not isError, and the warn log." }
+stamp = { hash = "b3:03f97f3343e1f7ae", by = "agent:claude", note = "load wait paragraph names the new settle rule and the same-size case" }
 
 ["CRATE-jstream-mcp#design"."file:crates/jstream-mcp/src/stdio.rs"]
 stamp = { hash = "b3:c8ffb4cb6fdf8595" }
@@ -3504,7 +3504,7 @@ stamp = { hash = "b3:5c306baedd4f5ddc" }
 stamp = { hash = "b3:d74f3cd92947425e", by = "agent:claude", note = "Whole PR: the Server bullet says the instructions end with design.rs's guidance, which this PR adds: the safe area, backdrops, shapes sized to their boxes, faces, sizes, spacing and shadow, colour, lower-third and ticker recipes, grouping as a nested scene with item effects, fitting boxes to text, keyframe motion and video.snapshot checks. No tool, op or annotation changes. The timer recipe left with the kind." }
 
 ["CRATE-jstream-mcp#purpose"."file:crates/jstream-mcp/src/server.rs"]
-stamp = { hash = "b3:064667480fa32891", by = "agent:claude", note = "server.rs gains the load wait; the module list here still holds." }
+stamp = { hash = "b3:03f97f3343e1f7ae", by = "agent:claude", note = "settle rule now ignores the pre-call error; purpose unchanged" }
 
 ["CRATE-jstream-mcp#purpose"."file:crates/jstream-mcp/src/stdio.rs"]
 stamp = { hash = "b3:c8ffb4cb6fdf8595" }
@@ -6948,13 +6948,13 @@ stamp = { hash = "b3:001189530918dc34", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:807429596e960d3f", by = "agent:issues-thread", note = "merge: Merge of #1711 at a0278b0 (its train merge bdff8a7 with bc989e1's per-action holds and single-action hotkey.clear, protocol 0.187): the train's show scene, PTZ value-binding (ADR-0209), media seek and length text landed beside this PR's ADR-0218 sentences; re-read, the bound-state rebuild and Control::read gate text still holds and agrees with the merged code." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf.rs"]
-stamp = { hash = "b3:3823de75b23ef0bc", by = "agent:claude", note = "Added Source::warning and what SourceError texts now say, the model loader's failure messages (formats by first bytes, cut short, corrupt, glTF 1.0, extensions, missing files, caps with value and limit via cap_hint) and its tests." }
+stamp = { hash = "b3:a524c6399818f00c", by = "agent:claude", note = "3DS sniff widened, warning cached at build; purpose unchanged" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf/tests.rs"]
-stamp = { hash = "b3:fea1a2aa337720a3", by = "agent:claude", note = "Added Source::warning and what SourceError texts now say, the model loader's failure messages (formats by first bytes, cut short, corrupt, glTF 1.0, extensions, missing files, caps with value and limit via cap_hint) and its tests." }
+stamp = { hash = "b3:af7f8cd41db607e5", by = "agent:claude", note = "3DS sniff widened, warning cached at build; purpose unchanged" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/mod.rs"]
-stamp = { hash = "b3:d9e9870d4399c357", by = "agent:claude", note = "Added Source::warning and what SourceError texts now say, the model loader's failure messages (formats by first bytes, cut short, corrupt, glTF 1.0, extensions, missing files, caps with value and limit via cap_hint) and its tests." }
+stamp = { hash = "b3:923f3fb3510bd17d", by = "agent:claude", note = "3DS sniff widened, warning cached at build; purpose unchanged" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/tests.rs"]
 stamp = { hash = "b3:8cb4e52362a6f6a9", by = "agent:claude", note = "Added Source::warning and what SourceError texts now say, the model loader's failure messages (formats by first bytes, cut short, corrupt, glTF 1.0, extensions, missing files, caps with value and limit via cap_hint) and its tests." }

@@ -456,12 +456,14 @@ impl Server {
     /// Waits up to [`LOAD_WAIT`] for each of `files` to load or fail, re-reading
     /// `source.sizes`, and says how each that failed, loaded in part or is still loading
     /// stands: `{source_id, error}`, `{source_id, warning}` or `{source_id,
-    /// still_loading: true}`. A source is settled once it has an `error`, or a size that
-    /// it didn't have `before` the call.
+    /// still_loading: true}`. A source is settled once it has an `error` it didn't have
+    /// `before` the call, or a size it didn't have: a call that fixes a failed source
+    /// doesn't settle on the old file's error.
     async fn wait_for_loads(&self, files: &[SourceId], before: &[SourceSize]) -> Vec<Value> {
         let old = |id: &SourceId| before.iter().find(|s| &s.source_id == id);
         let settled = |now: &SourceSize| {
-            now.error.is_some()
+            let was = old(&now.source_id);
+            (now.error.is_some() && was.and_then(|o| o.error.as_ref()) != now.error.as_ref())
                 || (now.size.is_some() && old(&now.source_id).map(|o| o.size) != Some(now.size))
         };
         let timer = Timer::start(LOAD_WAIT);
@@ -645,7 +647,9 @@ it, bind `show.continue`, and `show.go_to_number` 1 to 8 for a row of pads, to k
 program and moves faders, so rehearse it, and play it live only when the person says so.";
 
 /// How long a tool call that points a source at a file waits for it to load or fail
-/// ([`Server::wait_for_loads`]).
+/// ([`Server::wait_for_loads`]). A call that swaps a file for one of the same size, or
+/// for one failing with the same message, gives no sign it is done, so it waits all of
+/// this and then reports how the source stands.
 const LOAD_WAIT: Duration = Duration::from_secs(3);
 
 /// How often that wait re-reads `source.sizes`.

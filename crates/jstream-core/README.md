@@ -212,7 +212,9 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   fails keeps its error's text on the source (`Problem`), with a `warn` log, and a
   running one hands up `Source::warning`: `source.sizes` and `source.size_changed`
   report them as `error` and `warning` (protocol 0.202), so a file that fails to load
-  is never only a log line. The next build that succeeds clears it. Sources are
+  is never only a log line. A settings change clears it as it queues the rebuild, so a
+  fix in progress doesn't read as failed; a kind described with no builder here
+  (`NotBuilt`, `UnknownKind`) isn't a failure. Sources are
   built with the program's base rate (`Context.frame_rate`), and a `browser` page with
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
   it (#1405), as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for

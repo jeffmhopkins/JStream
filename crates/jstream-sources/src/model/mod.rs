@@ -390,7 +390,12 @@ impl SourceKind for ModelKind {
             play,
             fps: ctx.program_fps().max(1),
             shown,
-            ignored,
+            warning: (!ignored.is_empty()).then(|| {
+                format!(
+                    "The file's {} are not drawn: JStream doesn't read them.",
+                    ignored.join(", ")
+                )
+            }),
         }))
     }
 }
@@ -799,8 +804,9 @@ struct ModelSource {
     /// The program's frame rate, which a playing clip moves on at.
     fps: u32,
     shown: Option<ShownModel>,
-    /// What of the file isn't drawn ([`Source::warning`]).
-    ignored: Vec<String>,
+    /// What of the file isn't drawn, for a person to read ([`Source::warning`]): made
+    /// once, at the build, as `sync_sizes` asks for it often.
+    warning: Option<String>,
 }
 
 impl ModelSource {
@@ -905,12 +911,7 @@ impl Source for ModelSource {
     }
 
     fn warning(&self) -> Option<String> {
-        (!self.ignored.is_empty()).then(|| {
-            format!(
-                "The file's {} are not drawn: JStream doesn't read them.",
-                self.ignored.join(", ")
-            )
-        })
+        self.warning.clone()
     }
 }
 

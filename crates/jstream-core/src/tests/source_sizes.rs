@@ -347,6 +347,14 @@ fn a_source_whose_file_fails_to_load_reports_why() {
         }]),
     )
     .expect("set");
+    // At once, before the new build is back: the old file's error is gone, so a caller
+    // waiting on the fix doesn't read it as the fix failing (#1877 review B2).
+    let pending = sizes(&control);
+    let ship = pending
+        .iter()
+        .find(|s| s.source_id.as_str() == "ship")
+        .expect("listed");
+    assert_eq!(ship.error, None, "cleared as the rebuild is queued");
     assert!(engine.settle_sources(), "rebuilt in time");
     let after = sizes(&control);
     let ship = after

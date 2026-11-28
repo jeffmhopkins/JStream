@@ -111,7 +111,9 @@ pub(crate) fn other_format(bytes: &[u8]) -> Option<&'static str> {
             "an XML file"
         });
     }
-    if starts(b"MM") && bytes.len() > 6 && bytes[6] == 0x3D {
+    // A 3DS file's main chunk (`MM`) starts with its version chunk (0x0002) or its
+    // editor chunk (0x3D3D).
+    if starts(b"MM") && bytes.len() > 6 && matches!(bytes[6], 0x02 | 0x3D) {
         return Some("a 3DS file");
     }
     // OBJ is lines of `v`, `vn`, `vt`, `f`, `o`, `g`, `mtllib` and `#` comments.

@@ -407,7 +407,9 @@ applied `source.create` or `source.set_settings` doesn't mean the file loaded, a
 agent that read only the batch result once carried on with a model that had failed.
 So a call whose `source.create` or `source.set_settings` edits hold an asset reference
 (`file_sources`) waits up to 3 s (`LOAD_WAIT`), re-reading `source.sizes` every 50 ms,
-until each of those sources has an `error` or a size it didn't have before the call.
+until each of those sources has an `error` or a size it didn't have before the call
+(so a call that fixes a failed source doesn't settle on the old file's error; one that
+swaps in a file of the same size waits the whole 3 s).
 The result's `structuredContent` then gains `source_loads`: `{source_id, error}` for one
 that failed (the engine's sentence: the file, what is wrong and what to do),
 `{source_id, warning}` for one that loaded in part, and `{source_id, still_loading:

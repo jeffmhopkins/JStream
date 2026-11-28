@@ -571,6 +571,8 @@ impl LiveSources {
             entry.kind = kind.to_owned();
             entry.settings = settings;
             entry.ticket = self.tickets;
+            // The new build may fix what failed: until it is back, nothing has failed.
+            entry.failed = None;
             jobs.push(Job {
                 source_id: source.id().clone(),
                 kind: entry.kind.clone(),
@@ -786,8 +788,10 @@ impl LiveSources {
         let plan = self.plan;
         self.audio_changed = true;
         self.installs += 1;
+        // A kind described but with no builder here (`NotBuilt`, or one the registry
+        // doesn't build) is not a file that failed: it shows nothing, as before.
         entry.failed = match &built.result {
-            Ok(_) | Err(SourceError::NotBuilt { .. }) => None,
+            Ok(_) | Err(SourceError::NotBuilt { .. } | SourceError::UnknownKind { .. }) => None,
             Err(err) => Some(err.to_string()),
         };
         let running = match built.result {
