@@ -19,6 +19,38 @@ impl MediaClock for Clock {
     }
 }
 
+/// A media clock that moves only when a test moves it, so a stream's arrivals and
+/// playout follow the test's schedule however slowly the runner runs its threads.
+struct StepClock(AtomicU64);
+
+impl StepClock {
+    /// A clock at 1 s, clear of the clamp at the media clock's start.
+    fn new() -> Arc<Self> {
+        Arc::new(Self(AtomicU64::new(1_000_000_000)))
+    }
+
+    fn set_ns(&self, ns: u64) {
+        self.0.store(ns, Ordering::Release);
+    }
+
+    fn ns(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+impl MediaClock for StepClock {
+    fn timebase(&self) -> Timebase {
+        Timebase::NANOS
+    }
+
+    fn now(&self) -> MediaTime {
+        MediaTime::new(
+            i64::try_from(self.ns()).unwrap_or(i64::MAX),
+            Timebase::NANOS,
+        )
+    }
+}
+
 fn v4(a: u8, b: u8, c: u8, d: u8) -> IpAddr {
     IpAddr::V4(Ipv4Addr::new(a, b, c, d))
 }
@@ -183,6 +215,29 @@ impl FakeSender {
         let n = wire::write_audio(&mut out, &header, &frames).expect("a packet");
         self.socket.send_to(&out[..n], to).expect("sent");
     }
+}
+
+/// Waits until the receiver has taken everything `sender` sent it so far: it reads one
+/// datagram at a time, in order, so once a datagram it counts as malformed is counted,
+/// those before it were taken, each stamped with the media clock as it was then.
+fn taken(receiver: &Receiver, sender: &FakeSender, to: SocketAddr) {
+    let before = receiver.stats().malformed;
+    sender.socket.send_to(b"sync", to).expect("sent");
+    assert!(
+        eventually(|| receiver.stats().malformed > before),
+        "the receiver took what was sent"
+    );
+}
+
+/// Waits until the receiver's thread has taken the open input for sender `index`.
+fn recording(receiver: &Receiver, index: usize) {
+    assert!(
+        eventually(|| receiver.senders[index]
+            .seen
+            .recording
+            .load(Ordering::Relaxed)),
+        "the input is open on the thread"
+    );
 }
 
 fn setup(name: &str, sender: &FakeSender) -> JtunnelSetup {
@@ -437,7 +492,18 @@ fn packets(rx: &Rx<Got>, want: usize) -> Vec<(Vec<f32>, u64, Option<MediaTime>, 
 #[test]
 fn a_sender_is_subscribed_to_by_name_and_its_frames_play_in_order() {
     let sender = FakeSender::new();
-    let receiver = start(&setup("Studio", &sender));
+    // The media clock steps with the frames sent, 2 ms each, so none is late or
+    // concealed however the runner schedules this test and the receiver (#1853).
+    let clock = StepClock::new();
+    let start_ns = clock.ns();
+    let receiver = Receiver::start(
+        &setup("Studio", &sender),
+        Arc::clone(&clock) as Arc<dyn MediaClock>,
+        None,
+        LiveData::new(),
+        None,
+    )
+    .expect("a receiver");
     // The receiver subscribes by name, and keeps doing so.
     let (subscribe, to) = sender.next();
     assert_eq!(
@@ -462,17 +528,24 @@ fn a_sender_is_subscribed_to_by_name_and_its_frames_play_in_order() {
         .open("Studio", 10, Box::new(Collect(tx)))
         .expect("an input");
     assert_eq!(stream.format(), format);
+    recording(&receiver, 0);
+    const FRAME_NS: u64 = 2_000_000;
     for seq in 1..=20 {
+        clock.set_ns(start_ns + u64::from(seq) * FRAME_NS);
         sender.send(to, 48_000, seq, 1 << 22);
-        thread::sleep(Duration::from_millis(2));
+        taken(&receiver, &sender, to);
     }
+    // Past the last frame's turn, so every frame sent plays.
+    clock.set_ns(start_ns + 40 * FRAME_NS);
     let got = packets(&rx, 10);
     // Each frame's position follows the last, and its time never goes back.
     for pair in got.windows(2) {
         assert_eq!(pair[1].1, pair[0].1 + 96);
         assert!(pair[1].2 >= pair[0].2);
     }
-    let heard = got.iter().find(|p| !p.3).expect("a frame that arrived");
+    // Every frame arrived on time: none of the first ten is concealed.
+    assert!(got.iter().all(|p| !p.3), "each frame arrived in its turn");
+    let heard = &got[0];
     assert_eq!(heard.0.len(), 192);
     assert!(
         heard.0.iter().all(|&s| (s - 0.5).abs() < 1e-3),
@@ -588,9 +661,13 @@ fn an_opus_stream_plays_and_feeds_its_midi() {
     const N: usize = wire::OPUS_FRAME_SAMPLES as usize;
     let sender = FakeSender::new();
     let midi = Arc::new(MidiInputs::new());
+    // The media clock steps with the frames sent, so a stalled runner thread can't make
+    // a frame late and drop it, events and all (#1853).
+    let clock = StepClock::new();
+    let start_ns = clock.ns();
     let receiver = Receiver::start(
         &setup("Studio", &sender),
-        Arc::new(Clock(Instant::now())),
+        Arc::clone(&clock) as Arc<dyn MediaClock>,
         Some(Arc::clone(&midi)),
         LiveData::new(),
         None,
@@ -601,9 +678,8 @@ fn an_opus_stream_plays_and_feeds_its_midi() {
     // A controller, not a note: a held note is let go once the sender falls silent
     // (ADR-0207), which may be before the check below.
     let cc: &[u8] = &[0xB0, 20, 77];
-    // Coded before any is sent, and sent on JTunnel's own 5 ms schedule: a debug-build
-    // encoder in the loop runs slower than real time on a slow runner, and a sender that
-    // falls behind its clock has its frames dropped as late, events and all.
+    // Coded before any is sent, and sent on JTunnel's own 5 ms schedule on the stepped
+    // clock: each frame arrives in its turn, as from a sender keeping time.
     let coded: Vec<Vec<u8>> = (0..200)
         .map(|f| {
             let pcm: Vec<f32> = (0..N)
@@ -623,7 +699,7 @@ fn an_opus_stream_plays_and_feeds_its_midi() {
     const EVENT_AT: u32 = 100;
     let (tx, rx) = channel();
     let mut stream = None;
-    let begun = Instant::now();
+    const FRAME_NS: u64 = 5_000_000;
     for seq in 0..200_u32 {
         let header = AudioHeader {
             stream_id: 9,
@@ -644,19 +720,18 @@ fn an_opus_stream_plays_and_feeds_its_midi() {
                 audio: &coded[i - 1],
             });
         }
-        let due = begun + Duration::from_millis(5) * seq;
-        if let Some(wait) = due.checked_duration_since(Instant::now()) {
-            thread::sleep(wait);
-        }
+        clock.set_ns(start_ns + u64::from(seq) * FRAME_NS);
         let mut out = [0; wire::MAX_PACKET_BYTES];
         let n = wire::write_audio(&mut out, &header, &frames).expect("a packet");
         sender.socket.send_to(&out[..n], to).expect("sent");
+        taken(&receiver, &sender, to);
         if stream.is_none() && receiver.input_format("Studio").is_ok() {
             stream = Some(
                 receiver
                     .open("Studio", 10, Box::new(Collect(tx.clone())))
                     .expect("opened"),
             );
+            recording(&receiver, 0);
         }
     }
     assert!(
@@ -665,18 +740,27 @@ fn an_opus_stream_plays_and_feeds_its_midi() {
     );
     let format = receiver.input_format("Studio").expect("a format");
     assert_eq!(format.sample_rate(), 48_000);
-    // Concealed frames follow once the sender stops, so it reads for a while, not to
-    // the end.
+    // Past the last frame's turn, so every frame sent plays; concealed frames follow it,
+    // so it reads up to the last one sent.
+    clock.set_ns(start_ns + 220 * FRAME_NS);
+    let last = 199 * N as u64;
     let mut peak = 0.0_f32;
-    let until = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < until {
-        if let Ok(Got::Packet {
-            samples,
-            silent: false,
-            ..
-        }) = rx.recv_timeout(Duration::from_millis(100))
-        {
-            peak = samples.iter().fold(peak, |p, v| p.max(v.abs()));
+    loop {
+        match rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Got::Packet {
+                samples,
+                position,
+                silent,
+                ..
+            }) => {
+                assert!(!silent, "frame at {position} arrived in its turn");
+                peak = samples.iter().fold(peak, |p, v| p.max(v.abs()));
+                if position >= last {
+                    break;
+                }
+            }
+            Ok(Got::Error) => panic!("the input failed"),
+            Err(err) => panic!("the last frame never played: {err}"),
         }
     }
     assert!(

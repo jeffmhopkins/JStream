@@ -2217,7 +2217,7 @@ stamp = { hash = "b3:dba9e27268fcd400", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:fe95281273611a0b", by = "agent:claude", note = "#1819: names.rs calls a filter_enabled target by its owner and kind (Cam Blur On), added to the slot-name examples; owner naming shared with filter_setting, unchanged for it" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/jtunnel/tests.rs"]
-stamp = { hash = "b3:1a4c89085bf52f17", by = "agent:claude", note = "JTunnel receiver paragraph: added the 4 MiB receive buffer and the read-up-to-64-waiting-datagrams batching; the rest (subscribe, names, discovery, state) unchanged by this diff" }
+stamp = { hash = "b3:a62400ef2b0e1ee2", by = "agent:claude", note = "Only jtunnel tests changed (a stepped media clock and a per-datagram barrier for #1853); the receiver's behaviour described here is unchanged" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/live.rs"]
 stamp = { hash = "b3:d87fd2319e11c1bc", by = "agent:claude", note = "Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged" }
@@ -9258,7 +9258,7 @@ stamp = { hash = "b3:dba9e27268fcd400", by = "agent:claude", note = "Re-read: th
 stamp = { hash = "b3:fe95281273611a0b", by = "agent:claude", note = "#1819: names.rs adds a filter on/off label (owner and filter kind) to the names packet; nothing new reaches a sender beyond names already sent, so the section holds" }
 
 ["THREAT-MODEL#lan-inputs"."file:crates/jstream-core/src/jtunnel/tests.rs"]
-stamp = { hash = "b3:1a4c89085bf52f17", by = "agent:claude", note = "Added the receive buffer (kernel memory, bounded) and the 64-a-turn read bound; flooding controls unchanged: every datagram is still checked, dropped and counted as before" }
+stamp = { hash = "b3:a62400ef2b0e1ee2", by = "agent:claude", note = "Only jtunnel tests changed (#1853: a stepped test clock); no control, parser or socket behaviour described here changed" }
 
 ["THREAT-MODEL#mcp"."body"]
 stamp = { hash = "b3:98df5fd57774c8a1", by = "agent:claude-settings", note = "Re-read after #1229 build A: agent approval (ADR-0131), placeholder protocol 0.107: agent.* events/actions/query, not_allowed, EntityKind::Approval; jstream-server Approvals holds a control-token hello per session, ui_token credential, approvals file, non-blocking hello in session.rs, agent.* people-only in MCP; holds (edited where it lists commands, events, errors, versions, people-only MCP nouns, server parts or gate credentials)" }
