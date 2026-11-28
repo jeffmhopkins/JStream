@@ -2458,3 +2458,24 @@ fn the_cache_counts_the_bytes_its_textures_take() {
     drop(cache.reclaim());
     assert_eq!(cache.bytes(), 0);
 }
+
+#[test]
+fn allocations_sum_by_label_largest_first_with_the_rest_as_other() {
+    let a = |name: &str, mib: u64| wgpu::wgt::AllocationReport {
+        name: name.to_owned(),
+        offset: 0,
+        size: mib << 20,
+    };
+    let allocations = [
+        a("frame", 8),
+        a("model texture", 40),
+        a("frame", 8),
+        a("readback", 2),
+        a("uniforms", 1),
+    ];
+    assert_eq!(
+        crate::compositor::by_label(&allocations, 2),
+        "model texture=40×1, frame=16×2, other=3"
+    );
+    assert_eq!(crate::compositor::by_label(&[], 2), "");
+}
