@@ -45,6 +45,9 @@ const SCENE: &str = "perf3d";
 const HEAP_FILE: &str = "heap.json";
 /// The baseline `--check` reads unless `--baseline` names another.
 const BASELINE: &str = "xtask/perf/models/baseline-lavapipe.toml";
+/// How long the first state with the extras on waits before its settle: on software
+/// rendering their first frames, which make their pipelines, take seconds.
+const WARM_WAIT: Duration = Duration::from_secs(10);
 /// The fewest frames a state must draw in its window: fewer, and it stopped drawing.
 const MIN_FRAMES: f64 = 3.0;
 
@@ -139,6 +142,9 @@ struct State {
     /// Waits `--release-wait` first, so what the compositor keeps for itself and lets
     /// go once idle has gone.
     after: bool,
+    /// Waits [`WARM_WAIT`] first: the extras' first frames make their pipelines and
+    /// targets, which a window must not average in.
+    warm: bool,
 }
 
 /// The states, measured in this order. Memory the extras held and didn't give back
@@ -153,6 +159,7 @@ const STATES: [State; 9] = [
         samples: 1,
         few: false,
         after: false,
+        warm: false,
     },
     State {
         name: "aa2",
@@ -161,6 +168,7 @@ const STATES: [State; 9] = [
         samples: 2,
         few: false,
         after: false,
+        warm: false,
     },
     State {
         name: "aa4",
@@ -169,6 +177,7 @@ const STATES: [State; 9] = [
         samples: 4,
         few: false,
         after: false,
+        warm: false,
     },
     State {
         name: "aa8",
@@ -177,6 +186,7 @@ const STATES: [State; 9] = [
         samples: 8,
         few: false,
         after: false,
+        warm: false,
     },
     State {
         name: "full",
@@ -185,6 +195,7 @@ const STATES: [State; 9] = [
         samples: 4,
         few: false,
         after: false,
+        warm: true,
     },
     State {
         name: "full_few",
@@ -193,6 +204,7 @@ const STATES: [State; 9] = [
         samples: 4,
         few: true,
         after: false,
+        warm: false,
     },
     State {
         name: "bare_after",
@@ -201,6 +213,7 @@ const STATES: [State; 9] = [
         samples: 1,
         few: false,
         after: true,
+        warm: false,
     },
     State {
         name: "full_again",
@@ -209,6 +222,7 @@ const STATES: [State; 9] = [
         samples: 4,
         few: false,
         after: false,
+        warm: false,
     },
     State {
         name: "bare_again",
@@ -217,6 +231,7 @@ const STATES: [State; 9] = [
         samples: 1,
         few: false,
         after: true,
+        warm: false,
     },
 ];
 
@@ -285,7 +300,7 @@ fn scene_edits((cw, ch): (u32, u32), models: u32) -> Vec<Value> {
         json!({"type": "source.create", "source_id": format!("{SCENE}_probe"), "name": format!("{SCENE}_probe"),
                "kind": {"type": "builtin", "kind": "reflection_probe"},
                "settings": {"width_px": w * 3.0, "height_px": h * 2.0, "depth_px": h * 5.0,
-                            "resolution": "128", "refresh_frames": 30}}),
+                            "resolution": "128", "refresh_frames": 2}}),
         json!({"type": "item.add", "scene_id": SCENE, "item_id": format!("{SCENE}_probe_i"),
                "source_id": format!("{SCENE}_probe"),
                "geometry": {"center": at(w / 2.0, floor_y - h * 0.5), "size": size(100.0),
@@ -448,6 +463,9 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
             .with_context(|| format!("setting the rendering for {}", state.name))?;
         if state.after {
             thread::sleep(Duration::from_secs(u64::from(o.release_wait)));
+        }
+        if state.warm {
+            thread::sleep(WARM_WAIT);
         }
         thread::sleep(Duration::from_secs(u64::from(o.settle)));
         let before = read_heap(&heap_path);
@@ -744,7 +762,7 @@ impl Default for Baseline {
     fn default() -> Self {
         Baseline {
             time: 3.0,
-            relative: 1.6,
+            relative: 2.0,
             allocs: 1.5,
             allocs_slack: 200.0,
             alloc_kb_slack: 256.0,

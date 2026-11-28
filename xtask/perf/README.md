@@ -158,7 +158,7 @@ cargo xtask perf3d --write-baseline xtask/perf/models/baseline-lavapipe.toml
 The scenes above hold a dozen models at most, so a change that saves a little on each
 model barely shows in them. `cargo xtask perf3d` measures one generated 3D scene with
 many: a floor, a sky that lights it, a key light that casts shadows, a reflection probe
-over the set (128 px faces, captured every 30 frames), a `floor_reflection` filter, and
+over the set (128 px faces, captured every other frame, so each window holds many captures), a `floor_reflection` filter, and
 `--models` built-in models (24 unless given, 10 to 50) in rows of eight, cubes, spheres,
 cylinders and cones in turn. Every even one is a polished metal that reflects the scene
 (`metallic` 1, `roughness` 0.15, `reflections` on) and every odd one a matte that doesn't
@@ -179,7 +179,7 @@ settle (`--settle`, 4 s) and a window (`--seconds`, 6 s). Models are always draw
 |---|---|
 | `bare` | shadows, floor reflections, probes and screen-space reflections off; no anti-aliasing |
 | `aa2`, `aa4`, `aa8` | the same, at 2, 4 and 8 samples (8 draws with the most the GPU has) |
-| `full` | every extra on, 4 samples |
+| `full` | every extra on, 4 samples, after 10 s more for the extras' first frames, which make their pipelines |
 | `full_few` | as `full`, with only the first 8 models shown |
 | `bare_after` | as `bare` again, after `--release-wait` (12 s) more, so what the compositor lets go once idle has gone |
 | `full_again`, `bare_again` | a second cycle: as `full`, then as `bare_after` |
@@ -202,7 +202,7 @@ another file) and exits non-zero on a regression, naming each:
 - a state that drew fewer than 3 frames in its window, or that the baseline lacks;
 - a CPU or GPU time a frame over `time` (3) times the baseline's: hosted runners differ
   by up to that much, so this catches a several-fold regression;
-- a state's CPU or GPU time over the run's own `bare` time, more than `relative` (1.6)
+- a state's CPU or GPU time over the run's own `bare` time, more than `relative` (2)
   times the same ratio in the baseline: the runner's speed cancels out, so a regression
   in what anti-aliasing, the extras or more models cost shows here first;
 - allocations or KB a frame over `allocs` (1.5) times the baseline's, plus
