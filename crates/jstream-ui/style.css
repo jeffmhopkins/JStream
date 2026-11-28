@@ -3332,7 +3332,7 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .auto-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .auto-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tag what buttons" ". by buttons"; align-items: center; gap: 2px 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .auto-row:last-child { border-bottom: 0; }
-.auto-row.off .auto-what, .auto-row.off .auto-by { color: var(--faint); }
+.auto-row.off .auto-what, .auto-row.off .auto-by { color: var(--faint); text-decoration: line-through; }
 .auto-tag { grid-area: tag; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 16px; color: var(--muted); background: var(--raised); text-transform: uppercase; letter-spacing: 0.04em; }
 .auto-what { grid-area: what; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .auto-by { grid-area: by; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }

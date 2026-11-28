@@ -277,11 +277,15 @@ Contents ([Design](#design) explains the choices):
   the Channels panel (`channels.rs`: `Channels`, the channel
   search `ChannelSearch` the control button and the Sequence panel share, and the live
   values `live_values` reads, with channel IDs, the search and its order tested natively),
-  the Mappings panel (`mappings.rs`: `Mappings`, its Mappings, Sources and Triggers tabs over
+  the Mappings panel (`mappings.rs`: `Mappings`, its Mappings, Sources, Triggers and Automation tabs over
   `live_sources`, arming through the Shell's `MappingMode`, with a source's live value,
   what moved and a Mod's reader tested natively, over `mapping_index.rs`, every
   reader grouped by source with the edits that write one back, bypass it, name a Mod and
-  list and remove what starts and stops a sequence, tested natively),
+  list and remove what starts and stops a sequence, tested natively), its Automation tab
+  and the Inspector's Automation section (`automation.rs`: `AutomationTab`, `DrivenBy`
+  and each row's Edit, `open`, over the crate's `automation.rs`, every driver that changes
+  a scene by itself with what it reaches, tested natively, and `saved_fields.rs`, the test
+  that every saved field names where the app shows it),
   the Sequence panel's zoom bar (`seq_zoom.rs`: the Show panel's `Viewport` over a
   sequence counted as one length, each time column's frame and the ruler's step tested
   natively),
