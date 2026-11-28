@@ -413,6 +413,10 @@ pub async fn commit_camera(
     }
 }
 
+/// What one `live.set` sends: each moved item's geometry, each cropped item's crop, and
+/// other live edits (a model's object poses, ADR-0263).
+pub type LiveValues = (Vec<(ItemId, ItemGeometry)>, Vec<(ItemId, Crop)>, Vec<Edit>);
+
 /// Shows the items at these geometries and crops, and the scene through `camera`, on
 /// output while a drag goes on, opening the gesture if it is new (`live.set`): the
 /// collection and its revision don't change.
@@ -420,11 +424,11 @@ pub async fn live_set(
     control: &dyn Control,
     gesture: GestureId,
     scene_id: SceneId,
-    placed: Vec<(ItemId, ItemGeometry)>,
-    crops: Vec<(ItemId, Crop)>,
+    (placed, crops, edits): LiveValues,
     camera: Option<SceneCamera>,
 ) -> Result<(), CanvasError> {
     let mut values = geometry_edits(&scene_id, placed, crops);
+    values.extend(edits);
     values.extend(camera.map(|camera| Edit::SceneSetCamera {
         scene_id,
         camera: Some(camera),
@@ -435,6 +439,26 @@ pub async fn live_set(
     };
     control.call(Call::Action { action }).await?;
     Ok(())
+}
+
+/// Commits `edits` as one batch, ending `gesture` if its live values reached the engine,
+/// and returns the revision it produced: a drag of something other than a box, such as
+/// a model's object pose (ADR-0263).
+pub async fn commit_edits(
+    control: &dyn Control,
+    edits: Vec<Edit>,
+    gesture: Option<GestureId>,
+) -> Result<Rev, CanvasError> {
+    let call = Call::Batch(Batch {
+        edits,
+        expected_rev: None,
+        idempotency_key: None,
+        ends_gesture: gesture,
+    });
+    match control.call(call).await?.result {
+        CallResult::Batch { rev, .. } => Ok(rev),
+        _ => Err(CanvasError::UnexpectedAnswer { call: "batch" }),
+    }
 }
 
 /// Ends a gesture with no commit (`live.cancel`): the items show their stored geometry.
@@ -652,8 +676,7 @@ mod tests {
             &control,
             gesture.clone(),
             "s2".into(),
-            vec![("box".into(), moving)],
-            Vec::new(),
+            (vec![("box".into(), moving)], Vec::new(), Vec::new()),
             None,
         ))
         .expect("live.set");
@@ -696,8 +719,7 @@ mod tests {
             &control,
             gesture.clone(),
             "s2".into(),
-            Vec::new(),
-            Vec::new(),
+            (Vec::new(), Vec::new(), Vec::new()),
             Some(turned),
         ))
         .expect("live.set takes a camera");
@@ -724,8 +746,7 @@ mod tests {
             &control,
             gesture.clone(),
             "s2".into(),
-            vec![("box".into(), moving)],
-            Vec::new(),
+            (vec![("box".into(), moving)], Vec::new(), Vec::new()),
             None,
         ))
         .expect("live.set");

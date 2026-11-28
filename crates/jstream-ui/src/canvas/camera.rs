@@ -387,16 +387,107 @@ pub fn object_edges(
     let Shape::Model(bounds) = shape else {
         return None;
     };
-    let at = |t: f32, axis: usize| bounds.min[axis] + t * (bounds.max[axis] - bounds.min[axis]);
-    let drawn = SolidBounds {
-        min: [0, 1, 2].map(|axis| at(min[axis], axis)),
-        max: [0, 1, 2].map(|axis| at(max[axis], axis)),
-    };
+    let drawn = object_box(*bounds, (min, max));
     let edges = box_edges(geometry, (*bounds, drawn), view)?;
     Some(edges.iter().fold(String::new(), |mut path, (a, b)| {
         path.push_str(&format!("M{},{} L{},{} ", a.x, a.y, b.x, b.y));
         path
     }))
+}
+
+/// The box of one object of a model in the model's own pixels: `min` and `max` are
+/// fractions of the model's `bounds` on each axis, as `source.sizes` lists them.
+fn object_box(bounds: SolidBounds, (min, max): ([f32; 3], [f32; 3])) -> SolidBounds {
+    let at = |t: f32, axis: usize| bounds.min[axis] + t * (bounds.max[axis] - bounds.min[axis]);
+    SolidBounds {
+        min: [0, 1, 2].map(|axis| at(min[axis], axis)),
+        max: [0, 1, 2].map(|axis| at(max[axis], axis)),
+    }
+}
+
+fn middle(b: SolidBounds) -> [f64; 3] {
+    [0, 1, 2].map(|i| (f64::from(b.min[i]) + f64::from(b.max[i])) * 0.5)
+}
+
+/// Where a point of the model whose bounds are `bounds`, placed at `geometry`, is in the
+/// scene's space, as a map: `None` when the placement isn't valid.
+fn model_to_scene(
+    geometry: &ItemGeometry,
+    bounds: SolidBounds,
+    view: &CameraView,
+) -> Option<impl Fn([f64; 3]) -> [f64; 3]> {
+    // In the item's own frame (no viewer), x and y are off its centre and z is depth.
+    let seen = geometry.facing(view);
+    let solid = seen.solid(bounds, None).ok()?;
+    let (cx, cy) = (
+        f64::from(seen.center.x.get()),
+        f64::from(seen.center.y.get()),
+    );
+    Some(move |p: [f64; 3]| {
+        let at = solid.in_view(p.map(|v| v as f32));
+        [cx + at[0], cy + at[1], at[2]]
+    })
+}
+
+/// The gizmo frame of one object of a model item at `pose` (ADR-0263): its posed centre
+/// in the scene, and the model's axes as the item places them. `None` when the item
+/// draws no single model or the placement isn't valid.
+pub fn object_frame(
+    geometry: &ItemGeometry,
+    bounds: SolidBounds,
+    object: ([f32; 3], [f32; 3]),
+    pose: &crate::object_poses::Pose,
+    view: &CameraView,
+) -> Option<super::gizmo::Frame> {
+    let scene = model_to_scene(geometry, bounds, view)?;
+    let centre = middle(object_box(bounds, object));
+    let origin = scene(pose.place(centre, centre));
+    let zero = scene([0.0; 3]);
+    let axes = [0, 1, 2].map(|c| {
+        let mut unit = [0.0; 3];
+        unit[c] = 1.0;
+        let at = scene(unit);
+        [0, 1, 2].map(|i| at[i] - zero[i])
+    });
+    super::gizmo::Frame::object(origin, axes, pose.rotation)
+}
+
+/// The edges of one object's box at `pose` (ADR-0263), turned and moved as the engine
+/// draws the object, as SVG path data like [`object_edges`]. `None` when a corner is
+/// behind the camera or the placement isn't valid.
+pub fn posed_object_edges(
+    geometry: &ItemGeometry,
+    bounds: SolidBounds,
+    object: ([f32; 3], [f32; 3]),
+    pose: &crate::object_poses::Pose,
+    view: &CameraView,
+) -> Option<String> {
+    let solid = geometry.solid(bounds, Some(view)).ok()?;
+    let drawn = object_box(bounds, object);
+    let centre = middle(drawn);
+    let corner = |i: usize| {
+        let pick = |bit: usize, axis: usize| {
+            f64::from(if i & (1 << bit) == 0 {
+                drawn.min[axis]
+            } else {
+                drawn.max[axis]
+            })
+        };
+        let at = pose.place([pick(0, 0), pick(1, 1), pick(2, 2)], centre);
+        match solid.place(at.map(|v| v as f32)) {
+            Placed::At(p) if p.x.is_finite() && p.y.is_finite() => Some(Point { x: p.x, y: p.y }),
+            _ => None,
+        }
+    };
+    let corners: Vec<Point> = (0..8).map(corner).collect::<Option<_>>()?;
+    let mut path = String::new();
+    for bit in [1, 2, 4] {
+        for from in (0..8).filter(|i| i & bit == 0) {
+            let (a, b) = (corners[from], corners[from | bit]);
+            path.push_str(&format!("M{},{} L{},{} ", a.x, a.y, b.x, b.y));
+        }
+    }
+    Some(path)
 }
 
 /// The outline of the part of the box in front of the camera as SVG `points`, or empty
@@ -1313,6 +1404,48 @@ mod tests {
         assert_eq!(half.matches('M').count(), 12);
         assert_ne!(half, whole);
         assert!(object_edges(&g, &Shape::Box, ([0.0; 3], [1.0; 3]), &seen).is_none());
+    }
+
+    /// A posed object's gizmo sits on the centre of its posed box, and its box at rest is
+    /// the one the Sources panel shows.
+    #[test]
+    fn a_posed_objects_gizmo_sits_on_its_moved_box() {
+        use crate::object_poses::Pose;
+        let seen = framing();
+        let mut g = item(960.0, 540.0, 400.0, 200.0, 0.0);
+        g.turn_deg = Finite32::new(20.0).expect("finite");
+        g.flip_h = true;
+        let bounds = SolidBounds::of_size(400.0, 200.0, 160.0);
+        let object = ([0.0; 3], [0.5, 1.0, 1.0]);
+        let rest = Pose::default();
+        assert_eq!(
+            posed_object_edges(&g, bounds, object, &rest, &seen),
+            object_edges(&g, &Shape::Model(bounds), object, &seen)
+        );
+        let pose = Pose {
+            offset: [0.0, -50.0, 30.0],
+            rotation: [10.0, 0.0, 0.0],
+        };
+        let frame = object_frame(&g, bounds, object, &pose, &seen).expect("a frame");
+        let shown =
+            super::super::gizmo::gizmo(super::super::gizmo::Kind::Move, &frame, &seen, 90.0)
+                .expect("in front");
+        // The object's centre at rest is (-100, 0, 0) in the model's pixels, so posed it
+        // is (-100, -50, 30); a tilt about its own centre leaves the centre where it is.
+        let solid = g.solid(bounds, Some(&seen)).expect("valid");
+        let Placed::At(centre) = solid.place([-100.0, -50.0, 30.0]) else {
+            panic!("in front");
+        };
+        assert!(
+            (shown.origin.x - centre.x).abs() < 0.05 && (shown.origin.y - centre.y).abs() < 0.05,
+            "{:?} vs {centre:?}",
+            shown.origin
+        );
+        let moved = posed_object_edges(&g, bounds, object, &pose, &seen).expect("a box");
+        assert_ne!(
+            Some(moved),
+            object_edges(&g, &Shape::Model(bounds), object, &seen)
+        );
     }
 
     /// A 3D group shows a box for each model it places, and none for its cards.

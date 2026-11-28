@@ -8,7 +8,9 @@
 
 use super::model::{self, CanvasError};
 use crate::app::SessionContext;
-use jstream_control::protocol::{Crop, GestureId, ItemGeometry, ItemId, SceneCamera, SceneId};
+use jstream_control::protocol::{
+    Crop, Edit, GestureId, ItemGeometry, ItemId, SceneCamera, SceneId,
+};
 use leptos::task::spawn_local;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -36,6 +38,8 @@ struct State {
     latest: Option<Values>,
     /// The newest camera not yet sent, for an orbit or dolly (ADR-0094).
     latest_camera: Option<SceneCamera>,
+    /// The newest other live edits not yet sent: a model's object poses (ADR-0263).
+    latest_edits: Option<Vec<Edit>>,
     end: Option<End>,
     /// Whether a call is in flight.
     busy: bool,
@@ -66,6 +70,7 @@ impl Live {
                 scene_id,
                 latest: None,
                 latest_camera: None,
+                latest_edits: None,
                 end: None,
                 busy: false,
                 opened: false,
@@ -93,6 +98,18 @@ impl Live {
             return;
         }
         state.latest_camera = Some(camera);
+        drop(state);
+        self.wake();
+    }
+
+    /// Shows these edits' values on output: any edit the engine takes as a live value,
+    /// such as a source's live setting.
+    pub fn show_edits(&self, edits: Vec<Edit>) {
+        let mut state = self.state.borrow_mut();
+        if state.end.is_some() {
+            return;
+        }
+        state.latest_edits = Some(edits);
         drop(state);
         self.wake();
     }
@@ -131,17 +148,15 @@ impl Live {
     /// Sends the latest values, then the end, one call at a time.
     async fn pump(self) {
         loop {
-            let (gesture, scene_id, latest, camera, end, opened) = {
+            let (gesture, scene_id, latest, camera, edits, end, opened) = {
                 let mut state = self.state.borrow_mut();
                 let latest = state.latest.take();
                 let camera = state.latest_camera.take();
+                let edits = state.latest_edits.take();
+                let pending = latest.is_some() || camera.is_some() || edits.is_some();
                 // The end waits until no values are left before it.
-                let end = if latest.is_none() && camera.is_none() {
-                    state.end.take()
-                } else {
-                    None
-                };
-                if latest.is_none() && camera.is_none() && end.is_none() {
+                let end = if pending { None } else { state.end.take() };
+                if !pending && end.is_none() {
                     state.busy = false;
                     return;
                 }
@@ -150,6 +165,7 @@ impl Live {
                     state.scene_id.clone(),
                     latest,
                     camera,
+                    edits,
                     end,
                     state.opened,
                 )
@@ -158,11 +174,10 @@ impl Live {
                 self.state.borrow_mut().busy = false;
                 return;
             };
-            if latest.is_some() || camera.is_some() {
+            if latest.is_some() || camera.is_some() || edits.is_some() {
                 let (placed, crops) = latest.unwrap_or_default();
-                match model::live_set(&*open.control, gesture, scene_id, placed, crops, camera)
-                    .await
-                {
+                let values = (placed, crops, edits.unwrap_or_default());
+                match model::live_set(&*open.control, gesture, scene_id, values, camera).await {
                     Ok(()) => self.state.borrow_mut().opened = true,
                     Err(error) => (self.report)(&error),
                 }
@@ -181,6 +196,7 @@ impl Live {
             let mut state = self.state.borrow_mut();
             state.latest = None;
             state.latest_camera = None;
+            state.latest_edits = None;
             return;
         }
     }

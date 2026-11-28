@@ -453,6 +453,40 @@ pub struct Object {
     pub bounds: Bounds,
 }
 
+/// Where one named object of a model stands within it (ADR-0263): turned about its box
+/// centre by `rotation_deg`, about z, then y, then x as an item's `rotation_deg`,
+/// `turn_deg` and `tilt_deg` turn it, then moved by `offset` in the model's own units.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ObjectPose {
+    /// How far it moves along x, y and z, in the model's units.
+    pub offset: [f32; 3],
+    /// Degrees about x (its tilt), y (its turn) and z (its roll).
+    pub rotation_deg: [f32; 3],
+}
+
+impl ObjectPose {
+    /// Whether it leaves the object where the file puts it.
+    pub fn is_rest(&self) -> bool {
+        self.offset == [0.0; 3] && self.rotation_deg == [0.0; 3]
+    }
+
+    /// Its turn as a matrix of rows: `Rx(tilt) · Ry(turn) · Rz(roll)`, the order an item's
+    /// angles turn it in.
+    pub fn matrix(&self) -> [[f32; 3]; 3] {
+        let [x, y, z] = self.rotation_deg.map(f32::to_radians);
+        let (sx, cx) = x.sin_cos();
+        let (sy, cy) = y.sin_cos();
+        let (sz, cz) = z.sin_cos();
+        let rz = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];
+        let ry = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
+        let rx = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
+        let mul = |a: [[f32; 3]; 3], b: [[f32; 3]; 3]| {
+            [0, 1, 2].map(|r| [0, 1, 2].map(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum()))
+        };
+        mul(rx, mul(ry, rz))
+    }
+}
+
 /// A checked model: its primitives, materials and textures, its bounds, and a version
 /// that is new for every model built, so a GPU upload can be cached by it.
 #[derive(Clone, Debug, PartialEq)]
@@ -666,6 +700,59 @@ impl Model {
         out
     }
 
+    /// The same model with some of its named objects moved and turned, under a new
+    /// version (ADR-0263): each primitive drawn for an object `poses` names (by the first
+    /// name it is drawn for, as [`Self::objects`] groups them) is turned about that
+    /// object's box centre and then moved, its normals and tangents turned with it. The
+    /// bounds and the objects' boxes stay the file's, so the item that places the model
+    /// doesn't rescale it as an object moves. A rigged model's rig places its vertices,
+    /// so it is returned as it is. `None` when nothing moves.
+    pub fn with_object_poses(&self, poses: &[(String, ObjectPose)]) -> Option<Self> {
+        if self.rig.is_some() {
+            return None;
+        }
+        let posed: Vec<(&Object, &ObjectPose)> = self
+            .objects
+            .iter()
+            .filter_map(|object| {
+                let (_, pose) = poses
+                    .iter()
+                    .find(|(name, pose)| *name == object.name && !pose.is_rest())?;
+                Some((object, pose))
+            })
+            .collect();
+        if posed.is_empty() {
+            return None;
+        }
+        let mut out = self.clone();
+        for primitive in &mut out.primitives {
+            let Some(name) = primitive.names.first() else {
+                continue;
+            };
+            let Some((object, pose)) = posed.iter().find(|(object, _)| object.name == *name) else {
+                continue;
+            };
+            let turn = pose.matrix();
+            let pivot = object.bounds.center();
+            let apply = |m: &[[f32; 3]; 3], v: [f32; 3]| {
+                [0, 1, 2].map(|r| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2])
+            };
+            for vertex in &mut primitive.vertices {
+                let rel = [0, 1, 2].map(|i| vertex.position[i] - pivot[i]);
+                let turned = apply(&turn, rel);
+                vertex.position = [0, 1, 2].map(|i| pivot[i] + turned[i] + pose.offset[i]);
+                vertex.normal = apply(&turn, vertex.normal);
+                let [x, y, z, w] = vertex.tangent;
+                let [x, y, z] = apply(&turn, [x, y, z]);
+                vertex.tangent = [x, y, z, w];
+            }
+        }
+        out.version = NEXT_VERSION.fetch_add(1, Ordering::Relaxed);
+        // The picker's hierarchy is of the vertices as they were.
+        out.picker = pick::Picker::default();
+        Some(out)
+    }
+
     /// Triangles in all.
     pub fn triangles(&self) -> usize {
         self.primitives.iter().map(|p| p.indices.len() / 3).sum()
@@ -799,6 +886,60 @@ mod tests {
         assert_eq!(objects[1].bounds.min, [2.0, 0.0, 0.0]);
         let plain = Model::new(vec![triangle(0)], vec![Material::default()], vec![]).unwrap();
         assert!(plain.objects().is_empty());
+    }
+
+    /// A pose moves and turns only its object's primitives, about the object's centre,
+    /// and keeps the model's bounds, so its item doesn't rescale it.
+    #[test]
+    fn an_object_pose_moves_and_turns_only_that_object() {
+        let named = |name: &str, dx: f32| {
+            let mut p = triangle(0);
+            for v in &mut p.vertices {
+                v.position[0] += dx;
+            }
+            p.names = vec![name.to_owned()];
+            p
+        };
+        let model = Model::new(
+            vec![named("door", 0.0), named("wall", 4.0)],
+            vec![Material::default()],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(model.with_object_poses(&[]), None);
+        let rest = [("door".to_owned(), ObjectPose::default())];
+        assert_eq!(model.with_object_poses(&rest), None);
+        let pose = ObjectPose {
+            offset: [0.0, 0.0, 2.0],
+            rotation_deg: [0.0, 0.0, 90.0],
+        };
+        let posed = model
+            .with_object_poses(&[("door".to_owned(), pose)])
+            .expect("moved");
+        assert_ne!(posed.version(), model.version());
+        assert_eq!(posed.bounds(), model.bounds());
+        let centre = model.objects()[0].bounds.center();
+        for (before, after) in model.primitives()[0]
+            .vertices
+            .iter()
+            .zip(&posed.primitives()[0].vertices)
+        {
+            // A quarter turn about z (x to y, y down) about the centre, then 2 along z.
+            let rel = [0, 1, 2].map(|i| before.position[i] - centre[i]);
+            let expected = [
+                centre[0] - rel[1],
+                centre[1] + rel[0],
+                centre[2] + rel[2] + 2.0,
+            ];
+            for (got, want) in after.position.iter().zip(expected) {
+                assert!((got - want).abs() < 1e-5, "{after:?}");
+            }
+            let n = [-before.normal[1], before.normal[0], before.normal[2]];
+            for (got, want) in after.normal.iter().zip(n) {
+                assert!((got - want).abs() < 1e-5);
+            }
+        }
+        assert_eq!(posed.primitives()[1], model.primitives()[1]);
     }
 
     #[test]

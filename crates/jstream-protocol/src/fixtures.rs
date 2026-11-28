@@ -3463,6 +3463,11 @@ fn color_kind() -> KindDescriptor {
                     "play": {"color": "cell", "blink_hz": 4.0},
                 }),
             ),
+            param(
+                "object_poses",
+                ParamType::ObjectPoses,
+                json!({"Door": {"offset": [0.0, 0.0, 40.0], "rotation": [0.0, 75.0, 0.0]}}),
+            ),
         ],
     }
 }

@@ -282,11 +282,84 @@ pub enum ParamType {
     /// `blink_hz` to 0 (steady). At most [`MAX_LOOKS`] entries; [`LOOK_ABSENT`] names the
     /// look of a cell the data doesn't have. Its default names only that one.
     Looks,
+    /// Where a 3D model's named objects stand within it (since 0.202), so a UI can move
+    /// and turn each one on its own. Its value is an object from an object's name, as
+    /// `source.sizes` lists the model's `objects`, to a pose:
+    /// `{"offset": [x, y, z], "rotation": [x, y, z]}`. `offset` moves the object in the
+    /// model's own space (x right, y down, z toward the viewer), in the pixels
+    /// `source.sizes` reports the model's size and depth in, each at most
+    /// [`MAX_OBJECT_OFFSET`] either way; `rotation` turns it about the centre of its box
+    /// by degrees about z, then y, then x, as an item's `rotation_deg`, `turn_deg` and
+    /// `tilt_deg` turn it (x is its tilt, y its turn, z its roll), each from −360 to 360.
+    /// Either may be omitted for zeros. At most [`MAX_OBJECT_POSES`] entries, each name
+    /// 1 to [`MAX_OBJECT_NAME`] bytes. A name the model doesn't have is kept and draws
+    /// nothing. Its default, `{}`, leaves every object where the file puts it.
+    ObjectPoses,
     /// A type this version of the protocol doesn't know. Never sent; produced only when
     /// parsing a descriptor from a newer server.
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
+}
+
+/// The most entries a [`ParamType::ObjectPoses`] value holds: as many objects as
+/// `source.sizes` lists for a model.
+pub const MAX_OBJECT_POSES: usize = 256;
+
+/// The longest object name a [`ParamType::ObjectPoses`] value takes, in bytes.
+pub const MAX_OBJECT_NAME: usize = 256;
+
+/// The furthest a [`ParamType::ObjectPoses`] entry moves an object along an axis, in
+/// the model's pixels.
+pub const MAX_OBJECT_OFFSET: f64 = 100_000.0;
+
+/// The most a [`ParamType::ObjectPoses`] entry turns an object about an axis, in degrees.
+pub const MAX_OBJECT_ROTATION: f64 = 360.0;
+
+/// Checks a [`ParamType::ObjectPoses`] value.
+fn check_object_poses(value: &Value) -> Result<(), String> {
+    let Some(object) = value.as_object() else {
+        return Err("must be an object of object names to poses".into());
+    };
+    if object.len() > MAX_OBJECT_POSES {
+        return Err(format!("poses more than {MAX_OBJECT_POSES} objects"));
+    }
+    let triple = |v: &Value, limit: f64| {
+        v.as_array().is_some_and(|parts| {
+            parts.len() == 3
+                && parts.iter().all(|p| {
+                    p.as_f64()
+                        .is_some_and(|n| n.is_finite() && n.abs() <= limit)
+                })
+        })
+    };
+    for (name, pose) in object {
+        if name.is_empty() || name.len() > MAX_OBJECT_NAME {
+            return Err(format!(
+                "has an object name that isn't 1 to {MAX_OBJECT_NAME} bytes"
+            ));
+        }
+        let Some(pose) = pose.as_object() else {
+            return Err(format!("the pose of `{name}` must be an object"));
+        };
+        for (field, v) in pose {
+            let ok = match field.as_str() {
+                "offset" => triple(v, MAX_OBJECT_OFFSET),
+                "rotation" => triple(v, MAX_OBJECT_ROTATION),
+                _ => {
+                    return Err(format!(
+                        "the pose of `{name}` has `{field}`; a pose takes `offset` and `rotation`"
+                    ));
+                }
+            };
+            if !ok {
+                return Err(format!(
+                    "the pose of `{name}`: `offset` must be three numbers within ±{MAX_OBJECT_OFFSET}, `rotation` three within ±{MAX_OBJECT_ROTATION}"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The most entries a [`ParamType::Looks`] value holds.
@@ -584,6 +657,7 @@ impl ParamDescriptor {
             ParamType::CaptureFormat { part, .. } => check_capture_format(*part, value),
             ParamType::CameraControls { .. } => check_camera_controls(value),
             ParamType::Looks => check_looks(value),
+            ParamType::ObjectPoses => check_object_poses(value),
             ParamType::Unknown => Err("has a type this engine can't check".into()),
         }
     }
@@ -688,6 +762,33 @@ impl ParamDescriptor {
                     "additionalProperties": false,
                 },
             }),
+            ParamType::ObjectPoses => {
+                let triple = |limit: f64| {
+                    json!({
+                        "type": "array",
+                        "items": {"type": "number", "minimum": -limit, "maximum": limit},
+                        "minItems": 3,
+                        "maxItems": 3,
+                    })
+                };
+                json!({
+                    "type": "object",
+                    "maxProperties": MAX_OBJECT_POSES,
+                    "propertyNames": {
+                        "minLength": 1,
+                        "maxLength": MAX_OBJECT_NAME,
+                        "description": "An object's name, as source.sizes lists the model's objects: 1 to 256 bytes of UTF-8 (the server counts bytes).",
+                    },
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                            "offset": triple(MAX_OBJECT_OFFSET),
+                            "rotation": triple(MAX_OBJECT_ROTATION),
+                        },
+                        "additionalProperties": false,
+                    },
+                })
+            }
             ParamType::Unknown => json!({}),
         };
         if let Some(object) = schema.as_object_mut() {
@@ -1296,5 +1397,37 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn object_poses_take_an_offset_and_a_rotation_per_name() {
+        let poses = param("object_poses", ParamType::ObjectPoses, json!({}));
+        assert!(poses.check(&json!({})).is_ok());
+        assert!(
+            poses
+                .check(&json!({"Door": {"offset": [0, -20.5, 3], "rotation": [0, 90, 0]}}))
+                .is_ok()
+        );
+        assert!(poses.check(&json!({"Door": {}})).is_ok());
+        assert!(
+            poses
+                .check(&json!({"Door": {"rotation": [0, 0, 361]}}))
+                .is_err()
+        );
+        assert!(poses.check(&json!({"Door": {"offset": [0, 0]}})).is_err());
+        assert!(
+            poses
+                .check(&json!({"Door": {"offset": [0, 0, 1e9]}}))
+                .is_err()
+        );
+        assert!(poses.check(&json!({"Door": {"scale": [1, 1, 1]}})).is_err());
+        assert!(poses.check(&json!({"": {}})).is_err());
+        assert!(poses.check(&json!([])).is_err());
+        let many: serde_json::Map<String, Value> = (0..=super::MAX_OBJECT_POSES)
+            .map(|i| (format!("o{i}"), json!({})))
+            .collect();
+        assert!(poses.check(&Value::Object(many)).is_err());
+        let schema = poses.value_schema();
+        assert_eq!(schema["maxProperties"], json!(super::MAX_OBJECT_POSES));
     }
 }

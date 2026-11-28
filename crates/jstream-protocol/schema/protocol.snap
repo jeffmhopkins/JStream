@@ -13278,6 +13278,19 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "Where a 3D model's named objects stand within it (since 0.202), so a UI can move\nand turn each one on its own. Its value is an object from an object's name, as\n`source.sizes` lists the model's `objects`, to a pose:\n`{\"offset\": [x, y, z], \"rotation\": [x, y, z]}`. `offset` moves the object in the\nmodel's own space (x right, y down, z toward the viewer), in the pixels\n`source.sizes` reports the model's size and depth in, each at most\n[`MAX_OBJECT_OFFSET`] either way; `rotation` turns it about the centre of its box\nby degrees about z, then y, then x, as an item's `rotation_deg`, `turn_deg` and\n`tilt_deg` turn it (x is its tilt, y its turn, z its roll), each from −360 to 360.\nEither may be omitted for zeros. At most [`MAX_OBJECT_POSES`] entries, each name\n1 to [`MAX_OBJECT_NAME`] bytes. A name the model doesn't have is kept and draws\nnothing. Its default, `{}`, leaves every object where the file puts it.",
+          "properties": {
+            "type": {
+              "const": "object_poses",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -21069,5 +21082,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.200"
+  "title": "JStream protocol 0.202"
 }

@@ -37,6 +37,7 @@ pub mod jtunnel;
 pub mod live_sources;
 pub mod mapping_index;
 pub mod menu;
+pub mod object_poses;
 pub mod pairing;
 pub mod panels;
 pub mod plugins;

@@ -317,7 +317,8 @@ fn ref_row(studio: Studio, r: SceneRef, depth: usize) -> impl IntoView {
 
 /// One object of a model item's source (protocol 0.198): its name, under the model's
 /// row. The pointer over it shows that object's box on the canvas; a click selects the
-/// model's item. It has no tag, star or eye, and isn't dragged.
+/// model's item and the object (ADR-0263), which the Inspector and the canvas's gizmo
+/// then move and turn. It has no tag, star or eye, and isn't dragged.
 fn object_row(
     studio: Studio,
     (item_id, index): (ItemId, usize),
@@ -325,11 +326,15 @@ fn object_row(
     depth: usize,
 ) -> impl IntoView {
     let over = (item_id.clone(), index);
-    let select = item_id.clone();
-    let title = format!("Object “{name}” of this model");
+    let select = (item_id.clone(), name.clone());
+    let picked = (item_id.clone(), name.clone());
+    let is_picked = move || studio.picked_object().as_ref() == Some(&picked);
+    let title = format!("Object “{name}” of this model: select it to move and turn it");
     view! {
         <li
             class="row tree-row object-row"
+            class:selected=is_picked.clone()
+            aria-selected=move || if is_picked() { "true" } else { "false" }
             style:padding-left=indent(depth)
             data-tree-object=format!("{item_id}/{index}")
             on:pointerenter=move |_| studio.hovered_object.set(Some(over.clone()))
@@ -339,7 +344,7 @@ fn object_row(
             <button
                 class="row-main"
                 title=title
-                on:click=move |_| studio.select_items(vec![select.clone()])
+                on:click=move |_| studio.select_object(select.0.clone(), select.1.clone())
             >
                 <Icon name="cube" size=15 />
                 <span class="tree-label">{name}</span>

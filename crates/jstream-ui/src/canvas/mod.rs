@@ -37,6 +37,7 @@ use crate::app::SessionContext;
 use crate::dock::PanelId;
 use crate::item_menu;
 use crate::menu::{Entry, Menus};
+use crate::object_poses::{self, Pose};
 use crate::panels::add_source::AddSourceDialog;
 use crate::panels::filters::{FilterDialogs, scene_owner, show_filters};
 use crate::store::Studio;
@@ -46,7 +47,7 @@ use futures_util::StreamExt;
 use group::{GROUP_ROTATE_OFFSET, GroupGesture, GroupKind};
 use jstream_control::protocol::{
     CameraView, Crop, Edit, GestureId, HistoryOp, ItemGeometry, ItemId, Placed, Query, QueryResult,
-    Rev, SceneCamera, SceneId,
+    Rev, SceneCamera, SceneId, Settings, SourceId,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -74,6 +75,36 @@ const CROP_HANDLE_SIZE: f32 = 12.0;
 const GUIDE: &str = "#ff4fd8";
 /// The outline of an item under the pointer.
 const HOVER: &str = "rgba(138,180,255,0.6)";
+/// The object of the sole selected model item picked in the Sources panel (ADR-0263),
+/// with what its gizmo and box need: its model's source and settings, its box at rest in
+/// fractions of the model's, and its pose as shown.
+#[derive(Clone, Debug, PartialEq)]
+struct PickedObject {
+    item: ItemId,
+    source_id: SourceId,
+    settings: Settings,
+    name: String,
+    object: ([f32; 3], [f32; 3]),
+    pose: Pose,
+}
+
+/// A drag of a picked object's gizmo handle ([`Action::ObjectGizmo`]).
+#[derive(Clone, Debug, PartialEq)]
+struct ObjectDrag {
+    /// The handle dragged.
+    handle: gizmo::Handle,
+    /// How the pointer's moves become a distance or an angle.
+    grab: gizmo::Grab,
+    /// The object's frame at the press.
+    frame: gizmo::Frame,
+    /// The camera the scene was seen through at the press.
+    view: CameraView,
+    /// The object, at its pose when the drag started.
+    picked: PickedObject,
+    /// Its pose as the drag has it now.
+    pose: Pose,
+}
+
 /// A gizmo handle under the pointer or being dragged.
 const GIZMO_LIT: &str = "#ffd84d";
 /// The outline of an item that is neither selected nor under the pointer, drawn only
@@ -223,6 +254,10 @@ enum Action {
         /// The camera the scene was seen through at the press.
         view: CameraView,
     },
+    /// Drags a handle of the gizmo of a model's object picked in the Sources panel
+    /// (ADR-0263): slides its offset along one of the model's axes, or turns it by one of
+    /// its angles, live through its model's `object_poses` setting.
+    ObjectGizmo(Box<ObjectDrag>),
     /// Draws a marquee from `from`: the items it touches are selected, with `base`.
     Marquee {
         /// Where the press was.
@@ -339,6 +374,56 @@ pub fn Canvas() -> impl IntoView {
     // for its highlight and readout.
     let gizmo_over = RwSignal::new(None::<gizmo::Handle>);
     let gizmo_drag = RwSignal::new(None::<(gizmo::Handle, f64)>);
+    // An object's pose while its gizmo drags it, and after the drop until the collection
+    // has it (ADR-0263): the item, the object's name and its pose.
+    let object_live = RwSignal::new(None::<(ItemId, String, Pose)>);
+    // The object picked in the Sources panel, while its model item is the only one
+    // selected.
+    let picked_object = Memo::new(move |_| {
+        let (item, name) = studio.picked_object()?;
+        let (source_id, settings) = studio.collection.with(|c| {
+            let c = c.as_ref()?;
+            let (_, placed) = c.item(&item)?;
+            let source = c.source(&placed.source_id)?;
+            Some((source.source_id.clone(), source.settings.clone()))
+        })?;
+        let object = studio.objects.with(|known| {
+            let found = known.get(&source_id)?.iter().find(|o| o.name == name)?;
+            Some((found.min, found.max))
+        })?;
+        let pose = object_live
+            .with(|l| {
+                l.as_ref()
+                    .filter(|(i, n, _)| *i == item && *n == name)
+                    .map(|(_, _, pose)| *pose)
+            })
+            .unwrap_or_else(|| object_poses::pose_of(&settings, &name));
+        Some(PickedObject {
+            item,
+            source_id,
+            settings,
+            name,
+            object,
+            pose,
+        })
+    });
+    // Once the collection has a dropped pose, it shows it.
+    Effect::new(move |_| {
+        let Some((item, name, pose)) = object_live.get() else {
+            return;
+        };
+        let stored = studio.collection.with(|c| {
+            let c = c.as_ref()?;
+            let (_, placed) = c.item(&item)?;
+            Some(object_poses::pose_of(
+                &c.source(&placed.source_id)?.settings,
+                &name,
+            ))
+        });
+        if stored == Some(pose) {
+            object_live.set(None);
+        }
+    });
     // Fly mode, camera mode's look-around mode (`fly.rs`): the keys fly the camera and
     // the mouse turns it. The keys held, the wheel's scale of the scene's own speed, the
     // time of the last frame while the keys fly (`None` when no frame is coming), and
@@ -1104,19 +1189,43 @@ pub fn Canvas() -> impl IntoView {
             Some(camera::Pose::Depth) => None,
         }
     };
-    // The gizmo handle under `point`, on the primary selected item, with the camera it
-    // is seen through.
+    // What the gizmo is drawn on: the object picked in the Sources panel when its model
+    // item is the one at `geometry`, else that item.
+    let gizmo_frame = move |current: &Layout,
+                            (id, geometry): (&ItemId, &ItemGeometry),
+                            view: &CameraView,
+                            picked: Option<PickedObject>|
+          -> Option<(gizmo::Frame, Option<PickedObject>)> {
+        match picked.filter(|p| p.item == *id) {
+            Some(picked) => {
+                let bounds = current.solid_of(id)?;
+                let frame =
+                    camera::object_frame(geometry, bounds, picked.object, &picked.pose, view)?;
+                Some((frame, Some(picked)))
+            }
+            None => Some((gizmo::Frame::item(geometry, view), None)),
+        }
+    };
+    // The gizmo handle under `point`, on the primary selected item or its picked object,
+    // with the camera it is seen through and the frame it is drawn on.
     let gizmo_handle_at = move |current: &Layout,
                                 fit: Viewport,
                                 point: Point|
-          -> Option<(gizmo::Handle, CameraView)> {
+          -> Option<(
+        gizmo::Handle,
+        CameraView,
+        gizmo::Frame,
+        Option<PickedObject>,
+    )> {
         let selection = selected_boxes(current);
         let kind = gizmo_kind(current, &selection)?;
         let view = seen_in(current)?;
-        let (_, primary) = selection.first()?;
-        let shown = gizmo::gizmo(kind, primary, &view, fit.canvas_len(gizmo::ARM_PX))?;
+        let (id, primary) = selection.first()?;
+        let (frame, picked) =
+            gizmo_frame(current, (id, primary), &view, picked_object.get_untracked())?;
+        let shown = gizmo::gizmo(kind, &frame, &view, fit.canvas_len(gizmo::ARM_PX))?;
         let handle = gizmo::handle_at(&shown, point, fit.canvas_len(gizmo::GRAB_PX))?;
-        Some((handle, view))
+        Some((handle, view, frame, picked))
     };
 
     // The canvas point under a pointer at client coordinates `x`, `y`, measured from
@@ -1139,90 +1248,95 @@ pub fn Canvas() -> impl IntoView {
     let pointer_at = move |event: &ev::PointerEvent| canvas_at(event.client_x(), event.client_y());
 
     // Starts a drag: captures the pointer and remembers what it does.
-    let start =
-        move |event: &ev::PointerEvent, point: Point, mut action: Action, current: &Layout| {
-            let moving: Vec<ItemId> = match &action {
-                Action::One { item_id, .. } | Action::Crop { item_id, .. } => vec![item_id.clone()],
-                Action::Group(gesture) => gesture.starts.iter().map(|(id, _)| id.clone()).collect(),
-                Action::Pose { starts, .. } | Action::Gizmo { starts, .. } => {
-                    starts.iter().map(|(id, _)| id.clone()).collect()
-                }
-                Action::Marquee { .. } | Action::Orbit { .. } => Vec::new(),
-            };
-            // In a 3D scene a move follows the pointer on the moved box's depth plane, so
-            // the gesture starts from the plane point under the press.
-            let seen = seen_in(current);
-            let plane = match (&mut action, seen) {
-                (Action::One { gesture, .. }, Some(view)) if gesture.kind == GestureKind::Move => {
-                    let start = gesture.start;
+    let start = move |event: &ev::PointerEvent,
+                      point: Point,
+                      mut action: Action,
+                      current: &Layout| {
+        let moving: Vec<ItemId> = match &action {
+            Action::One { item_id, .. } | Action::Crop { item_id, .. } => vec![item_id.clone()],
+            Action::Group(gesture) => gesture.starts.iter().map(|(id, _)| id.clone()).collect(),
+            Action::Pose { starts, .. } | Action::Gizmo { starts, .. } => {
+                starts.iter().map(|(id, _)| id.clone()).collect()
+            }
+            Action::Marquee { .. } | Action::Orbit { .. } | Action::ObjectGizmo(_) => Vec::new(),
+        };
+        // In a 3D scene a move follows the pointer on the moved box's depth plane, so
+        // the gesture starts from the plane point under the press.
+        let seen = seen_in(current);
+        let plane = match (&mut action, seen) {
+            (Action::One { gesture, .. }, Some(view)) if gesture.kind == GestureKind::Move => {
+                let start = gesture.start;
+                camera::on_plane(&start, &view, point).map(|origin| {
+                    gesture.origin = origin;
+                    (view, start)
+                })
+            }
+            (Action::Group(gesture), Some(view)) if gesture.kind == GroupKind::Move => {
+                gesture.starts.first().map(|(_, g)| *g).and_then(|start| {
                     camera::on_plane(&start, &view, point).map(|origin| {
                         gesture.origin = origin;
                         (view, start)
                     })
-                }
-                (Action::Group(gesture), Some(view)) if gesture.kind == GroupKind::Move => {
-                    gesture.starts.first().map(|(_, g)| *g).and_then(|start| {
-                        camera::on_plane(&start, &view, point).map(|origin| {
-                            gesture.origin = origin;
-                            (view, start)
-                        })
-                    })
-                }
-                _ => None,
-            };
-            let selected = chosen.get_untracked();
-            let targets = SnapTargets::new(
-                current.canvas,
-                current
-                    .seen_boxes(&selected)
-                    .filter(|(id, _)| !moving.contains(id))
-                    .map(|(_, geometry)| geometry),
-            );
-            if let Some(element) = area.get_untracked() {
-                let _captured = element.set_pointer_capture(event.pointer_id());
+                })
             }
-            active.set(match &action {
-                Action::One { gesture, .. } => Some(Active::One(gesture.kind)),
-                Action::Crop { .. } => Some(Active::Crop),
-                Action::Group(gesture) => Some(Active::Group(gesture.kind)),
-                Action::Marquee { .. }
-                | Action::Orbit { .. }
-                | Action::Pose { .. }
-                | Action::Gizmo { .. } => None,
-            });
-            gizmo_drag.set(match &action {
-                Action::Gizmo { handle, .. } => Some((*handle, 0.0)),
-                _ => None,
-            });
-            // A box drag opens a gesture, so the output follows it before the drop. On a
-            // keyframe scene its values are the keyframe's (protocol 0.53, #846): they name
-            // the keyframe, as its commit does.
-            let gesture = match (&action, session, current.scene.as_ref()) {
-                (
-                    Action::One { .. }
-                    | Action::Crop { .. }
-                    | Action::Group(_)
-                    | Action::Pose { .. }
-                    | Action::Gizmo { .. },
-                    Some(session),
-                    Some((scene_id, _)),
-                ) => {
-                    // Unique for the session, so a remounted canvas never reuses one.
-                    session.get().map(|open| {
-                        let id = GestureId::new(studio.fresh_id(&open, "drag"));
-                        live::Live::new(id, scene_id.clone(), session, problem)
-                    })
-                }
-                _ => None,
-            };
-            live.set_value(gesture);
-            drag.set_value(Some(Drag {
-                action,
-                pointer: Pointer::new(point),
-                targets,
-                plane,
-            }));
+            _ => None,
         };
+        let selected = chosen.get_untracked();
+        let targets = SnapTargets::new(
+            current.canvas,
+            current
+                .seen_boxes(&selected)
+                .filter(|(id, _)| !moving.contains(id))
+                .map(|(_, geometry)| geometry),
+        );
+        if let Some(element) = area.get_untracked() {
+            let _captured = element.set_pointer_capture(event.pointer_id());
+        }
+        active.set(match &action {
+            Action::One { gesture, .. } => Some(Active::One(gesture.kind)),
+            Action::Crop { .. } => Some(Active::Crop),
+            Action::Group(gesture) => Some(Active::Group(gesture.kind)),
+            Action::Marquee { .. }
+            | Action::Orbit { .. }
+            | Action::Pose { .. }
+            | Action::Gizmo { .. }
+            | Action::ObjectGizmo(_) => None,
+        });
+        gizmo_drag.set(match &action {
+            Action::Gizmo { handle, .. } => Some((*handle, 0.0)),
+            Action::ObjectGizmo(drag) => Some((drag.handle, 0.0)),
+            _ => None,
+        });
+        // A box drag opens a gesture, so the output follows it before the drop. On a
+        // keyframe scene its values are the keyframe's (protocol 0.53, #846): they name
+        // the keyframe, as its commit does.
+        let gesture = match (&action, session, current.scene.as_ref()) {
+            (
+                Action::One { .. }
+                | Action::Crop { .. }
+                | Action::Group(_)
+                | Action::Pose { .. }
+                | Action::Gizmo { .. }
+                | Action::ObjectGizmo(_),
+                Some(session),
+                Some((scene_id, _)),
+            ) => {
+                // Unique for the session, so a remounted canvas never reuses one.
+                session.get().map(|open| {
+                    let id = GestureId::new(studio.fresh_id(&open, "drag"));
+                    live::Live::new(id, scene_id.clone(), session, problem)
+                })
+            }
+            _ => None,
+        };
+        live.set_value(gesture);
+        drag.set_value(Some(Drag {
+            action,
+            pointer: Pointer::new(point),
+            targets,
+            plane,
+        }));
+    };
 
     // Moves the shown 3D scene's camera by `change`, unsaved and live on output: a wheel
     // turn, or a flight in fly mode. `false` when no 3D scene is shown.
@@ -1487,16 +1601,25 @@ pub fn Canvas() -> impl IntoView {
         }
         // A handle of the selected item's gizmo in a 3D scene moves or turns every
         // unlocked selected item by it.
-        if let Some((handle, view)) = gizmo_handle_at(&current, fit, point)
-            && let Some((_, primary)) = selection.first()
+        if let Some((handle, view, frame, picked)) = gizmo_handle_at(&current, fit, point)
             && let Some(grab) =
-                gizmo::grab(handle, primary, &view, point, fit.canvas_len(gizmo::ARM_PX))
+                gizmo::grab(handle, &frame, &view, point, fit.canvas_len(gizmo::ARM_PX))
         {
-            let action = Action::Gizmo {
-                handle,
-                grab,
-                starts: selection,
-                view,
+            let action = match picked {
+                Some(picked) => Action::ObjectGizmo(Box::new(ObjectDrag {
+                    handle,
+                    grab,
+                    frame,
+                    view,
+                    pose: picked.pose,
+                    picked,
+                })),
+                None => Action::Gizmo {
+                    handle,
+                    grab,
+                    starts: selection,
+                    view,
+                },
             };
             start(&event, point, action, &current);
             return;
@@ -1595,7 +1718,7 @@ pub fn Canvas() -> impl IntoView {
             }
             return;
         }
-        let over = gizmo_handle_at(&current, fit, point).map(|(handle, _)| handle);
+        let over = gizmo_handle_at(&current, fit, point).map(|(handle, ..)| handle);
         if gizmo_over.get_untracked() != over {
             gizmo_over.set(over);
         }
@@ -1730,6 +1853,34 @@ pub fn Canvas() -> impl IntoView {
                     }
                 }
             }
+            Action::ObjectGizmo(drag) => {
+                let ObjectDrag {
+                    handle,
+                    grab,
+                    frame,
+                    view,
+                    picked,
+                    pose,
+                } = &mut **drag;
+                let at = current.pointer.follow(point, event.shift_key());
+                if let Some(amount) = gizmo::amount(grab, view, at, fit.scale) {
+                    let moved = gizmo::apply_pose(*handle, picked.pose, amount, frame);
+                    gizmo_drag.set(Some((*handle, frame.value_of(*handle, amount))));
+                    if moved != *pose {
+                        *pose = moved;
+                        object_live.set(Some((picked.item.clone(), picked.name.clone(), moved)));
+                        let edit = object_poses::edit(
+                            picked.source_id.clone(),
+                            &picked.settings,
+                            &picked.name,
+                            moved,
+                        );
+                        live.with_value(|l| {
+                            l.iter().for_each(|l| l.show_edits(vec![edit.clone()]));
+                        });
+                    }
+                }
+            }
             Action::Marquee { from, to, base } => {
                 *to = point;
                 marquee.set(Some((*from, *to)));
@@ -1819,6 +1970,50 @@ pub fn Canvas() -> impl IntoView {
                     Some((true, _)) if !keep => discard_camera(),
                     Some((false, base)) if !keep => move_camera(scene, base, start),
                     _ => {}
+                }
+                return;
+            }
+            // An object's pose commits as one `source.set_settings`, ending the gesture its
+            // live values opened: one undo step (ADR-0263).
+            Action::ObjectGizmo(drag) => {
+                let ObjectDrag { picked, pose, .. } = *drag;
+                let gesture = live.with_value(Clone::clone);
+                live.set_value(None);
+                let open = session.and_then(|s| s.get());
+                match open.filter(|_| keep && pose != picked.pose) {
+                    Some(open) => {
+                        let edit = object_poses::edit(
+                            picked.source_id.clone(),
+                            &picked.settings,
+                            &picked.name,
+                            pose,
+                        );
+                        let send = move |ending: Option<GestureId>| {
+                            spawn_local(async move {
+                                let result =
+                                    model::commit_edits(&*open.control, vec![edit], ending.clone())
+                                        .await;
+                                if let Err(error) = result {
+                                    problem(&error);
+                                    object_live.set(None);
+                                    if let Some(gesture) = ending {
+                                        let _cancelled =
+                                            model::live_cancel(&*open.control, gesture).await;
+                                    }
+                                }
+                            });
+                        };
+                        match gesture {
+                            Some(gesture) => gesture.commit(move |_, ending| send(ending)),
+                            None => send(None),
+                        }
+                    }
+                    None => {
+                        if let Some(gesture) = gesture {
+                            gesture.cancel();
+                        }
+                        object_live.set(None);
+                    }
                 }
                 return;
             }
@@ -2589,13 +2784,17 @@ pub fn Canvas() -> impl IntoView {
         );
         let view = seen_now()?;
         let geometry = *shown_selection().first()?;
-        let kind = layout.with(|l| {
+        let id = chosen.with(|c| c.first().cloned())?;
+        let picked = picked_object.get();
+        let (kind, frame) = layout.with(|l| {
             let l = l.as_ref()?;
             let selection: Vec<(ItemId, ItemGeometry)> =
                 chosen.get().into_iter().map(|id| (id, geometry)).collect();
-            gizmo_kind(l, &selection)
+            let kind = gizmo_kind(l, &selection)?;
+            let (frame, _) = gizmo_frame(l, (&id, &geometry), &view, picked)?;
+            Some((kind, frame))
         })?;
-        let shown = gizmo::gizmo(kind, &geometry, &view, fit.canvas_len(gizmo::ARM_PX))?;
+        let shown = gizmo::gizmo(kind, &frame, &view, fit.canvas_len(gizmo::ARM_PX))?;
         let dragged = gizmo_drag.get();
         let lit = dragged.map(|(h, _)| h).or_else(|| gizmo_over.get());
         let head = fit.canvas_len(11.0);
@@ -2688,6 +2887,26 @@ pub fn Canvas() -> impl IntoView {
                 />
                 {readout}
             </g>
+        })
+    };
+
+    // The box of the object picked in the Sources panel, at its pose as shown (ADR-0263).
+    let picked_box = move || {
+        let picked = picked_object.get()?;
+        let view = seen_now()?;
+        let geometry = *shown_selection().first()?;
+        let bounds = layout.with(|l| l.as_ref()?.solid_of(&picked.item))?;
+        let d = camera::posed_object_edges(&geometry, bounds, picked.object, &picked.pose, &view)?;
+        Some(view! {
+            <path
+                class="object-bounds picked"
+                d=d
+                fill="none"
+                stroke=GIZMO_LIT
+                stroke-width="1.5"
+                stroke-linejoin="round"
+                vector-effect="non-scaling-stroke"
+            />
         })
     };
 
@@ -2993,6 +3212,7 @@ pub fn Canvas() -> impl IntoView {
                     {boxes}
                     {guide_lines}
                     {selection_chrome}
+                    {picked_box}
                     {gizmo_view}
                     {marquee_box}
                 </svg>

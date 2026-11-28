@@ -841,6 +841,10 @@ pub struct Studio {
     /// The object of a model item the pointer is over in the Sources panel, by its
     /// index in [`Self::objects`]: the canvas shows that object's box.
     pub hovered_object: RwSignal<Option<(ItemId, usize)>>,
+    /// The object of a model item picked in the Sources panel (ADR-0263), by its name:
+    /// while that item is the one selected, the Inspector edits the object's pose and
+    /// the canvas's gizmo moves it. Any other selection lets it go.
+    pub selected_object: RwSignal<Option<(ItemId, String)>>,
     /// Whether the canvas is in crop mode, where every handle crops (CV-08). The canvas
     /// and the item menu toggle it.
     pub crop_mode: RwSignal<bool>,
@@ -953,6 +957,7 @@ impl Studio {
             depths: RwSignal::new(SourceDepths::new()),
             objects: RwSignal::new(SourceObjects::new()),
             hovered_object: RwSignal::new(None),
+            selected_object: RwSignal::new(None),
             crop_mode: RwSignal::new(false),
             kinds: RwSignal::new(None),
             descriptors: RwSignal::new(HashMap::new()),
@@ -981,6 +986,7 @@ impl Studio {
         self.sizes.set(Sizes::new());
         self.depths.set(SourceDepths::new());
         self.objects.set(SourceObjects::new());
+        self.selected_object.set(None);
         self.crop_mode.set(false);
         self.kinds.set(None);
         self.descriptors.set(HashMap::new());
@@ -1373,6 +1379,9 @@ impl Studio {
 
     /// Selects these items of the selected scene, the first as the primary one.
     pub fn select_items(&self, items: impl IntoIterator<Item = ItemId>) {
+        if self.selected_object.with_untracked(Option::is_some) {
+            self.selected_object.set(None);
+        }
         let next = self.selection.with_untracked(|s| s.with_items(items));
         if self.selection.with_untracked(|s| *s != next) {
             self.selection.set(next);
@@ -1381,8 +1390,27 @@ impl Studio {
 
     /// Adds an item to the selection, or removes it if it was selected.
     pub fn toggle_item(&self, item_id: &ItemId) {
+        if self.selected_object.with_untracked(Option::is_some) {
+            self.selected_object.set(None);
+        }
         let next = self.selection.with_untracked(|s| s.toggled(item_id));
         self.selection.set(next);
+    }
+
+    /// Selects the model item `item_id` alone and its object `name` (ADR-0263).
+    pub fn select_object(&self, item_id: ItemId, name: String) {
+        self.select_items([item_id.clone()]);
+        self.selected_object.set(Some((item_id, name)));
+    }
+
+    /// The object picked of the one selected item, while it is still the selection.
+    pub fn picked_object(&self) -> Option<(ItemId, String)> {
+        let picked = self.selected_object.get()?;
+        let alone = self.selection.with(|s| {
+            let mut items = s.items();
+            items.next() == Some(&picked.0) && items.next().is_none()
+        });
+        alone.then_some(picked)
     }
 
     /// A new ID with this prefix, unused in the current collection.
