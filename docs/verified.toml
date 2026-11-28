@@ -2232,7 +2232,7 @@ stamp = { hash = "b3:a62400ef2b0e1ee2", by = "agent:claude", note = "Only jtunne
 stamp = { hash = "b3:d87fd2319e11c1bc", by = "agent:claude", note = "Re-read against the model objects change: engine keeps Objects beside size and depth (Known), source.sizes and source.size_changed carry them as fractions; Source sizes paragraph updated; locking, events and logging unchanged" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:c7d382368c34c2cd", by = "agent:aa-thread", note = "Read: snapshot.rs/probes.rs only set the compositor's post AA per frame and turn it off in a probe capture; this list's module summaries still hold" }
+stamp = { hash = "b3:f8f50b03e4df731d", by = "agent:aa-thread", note = "snapshot.rs only moved the post_antialiasing helper above the test module for clippy; nothing this section says changed" }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot/groups.rs"]
 stamp = { hash = "b3:21fd4f392d245f9c", by = "agent:issues-thread", note = "3D group paragraph edited: a group shares a scene's space once (a second item draws it flat), nesting counted in groups, a legacy-transform child boxed by groups::legacy_box, and a transition's ends kept in group space (TrackGroups) and placed each frame by sample_track/groups::resolved_track with the group's live values and motion; matches place_items, visuals_into, layer_pose and fill_tracks" }
@@ -2661,7 +2661,7 @@ stamp = { hash = "b3:413aa99979862ab5", by = "agent:claude-timelines", note = "A
 stamp = { hash = "b3:5ae57d8cd8b5fcc1", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to snapshot.rs, chain.rs, effect_packs.rs, pack_store.rs, pack_source.rs, filter_assets.rs, live.rs, audio_sources.rs, forget.rs, kinds.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#filters, README.md#geometry, matching what it relies on" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:c7d382368c34c2cd", by = "agent:aa-thread", note = "Read the shared-pass and probe text: probes.rs now also turns post AA off during a capture and snapshot.rs sets it per frame; described in core#runtime, nothing here contradicts it" }
+stamp = { hash = "b3:f8f50b03e4df731d", by = "agent:aa-thread", note = "snapshot.rs only moved the post_antialiasing helper above the test module for clippy; nothing this section says changed" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot/probes.rs"]
 stamp = { hash = "b3:3a5418ec66495a9c", by = "agent:aa-thread", note = "Read the shared-pass and probe text: probes.rs now also turns post AA off during a capture and snapshot.rs sets it per frame; described in core#runtime, nothing here contradicts it" }
