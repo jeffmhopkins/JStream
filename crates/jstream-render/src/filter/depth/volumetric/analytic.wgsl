@@ -4,7 +4,7 @@
 // with `noise.wgsl` are checked against this.
 
 fn hash3(c: vec3<i32>) -> f32 {
-    let w = vec3<u32>(c & vec3<i32>(63));
+    let w = vec3<u32>(c & vec3<i32>(255));
     var h = w.x * 73856093u ^ w.y * 19349663u ^ w.z * 83492791u;
     h = (h ^ (h >> 13u)) * 1274126177u;
     h = h ^ (h >> 16u);

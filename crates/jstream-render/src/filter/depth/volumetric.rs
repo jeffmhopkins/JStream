@@ -62,9 +62,7 @@ const BAKE: Shader = Shader {
 /// of 65 texels square (64 and the first again, so a linear read never leaves its tile).
 const LATTICE_SIZE: u32 = 8 * 65;
 
-/// [`SHADER`] and [`HALF`] hashing the noise at every step, as they did before the
-/// lattice was baked: what the tests hold the baked noise's pictures to.
-#[cfg(test)]
+/// BENCH ONLY: the old per-step hash.
 const ANALYTIC: [Shader; 2] = [
     Shader {
         label: "filter-volumetric-fog-analytic",
@@ -80,6 +78,28 @@ const ANALYTIC: [Shader; 2] = [
         source: concat!(
             include_str!("volumetric/march.wgsl"),
             include_str!("volumetric/analytic.wgsl"),
+            include_str!("volumetric/half.wgsl")
+        ),
+        blend: Blend::Replace,
+    },
+];
+
+/// BENCH ONLY: the factored hash.
+const HASHED: [Shader; 2] = [
+    Shader {
+        label: "filter-volumetric-fog-hashed",
+        source: concat!(
+            include_str!("volumetric/march.wgsl"),
+            include_str!("volumetric/hashed.wgsl"),
+            include_str!("volumetric/fog.wgsl")
+        ),
+        blend: Blend::Replace,
+    },
+    Shader {
+        label: "filter-volumetric-fog-half-hashed",
+        source: concat!(
+            include_str!("volumetric/march.wgsl"),
+            include_str!("volumetric/hashed.wgsl"),
             include_str!("volumetric/half.wgsl")
         ),
         blend: Blend::Replace,
@@ -456,7 +476,11 @@ impl Pass for VolumetricFog {
         #[cfg(test)]
         let analytic = self.analytic.then_some(ANALYTIC);
         #[cfg(not(test))]
-        let analytic: Option<[Shader; 2]> = None;
+        let analytic: Option<[Shader; 2]> = match std::env::var("JSTREAM_FOG_NOISE").as_deref() {
+            Ok("old") => Some(ANALYTIC),
+            Ok("hashed") => Some(HASHED),
+            _ => None,
+        };
         let ([full, half], count) = analytic.map_or(([SHADER, HALF], 5), |shaders| (shaders, 4));
         // Without noise the lattice is never read: the depth stands in, and none is baked.
         let lattice = if count == 5 && values.noise > 0.0 {
