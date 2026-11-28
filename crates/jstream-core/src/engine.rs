@@ -2920,7 +2920,8 @@ impl Engine {
     }
 
     /// `preview.subscribe`, `preview.unsubscribe`, `preview.show`, `preview.set_view` and
-    /// `preview.request_keyframe`, on the calling session's previews. Nothing here holds the collection lock past reading `rev`.
+    /// `preview.request_keyframe`, on the calling session's previews. Nothing here holds
+    /// the collection lock past reading `rev`.
     fn preview_action(
         &self,
         previews: &SessionPreviews,
