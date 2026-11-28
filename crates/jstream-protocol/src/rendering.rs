@@ -75,21 +75,21 @@ pub struct RenderFeatures {
     #[serde(default = "model_antialiasing")]
     pub model_antialiasing: u32,
     /// The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex
-    /// and index data and its textures with their mips (since 0.202). One of
+    /// and index data and its textures with their mips (since 0.203). One of
     /// [`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model past
     /// any of the `model_max_` limits doesn't load, and its source says which.
     #[serde(default = "model_max_mib")]
     pub model_max_mib: u32,
     /// The most triangles a 3D model loaded from a file may have, one of
-    /// [`MODEL_TRIANGLES`] (since 0.202).
+    /// [`MODEL_TRIANGLES`] (since 0.203).
     #[serde(default = "model_max_triangles")]
     pub model_max_triangles: u32,
     /// The most textures a 3D model loaded from a file may have, one of
-    /// [`MODEL_TEXTURE_COUNTS`] (since 0.202).
+    /// [`MODEL_TEXTURE_COUNTS`] (since 0.203).
     #[serde(default = "model_max_textures")]
     pub model_max_textures: u32,
     /// The longest side, in texels, a 3D model's texture keeps, one of
-    /// [`MODEL_TEXTURE_SIDES`] (since 0.202): a longer one is halved until it fits, and a
+    /// [`MODEL_TEXTURE_SIDES`] (since 0.203): a longer one is halved until it fits, and a
     /// source's own `texture_size` may keep it smaller. A GPU that can't hold a side
     /// this long draws it smaller.
     #[serde(default = "model_max_texture_side")]
@@ -310,19 +310,19 @@ pub struct RenderFeaturesChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_antialiasing: Option<u32>,
     /// The most GPU memory a 3D model loaded from a file may take, one of
-    /// [`MODEL_MEMORY_MIB`], or left out to keep it (since 0.202).
+    /// [`MODEL_MEMORY_MIB`], or left out to keep it (since 0.203).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_mib: Option<u32>,
     /// The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out
-    /// to keep it (since 0.202).
+    /// to keep it (since 0.203).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_triangles: Option<u32>,
     /// The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left
-    /// out to keep it (since 0.202).
+    /// out to keep it (since 0.203).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_textures: Option<u32>,
     /// The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to
-    /// keep it (since 0.202).
+    /// keep it (since 0.203).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_texture_side: Option<u32>,
 }
@@ -424,7 +424,7 @@ mod tests {
                 read.model_max_texture_side
             ),
             (512, 2_000_000, 64, 4096),
-            "the 3D model limits before 0.202"
+            "the 3D model limits before 0.203"
         );
         assert_eq!(RenderFeatures::default(), RenderFeatures::DEFAULT);
     }

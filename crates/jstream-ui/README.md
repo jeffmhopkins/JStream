@@ -418,7 +418,7 @@ Contents ([Design](#design) explains the choices):
   size is fixed, `min_model_resolution`, sent with `min_model_resolution`), and a 3D
   anti-aliasing select (Off, 2x, 4x or 8x multisampling, `model_antialiasing`, sent with
   `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), then
-  a "3D model limits" group of four selects (`Limit`, since 0.202): Model memory (256 MB
+  a "3D model limits" group of four selects (`Limit`, since 0.203): Model memory (256 MB
   to 8 GB, `model_max_mib`), Model triangles (500 thousand to 20 million,
   `model_max_triangles`), Model textures (32 to 512, `model_max_textures`) and Model
   texture size (2048 to 16384 px, `model_max_texture_side`), each sent with

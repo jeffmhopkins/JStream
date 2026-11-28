@@ -12453,7 +12453,7 @@ source: crates/jstream-mcp/src/tests.rs
                     ]
                   },
                   "model_max_mib": {
-                    "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.202).",
+                    "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.203).",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [
@@ -12462,7 +12462,7 @@ source: crates/jstream-mcp/src/tests.rs
                     ]
                   },
                   "model_max_texture_side": {
-                    "description": "The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to\nkeep it (since 0.202).",
+                    "description": "The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to\nkeep it (since 0.203).",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [
@@ -12471,7 +12471,7 @@ source: crates/jstream-mcp/src/tests.rs
                     ]
                   },
                   "model_max_textures": {
-                    "description": "The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left\nout to keep it (since 0.202).",
+                    "description": "The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left\nout to keep it (since 0.203).",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [
@@ -12480,7 +12480,7 @@ source: crates/jstream-mcp/src/tests.rs
                     ]
                   },
                   "model_max_triangles": {
-                    "description": "The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out\nto keep it (since 0.202).",
+                    "description": "The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out\nto keep it (since 0.203).",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [

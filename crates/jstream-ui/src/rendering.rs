@@ -6,7 +6,7 @@
 //! capture at, at most (ADR-0170 decision 3), and since 0.172 the screen-space
 //! reflections' switch and the steps their rays take (decision 4), and since 0.178 how
 //! many pixels 3D models are drawn with (ADR-0197), and since 0.196 the samples their
-//! edges are anti-aliased with (ADR-0242), and since 0.202 the limits a 3D model loaded
+//! edges are anti-aliased with (ADR-0242), and since 0.203 the limits a 3D model loaded
 //! from a file is held to ([`Limit`]). An engine older than
 //! the version that added one reports it as on (screen-space reflections as off,
 //! ADR-0185), at the largest size or the fewest steps (models as Automatic, where it
@@ -185,7 +185,7 @@ pub fn model_antialiasing(samples: u32) -> RenderFeaturesChange {
     }
 }
 
-/// One of the limits a 3D model loaded from a file is held to (since 0.202).
+/// One of the limits a 3D model loaded from a file is held to (since 0.203).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
     /// Its GPU memory, in MiB.

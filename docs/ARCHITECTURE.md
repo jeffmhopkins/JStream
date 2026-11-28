@@ -868,7 +868,7 @@ The wire format, versioning, error codes and compatibility policy are designed i
   ([ADR-0200](adr/0200-the-size-3d-models-are-drawn-at-is-a-rendering-switch.md)), and
   since 0.194 the smallest size the engine may lower them to, and since 0.196 the
   samples their edges are anti-aliased with
-  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.202 the limits
+  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.203 the limits
   a 3D model loaded from a file is held to (memory, triangles, textures and texture
   size).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
@@ -1983,7 +1983,7 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   file it can't read is logged and read as the defaults (every switch on but
   screen-space reflections), a switch it leaves out takes its default, a cap it leaves
   out is the largest face size, steps it leaves out are 16, and a 3D model limit it
-  leaves out is the limit fixed before protocol 0.202 (512 MiB, 2 million triangles, 64
+  leaves out is the limit fixed before protocol 0.203 (512 MiB, 2 million triangles, 64
   textures, 4096 px).
 - **Last recording's encoding:** `last-recording.json` (version 1) in the data
   directory, the encoder profile the last recording started with, which a recording

@@ -732,7 +732,7 @@ stamp = { hash = "b3:ef7242fa7aa1c16e", by = "agent:claude", note = "MCP README 
 stamp = { hash = "b3:f76069f4cf4f12b3", by = "agent:grok", note = "Re-read the new serverInfo.version bullet: it names the workspace release version and the 0.0.0 crate version, matching build.rs and server.rs; the tool list is unchanged." }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/schema/tools.snap"]
-stamp = { hash = "b3:3777b322b160a1ea", by = "agent:claude", note = "Re-read: tools.snap only gains the four model-limit fields in studio's rendering schema; nothing in this section names them." }
+stamp = { hash = "b3:d75a447063c32138", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["ARCH#mcp"."file:crates/jstream-mcp/src/design.rs"]
 stamp = { hash = "b3:98ac416ebdc36dd8", by = "agent:claude", note = "design.rs gained the region guidance; ARCH mcp states nothing about model settings" }
@@ -792,7 +792,7 @@ stamp = { hash = "b3:2c9c7a071e1efde2", by = "agent:dxc-packaging", note = "Re-r
 stamp = { hash = "b3:66bf6e4a1c776796", by = "agent:linux-decoders", note = "NOTICE.txt now also covers symphonia's AAC-LC decoder; it still says JStream holds no AAC patent licence and names Via LA, as ADR-0062 and ADR-0160 require" }
 
 ["ARCH#persistence"."body"]
-stamp = { hash = "b3:093327c46851d77b", by = "agent:claude", note = "Re-read: the rendering.json entry now says a 3D model limit it leaves out takes the pre-0.202 caps, matching the serde defaults in rendering.rs." }
+stamp = { hash = "b3:0f0cd6b721e97715", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["ARCH#persistence"."dep:docs/RULES.md#R-API-003"]
 stamp = { hash = "b3:f17cde9b0d3da07c" }
@@ -894,7 +894,7 @@ stamp = { hash = "b3:dfafd6bdd1057e8a" }
 stamp = { hash = "b3:469e300ae477e5ef", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["ARCH#protocol"."body"]
-stamp = { hash = "b3:091401648bbd7d71", by = "agent:claude", note = "Read the protocol bullets that name studio.set_rendering, the record folder (0.200) and versions; added the 0.202 3D model limits to the Reflections bullet's list of rendering switches. The mock and snapshot changes only add those fields." }
+stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["ARCH#protocol"."dep:crates/jstream-protocol/README.md#compatibility"]
 stamp = { hash = "b3:67ec83c0550e4875", by = "agent:claude", note = "This branch: the protocol history gives folder recordings; the mock mirrors the folder rules; snapshots regenerated. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds. | merge: Main's #1846 adds filter_enabled at 0.199; the history gives folder recordings from 0.200; snapshots regenerated with both; re-read, holds. | kept from the merged side: #1819: one more ValueTarget (filter_enabled) and the 0.198 bump; the protocol summary names no value target list, so it still holds | merge: merged #1838, which took protocol 0.198 (source.sizes lists a model's named objects); this PR's filter_enabled moves to 0.199 in version.rs, the versions opening, bindings, compatibility and doc comments, with snapshots regenerated over both" }
@@ -945,10 +945,10 @@ stamp = { hash = "b3:a1b61e848724b465", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:bb29b13aa73f3452", by = "agent:claude@session_016ERA9mo5DEBTfSnbDSx5n6", note = "U1 after merging main at f0cb974 (#301 close handshake, #324 browser error event, #247 --ui-dir, #373 asset paths): Binary streams bullet holds at 0.20 (main still 0.19); server and ws_web changes from main don't touch the frame path" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:76df425c470b1176", by = "agent:claude", note = "Read the protocol bullets that name studio.set_rendering, the record folder (0.200) and versions; added the 0.202 3D model limits to the Reflections bullet's list of rendering switches. The mock and snapshot changes only add those fields." }
+stamp = { hash = "b3:5f4a60ec62072db4", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:1fec8a2ccb4bca12", by = "agent:claude", note = "Read the protocol bullets that name studio.set_rendering, the record folder (0.200) and versions; added the 0.202 3D model limits to the Reflections bullet's list of rendering switches. The mock and snapshot changes only add those fields." }
+stamp = { hash = "b3:4a687f8b8097fab0", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/activity.rs"]
 stamp = { hash = "b3:6b71548f3a460259", by = "agent:claude", note = "Agent activity now leaves out the desktop hotkeys client via the new jstream_protocol::HOTKEYS_CLIENT_NAME; re-read the section, it holds (wording added where it names the activity filter or the hotkeys client)" }
@@ -1086,7 +1086,7 @@ stamp = { hash = "b3:e99368087bddda14", by = "agent:claude", note = "quality.pro
 stamp = { hash = "b3:81f511726060df49", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/rendering.rs"]
-stamp = { hash = "b3:d80a021792d46415", by = "agent:claude", note = "Read the protocol bullets that name studio.set_rendering, the record folder (0.200) and versions; added the 0.202 3D model limits to the Reflections bullet's list of rendering switches. The mock and snapshot changes only add those fields." }
+stamp = { hash = "b3:7776bcfc8aec00d3", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced" }
@@ -1110,7 +1110,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Proto
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "Re-read and edited: adds values.set, values.list and values.changed (0.78, ADR-0102) as runtime state never saved nor undone, beside the pack commands; the mock answers them as the engine Review round 1: bind_problem now refuses a hotkey-bound values.set with a bad name or oversized value, the protocol README's values paragraph says so, values.rs's doc says pages will read values in part 2, and the mock gained a values test; the paragraph still holds." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Read the protocol bullets that name studio.set_rendering, the record folder (0.200) and versions; added the 0.202 3D model limits to the Reflections bullet's list of rendering switches. The mock and snapshot changes only add those fields." }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: the YouTube bullet says that since 0.38 a running output's audience comes in the youtube.stats event and the query lists it with the day's quota estimate, by which audience reads slow and stop first (ADR-0041 §3, §5), the chat rate following with chat polling; its protocol README input changed by B1's version-paragraph wording only; matches the README, the schema snapshots and the examples; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's parity fixture text into the protocol README's Contents (display capture screen, a webcam with its paired input), which this section doesn't describe; the body, snapshots and sources came in unchanged, so the YouTube bullet holds" }
@@ -1854,7 +1854,7 @@ stamp = { hash = "b3:c486977d3fcf67ab", by = "agent:camera-controls", note = "Ed
 stamp = { hash = "b3:82143173cd005d87", by = "agent:claude", note = "Re-read the mock's studio paragraph (warm, rendering, item.show): it now says the mock refuses a 3D model limit outside its choices via model_limit_refusal, as mock.rs does. The rest of the design is untouched by this change." }
 
 ["CRATE-jstream-control#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:091401648bbd7d71", by = "agent:claude", note = "Re-read the mock's studio paragraph (warm, rendering, item.show): it now says the mock refuses a 3D model limit outside its choices via model_limit_refusal, as mock.rs does. The rest of the design is untouched by this change." }
+stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-control#design"."dep:docs/adr/0006-mcp-full-access.md"]
 stamp = { hash = "b3:fbe7c61707faa7bd" }
@@ -2391,7 +2391,7 @@ stamp = { hash = "b3:b06218b261a54303", by = "agent:mute-thread", note = "Re-rea
 stamp = { hash = "b3:4ee9cbb0a1cf48c1", by = "agent:narrow-hot-sections", note = "Now Design plus Engine and sessions; the other subsections moved out unchanged as their own sections. Re-read against lib.rs, engine.rs and session.rs, the narrowed covers: the shared-state handle, hello and client IDs, handshake_required, request IDs, completed futures, and the calls the server answers all hold; Cargo.toml moved to #dependencies. depends_on keeps ARCH#protocol, ADR-0013 and control#design, and names the protocol's #design and #calls (the envelope and the call model it follows) instead of its whole design; R-API-004 moved to #calls" }
 
 ["CRATE-jstream-core#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:091401648bbd7d71", by = "agent:claude", note = "engine.rs's only new change since my last read: rendering_call and with_rendering_file call State::redraw rather than publish_render after the switches change, so the live sources sync and model sources rebuild at once; nothing in this section describes that path." }
+stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-core#design"."dep:docs/adr/0013-command-model.md"]
 stamp = { hash = "b3:dfafd6bdd1057e8a" }
@@ -2532,7 +2532,7 @@ stamp = { hash = "b3:bf91513670c91284", by = "agent:claude", note = "engine.rs's
 stamp = { hash = "b3:c7ad6f90489b475f", by = "agent:claude", note = "Re-read the 3D rendering switches paragraph against engine.rs rendering_call (model_limit_refusal before the lock) and live.rs set_features/model_limits; added the 3D model limits to it." }
 
 ["CRATE-jstream-core#program-scene"."dep:crates/jstream-protocol/README.md#transitions"]
-stamp = { hash = "b3:b04c0b3f097410a2", by = "agent:claude", note = "Re-read the 3D rendering switches paragraph against engine.rs rendering_call (model_limit_refusal before the lock) and live.rs set_features/model_limits; added the 3D model limits to it." }
+stamp = { hash = "b3:7605bcc172a57a6c", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-core#program-scene"."file:crates/jstream-core/src/studio.rs"]
 stamp = { hash = "b3:e533e1e263e161ec", by = "agent:claude", note = "ST5: the studio keeps Studio::fades beside program's transition, a new fade replaces the item's last, a reversal with no delay starts as far along as the last had still to go (ShowFade::after), and each plan ends finished fades (end_fades); plan_program replaces plan_with in the text; matches studio.rs and transition.rs." }
@@ -2763,7 +2763,7 @@ stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in 
 stamp = { hash = "b3:596be38bceaf186b", by = "agent:claude", note = "dep server design adds that a held ask ends on listener close or shutdown with 503; the daemon's --lan text holds | kept from the merged side: network_config sets NetworkConfig::announce from --lan-quiet; the flag list names --lan-quiet; the server's announcement answers the local network only (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
 
 ["CRATE-jstream-daemon#design"."dep:docs/ARCHITECTURE.md#persistence"]
-stamp = { hash = "b3:093327c46851d77b", by = "agent:claude", note = "Re-read the data-file bullets (warm scenes, 3D rendering file, recordings, token, logs): rendering.json still lives where it did; the persistence change only adds the model limits to it." }
+stamp = { hash = "b3:0f0cd6b721e97715", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-daemon#design"."file:apps/jstream-daemon/Cargo.toml"]
 stamp = { hash = "b3:7f92a178a393bbc2", by = "agent:mac-e2e", note = "Cargo.toml change is only the jstream-render dev-dependency comment (Linux-only use in the harness); Live on macOS still matches serve.rs's macos_backends, which the harness now mirrors" }
@@ -4818,16 +4818,16 @@ stamp = { hash = "b3:67ec83c0550e4875", by = "agent:claude", note = "This branch
 stamp = { hash = "b3:1783d2b84f435d63", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:76df425c470b1176", by = "agent:claude", note = "Re-read the minor rules: the 0.202 model-limit fields are new optional fields with serde defaults, so older clients parse them and older files load; the snapshots changed only by those fields." }
+stamp = { hash = "b3:5f4a60ec62072db4", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:1fec8a2ccb4bca12", by = "agent:claude", note = "Re-read the minor rules: the 0.202 model-limit fields are new optional fields with serde defaults, so older clients parse them and older files load; the snapshots changed only by those fields." }
+stamp = { hash = "b3:4a687f8b8097fab0", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read the minor rules: the 0.202 model-limit fields are new optional fields with serde defaults, so older clients parse them and older files load; the snapshots changed only by those fields." }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#contents-calls"."body"]
 stamp = { hash = "b3:1aa4cc033a8a89e4", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
@@ -4869,7 +4869,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "trans
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:narrow-hot-sections", note = "Split out of #purpose (fresh on main): text moved unchanged as its own section (a list continued under a new heading). Its text and files are those it was verified against there; covers narrowed to query.rs, keyframe.rs, youtube.rs, transition.rs, kind.rs, settings.rs, event.rs, plugin.rs, preview.rs, profile.rs, activity.rs, the modules its text names; #purpose still covers all of src/**" }
 
 ["CRATE-jstream-protocol#contents-commands"."body"]
-stamp = { hash = "b3:e2819a2177175238", by = "agent:claude", note = "Re-read the studio.set_rendering entry: added the 3D model limits since 0.202 with their four choice lists, matching rendering.rs and the lib.rs re-exports." }
+stamp = { hash = "b3:8cf0e1ba176e3a20", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#contents-commands"."file:crates/jstream-protocol/src/command.rs"]
 stamp = { hash = "b3:8fe5d82778b839e7", by = "agent:claude", note = "This branch: output.set_path's doc covers folder outputs. Renumbered since: ADR-0260 to 0261 and protocol 0.199 to 0.200 (#1844 and #1846 take those); re-read, holds." }
@@ -4887,7 +4887,7 @@ stamp = { hash = "b3:db97a2e123937010", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re-read against error.rs, id.rs and version.rs: added ShowId to the client-chosen IDs; EntityKind::Show needs no mention here; PROTOCOL_VERSION described generically." }
 
 ["CRATE-jstream-protocol#contents-errors"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read: PROTOCOL_VERSION still lives in version.rs, now 0.202; nothing else here changed." }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#contents-geometry"."body"]
 stamp = { hash = "b3:f51db24756c732a2", by = "agent:claude", note = "lens_blur listed beside CameraView::blur_at (ADR-0223); camera.rs exports it and view() uses it for a fixed-aperture camera." }
@@ -4968,7 +4968,7 @@ stamp = { hash = "b3:64afda8ae42e8f88", by = "agent:wave-owner", note = "Renumbe
 stamp = { hash = "b3:eba75e16024ecfb0", by = "agent:claude", note = "Re-read envelope, versioning and tagging: version.rs's bump to 0.202 is a minor addition, as the semver rule here says; lib.rs only re-exports the new constants." }
 
 ["CRATE-jstream-protocol#design"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read envelope, versioning and tagging: version.rs's bump to 0.202 is a minor addition, as the semver rule here says; lib.rs only re-exports the new constants." }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#encoder-profiles"."body"]
 stamp = { hash = "b3:7fa91f8463ac660e", by = "agent:f6b", note = "Edited: every codec streams (HEVC/AV1 via enhanced RTMP) and records to MP4; ranges, defaults and the output.start failure on a missing encoder unchanged. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
@@ -5244,7 +5244,7 @@ stamp = { hash = "b3:e99368087bddda14", by = "agent:claude", note = "quality.pro
 stamp = { hash = "b3:81f511726060df49", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/rendering.rs"]
-stamp = { hash = "b3:d80a021792d46415", by = "agent:claude", note = "Re-read the envelope, history and live-values bullets; the rendering.rs, lib.rs and version.rs changes (model limits, 0.202) touch none of them." }
+stamp = { hash = "b3:7776bcfc8aec00d3", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced" }
@@ -5268,7 +5268,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Addit
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "New file in this PR: names, sizes, prefix_covers, SharedValue and the limits. It is described in the shared-values section, which covers it; the Purpose text holds." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read the envelope, history and live-values bullets; the rendering.rs, lib.rs and version.rs changes (model limits, 0.202) touch none of them." }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: contents list youtube.stats among the queries and events and AudienceStatsInfo, QuotaInfo and StatsPolling in youtube.rs; the version paragraph says 0.38 for YouTube audience stats and, after review B1, that 0.34 to 0.37 are assigned to other open bumps (#629, #642, #682, #653), which the PR API confirms are open, with only #653 on wave/m1-3; matches event.rs, query.rs, youtube.rs, lib.rs, version.rs and the fixtures; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's Contents text on the parity fixture (a display capture screen never placed for no-audio cases, a webcam with its paired input); event.rs, fixtures.rs, lib.rs, query.rs, version.rs and youtube.rs came in unchanged, so the youtube contents and 0.38 version text hold" }
@@ -5319,7 +5319,7 @@ stamp = { hash = "b3:8faf499b9753a233", by = "agent:claude-timelines", note = "R
 stamp = { hash = "b3:c1cee8744d20f009", by = "agent:scene-folders", note = "Renumbered for the train (0.189 is #1721's): the scene-folder text now says since 0.190; re-read the changed lines, nothing else moved. | Renumbered ADR-0219 to ADR-0222, the train's final number for this change, and merged the train again (no conflict); re-read the renamed links and references in this section, nothing else changed." }
 
 ["CRATE-jstream-protocol#transitions"."body"]
-stamp = { hash = "b3:b04c0b3f097410a2", by = "agent:claude", note = "Re-read the studio.set_rendering entry against rendering.rs: the four model_max_ fields, their choice lists and defaults, the refusal and the left-out reads." }
+stamp = { hash = "b3:7605bcc172a57a6c", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#transitions"."file:crates/jstream-protocol/src/transition.rs"]
 stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Section now says a move takes camera_path (line default, orbit) and scene.switch's via passes through family keyframes on one curve, with its errors (ADR-0166)" }
@@ -5331,13 +5331,13 @@ stamp = { hash = "b3:26ea7e2a977f5c8b", by = "agent:release-thread", note = "mer
 stamp = { hash = "b3:abc973f4355bada5", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to history.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#versions"."body"]
-stamp = { hash = "b3:38fd7738b708492c", by = "agent:claude", note = "Re-read the opening line: 0.202 for the four model_max_ fields, matching version.rs; 0.201 is left to #1861's line when it merges." }
+stamp = { hash = "b3:4fc0d4a19da5859c", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/pack.rs"]
 stamp = { hash = "b3:a917a113335c2bb5", by = "agent:narrow-hot-sections", note = "Split out of #purpose (fresh on main): the PROTOCOL_VERSION changelog that ended the Geometry bullet, moved unchanged as its own paragraph. Its text and files are those it was verified against there; covers narrowed to version.rs, pack.rs, the modules its text names; #purpose still covers all of src/**" }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:67034dd654abfe5b", by = "agent:claude", note = "Re-read the opening line: 0.202 for the four model_max_ fields, matching version.rs; 0.201 is left to #1861's line when it merges." }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-protocol#video-mixes"."body"]
 stamp = { hash = "b3:3e94b7834ed65fd5", by = "agent:grok", note = "Re-read the divisor sentence. fps_divisor is relative to the base rate, 30 by default or 60 after canvas.set_frame_rate, so 60 doubles every mix." }
@@ -6669,7 +6669,7 @@ stamp = { hash = "b3:596be38bceaf186b", by = "agent:claude", note = "ask bullet 
 stamp = { hash = "b3:82143173cd005d87", by = "agent:claude", note = "Read the parts that rely on jstream-control (the token subprotocol and its shared constants); the control design change is only the mock's model-limit refusal, which the server doesn't use." }
 
 ["CRATE-jstream-server#design"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:091401648bbd7d71", by = "agent:claude", note = "Read the parts that rely on jstream-control (the token subprotocol and its shared constants); the control design change is only the mock's model-limit refusal, which the server doesn't use." }
+stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-server#design"."dep:docs/RULES.md#R-SEC-002"]
 stamp = { hash = "b3:b37f83f15f9a48ed", by = "agent:claude", note = "Announcing it: records, timing, local-network-only answers (on_link), once-a-second group answers, legacy answers repeating the question, goodbye; checked against announce.rs and serve_with_shutdown; socket2 in Dependencies (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
@@ -6843,7 +6843,7 @@ stamp = { hash = "b3:978d925ff849ccba", by = "agent:claude", note = "contents ad
 stamp = { hash = "b3:d8e958873d7d4f75", by = "agent:lane-d", note = "Added UiSettingsView and Server::ui_settings: the host reads UI settings and watches for changes; the purpose list (ui_settings.rs) still holds." }
 
 ["CRATE-jstream-sources#purpose"."body"]
-stamp = { hash = "b3:efe1ad553ac6e2f0", by = "agent:claude", note = "Re-read Context (Limits gains ModelLimits; model files read up to max(256 MiB, memory limit)) and the model kind's caps paragraph against gltf.rs load_within/check_bytes and model/mod.rs; both updated. The other kinds are untouched." }
+stamp = { hash = "b3:fc4c50993b01d2af", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-sources#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-sources"]
 stamp = { hash = "b3:2479fd3ec2ea0017", by = "agent:claude", note = "Adds the midi_particles kind (#1224's note particles) beside the other ADR-0137 MIDI kinds: same input and channel settings, same CPU painter at 30 fps that settles while nothing moves. The crate map's jstream-sources row and the kinds list now name it" }
@@ -7479,7 +7479,7 @@ stamp = { hash = "b3:a0d68f21062accb6", by = "agent:claude", note = "Review roun
 stamp = { hash = "b3:3e35d148593c0cf0", by = "agent:ptz-builder", note = """ADR-0153 §3: added desktop_ptz and set_ptz to host.rs, the ptz_controllers.rs bullet, ptz and setPtz to the global's list, and the Devices page's "Accept a PTZ controller" paragraph""" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/rendering.rs"]
-stamp = { hash = "b3:7afb3d3a0b48168b", by = "agent:claude", note = "Read the design's 3D and Settings references (scene dialog's Reflections tip, Inspector 3D fields); none describes the 3D rendering page's controls, which purpose lists, so the new Limit selects change nothing here." }
+stamp = { hash = "b3:c6b61d2aeb66b955", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/screenshot.rs"]
 stamp = { hash = "b3:cb07004e872fb0bf", by = "agent:claude", note = "Re-read after renumbering this PR's ADR from 0162 to 0163 (0162 is taken by #1571): only the ADR number and link in this section's inputs changed; what the earlier note checked still holds." }
@@ -7518,7 +7518,7 @@ stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the 
 stamp = { hash = "b3:b21d7fa5b17d1358", by = "agent:claude", note = "Re-read: no new module, state store or style mechanism; the Save bar is a style.css class like the keyframe banner, no inline style | merge: #1816 added the data trigger form (style.css selectors shared with .midi-trigger-form, keys-and-midi spec and its README entry); re-read, nothing in this section about the camera Save bar changes | kept from the merged side: Re-read: the design choices hold; the data trigger form reuses the trigger-new layout and the When::Midi path to bindings, Learn polls notes beside controls, and no new dependency or context was added" }
 
 ["CRATE-jstream-ui#purpose"."body"]
-stamp = { hash = "b3:29897adf4d7d2503", by = "agent:claude", note = "Re-read the 3D rendering page bullet: the 3D model limits group of four selects with their ranges and fields, matching rendering.rs's Limit." }
+stamp = { hash = "b3:ece1e4ead7961eb8", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-ui#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-ui"]
 stamp = { hash = "b3:8b72f650cbef12f9" }
@@ -7839,7 +7839,7 @@ stamp = { hash = "b3:a0d68f21062accb6", by = "agent:claude", note = "Review roun
 stamp = { hash = "b3:3e35d148593c0cf0", by = "agent:ptz-builder", note = "ADR-0153 §3: the UI gains the Devices page's PTZ controller setting, which the design section covers; the purpose holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/rendering.rs"]
-stamp = { hash = "b3:7afb3d3a0b48168b", by = "agent:claude", note = "Re-read the 3D rendering page bullet: the 3D model limits group of four selects with their ranges and fields, matching rendering.rs's Limit." }
+stamp = { hash = "b3:c6b61d2aeb66b955", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/screenshot.rs"]
 stamp = { hash = "b3:cb07004e872fb0bf", by = "agent:claude", note = "Re-read after renumbering this PR's ADR from 0162 to 0163 (0162 is taken by #1571): only the ADR number and link in this section's inputs changed; what the earlier note checked still holds." }
@@ -8628,7 +8628,7 @@ stamp = { hash = "b3:57db58043cad8447", by = "agent:claude", note = "Step 1 keep
 stamp = { hash = "b3:c8c409d7a23f218e", by = "agent:claude", note = "This branch: Start all still starts recordings; going live unchanged. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:22741a39412e21e7", by = "agent:claude", note = "Re-read: streaming steps; the HD-01 change (3D model limits on the 3D rendering page) is not mentioned here and changes none of it." }
+stamp = { hash = "b3:d2a87411b56cf7a9", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:522d4677352f12d8", by = "agent:claude", note = "This branch: Start all still starts recordings; going live unchanged. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
@@ -8640,7 +8640,7 @@ stamp = { hash = "b3:87d5733226860b40", by = "agent:claude", note = "Rewritten: 
 stamp = { hash = "b3:c8c409d7a23f218e", by = "agent:claude", note = "This branch: the record steps rewritten for folder recordings into Videos › JStream. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:22741a39412e21e7", by = "agent:claude", note = "Re-read: recording steps; unaffected by the HD-01 3D model limits." }
+stamp = { hash = "b3:d2a87411b56cf7a9", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:522d4677352f12d8", by = "agent:claude", note = "This branch: the record steps rewritten for folder recordings into Videos › JStream. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
@@ -8670,7 +8670,7 @@ stamp = { hash = "b3:004a982aa9267782", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:ab8694d38ae655c8", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: re-read against HD-01 and the menu-button change: the steps hold." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:22741a39412e21e7", by = "agent:claude", note = "Re-read: first-scene steps; the HD-01 change (3D model limits on Settings' 3D rendering page) changes none of them." }
+stamp = { hash = "b3:d2a87411b56cf7a9", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#inspector"]
 stamp = { hash = "b3:c543b9884c4afcdc", by = "agent:claude-audio-picker", note = "Adding a source: its properties now pick an audio input's or desktop audio's device from a list; edited" }
@@ -8958,10 +8958,10 @@ stamp = { hash = "b3:92af4dc02f396840", by = "agent:claude", note = "New section
 stamp = { hash = "b3:cff01f3b41e04a7a", by = "agent:claude@session_01K4N6DrL8C1KSQcuHTvpBcs", note = "R-API-002 now points at PEOPLE_ONLY and DEPRECATED in jstream-mcp tools.rs instead of naming youtube as the one exception; rest of the section unchanged" }
 
 ["RULES#compatibility"."dep:docs/ARCHITECTURE.md#persistence"]
-stamp = { hash = "b3:093327c46851d77b", by = "agent:claude", note = "Re-read the heading block; the persistence change (rendering.json gains the model limits, each defaulted when absent) keeps old files loading." }
+stamp = { hash = "b3:0f0cd6b721e97715", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["RULES#compatibility"."dep:docs/ARCHITECTURE.md#protocol"]
-stamp = { hash = "b3:091401648bbd7d71", by = "agent:claude", note = "Re-read the heading block; ARCH protocol only gains the 0.202 model limits in its list of rendering switches, an additive change." }
+stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["RULES#dependencies"."body"]
 stamp = { hash = "b3:9b1de3f0c0d6da7f", by = "agent:dxc-packaging", note = "R-DEP-001 now names the DXC DLLs as a shipped binary under Microsoft's terms beside the CEF exception (ADR-0175); the other rules are unchanged" }
@@ -9624,7 +9624,7 @@ stamp = { hash = "b3:bfd4be7f3c095278", by = "agent:hologram", note = "FL-11 now
 stamp = { hash = "b3:5200ad1639fb5998", by = "agent:claude", note = "Re-read: filters.rs only spells out folder: false in a test output; the filters table holds." }
 
 ["UI-FEATURES#header"."body"]
-stamp = { hash = "b3:22741a39412e21e7", by = "agent:claude", note = "Re-read HD-01's 3D rendering page against rendering.rs's Limit enum: the four selects, their ranges and defaults, and the 0.202 gate." }
+stamp = { hash = "b3:d2a87411b56cf7a9", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
 
 ["UI-FEATURES#header"."file:crates/jstream-ui/src/about.rs"]
 stamp = { hash = "b3:ac16cb6f337012da", by = "agent:claude", note = "HD-10's About now says the facts sit on the property grid's columns in plain text with one muted row of links (C22); the outputs change doesn't touch the header's Go Live or stats" }

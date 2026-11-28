@@ -435,7 +435,7 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   file the model names must pass `check_asset_path` as a relative path (no `..`, no
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,
-  and a `TANGENT` must be a VEC4. The `Context`'s `ModelLimits` (ADR-0107's caps, settable since protocol 0.202)
+  and a `TANGENT` must be a VEC4. The `Context`'s `ModelLimits` (ADR-0107's caps, settable since protocol 0.203)
   are checked while the model is built, not after, and a refusal names the limit: triangles and bytes as each primitive is added, textures before each image
   is decoded, an accessor's count (at most 3 × 20,000,000 + 2, the ceiling) before it is read, a
   primitive's vertex count before anything is built from it, and at most 100,000 node

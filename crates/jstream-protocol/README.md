@@ -84,7 +84,7 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   with `MODEL_RESOLUTIONS`, and `min_model_resolution` since 0.194, with
   `MODEL_RESOLUTION_RANGE`, which a fixed `model_resolution` may be since then too, and
   `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, and the 3D model limits
-  since 0.202, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
+  since 0.203, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
   `MODEL_TEXTURE_SIDES`),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
@@ -413,7 +413,7 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.202 because the 3D rendering settings (`studio.set_rendering`,
+`PROTOCOL_VERSION` is 0.203 because the 3D rendering settings (`studio.set_rendering`,
 `studio.get`'s `rendering`) carry the limits a 3D model loaded from a file is held to:
 `model_max_mib`, `model_max_triangles`, `model_max_textures` and `model_max_texture_side`,
 each one of a few choices, defaulting to the limits that were fixed before; 0.200 because a `record` output can name a folder (`folder`) that
@@ -2020,7 +2020,7 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   floor_reflections?, reflection_probes?, max_probe_resolution?,
   screen_space_reflections?, screen_space_steps?, model_resolution?,
   min_model_resolution?, model_antialiasing?, model_max_mib?, model_max_triangles?,
-  model_max_textures?, model_max_texture_side?}` (0.147, the four `model_max_` since 0.202,
+  model_max_textures?, model_max_texture_side?}` (0.147, the four `model_max_` since 0.203,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
   `model_antialiasing` since 0.196, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
