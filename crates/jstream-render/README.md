@@ -15,7 +15,7 @@ a single canvas.
 ## Purpose
 <!-- @section
 covers = ["crates/jstream-render/src/**", "crates/jstream-render/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0263-models-that-reflect-share-the-scene-pass.md", "crates/jstream-platform/README.md#gpu-frames"]
+depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md", "crates/jstream-platform/README.md#gpu-frames"]
 -->
 
 One scene, composited on the GPU with wgpu
@@ -67,7 +67,7 @@ and calls this crate.
   ([ADR-0251](../../docs/adr/0251-a-models-layer-holds-only-its-part-of-the-canvas.md)).
   When another model in the scene is drawn the same way, those models are not drawn into
   their layers: they share the scene's colour and depth
-  ([ADR-0263](../../docs/adr/0263-models-that-reflect-share-the-scene-pass.md)). One that keeps
+  ([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)). One that keeps
   the layer is tested when the scene composites it, as that record describes.
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the
@@ -424,7 +424,7 @@ steps stay in
 ## Design
 <!-- @section
 covers = ["crates/jstream-render/src/**"]
-depends_on = ["docs/RULES.md#R-RT-002", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0263-models-that-reflect-share-the-scene-pass.md"]
+depends_on = ["docs/RULES.md#R-RT-002", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
 -->
 
 `render` does not wait on the control plane and does no file or network I/O
@@ -575,7 +575,8 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    with blending off, and the items after it (ADR-0082).    No depth buffer, unless an
    item carries a model's depth (`Item::depth`, ADR-0107 decision 7), or the pass resumes
    over models drawn into the scene depth (ADR-0263): then `load` sets
-   `depth_on`, makes the scene depth target (`Depth32Float`, kept per canvas size) and,
+   `depth_on`, makes the scene depth target (`Depth32Float`, kept for the last two sizes drawn, so a
+   frame that draws its canvas and a probe's face doesn't make it again for each) and,
    the first time, `DepthPipelines` (every blend pipeline in both spaces again, tested
    `GreaterEqual` or `Always`, the same again as `fs_model` for a model layer that shares
    the depth, writing it or only testing, and `depth_writer`). A pass that starts the
@@ -1234,7 +1235,7 @@ material's alpha is under one half nothing is drawn, as for its view depth
 `a_surface_drawn_with_the_layer_merges_as_a_second_draw_would`).
 `Compositor::draw_shared_models_over_with_surface(target, models, surface)` has a shared
 scene pass write the buffer itself
-([ADR-0263](../../docs/adr/0263-models-that-reflect-share-the-scene-pass.md) decision 9):
+([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision 9):
 its pipelines carry the three targets beside the colour, cleared with the scene depth on
 the pass's first step, and only the opaque shading (`fs_with_surface`) writes them, so the
 nearest opaque fragment of all the sharing models wins. A model that isn't

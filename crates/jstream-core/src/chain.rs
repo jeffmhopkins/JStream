@@ -1125,6 +1125,12 @@ pub(crate) struct Chains {
     /// its view depth or its surface, for tests.
     #[cfg(test)]
     pub(crate) scene_model_draws: std::cell::Cell<u64>,
+    /// How many models a floor's mirror drew in its shared pass, for tests.
+    #[cfg(test)]
+    pub(crate) mirrored_model_draws: std::cell::Cell<u64>,
+    /// How many models a reflection probe's faces drew in their shared passes, for tests.
+    #[cfg(test)]
+    pub(crate) probe_model_draws: std::cell::Cell<u64>,
     /// The shadowed lights of the scene a model is drawn in this frame, by index into
     /// [`Self::lights`] with their softness, kept to reuse its allocation.
     pub(crate) shadowed: Vec<(usize, f32)>,
@@ -4225,6 +4231,166 @@ mod tests {
         );
     }
 
+    /// ADR-0263 in a probe's capture: the mirror plane of
+    /// [`a_mirror_inside_a_probe_reflects_what_is_behind_the_camera`] with a red block
+    /// behind the camera in place of the card. The two models share the scene pass, so
+    /// neither has a layer of its own; each face draws both in one pass, and the mirror
+    /// shows the block.
+    #[test]
+    fn probe_faces_draw_every_model_in_one_pass() {
+        use jstream_sources::SourceKind as _;
+        let mut graph = placed(&[
+            ("cam", (32.0, 18.0), (32.0, 36.0), 0.0),
+            ("logo", (32.0, 18.0), (4.0, 4.0), 0.0),
+        ]);
+        let mut behind = jstream_protocol::ItemGeometry::try_new(
+            jstream_protocol::Vec2::new(32.0, 18.0).expect("finite"),
+            jstream_protocol::Size::try_new(100.0, 100.0).expect("positive"),
+        )
+        .expect("valid");
+        behind.fit_mode = jstream_protocol::FitMode::Stretch;
+        behind.depth_px = jstream_protocol::Finite32::new(200.0).expect("finite");
+        let camera = jstream_protocol::SceneCamera::framing(jstream_protocol::Canvas {
+            width: CANVAS.0,
+            height: CANVAS.1,
+        });
+        apply(
+            &mut graph,
+            vec![
+                Edit::SceneSetCamera {
+                    scene_id: SceneId::new("main"),
+                    camera: Some(camera),
+                },
+                Edit::SourceCreate {
+                    source_id: SourceId::new("back"),
+                    name: "back".into(),
+                    kind: SourceKind::Builtin {
+                        kind: "display".into(),
+                    },
+                    settings: Default::default(),
+                    duplicated_from: None,
+                },
+                Edit::ItemAdd {
+                    scene_id: SceneId::new("main"),
+                    item_id: ItemId::new("back"),
+                    source_id: SourceId::new("back"),
+                    transform: None,
+                    geometry: Some(behind),
+                    opacity: None,
+                    blend: None,
+                },
+            ],
+        );
+        let reflective = |on: bool| Edit::SceneSetOptions {
+            scene_id: SceneId::new("main"),
+            options: jstream_protocol::SceneOptions {
+                reflections: on,
+                ..jstream_protocol::SceneOptions::default()
+            },
+        };
+        apply(&mut graph, vec![reflective(true)]);
+        let kind = jstream_sources::ModelKind::new();
+        let mut settings: jstream_protocol::Settings = kind
+            .descriptor()
+            .params
+            .iter()
+            .map(|p| (p.id.clone(), p.default.clone()))
+            .collect();
+        settings.insert(String::from("shape"), serde_json::json!("plane"));
+        settings.insert(String::from("lighting"), serde_json::json!("scene"));
+        settings.insert(String::from("color"), serde_json::json!("#ffffff"));
+        settings.insert(String::from("metallic"), serde_json::json!(1.0));
+        settings.insert(String::from("roughness"), serde_json::json!(0.0));
+        let model = kind
+            .create(&settings, &jstream_sources::Context::default())
+            .expect("a model");
+        let stand_in = Frame::new(16, 9, &[0; 16 * 9 * 4], 2)
+            .expect("invariant: 16x9 RGBA8")
+            .with_model(model.model());
+        let probe = Frame::new(1, 1, &[0; 4], 3)
+            .expect("invariant: 1x1 RGBA8")
+            .with_probe(Some(jstream_sources::ShownProbe {
+                size_px: [10_000.0; 3],
+                fade_px: 0.0,
+                resolution: 128,
+                refresh_frames: 0,
+            }));
+        let mut block = settings.clone();
+        block.insert(String::from("shape"), serde_json::json!("cube"));
+        block.insert(String::from("lighting"), serde_json::json!("unlit"));
+        block.insert(String::from("color"), serde_json::json!("#ff0000"));
+        let red = Frame::new(16, 9, &[0; 16 * 9 * 4], 4)
+            .expect("invariant: 16x9 RGBA8")
+            .with_model(
+                kind.create(&block, &jstream_sources::Context::default())
+                    .expect("a model")
+                    .model(),
+            );
+        let centre = |graph: &Graph, features: jstream_protocol::RenderFeatures| {
+            let assets = FilterAssets::default().with_features(features);
+            let shot = snapshot::plan_with(
+                graph,
+                Some(&SceneId::new("main")),
+                None,
+                &mut |id| {
+                    Some(Look::frame(
+                        match id.as_str() {
+                            "cam" => stand_in.clone(),
+                            "back" => red.clone(),
+                            _ => probe.clone(),
+                        },
+                        None,
+                    ))
+                },
+                &assets,
+            )
+            .shot;
+            let _gpu = crate::tests::one_gpu_test_at_a_time();
+            let mut compositor = gpu()?;
+            let mut cache = ResourceCache::new();
+            let mut chains = Chains::default();
+            let live = LiveParams::default();
+            // The first six frames each draw a face and the sixth resamples them; the
+            // seventh reads the capture.
+            let mut frames = (0..7).map(|_| {
+                draw_points(
+                    &mut compositor,
+                    (&mut cache, &mut chains),
+                    (&shot, &live),
+                    &[(32, 18)],
+                )[0]
+            });
+            let first = frames.next()?;
+            let last = frames.last()?;
+            Some((first, last, chains.probe_model_draws.get()))
+        };
+        let all = jstream_protocol::RenderFeatures::ALL;
+        let Some((before, mirrored, draws)) = centre(&graph, all) else {
+            return;
+        };
+        assert_eq!(draws, 12, "both models in each of the six faces");
+        assert!(
+            mirrored[0] > mirrored[1] + 60 && mirrored[0] > mirrored[2] + 60,
+            "the mirror shows the red block: {mirrored:?} (before the capture {before:?})"
+        );
+        assert!(
+            before[0] < mirrored[0],
+            "nothing before the first capture: {before:?}"
+        );
+        let off = jstream_protocol::RenderFeatures {
+            reflection_probes: false,
+            ..all
+        };
+        let (_, switched, _) = centre(&graph, off).expect("an adapter");
+        assert_eq!(switched, before, "the switch off reflects the environment");
+        apply(&mut graph, vec![reflective(false)]);
+        let (_, plain, _) = centre(&graph, all).expect("an adapter");
+        assert_eq!(
+            plain, before,
+            "a scene without reflections reflects the environment"
+        );
+    }
+
     /// ADR-0170 decision 3: the one capture under way goes to the due probe that has
     /// waited longest, so a probe due every frame, first in its scene, can't keep the
     /// probe after it from ever capturing.
@@ -6083,6 +6249,180 @@ mod tests {
             reflected[0] > reflected[1] + 40,
             "the red card is reflected in the floor under it: {reflected:?}"
         );
+    }
+
+    /// ADR-0263 in a floor's mirror: two models standing on a floor card, which share
+    /// the scene pass, are drawn into the mirror in one mirrored shared pass, not into a
+    /// layer each, and the floor under them shows them as it did when each had a layer.
+    #[test]
+    fn a_floor_mirrors_shared_models_in_one_pass() {
+        use jstream_sources::SourceKind as _;
+        let canvas = jstream_protocol::Canvas {
+            width: CANVAS.0,
+            height: CANVAS.1,
+        };
+        let mut graph = placed(&[("cam", (32.0, 30.0), (400.0, 400.0), 0.0)]);
+        let geometry = |x: f32, y: f32, w: f32, h: f32| {
+            let mut g = jstream_protocol::ItemGeometry::try_new(
+                jstream_protocol::Vec2::new(x, y).expect("finite"),
+                jstream_protocol::Size::try_new(w, h).expect("positive"),
+            )
+            .expect("valid");
+            g.fit_mode = jstream_protocol::FitMode::Stretch;
+            g
+        };
+        let mut floor = geometry(32.0, 30.0, 400.0, 400.0);
+        floor.tilt_deg = jstream_protocol::Finite32::new(90.0).expect("finite");
+        let mut left = geometry(20.0, 24.0, 12.0, 12.0);
+        left.turn_deg = jstream_protocol::Finite32::new(30.0).expect("finite");
+        let mut right = geometry(42.0, 22.0, 14.0, 16.0);
+        right.turn_deg = jstream_protocol::Finite32::new(-20.0).expect("finite");
+        right.depth_px = jstream_protocol::Finite32::new(-6.0).expect("finite");
+        let mut edits = vec![
+            Edit::ItemSetGeometry {
+                scene_id: None,
+                item_id: ItemId::new("cam"),
+                geometry: floor,
+            },
+            Edit::ItemSetVisible {
+                item_id: ItemId::new("logo"),
+                scene_id: None,
+                visible: false,
+            },
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("main"),
+                camera: Some(jstream_protocol::SceneCamera::framing(canvas)),
+            },
+            Edit::FilterAdd {
+                owner: FilterOwner::Scene {
+                    scene_id: SceneId::new("main"),
+                },
+                chain: FilterChain::Video,
+                filter_id: FilterId::new("mirror"),
+                kind: "floor_reflection".into(),
+                settings: [
+                    ("floor_y_px", serde_json::json!(30.0)),
+                    ("strength", serde_json::json!(1.0)),
+                ]
+                .into_iter()
+                .collect(),
+                enabled: Some(true),
+                index: None,
+            },
+        ];
+        for (id, at) in [("left", left), ("right", right)] {
+            edits.push(Edit::SourceCreate {
+                source_id: SourceId::new(id),
+                name: id.into(),
+                kind: SourceKind::Builtin {
+                    kind: "display".into(),
+                },
+                settings: Default::default(),
+                duplicated_from: None,
+            });
+            edits.push(Edit::ItemAdd {
+                scene_id: SceneId::new("main"),
+                item_id: ItemId::new(id),
+                source_id: SourceId::new(id),
+                transform: None,
+                geometry: Some(at),
+                opacity: None,
+                blend: None,
+            });
+        }
+        apply(&mut graph, edits);
+        let kind = jstream_sources::ModelKind::new();
+        let blank = Frame::new(1, 1, &[0, 0, 0, 255], 4).expect("1x1");
+        let block = |shape: &str, color: &str| {
+            let mut settings: jstream_protocol::Settings = kind
+                .descriptor()
+                .params
+                .iter()
+                .map(|p| (p.id.clone(), p.default.clone()))
+                .collect();
+            settings.insert(String::from("shape"), serde_json::json!(shape));
+            settings.insert(String::from("color"), serde_json::json!(color));
+            let model = kind
+                .create(&settings, &jstream_sources::Context::default())
+                .expect("a model");
+            blank.clone().with_model(model.model())
+        };
+        let grey =
+            Frame::new(16, 9, &[64, 64, 64, 255].repeat(16 * 9), 2).expect("invariant: 16x9 RGBA8");
+        let points: Vec<(u32, u32)> = (0..CANVAS.1)
+            .flat_map(|y| (0..CANVAS.0).map(move |x| (x, y)))
+            .collect();
+        let (red, green) = (block("cube", "#ff2020"), block("cylinder", "#20ff40"));
+        let draw = |graph: &Graph| {
+            let shot = snapshot::plan_with(
+                graph,
+                Some(&SceneId::new("main")),
+                None,
+                &mut |id| {
+                    Some(Look::frame(
+                        match id.as_str() {
+                            "left" => red.clone(),
+                            "right" => green.clone(),
+                            _ => grey.clone(),
+                        },
+                        None,
+                    ))
+                },
+                &FilterAssets::default(),
+            )
+            .shot;
+            let _gpu = crate::tests::one_gpu_test_at_a_time();
+            let mut compositor = gpu()?;
+            let mut cache = ResourceCache::new();
+            let mut chains = Chains::default();
+            let read = draw_points(
+                &mut compositor,
+                (&mut cache, &mut chains),
+                (&shot, &LiveParams::default()),
+                &points,
+            );
+            Some((read, chains.mirrored_model_draws.get()))
+        };
+        let Some((mirrored, draws)) = draw(&graph) else {
+            return;
+        };
+        if let Some(dir) = std::env::var_os("JSTREAM_DUMP_SSR") {
+            let bytes: Vec<u8> = mirrored.iter().flatten().copied().collect();
+            std::fs::write(std::path::Path::new(&dir).join("mirror"), bytes).expect("dump");
+        }
+        assert_eq!(draws, 2, "both models drawn in the mirror's shared pass");
+        let pixel = |x: u32, y: u32| mirrored[(y * CANVAS.0 + x) as usize];
+        let (under_red, under_green, bare) = (pixel(20, 35), pixel(42, 35), pixel(5, 35));
+        assert!(
+            under_red[0] > under_red[1] + 120,
+            "the red block is mirrored under it: {under_red:?}"
+        );
+        assert!(
+            under_green[1] > under_green[0] + 120,
+            "the green block is mirrored under it: {under_green:?}"
+        );
+        assert_eq!(bare, [64, 64, 64, 255], "the floor away from them is grey");
+        // Above the floor the mirror changes nothing.
+        let mut plain = graph.clone();
+        apply(
+            &mut plain,
+            vec![Edit::FilterSetEnabled {
+                owner: FilterOwner::Scene {
+                    scene_id: SceneId::new("main"),
+                },
+                filter_id: FilterId::new("mirror"),
+                enabled: false,
+            }],
+        );
+        let (unmirrored, none) = draw(&plain).expect("an adapter");
+        assert_eq!(none, 0, "no mirror without the filter");
+        for (at, (a, b)) in mirrored.iter().zip(&unmirrored).enumerate() {
+            let (x, y) = (at as u32 % CANVAS.0, at as u32 / CANVAS.0);
+            assert!(
+                a == b || y >= 30,
+                "({x}, {y}) changed: {a:?}, without {b:?}"
+            );
+        }
     }
 
     /// ADR-0170 decision 4, end to end: a mirror-smooth metal block, a model lit by its

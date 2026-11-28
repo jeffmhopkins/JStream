@@ -1,12 +1,12 @@
 <!-- @doc
 id = "ADR-0263"
-title = "Models that reflect their scene share its pass"
+title = "Reflections draw a scene's models in one shared pass"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0263: Models that reflect their scene share its pass
+# ADR-0263: Reflections draw a scene's models in one shared pass
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
@@ -28,15 +28,25 @@ and in memory, and it changed how the models' edges looked when the switch was t
 The private layer already draws its surface in the same pass as its colour, as extra
 targets that only the opaque shading writes. The shared pass can do the same.
 
+The other two reflections drew each model on its own too. A floor's mirror
+([ADR-0151](0151-the-rest-of-richer-3d-scenes.md) decision 4) drew every model into a
+mirrored layer of the canvas's size, multisampled, and composited those layers with the
+cards by their centres; a model that shared the scene pass has no layer of its own to be
+matched with, so the mirror left it out altogether. A reflection probe's face
+([ADR-0170](0170-generic-reflections-and-3d-rendering-switches.md) decision 3) drew every
+model into a layer of the face's size and composited those by their centres, so one
+model never hid part of another inside a capture.
+
 R-DOC-009 lets an accepted record change only by a new one, so this record restates
-ADR-0259 with decision 1 changed and decision 9 added.
+ADR-0259 with decision 1 changed and decisions 9 and 10 added.
 
 <a id="decision"></a>
 ## Decision
 **Models in a 3D scene that can share it are drawn into the scene's colour and depth, in
 one pass, not into a layer each, and only an item that is fully drawn with the `normal`
 blend writes that depth. A model that reflects its scene shares the pass too, which
-writes the scene's surface buffer as it shades.**
+writes the scene's surface buffer as it shades, and a floor's mirror and a probe's face
+draw their models the same way.**
 [ADR-0259](0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md) is
 superseded. There is still no scene or camera option.
 
@@ -93,6 +103,16 @@ superseded. There is still no scene or camera option.
    of its own) goes into the buffer afterwards as before, merged or drawn again, and is
    kept only where it is nearer than what the buffer holds: the buffer's own `1 / w` is
    the depth it starts from. The reflections read the buffer as they did.
+10. **Mirrors and probe faces.** A floor's mirror draws the models that share the scene
+    pass in one shared pass of its own through the mirrored camera, cut at the floor,
+    with their items' opacity and blend; a model that keeps its layer is mirrored into a
+    layer as before. A probe's face draws every model the scene shows in one shared pass
+    through the face's camera. In both, the cards are composited over the models after,
+    tested against that pass's depth, and the whole draw stays in linear light, as the
+    scene's own does. A model is placed there as its layer would be, whether or not the
+    scene pass drew that layer. The compositor keeps the scene depth of the last two
+    sizes it drew, so a frame that draws the canvas and a probe's face doesn't make one
+    again for each.
 
 A 2D scene is unchanged.
 
@@ -106,7 +126,9 @@ A 2D scene is unchanged.
   the pass: no layer, depth and three surface layers of the canvas's size for each
   reflecting model, no second shading of one for the buffer, and no merge of each into
   it. The switch changes the picture only where a reflection is found, not the models'
-  edges.
+  edges. A floor mirrors a model that shares the scene pass, which it used to leave out,
+  and neither a mirror nor a probe keeps a layer for each model. Models occlude one
+  another per pixel in a mirror and in a capture.
 - **Harder:** a faded model's own surfaces do not hide each other while it fades: its
   primitives are sorted by their centres, so a part of it behind another part can show
   through until it is fully drawn again. The shared pass is one sample, so a slanted edge
@@ -123,7 +145,8 @@ A 2D scene is unchanged.
   describes is the private one. At a reflecting surface beside a model that hides it, the
   reflections' resolve no longer weighs in the hidden surface behind that model, which the
   buffer no longer holds: the found reflection there can be a little stronger along the
-  hiding model's edge. A faded model that reflects is still shaded a second time for the
+  hiding model's edge. A mirror's and a probe's models are one sample, where a mirrored
+  model's layer was multisampled. A faded model that reflects is still shaded a second time for the
   buffer, and the buffer's depth is set from it in one full-screen pass first.
 - **Not decided here:** a multisampled scene target whose colour and depth resolve into
   the single-sample ones the cards and the filters read; sorting transparent fragments

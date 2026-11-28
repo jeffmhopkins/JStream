@@ -388,10 +388,6 @@ fn capture(
         cache.layer(compositor, key, face, face)?;
     }
     let models = pass_models((&*cache, &*chains), shot, pass, (at, size), live, main);
-    for shown in &models {
-        let key = GpuKey::ProbeModel(shown.scene.clone(), shown.item.clone());
-        cache.layer(compositor, &key, face, face)?;
-    }
     let cache = &*cache;
     let mut items = Vec::new();
     if fill_items(
@@ -431,60 +427,66 @@ fn capture(
         if let Some(light) = super::arrival_light((shot, cache, chains), scene_id, at, live) {
             lights.push(light);
         }
+        // Every model the scene shows, in one pass with one depth through this face's
+        // camera, lit as it is but unshadowed (ADR-0263): one model hides another
+        // where it is nearer, and no model needs a layer of the face's size.
+        let mut drives = Vec::with_capacity(models.len());
+        let mut pictures = Vec::with_capacity(models.len());
         for shown in &models {
-            let Some(target) =
-                cache.get(&GpuKey::ProbeModel(shown.scene.clone(), shown.item.clone()))
-            else {
-                continue;
-            };
             pose(compositor, shown.model, shown.shown);
-            let (drives, driving) = crate::sourced::materials(
+            drives.push(crate::sourced::materials(
                 shot.source_drives(shown.item),
                 |m, own| shot.source_value(shown.item, m, at, own),
                 |m| shot.tint(shown.item, m),
-            );
-            let (textures, reflection) = super::model_maps(shot, cache, shown.source, shown.shown);
-            let lit = shown.shown.lighting == jstream_media::model::Lighting::Scene;
-            compositor.draw_model(
-                &jstream_render::ModelDraw {
-                    model: shown.model,
-                    geometry: shown.geometry,
-                    camera: Some(*camera),
-                    lighting: shown.shown.lighting,
-                    lights: lit.then_some(lights.as_slice()),
-                    shadows: &[],
-                    environment: if lit { environment } else { None },
-                    floor: None,
-                    materials: &drives[..driving],
-                    textures: &textures,
-                    reflection,
-                    // A capture never reads a probe, so it never reads itself.
-                    probe: None,
-                },
-                target,
-            )?;
+            ));
+            pictures.push(super::model_maps(shot, cache, shown.source, shown.shown));
         }
+        let shared: Vec<jstream_render::SharedModel<'_>> = models
+            .iter()
+            .enumerate()
+            .map(|(n, shown)| {
+                let lit = shown.shown.lighting == jstream_media::model::Lighting::Scene;
+                jstream_render::SharedModel {
+                    draw: jstream_render::ModelDraw {
+                        model: shown.model,
+                        geometry: shown.geometry,
+                        camera: Some(*camera),
+                        lighting: shown.shown.lighting,
+                        lights: lit.then_some(lights.as_slice()),
+                        shadows: &[],
+                        environment: if lit { environment } else { None },
+                        floor: None,
+                        materials: &drives[n].0[..drives[n].1],
+                        textures: &pictures[n].0,
+                        reflection: pictures[n].1,
+                        // A capture never reads a probe, so it never reads itself.
+                        probe: None,
+                    },
+                    opacity: shown.opacity,
+                    blend: shown.blend,
+                    reflects: false,
+                }
+            })
+            .collect();
+        #[cfg(test)]
+        chains
+            .probe_model_draws
+            .set(chains.probe_model_draws.get() + shared.len() as u64);
         seen.clear();
         for item in &items {
-            // An item without a camera isn't in the scene's space.
-            if item.camera.is_none() {
+            // An item without a camera isn't in the scene's space, and a model is in
+            // the models' pass.
+            let model = models.iter().any(|shown| {
+                cache
+                    .get(shown.layer)
+                    .is_some_and(|image| image.texture() == item.image.texture())
+            });
+            if item.camera.is_none() || model {
                 continue;
             }
-            let image = models
-                .iter()
-                .find(|shown| {
-                    cache
-                        .get(shown.layer)
-                        .is_some_and(|image| image.texture() == item.image.texture())
-                })
-                .and_then(|shown| {
-                    cache.get(&GpuKey::ProbeModel(shown.scene.clone(), shown.item.clone()))
-                })
-                .unwrap_or(item.image);
             seen.push(Item {
-                image,
+                image: item.image,
                 camera: Some(*camera),
-                // A model's depth is drawn through the scene's camera, not this face's.
                 depth: None,
                 ..*item
             });
@@ -492,7 +494,24 @@ fn capture(
         let Some(target) = cache.get(&faces[i]) else {
             return Ok(false);
         };
-        compositor.render_into(&scene(face_size, Color::TRANSPARENT, &seen), target)?;
+        let cards = scene(face_size, Color::TRANSPARENT, &seen);
+        if shared.is_empty() {
+            compositor.render_into(&cards, target)?;
+        } else {
+            // In linear light, as the scene's own shared pass draws.
+            let encoded = compositor.blending() == jstream_protocol::Blending::Srgb;
+            if encoded {
+                compositor.set_blending(jstream_protocol::Blending::Linear);
+            }
+            let drawn = compositor
+                .draw_shared_models(target, &shared)
+                .and_then(|()| compositor.render_over(&cards, target));
+            if encoded {
+                compositor.set_blending(jstream_protocol::Blending::Srgb);
+            }
+            drawn?;
+            target.mark_everywhere();
+        }
         run.drawn += 1;
     }
     if run.drawn < 6 {

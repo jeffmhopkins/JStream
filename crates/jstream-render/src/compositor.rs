@@ -257,6 +257,10 @@ pub struct Compositor {
     /// ([`crate::Item::depth`]); `None` for a scene that doesn't. Kept between scenes of
     /// one size.
     scene_depth: Option<SceneDepth>,
+    /// The scene depth of the size drawn before the current one, kept so a frame that
+    /// draws two sizes of 3D pass (its canvas and a reflection probe's faces) doesn't make
+    /// one again for each.
+    spare_scene_depth: Option<SceneDepth>,
     /// Whether the scene [`Self::load`] prepared draws with `scene_depth`.
     depth_on: bool,
     /// The next composite loads the target's colour and depth instead of clearing
@@ -2416,6 +2420,7 @@ impl Compositor {
             composite_shader: composite_shader_kept,
             depth_pipelines: None,
             scene_depth: None,
+            spare_scene_depth: None,
             depth_on: false,
             resume: false,
             blending: Blending::Linear,
@@ -3125,6 +3130,14 @@ impl Compositor {
     /// Makes the depth pipelines once, and a depth target of `width` by `height`.
     fn ensure_scene_depth(&mut self, width: u32, height: u32) {
         self.ensure_depth_pipelines();
+        if self
+            .scene_depth
+            .as_ref()
+            .is_some_and(|depth| depth.size == (width, height))
+        {
+            return;
+        }
+        std::mem::swap(&mut self.scene_depth, &mut self.spare_scene_depth);
         if self
             .scene_depth
             .as_ref()

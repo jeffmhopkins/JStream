@@ -4548,8 +4548,6 @@ pub(crate) enum GpuKey {
     /// One of the six square faces a scene's probe captures, before they are resampled
     /// into its [`GpuKey::ProbeMap`].
     ProbeFace(SceneId, u8),
-    /// A model item drawn through a probe's face camera, for that face.
-    ProbeModel(SceneId, ItemId),
     /// A 3D model item's own view depth, through its scene's camera (ADR-0107 decision
     /// 7): what the scene's pass tests the items after it against.
     ModelDepth(SceneId, ItemId),
@@ -9225,6 +9223,9 @@ struct PassModel<'s> {
     shown: &'s jstream_sources::ShownModel,
     /// Where it is placed in the scene now.
     geometry: ItemGeometry,
+    /// Its item's opacity and blend now.
+    opacity: f32,
+    blend: BlendMode,
     /// The source that shows it.
     source: &'s SourceId,
 }
@@ -9246,14 +9247,21 @@ fn pass_models<'s>(
         let Some((scene_id, item_id)) = layer.image.boxed_item() else {
             continue;
         };
-        let Some(geometry) =
-            layer_item(layer, (cache, chains), shot, (at, size), live, Some(camera)).and_then(
-                |item| match item.placement {
-                    Placement::Layer(geometry) => Some(geometry),
-                    _ => None,
-                },
-            )
-        else {
+        // Placed as its layer would be, whether or not that layer is there: a model the
+        // scene pass draws with others has none (ADR-0263).
+        let extent = cache.get(&layer.image).map(jstream_render::Image::extent);
+        let Some((geometry, opacity, blend)) = layer_pose(
+            layer,
+            (cache, chains),
+            shot,
+            (at, size),
+            (live, extent),
+            Some(camera),
+        )
+        .and_then(|posed| match posed.placement {
+            Placement::Layer(geometry) => Some((geometry, posed.opacity, posed.blend)),
+            _ => None,
+        }) else {
             continue;
         };
         let Some((model, shown, source)) =
@@ -9280,6 +9288,8 @@ fn pass_models<'s>(
             model,
             shown,
             geometry,
+            opacity,
+            blend,
             source,
         });
     }
@@ -9318,7 +9328,14 @@ fn draw_reflection(
     // pass places for it.
     let size = [width as f32, height as f32];
     let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
+    // The models the scene pass draws together are drawn together in the mirror too, in
+    // one mirrored pass with one depth, rather than into a layer each (ADR-0263).
+    let mut sharing: Vec<PassModel<'_>> = Vec::new();
     for shown in pass_models((&*cache, chains), shot, pass, (at, size), live, camera) {
+        if model_layer_shares(shot, shown.layer, Some(camera)) {
+            sharing.push(shown);
+            continue;
+        }
         pose(compositor, shown.model, shown.shown);
         let (drives, driving) = crate::sourced::materials(
             shot.source_drives(shown.item),
@@ -9368,6 +9385,14 @@ fn draw_reflection(
         let Some(_) = item.camera else {
             continue;
         };
+        // A sharing model is in the mirror's shared pass, not its (empty) layer.
+        if sharing.iter().any(|shown| {
+            cache
+                .get(shown.layer)
+                .is_some_and(|image| image.texture() == item.image.texture())
+        }) {
+            continue;
+        }
         // A card lying in the floor, or below it, would hide what stands on it from the
         // mirrored camera, which looks up at the floor from under it.
         if let Placement::Geometry(geometry) = item.placement
@@ -9399,7 +9424,19 @@ fn draw_reflection(
         return Ok(None);
     };
     let seen = scene(canvas, Color::TRANSPARENT, &mirror);
-    compositor.render_into(&seen, target)?;
+    if sharing.is_empty() {
+        compositor.render_into(&seen, target)?;
+    } else {
+        draw_mirrored_shared(
+            compositor,
+            (&*cache, chains),
+            (shot, at),
+            pass,
+            &sharing,
+            (mirrored, floor, lights),
+            (live, &seen),
+        )?;
+    }
     draw_view_depth(
         compositor,
         (&*cache, chains),
@@ -9409,6 +9446,87 @@ fn draw_reflection(
         (live, Some((mirrored, false, Some(floor)))),
     )?;
     Ok(Some((image_key, depth_key, floor)))
+}
+
+/// Draws `shown`, the sharing models of `pass`, with their items' opacity and blend,
+/// through the `mirrored` camera into the scene's
+/// [`GpuKey::Reflection`] in one shared pass (ADR-0263), cut at the floor and lit as
+/// each is but unshadowed, as [`draw_reflection`] draws a model of its own. The pass
+/// clears the picture, and the mirror's cards `seen` are composited over it, tested
+/// against its depth. Like the scene's own shared pass it draws in linear light,
+/// whatever the canvas blends in.
+///
+/// # Errors
+/// What the compositor reports for the pass.
+fn draw_mirrored_shared(
+    compositor: &mut Compositor,
+    (cache, chains): (&ResourceCache<GpuKey>, &Chains),
+    (shot, at): (&Shot, MediaTime),
+    pass: &Pass,
+    shown: &[PassModel<'_>],
+    (mirrored, floor, lights): (SceneCamera, f32, &[jstream_render::SceneLight]),
+    (live, seen): (&LiveParams, &Scene<'_>),
+) -> Result<(), RenderError> {
+    let Some(target) = cache.get(&GpuKey::Reflection(pass.scene.clone())) else {
+        return Ok(());
+    };
+    let environment = scene_environment((shot, cache, chains), &pass.scene, at, live).0;
+    let mut drives = Vec::with_capacity(shown.len());
+    let mut pictures = Vec::with_capacity(shown.len());
+    for model in shown {
+        pose(compositor, model.model, model.shown);
+        drives.push(crate::sourced::materials(
+            shot.source_drives(model.item),
+            |m, own| shot.source_value(model.item, m, at, own),
+            |m| shot.tint(model.item, m),
+        ));
+        pictures.push(model_maps(shot, cache, model.source, model.shown));
+    }
+    let shared: Vec<jstream_render::SharedModel<'_>> = shown
+        .iter()
+        .enumerate()
+        .map(|(i, model)| {
+            let lit = model.shown.lighting == Lighting::Scene;
+            jstream_render::SharedModel {
+                draw: jstream_render::ModelDraw {
+                    model: model.model,
+                    geometry: model.geometry,
+                    camera: Some(mirrored),
+                    lighting: model.shown.lighting,
+                    lights: lit.then_some(lights),
+                    shadows: &[],
+                    environment,
+                    // Only what stands above the floor is reflected in it.
+                    floor: Some(floor),
+                    materials: &drives[i].0[..drives[i].1],
+                    textures: &pictures[i].0,
+                    reflection: pictures[i].1,
+                    probe: None,
+                },
+                opacity: model.opacity,
+                blend: model.blend,
+                reflects: false,
+            }
+        })
+        .collect();
+    #[cfg(test)]
+    chains
+        .mirrored_model_draws
+        .set(chains.mirrored_model_draws.get() + shared.len() as u64);
+    let encoded = compositor.blending() == Blending::Srgb;
+    if encoded {
+        compositor.set_blending(Blending::Linear);
+    }
+    let drawn = compositor
+        .draw_shared_models(target, &shared)
+        .and_then(|()| compositor.render_over(seen, target));
+    if encoded {
+        compositor.set_blending(Blending::Srgb);
+    }
+    drawn?;
+    // The models can cover any texel, so a filter reads the whole picture.
+    target.mark_everywhere();
+    Ok(())
 }
 
 /// `camera` mirrored in the floor `y = floor` (ADR-0151 decision 4), as a right-handed
