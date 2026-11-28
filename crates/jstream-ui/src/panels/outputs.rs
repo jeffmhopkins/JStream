@@ -55,10 +55,18 @@ pub struct OutputRow {
     /// Whether the engine says publishing sends the stream key unencrypted
     /// (`output.status`'s `cleartext`, from 0.37).
     pub cleartext: bool,
+    /// The file the output records to while it runs (`output.status`'s and the active
+    /// `output.state_changed`'s `recording_file`, from 0.201): a folder output's start
+    /// picks a new one each time (ADR-0262).
+    pub recording_file: Option<String>,
+    /// The engine's own recordings folder, which a folder output with an empty folder
+    /// records into (`output.status`'s `recordings_folder`, from 0.201). `None` from an
+    /// older engine or one with no folder of its own.
+    pub recordings_folder: Option<String>,
 }
 
 /// What `output.status` reports that the panel shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     /// Whether it runs.
     pub state: OutputState,
@@ -66,6 +74,10 @@ pub struct Status {
     pub key_set: bool,
     /// Whether publishing sends the stream key unencrypted.
     pub cleartext: bool,
+    /// The file a running recording writes.
+    pub recording_file: Option<String>,
+    /// The engine's own recordings folder, for a `record` output.
+    pub recordings_folder: Option<String>,
 }
 
 /// The outputs, encoder profiles and video mixes at one revision, with each output's
@@ -108,12 +120,16 @@ pub async fn load(control: &dyn Control) -> Result<Snapshot, String> {
             state,
             key_set,
             cleartext,
+            recording_file,
+            recordings_folder,
         } = status(control, &info.output_id).await?;
         rows.push(OutputRow {
             info,
             state,
             key_set,
             cleartext,
+            recording_file,
+            recordings_folder,
         });
     }
     Ok(Snapshot {
@@ -130,8 +146,9 @@ pub async fn load(control: &dyn Control) -> Result<Snapshot, String> {
     })
 }
 
-/// One output's runtime state, whether its stream key is set, and whether publishing
-/// sends that key unencrypted (`output.status`).
+/// One output's runtime state, whether its stream key is set, whether publishing
+/// sends that key unencrypted, and for a recording its file and the engine's own
+/// recordings folder (`output.status`).
 pub async fn status(control: &dyn Control, output_id: &OutputId) -> Result<Status, String> {
     let query_status = Query::OutputStatus {
         output_id: output_id.clone(),
@@ -141,11 +158,15 @@ pub async fn status(control: &dyn Control, output_id: &OutputId) -> Result<Statu
             state,
             key_set,
             cleartext,
+            recording_file,
+            recordings_folder,
             ..
         } => Ok(Status {
             state,
             key_set,
             cleartext,
+            recording_file,
+            recordings_folder,
         }),
         other => Err(unexpected("output.status", other.name())),
     }
@@ -232,6 +253,19 @@ fn describe(error: &ControlError) -> String {
     error.to_string()
 }
 
+/// The create form's help under a folder recording's folder: where an empty folder
+/// records, the engine's own folder when it is known (`own_folder`).
+pub fn record_help(own_folder: Option<&str>) -> String {
+    let empty = own_folder.map_or_else(
+        || "the engine's own recordings folder".to_owned(),
+        |own| format!("the engine's own folder, {own}"),
+    );
+    format!(
+        "On the engine's machine. Each recording is a new file, named for when it starts. \
+         Leave it empty for {empty}."
+    )
+}
+
 /// A query answered with another query's result.
 fn unexpected(asked: &str, got: &str) -> String {
     format!("the engine answered `{asked}` with `{got}`")
@@ -243,7 +277,8 @@ pub enum NewKind {
     /// A stream to an RTMP(S) server.
     Rtmp,
     /// A recording into a folder on the engine's machine: a new, timestamped file each
-    /// start (ADR-0262). An empty folder is the engine's own, `JStream` in Videos.
+    /// start (ADR-0262). An empty folder is the engine's own, which `output.status`
+    /// names (`recordings_folder`).
     Record,
     /// A recording to one file, as a client older than protocol 0.200 made it. The
     /// form never offers it; an existing one is edited as it is.
@@ -550,8 +585,10 @@ pub fn duplicate_edits(
     Some(edits)
 }
 
-/// What an output is and where it sends, in a line.
-pub fn describe_kind(kind: &OutputKind) -> String {
+/// What an output is and where it sends, in a line. `own_folder` is the engine's own
+/// recordings folder, as `output.status` reports it, which a folder output with an
+/// empty folder records into; without it the line names no platform's folder.
+pub fn describe_kind(kind: &OutputKind, own_folder: Option<&str>) -> String {
     match kind {
         OutputKind::Rtmp {
             target: RtmpTarget::Generic { url },
@@ -559,7 +596,10 @@ pub fn describe_kind(kind: &OutputKind) -> String {
         OutputKind::Rtmp { .. } => "Stream (a target this page doesn't know)".into(),
         OutputKind::Record {
             path, folder: true, ..
-        } if path.is_empty() => "Record into the JStream folder in Videos".into(),
+        } if path.is_empty() => own_folder.map_or_else(
+            || "Record into the engine's own recordings folder".into(),
+            |own| format!("Record into {own}"),
+        ),
         OutputKind::Record {
             path, folder: true, ..
         } => format!("Record into {path}"),
@@ -787,10 +827,10 @@ pub fn target_of(kind: &OutputKind) -> String {
 }
 
 /// Where an output sends, short enough for its row: the server's host, the
-/// recording's folder or file name ("Videos" for the engine's own folder), or "Webcam"
-/// for the virtual camera. The full URL or path is
-/// in the row's tooltip and its settings.
-pub fn target_summary(kind: &OutputKind) -> String {
+/// recording's folder or file name (for the engine's own folder, the last name of
+/// `own_folder`, as `output.status` reports it, else "Recordings"), or "Webcam" for
+/// the virtual camera. The full URL or path is in the row's tooltip and its settings.
+pub fn target_summary(kind: &OutputKind, own_folder: Option<&str>) -> String {
     match kind {
         OutputKind::Rtmp {
             target: RtmpTarget::Generic { url },
@@ -806,14 +846,37 @@ pub fn target_summary(kind: &OutputKind) -> String {
         OutputKind::Rtmp { .. } => "Stream".into(),
         OutputKind::Record {
             path, folder: true, ..
-        } if path.is_empty() => "Videos".into(),
-        OutputKind::Record { path, .. } => path
-            .rsplit(['/', '\\'])
-            .find(|part| !part.is_empty())
-            .unwrap_or(path)
-            .to_owned(),
+        } if path.is_empty() => own_folder.map_or_else(|| "Recordings".into(), last_name),
+        OutputKind::Record { path, .. } => last_name(path),
         OutputKind::VirtualCam => "Webcam".into(),
         _ => "Unknown kind".into(),
+    }
+}
+
+/// A path's last name: `show.mp4` of `/home/me/Videos/show.mp4`, `JStream` of
+/// `C:\\Users\\me\\Videos\\JStream\\`. A path with no name is itself.
+pub fn last_name(path: &str) -> String {
+    path.rsplit(['/', '\\'])
+        .find(|part| !part.is_empty())
+        .unwrap_or(path)
+        .to_owned()
+}
+
+/// The engine's own recordings folder, as any `record` output's status reported it
+/// (`output.status`'s `recordings_folder`, from 0.201). `None` from an older engine, one
+/// with no folder of its own, or before a `record` output exists.
+pub fn own_folder<'a>(rows: impl IntoIterator<Item = &'a OutputRow>) -> Option<String> {
+    rows.into_iter()
+        .find_map(|row| row.recordings_folder.clone())
+}
+
+/// What a row's tooltip says: [`describe_kind`], and while it records, the file it
+/// writes now.
+pub fn describe_row(row: &OutputRow) -> String {
+    let kind = describe_kind(&row.info.kind, row.recordings_folder.as_deref());
+    match &row.recording_file {
+        Some(file) if is_running(row.state) => format!("{kind}\nWriting {file}"),
+        _ => kind,
     }
 }
 
@@ -1300,12 +1363,16 @@ impl Panel {
             state,
             key_set,
             cleartext,
+            recording_file,
+            recordings_folder,
         } = status(&*session.control, &output_id).await?;
         self.rows.try_update(|rows| {
             if let Some(row) = rows.get_mut(&output_id) {
                 row.state = state;
                 row.key_set = key_set;
                 row.cleartext = cleartext;
+                row.recording_file = recording_file;
+                row.recordings_folder = recordings_folder;
             }
         });
         if let Some(keys_changed) = self.keys_changed {
@@ -1411,13 +1478,22 @@ pub fn Outputs() -> impl IntoView {
             while let Some(event) = events.next().await {
                 match event {
                     Event::StateChanged { .. } | Event::EventsDropped { .. } => panel.reload(),
-                    Event::OutputStateChanged { output_id, state } => {
+                    Event::OutputStateChanged {
+                        output_id,
+                        state,
+                        recording_file,
+                    } => {
                         panel.state_events.try_update_value(|n| *n += 1);
                         let known = panel
                             .rows
                             .try_update(|rows| match rows.get_mut(&output_id) {
                                 Some(row) => {
                                     row.state = state;
+                                    // A recording names its new file when it goes
+                                    // active; a stop or another state clears it.
+                                    if state == OutputState::Active || !is_running(state) {
+                                        row.recording_file = recording_file;
+                                    }
                                     true
                                 }
                                 None => false,
@@ -1698,7 +1774,11 @@ fn OutputLine(panel: Panel, output_id: OutputId) -> impl IntoView {
     let summary = move || {
         row.with(|row| {
             row.as_ref().map(|row| {
-                let target = target_summary(&row.info.kind);
+                // A running recording shows the file it writes now (ADR-0262).
+                let target = match &row.recording_file {
+                    Some(file) if is_running(row.state) => last_name(file),
+                    _ => target_summary(&row.info.kind, row.recordings_folder.as_deref()),
+                };
                 if matches!(row.info.kind, OutputKind::VirtualCam) {
                     target
                 } else {
@@ -1711,7 +1791,7 @@ fn OutputLine(panel: Panel, output_id: OutputId) -> impl IntoView {
             })
         })
     };
-    let full = move || row.with(|row| row.as_ref().map(|row| describe_kind(&row.info.kind)));
+    let full = move || row.with(|row| row.as_ref().map(describe_row));
     let warning = move || row.with(|row| row.as_ref().and_then(cleartext_warning));
     let count = move || row.with(|r| r.as_ref().map_or(0, |r| fx_count(&r.info.filters)));
     let live = {
@@ -1998,6 +2078,8 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
     };
     let can_send =
         move || !busy.get() && !gone() && draft.with(OutputDraft::ready) && named_wrong().is_none();
+    // The engine's own recordings folder, as a `record` output's status reported it.
+    let own = move || panel.rows.with(|rows| own_folder(rows.values()));
 
     // The title names the dialog, and the subtitle the output (UI-DESIGN › Dialogs).
     let title = if is_new {
@@ -2017,7 +2099,7 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
                     |row| {
                         format!(
                             "{output_id} · {} · {}",
-                            describe_kind(&row.info.kind),
+                            describe_row(row),
                             state_label(row.state)
                         )
                     },
@@ -2131,9 +2213,9 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
                                             on:input=set_target
                                             disabled=running
                                             placeholder=move || match kind() {
-                                                NewKind::Record => "Videos › JStream",
-                                                NewKind::RecordFile => "/home/me/Videos/show.mp4",
-                                                NewKind::Rtmp | NewKind::VirtualCam => "rtmps://live.example.com/app",
+                                                NewKind::Record => own().unwrap_or_else(|| "The engine's own recordings folder".into()),
+                                                NewKind::RecordFile => "/home/me/Videos/show.mp4".into(),
+                                                NewKind::Rtmp | NewKind::VirtualCam => "rtmps://live.example.com/app".into(),
                                             }
                                         />
                                         <Show when=move || kind() == NewKind::Record && !running()>
@@ -2165,10 +2247,10 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
                                     </span>
                                     <p class="help">
                                         {move || match (running(), kind()) {
-                                            (true, _) => "Stop the output to change where it sends.",
-                                            (false, NewKind::Record) => "On the engine's machine. Each recording is a new file, named for when it starts. Leave it empty for the JStream folder in Videos.",
-                                            (false, NewKind::RecordFile) => "On the engine's machine.",
-                                            (false, _) => "Without the stream key.",
+                                            (true, _) => "Stop the output to change where it sends.".to_owned(),
+                                            (false, NewKind::Record) => record_help(own().as_deref()),
+                                            (false, NewKind::RecordFile) => "On the engine's machine.".to_owned(),
+                                            (false, _) => "Without the stream key.".to_owned(),
                                         }}
                                     </p>
                                 </div>
@@ -2531,6 +2613,8 @@ mod tests {
             state,
             key_set,
             cleartext: true,
+            recording_file: None,
+            recordings_folder: None,
         }
     }
 
@@ -2600,7 +2684,7 @@ mod tests {
         );
         assert!(go_live_targets(&loaded.outputs).is_empty());
         assert_eq!(
-            describe_kind(&row.info.kind),
+            describe_kind(&row.info.kind, None),
             "Stream to rtmp://live.example.com/app"
         );
 
@@ -2788,7 +2872,7 @@ mod tests {
         let row = &loaded.outputs[0];
         assert_eq!(row.info.kind, OutputKind::VirtualCam);
         assert_eq!(
-            describe_kind(&row.info.kind),
+            describe_kind(&row.info.kind, None),
             "Virtual camera: the program as a webcam"
         );
         assert_eq!(start_blocker(row, Vcam::Registered), None);
@@ -2830,6 +2914,8 @@ mod tests {
             state: OutputState::Stopped,
             key_set: false,
             cleartext: false,
+            recording_file: None,
+            recordings_folder: None,
         };
         let parse = |value| Vcam::from_host(value);
         assert_eq!(parse(Some("registered")), Vcam::Registered);
@@ -3128,45 +3214,71 @@ mod tests {
             target: RtmpTarget::Generic { url: url.into() },
         };
         assert_eq!(
-            target_summary(&url("rtmps://live.example.com/app")),
+            target_summary(&url("rtmps://live.example.com/app"), None),
             "live.example.com"
         );
         assert_eq!(
-            target_summary(&url("rtmp://127.0.0.1:1935/live")),
+            target_summary(&url("rtmp://127.0.0.1:1935/live"), None),
             "127.0.0.1:1935"
         );
-        assert_eq!(target_summary(&url("odd")), "odd");
+        assert_eq!(target_summary(&url("odd"), None), "odd");
         let record = |path: &str| OutputKind::Record {
             path: path.into(),
             container: RecordContainer::Mp4,
             folder: false,
         };
         assert_eq!(
-            target_summary(&record("/home/me/Videos/show.mp4")),
+            target_summary(&record("/home/me/Videos/show.mp4"), None),
             "show.mp4"
         );
-        assert_eq!(target_summary(&record("C:\\Videos\\show.mp4")), "show.mp4");
+        assert_eq!(
+            target_summary(&record("C:\\Videos\\show.mp4"), None),
+            "show.mp4"
+        );
         let folder = |path: &str| OutputKind::Record {
             path: path.into(),
             container: RecordContainer::Mp4,
             folder: true,
         };
-        assert_eq!(target_summary(&folder("")), "Videos");
-        assert_eq!(target_summary(&folder("D:\\Shows\\")), "Shows");
+        // An empty folder is the engine's own (#1854): the row names the folder the
+        // engine reports, and without one names no platform's Videos or Movies.
+        assert_eq!(target_summary(&folder(""), None), "Recordings");
         assert_eq!(
-            describe_kind(&folder("")),
-            "Record into the JStream folder in Videos"
+            target_summary(&folder(""), Some("/Users/me/Movies/JStream")),
+            "JStream"
+        );
+        assert_eq!(target_summary(&folder("D:\\Shows\\"), None), "Shows");
+        assert_eq!(
+            describe_kind(&folder(""), None),
+            "Record into the engine's own recordings folder"
         );
         assert_eq!(
-            describe_kind(&folder("/srv/shows")),
+            describe_kind(&folder(""), Some("/Users/me/Movies/JStream")),
+            "Record into /Users/me/Movies/JStream"
+        );
+        assert_eq!(
+            describe_kind(&folder("/srv/shows"), Some("/Users/me/Movies/JStream")),
             "Record into /srv/shows"
+        );
+        for own in [None, Some("C:\\Users\\me\\Videos\\JStream")] {
+            for line in [
+                target_summary(&folder(""), own),
+                describe_kind(&folder(""), own),
+                super::record_help(own),
+            ] {
+                assert!(!line.contains("in Videos"), "{line}");
+            }
+        }
+        assert!(
+            super::record_help(Some("/Users/me/Movies/JStream"))
+                .ends_with("Leave it empty for the engine's own folder, /Users/me/Movies/JStream.")
         );
         assert_eq!(super::new_kind(&folder("")), Some(NewKind::Record));
         assert_eq!(
             super::new_kind(&record("/srv/show.mp4")),
             Some(NewKind::RecordFile)
         );
-        assert_eq!(target_summary(&OutputKind::VirtualCam), "Webcam");
+        assert_eq!(target_summary(&OutputKind::VirtualCam, None), "Webcam");
 
         let engine = MockEngine::new();
         let control = engine.connect();

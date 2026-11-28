@@ -415,7 +415,10 @@ covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src
 parameter type `object_poses` (`ParamType::ObjectPoses`), moves and turns each of the
 model's named objects on its own: an offset in the model's pixels and three angles about
 the object's centre, per name ([Kinds](#kinds),
-[ADR-0263](../../docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md)); 0.200 because a `record` output can name a folder (`folder`) that
+[ADR-0263](../../docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md)); 0.201 because `output.status` names the file a recording
+output writes while it runs (`recording_file`) and, for a `record` output, the engine's
+own recordings folder (`recordings_folder`), and `output.state_changed` names the file
+when a recording goes `active` ([Outputs](#outputs)); 0.200 because a `record` output can name a folder (`folder`) that
 each `output.start` records a new, timestamped file into, and an empty folder means the
 engine's own recordings folder ([Outputs](#outputs),
 [ADR-0262](../../docs/adr/0262-a-recording-output-records-into-a-folder.md)); 0.199 because a value binding can switch a filter on and off
@@ -1461,7 +1464,9 @@ A folder path follows the file rules above except that it may end in a separator
 a drive's root, and only a DOS device name is refused as its last segment. A recording
 output with no encoder profile records with the encoding of the last recording this
 engine made, which it keeps in its data folder, or the default before its first. A
-client older than 0.200 reads a folder output as a file output with that path. A `virtual_cam` output (0.18) has no fields: it offers the program
+client older than 0.200 reads a folder output as a file output with that path. While a
+recording runs, `output.status` names its file (`recording_file`, 0.201) and, for any
+`record` output, the engine's own folder (`recordings_folder`). A `virtual_cam` output (0.18) has no fields: it offers the program
 video to other apps on the engine's machine as a webcam, with no audio, at the canvas
 size it has when it starts and 30 fps. `output.start` fails with `action_failed` when
 the engine has no virtual camera, the camera isn't registered on the machine, or it
@@ -2177,8 +2182,13 @@ Queries read and never change `rev`. Those that read the collection state carry 
   publishing sends the stream key across the network unencrypted: a generic RTMP
   target whose URL is plain `rtmp://` to a host other than `localhost` or a loopback
   address (`OutputKind::sends_key_in_cleartext`; 0.37, missing it parses as `false`).
-  The engine still publishes; a client shows it as a warning. None of it is
-  collection state, so it carries no `rev`.
+  The engine still publishes; a client shows it as a warning. While a recording
+  output runs, `recording_file` is the absolute path of the file it writes, by its
+  finished name (a folder output's start picks a new `JStream_<date>_<time>.<ext>`
+  each time), and a `record` output's status carries `recordings_folder`, the engine's
+  own recordings folder that an empty folder `path` records into, so a client shows
+  the real path (0.201; both absent otherwise and from an older server). None of it
+  is collection state, so it carries no `rev`.
 - `kind.list` and `kind.describe {kind_id, source_id?}`: the kinds the engine describes, above.
   Not collection state, so no `rev`.
 - `studio.get`: the scene on program (`program_scene`) and on preview
@@ -2756,8 +2766,10 @@ After `welcome`, the server pushes every event to every client.
   matches it to its own response by `request_id`; there is no ordering promise between
   the two. Every other client re-reads what it shows. Since each batch adds exactly one
   to `rev`, a gap shows that an event was missed.
-- `output.state_changed {output_id, state}` reports runtime state, which is not part of
-  the collection, so it carries no `rev`.
+- `output.state_changed {output_id, state, recording_file?}` reports runtime state,
+  which is not part of the collection, so it carries no `rev`. When a recording output
+  goes `active` it names the file it writes, as `output.status`'s `recording_file`
+  does (0.201).
 - `studio.changed {program_scene?, preview_scene?, transition?, client_id, request_id?}`
   reports a new scene on program or preview, with the request that caused it: a
   `scene.switch`, a `studio.set_preview`, or a batch, undo or redo that created the
