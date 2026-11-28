@@ -219,13 +219,13 @@ stamp = { hash = "b3:813757b8f56afa0e", by = "agent:aa-thread", note = "Edited t
 stamp = { hash = "b3:d8980baa4f07826b", by = "agent:effects-perf", note = "Re-read against cheaper depth bloom, ambient occlusion and volumetric fog shaders and a per-filter bench: the pipeline's steps, the compositor's passes, the view depth a depth-reading scene filter gets (one more draw into a half-float 1/w layer) and how filters draw into Rgba16Float layers are as described; only the work inside three filters' fragment shaders changed." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/README.md"]
-stamp = { hash = "b3:52acac7623fc59d3", by = "agent:claude-3d-review", note = "The shared-pass and view-depth paragraphs still hold: the change only stops the view depth drawing again what the scene depth already holds, which this section does not describe" }
+stamp = { hash = "b3:0ab7227d87751122", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/composite.rs"]
 stamp = { hash = "b3:180ad23d23def296", by = "agent:grok", note = "Two or more sharing models draw into the scene depth; one model and a filtered model keep a layer and its view depth. | kept from the merged side: Model texture text now says each slot's source goes on the parts it names by material, node or mesh (ADR-0250)" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/filters.rs"]
-stamp = { hash = "b3:47805187aa644bb9", by = "agent:grok", note = "Re-read the model-depth sentences. Opaque models share one Depth32Float and hide each other per pixel; blended and additive models test without writing; cards test every occluder (ADR-0256)." }
+stamp = { hash = "b3:30a33efebc15dfdc", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/schema/kinds.snap"]
 stamp = { hash = "b3:d8dcca97fe057313", by = "agent:hologram", note = "Re-read: the hologram is one more single-pass built-in filter; the pipeline description holds." }
@@ -357,10 +357,16 @@ stamp = { hash = "b3:6ab02617d87575e3", by = "agent:claude", note = "Edited the 
 stamp = { hash = "b3:a676bd0e77e9a425", by = "agent:claude", note = "Edited the screen-space reflection sentence: one pixel in each block of two by two marches and each pixel then takes what marched pixels near it on the same surface found (ADR-0189), as screen.rs, trace.wgsl and resolve.wgsl do; the rest of the section (surface written with the layer, merged nearest, the switch off by default) is unchanged and still holds." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric.rs"]
-stamp = { hash = "b3:5a8ab978e5675d09", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
+stamp = { hash = "b3:9f91966d1451fd5f", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
+
+["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/analytic.wgsl"]
+stamp = { hash = "b3:1fe7220c1becf9fe", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/apply.wgsl"]
 stamp = { hash = "b3:f410e956adefe8b2", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+
+["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/bake.wgsl"]
+stamp = { hash = "b3:c01f08a488faca5d", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/fog.wgsl"]
 stamp = { hash = "b3:efded3595bc2fe0d", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
@@ -368,11 +374,17 @@ stamp = { hash = "b3:efded3595bc2fe0d", by = "agent:claude", note = "Replayed on
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/half.wgsl"]
 stamp = { hash = "b3:123a7ae2b082d5e1", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
 
+["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/lattice.wgsl"]
+stamp = { hash = "b3:57586d0b470122ae", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
+
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/march.wgsl"]
-stamp = { hash = "b3:715799a33f206701", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+stamp = { hash = "b3:15cdf6ad529d42d8", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
+
+["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/noise.wgsl"]
+stamp = { hash = "b3:fc5763b127286a59", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/depth/volumetric/tests.rs"]
-stamp = { hash = "b3:365192f93e8e780c", by = "agent:claude", note = "Replayed on #1812: re-read for economy before fewer pixels (ADR-0243: one sample, Low AO and fog, ViewDepth::economy, Governor::with_economy); the section's text holds with the earlier items and the GPU parts beside it" }
+stamp = { hash = "b3:8b9f913bdd8b0b16", by = "agent:claude", note = "re-read: the pipeline section mentions volumetric fog only as an economy-timed 3D extra (ADR-0245, ADR-0247), which is unchanged; the noise lattice is internal to the filter" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/filter/external.rs"]
 stamp = { hash = "b3:aa85181778785940", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
@@ -3087,7 +3099,7 @@ stamp = { hash = "b3:800a596fc9da412b", by = "agent:triage-n0lh12", note = "comm
 stamp = { hash = "b3:76a2f1b62b2cc8ca", by = "agent:issues-thread", note = "Re-read for #1720 after merging the alpha.13 train again (shows, ADR-0203 replace modifiers, macOS Metal interop, preview.show and keyframe requests, two-plane convert targets), none of which touches item effects layers, their extent or padding: names an item's layer scaled down to fit the largest side as a second case where a pack effect's texel-counted parameters reach further than a built-in kind's; the rest holds." }
 
 ["CRATE-jstream-effects#purpose"."dep:crates/jstream-render/README.md#filters"]
-stamp = { hash = "b3:7b12a6271e6ea665", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
+stamp = { hash = "b3:adb03d15e91960da", by = "agent:claude", note = "re-read against the render README filters change: only the volumetric_fog entry changed (noise lattice); nothing about effect packs or shader sources changed" }
 
 ["CRATE-jstream-effects#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-effects"]
 stamp = { hash = "b3:f31c0c24cd5ef737", by = "agent:claude@session_01GC9edrfYrhXX46Dk9jVGNX", note = "X1 render hookup onto wave/m1-2: re-read; dependency paragraph names jstream-render, the Drawing paragraph matches pack.rs (ExternalFilter, video_filter, FILTER_PRELUDE) and the GPU draw/reload test; the fixture prelude is gone and covers is src/** only" }
@@ -5490,10 +5502,16 @@ stamp = { hash = "b3:6ab02617d87575e3", by = "agent:claude", note = "Re-read for
 stamp = { hash = "b3:a676bd0e77e9a425", by = "agent:claude", note = "Re-read for screen-space reflections: the surface buffer paragraph describes what the buffer holds and how models write it, which ADR-0189 does not change (trace.wgsl and resolve.wgsl read the same three layers); the lifetime table's row for a multi-pass filter's scratch layers covers the pass's new half-size layer, taken with Ctx::scratch." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric.rs"]
-stamp = { hash = "b3:5a8ab978e5675d09", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
+stamp = { hash = "b3:9f91966d1451fd5f", by = "agent:claude", note = "re-read: the design section names no fog noise detail; the baked lattice is a filter-internal layer drawn through Ctx::draw_program, as the section's filter model already describes" }
+
+["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/analytic.wgsl"]
+stamp = { hash = "b3:1fe7220c1becf9fe", by = "agent:claude", note = "re-read: the design section names no fog noise detail; the baked lattice is a filter-internal layer drawn through Ctx::draw_program, as the section's filter model already describes" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/apply.wgsl"]
 stamp = { hash = "b3:f410e956adefe8b2", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+
+["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/bake.wgsl"]
+stamp = { hash = "b3:c01f08a488faca5d", by = "agent:claude", note = "re-read: the design section names no fog noise detail; the baked lattice is a filter-internal layer drawn through Ctx::draw_program, as the section's filter model already describes" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/fog.wgsl"]
 stamp = { hash = "b3:efded3595bc2fe0d", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
@@ -5501,11 +5519,17 @@ stamp = { hash = "b3:efded3595bc2fe0d", by = "agent:claude", note = "Replayed on
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/half.wgsl"]
 stamp = { hash = "b3:123a7ae2b082d5e1", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
 
+["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/lattice.wgsl"]
+stamp = { hash = "b3:57586d0b470122ae", by = "agent:claude", note = "re-read: the design section names no fog noise detail; the baked lattice is a filter-internal layer drawn through Ctx::draw_program, as the section's filter model already describes" }
+
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/march.wgsl"]
-stamp = { hash = "b3:715799a33f206701", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+stamp = { hash = "b3:15cdf6ad529d42d8", by = "agent:claude", note = "re-read: the design section names no fog noise detail; the baked lattice is a filter-internal layer drawn through Ctx::draw_program, as the section's filter model already describes" }
+
+["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/noise.wgsl"]
+stamp = { hash = "b3:fc5763b127286a59", by = "agent:claude", note = "re-read: the design section names no fog noise detail; the baked lattice is a filter-internal layer drawn through Ctx::draw_program, as the section's filter model already describes" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/depth/volumetric/tests.rs"]
-stamp = { hash = "b3:365192f93e8e780c", by = "agent:claude", note = "Replayed on #1812: re-read for economy before fewer pixels (ADR-0243: one sample, Low AO and fog, ViewDepth::economy, Governor::with_economy); the section's text holds with the earlier items and the GPU parts beside it" }
+stamp = { hash = "b3:8b9f913bdd8b0b16", by = "agent:claude", note = "re-read: the design section names no fog noise detail; the baked lattice is a filter-internal layer drawn through Ctx::draw_program, as the section's filter model already describes" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/filter/external.rs"]
 stamp = { hash = "b3:aa85181778785940", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
@@ -5841,7 +5865,7 @@ stamp = { hash = "b3:68a52e1f0e4858d2", by = "agent:smooth-paths", note = "trans
 stamp = { hash = "b3:9b1c8d0332d202f3", by = "agent:claude", note = "Depth layers: re-read Composite, render_into's bounds, the resources table, ResourceCache, depth of field on models and Shadows against the diff; added the depth_layer row, the depth wipe and content of a view depth, and that shadow maps and the focus depth are depth layers" }
 
 ["CRATE-jstream-render#filters"."body"]
-stamp = { hash = "b3:7b12a6271e6ea665", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
+stamp = { hash = "b3:adb03d15e91960da", by = "agent:claude", note = "volumetric_fog entry now says it reads five textures (the noise lattice last), the noise repeats every 64 features, how the lattice is baked once into a 520x520 layer and read with one linear read an octave, the golden test against the hash, and the 780M and lavapipe timings with where they were measured" }
 
 ["CRATE-jstream-render#filters"."dep:docs/adr/0025-typed-settings-kind-descriptors.md"]
 stamp = { hash = "b3:b655210653447199", by = "agent:wave-owner", note = "main into wave/m1-2: main changed nothing under src/filter/ or ADR-0025/0026; the section (kinds per module, harness, V3 assets and references, not wired until V0) still matches filter/**; its wave stamp was dropped by the merge, so re-stamped here" }
@@ -5940,10 +5964,16 @@ stamp = { hash = "b3:6ab02617d87575e3", by = "agent:claude", note = "Rewrote the
 stamp = { hash = "b3:a676bd0e77e9a425", by = "agent:claude", note = "Rewrote the screen_space_reflections entry for ADR-0189 and checked it against screen.rs, trace.wgsl and resolve.wgsl: the march into a scratch layer of half the width and height rounded up, chosen's alternating corner, the unchanged steps, hit test, 12-tap disc, luma cap and fades now written premultiplied by k, and the resolve's three pass-through tests, four blocks, screen weight to nothing at three pixels, 2% off-plane weight, fourth-power normal weight, the weighted mean under the pixel's own BRDF, and no change at no weight. The three named tests exist." }
 
 ["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric.rs"]
-stamp = { hash = "b3:5a8ab978e5675d09", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
+stamp = { hash = "b3:9f91966d1451fd5f", by = "agent:claude", note = "volumetric_fog entry now says it reads five textures (the noise lattice last), the noise repeats every 64 features, how the lattice is baked once into a 520x520 layer and read with one linear read an octave, the golden test against the hash, and the 780M and lavapipe timings with where they were measured" }
+
+["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/analytic.wgsl"]
+stamp = { hash = "b3:1fe7220c1becf9fe", by = "agent:claude", note = "volumetric_fog entry now says it reads five textures (the noise lattice last), the noise repeats every 64 features, how the lattice is baked once into a 520x520 layer and read with one linear read an octave, the golden test against the hash, and the 780M and lavapipe timings with where they were measured" }
 
 ["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/apply.wgsl"]
 stamp = { hash = "b3:f410e956adefe8b2", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+
+["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/bake.wgsl"]
+stamp = { hash = "b3:c01f08a488faca5d", by = "agent:claude", note = "volumetric_fog entry now says it reads five textures (the noise lattice last), the noise repeats every 64 features, how the lattice is baked once into a 520x520 layer and read with one linear read an octave, the golden test against the hash, and the 780M and lavapipe timings with where they were measured" }
 
 ["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/fog.wgsl"]
 stamp = { hash = "b3:efded3595bc2fe0d", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
@@ -5951,11 +5981,17 @@ stamp = { hash = "b3:efded3595bc2fe0d", by = "agent:claude", note = "Replayed on
 ["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/half.wgsl"]
 stamp = { hash = "b3:123a7ae2b082d5e1", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
 
+["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/lattice.wgsl"]
+stamp = { hash = "b3:57586d0b470122ae", by = "agent:claude", note = "volumetric_fog entry now says it reads five textures (the noise lattice last), the noise repeats every 64 features, how the lattice is baked once into a 520x520 layer and read with one linear read an octave, the golden test against the hash, and the 780M and lavapipe timings with where they were measured" }
+
 ["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/march.wgsl"]
-stamp = { hash = "b3:715799a33f206701", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+stamp = { hash = "b3:15cdf6ad529d42d8", by = "agent:claude", note = "volumetric_fog entry now says it reads five textures (the noise lattice last), the noise repeats every 64 features, how the lattice is baked once into a 520x520 layer and read with one linear read an octave, the golden test against the hash, and the 780M and lavapipe timings with where they were measured" }
+
+["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/noise.wgsl"]
+stamp = { hash = "b3:fc5763b127286a59", by = "agent:claude", note = "volumetric_fog entry now says it reads five textures (the noise lattice last), the noise repeats every 64 features, how the lattice is baked once into a 520x520 layer and read with one linear read an octave, the golden test against the hash, and the 780M and lavapipe timings with where they were measured" }
 
 ["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/depth/volumetric/tests.rs"]
-stamp = { hash = "b3:365192f93e8e780c", by = "agent:claude", note = "Replayed on #1812: re-read for economy before fewer pixels (ADR-0243: one sample, Low AO and fog, ViewDepth::economy, Governor::with_economy); the section's text holds with the earlier items and the GPU parts beside it" }
+stamp = { hash = "b3:8b9f913bdd8b0b16", by = "agent:claude", note = "volumetric_fog entry now says it reads five textures (the noise lattice last), the noise repeats every 64 features, how the lattice is baked once into a 520x520 layer and read with one linear read an octave, the golden test against the hash, and the 780M and lavapipe timings with where they were measured" }
 
 ["CRATE-jstream-render#filters"."file:crates/jstream-render/src/filter/external.rs"]
 stamp = { hash = "b3:aa85181778785940", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
@@ -6297,10 +6333,16 @@ stamp = { hash = "b3:6ab02617d87575e3", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:a676bd0e77e9a425", by = "agent:claude", note = "Re-read against the half-size march (ADR-0189): the section says what one scene, a model, a sky and a filter are and does not describe how the screen-space reflection pass draws; nothing in it changed." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric.rs"]
-stamp = { hash = "b3:5a8ab978e5675d09", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
+stamp = { hash = "b3:9f91966d1451fd5f", by = "agent:claude", note = "re-read: purpose lists the filters at the crate level; volumetric fog's settings and behaviour are unchanged, only how its noise is computed" }
+
+["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/analytic.wgsl"]
+stamp = { hash = "b3:1fe7220c1becf9fe", by = "agent:claude", note = "re-read: purpose lists the filters at the crate level; volumetric fog's settings and behaviour are unchanged, only how its noise is computed" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/apply.wgsl"]
 stamp = { hash = "b3:f410e956adefe8b2", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+
+["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/bake.wgsl"]
+stamp = { hash = "b3:c01f08a488faca5d", by = "agent:claude", note = "re-read: purpose lists the filters at the crate level; volumetric fog's settings and behaviour are unchanged, only how its noise is computed" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/fog.wgsl"]
 stamp = { hash = "b3:efded3595bc2fe0d", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
@@ -6308,11 +6350,17 @@ stamp = { hash = "b3:efded3595bc2fe0d", by = "agent:claude", note = "Replayed on
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/half.wgsl"]
 stamp = { hash = "b3:123a7ae2b082d5e1", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
 
+["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/lattice.wgsl"]
+stamp = { hash = "b3:57586d0b470122ae", by = "agent:claude", note = "re-read: purpose lists the filters at the crate level; volumetric fog's settings and behaviour are unchanged, only how its noise is computed" }
+
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/march.wgsl"]
-stamp = { hash = "b3:715799a33f206701", by = "agent:claude", note = "Replayed on #1812: re-read for half-size volumetric fog at Low and Medium (march.wgsl, half.wgsl, apply.wgsl and the depth-aware blend); the section's text holds with the GPU parts, view-depth and panorama blur changes beside it" }
+stamp = { hash = "b3:15cdf6ad529d42d8", by = "agent:claude", note = "re-read: purpose lists the filters at the crate level; volumetric fog's settings and behaviour are unchanged, only how its noise is computed" }
+
+["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/noise.wgsl"]
+stamp = { hash = "b3:fc5763b127286a59", by = "agent:claude", note = "re-read: purpose lists the filters at the crate level; volumetric fog's settings and behaviour are unchanged, only how its noise is computed" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/depth/volumetric/tests.rs"]
-stamp = { hash = "b3:365192f93e8e780c", by = "agent:claude", note = "Replayed on #1812: re-read for economy before fewer pixels (ADR-0243: one sample, Low AO and fog, ViewDepth::economy, Governor::with_economy); the section's text holds with the earlier items and the GPU parts beside it" }
+stamp = { hash = "b3:8b9f913bdd8b0b16", by = "agent:claude", note = "re-read: purpose lists the filters at the crate level; volumetric fog's settings and behaviour are unchanged, only how its noise is computed" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/filter/external.rs"]
 stamp = { hash = "b3:aa85181778785940", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }

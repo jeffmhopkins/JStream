@@ -1921,7 +1921,10 @@ it out; `filter::testing` reads both lists.
   smoothstep's offset, blending the two slices itself (`volumetric/noise.wgsl`), where
   it hashed eight corners an octave before (#1869); it draws what that hash draws
   within a code value (`baked_noise_draws_what_hashed_noise_did`, against
-  `volumetric/analytic.wgsl`, the tests' copy of the hash). Its light is `color` plus `scattering` times each
+  `volumetric/analytic.wgsl`, the tests' copy of the hash). On a Radeon 780M (Windows
+  11, `benches/filters.rs` at 1080p) that took `medium` from 5.8 ms to 2.6 ms and
+  `high` from 37 ms to 13 ms, `medium` with noise now within 0.9 ms of it without; on
+  lavapipe, whose texture reads are dear, it is slower (138 ms to 173 ms). Its light is `color` plus `scattering` times each
   light reaching the point (range falloff and cone as a model's, no surface; a shadowed
   light only where one tap of its map has nothing nearer the light, by 0.2%, the
   steps' jitter softening the edge, so what stands in a beam cuts a shaft through it,
