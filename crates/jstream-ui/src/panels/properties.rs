@@ -635,10 +635,10 @@ fn object_poses_input(
     };
     let none = move || names.with(Vec::is_empty);
     view! {
-        <span class="object-poses">{moved}</span>
+        <span>{moved}</span>
         <button
             type="button"
-            class="button"
+            class="sm"
             title="Put every object back where the model's file has it"
             disabled=none
             on:click=move |_| send(Ok(Value::Object(serde_json::Map::new())))

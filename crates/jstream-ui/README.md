@@ -494,6 +494,13 @@ Contents ([Design](#design) explains the choices):
   and no grant while a list is on its way), `suggested_id`, `not_granted` and the row
   texts, tested natively, the section's re-reads (on `plugin.uninstalled` too), grants
   and remove dialog against a fake engine that notes each list, or fails one.
+- **Object poses** (`object_poses.rs`, [ADR-0263](../../docs/adr/0263-a-models-objects-move-and-turn-on-their-own.md)):
+  a `model` source's `object_poses` setting as the Inspector and the canvas's gizmo edit
+  one object of it: `Pose` (an offset in the model's pixels and degrees about the
+  object's centre, `Pose::with` keeping a field within the protocol's bounds and an
+  angle within ±180°, `Pose::place` drawing a point of the object as the engine does),
+  `pose_of`, `with_pose`, which drops an object at rest, and `edit`, the
+  `source.set_settings` that sets one object, all tested natively.
 - **Canvas** (`canvas/`): the canvas editor. It draws the selected scene's item boxes
   over that scene's live picture (the program mix while it is on program), edits their geometry with the pointer and the keyboard, and undoes and
   redoes ([Canvas](#canvas)); `Monitor` (`monitor.rs`), a monitor of the program mix
@@ -971,7 +978,10 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   brightness and its blink rate, a remove button, "Add a state" and "Clip launcher
   looks" (`clip_launcher`, the states a JTunnel clip slot sends). Each change sends the
   whole object, refused in the form while a state is empty or over 63 bytes, two rows
-  share a state, or the table is over 32 rows (the preset replaces the whole table); `rows` and `value` turn the object into rows and back, tested natively. A font setting (an `asset` that takes
+  share a state, or the table is over 32 rows (the preset replaces the whole table); `rows` and `value` turn the object into rows and back, tested natively. A model's
+  `object_poses` (protocol 0.202) reads the names of the objects moved, or "None moved",
+  with Reset all, which sends `{}`; the Inspector and the canvas edit one object
+  (`object_poses.rs`). A font setting (an `asset` that takes
   `ttf` or `otf` and only font types, `takes_fonts`) is a list from `font.list`
   ([ADR-0092](../../docs/adr/0092-installed-fonts-query.md)): "Bundled font" (none), each installed font by family and style
   (stored as an `absolute` asset of its path), and "Other file…", which shows the

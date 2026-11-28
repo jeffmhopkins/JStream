@@ -63,7 +63,7 @@ real UI shows the engine's real state instead.
 | [Dialogs and windows](#dialogs) | 8 | 6 | 1 | 0 | 1 | 0 |
 | [Scenes panel](#scenes) | 13 | 13 | 0 | 0 | 0 | 0 |
 | [Sources panel](#objects) | 12 | 12 | 0 | 0 | 0 | 0 |
-| [Inspector](#inspector) | 12 | 11 | 1 | 0 | 0 | 0 |
+| [Inspector](#inspector) | 13 | 12 | 1 | 0 | 0 | 0 |
 | [Arrange panel](#transform) | 4 | 4 | 0 | 0 | 0 | 0 |
 | [Filters](#filters) | 13 | 12 | 1 | 0 | 0 | 0 |
 | [Mixer](#mixer) | 7 | 6 | 0 | 0 | 0 | 1 |
@@ -75,7 +75,7 @@ real UI shows the engine's real state instead.
 | [PTZ cameras](#ptz) | 5 | 5 | 0 | 0 | 0 | 0 |
 | [Show panel](#show) | 22 | 12 | 4 | 0 | 5 | 1 |
 | [Keyboard](#keyboard) | 8 | 7 | 0 | 0 | 0 | 1 |
-| **Total** | **190** | **154** | **21** | **0** | **10** | **5** |
+| **Total** | **191** | **155** | **21** | **0** | **10** | **5** |
 <!-- @generated end ui-summary -->
 
 [Beyond the prototype](#beyond) lists what the real UI has that the prototype doesn't, and

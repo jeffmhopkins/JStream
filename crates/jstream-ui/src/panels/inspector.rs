@@ -1092,10 +1092,10 @@ fn ObjectSection(scene: SceneId, item: ItemId, tab: RwSignal<Tab>) -> impl IntoV
     view! {
         <Show when=move || picked.with(Option::is_some) && tab.get() == Tab::Transform>
             <Fold title="Object" open=true>
-                <p class="object-name">
-                    <Icon name="cube" size=14 />
+                <div class="note-field">
+                    <span>"Name"</span>
                     <span>{move || picked.get().unwrap_or_default()}</span>
-                </p>
+                </div>
                 <AxisRow label="Position">
                     {field(Field::Offset(0), "X")}
                     {field(Field::Offset(1), "Y")}
@@ -1106,9 +1106,10 @@ fn ObjectSection(scene: SceneId, item: ItemId, tab: RwSignal<Tab>) -> impl IntoV
                     {field(Field::Rotation(1), "Turn")}
                     {field(Field::Rotation(2), "Roll")}
                 </AxisRow>
-                <div class="button-row">
+                <div class="show-actions">
                     <button
-                        class="button"
+                        type="button"
+                        class="sm"
                         title="Put the object back where the model's file has it"
                         disabled=move || pose.get().is_none_or(|p| p.is_rest())
                         on:click=reset
@@ -1116,7 +1117,8 @@ fn ObjectSection(scene: SceneId, item: ItemId, tab: RwSignal<Tab>) -> impl IntoV
                         "Reset"
                     </button>
                     <button
-                        class="button"
+                        type="button"
+                        class="sm"
                         title="Select the whole model again"
                         on:click=whole
                     >
