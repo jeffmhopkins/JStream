@@ -1032,7 +1032,7 @@ stamp = { hash = "b3:abc973f4355bada5" }
 stamp = { hash = "b3:c5830a6b5289cf5e", by = "agent:smooth-paths", note = "Protocol additions (via, MAX_VIA, camera_path) and regenerated snapshots; the architecture's protocol description holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/id.rs"]
-stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re-read the protocol summary against command.rs, query.rs and event.rs: show.set/show.delete, the show.* run actions as studio state, studio.get show, show.changed, and overlay.* are described; the mock and engine changes need no more here." }
+stamp = { hash = "b3:509c7beab8a9ede3", by = "agent:claude-perf3d", note = "Wire format, versioning and errors unchanged: IDs serialize as the same plain strings, only their in-memory text is shared (Arc<str>), so no protocol version bump" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/keyframe.rs"]
 stamp = { hash = "b3:0abc1408609095ff", by = "agent:claude", note = "Edited: since 0.99 item.set_timing and the three easings; mock and fixtures match" }
@@ -4875,7 +4875,7 @@ stamp = { hash = "b3:637e3d06bb4cadfc", by = "agent:aa-thread", note = "Edited: 
 stamp = { hash = "b3:8fe5d82778b839e7", by = "agent:claude", note = "This branch: output.set_path's doc covers folder outputs. Renumbered since: ADR-0260 to 0261 and protocol 0.199 to 0.200 (#1844 and #1846 take those); re-read, holds." }
 
 ["CRATE-jstream-protocol#contents-errors"."body"]
-stamp = { hash = "b3:51e3da5bf8eaae81", by = "agent:st0-show-format", note = "Re-read against error.rs, id.rs and version.rs: added ShowId to the client-chosen IDs; EntityKind::Show needs no mention here; PROTOCOL_VERSION described generically." }
+stamp = { hash = "b3:4bb74087e1a29146", by = "agent:claude-perf3d", note = "IDs hold Arc<str>: added that a clone shares the text and the wire form is the plain string (hand-written Serialize/Deserialize; schema still a string; both tested in id.rs)" }
 
 ["CRATE-jstream-protocol#contents-errors"."file:crates/jstream-protocol/src/error.rs"]
 stamp = { hash = "b3:6060fd53a521e384", by = "agent:claude", note = "error.rs adds EntityKind::PairingAsk (pairing_ask); version 0.193" }
@@ -4884,7 +4884,7 @@ stamp = { hash = "b3:6060fd53a521e384", by = "agent:claude", note = "error.rs ad
 stamp = { hash = "b3:db97a2e123937010", by = "agent:claude", note = "Re-read against ADR-0129 (keyframe timing in switches into a keyframe, item.set_timing, ease_in/hold/cubic_bezier, protocol 0.99 and schema 9 placeholders); holds" }
 
 ["CRATE-jstream-protocol#contents-errors"."file:crates/jstream-protocol/src/id.rs"]
-stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re-read against error.rs, id.rs and version.rs: added ShowId to the client-chosen IDs; EntityKind::Show needs no mention here; PROTOCOL_VERSION described generically." }
+stamp = { hash = "b3:509c7beab8a9ede3", by = "agent:claude-perf3d", note = "IDs hold Arc<str>: added that a clone shares the text and the wire form is the plain string (hand-written Serialize/Deserialize; schema still a string; both tested in id.rs)" }
 
 ["CRATE-jstream-protocol#contents-errors"."file:crates/jstream-protocol/src/version.rs"]
 stamp = { hash = "b3:164461985591e918", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -5190,7 +5190,7 @@ stamp = { hash = "b3:abc973f4355bada5" }
 stamp = { hash = "b3:c5830a6b5289cf5e", by = "agent:smooth-paths", note = "Additions only: via on scene.switch and switch_and_watch, MAX_VIA, CAMERA_ORBIT and the move kind's camera_path; purpose text holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/id.rs"]
-stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re-read against the new show.rs module and the show wiring in command, event, query, plugin, id and version: purpose and the envelope/history/live contents list still hold; shows are listed under contents-state." }
+stamp = { hash = "b3:509c7beab8a9ede3", by = "agent:claude-perf3d", note = "id.rs changes only the ID's inner type (Arc<str>) and hand-writes its serde impls; still plain data, no I/O, no unsafe, WASM-safe, schema derives kept" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/keyframe.rs"]
 stamp = { hash = "b3:0abc1408609095ff", by = "agent:claude", note = "Re-read against ADR-0129 (keyframe timing in switches into a keyframe, item.set_timing, ease_in/hold/cubic_bezier, protocol 0.99 and schema 9 placeholders); holds" }
