@@ -839,7 +839,11 @@ the block resident. Every `IDLE_TICKS` ticks `end_tick` logs the allocator's all
 and reserved bytes at `info` (`gpu memory`) when the reserve moved by 64 MiB or more,
 beside the bytes of the model targets the compositor keeps and of the caller's cache
 (`note_cache_bytes`, from `ResourceCache::bytes`), so a profile can tell memory the
-engine holds, and where, from memory the allocator keeps. A compositor that draws now
+engine holds, and where, from memory the allocator keeps. `end_tick` returns whether it
+logged, so a caller can log beside it; `ResourceCache::bytes_by` gives the cache's bytes
+by kind of key, each image's own texture apart from what was made for it (its mip
+chains and blurred panoramas, `Image::attached_bytes`), and
+`VideoFilter::scratch_bytes` a filter's scratch layers. A compositor that draws now
 and then (the engine's snapshot thread) calls `let_go_of_kept` once it goes idle, which
 lets go of all of it at once.
 
@@ -2214,8 +2218,8 @@ the newest composite; `render_into` refuses a layer the scene places, a wrong si
 and a non-layer; `rewrite_rgba8` keeps the texture and changes the pixels and refuses
 a layer; the cache reuses a texture per key, rewrites it for a new version and
 replaces it for a new size; an unused entry is handed back only after the frame fence
-(not while its frame is still being built); the cache counts its textures' bytes until
-they are handed back (`the_cache_counts_the_bytes_its_textures_take`). Alpha edges: a 2x1
+(not while its frame is still being built); the cache counts its textures' bytes, in all and by kind
+of key, until they are handed back (`the_cache_counts_the_bytes_its_textures_take`). Alpha edges: a 2x1
 opaque-red-then-transparent upload drawn half a pixel off and at scale 2 keeps red
 at 255 where it is partly covered (straight filtering gave 187 on lavapipe); an
 imported sRGB texture is read as straight alpha, and a premultiplied `Unorm` import

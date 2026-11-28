@@ -2442,10 +2442,23 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                 }
                 // The targets the compositor keeps for itself that no draw has used
                 // for a while (a 3D pass turned off, a model removed) go.
-                if compositor.logs_memory_next() {
+                let held = compositor.logs_memory_next().then(|| {
                     compositor.note_cache_bytes(cache.bytes());
+                    (snapshot::HeldBreakdown::of(&cache), chains.filter_bytes())
+                });
+                if compositor.end_tick()
+                    && let Some((held, (filter_bytes, filters))) = held
+                {
+                    // Where the stage's cache holds it (each kind's own textures, then
+                    // what was made for them: mip chains and blurred panoramas), and
+                    // its filters' scratch, beside the compositor's `gpu memory` line.
+                    tracing::info!(
+                        %held,
+                        filters,
+                        filter_scratch_mib = filter_bytes >> 20,
+                        "gpu memory held by the stage"
+                    );
                 }
-                compositor.end_tick();
                 // A failed frame skips this: what it retired waits for the next frame's
                 // fence, which also covers it, so nothing is freed on this thread.
                 Ok(cache.end_frame(&compositor))

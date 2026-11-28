@@ -2435,6 +2435,15 @@ fn the_cache_counts_the_bytes_its_textures_take() {
     drop(cache.end_frame(compositor));
     // An Rgba16Float layer and an R16Float depth layer, 8 texels each.
     assert_eq!(cache.bytes(), 8 * 8 + 8 * 2);
+    let (mut textures, mut attached) = ([0; 3], [0; 3]);
+    cache.bytes_by(
+        |key| usize::from(*key == "depth"),
+        2,
+        &mut textures,
+        &mut attached,
+    );
+    assert_eq!(textures, [8 * 8, 8 * 2, 0], "by kind, none retired yet");
+    assert_eq!(attached, [0; 3], "nothing made for them");
     cache.begin_frame();
     drop(cache.end_frame(compositor));
     assert_eq!(

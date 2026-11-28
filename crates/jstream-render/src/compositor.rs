@@ -730,7 +730,8 @@ impl Compositor {
     ///
     /// Dropping a texture here is a wgpu call, which frees it once the GPU is done
     /// with it; the textures are this compositor's own, never a cache's (R-RT-003).
-    pub fn end_tick(&mut self) {
+    /// Returns whether it logged the GPU memory line, so a caller can log beside it.
+    pub fn end_tick(&mut self) -> bool {
         self.ticks += 1;
         let now = self.ticks;
         let idle = |used: u64| now.saturating_sub(used) > IDLE_TICKS;
@@ -752,9 +753,7 @@ impl Compositor {
         {
             self.scene_depth = None;
         }
-        if now.is_multiple_of(IDLE_TICKS) {
-            self.log_gpu_memory();
-        }
+        now.is_multiple_of(IDLE_TICKS) && self.log_gpu_memory()
     }
 
     /// Whether the next [`Self::end_tick`] may log the GPU memory line, so a caller
@@ -775,21 +774,21 @@ impl Compositor {
     /// its next draw makes what it needs again.
     pub fn let_go_of_kept(&mut self) {
         self.ticks += IDLE_TICKS + 1;
-        self.end_tick();
+        let _ = self.end_tick();
     }
 
     /// Logs the device allocator's bytes, allocated and reserved, when its reserve moved
     /// by 64 MiB or more since the last line: so a profile can tell memory the engine
     /// still holds from memory the allocator keeps in blocks a few live allocations pin.
     /// Backends without a suballocator report nothing.
-    fn log_gpu_memory(&mut self) {
+    fn log_gpu_memory(&mut self) -> bool {
         const STEP: u64 = 64 << 20;
         let Some(report) = self.gpu.device.generate_allocator_report() else {
-            return;
+            return false;
         };
         let reserved = report.total_reserved_bytes;
         if self.logged_reserve.abs_diff(reserved) < STEP {
-            return;
+            return false;
         }
         self.logged_reserve = reserved;
         let mib = |bytes: u64| bytes >> 20;
@@ -802,6 +801,7 @@ impl Compositor {
             cache_mib = mib(self.cache_bytes),
             "gpu memory"
         );
+        true
     }
 
     /// The bytes of the model targets kept, whether a model's surface depth and frame
