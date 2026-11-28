@@ -5907,7 +5907,21 @@ enum Work {
         shot: Box<Shot>,
         at: MediaTime,
         scene: Option<SceneId>,
+        /// Runs once the prime is drawn, skipped or dropped ([`SnapshotWorker::prime_then`]).
+        then: Option<Then>,
     },
+}
+
+/// What runs after a prime ([`SnapshotWorker::prime_then`]): when the job is dropped,
+/// so a prime drawn, skipped, failed or never reached all run it.
+pub(crate) struct Then(Option<Box<dyn FnOnce() + Send>>);
+
+impl Drop for Then {
+    fn drop(&mut self) {
+        if let Some(then) = self.0.take() {
+            then();
+        }
+    }
 }
 
 /// The `jstream-snapshot` thread, started on the first `video.snapshot`. It owns the
@@ -5974,6 +5988,17 @@ impl SnapshotWorker {
     /// still queued, so a scene built up over many batches is drawn once it rests, not
     /// once a batch.
     pub(crate) fn prime_scene(&self, shot: Shot, at: MediaTime, scene: Option<SceneId>) {
+        self.enqueue_prime(shot, at, scene, None);
+    }
+
+    /// [`Self::prime`], then `then`, on the snapshot thread once the scene is drawn, or
+    /// once the thread skips or drops the job: a caller waits for its scene's pipelines
+    /// without blocking. Never replaced by another prime.
+    pub(crate) fn prime_then(&self, shot: Shot, at: MediaTime, then: Box<dyn FnOnce() + Send>) {
+        self.enqueue_prime(shot, at, None, Some(Then(Some(then))));
+    }
+
+    fn enqueue_prime(&self, shot: Shot, at: MediaTime, scene: Option<SceneId>, then: Option<Then>) {
         // Nobody waits for it.
         let (reply, _) = reply_pair();
         self.enqueue(
@@ -5981,6 +6006,7 @@ impl SnapshotWorker {
                 shot: Box::new(shot),
                 at,
                 scene,
+                then,
             },
             reply,
         );
@@ -6077,7 +6103,7 @@ fn worker(jobs: &Receiver<Job>, shared: &SharedGpu, capture: &Mutex<Option<Previ
     let mut captures = SnapshotCaptures::default();
     let mut primes: VecDeque<Job> = VecDeque::new();
     loop {
-        let Job { work, reply } = match next_job(jobs, &mut primes) {
+        let Job { mut work, reply } = match next_job(jobs, &mut primes) {
             Some(job) => job,
             None => match jobs.recv_timeout(CAPTURE_IDLE) {
                 Ok(job) => job,
@@ -6096,7 +6122,10 @@ fn worker(jobs: &Receiver<Job>, shared: &SharedGpu, capture: &Mutex<Option<Previ
         {
             gpu = None;
         }
-        if let Work::Prime { shot, at, .. } = &work {
+        if let Work::Prime { shot, at, then, .. } = &mut work {
+            // Whatever waits on the prime runs once it is drawn or skipped, whether or not
+            // this thread can draw it.
+            let _then = then.take();
             // Only on the engine's context: a device of this thread's own shares no
             // pipeline with the stage, and a software one would draw for nothing.
             let shares = match &gpu {
@@ -14936,6 +14965,7 @@ pub(crate) mod tests {
                 shot: Box::new(Shot::default()),
                 at: MediaTime::new(ms, Timebase::MILLIS),
                 scene: None,
+                then: None,
             },
             reply: ReplyTx { slot: None },
         };
@@ -14983,6 +15013,7 @@ pub(crate) mod tests {
                 shot: Box::new(Shot::default()),
                 at: MediaTime::new(ms, Timebase::MILLIS),
                 scene: scene.map(SceneId::new),
+                then: None,
             },
             reply: ReplyTx { slot: None },
         };
@@ -15005,5 +15036,27 @@ pub(crate) mod tests {
             }
         }
         assert_eq!(order, [4, 2, 3, 5]);
+    }
+
+    /// What waits on a prime runs on the snapshot thread even when it can't draw the
+    /// prime: here no GPU context is shared, so the prime is skipped and the wait ends.
+    #[test]
+    fn what_waits_on_a_prime_runs_when_the_prime_is_skipped() {
+        use super::{SharedGpu, Shot, SnapshotWorker};
+        use std::sync::Arc;
+        let worker = SnapshotWorker::new(Arc::new(SharedGpu::default()));
+        let (done, waited) = std::sync::mpsc::channel();
+        worker.prime_then(
+            Shot::default(),
+            MediaTime::zero(Timebase::MILLIS),
+            Box::new(move || {
+                let thread = std::thread::current().name().map(str::to_owned);
+                let _ = done.send(thread);
+            }),
+        );
+        let thread = waited
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the wait ends");
+        assert_eq!(thread.as_deref(), Some("jstream-snapshot"));
     }
 }

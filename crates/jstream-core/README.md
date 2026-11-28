@@ -1501,7 +1501,8 @@ audit entry and errors.
 - **Actions**: `output.start` and `output.stop` (see *Outputs* below),
   `output.set_key` and `output.clear_key` (see *Stream keys* below), `scene.switch`
   and `studio.set_preview` (see *Program scene* below), `studio.set_warm` and
-  `studio.set_rendering`, answered before the collection lock (see *Program scene*), `audio.reset_loudness` (see *Audio routing*), which succeeds whether
+  `studio.set_rendering`, answered before the collection lock (a held rendering change
+  once the program scene is primed with it; see *Program scene*), `audio.reset_loudness` (see *Audio routing*), which succeeds whether
   or not the mixer runs, `live.set` and `live.cancel` (see *Live values* below), and
   `values.set` (see [Shared values](#shared-values)), `channel.set_value`,
   `channel.nudge` and `channel.switch` (ADR-0183: no `rev` and no undo step; checked
@@ -1844,8 +1845,8 @@ its start with its first frame decoded.
 
 The **3D rendering switches** (`studio.set_rendering`,
 [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
-decision 1) are an application setting too, answered before the collection lock
-(`Engine::rendering_call`): a `screen_space_steps` that isn't one of
+decision 1) are an application setting too, checked before the collection lock
+(`rendering_refusal`) and applied by `Engine::apply_rendering`: a `screen_space_steps` that isn't one of
 `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
 `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
 `MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, or a
@@ -1859,7 +1860,13 @@ built again when they changed, and the engine re-plans when one changed and, wit
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
 for the desktop app and the daemon), which the next start reads back. A change then
-primes every scene, with the file's lock released (*Priming*, under *Snapshots*). A file that can't
+primes every scene, with the file's lock released (*Priming*, under *Snapshots*). With a
+GPU context to share, a valid change that alters the switches and finds a scene on
+program is held first (`Engine::held_rendering`): the program scene is planned with the
+new switches and primed (`SnapshotWorker::prime_then`), and the change is applied,
+audited and answered on the snapshot thread once that prime is drawn or skipped, so the
+output keeps drawing the old way meanwhile rather than freezing on a frame that compiles.
+Any other change is applied and answered at once. A file that can't
 be read is logged and read as none, and a switch it leaves out takes its default (on, but screen-space reflections off, and
 models drawn with 4 samples, ADR-0242). `studio.get`
 reports them as `rendering`. Every plan reads them (see *Snapshots*).
@@ -2284,9 +2291,9 @@ images and filters of its own, dropped after it, so it leaves the snapshots' cac
 GPU memory as they were. It runs only with a GPU context to share (`SharedGpu::lends`,
 and the snapshot thread skips the job when the context won't open, so nothing is drawn
 on a software device of its own);
-a scene that fails to draw is logged at `debug`. A rendering change primes the scenes
-beside the program stage, which takes the change at once: its next frame waits only for
-what the snapshot thread hasn't made yet. A program frame that waited for a pipeline
+a scene that fails to draw is logged at `debug`. A rendering change reaches the program
+stage only after the program scene was primed with it (see *Program scene*), so its
+next frame finds that scene's new pipelines made; the other scenes are primed after. A program frame that waited for a pipeline
 is logged at `info` ("a program frame stalled on pipeline compiles", with how many it
 made and waited for, the time that took and the frame's), from
 `jstream_render::pipeline_waits_on_this_thread`, which is how a stall the priming

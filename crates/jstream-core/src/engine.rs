@@ -454,7 +454,9 @@ impl Engine {
     }
 
     /// `studio.set_rendering` (0.147, ADR-0170 decision 1), or `None` for any other
-    /// call.
+    /// call: applied at once, as it is without a GPU context to share. With one, the
+    /// call holds the change until the program scene is primed with it
+    /// ([`Self::held_rendering`]).
     fn rendering_call(&self, call: &Call) -> Option<Result<CallResult, ProtocolError>> {
         let Call::Action {
             action: Action::StudioSetRendering { change },
@@ -462,65 +464,58 @@ impl Engine {
         else {
             return None;
         };
-        if let Some(steps) = change.screen_space_steps
-            && !jstream_protocol::SCREEN_SPACE_STEPS.contains(&steps)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "screen_space_steps",
-                format!(
-                    "a screen-space reflection takes {:?} steps, not {steps}",
-                    jstream_protocol::SCREEN_SPACE_STEPS
-                ),
-            )));
+        if let Some(refusal) = rendering_refusal(change) {
+            return Some(Err(refusal));
         }
-        if let Some(percent) = change.model_resolution
-            && percent != 0
-            && !jstream_protocol::MODEL_RESOLUTION_RANGE.contains(&percent)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "model_resolution",
-                format!(
-                    "3D models are drawn at 0 (the engine chooses) or {:?} percent, not {percent}",
-                    jstream_protocol::MODEL_RESOLUTION_RANGE
-                ),
-            )));
+        self.apply_rendering(change);
+        Some(Ok(CallResult::action()))
+    }
+
+    /// The `studio.set_rendering` with a GPU context to share: the program scene is
+    /// planned alone with the switches the change makes and primed on the snapshot
+    /// thread, and only then does the change apply and the call answer. The program
+    /// stage then finds the pipelines a switch turned on draws with made, and its frame
+    /// with them waits for no compile; the change shows a moment later instead (the
+    /// time its shaders take). One that changes nothing, or a collection with no
+    /// program scene, applies at once. The call is audited when it answers.
+    fn held_rendering(
+        &self,
+        change: jstream_protocol::RenderFeaturesChange,
+        audit: audit::Pending,
+        client_id: &ClientId,
+        request_id: &RequestId,
+    ) -> SnapshotReply {
+        let (reply, waiting) = snapshot::reply_pair();
+        let primed = {
+            let mut state = lock(&self.shared.state);
+            let features = state.live.filter_assets().features().with(&change);
+            let program = state.studio.program().cloned();
+            match program {
+                Some(scene_id) if features != state.live.filter_assets().features() => state
+                    .plan_scene_alone_with(&scene_id, Some(features))
+                    .map(|shot| (shot, state.live.now())),
+                _ => None,
+            }
+        };
+        let engine = self.clone();
+        let (client_id, request_id) = (client_id.clone(), request_id.clone());
+        let finish = move || {
+            engine.apply_rendering(&change);
+            let result = Ok(CallResult::action());
+            engine.record(audit.finish(&client_id, &request_id, &result));
+            reply.send(result);
+        };
+        match primed {
+            Some((shot, at)) => self.shared.snapshots.prime_then(shot, at, Box::new(finish)),
+            None => finish(),
         }
-        if let Some(percent) = change.min_model_resolution
-            && !jstream_protocol::MODEL_RESOLUTION_RANGE.contains(&percent)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "min_model_resolution",
-                format!(
-                    "the engine lowers 3D models to no less than {:?} percent, not {percent}",
-                    jstream_protocol::MODEL_RESOLUTION_RANGE
-                ),
-            )));
-        }
-        if let Some(samples) = change.model_antialiasing
-            && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "model_antialiasing",
-                format!(
-                    "a 3D model's pixel is drawn with {:?} samples, not {samples}",
-                    jstream_protocol::MODEL_ANTIALIASING
-                ),
-            )));
-        }
-        if let Some(size) = change.max_probe_resolution
-            && !jstream_protocol::PROBE_RESOLUTIONS.contains(&size)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "max_probe_resolution",
-                format!(
-                    "a probe's faces are {:?} pixels a side, not {size}",
-                    jstream_protocol::PROBE_RESOLUTIONS
-                ),
-            )));
-        }
-        if let Some((field, why)) = change.model_limit_refusal() {
-            return Some(Err(ProtocolError::invalid_argument(field, why)));
-        }
+        waiting
+    }
+
+    /// Applies a checked `studio.set_rendering` change: the switches it names take its
+    /// values, the engine re-plans and saves them when one changed, and every scene is
+    /// primed with them.
+    fn apply_rendering(&self, change: &jstream_protocol::RenderFeaturesChange) {
         let file = lock(&self.shared.rendering_file);
         let saved = {
             let mut state = lock(&self.shared.state);
@@ -538,12 +533,10 @@ impl Engine {
         }
         drop(file);
         // A switch turned on draws with pipelines no scene needed before (a shadow
-        // map's, a screen-space reflection's): the snapshot thread makes them beside the
-        // program stage, so its first frame with them waits for fewer.
+        // map's, a screen-space reflection's): the other scenes are compiled now too.
         if saved.is_some() {
             self.prime_scenes();
         }
-        Some(Ok(CallResult::action()))
     }
 
     /// `studio.set_warm` (0.115, ADR-0117 §7; `gpu_mib` since 0.117, ADR-0150), or
@@ -2541,6 +2534,19 @@ impl Engine {
             drop(_entered);
             return Executed::Pending(self.video_snapshot(), span);
         }
+        if let Call::Action {
+            action: Action::StudioSetRendering { change },
+        } = &call
+            && self.shared.gpu.lends()
+            && rendering_refusal(change).is_none()
+        {
+            let audit = self.audit_context(client_id, &call);
+            drop(_entered);
+            return Executed::Pending(
+                self.held_rendering(*change, audit, client_id, request_id),
+                span,
+            );
+        }
         if matches!(
             call,
             Call::Action {
@@ -4347,6 +4353,70 @@ impl Engine {
 #[cfg(test)]
 pub(crate) static SHEET_STALL_MS: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
+
+/// Why a `studio.set_rendering` change is refused (`invalid_argument`), if it is.
+fn rendering_refusal(change: &jstream_protocol::RenderFeaturesChange) -> Option<ProtocolError> {
+    if let Some(steps) = change.screen_space_steps
+        && !jstream_protocol::SCREEN_SPACE_STEPS.contains(&steps)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "screen_space_steps",
+            format!(
+                "a screen-space reflection takes {:?} steps, not {steps}",
+                jstream_protocol::SCREEN_SPACE_STEPS
+            ),
+        ));
+    }
+    if let Some(percent) = change.model_resolution
+        && percent != 0
+        && !jstream_protocol::MODEL_RESOLUTION_RANGE.contains(&percent)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "model_resolution",
+            format!(
+                "3D models are drawn at 0 (the engine chooses) or {:?} percent, not {percent}",
+                jstream_protocol::MODEL_RESOLUTION_RANGE
+            ),
+        ));
+    }
+    if let Some(percent) = change.min_model_resolution
+        && !jstream_protocol::MODEL_RESOLUTION_RANGE.contains(&percent)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "min_model_resolution",
+            format!(
+                "the engine lowers 3D models to no less than {:?} percent, not {percent}",
+                jstream_protocol::MODEL_RESOLUTION_RANGE
+            ),
+        ));
+    }
+    if let Some(samples) = change.model_antialiasing
+        && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "model_antialiasing",
+            format!(
+                "a 3D model's pixel is drawn with {:?} samples, not {samples}",
+                jstream_protocol::MODEL_ANTIALIASING
+            ),
+        ));
+    }
+    if let Some(size) = change.max_probe_resolution
+        && !jstream_protocol::PROBE_RESOLUTIONS.contains(&size)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "max_probe_resolution",
+            format!(
+                "a probe's faces are {:?} pixels a side, not {size}",
+                jstream_protocol::PROBE_RESOLUTIONS
+            ),
+        ));
+    }
+    if let Some((field, why)) = change.model_limit_refusal() {
+        return Some(ProtocolError::invalid_argument(field, why));
+    }
+    None
+}
 
 fn take_samples(
     shared: &Weak<Shared>,
@@ -7595,6 +7665,16 @@ impl State {
     /// source, so it never makes one shown or heard (ADR-0028). `None` for a scene not
     /// in the collection.
     fn plan_scene_alone(&mut self, scene_id: &SceneId) -> Option<snapshot::Shot> {
+        self.plan_scene_alone_with(scene_id, None)
+    }
+
+    /// [`Self::plan_scene_alone`] with `features` in place of the rendering switches in
+    /// force, when given: what the scene will draw once a change to them applies.
+    fn plan_scene_alone_with(
+        &mut self,
+        scene_id: &SceneId,
+        features: Option<jstream_protocol::RenderFeatures>,
+    ) -> Option<snapshot::Shot> {
         let Self {
             graph,
             shown,
@@ -7606,7 +7686,10 @@ impl State {
         let graph: &Graph = shown.as_ref().unwrap_or(graph);
         graph.state().scene(scene_id)?;
         let now = live.now();
-        let assets = live.filter_assets();
+        let mut assets = live.filter_assets();
+        if let Some(features) = features {
+            assets = Arc::new((*assets).clone().with_features(features));
+        }
         let planning = snapshot::plan_scene(
             graph,
             scene_id,
