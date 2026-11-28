@@ -792,7 +792,7 @@ stamp = { hash = "b3:2c9c7a071e1efde2", by = "agent:dxc-packaging", note = "Re-r
 stamp = { hash = "b3:66bf6e4a1c776796", by = "agent:linux-decoders", note = "NOTICE.txt now also covers symphonia's AAC-LC decoder; it still says JStream holds no AAC patent licence and names Via LA, as ADR-0062 and ADR-0160 require" }
 
 ["ARCH#persistence"."body"]
-stamp = { hash = "b3:6637308df7cdd241", by = "agent:recordings-thread", note = "Recordings bullet now says output.status reports the engine's folder and a running recording's file (0.201)" }
+stamp = { hash = "b3:5998cd6fc462c40e", by = "agent:claude", note = "After merging main: the diff from main is this branch's rendering.json sentence (a model limit left out reads the pre-0.203 caps), matching the serde defaults. | kept from the merged side: Recordings bullet now says output.status reports the engine's folder and a running recording's file (0.201)" }
 
 ["ARCH#persistence"."dep:docs/RULES.md#R-API-003"]
 stamp = { hash = "b3:f17cde9b0d3da07c" }
@@ -921,7 +921,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "edited the capture.targets entry to add devices with formats at 0.90" }
 
 ["ARCH#protocol"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:ec2033bb2a88d748", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:7729173a4751ab18", by = "agent:claude", note = "After merging main: the diff from main is this branch's Reflections-bullet addition (the 0.203 model limits) plus the mock and snapshots' four new fields; #1861's 0.201 text in this section is untouched. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Replaced 'No input fires them yet' with the engine firing MIDI bindings since 0.179 from inputs let run them, with releases; value bindings gain the mute and visibility switches; added a Mutes from an action bullet; bus and source deletes remove the hotkeys naming them." }
@@ -945,10 +945,10 @@ stamp = { hash = "b3:a1b61e848724b465", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:bb29b13aa73f3452", by = "agent:claude@session_016ERA9mo5DEBTfSnbDSx5n6", note = "U1 after merging main at f0cb974 (#301 close handshake, #324 browser error event, #247 --ui-dir, #373 asset paths): Binary streams bullet holds at 0.20 (main still 0.19); server and ws_web changes from main don't touch the frame path" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:fa29f4c0cfe8c976", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:445222b5b1b880a1", by = "agent:claude", note = "After merging main: the diff from main is this branch's Reflections-bullet addition (the 0.203 model limits) plus the mock and snapshots' four new fields; #1861's 0.201 text in this section is untouched. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:4345131ba6ddc283", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:05260710a33b7e45", by = "agent:claude", note = "After merging main: the diff from main is this branch's Reflections-bullet addition (the 0.203 model limits) plus the mock and snapshots' four new fields; #1861's 0.201 text in this section is untouched. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/activity.rs"]
 stamp = { hash = "b3:6b71548f3a460259", by = "agent:claude", note = "Agent activity now leaves out the desktop hotkeys client via the new jstream_protocol::HOTKEYS_CLIENT_NAME; re-read the section, it holds (wording added where it names the activity filter or the hotkeys client)" }
@@ -1110,7 +1110,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Proto
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "Re-read and edited: adds values.set, values.list and values.changed (0.78, ADR-0102) as runtime state never saved nor undone, beside the pack commands; the mock answers them as the engine Review round 1: bind_problem now refuses a hotkey-bound values.set with a bad name or oversized value, the protocol README's values paragraph says so, values.rs's doc says pages will read values in part 2, and the mock gained a values test; the paragraph still holds." }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:164461985591e918", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "After merging main: the diff from main is this branch's Reflections-bullet addition (the 0.203 model limits) plus the mock and snapshots' four new fields; #1861's 0.201 text in this section is untouched. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: the YouTube bullet says that since 0.38 a running output's audience comes in the youtube.stats event and the query lists it with the day's quota estimate, by which audience reads slow and stop first (ADR-0041 §3, §5), the chat rate following with chat polling; its protocol README input changed by B1's version-paragraph wording only; matches the README, the schema snapshots and the examples; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's parity fixture text into the protocol README's Contents (display capture screen, a webcam with its paired input), which this section doesn't describe; the body, snapshots and sources came in unchanged, so the YouTube bullet holds" }
@@ -1773,7 +1773,7 @@ stamp = { hash = "b3:cb2e88cc7f3f5138", by = "agent:mac-browser", note = "The RE
 stamp = { hash = "b3:6b139f7a258f08e0", by = "agent:claude-perf-suite", note = "The bench stays a protocol client; its design now names every call it uses (adding quality.probe and kind.list); scenario sources are made by its batch and cleaned up." }
 
 ["CRATE-jstream-cli#design"."dep:crates/jstream-control/README.md#design"]
-stamp = { hash = "b3:040bda13012e92c5", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:d1962b901efc71a0", by = "agent:claude", note = "After merging main: read #1861's change (output.state_changed prints the file) and this branch's run/tests.rs diff (four model_max fields in an expected JSON); the design holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#design"."file:apps/jstream-cli/Cargo.toml"]
 stamp = { hash = "b3:e0012441d40d5541", by = "agent:claude@session_01S5wwtX3BX1XjmFQac6uajZ", note = "Cargo.toml only moves the package version to version.workspace = true (0.1.0-alpha.1, the release version, docs/runbooks/release.md); the section names no version, so it still holds" }
@@ -1800,7 +1800,7 @@ stamp = { hash = "b3:27f4505ffe21a4f8" }
 stamp = { hash = "b3:a3534f5166f5dcb5", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#design"."file:apps/jstream-cli/src/run/tests.rs"]
-stamp = { hash = "b3:319eb479c1b36678", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:42bd6168a3b186ab", by = "agent:claude", note = "After merging main: read #1861's change (output.state_changed prints the file) and this branch's run/tests.rs diff (four model_max fields in an expected JSON); the design holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#purpose"."body"]
 stamp = { hash = "b3:1c9936a59c9c02c5", by = "agent:perf-thread", note = "Contents now lists bench.rs, the jstream-cli bench command (#1220); it is still a client through Control and the protocol types only" }
@@ -1830,7 +1830,7 @@ stamp = { hash = "b3:27f4505ffe21a4f8" }
 stamp = { hash = "b3:a3534f5166f5dcb5", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#purpose"."file:apps/jstream-cli/src/run/tests.rs"]
-stamp = { hash = "b3:319eb479c1b36678", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:42bd6168a3b186ab", by = "agent:claude", note = "After merging main: read #1861's change here (recording prints, protocol 0.201) and this branch's run/tests.rs diff (the expected rendering JSON gains the four model_max fields); the contents list holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-cli#usage"."body"]
 stamp = { hash = "b3:79b531ed98c88d35", by = "agent:recordings-thread", note = "output status now prints the recording's file and the engine's recordings folder on lines of their own, and output.state_changed prints the file when a recording goes active (0.201); both lines added here and tested" }
@@ -1851,7 +1851,7 @@ stamp = { hash = "b3:27f4505ffe21a4f8" }
 stamp = { hash = "b3:a3534f5166f5dcb5", by = "agent:recordings-thread", note = "output status now prints the recording's file and the engine's recordings folder on lines of their own, and output.state_changed prints the file when a recording goes active (0.201); both lines added here and tested" }
 
 ["CRATE-jstream-control#design"."body"]
-stamp = { hash = "b3:040bda13012e92c5", by = "agent:recordings-thread", note = "the mock still answers output.status with no encoder session, and now says it reports no recording_file or recordings_folder, which matches mock.rs" }
+stamp = { hash = "b3:d1962b901efc71a0", by = "agent:claude", note = "After merging main: the diff from main here is this branch's one sentence (the mock refuses a 3D model limit outside its choices, as mock.rs does); #1861's mock output.status text is untouched by it. | kept from the merged side: the mock still answers output.status with no encoder session, and now says it reports no recording_file or recordings_folder, which matches mock.rs" }
 
 ["CRATE-jstream-control#design"."dep:docs/ARCHITECTURE.md#protocol"]
 stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
@@ -1875,7 +1875,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "edited the capture.targets bullet to name the mock webcam and its two formats" }
 
 ["CRATE-jstream-control#design"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:ec2033bb2a88d748", by = "agent:recordings-thread", note = "the mock still answers output.status with no encoder session, and now says it reports no recording_file or recordings_folder, which matches mock.rs" }
+stamp = { hash = "b3:7729173a4751ab18", by = "agent:claude", note = "After merging main: the diff from main here is this branch's one sentence (the mock refuses a 3D model limit outside its choices, as mock.rs does); #1861's mock output.status text is untouched by it. | kept from the merged side: the mock still answers output.status with no encoder session, and now says it reports no recording_file or recordings_folder, which matches mock.rs" }
 
 ["CRATE-jstream-control#design"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Mock section now lists source.mute and bus.mute as applied like item.show (rev, no undo step, unchanged emits nothing, not_found), bus among the deletes that remove bindings, and source and bus among a hotkey's checked named objects; checked against mock.rs." }
@@ -1914,7 +1914,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "the mock's capture.targets gains MOCK_DEVICE with two formats; the purpose still holds" }
 
 ["CRATE-jstream-control#purpose"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:ec2033bb2a88d748", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:7729173a4751ab18", by = "agent:claude", note = "After merging main: read this branch's mock.rs diff (studio.set_rendering refuses a model limit via model_limit_refusal) against #1861's mock changes; the contents list holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-control#purpose"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Re-read the contents list: mock.rs and mock/audio.rs gained the mute actions and bus_muted; the list of files and roles holds." }
@@ -1977,7 +1977,7 @@ stamp = { hash = "b3:2d6cfa635e9b2786", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:dfafd6bdd1057e8a", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, history.rs, kinds.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on 0013-command-model.md, RULES.md#R-API-004, README.md#batches, matching what it relies on" }
 
 ["CRATE-jstream-core#calls"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:ccf0c237918b4d4c", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:2f0ccf65293d111c", by = "agent:claude", note = "After merging main: the diff from main in engine.rs is this branch's rendering_call refusal (model_limit_refusal before the lock) and redraw in place of publish_render after the switches change; #1861 didn't touch engine.rs, and this section describes neither. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#calls"."file:crates/jstream-core/src/history.rs"]
 stamp = { hash = "b3:3396a70c4ea3f458", by = "agent:lane-d", note = "collection.* dispatch through collection_call before the generic path; the call flow, saving after batches and audit described here still hold. | merge: main→wave sync brings #1264 (one shared engine GPU context; snapshots draw pages and captures), #1353/#1412/#1414/#1418/#1438 (effect-pack and shader-source renames, undo conflicts), #1395/#1401 (shader source from Add source), #1405/#1416 (browser follows program fps), #1408/#1409/#1425 (render bounds and mips), #1391, #1397, #1400 (ADR-0143), #1434 (readback thread) and #1443 (TCP_NODELAY); re-read against the merged inputs, the wave's text and main's auto-merged edits both still hold | kept from the merged side: Re-read: no call changed; state.changed from the engine's own upgrade is described in Snapshots and Undo, and the calls' result shapes are as written." }
@@ -2001,7 +2001,7 @@ stamp = { hash = "b3:33fcb69cb463e192", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:8df9596f17158db4", by = "agent:claude", note = "This branch: with_recordings_folder and with_last_recording_file, recordings.rs. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["CRATE-jstream-core#contents-engine"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:ccf0c237918b4d4c", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:2f0ccf65293d111c", by = "agent:claude", note = "After merging main: the diff from main in engine.rs is this branch's rendering_call refusal (model_limit_refusal before the lock) and redraw in place of publish_render after the switches change; #1861 didn't touch engine.rs, and this section describes neither. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#contents-engine"."file:crates/jstream-core/src/events.rs"]
 stamp = { hash = "b3:0e08de8c8f119e9c", by = "agent:claude", note = "ST5: the Engine bullet now says set_show_scene saves the collection file at once (Shared::save_marker, #1748) and that State::set_show_scene_item_shown shows and hides the show scene's items for the runner; checked against engine.rs." }
@@ -2130,7 +2130,7 @@ stamp = { hash = "b3:e3e51b3180721327", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:3252a4c530fbf708", by = "agent:claude", note = "Added ADR-0203: motion replace via Offsets::on/base, effect and light/sky replace before adds (materials add-only), value bindings sum adds onto last moved replace or Graph::stored_value with enabled, camera replace pulled by amount" }
 
 ["CRATE-jstream-core#contents-motion"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:ccf0c237918b4d4c", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:2f0ccf65293d111c", by = "agent:claude", note = "After merging main: the diff from main in engine.rs is this branch's rendering_call refusal (model_limit_refusal before the lock) and redraw in place of publish_render after the switches change; #1861 didn't touch engine.rs, and this section describes neither. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#contents-motion"."file:crates/jstream-core/src/follow.rs"]
 stamp = { hash = "b3:d555833a9c49c454", by = "agent:claude", note = "Added ADR-0203: motion replace via Offsets::on/base, effect and light/sky replace before adds (materials add-only), value bindings sum adds onto last moved replace or Graph::stored_value with enabled, camera replace pulled by amount" }
@@ -2382,7 +2382,7 @@ stamp = { hash = "b3:33fcb69cb463e192", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:a698a0d57d259839", by = "agent:claude", note = "engine.rs: pairing.answer joins the server-answered calls; design unchanged" }
 
 ["CRATE-jstream-core#design"."dep:crates/jstream-control/README.md#design"]
-stamp = { hash = "b3:040bda13012e92c5", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:d1962b901efc71a0", by = "agent:claude", note = "After merging main: engine.rs differs from main only by the model-limit refusal and the redraw; the control design dependency only gains the mock's refusal; this section's design text holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#design"."dep:crates/jstream-protocol/README.md#calls"]
 stamp = { hash = "b3:b06218b261a54303", by = "agent:mute-thread", note = "Re-read against the protocol's note that a few actions move rev: sessions run them inside call like any action; holds." }
@@ -2397,7 +2397,7 @@ stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for
 stamp = { hash = "b3:dfafd6bdd1057e8a" }
 
 ["CRATE-jstream-core#design"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:ccf0c237918b4d4c", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:2f0ccf65293d111c", by = "agent:claude", note = "After merging main: engine.rs differs from main only by the model-limit refusal and the redraw; the control design dependency only gains the mock's refusal; this section's design text holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#design"."file:crates/jstream-core/src/lib.rs"]
 stamp = { hash = "b3:a6a96bdb468660b0", by = "agent:claude", note = "Re-read: a new leaf lock and two builders, no new thread or async runtime; the design's threads and locking summary still hold." }
@@ -2463,7 +2463,7 @@ stamp = { hash = "b3:d7cfd4c7dc40542e", by = "agent:issues-thread", note = "Edit
 stamp = { hash = "b3:f8058653fccc32a7", by = "agent:recordings-thread", note = "added recording_status's lock use: gate, collection and recordings locks each taken alone after the query released the collection lock, never nested" }
 
 ["CRATE-jstream-core#locking"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:ccf0c237918b4d4c", by = "agent:recordings-thread", note = "added recording_status's lock use: gate, collection and recordings locks each taken alone after the query released the collection lock, never nested" }
+stamp = { hash = "b3:2f0ccf65293d111c", by = "agent:claude", note = "After merging main: the diff from main in engine.rs is this branch's rendering_call refusal (model_limit_refusal before the lock) and redraw in place of publish_render after the switches change; #1861 didn't touch engine.rs, and this section describes neither. | kept from the merged side: added recording_status's lock use: gate, collection and recordings locks each taken alone after the query released the collection lock, never nested" }
 
 ["CRATE-jstream-core#locking"."file:crates/jstream-core/src/session.rs"]
 stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "merge: merged main (#1111 0.76, #1122 0.77, #1127 0.78 shared values, #1144 section split) and renumbered frame sheets from 0.78 to 0.82 per the release queue (snapshots regenerated); re-read against the frame-sheet change and what main brought, and it holds | kept from the merged side: Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, the modules its text names; #purpose still covers all of src/** and tests/**" }
@@ -2472,7 +2472,7 @@ stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "mer
 stamp = { hash = "b3:50e82dc508a130ff", by = "agent:claude", note = "merged #1711's head a0278b0 (alpha.13 train, protocol 0.187) under ADR-0202's data triggers, now 0.189: values-thread warn and bound-action debug lines now name data triggers, which run through the same path (engine.rs 'a bound action failed')" }
 
 ["CRATE-jstream-core#logging"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:ccf0c237918b4d4c", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:2f0ccf65293d111c", by = "agent:claude", note = "After merging main: the diff from main in engine.rs is this branch's rendering_call refusal (model_limit_refusal before the lock) and redraw in place of publish_render after the switches change; #1861 didn't touch engine.rs, and this section describes neither. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#logging"."file:crates/jstream-core/src/session.rs"]
 stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "merge: merged main (#1111 0.76, #1122 0.77, #1127 0.78 shared values, #1144 section split) and renumbered frame sheets from 0.78 to 0.82 per the release queue (snapshots regenerated); re-read against the frame-sheet change and what main brought, and it holds | kept from the merged side: Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, the modules its text names; #purpose still covers all of src/** and tests/**" }
@@ -2526,7 +2526,7 @@ stamp = { hash = "b3:8075d6481df3afad", by = "agent:claude", note = "Edited Movi
 stamp = { hash = "b3:b130bf5e07b7c463", by = "agent:claude", note = "States audio inputs open while the stage runs, including while an H.264 program preview is open (Jeff chose the OBS behaviour)." }
 
 ["CRATE-jstream-core#privacy"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:ccf0c237918b4d4c", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:2f0ccf65293d111c", by = "agent:claude", note = "After merging main: the diff from main in engine.rs is this branch's rendering_call refusal (model_limit_refusal before the lock) and redraw in place of publish_render after the switches change; #1861 didn't touch engine.rs, and this section describes neither. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-core#program-scene"."body"]
 stamp = { hash = "b3:c7ad6f90489b475f", by = "agent:claude", note = "Re-read the 3D rendering switches paragraph against engine.rs rendering_call (model_limit_refusal before the lock) and live.rs set_features/model_limits; added the 3D model limits to it." }
@@ -2763,7 +2763,7 @@ stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in 
 stamp = { hash = "b3:596be38bceaf186b", by = "agent:claude", note = "dep server design adds that a held ask ends on listener close or shutdown with 503; the daemon's --lan text holds | kept from the merged side: network_config sets NetworkConfig::announce from --lan-quiet; the flag list names --lan-quiet; the server's announcement answers the local network only (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
 
 ["CRATE-jstream-daemon#design"."dep:docs/ARCHITECTURE.md#persistence"]
-stamp = { hash = "b3:6637308df7cdd241", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:5998cd6fc462c40e", by = "agent:claude", note = "After merging main: its persistence dependency only gains this branch's rendering.json sentence; the daemon's 3D rendering file bullet still holds, and #1861's recordings text is untouched. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-daemon#design"."file:apps/jstream-daemon/Cargo.toml"]
 stamp = { hash = "b3:7f92a178a393bbc2", by = "agent:mac-e2e", note = "Cargo.toml change is only the jstream-render dev-dependency comment (Linux-only use in the harness); Live on macOS still matches serve.rs's macos_backends, which the harness now mirrors" }
@@ -4818,16 +4818,16 @@ stamp = { hash = "b3:67ec83c0550e4875", by = "agent:claude", note = "This branch
 stamp = { hash = "b3:1783d2b84f435d63", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/examples.snap"]
-stamp = { hash = "b3:fa29f4c0cfe8c976", by = "agent:recordings-thread", note = "both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:445222b5b1b880a1", by = "agent:claude", note = "After merging main: the snapshots differ from main by the four optional model_max fields and the 0.203 version, all additive; the minor rules here hold. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/schema/protocol.snap"]
-stamp = { hash = "b3:4345131ba6ddc283", by = "agent:recordings-thread", note = "both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:05260710a33b7e45", by = "agent:claude", note = "After merging main: the snapshots differ from main by the four optional model_max fields and the 0.203 version, all additive; the minor rules here hold. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/schema.rs"]
 stamp = { hash = "b3:b48737a114c2fced", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to schema.rs, version.rs, schema/**, the modules its text names; #purpose still covers all of src/**; depends_on RULES.md#R-API-001, matching what it relies on; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#compatibility"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:164461985591e918", by = "agent:recordings-thread", note = "both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "After merging main: the snapshots differ from main by the four optional model_max fields and the 0.203 version, all additive; the minor rules here hold. | kept from the merged side: both new fields are optional and skipped when absent, so older clients parse them and older servers parse as absent; nothing here needed a change" }
 
 ["CRATE-jstream-protocol#contents-calls"."body"]
 stamp = { hash = "b3:1aa4cc033a8a89e4", by = "agent:claude", note = "Re-read against protocol 0.198: SourceSize/source.size_changed gain optional objects (ModelObject name, min, max fractions of the model box); additive, holds" }
@@ -4887,7 +4887,7 @@ stamp = { hash = "b3:db97a2e123937010", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:e0baef463ab704b5", by = "agent:st0-show-format", note = "Re-read against error.rs, id.rs and version.rs: added ShowId to the client-chosen IDs; EntityKind::Show needs no mention here; PROTOCOL_VERSION described generically." }
 
 ["CRATE-jstream-protocol#contents-errors"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:164461985591e918", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "After merging main: version.rs differs from main by minor 201 -> 203 (0.202 is #1877's); the versions line reads 0.203, then #1861's 0.201, then 0.200. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#contents-geometry"."body"]
 stamp = { hash = "b3:f51db24756c732a2", by = "agent:claude", note = "lens_blur listed beside CameraView::blur_at (ADR-0223); camera.rs exports it and view() uses it for a fixed-aperture camera." }
@@ -4968,7 +4968,7 @@ stamp = { hash = "b3:64afda8ae42e8f88", by = "agent:wave-owner", note = "Renumbe
 stamp = { hash = "b3:eba75e16024ecfb0", by = "agent:claude", note = "Re-read envelope, versioning and tagging: version.rs's bump to 0.202 is a minor addition, as the semver rule here says; lib.rs only re-exports the new constants." }
 
 ["CRATE-jstream-protocol#design"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:164461985591e918", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "After merging main: version.rs differs from main by minor 201 -> 203 (0.202 is #1877's); the versions line reads 0.203, then #1861's 0.201, then 0.200. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#encoder-profiles"."body"]
 stamp = { hash = "b3:7fa91f8463ac660e", by = "agent:f6b", note = "Edited: every codec streams (HEVC/AV1 via enhanced RTMP) and records to MP4; ranges, defaults and the output.start failure on a missing encoder unchanged. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
@@ -5268,7 +5268,7 @@ stamp = { hash = "b3:cf554a900c0209d0", by = "agent:smooth-paths", note = "Addit
 stamp = { hash = "b3:014a6aa1472c4ea8", by = "agent:claude", note = "New file in this PR: names, sizes, prefix_covers, SharedValue and the limits. It is described in the shared-values section, which covers it; the Purpose text holds." }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:164461985591e918", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "After merging main: version.rs differs from main by minor 201 -> 203 (0.202 is #1877's); the versions line reads 0.203, then #1861's 0.201, then 0.200. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-protocol#purpose"."file:crates/jstream-protocol/src/youtube.rs"]
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:claude", note = "whole PR: contents list youtube.stats among the queries and events and AudienceStatsInfo, QuotaInfo and StatsPolling in youtube.rs; the version paragraph says 0.38 for YouTube audience stats and, after review B1, that 0.34 to 0.37 are assigned to other open bumps (#629, #642, #682, #653), which the PR API confirms are open, with only #653 on wave/m1-3; matches event.rs, query.rs, youtube.rs, lib.rs, version.rs and the fixtures; merging sync head 4dad0e5 brought #695 B2 (a lost context under a GPU encoder fails at once, the NV12 bind error) and #607's filter assets (apply_lut, image_mask through filter_assets.rs), neither touching YouTube stats; re-read, holds | merge: wave/m1-4 at 7d24529 (main with #754, wave/m1-3's squash landing; this branch already held that wave up to ed74779) brought #726's Contents text on the parity fixture (a display capture screen never placed for no-audio cases, a webcam with its paired input); event.rs, fixtures.rs, lib.rs, query.rs, version.rs and youtube.rs came in unchanged, so the youtube contents and 0.38 version text hold" }
@@ -5331,13 +5331,13 @@ stamp = { hash = "b3:26ea7e2a977f5c8b", by = "agent:release-thread", note = "mer
 stamp = { hash = "b3:abc973f4355bada5", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to history.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-protocol#versions"."body"]
-stamp = { hash = "b3:c16a36e010f7527d", by = "agent:recordings-thread", note = "opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
+stamp = { hash = "b3:7e0dabfd6b9ffa93", by = "agent:claude", note = "After merging main: version.rs differs from main by minor 201 -> 203 (0.202 is #1877's); the versions line reads 0.203, then #1861's 0.201, then 0.200. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/pack.rs"]
 stamp = { hash = "b3:a917a113335c2bb5", by = "agent:narrow-hot-sections", note = "Split out of #purpose (fresh on main): the PROTOCOL_VERSION changelog that ended the Geometry bullet, moved unchanged as its own paragraph. Its text and files are those it was verified against there; covers narrowed to version.rs, pack.rs, the modules its text names; #purpose still covers all of src/**" }
 
 ["CRATE-jstream-protocol#versions"."file:crates/jstream-protocol/src/version.rs"]
-stamp = { hash = "b3:164461985591e918", by = "agent:recordings-thread", note = "opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
+stamp = { hash = "b3:e45e5352ae0b417f", by = "agent:claude", note = "After merging main: version.rs differs from main by minor 201 -> 203 (0.202 is #1877's); the versions line reads 0.203, then #1861's 0.201, then 0.200. | kept from the merged side: opens on 0.201 with this bump's reason: output.status's recording_file and recordings_folder and output.state_changed's recording_file; 0.200's reason unchanged" }
 
 ["CRATE-jstream-protocol#video-mixes"."body"]
 stamp = { hash = "b3:3e94b7834ed65fd5", by = "agent:grok", note = "Re-read the divisor sentence. fps_divisor is relative to the base rate, 30 by default or 60 after canvas.set_frame_rate, so 60 doubles every mix." }
@@ -6666,7 +6666,7 @@ stamp = { hash = "b3:44876ea8b39982dd", by = "agent:grok", note = "Re-read the h
 stamp = { hash = "b3:596be38bceaf186b", by = "agent:claude", note = "ask bullet and table add: closing the listener or stopping the server ends a held ask as closed with 503 (#1802 B1), mapped addresses compared as IPv4 (N2); test closing_the_listener_ends_a_held_ask | kept from the merged side: Announcing it: records, timing, local-network-only answers (on_link), once-a-second group answers, legacy answers repeating the question, goodbye; checked against announce.rs and serve_with_shutdown; socket2 in Dependencies (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
 
 ["CRATE-jstream-server#design"."dep:crates/jstream-control/README.md#design"]
-stamp = { hash = "b3:040bda13012e92c5", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:d1962b901efc71a0", by = "agent:claude", note = "After merging main: the control design dependency only gains the mock's model-limit refusal sentence, which the server's design doesn't touch. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-server#design"."dep:docs/ARCHITECTURE.md#protocol"]
 stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
@@ -7158,7 +7158,7 @@ stamp = { hash = "b3:6815581f86e0828c", by = "agent:claude-crop-ui", note = "Re-
 stamp = { hash = "b3:ca4c32bdc3db6efc", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
 
 ["CRATE-jstream-ui#design"."dep:crates/jstream-control/README.md#design"]
-stamp = { hash = "b3:040bda13012e92c5", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
+stamp = { hash = "b3:d1962b901efc71a0", by = "agent:claude", note = "After merging main: the control design dependency only gains the mock's model-limit refusal; #1861's recording-row text and this branch's Limit selects (in purpose) leave design as it is. | kept from the merged side: the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
 
 ["CRATE-jstream-ui#design"."dep:docs/adr/0045-leptos-web-ui.md"]
 stamp = { hash = "b3:b0a2a9cd68f6facd" }
@@ -8628,7 +8628,7 @@ stamp = { hash = "b3:57db58043cad8447", by = "agent:claude", note = "Step 1 keep
 stamp = { hash = "b3:c8c409d7a23f218e", by = "agent:claude", note = "This branch: Start all still starts recordings; going live unchanged. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:66e66b9efb65bfcd", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:eeb1d58829d9ae8b", by = "agent:claude", note = "After merging main: UI-FEATURES header only differs from main by HD-01's 3D model limits, which this section doesn't mention. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:6b4fef46a600f06e", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -8640,7 +8640,7 @@ stamp = { hash = "b3:b0c30ed930416f76", by = "agent:recordings-thread", note = "
 stamp = { hash = "b3:c8c409d7a23f218e", by = "agent:claude", note = "This branch: the record steps rewritten for folder recordings into Videos › JStream. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:66e66b9efb65bfcd", by = "agent:recordings-thread", note = "Recording section now says an empty folder is Videos or Movies on macOS, the help shows its full path, and a running recording's Outputs row shows its file" }
+stamp = { hash = "b3:eeb1d58829d9ae8b", by = "agent:claude", note = "After merging main: read #1861's change here (the help shows the folder's path, the row shows the file); the UI-FEATURES difference is only HD-01's 3D model limits. | kept from the merged side: Recording section now says an empty folder is Videos or Movies on macOS, the help shows its full path, and a running recording's Outputs row shows its file" }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:6b4fef46a600f06e", by = "agent:recordings-thread", note = "Recording section now says an empty folder is Videos or Movies on macOS, the help shows its full path, and a running recording's Outputs row shows its file" }
@@ -8670,7 +8670,7 @@ stamp = { hash = "b3:004a982aa9267782", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:ab8694d38ae655c8", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: re-read against HD-01 and the menu-button change: the steps hold." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:66e66b9efb65bfcd", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:eeb1d58829d9ae8b", by = "agent:claude", note = "After merging main: UI-FEATURES header only differs from main by HD-01's 3D model limits, which this section doesn't mention. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#inspector"]
 stamp = { hash = "b3:c543b9884c4afcdc", by = "agent:claude-audio-picker", note = "Adding a source: its properties now pick an audio input's or desktop audio's device from a list; edited" }
@@ -8958,7 +8958,7 @@ stamp = { hash = "b3:92af4dc02f396840", by = "agent:claude", note = "New section
 stamp = { hash = "b3:cff01f3b41e04a7a", by = "agent:claude@session_01K4N6DrL8C1KSQcuHTvpBcs", note = "R-API-002 now points at PEOPLE_ONLY and DEPRECATED in jstream-mcp tools.rs instead of naming youtube as the one exception; rest of the section unchanged" }
 
 ["RULES#compatibility"."dep:docs/ARCHITECTURE.md#persistence"]
-stamp = { hash = "b3:6637308df7cdd241", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:5998cd6fc462c40e", by = "agent:claude", note = "After merging main: ARCH persistence only gains this branch's additive rendering.json sentence; the heading block holds. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["RULES#compatibility"."dep:docs/ARCHITECTURE.md#protocol"]
 stamp = { hash = "b3:7645e2c3d0297435", by = "agent:claude", note = "Re-read for the renumber only: the model limits move from protocol 0.202 to 0.203 (0.202 is taken by #1877); git diff shows nothing else changed in this section's inputs, and every 0.202 here now reads 0.203." }
@@ -9624,7 +9624,7 @@ stamp = { hash = "b3:bfd4be7f3c095278", by = "agent:hologram", note = "FL-11 now
 stamp = { hash = "b3:5200ad1639fb5998", by = "agent:claude", note = "Re-read: filters.rs only spells out folder: false in a test output; the filters table holds." }
 
 ["UI-FEATURES#header"."body"]
-stamp = { hash = "b3:66e66b9efb65bfcd", by = "agent:recordings-thread", note = "HD-07 now names the engine's own recordings folder (Videos, or Movies on macOS) rather than only Videos; the Record button's behaviour is unchanged" }
+stamp = { hash = "b3:eeb1d58829d9ae8b", by = "agent:claude", note = "After merging main: the diff from main in HD-01 is this branch's 3D model limits group (0.203, the four selects, ranges and defaults); #1861's HD-07 recording text is not in this diff. | kept from the merged side: HD-07 now names the engine's own recordings folder (Videos, or Movies on macOS) rather than only Videos; the Record button's behaviour is unchanged" }
 
 ["UI-FEATURES#header"."file:crates/jstream-ui/src/about.rs"]
 stamp = { hash = "b3:ac16cb6f337012da", by = "agent:claude", note = "HD-10's About now says the facts sit on the property grid's columns in plain text with one muted row of links (C22); the outputs change doesn't touch the header's Go Live or stats" }
