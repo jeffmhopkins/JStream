@@ -5902,7 +5902,12 @@ enum Work {
     /// A frame sheet's pictures (#1061).
     Sheet(Box<Sheet>),
     /// A scene planned alone, drawn once and thrown away ([`SnapshotWorker::prime`]).
-    Prime { shot: Box<Shot>, at: MediaTime },
+    /// One that names its scene replaces a prime of that scene still queued.
+    Prime {
+        shot: Box<Shot>,
+        at: MediaTime,
+        scene: Option<SceneId>,
+    },
 }
 
 /// The `jstream-snapshot` thread, started on the first `video.snapshot`. It owns the
@@ -5962,12 +5967,20 @@ impl SnapshotWorker {
     /// stage finds them and its first frame of the scene doesn't wait for them. It is
     /// drawn small, with no captures, so it opens no device and shows no source.
     pub(crate) fn prime(&self, shot: Shot, at: MediaTime) {
+        self.prime_scene(shot, at, None);
+    }
+
+    /// [`Self::prime`] for a scene an edit changed: it replaces a prime of `scene`
+    /// still queued, so a scene built up over many batches is drawn once it rests, not
+    /// once a batch.
+    pub(crate) fn prime_scene(&self, shot: Shot, at: MediaTime, scene: Option<SceneId>) {
         // Nobody waits for it.
         let (reply, _) = reply_pair();
         self.enqueue(
             Work::Prime {
                 shot: Box::new(shot),
                 at,
+                scene,
             },
             reply,
         );
@@ -6033,11 +6046,25 @@ type Gpu = (Compositor, ResourceCache<GpuKey>, Chains);
 /// The job to do now, when one is queued: a snapshot or a frame sheet before any
 /// scene waiting to be primed, so nobody's picture waits for more than the prime
 /// under way. The primes taken off the queue on the way wait in `primes`, which a
-/// closed queue still empties.
+/// closed queue still empties. A prime that names its scene takes the place of one of
+/// the same scene waiting there.
 fn next_job(jobs: &Receiver<Job>, primes: &mut VecDeque<Job>) -> Option<Job> {
+    let scene_of = |job: &Job| match &job.work {
+        Work::Prime { scene, .. } => scene.clone(),
+        _ => None,
+    };
     loop {
         match jobs.try_recv() {
-            Ok(job) if matches!(job.work, Work::Prime { .. }) => primes.push_back(job),
+            Ok(job) if matches!(job.work, Work::Prime { .. }) => {
+                let scene = scene_of(&job);
+                match primes
+                    .iter_mut()
+                    .find(|queued| scene.is_some() && scene_of(queued) == scene)
+                {
+                    Some(queued) => *queued = job,
+                    None => primes.push_back(job),
+                }
+            }
             Ok(job) => return Some(job),
             Err(_) => return primes.pop_front(),
         }
@@ -6069,7 +6096,7 @@ fn worker(jobs: &Receiver<Job>, shared: &SharedGpu, capture: &Mutex<Option<Previ
         {
             gpu = None;
         }
-        if let Work::Prime { shot, at } = &work {
+        if let Work::Prime { shot, at, .. } = &work {
             // Only on the engine's context: a device of this thread's own shares no
             // pipeline with the stage, and a software one would draw for nothing.
             let shares = match &gpu {
@@ -14908,6 +14935,7 @@ pub(crate) mod tests {
             work: Work::Prime {
                 shot: Box::new(Shot::default()),
                 at: MediaTime::new(ms, Timebase::MILLIS),
+                scene: None,
             },
             reply: ReplyTx { slot: None },
         };
@@ -14942,5 +14970,40 @@ pub(crate) mod tests {
         drop(queue);
         assert_eq!(kind(next_job(&jobs, &mut primes)), "prime 2");
         assert_eq!(kind(next_job(&jobs, &mut primes)), "none");
+    }
+
+    /// A prime of a scene an edit changed takes the place of one of the same scene still
+    /// waiting, where it waited; one of another scene, or of none, queues behind.
+    #[test]
+    fn a_scenes_newer_prime_replaces_the_one_waiting() {
+        use super::{Job, ReplyTx, Shot, Work, next_job};
+        use std::collections::VecDeque;
+        let prime = |ms: i64, scene: Option<&str>| Job {
+            work: Work::Prime {
+                shot: Box::new(Shot::default()),
+                at: MediaTime::new(ms, Timebase::MILLIS),
+                scene: scene.map(SceneId::new),
+            },
+            reply: ReplyTx { slot: None },
+        };
+        let (queue, jobs) = std::sync::mpsc::channel();
+        let mut primes = VecDeque::new();
+        for job in [
+            prime(1, Some("a")),
+            prime(2, Some("b")),
+            prime(3, None),
+            prime(4, Some("a")),
+            prime(5, None),
+        ] {
+            queue.send(job).expect("the queue is open");
+        }
+        drop(queue);
+        let mut order = Vec::new();
+        while let Some(job) = next_job(&jobs, &mut primes) {
+            if let Work::Prime { at, .. } = job.work {
+                order.push(at.ticks());
+            }
+        }
+        assert_eq!(order, [4, 2, 3, 5]);
     }
 }

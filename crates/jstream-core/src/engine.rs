@@ -2741,10 +2741,19 @@ impl Engine {
             self.run_media_action(call)
         } else {
             let mut wake = Vec::new();
-            let (result, stale, ended, rev, client_name, save) = {
+            let lends = self.shared.gpu.lends();
+            let (result, stale, ended, rev, client_name, save, primes) = {
                 let mut state = lock(&self.shared.state);
                 let (result, stale) =
                     state.execute_and_unbind_keys(client_id, request_id, call, &mut wake);
+                // A scene made or given new items is compiled now, on the snapshot
+                // thread, so a switch to it waits for no shader.
+                // Without a context to share they wait, for the first call that has one.
+                let primes = if lends {
+                    state.take_primes()
+                } else {
+                    (Vec::new(), MediaTime::zero(jstream_media::Timebase::MILLIS))
+                };
                 let ended = std::mem::take(&mut state.ended);
                 let name = if ended.is_empty() {
                     String::new()
@@ -2756,10 +2765,14 @@ impl Engine {
                         .unwrap_or_default()
                 };
                 let save = std::mem::take(&mut state.save_pending);
-                (result, stale, ended, state.graph.rev(), name, save)
+                (result, stale, ended, state.graph.rev(), name, save, primes)
             };
             for waker in wake {
                 waker.wake();
+            }
+            let (primes, at) = primes;
+            for (scene_id, shot) in primes {
+                self.shared.snapshots.prime_scene(shot, at, Some(scene_id));
             }
             self.remove_stale_keys(stale);
             self.audit_gestures(ended, rev, &client_name);
@@ -4317,6 +4330,13 @@ impl Engine {
     pub(crate) fn replan(&self) {
         self.shared.replan_and_sync();
     }
+
+    /// The scenes a call would prime now ([`State::take_primes`]), taken.
+    #[cfg(test)]
+    pub(crate) fn take_primes(&self) -> Vec<SceneId> {
+        let (shots, _) = lock(&self.shared.state).take_primes();
+        shots.into_iter().map(|(scene_id, _)| scene_id).collect()
+    }
 }
 
 /// A frame sheet's samples, each read when it is due (`begin` plus its offset). Stops
@@ -5366,6 +5386,9 @@ struct State {
     /// Whether the engine changed the collection itself outside a batch (the show
     /// scene and its overlay items), so the call or tick that did it saves it.
     save_pending: bool,
+    /// Scenes a batch, undo or redo made or gave new items or effects, which the call
+    /// primes once this lock is released ([`State::take_primes`]).
+    to_prime: BTreeSet<SceneId>,
     /// While a timeline's cue runs, its exact time on the animation clock, which a
     /// transition, a fire or a `source.restart` it starts takes as its start
     /// (ADR-0099 decision 4).
@@ -5736,6 +5759,17 @@ impl State {
             self.live.sync(drawn.state());
             self.audio.sync(drawn.state(), self.live.audio());
             self.camera_controls.sync(drawn.state());
+        }
+        for edit in edits {
+            match edit {
+                Edit::SceneCreate { scene_id, .. }
+                | Edit::SceneCreateVariant { scene_id, .. }
+                | Edit::ItemAdd { scene_id, .. }
+                | Edit::ItemSetEffects { scene_id, .. } => {
+                    self.to_prime.insert(scene_id.clone());
+                }
+                _ => {}
+            }
         }
         for edit in edits {
             if let Edit::SourceDelete { source_id } = edit
@@ -7588,6 +7622,23 @@ impl State {
     /// Every scene of the collection planned alone now, as [`Self::plan_scene_alone`]
     /// plans it, with the time they were planned at: what [`Engine::prime_scenes`] has
     /// drawn.
+    /// The scenes [`Self::to_prime`] holds, each planned alone as
+    /// [`Self::plan_every_scene`] plans them, with the scene each is, and the time:
+    /// none the program shows, since the stage draws it now anyway, and none that is gone.
+    fn take_primes(&mut self) -> (Vec<(SceneId, snapshot::Shot)>, MediaTime) {
+        let wanted = std::mem::take(&mut self.to_prime);
+        let program = self.studio.program().cloned();
+        let shots = wanted
+            .into_iter()
+            .filter(|scene_id| Some(scene_id) != program.as_ref())
+            .filter_map(|scene_id| {
+                let shot = self.plan_scene_alone(&scene_id)?;
+                Some((scene_id, shot))
+            })
+            .collect();
+        (shots, self.live.now())
+    }
+
     fn plan_every_scene(&mut self) -> (Vec<snapshot::Shot>, MediaTime) {
         let graph: &Graph = self.shown.as_ref().unwrap_or(&self.graph);
         let scenes: Vec<SceneId> = graph

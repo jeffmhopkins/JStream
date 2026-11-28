@@ -264,6 +264,40 @@ pub(crate) fn check_stale_expected_rev_is_rejected() {
     assert_eq!(engine.rev(), Rev(2));
 }
 
+/// A batch that makes a scene or gives one new items or effects marks it to be primed
+/// once the call's lock is released, so a switch to it compiles nothing; the program
+/// scene isn't (the stage draws it anyway), nor one an item only moved within.
+#[test]
+fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
+    let engine = Engine::new();
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            create("b"),
+            webcam(),
+            add("a", "cam", "webcam"),
+        ]),
+    )
+    .expect("applies");
+    block_on(control.call(switch_call("b"))).expect("switches");
+    assert_eq!(engine.take_primes(), [SceneId::new("a")]);
+    assert!(engine.take_primes().is_empty(), "taken once");
+    batch(
+        &control,
+        Batch::single(Edit::ItemSetVisible {
+            item_id: ItemId::new("cam"),
+            scene_id: None,
+            visible: false,
+        }),
+    )
+    .expect("applies");
+    assert!(engine.take_primes().is_empty(), "nothing new to compile");
+    batch(&control, edits(vec![add("b", "cam_b", "webcam")])).expect("applies");
+    assert!(engine.take_primes().is_empty(), "b is on program");
+}
+
 #[test]
 fn sessions_are_thread_safe_and_dyn_compatible() {
     fn send_sync<T: Send + Sync>() {}

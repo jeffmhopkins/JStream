@@ -386,7 +386,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   thread draws them, and the program mix as the preview thread and `video.snapshot`
   draw it (`plan`, `compose`, each with the live values), and `video.snapshot`, the program mix
   read back as a PNG on the engine's own snapshot thread, which owns the snapshot
-  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, to compile what it draws with (*Snapshots*, Priming). A keyframe scene draws its parent's items at their effective values
+  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made or gave new items, to compile what it draws with (*Snapshots*, Priming). A keyframe scene draws its parent's items at their effective values
   (`State::shown_items`), effects included where it overrides them
   ([ADR-0088](../../docs/adr/0088-keyframe-scenes-override-item-effects.md)), so it
   follows every edit to the parent; so does what the
@@ -2290,9 +2290,16 @@ what the snapshot thread hasn't made yet. A program frame that waited for a pipe
 is logged at `info` ("a program frame stalled on pipeline compiles", with how many it
 made and waited for, the time that took and the frame's), from
 `jstream_render::pipeline_waits_on_this_thread`, which is how a stall the priming
-missed shows. Not primed: a scene made or changed
-after the collection opened, which is compiled where it is first drawn (its preview,
-while it is edited); a source's filters while the source has no frame; and each
+missed shows. A batch, undo or redo that makes a scene or gives one new items or
+effects (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`)
+primes that scene once the call's lock is released (`State::take_primes`), unless it
+is on program, whose stage draws it anyway
+(`a_scene_given_new_items_is_primed_and_the_program_is_not`). Such a prime takes the place of
+one of the same scene still queued, so a scene built up over many batches is drawn
+about once (`a_scenes_newer_prime_replaces_the_one_waiting`). Without a context to
+share they wait for the first call that has one. Not primed: a scene changed in other
+ways after the collection opened (a source's settings, a filter added to a source),
+which is compiled where it is first drawn (its preview, while it is edited); a source's filters while the source has no frame; and each
 compositor's own uploads and bakes (a still's texture, a sky seed's cube maps, a model's
 buffers), which the stage still makes when it first draws the scene, a model's on its
 `jstream-models` thread unless a warm scene already keeps it uploaded (below).
