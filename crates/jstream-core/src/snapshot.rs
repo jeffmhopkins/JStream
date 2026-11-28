@@ -8610,9 +8610,14 @@ fn draw_model(
     boxed: &ItemBox,
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<(), RenderError> {
-    let ChainOwner::Item(scene_id, _) = owner else {
+    let ChainOwner::Item(scene_id, item_id) = owner else {
         return Ok(());
     };
+    // Until the model is drawn below, its layer and depth hold all of the canvas: one
+    // that fails or is skipped this frame keeps no window from a frame it drew in, so
+    // the cache says what the layer holds (#1847).
+    cache.set_window(key, None);
+    cache.set_window(&GpuKey::ModelDepth(scene_id.clone(), item_id.clone()), None);
     let shown = match &boxed.source {
         SourceRef::Frame(id) => shot
             .frames
@@ -8687,7 +8692,8 @@ fn draw_model(
         // composite that still samples the layer, or a copy of the depth, must read
         // transparent texels. An undefined rectangle there is what a scene bloom
         // shows over the ship on a device that does not zero new images. A window
-        // from a frame when the model was alone would place that rectangle.
+        // from a frame when the model was alone would place that rectangle, which is
+        // why the window was cleared above.
         stub_skipped_model(compositor, cache, (key, owner), boxed.boxed.extent())?;
         return Ok(());
     }
