@@ -7449,7 +7449,7 @@ stamp = { hash = "b3:6214130ac830b4e0", by = "agent:show-integrator", note = "Th
 stamp = { hash = "b3:619402a04ea67cf6", by = "agent:claude", note = "Edited the scene-row menu, Filters panel and nested-scene bullets: Edit filters… opens Properties/Scene properties on Filters (open_filters), Properties and Edit filters lead, Sources backs out of a nested scene via holder/step_trail; re-read the rest, holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:1a0ad42f3d77f86b", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:d0303283cc8b18be", by = "agent:claude", note = "Re-read the model-objects text (OB-12, the Sources panel paragraph): the fix makes a model row's caret open its objects as written; the row's open state is now part of its key, no behaviour the docs describe changes." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/stats.rs"]
 stamp = { hash = "b3:39b2900e7da4d722", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
@@ -7812,7 +7812,7 @@ stamp = { hash = "b3:6214130ac830b4e0", by = "agent:show-integrator", note = "Th
 stamp = { hash = "b3:619402a04ea67cf6", by = "agent:claude", note = "item_menu.rs, scene_properties.rs, source_properties.rs, scenes.rs and sources.rs changed behaviour (Edit filters opens Properties on Filters, menu order, Sources back-out) but not what each module is; the module list holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:1a0ad42f3d77f86b", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:d0303283cc8b18be", by = "agent:claude", note = "Re-read the model-objects text (OB-12, the Sources panel paragraph): the fix makes a model row's caret open its objects as written; the row's open state is now part of its key, no behaviour the docs describe changes." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/stats.rs"]
 stamp = { hash = "b3:39b2900e7da4d722", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -9714,7 +9714,7 @@ stamp = { hash = "b3:bc0560828af8d231", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:2b7aa2fc5f25f12a", by = "agent:scene-folders", note = "Re-read: labels.rs gained a TimelineInfo literal field and store.rs plan_summary a sequence count; the objects rows describe neither; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:1a0ad42f3d77f86b", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:d0303283cc8b18be", by = "agent:claude", note = "Re-read the model-objects text (OB-12, the Sources panel paragraph): the fix makes a model row's caret open its objects as written; the row's open state is now part of its key, no behaviour the docs describe changes." }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/tree.rs"]
 stamp = { hash = "b3:c4c082d984b5bb6d", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): re-read against style.css with the train's rules plus this branch's user-select list (with a[href], .settings-error, .toast, .about-facts dd), the flush .dropdown and the .new-band strip; nothing in this section changes. | kept from the merged side: Re-read against style.css: the change turns user-select off on body and back on for text fields and readable text, stretches .top-menu to the bar's height and hangs .dropdown flush under it with square top corners; nothing in this section changes." }

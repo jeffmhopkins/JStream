@@ -252,13 +252,15 @@ impl Walk<'_> {
             filters.extend(item.effects.iter().cloned());
             let refs = scene_refs(collection, &filters);
             // A nested scene opens when asked; a row with only scene references starts
-            // open, as the prototype's does, and its caret folds it.
+            // open, as the prototype's does, and its caret folds it. Any other row opens
+            // when asked too: a model's objects (protocol 0.198). Its open state is part
+            // of the row's key, so a toggle draws the row again.
             let toggled = self.open.contains(&item.item_id);
             let open = kept
-                || if nests.is_some() {
-                    toggled
+                || if nests.is_none() && !refs.is_empty() {
+                    !toggled
                 } else {
-                    !refs.is_empty() && !toggled
+                    toggled
                 };
             out.push(Row {
                 item_id: item.item_id.clone(),
@@ -855,11 +857,6 @@ pub fn Sources() -> impl IntoView {
                 .unwrap_or_default()
         });
         // Its caret opens them, or opens them with the scenes its filters use.
-        let open = if nests.is_none() && refs.is_empty() && !objects.is_empty() {
-            expanded.with_untracked(|shown| shown.contains(&item_id))
-        } else {
-            open
-        };
         let object_rows = open.then(|| {
             let item = item_id.clone();
             objects
@@ -1518,6 +1515,20 @@ mod tests {
 
     fn rows_of(c: &Collection, scene: &str, open: &HashSet<ItemId>) -> Vec<super::Row> {
         rows(c, &SceneId::new(scene), open, false, &|_, _, _| true)
+    }
+
+    /// A plain item's row (a model's, whose caret shows its objects) opens when asked, and
+    /// its key changes with it, so the list draws it again (#1879's check on a real
+    /// model: the caret did nothing).
+    #[test]
+    fn a_plain_row_opens_when_asked_and_its_key_changes() {
+        let c = nested();
+        let shut = rows_of(&c, "main", &HashSet::new());
+        let cam = |rows: &[super::Row]| rows.iter().find(|r| r.item_id.as_str() == "cam").cloned();
+        let open = rows_of(&c, "main", &HashSet::from([ItemId::new("cam")]));
+        let (shut, open) = (cam(&shut).expect("a row"), cam(&open).expect("a row"));
+        assert!(!shut.open && open.open);
+        assert_ne!(shut.key(), open.key());
     }
 
     #[test]
