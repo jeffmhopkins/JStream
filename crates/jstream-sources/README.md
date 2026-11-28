@@ -446,7 +446,9 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   so; a required extension it doesn't know names every one missing and those it reads;
   a buffer or image file that isn't there names the part, the file and where it must
   be. A cap error gives the value, the limit and `gltf::cap_hint()`, one place for what
-  to do about it. Sparse accessors and a URL are errors too. A
+  to do about it; a texture that pushes the model over its memory says instead to set
+  the source's Texture size a step lower than it keeps now (`texture_hint`), or, at
+  512 px already, to shrink the file's textures. Sparse accessors and a URL are errors too. A
   file the model names must pass `check_asset_path` as a relative path (no `..`, no
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,

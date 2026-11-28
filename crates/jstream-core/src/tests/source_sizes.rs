@@ -390,7 +390,7 @@ fn triangle_glb() -> Vec<u8> {
         "buffers": [{ "byteLength": 36 }],
     }))
     .expect("json");
-    while json.len() % 4 != 0 {
+    while !json.len().is_multiple_of(4) {
         json.push(b' ');
     }
     let total = 12 + 8 + json.len() + 8 + positions.len();

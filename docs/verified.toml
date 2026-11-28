@@ -2337,7 +2337,7 @@ stamp = { hash = "b3:169cf336925477d0", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-read after the train merges: the shows tests in tests/shows.rs are listed in the Shows section; this list's descriptions still hold. | kept from the merged side: Re-read: the listed core test files changed only by folder: None and scene_id: None in TimelineInfo and folder.create literals; no test was added or dropped there, so the list holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/source_sizes.rs"]
-stamp = { hash = "b3:bb459f972a68f169", by = "agent:claude", note = "added the absolute-path model test to the source_sizes sentence; the rest of the tests list is unchanged" }
+stamp = { hash = "b3:19b9447945a42fe0", by = "agent:claude", note = "the glb helper in source_sizes.rs pads with is_multiple_of; the tests list is unchanged" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/sources.rs"]
 stamp = { hash = "b3:9316c1271c93876e", by = "agent:claude", note = "Added the source_sizes test of a model whose file is FBX or missing reporting why and recovering." }
@@ -2610,7 +2610,7 @@ stamp = { hash = "b3:dd9dbcda681737d4", by = "agent:claude", note = "Re-stamped 
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-stamped after the train merges dropped this PR's stamp. Re-read the audio clip paragraph and test list against show_audio.rs, shows.rs and tests/shows.rs: opacity-0 show-audio items for when_shown or media sources, seeks, the floor, live values under gestures and bindings, hand takeover, the release on stop, a clip on a second track keeping its source up, and no faders moved in rehearsal. | kept from the merged side: Re-read: tests/shows.rs changed only by folder: None in a TimelineInfo literal; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#snapshots"."body"]
-stamp = { hash = "b3:0b5424edcdcd9920", by = "agent:claude-3d-review", note = "Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
+stamp = { hash = "b3:8ee9c2f3fbbf4abe", by = "agent:claude", note = "Updated the build-failure and Source sizes paragraphs: the error is kept (Entry::failed) and sent with the size, as is a warning; a change of either is a size change. | merge: main's #1871 rewrote the shared-model view depth lines; they sit apart from this PR's build-failure and source sizes text | kept from the merged side: Edited: draw_view_depth skips what the shared pass wrote to the scene depth (draw_model_blended_depth for a model with blended materials), and scene_shares stops at the second model; re-read the shared-pass paragraph against snapshot.rs and the new test in chain.rs" }
 
 ["CRATE-jstream-core#snapshots"."dep:crates/jstream-protocol/README.md#filters"]
 stamp = { hash = "b3:e29de3cf1d63fcb3", by = "agent:claude-settings", note = "This branch: one set of blend modes and a project blending space (ADR-0126, protocol 0.101, schema 12). r2 N1: the _srgb modes' range now reads 0.75 to 0.100, the last version before 0.101, in the BlendMode doc and the protocol README (schema snapshot regenerated)." }
@@ -2754,7 +2754,7 @@ stamp = { hash = "b3:3833a8ea16570a3c", by = "agent:claude", note = "The daemon 
 stamp = { hash = "b3:85d6d3d377d6c4d2", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#snapshots"]
-stamp = { hash = "b3:0b5424edcdcd9920", by = "agent:claude-3d-review", note = "Its dependency jstream-core#snapshots changed only in how a shared model's view depth is drawn; nothing the daemon's design says depends on that" }
+stamp = { hash = "b3:8ee9c2f3fbbf4abe", by = "agent:claude", note = "The daemon installs the tracing subscriber; the core's new warn lines need nothing from it, and nothing here depends on the snapshot changes. | merge: main's #1871 changed only the core's shared-model depth text, which the daemon's design doesn't use | kept from the merged side: Its dependency jstream-core#snapshots changed only in how a shared model's view depth is drawn; nothing the daemon's design says depends on that" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#wasm-plugins"]
 stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in full after the train merge. Its stale inputs were core's audit-log and logging sections (mute sentences, MIDI binding debug log), which change nothing it says; its option list names --jtunnel-midi and --ptz-camera, both parsed in args.rs." }
@@ -6843,7 +6843,7 @@ stamp = { hash = "b3:978d925ff849ccba", by = "agent:claude", note = "contents ad
 stamp = { hash = "b3:d8e958873d7d4f75", by = "agent:lane-d", note = "Added UiSettingsView and Server::ui_settings: the host reads UI settings and watches for changes; the purpose list (ui_settings.rs) still holds." }
 
 ["CRATE-jstream-sources#purpose"."body"]
-stamp = { hash = "b3:32b6d9323ac1c176", by = "agent:claude", note = "Added Source::warning and what SourceError texts now say, the model loader's failure messages (formats by first bytes, cut short, corrupt, glTF 1.0, extensions, missing files, caps with value and limit via cap_hint) and its tests." }
+stamp = { hash = "b3:a39528bff9efe9b2", by = "agent:claude", note = "a model over its memory because of a texture now names the Texture size setting a step lower (texture_hint); the cap paragraph says so" }
 
 ["CRATE-jstream-sources#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-sources"]
 stamp = { hash = "b3:2479fd3ec2ea0017", by = "agent:claude", note = "Adds the midi_particles kind (#1224's note particles) beside the other ADR-0137 MIDI kinds: same input and channel settings, same CPU painter at 30 fps that settles while nothing moves. The crate map's jstream-sources row and the kinds list now name it" }
@@ -6948,10 +6948,10 @@ stamp = { hash = "b3:001189530918dc34", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:807429596e960d3f", by = "agent:issues-thread", note = "merge: Merge of #1711 at a0278b0 (its train merge bdff8a7 with bc989e1's per-action holds and single-action hotkey.clear, protocol 0.187): the train's show scene, PTZ value-binding (ADR-0209), media seek and length text landed beside this PR's ADR-0218 sentences; re-read, the bound-state rebuild and Control::read gate text still holds and agrees with the merged code." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf.rs"]
-stamp = { hash = "b3:96d03d44ec72829c", by = "agent:claude", note = "size text now uses whole-number MiB arithmetic instead of a float cast; the purpose section's account of load errors still holds" }
+stamp = { hash = "b3:bf7e3f6eb876a53a", by = "agent:claude", note = "a model over its memory because of a texture now names the Texture size setting a step lower (texture_hint); the cap paragraph says so" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf/tests.rs"]
-stamp = { hash = "b3:af7f8cd41db607e5", by = "agent:claude", note = "3DS sniff widened, warning cached at build; purpose unchanged" }
+stamp = { hash = "b3:8f56754ce2eb31c5", by = "agent:claude", note = "a model over its memory because of a texture now names the Texture size setting a step lower (texture_hint); the cap paragraph says so" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/mod.rs"]
 stamp = { hash = "b3:923f3fb3510bd17d", by = "agent:claude", note = "3DS sniff widened, warning cached at build; purpose unchanged" }

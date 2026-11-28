@@ -863,3 +863,18 @@ fn a_cap_error_names_the_value_the_limit_and_the_fix() {
         )
     );
 }
+
+/// Textures that push a model over its memory say which setting fits it: the source's
+/// Texture size, one step below the side it keeps now.
+#[test]
+fn a_model_over_its_memory_by_textures_names_the_texture_size_setting() {
+    let full = super::texture_hint(jstream_media::model::MAX_TEXTURE_SIDE);
+    assert!(
+        full.contains("Texture size to \"At most 2048 px\""),
+        "{full}"
+    );
+    assert!(super::texture_hint(2048).contains("At most 1024 px"));
+    assert!(super::texture_hint(1024).contains("At most 512 px"));
+    let least = super::texture_hint(512);
+    assert!(least.contains("even at 512 px"), "{least}");
+}

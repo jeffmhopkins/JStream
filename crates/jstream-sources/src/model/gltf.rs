@@ -58,6 +58,22 @@ impl LoadError {
 
 /// What a cap error tells the reader to do. One place, so a host that lets the caps be
 /// set can point here at where they are set.
+/// What to do when a model's textures take more memory than the limit, at
+/// `max_side`, the longest side its source's Texture size setting lets them keep: set
+/// a smaller one, else shrink the textures in the file.
+fn texture_hint(max_side: u32) -> String {
+    let smaller = [2048, 1024, 512].into_iter().find(|&side| side < max_side);
+    match smaller {
+        Some(side) => format!(
+            "A texture pushed it over: set the source's Texture size to \"At most {side} px\" \
+             (or smaller), or shrink the textures in the file."
+        ),
+        None => "A texture pushed it over, even at 512 px: shrink or remove textures in \
+                 the file, or simplify the model."
+            .to_owned(),
+    }
+}
+
 pub(crate) fn cap_hint() -> &'static str {
     "Simplify the model or shrink its textures to bring it under the limit."
 }
@@ -1672,11 +1688,12 @@ impl Builder<'_> {
         let texture_bytes: u64 = texture.levels().iter().map(|l| l.len() as u64).sum();
         self.bytes = self.bytes.saturating_add(texture_bytes);
         if self.bytes > MAX_MODEL_BYTES {
-            return Err(LoadError::over_cap(
-                "the memory the model and its textures take",
-                format!("at least {}", mib(self.bytes)),
+            return Err(LoadError(format!(
+                "the memory the model and its textures take is at least {}; the limit is {}. {}",
+                mib(self.bytes),
                 mib(MAX_MODEL_BYTES),
-            ));
+                texture_hint(self.max_side)
+            )));
         }
         let built = self.textures.len();
         self.textures.push(texture);
