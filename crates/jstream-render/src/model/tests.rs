@@ -2252,6 +2252,100 @@ fn golden_model_a_floor_cuts_what_is_below_it() {
     assert_eq!(rgb(&seen, 80, 60)[0], 0, "the lower half has none");
 }
 
+/// ADR-0259 decision 5: a shared pass's scene depth holds a fully drawn model's opaque
+/// primitives, so the view depth draws only its blended ones. The left half of this
+/// model is opaque and the right half blended at alpha 0.8.
+#[test]
+fn a_blended_depth_draw_leaves_out_the_opaque_primitives() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let half = |alpha_mode: AlphaMode, shift: f32, material: usize| {
+        let plane = Shape::Plane
+            .model(Material {
+                unlit: true,
+                alpha_mode,
+                ..Material::default()
+            })
+            .expect("the plane builds");
+        let mut primitive = plane.primitives()[0].clone();
+        for vertex in &mut primitive.vertices {
+            vertex.position[0] = vertex.position[0] * 0.5 + shift;
+        }
+        primitive.material = material;
+        primitive
+    };
+    let material = |alpha_mode: AlphaMode, alpha: f32| Material {
+        base_color: [1.0, 1.0, 1.0, alpha],
+        unlit: true,
+        alpha_mode,
+        ..Material::default()
+    };
+    let model = Model::new(
+        vec![
+            half(AlphaMode::Opaque, -0.25, 0),
+            half(AlphaMode::Blend, 0.25, 1),
+        ],
+        vec![
+            material(AlphaMode::Opaque, 1.0),
+            material(AlphaMode::Blend, 0.8),
+        ],
+        vec![],
+    )
+    .expect("the model builds");
+    let uploaded = compositor.upload_model(&model).expect("the model uploads");
+    assert!(uploaded.has_blended());
+    let draw = ModelDraw {
+        model: &uploaded,
+        geometry: boxed(80.0, 50.0, 60.0),
+        camera: Some(SceneCamera::framing(canvas())),
+        lighting: Lighting::Unlit,
+        lights: None,
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    };
+    let mut depth_at = |blended_only: bool| {
+        let depth = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+        let empty = Scene {
+            canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
+            background: Color::TRANSPARENT,
+            items: &[],
+        };
+        compositor
+            .render_view_depth(&empty, &depth)
+            .expect("the depth is emptied");
+        if blended_only {
+            compositor.draw_model_blended_depth(&draw, &depth)
+        } else {
+            compositor.draw_model_depth(&draw, &depth)
+        }
+        .expect("the depth draws");
+        let items = [crate::tests::item(
+            &depth,
+            Placement::IDENTITY,
+            Crop::NONE,
+            1.0,
+        )];
+        let seen = render(compositor, &items);
+        (rgb(&seen, 65, 50)[0], rgb(&seen, 95, 50)[0])
+    };
+    let (opaque, blended) = depth_at(false);
+    assert!(opaque > 0 && blended > 0, "both halves have depth");
+    let (opaque, blended) = depth_at(true);
+    assert_eq!(opaque, 0, "the opaque half is left to the scene depth");
+    assert!(blended > 0, "the blended half is drawn");
+    let whole = compositor
+        .upload_model(&unlit_shape(Shape::Cube, [1.0; 4], false))
+        .expect("the model uploads");
+    assert!(!whole.has_blended());
+}
+
 /// ADR-0151 decision 7: a rigged model is drawn where its pose places it. At rest its
 /// one slot is the identity and the cube shows its front; posed half a turn about the
 /// vertical, its back faces the viewer, lit the right way out, in the same box (a pose
