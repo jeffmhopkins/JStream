@@ -615,7 +615,7 @@ stamp = { hash = "b3:8a958c63a1001f5a", by = "agent:claude", note = "Changed the
 stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: replaced 'a 3D model's layer isn't blurred' with ADR-0165's model depth of field: colour and view depth drawn first, four passes gathering neighbours whose blur reaches each pixel; the model draw, lights and placement text still hold" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:0709d7d296ad7f78", by = "agent:claude-reflections", note = "3D scene pass paragraph: a screen-space reflection no longer keeps a model's layer; the shared pass writes the surface buffer (ADR-0263); rest unchanged" }
+stamp = { hash = "b3:e93da91d24466c31", by = "agent:claude-reflections", note = "3D scene pass paragraph: a screen-space reflection no longer keeps a model's layer; the shared pass writes the surface buffer (ADR-0263); rest unchanged | merge: No input of this section came from the merge (main brought core frame-grid and sources JSON changes); re-read after the branch's own model/mod.rs change: a shared pass step now tests the scene depth without making a depth of its target's size, which the section does not describe in more detail" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:1d27a3f89283e03c", by = "agent:claude-reflections", note = "3D scene pass paragraph: a screen-space reflection no longer keeps a model's layer; the shared pass writes the surface buffer (ADR-0263); rest unchanged" }
@@ -5748,7 +5748,7 @@ stamp = { hash = "b3:8a958c63a1001f5a", by = "agent:claude", note = "Rewrote the
 stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: the depth of field paragraph now says models blur as their layer is drawn, and a new paragraph describes ModelFocus's four passes (tiles, reach, pack, gather) as built in model/focus.rs and focus/*.wgsl; the resource table lists its layers and scratch" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:0709d7d296ad7f78", by = "agent:claude-reflections", note = "Added draw_shared_models_over_with_surface, seed_surface (fs_depth), the item.opacity.y no-surface flag, the additive-with-surface pipeline in the resource table, and the two-size scene depth cache; ADR links now ADR-0263" }
+stamp = { hash = "b3:e93da91d24466c31", by = "agent:claude-reflections", note = "Added draw_shared_models_over_with_surface, seed_surface (fs_depth), the item.opacity.y no-surface flag, the additive-with-surface pipeline in the resource table, and the two-size scene depth cache; ADR links now ADR-0263 | merge: No input of this section came from the merge (main brought core frame-grid and sources JSON changes); re-read after the branch's own model/mod.rs change: a shared pass step now tests the scene depth without making a depth of its target's size, which the section does not describe in more detail" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:1d27a3f89283e03c", by = "agent:claude-reflections", note = "Added draw_shared_models_over_with_surface, seed_surface (fs_depth), the item.opacity.y no-surface flag, the additive-with-surface pipeline in the resource table, and the two-size scene depth cache; ADR links now ADR-0263" }
@@ -6555,7 +6555,7 @@ stamp = { hash = "b3:8a958c63a1001f5a", by = "agent:claude", note = "Depth of fi
 stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: the 3D model bullet now says draw_model blurs a model by its own depth when the camera has depth of field (ADR-0165); view depth and placement bullets unchanged" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:0709d7d296ad7f78", by = "agent:claude-reflections", note = "Model bullet still holds: sharing models skip their layers (ADR-0263 now), one that keeps its layer is tested at composite; only the ADR link changed" }
+stamp = { hash = "b3:e93da91d24466c31", by = "agent:claude-reflections", note = "Model bullet still holds: sharing models skip their layers (ADR-0263 now), one that keeps its layer is tested at composite; only the ADR link changed | merge: No input of this section came from the merge (main brought core frame-grid and sources JSON changes); re-read after the branch's own model/mod.rs change: a shared pass step now tests the scene depth without making a depth of its target's size, which the section does not describe in more detail" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:1d27a3f89283e03c", by = "agent:claude-reflections", note = "Model bullet still holds: sharing models skip their layers (ADR-0263 now), one that keeps its layer is tested at composite; only the ADR link changed" }
