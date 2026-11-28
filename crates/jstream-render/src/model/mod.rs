@@ -703,6 +703,17 @@ impl GpuModel {
         })
     }
 
+    /// Whether any primitive is blended. Those write no shared depth (ADR-0259), so a
+    /// view depth takes them from [`crate::Compositor::draw_model_blended_depth`].
+    pub fn has_blended(&self) -> bool {
+        self.inner.primitives.iter().any(|primitive| {
+            self.inner
+                .materials
+                .get(primitive.material)
+                .is_some_and(|material| material.blended)
+        })
+    }
+
     /// `(view depth, primitive)` of the blended primitives a shared pass draws after
     /// the opaque ones. `force` includes the opaque materials too.
     pub(crate) fn transparent_order(&self, solid: &Solid, force: bool) -> Vec<(f64, usize)> {
@@ -2807,13 +2818,16 @@ impl ModelRuntime {
     }
 
     /// Adds `draw`'s view depth to `target` (ADR-0143 decision 4), keeping what is there
-    /// where it is nearer. Nothing without a camera.
+    /// where it is nearer. Nothing without a camera. With `blended_only`, only its
+    /// blended primitives: its opaque ones are in a scene depth that
+    /// [`Self::blend_scene_depth`] folds into `target` (ADR-0259 decision 5).
     pub(crate) fn draw_depth(
         &mut self,
         gpu: &Gpu,
         owner: &Owner,
         draw: &ModelDraw<'_>,
         target: &Image,
+        blended_only: bool,
     ) -> Result<(), RenderError> {
         let model = &draw.model.inner;
         if !model.owner.is(owner) {
@@ -2883,6 +2897,9 @@ impl ModelRuntime {
                 let Some(material) = model.materials.get(p.material) else {
                     continue;
                 };
+                if blended_only && !material.blended {
+                    continue;
+                }
                 pass.set_bind_group(1, &material.bind, &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
