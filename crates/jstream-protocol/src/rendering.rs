@@ -76,8 +76,10 @@ pub struct RenderFeatures {
     pub model_antialiasing: u32,
     /// The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex
     /// and index data and its textures with their mips (since 0.203). One of
-    /// [`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model past
-    /// any of the `model_max_` limits doesn't load, and its source says which.
+    /// [`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model whose
+    /// textures take it past this loads with its largest textures halved until it fits;
+    /// one past it without them, or past the triangle or texture count, doesn't load, and
+    /// its source says which.
     #[serde(default = "model_max_mib")]
     pub model_max_mib: u32,
     /// The most triangles a 3D model loaded from a file may have, one of

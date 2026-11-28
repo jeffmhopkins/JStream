@@ -52,7 +52,9 @@ Contents:
   triangles, 512 textures, 16384 px a side, 8 GiB in all. A loader holds a model to
   `ModelLimits`, at most those (`ModelLimits::capped`): `DEFAULT` is 2,000,000
   triangles, 64 textures, 4096 px a side and 512 MiB, and the engine's 3D rendering
-  settings change them. `model::shapes` builds the
+  settings change them. `ModelTexture::halve` drops a texture's top level, so a loader
+  can shrink it to fit without filtering again, and `ModelTexture::bytes` counts its
+  levels. `model::shapes` builds the
   built-in plane, cube, sphere, cylinder and cone, a unit across, and `compute_tangents`
   fills tangents from texture coordinates. `Lighting` (`studio`, `unlit` or `scene`, by
   the lights of its 3D scene, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)) is how a model

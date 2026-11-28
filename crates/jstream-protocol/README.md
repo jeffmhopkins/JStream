@@ -2068,7 +2068,10 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   textures, 32, 64 (the default), 128, 256 or 512 (`MODEL_TEXTURE_COUNTS`); and
   `model_max_texture_side` the longest side a texture keeps, 2048, 4096 (the default),
   8192 or 16384 texels (`MODEL_TEXTURE_SIDES`), a longer one halved until it fits. A
-  model past one of the first three doesn't load and its source's error names the limit;
+  model whose textures take it past `model_max_mib` loads with its largest textures
+  halved until it fits, with a warning in the log (unless they take four times it); one
+  past it with its shape alone, or past the triangle or texture count, doesn't load and
+  its source's error names the limit;
   a change loads every model source's file again under the new limits. Any other value is
   `invalid_argument` on its field (`RenderFeaturesChange::model_limit_refusal`). All are on
   until set but `screen_space_reflections`, which is off (`RenderFeatures::DEFAULT`,

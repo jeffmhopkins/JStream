@@ -437,7 +437,12 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   it stays below the model's folder. Every attribute must have one element per vertex,
   and a `TANGENT` must be a VEC4. The `Context`'s `ModelLimits` (ADR-0107's caps, settable since protocol 0.203)
   are checked while the model is built, not after, and a refusal names the limit: triangles and bytes as each primitive is added, textures before each image
-  is decoded, an accessor's count (at most 3 × 20,000,000 + 2, the ceiling) before it is read, a
+  is decoded (the memory limit holds the vertices and indices as they are built; the
+  textures may take up to four times it while the file is read, and are then fitted:
+  the largest, by bytes, is halved, dropping its top mip level, until the model fits,
+  logged at `warn` with the number of halvings,
+  `textures_past_the_memory_limit_are_halved_until_the_model_fits`; a model whose
+  vertices and indices alone don't fit is refused), an accessor's count (at most 3 × 20,000,000 + 2, the ceiling) before it is read, a
   primitive's vertex count before anything is built from it, and at most 100,000 node
   and primitive instances together, so a hierarchy that names the same children many
   times stops early even when its primitives are empty (those are skipped). Buffers that

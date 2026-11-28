@@ -712,6 +712,14 @@ fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError
     for what in ignored.0 {
         tracing::info!(path = %path, "the model's {what} are not drawn");
     }
+    if ignored.1 > 0 {
+        tracing::warn!(
+            path = %path,
+            halvings = ignored.1,
+            limit_mib = limits.bytes >> 20,
+            "the model's largest textures were halved to fit its memory limit"
+        );
+    }
     Ok(Some(Base::File(model)))
 }
 

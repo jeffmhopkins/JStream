@@ -55,7 +55,11 @@ pub(crate) trait Resources {
 
 /// What the loader ignored, so the caller can log each once.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Ignored(pub(crate) BTreeSet<&'static str>);
+pub(crate) struct Ignored(
+    pub(crate) BTreeSet<&'static str>,
+    /// How many times a texture was halved so the model fits its memory limit.
+    pub(crate) u32,
+);
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -419,6 +423,7 @@ pub(crate) fn load_within(
         ignored: &mut ignored,
         triangles: 0,
         bytes: 0,
+        texture_bytes: 0,
         visits: 0,
         rig,
     };
@@ -430,11 +435,17 @@ pub(crate) fn load_within(
         None => None,
     };
     let Builder {
-        textures,
+        mut textures,
         material_list,
         primitives,
+        bytes,
         ..
     } = builder;
+    ignored.1 = fit_textures(
+        &mut textures,
+        limits.bytes.saturating_sub(bytes),
+        limits.bytes,
+    )?;
     let model = Model::rigged(primitives, material_list, textures, rig)
         .map_err(|err| LoadError::new(err.to_string()))?;
     Ok((model, ignored))
@@ -790,7 +801,12 @@ struct Builder<'a> {
     /// What the model holds so far, checked against ADR-0107's caps as it grows, so a
     /// file that would pass them only after building something huge is stopped early.
     triangles: usize,
+    /// The bytes of its vertices and indices so far, which must fit the memory limit.
     bytes: u64,
+    /// The bytes of its textures so far, which are halved at the end until the model
+    /// fits the memory limit ([`fit_textures`]), and may take at most
+    /// [`TEXTURE_SLACK`] times it before that.
+    texture_bytes: u64,
     /// Node instances visited: a hierarchy that names the same children many times fans
     /// out, and every instance of every mesh costs time even when it adds nothing.
     visits: usize,
@@ -1499,9 +1515,15 @@ impl Builder<'_> {
         };
         let texture = ModelTexture::new(width, height, rgba, color)
             .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
-        let texture_bytes: u64 = texture.levels().iter().map(|l| l.len() as u64).sum();
-        self.bytes = self.bytes.saturating_add(texture_bytes);
-        self.check_bytes()?;
+        self.texture_bytes = self.texture_bytes.saturating_add(texture.bytes());
+        if self.texture_bytes > self.limits.bytes.saturating_mul(TEXTURE_SLACK) {
+            return Err(LoadError::new(format!(
+                "the model's textures take more than {} MiB before they are shrunk to fit \
+                 its {} MiB",
+                self.limits.bytes.saturating_mul(TEXTURE_SLACK) >> 20,
+                self.limits.bytes >> 20
+            )));
+        }
         let built = self.textures.len();
         self.textures.push(texture);
         self.texture_of.insert((image, srgb), built);
@@ -1548,6 +1570,40 @@ fn flat(vertices: Vec<ModelVertex>, indices: &[u32]) -> (Vec<ModelVertex>, Vec<u
     }
     let count = out.len() as u32;
     (out, (0..count).collect())
+}
+
+/// How many times the memory limit a model's textures may take while it is read, before
+/// [`fit_textures`] shrinks them: past it the file is refused rather than decoded on.
+const TEXTURE_SLACK: u64 = 4;
+
+/// Halves the largest of `textures` (by bytes, the first of equals) until together they
+/// take at most `room`, what the model's vertices and indices leave of its `limit`.
+/// Returns how many halvings it took; a model whose textures can't shrink enough, or
+/// whose vertices and indices alone are past the limit, is refused.
+fn fit_textures(textures: &mut [ModelTexture], room: u64, limit: u64) -> Result<u32> {
+    let refused = || {
+        LoadError::new(format!(
+            "the model takes more than {} MiB, even with its textures shrunk",
+            limit >> 20
+        ))
+    };
+    let mut total: u64 = textures.iter().map(ModelTexture::bytes).sum();
+    let mut halvings = 0;
+    while total > room {
+        let largest = textures
+            .iter()
+            .enumerate()
+            .filter(|(_, texture)| texture.levels().len() > 1)
+            .max_by_key(|(index, texture)| (texture.bytes(), std::cmp::Reverse(*index)))
+            .map(|(index, _)| index)
+            .ok_or_else(refused)?;
+        let texture = &mut textures[largest];
+        let before = texture.bytes();
+        texture.halve();
+        total = total - before + texture.bytes();
+        halvings += 1;
+    }
+    Ok(halvings)
 }
 
 /// Halves a texture until neither side is past `max_side`.

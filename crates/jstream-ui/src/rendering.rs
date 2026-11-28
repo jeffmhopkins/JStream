@@ -229,7 +229,7 @@ impl Limit {
     fn info(self) -> &'static str {
         match self {
             Self::Memory => {
-                "The most GPU memory a 3D model loaded from a file may take: its shape and its textures with their mips. A model file may be this large too. A model past it doesn't load, and its source says so; a higher limit lets larger models in at the cost of memory."
+                "The most GPU memory a 3D model loaded from a file may take: its shape and its textures with their mips. A model file may be this large too. A model whose textures take it past the limit loads with its largest textures halved until it fits; one that can't fit doesn't load, and its source says so. A higher limit keeps textures sharper and lets larger models in, at the cost of memory."
             }
             Self::Triangles => {
                 "The most triangles a 3D model loaded from a file may have. A model with more doesn't load, and its source says so."

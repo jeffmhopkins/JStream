@@ -776,12 +776,63 @@ fn a_model_past_the_limits_set_is_refused() {
         },
         "more than 0 textures",
     );
-    // 64 x 32 RGBA with its mips is more than 8 KiB.
+    // The triangle's vertices and indices alone are more than 64 bytes.
     refused(
         ModelLimits {
-            bytes: 8 << 10,
+            bytes: 64,
             ..ModelLimits::DEFAULT
         },
         "more than 0 MiB",
     );
+}
+
+/// A model whose textures are past its memory limit loads with its largest textures
+/// halved until it fits, rather than not at all, and says how many halvings it took.
+#[test]
+fn textures_past_the_memory_limit_are_halved_until_the_model_fits() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let image_at = bin.len();
+    bin.extend([9, 9, 9, 9]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["textures"] = json!([{ "source": 0 }]);
+    doc["materials"] = json!([{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let file = glb(&doc, &bin);
+    let (whole, ignored) = load_within(&file, &mut Wide, ModelLimits::DEFAULT).expect("loads");
+    assert_eq!(ignored.1, 0, "nothing halved within the defaults");
+    assert_eq!(whole.textures()[0].width(), 64);
+    // 64 x 32 RGBA with its mips is about 11 KiB; 4 KiB leaves room for 32 x 16 (about
+    // 2.7 KiB) and the triangle.
+    let (fitted, ignored) = load_within(
+        &file,
+        &mut Wide,
+        ModelLimits {
+            bytes: 4 << 10,
+            ..ModelLimits::DEFAULT
+        },
+    )
+    .expect("loads, smaller");
+    let texture = &fitted.textures()[0];
+    assert_eq!((texture.width(), texture.height()), (32, 16));
+    assert_eq!(ignored.1, 1);
+    assert_eq!(
+        texture.levels(),
+        &whole.textures()[0].levels()[1..],
+        "its own mips, with none filtered again"
+    );
+    // Past four times the limit, the file is refused before anything is shrunk.
+    let err = load_within(
+        &file,
+        &mut Wide,
+        ModelLimits {
+            bytes: 2 << 10,
+            ..ModelLimits::DEFAULT
+        },
+    )
+    .expect_err("too far past");
+    assert!(err.0.contains("before they are shrunk"), "{err:?}");
 }

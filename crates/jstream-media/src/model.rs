@@ -389,8 +389,21 @@ impl ModelTexture {
         &self.levels
     }
 
-    fn bytes(&self) -> u64 {
+    /// The bytes all its levels take.
+    pub fn bytes(&self) -> u64 {
         self.levels.iter().map(|level| level.len() as u64).sum()
+    }
+
+    /// Halves the texture: its level 1 becomes level 0 and the rest stay, so nothing
+    /// is filtered again. False, changing nothing, for a texture of one level (1 by 1).
+    pub fn halve(&mut self) -> bool {
+        if self.levels.len() < 2 {
+            return false;
+        }
+        self.levels.remove(0);
+        self.width = (self.width / 2).max(1);
+        self.height = (self.height / 2).max(1);
+        true
     }
 }
 
