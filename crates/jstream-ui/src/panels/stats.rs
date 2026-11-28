@@ -13,7 +13,7 @@
 
 use crate::app::SessionContext;
 use crate::icons::Icon;
-use crate::panels::outputs::{OutputRow, describe_kind, is_running, load, target_summary};
+use crate::panels::outputs::{OutputRow, describe_row, is_running, load, target_summary};
 use futures_util::StreamExt;
 use jstream_control::protocol::{
     AudioCodec, EncoderProfile, EncoderProfileId, EncoderProfileInfo, Event, OutputHealth,
@@ -360,7 +360,9 @@ pub fn StreamStats() -> impl IntoView {
             while let Some(event) = events.next().await {
                 match event {
                     Event::StateChanged { .. } | Event::EventsDropped { .. } => reload(),
-                    Event::OutputStateChanged { output_id, state } => {
+                    Event::OutputStateChanged {
+                        output_id, state, ..
+                    } => {
                         let known = rows.try_update(|rows| {
                             rows.iter_mut()
                                 .find(|row| row.info.output_id == output_id)
@@ -593,11 +595,11 @@ pub fn StreamStats() -> impl IntoView {
                         </span>
                         <span
                             class="stats-title"
-                            title=move || row.with(|row| row.as_ref().map(|row| describe_kind(&row.info.kind)))
+                            title=move || row.with(|row| row.as_ref().map(describe_row))
                         >
                             {move || {
                                 row.with(|row| {
-                                    row.as_ref().map(|row| target_summary(&row.info.kind))
+                                    row.as_ref().map(|row| target_summary(&row.info.kind, row.recordings_folder.as_deref()))
                                 })
                             }}
                         </span>
@@ -755,6 +757,8 @@ mod tests {
             state,
             key_set: true,
             cleartext: false,
+            recording_file: None,
+            recordings_folder: None,
         }
     }
 

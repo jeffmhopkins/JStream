@@ -4346,7 +4346,11 @@ first free `JStream_<date>_<time>.mp4` there in the machine's local time, with `
 empty folder is the engine's own, which the host names with `with_recordings_folder`;
 an engine without one, or a folder that is not absolute on this machine, fails the
 start with `action_failed` before the output goes `starting`, and a folder that can't
-be made or written fails it after.
+be made or written fails it after. The running pipeline keeps the file it records to
+(`Running::recording`, by its finished name), so `output.status` reports it as
+`recording_file` while the output runs and the `active` `output.state_changed` names it
+too; a `record` output's status also carries the engine's own folder,
+`recordings_folder`, when the host named one (protocol 0.201).
 
 **Stream keys.** `with_key_store` injects the OS credential store
 (`jstream_platform::StreamKeyStore`). `output.set_key` checks that the output is in the
@@ -4963,7 +4967,10 @@ the inputs' latest control changes. Folder recordings' state (`Shared::recording
 ADR-0262: the engine's own recordings folder and the last recording's encoding) is a
 leaf lock: `output.start` takes it alone for the fallback encoding, then under the
 collection and gate locks to resolve an empty folder, and alone again to note the
-encoding once the recording is active, writing the file after releasing it. The live data (`Shared::data`, ADR-0171) is a leaf lock of its own: the
+encoding once the recording is active, writing the file after releasing it.
+`output.status` fills `recording_file` and `recordings_folder` after the query has
+released the collection lock, taking the gate, then the collection lock, then the
+recordings lock, each alone. The live data (`Shared::data`, ADR-0171) is a leaf lock of its own: the
 receiver's thread takes it alone to put a state message and set the watches on its key,
 `data.list` and `data.get` take it alone, outside the collection lock, a `grid`
 source's painter takes it under its own drawing lock to read its keys (on the paint
