@@ -413,7 +413,11 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.207 because the 3D rendering settings carry whether a 3D model's
+`PROTOCOL_VERSION` is 0.208 because `scene.warm` warms a scene ahead of a switch and
+`scene.cool` lets it go, both bindable and timeline cues, `studio.get` lists the warm
+scenes (`warm`: each with why it is warm and whether it is `ready`) and
+`studio.warm_changed` reports each change to them
+([ADR-0270](../../docs/adr/0270-a-scene-is-warmed-on-request.md)); 0.207 because the 3D rendering settings carry whether a 3D model's
 textures are block compressed as its file loads (`model_compress_textures`, on by default,
 [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)); 0.203 because the 3D rendering settings (`studio.set_rendering`,
 `studio.get`'s `rendering`) carry the limits a 3D model loaded from a file is held to:

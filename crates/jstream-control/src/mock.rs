@@ -397,6 +397,9 @@ struct State {
     warm_scenes: Option<u32>,
     /// The GPU-byte limit in MiB `studio.set_warm` set (ADR-0150), 0 for none.
     warm_gpu_mib: u32,
+    /// The scenes `scene.warm` warmed (ADR-0270), the longest warmed first. The mock runs
+    /// no sources and draws nothing, so each is ready at once, and it reports only these.
+    warmed: Vec<SceneId>,
     /// The 3D rendering switches `studio.set_rendering` set (ADR-0170 decision 1). The
     /// mock draws nothing, so it only reports them.
     rendering: jstream_protocol::RenderFeatures,
@@ -1150,6 +1153,27 @@ impl State {
         Ok(CallResult::action())
     }
 
+    /// The scenes `scene.warm` warmed that the collection still holds, as `studio.get`'s
+    /// `warm` reports them.
+    fn warm_report(&self) -> Vec<jstream_protocol::WarmScene> {
+        self.warmed
+            .iter()
+            .filter(|id| self.collection.scene_index(id).is_some())
+            .map(|id| jstream_protocol::WarmScene {
+                scene_id: id.clone(),
+                by: jstream_protocol::WarmBy::Request,
+                ready: true,
+                cold: false,
+            })
+            .collect()
+    }
+
+    fn emit_warm(&mut self) {
+        self.emit(Event::StudioWarmChanged {
+            warm: self.warm_report(),
+        });
+    }
+
     fn emit_studio(
         &mut self,
         client_id: &ClientId,
@@ -1312,12 +1336,18 @@ impl State {
                     return Err(not_found(EntityKind::Transition, id.as_str()));
                 }
                 if self.program.as_ref() != Some(&scene_id) {
+                    // A warmed scene's request ends when it goes on program (ADR-0270).
+                    let warmed = self.warmed.len();
+                    self.warmed.retain(|id| *id != scene_id);
                     self.program = Some(scene_id);
                     let started = TransitionStarted {
                         preset_id: initial,
                         duration_ms: 0,
                     };
                     self.emit_studio(client_id, request_id, Some(started));
+                    if self.warmed.len() != warmed {
+                        self.emit_warm();
+                    }
                 }
                 return Ok(CallResult::action());
             }
@@ -1453,6 +1483,32 @@ impl State {
                 if self.preview.as_ref() != Some(&scene_id) {
                     self.preview = Some(scene_id);
                     self.emit_studio(client_id, request_id, None);
+                }
+                return Ok(CallResult::action());
+            }
+            Action::SceneWarm { scene_id } => {
+                let index = self.collection.existing_scene(&scene_id)?;
+                if self.collection.scenes[index].variant_of.is_some() {
+                    return Err(ProtocolError::invalid_argument(
+                        "scene_id",
+                        "a keyframe scene is warmed through its parent",
+                    ));
+                }
+                if self.program.as_ref() != Some(&scene_id) && !self.warmed.contains(&scene_id) {
+                    if self.warmed.len() >= jstream_protocol::MAX_WARM_SCENES as usize {
+                        self.warmed.remove(0);
+                    }
+                    self.warmed.push(scene_id);
+                    self.emit_warm();
+                }
+                return Ok(CallResult::action());
+            }
+            Action::SceneCool { scene_id } => {
+                self.collection.existing_scene(&scene_id)?;
+                let before = self.warmed.len();
+                self.warmed.retain(|id| *id != scene_id);
+                if self.warmed.len() != before {
+                    self.emit_warm();
                 }
                 return Ok(CallResult::action());
             }
@@ -1900,6 +1956,7 @@ impl State {
                         .unwrap_or(jstream_protocol::DEFAULT_WARM_SCENES),
                 ),
                 warm_gpu_mib: Some(self.warm_gpu_mib),
+                warm: self.warm_report(),
                 rendering: Some(self.rendering),
                 // The mock runs no show (ADR-0210).
                 show: None,
