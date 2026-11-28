@@ -863,7 +863,7 @@ folder another process is using, so the daemon couldn't start pages while the ap
   thread stacks and the module list, not the process heap, and the newest three
   dumps are kept. Each dump gets the report file's protected DACL for SYSTEM and
   the user, built once at install, outside the filter
-  ([ADR-0263](../../docs/adr/0263-a-native-crash-dump-is-user-only-on-windows.md)).
+  ([ADR-0261](../../docs/adr/0261-a-native-crash-dump-is-user-only-on-windows.md)).
 - **Argument parsing is hand-rolled**, for the reasons `jstream-cli` gives
   ([jstream-cli › Design](../jstream-cli/README.md#design)): a handful of options
   (`--token-file`, `--port`, `--output`, `--collection`, `--plugin-dir`, `--ui-dir`,

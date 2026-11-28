@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0263"
+id = "ADR-0261"
 title = "A native crash dump on Windows is user-only, like a crash report"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0263: A native crash dump on Windows is user-only, like a crash report
+# ADR-0261: A native crash dump on Windows is user-only, like a crash report
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted

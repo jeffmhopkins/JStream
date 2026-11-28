@@ -771,5 +771,5 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "docs/adr/0066-portable-windows-
   ([ADR-0258](../../docs/adr/0258-a-native-crash-writes-a-local-minidump-on-windows.md)).
   Each dump gets the report's protected DACL for SYSTEM and the user, built once at
   install, outside the filter
-  ([ADR-0263](../../docs/adr/0263-a-native-crash-dump-is-user-only-on-windows.md)).
+  ([ADR-0261](../../docs/adr/0261-a-native-crash-dump-is-user-only-on-windows.md)).
   Linux and macOS still write nothing for a native crash.

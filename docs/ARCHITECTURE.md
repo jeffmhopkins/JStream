@@ -1987,7 +1987,7 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   module list, not the process heap
   ([ADR-0258](adr/0258-a-native-crash-writes-a-local-minidump-on-windows.md)), in a
   user-only file like a crash report
-  ([ADR-0263](adr/0263-a-native-crash-dump-is-user-only-on-windows.md)).
+  ([ADR-0261](adr/0261-a-native-crash-dump-is-user-only-on-windows.md)).
 
 <a id="packaging"></a>
 ## Packaging
