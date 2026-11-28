@@ -1040,7 +1040,7 @@ pub(crate) struct Chains {
     /// began a frame (ADR-0170 decision 4): the surface buffer merges theirs.
     pub(crate) surfaced: BTreeSet<(jstream_protocol::SceneId, jstream_protocol::ItemId)>,
     /// The model items whose surface a shared scene pass wrote straight into their
-    /// scene's surface buffer this frame, as it shaded them (ADR-0259), by scene: the
+    /// scene's surface buffer this frame, as it shaded them (ADR-0263), by scene: the
     /// buffer already holds them, so they are neither merged nor drawn again. A scene
     /// named here had its buffer written, and cleared, by that pass.
     pub(crate) shared_surface:
@@ -6568,7 +6568,7 @@ mod tests {
         assert_eq!(unreflective, plain, "a scene without reflections");
     }
 
-    /// ADR-0259 as amended for screen-space reflections: two mirror-smooth metal blocks
+    /// ADR-0263 decision 9: two mirror-smooth metal blocks
     /// lit by their scene, through the framing camera, with the scene's reflections on.
     /// Both share the scene pass, which writes the surface buffer as it shades them, so
     /// neither is drawn again for it and neither keeps a layer of its own. The floor of
@@ -7766,7 +7766,7 @@ mod tests {
 
     /// Two opaque models that share their scene's pass are each drawn once a frame,
     /// with a scene filter that reads depth: the view depth takes them from the scene
-    /// depth the pass wrote (ADR-0259 decision 5), not from a second draw of each. The
+    /// depth the pass wrote (ADR-0263 decision 5), not from a second draw of each. The
     /// fog still sees both where they are.
     #[test]
     fn a_shared_models_view_depth_is_not_drawn_again() {

@@ -692,7 +692,7 @@ impl GpuModel {
     }
 
     /// Whether any primitive is opaque or masked. Those write the shared depth even
-    /// when the model also has a blended material (ADR-0259).
+    /// when the model also has a blended material (ADR-0263).
     pub(crate) fn has_opaque(&self) -> bool {
         self.inner.primitives.iter().any(|primitive| {
             !self
@@ -703,7 +703,7 @@ impl GpuModel {
         })
     }
 
-    /// Whether any primitive is blended. Those write no shared depth (ADR-0259), so a
+    /// Whether any primitive is blended. Those write no shared depth (ADR-0263), so a
     /// view depth takes them from [`crate::Compositor::draw_model_blended_depth`].
     pub fn has_blended(&self) -> bool {
         self.inner.primitives.iter().any(|primitive| {
@@ -773,7 +773,7 @@ impl std::fmt::Debug for GpuModel {
     }
 }
 
-/// One model in a 3D scene's shared colour and depth pass (ADR-0259).
+/// One model in a 3D scene's shared colour and depth pass (ADR-0263).
 #[derive(Clone, Copy, Debug)]
 pub struct SharedModel<'a> {
     /// The model, its pose and its lighting, as [`crate::Compositor::draw_model`] takes them.
@@ -786,7 +786,7 @@ pub struct SharedModel<'a> {
     pub blend: BlendMode,
     /// Whether the model reflects its scene (lit by it, reflections not turned off), so
     /// a pass that writes its scene's surface buffer writes this model's surface there
-    /// (ADR-0170 decision 4, ADR-0259). One that doesn't leaves no surface where it is
+    /// (ADR-0170 decision 4, ADR-0263). One that doesn't leaves no surface where it is
     /// nearest.
     pub reflects: bool,
 }
@@ -1834,7 +1834,7 @@ impl ModelRuntime {
     }
 
     /// Sets the depth a surface buffer's models test against from `targets` themselves,
-    /// after a shared scene pass wrote them (ADR-0259): each texel's 1 / w, nothing
+    /// after a shared scene pass wrote them (ADR-0263): each texel's 1 / w, nothing
     /// where they hold no surface. [`Self::merge_surface`] and [`Self::draw_surface_of`]
     /// then keep a model only where it is nearer than what the pass wrote.
     pub(crate) fn seed_surface(
@@ -2214,7 +2214,7 @@ impl ModelRuntime {
     }
 
     /// Max-blends the scene depth `depth` into `target`, a depth layer of the same size,
-    /// as `1 / w` (ADR-0259). What `target` already holds that is nearer stays.
+    /// as `1 / w` (ADR-0263). What `target` already holds that is nearer stays.
     pub(crate) fn blend_scene_depth(
         &self,
         gpu: &Gpu,
@@ -2623,7 +2623,7 @@ impl ModelRuntime {
                 (_, Some((_, views))) => Some(*views),
                 _ => None,
             };
-            // A shared scene pass's surface buffer (ADR-0259), cleared with its depth
+            // A shared scene pass's surface buffer (ADR-0263), cleared with its depth
             // and kept across the models' steps.
             let shared_surface = share.and_then(|share| share.surface);
             let surface_clear = share.is_none_or(|share| share.clear_depth);
@@ -2717,7 +2717,7 @@ impl ModelRuntime {
             // Depth first, then shading only where it is the nearest: a pixel several
             // surfaces cover is shaded once, not once a surface. A shared scene pass
             // draws every model's prepass before any model's shading, so the equal
-            // test keeps the nearest of all of them (ADR-0259).
+            // test keeps the nearest of all of them (ADR-0263).
             let is_opaque =
                 |p: &&GpuPrimitive| !model.materials.get(p.material).is_some_and(|m| m.blended);
             let draw_opaque = !matches!(phase, Some(SharePhase::Transparent));
@@ -2735,7 +2735,7 @@ impl ModelRuntime {
             // of its own triangles in one plane the later now shows.
             if draw_opaque && !matches!(phase, Some(SharePhase::Prepass)) {
                 // An additive item never reaches here in a shared pass: all of it is
-                // transparent (ADR-0259).
+                // transparent (ADR-0263).
                 pass.set_pipeline(opaque);
                 for p in model.primitives.iter().rev().filter(is_opaque) {
                     draw_one(&mut pass, p);
@@ -2899,7 +2899,7 @@ impl ModelRuntime {
     /// Adds `draw`'s view depth to `target` (ADR-0143 decision 4), keeping what is there
     /// where it is nearer. Nothing without a camera. With `blended_only`, only its
     /// blended primitives: its opaque ones are in a scene depth that
-    /// [`Self::blend_scene_depth`] folds into `target` (ADR-0259 decision 5).
+    /// [`Self::blend_scene_depth`] folds into `target` (ADR-0263 decision 5).
     pub(crate) fn draw_depth(
         &mut self,
         gpu: &Gpu,
@@ -3288,7 +3288,7 @@ pub(crate) fn canvas_of(target: &Image) -> Canvas {
 struct WithSurface {
     merge: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     /// The buffer's depth from its own normals, after a shared scene pass wrote it
-    /// (`fs_depth`, ADR-0259).
+    /// (`fs_depth`, ADR-0263).
     seed: wgpu::RenderPipeline,
 }
 
@@ -3299,7 +3299,7 @@ struct LayerPipelines {
     plain: [wgpu::RenderPipeline; 3],
     surface: [wgpu::RenderPipeline; 3],
     /// Transparent primitives composited additively, depth tested and not written
-    /// (ADR-0259). The plain blended pipeline is source-over.
+    /// (ADR-0263). The plain blended pipeline is source-over.
     additive: wgpu::RenderPipeline,
     /// [`Self::additive`] in a shared pass that writes a surface buffer, whose three
     /// targets it leaves as they are.
@@ -3545,7 +3545,7 @@ fn merge_pipeline(
 /// A live texture's whole picture as a model reads it: its texture and its view.
 pub(crate) type LiveView<'a> = Option<(&'a wgpu::Texture, &'a wgpu::TextureView)>;
 
-/// Which part of a model a shared scene pass draws (ADR-0259).
+/// Which part of a model a shared scene pass draws (ADR-0263).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SharePhase {
     /// Opaque depth only, before any model is shaded.
@@ -3556,7 +3556,7 @@ pub(crate) enum SharePhase {
     Transparent,
 }
 
-/// One model drawn into a scene's shared colour and depth (ADR-0259), rather than into
+/// One model drawn into a scene's shared colour and depth (ADR-0263), rather than into
 /// a layer of its own.
 #[derive(Clone, Copy)]
 pub(crate) struct Share<'a> {
@@ -3577,7 +3577,7 @@ pub(crate) struct Share<'a> {
     /// draws [`ModelRuntime`]'s own order.
     pub(crate) prims: Option<&'a [usize]>,
     /// The scene's surface buffer, which the pass writes as it shades the opaque
-    /// primitives (ADR-0170 decision 4, ADR-0259): cleared with the depth.
+    /// primitives (ADR-0170 decision 4, ADR-0263): cleared with the depth.
     pub(crate) surface: Option<[&'a wgpu::TextureView; 3]>,
     /// Whether this model's surface goes into [`Self::surface`]: it reflects its
     /// scene. One that doesn't writes no surface there, so the buffer holds none where

@@ -665,7 +665,7 @@ fn golden_model_a_layer_sorts_with_cards_by_the_models_depth() {
     }
 }
 
-/// ADR-0259: two models in one camera are one depth. A rod through a cube hides and is
+/// ADR-0263: two models in one camera are one depth. A rod through a cube hides and is
 /// hidden per pixel whichever centre sorts nearer. A blended rod, an additive rod, and
 /// a faint additive rod show only where they are in front of the cube.
 #[test]
@@ -773,7 +773,7 @@ fn models_in_one_scene_occlude_each_other_per_pixel() {
     }
 }
 
-/// ADR-0259: transparent primitives of two models are sorted together, far to near.
+/// ADR-0263: transparent primitives of two models are sorted together, far to near.
 /// One model has a far red plane and a near blue plane; the other has a green plane
 /// between them. Only that order leaves blue above green above red.
 #[test]
@@ -845,7 +845,7 @@ fn transparent_models_interleave_per_primitive() {
     );
 }
 
-/// ADR-0259 decision 2: a faded item, or an additive one, writes no depth even where
+/// ADR-0263 decision 2: a faded item, or an additive one, writes no depth even where
 /// its materials are opaque. Where it is in front of another model, that model still
 /// shows through it, rather than the backdrop.
 #[test]
@@ -1095,7 +1095,7 @@ fn many_models_share_one_depth_across_many_frames() {
     );
 }
 
-/// ADR-0259: a card seen through the same camera tests the depth the shared pass wrote.
+/// ADR-0263: a card seen through the same camera tests the depth the shared pass wrote.
 /// A nearer model hides it. An item with no camera is not in that space.
 #[test]
 fn a_shared_model_hides_a_farther_card() {
@@ -1249,7 +1249,7 @@ fn rod_pixel(
     (px, rgb(shot, px.0, px.1))
 }
 
-/// Draws every model into one colour and depth target (ADR-0259), then reads that
+/// Draws every model into one colour and depth target (ADR-0263), then reads that
 /// target over black. `opacity` and `blend` are the item's.
 fn composite_models(
     compositor: &mut Compositor,
@@ -2255,7 +2255,7 @@ fn golden_model_a_floor_cuts_what_is_below_it() {
     assert_eq!(rgb(&seen, 80, 60)[0], 0, "the lower half has none");
 }
 
-/// ADR-0259 decision 5: a shared pass's scene depth holds a fully drawn model's opaque
+/// ADR-0263 decision 5: a shared pass's scene depth holds a fully drawn model's opaque
 /// primitives, so the view depth draws only its blended ones. The left half of this
 /// model is opaque and the right half blended at alpha 0.8.
 #[test]

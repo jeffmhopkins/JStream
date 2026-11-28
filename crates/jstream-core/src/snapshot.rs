@@ -7414,7 +7414,7 @@ pub(crate) fn compose_metered(
                 meter.composite(took);
             }
             // Only a pass whose models share one depth needs a layer of its own to draw
-            // them into first (ADR-0259). Every other frame the size of the canvas is
+            // them into first (ADR-0263). Every other frame the size of the canvas is
             // composited straight to the output.
             None if direct
                 && drawn_pass.is_none_or(|pass| !scene_shares(shot, &pass.scene, drawn_camera)) =>
@@ -7694,7 +7694,7 @@ fn run_chains(
                     && let Some(image) = cache.get(depth)
                 {
                     // The shared pass wrote geometric depth. Fold it into the view
-                    // depth under the cards `draw_view_depth` just placed (ADR-0259).
+                    // depth under the cards `draw_view_depth` just placed (ADR-0263).
                     compositor.blend_scene_depth(image)?;
                 }
                 profile::gpu_part(compositor, None);
@@ -8131,7 +8131,7 @@ fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) ->
 }
 
 /// Whether two or more models of scene `scene` [`model_shares`], so they share the
-/// scene depth (ADR-0259). One model keeps its own layer, which may be only the part of
+/// scene depth (ADR-0263). One model keeps its own layer, which may be only the part of
 /// the canvas it covers (ADR-0251). It stops at the second: every model's draw and
 /// every layer's pose asks this each frame, so counting them all would cost each frame
 /// the square of the scene's models, and their cube over a pass.
@@ -8440,7 +8440,7 @@ fn render_models<'a>(
         .scene_model_draws
         .set(chains.scene_model_draws.get() + shared.len() as u64);
     // A scene whose chain reads its surface buffer has the pass write it as it shades
-    // (ADR-0170 decision 4, ADR-0259): each opaque item that reflects the scene, whose
+    // (ADR-0170 decision 4, ADR-0263): each opaque item that reflects the scene, whose
     // surface the buffer then holds without drawing it again.
     let surface = pass
         .surface
@@ -8624,7 +8624,7 @@ fn draw_model(
     // A model a transition's track draws is seen through that track's camera, which a
     // Move moves, so both sides of a glide draw it the same (ADR-0180).
     // A transition's track composites this layer, so it is drawn even when the scene
-    // pass draws the model into the shared depth instead (ADR-0259).
+    // pass draws the model into the shared depth instead (ADR-0263).
     let tracked = track_camera(shot, owner, at, chains, (live, captures));
     let camera = tracked.or_else(|| {
         moved_camera(
@@ -10389,7 +10389,7 @@ pub(crate) fn claim_layers(
         )?;
     }
     // Program's layer: for an output of another size, or for a 3D scene whose models
-    // share one depth and are drawn into it before it is placed (ADR-0259).
+    // share one depth and are drawn into it before it is placed (ADR-0263).
     let shares = || {
         let program = shot
             .show_of(mix)
@@ -11013,7 +11013,7 @@ fn layer_pose<'a>(
     })
 }
 
-/// Whether the model `image` places writes depth (ADR-0259): it has an opaque or
+/// Whether the model `image` places writes depth (ADR-0263): it has an opaque or
 /// masked material. A canopy does not stop the hull writing depth. A missing model
 /// is treated as solid. A model whose every material is blended only tests.
 fn model_occludes(shot: &Shot, image: &GpuKey) -> bool {
@@ -11076,7 +11076,7 @@ type DepthFrom = (SceneCamera, bool, Option<f32>);
 /// canvas.
 ///
 /// `folded` says the pass's shared models were just drawn into the scene depth, which
-/// the caller folds into `key` after this (ADR-0259 decision 5). The opaque and masked
+/// the caller folds into `key` after this (ADR-0263 decision 5). The opaque and masked
 /// primitives of a fully drawn model are there already, so only its blended primitives
 /// are drawn here. A faded or additive item wrote no scene depth and is drawn whole.
 ///
@@ -11195,7 +11195,7 @@ fn draw_surface(
         return Ok(None);
     };
     let targets = [normal, brdf, reflected];
-    // The models the shared pass wrote into the buffer as it shaded them (ADR-0259),
+    // The models the shared pass wrote into the buffer as it shaded them (ADR-0263),
     // when it wrote it: the buffer holds them already.
     let shared = chains.shared_surface.get(&pass.scene);
     // Only a model that reflects its scene has a surface: one that doesn't, in front, is

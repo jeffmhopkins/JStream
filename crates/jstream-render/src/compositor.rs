@@ -1035,7 +1035,7 @@ impl Compositor {
     /// [`Self::draw_model_depth`] of only the model's blended primitives, for a model
     /// [`Self::draw_shared_models_over`] drew with its item fully drawn: its opaque and
     /// masked primitives wrote the scene depth, which [`Self::blend_scene_depth`] folds
-    /// into `target`, so drawing them here again would add nothing (ADR-0259 decision
+    /// into `target`, so drawing them here again would add nothing (ADR-0263 decision
     /// 5). The one difference from drawing them: a back face of a surface drawn
     /// one-sided, which shows nothing in the scene, is not in the scene depth either.
     ///
@@ -1225,7 +1225,7 @@ impl Compositor {
         self.draw_model_beside(draw, target, (None, None))
     }
 
-    /// Draws every model in `models` into `target` with one depth (ADR-0259). Opaque
+    /// Draws every model in `models` into `target` with one depth (ADR-0263). Opaque
     /// materials of a fully opaque `normal` item are drawn first, depth tested and
     /// written, across all of them. Transparent fragments — blended materials, and every
     /// primitive of an item under full opacity or with the `additive` blend — follow,
@@ -1258,7 +1258,7 @@ impl Compositor {
     }
 
     /// [`Self::draw_shared_models_over`], writing what a screen-space reflection reads
-    /// into `surface` too (ADR-0170 decision 4, ADR-0259), three layers of `target`'s
+    /// into `surface` too (ADR-0170 decision 4, ADR-0263), three layers of `target`'s
     /// size, cleared first. The opaque shading writes it, as
     /// [`Self::draw_model_with_surface`] does a layer's: a model that
     /// [`SharedModel::reflects`] writes its surface where it is the nearest of them,
@@ -1292,7 +1292,7 @@ impl Compositor {
     }
 
     /// Folds the scene depth into `target`, a depth layer of the same size, keeping
-    /// whichever is nearer at each texel (ADR-0259). Nothing happens when this
+    /// whichever is nearer at each texel (ADR-0263). Nothing happens when this
     /// compositor has no scene depth, or it is a different size.
     ///
     /// # Errors
@@ -1317,7 +1317,7 @@ impl Compositor {
         Ok(())
     }
 
-    /// Composites `scene` over `target` without clearing it or its depth (ADR-0259).
+    /// Composites `scene` over `target` without clearing it or its depth (ADR-0263).
     /// Cards test the depth [`Self::draw_shared_models`] left. Items with no camera are
     /// not tested, as in [`Self::render_into`].
     ///
@@ -1456,7 +1456,7 @@ impl Compositor {
             )
         };
         // A faded or additive item writes no depth, even where its materials are
-        // opaque: a model behind it must still be shaded there (ADR-0259).
+        // opaque: a model behind it must still be shaded there (ADR-0263).
         let occludes =
             |model: &&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
         for model in models.iter().filter(occludes) {
@@ -4036,7 +4036,7 @@ enum Start {
     Clear(wgpu::Color),
     /// Loaded, transparent outside the region, and made transparent over it.
     Wipe(Region),
-    /// Colour and depth loaded: a pass continuing one that already drew (ADR-0259).
+    /// Colour and depth loaded: a pass continuing one that already drew (ADR-0263).
     Load,
 }
 
