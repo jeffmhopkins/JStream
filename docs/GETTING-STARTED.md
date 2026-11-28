@@ -228,7 +228,8 @@ live, and uses the encoder settings you last recorded with.
 To record somewhere else, open the output's settings in **Outputs** (double-click its
 row) and give it another **Folder**. In the desktop app, **Browse…** beside that field
 opens a folder dialog; a browser page keeps the folder as text. Leave it empty for the
-`JStream` folder in Videos. **+ Add output** › **Record** adds another recording output
+`JStream` folder in Videos (Movies on macOS); the help under the field shows that folder's
+full path. While a recording runs, its row in **Outputs** shows the file it is writing. **+ Add output** › **Record** adds another recording output
 the same way.
 
 <a id="show"></a>

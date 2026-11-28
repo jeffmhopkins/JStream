@@ -7419,8 +7419,7 @@ pub(crate) fn compose_metered(
             // them into first (ADR-0259). Every other frame the size of the canvas is
             // composited straight to the output.
             None if direct
-                && drawn_pass
-                    .is_none_or(|pass| sharing_models(shot, &pass.scene, drawn_camera) < 2) =>
+                && drawn_pass.is_none_or(|pass| !scene_shares(shot, &pass.scene, drawn_camera)) =>
             {
                 let shown = scene(output, clear, &items);
                 return composite_from(compositor, meter, &shown, readback, started);
@@ -7687,7 +7686,8 @@ fn run_chains(
                         (shot, pass, &drawn),
                         depth,
                         (at, canvas, camera),
-                        (live, None),
+                        // The scene depth is folded in below only at the canvas's size.
+                        (live, None, shared && size == canvas),
                     )?,
                     _ => None,
                 };
@@ -8101,7 +8101,7 @@ fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) 
     };
     // A model alone in its scene keeps its layer and its depth (ADR-0259 decision 1):
     // only two or more share.
-    model_shares(shot, &owner, camera, shown) && sharing_models(shot, scene, camera) >= 2
+    model_shares(shot, &owner, camera, shown) && scene_shares(shot, scene, camera)
 }
 
 fn model_shares(
@@ -8140,12 +8140,14 @@ fn model_shares(
     true
 }
 
-/// How many models of scene `scene` [`model_shares`]. One model keeps its own layer,
-/// which may be only the part of the canvas it covers (ADR-0251). Two or more share
-/// the scene depth (ADR-0259).
-fn sharing_models(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> usize {
+/// Whether two or more models of scene `scene` [`model_shares`], so they share the
+/// scene depth (ADR-0259). One model keeps its own layer, which may be only the part of
+/// the canvas it covers (ADR-0251). It stops at the second: every model's draw and
+/// every layer's pose asks this each frame, so counting them all would cost each frame
+/// the square of the scene's models, and their cube over a pass.
+fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bool {
     let Some(pass) = scene_pass(shot, scene) else {
-        return 0;
+        return false;
     };
     pass.layers
         .iter()
@@ -8169,7 +8171,8 @@ fn sharing_models(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> 
             };
             model_shares(shot, &owner, camera, shown)
         })
-        .count()
+        .nth(1)
+        .is_some()
 }
 
 /// One sharing model's pose, gathered before the draws borrow the cache.
@@ -8203,7 +8206,7 @@ fn warm_shared_lights(
     let Some(camera) = camera else {
         return;
     };
-    if sharing_models(shot, &pass.scene, Some(camera)) < 2 {
+    if !scene_shares(shot, &pass.scene, Some(camera)) {
         return;
     }
     let needs = pass.layers.iter().any(|layer| {
@@ -8610,7 +8613,7 @@ fn draw_model(
     }
     if tracked.is_none()
         && model_shares(shot, owner, camera, shown)
-        && sharing_models(shot, scene_id, camera) >= 2
+        && scene_shares(shot, scene_id, camera)
     {
         // The shadow maps are drawn now, before a later chain replaces the pictures
         // they read, as a model that keeps its layer does. The shared pass shades
@@ -9158,7 +9161,7 @@ fn draw_shadows(
                 (shot, pass, &seen),
                 key,
                 (at, canvas, camera),
-                (live, Some((from, true, None))),
+                (live, Some((from, true, None)), false),
             )?;
             #[cfg(test)]
             {
@@ -9373,7 +9376,7 @@ fn draw_reflection(
         (shot, pass, &seen),
         &depth_key,
         (at, canvas, camera),
-        (live, Some((mirrored, false, Some(floor)))),
+        (live, Some((mirrored, false, Some(floor))), false),
     )?;
     Ok(Some((image_key, depth_key, floor)))
 }
@@ -10248,7 +10251,7 @@ pub(crate) fn claim_layers(
                     .or_else(|| camera.parent.as_ref().and_then(|(_, parent)| *parent))
                     .or(camera.supplied)
             });
-            sharing_models(shot, &pass.scene, camera) >= 2
+            scene_shares(shot, &pass.scene, camera)
         })
     };
     if !staged && (output != canvas || shares()) {
@@ -10921,6 +10924,11 @@ type DepthFrom = (SceneCamera, bool, Option<f32>);
 /// the depth is measured through, or `None` for a camera that can't be seen on the
 /// canvas.
 ///
+/// `folded` says the pass's shared models were just drawn into the scene depth, which
+/// the caller folds into `key` after this (ADR-0259 decision 5). The opaque and masked
+/// primitives of a fully drawn model are there already, so only its blended primitives
+/// are drawn here. A faded or additive item wrote no scene depth and is drawn whole.
+///
 /// # Errors
 /// What the compositor reports for drawing into the layer.
 fn draw_view_depth(
@@ -10929,7 +10937,7 @@ fn draw_view_depth(
     (shot, pass, drawn): (&Shot, &Pass, &Scene<'_>),
     key: &GpuKey,
     (at, canvas, camera): (MediaTime, FrameSize, SceneCamera),
-    (live, from): (&LiveParams, Option<DepthFrom>),
+    (live, from, folded): (&LiveParams, Option<DepthFrom>, bool),
 ) -> Result<Option<CameraView>, RenderError> {
     let Ok(view) = camera.view(shot.canvas) else {
         return Ok(None);
@@ -10944,6 +10952,9 @@ fn draw_view_depth(
         shown,
         geometry,
         in_layer,
+        item: (scene_id, item_id),
+        opacity,
+        blend,
         ..
     } in depth_models(
         (cache, chains),
@@ -10957,6 +10968,20 @@ fn draw_view_depth(
         if from.is_none() && in_layer {
             continue;
         }
+        // What the shared pass wrote of it into the scene depth is not drawn again.
+        let in_scene_depth = folded
+            && from.is_none()
+            && opacity >= 1.0
+            && blend == BlendMode::Normal
+            && model_shares(
+                shot,
+                &ChainOwner::Item(scene_id.clone(), item_id.clone()),
+                Some(camera),
+                shown,
+            );
+        if in_scene_depth && !model.has_blended() {
+            continue;
+        }
         pose(compositor, model, shown);
         #[cfg(test)]
         if from.is_none() {
@@ -10964,23 +10989,25 @@ fn draw_view_depth(
                 .scene_model_draws
                 .set(chains.scene_model_draws.get() + 1);
         }
-        compositor.draw_model_depth(
-            &jstream_render::ModelDraw {
-                model,
-                geometry,
-                camera: Some(from.map_or(camera, |(from, _, _)| from)),
-                lighting: shown.lighting,
-                lights: None,
-                shadows: &[],
-                environment: None,
-                floor: from.and_then(|(_, _, floor)| floor),
-                materials: &[],
-                textures: &[],
-                reflection: None,
-                probe: None,
-            },
-            target,
-        )?;
+        let draw = jstream_render::ModelDraw {
+            model,
+            geometry,
+            camera: Some(from.map_or(camera, |(from, _, _)| from)),
+            lighting: shown.lighting,
+            lights: None,
+            shadows: &[],
+            environment: None,
+            floor: from.and_then(|(_, _, floor)| floor),
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        };
+        if in_scene_depth {
+            compositor.draw_model_blended_depth(&draw, target)?;
+        } else {
+            compositor.draw_model_depth(&draw, target)?;
+        }
     }
     Ok(Some(view))
 }
@@ -11187,6 +11214,8 @@ fn depth_models<'a>(
             geometry,
             in_layer: item.depth.is_some(),
             source,
+            opacity: item.opacity,
+            blend: item.blend,
         });
     }
     models
@@ -11202,6 +11231,9 @@ struct DepthModel<'a> {
     geometry: ItemGeometry,
     in_layer: bool,
     source: &'a SourceId,
+    /// Its item's opacity and blend, as [`layer_pose`] gives them.
+    opacity: f32,
+    blend: BlendMode,
 }
 
 /// `base`, a pass's camera with its live camera applied, moved by its family's camera
