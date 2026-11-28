@@ -615,8 +615,19 @@ pub fn Learn(
             .and_then(|c| c.get_untracked())
             .map_or(0.0, |v| fraction(v, range));
         let mut channel = studio.collection.with_untracked(|c| {
+            // Named by the setting's path (`Logo.Opacity`), not the setting alone.
+            let name = c.as_ref().map_or_else(
+                || name.to_owned(),
+                |c| {
+                    studio.descriptors.with_untracked(|d| {
+                        target.with_value(|t| {
+                            crate::panels::channel_path::setting_path(c, d, t, name)
+                        })
+                    })
+                },
+            );
             crate::panels::channels::new_channel(
-                name,
+                &name,
                 scene,
                 at,
                 c.as_ref().map_or(&[][..], |c| &c.channels[..]),

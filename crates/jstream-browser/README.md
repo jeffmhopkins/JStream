@@ -35,7 +35,8 @@ returns a `BrowserPage`: its latest frame, its audio, its custom CSS, the page A
 the engine sends it, and how many of its requests were refused, with the first 16
 described by kind, URL scheme and the policy's reason (`RefusedRequest`; never the URL,
 which may be a local path, [ADR-0048](../../docs/adr/0048-sandboxed-browser-helper.md)
-decision 5). `use_device` gives the
+decision 5). The engine keeps a kind or reason only when it is one of the helper's
+fixed texts (`request.rs`), and keeps any other as `unknown`. `use_device` gives the
 backend a GPU device to copy the pages' paints onto: the host's at first, and while the
 program stage runs, the stage's own context, which the engine lends it and takes back
 ([jstream-core › Design](../jstream-core/README.md#design), *Live sources*). A page never

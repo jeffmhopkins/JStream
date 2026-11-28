@@ -445,7 +445,9 @@ and `binding.clear_value` hands the setting back. Only `live` settings take one 
 camera take modifiers instead, which add to what is stored. `width` and `height` stretch \
 an item's box alone, as `scale` does both. \
 When several things should follow one control (a master power switch, a lights \
-level for a scene), make a channel: `channel.set` stores a `channel_id`, a `name`, up \
+level for a scene), make a channel: `channel.set` stores a `channel_id`, a `name` (written as a path from the \
+object to what it sets, its parts joined by `.`, `Logo.Opacity` or `Stage.Key light.Level`, \
+which the app's Sequence panel groups and folds lanes by), up \
 to 8 `inputs` (the `midi`, `data` or `channel` fields a modifier takes; a `note` \
 control reads 1 while its note is held), how they `combine` (`latest`, `max`, `min`, \
 `sum`, `product`, `average`), `average_ms`, `rise_ms` and `fall_ms` fades, a `curve`, a \
