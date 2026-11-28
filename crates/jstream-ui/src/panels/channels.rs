@@ -98,15 +98,19 @@ pub fn channel_id_for(name: &str, taken: &[ChannelInfo]) -> String {
         .unwrap_or(base)
 }
 
-/// A new channel named `name`, in `scene` or the project, resting at `default`.
+/// A new channel named `name`, in `scene` or the project, resting at `default`. A name
+/// another channel in `taken` has already is numbered, `Channel 2`, so no two read the
+/// same in a list or a sequence.
 pub fn new_channel(
     name: &str,
     scene: Option<SceneId>,
     default: f32,
     taken: &[ChannelInfo],
 ) -> ChannelInfo {
-    let mut channel = ChannelInfo::new(channel_id_for(name, taken));
-    channel.name = name.trim().to_owned();
+    let names: Vec<&str> = taken.iter().map(|c| c.name.as_str()).collect();
+    let name = crate::panels::channel_path::free_name(name.trim(), &names);
+    let mut channel = ChannelInfo::new(channel_id_for(&name, taken));
+    channel.name = name;
     channel.scene_id = scene;
     channel.default = Finite32::new(default.clamp(0.0, 1.0)).unwrap_or(Finite32::ZERO);
     channel
@@ -1051,6 +1055,13 @@ mod tests {
         assert_eq!(made.channel_id, "key_light_2");
         assert_eq!(made.name, "Key light");
         assert_eq!(made.default.get(), 1.0);
+        let mut named = ChannelInfo::new("logo_opacity");
+        named.name = "Logo.Opacity".into();
+        let again = new_channel("Logo.Opacity", None, 0.0, &[named]);
+        assert_eq!(
+            (again.name.as_str(), again.channel_id.as_str()),
+            ("Logo.Opacity 2", "logo_opacity_2")
+        );
     }
 
     #[test]

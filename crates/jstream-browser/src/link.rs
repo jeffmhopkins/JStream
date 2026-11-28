@@ -585,8 +585,9 @@ impl Link {
             } => {
                 if let Some(state) = self.page(page) {
                     // The helper names no URL, which may be a local path: the count, and
-                    // the request's kind, scheme and reason (ADR-0048). Each is cut short
-                    // here, as the helper is not trusted to.
+                    // the request's kind, scheme and reason (ADR-0048). A kind or reason
+                    // that isn't a known text becomes `unknown` here, as the helper is not
+                    // trusted to send only those.
                     let refused = refused.bounded();
                     let RefusedRequest {
                         kind,
@@ -974,9 +975,18 @@ mod tests {
             page: 1,
             count: 3,
             refused: RefusedRequest {
-                kind: "x".repeat(500),
+                kind: "C:\\Users\\someone\\secret.svg".into(),
                 scheme: "C:\\Users\\someone".into(),
                 reason: "the file is outside the page's folder".into(),
+            },
+        });
+        helper.say(&ToEngine::Denied {
+            page: 1,
+            count: 4,
+            refused: RefusedRequest {
+                kind: "image (redirect)".into(),
+                scheme: "FILE".into(),
+                reason: "/home/someone/secret.txt".into(),
             },
         });
         // Messages for a page the engine doesn't know are ignored, but a frame's slot
@@ -993,13 +1003,17 @@ mod tests {
             height: 1,
         });
         assert_eq!(helper.expect(), ToHelper::Released { page: 9, slot: 0 });
-        eventually(|| page.denied_requests() == 3);
-        // The description is kept, cut short, and a scheme that isn't one is dropped.
+        eventually(|| page.denied_requests() == 4);
+        // A known kind and reason are kept; any other text, which could be a path,
+        // becomes `unknown`, and a scheme that isn't one is dropped (#1852).
         let refused = page.refused_requests();
-        assert_eq!(refused.len(), 1);
-        assert_eq!(refused[0].kind.chars().count(), 96);
+        assert_eq!(refused.len(), 2);
+        assert_eq!(refused[0].kind, "unknown");
         assert_eq!(refused[0].scheme, "none");
         assert_eq!(refused[0].reason, "the file is outside the page's folder");
+        assert_eq!(refused[1].kind, "image (redirect)");
+        assert_eq!(refused[1].scheme, "file");
+        assert_eq!(refused[1].reason, "unknown");
         {
             let heard = lock(&heard);
             assert_eq!(heard.samples, vec![0.5; 960]);

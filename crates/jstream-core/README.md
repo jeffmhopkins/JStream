@@ -2737,7 +2737,9 @@ it, it draws a surface, its camera has depth of field or its box can't be told
 `claim_layers`, which runs after the models are drawn, keeps such a layer and its depth
 at the size they have. Claimed at the box's size, they would be replaced by blank layers
 of the whole canvas and the model would not show
-(`a_small_model_draws_live_as_a_snapshot_does_from_every_side`).
+(`a_small_model_draws_live_as_a_snapshot_does_from_every_side`). A model whose draw
+fails or is skipped in a frame leaves no window on its layer or depth
+(`a_model_that_fails_keeps_no_window_on_its_layer`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
 ([ADR-0259](../../docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)); a model alone keeps
