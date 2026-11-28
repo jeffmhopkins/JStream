@@ -232,7 +232,10 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   an object, a list, `null` or a missing field read absent. One watch asked for twice
   shares a cell, a watch nobody holds is forgotten, and past 4,096 a cell reads absent.
   `entries(input)` reads every key's message from a sender, or from whichever has each
-  key, for a page granted the data. `changes()` counts every change to any sender's messages (a put, an expired key, a
+  key; `texts(input)` reads the same as a `DataText` each, the message's compact JSON
+  text, made the first time any reader asks and shared after, so every page granted
+  the data sends each message without encoding it again (a page tells a new message
+  from the one it sent by `DataText::same`, not by its text). `changes()` counts every change to any sender's messages (a put, an expired key, a
   forgotten sender), so a reader of many keys tells that nothing changed with one atomic
   load, and `get_from(input, key)` reads one message from a sender or from the first
   sender by name that has the key.
@@ -789,8 +792,10 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   the checkbox is on), as [ADR-0171](../../docs/adr/0171-live-data-from-a-daw-drives-scenes.md)
   decision 10 decides: `data()` is every key's newest message, `{key: message}`, and
   each key that changes is one `data` event, `{key, value}`, with `value` `null` for a
-  key that went. The source reads `LiveData` (`Context::data`, `entries`) only when its
-  `changes()` moved, and sends a key only when its message is another one.
+  key that went. The source reads `LiveData` (`Context::data`, `texts`) only when its
+  `changes()` moved, and sends a key only when its message is another one, as the
+  message's shared text: N pages on one busy sender encode each message once
+  (`benches/page_data.rs` measures the sources thread's cost per page frame).
 
   The source sends its page only what changed (`page_api.rs`, `Feed`):
   the visibility with the clock time each part last became true, the scenes, the

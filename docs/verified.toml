@@ -2097,7 +2097,7 @@ stamp = { hash = "b3:09b508a3a9c1ec32", by = "agent:issues-thread", note = "Re-r
 stamp = { hash = "b3:44c17519f371b5fa", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:4936c399c49e024d", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:13fed98864367bbf", by = "agent:claude", note = "#1851: the render thread's first tick now waits for the next frame-grid tick instead of drawing at the clock; re-read, this section names no first-tick timing and still holds" }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
@@ -2247,7 +2247,7 @@ stamp = { hash = "b3:f893dad728d37a4d", by = "agent:smooth-paths", note = "keyfr
 stamp = { hash = "b3:340cab5f57cb3721", by = "agent:smooth-paths", note = "keyframes.rs gains path, refusal and orbit tests under the keyframe scenes it already lists; the rest are constructor fields" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests.rs"]
-stamp = { hash = "b3:87f780602cca13cb", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:20973c43455b461a", by = "agent:claude", note = "#1851: the render thread's first tick now waits for the next frame-grid tick instead of drawing at the clock; re-read, this section names no first-tick timing and still holds" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/activity.rs"]
 stamp = { hash = "b3:1f503152ce8ea35d", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
@@ -2493,7 +2493,7 @@ stamp = { hash = "b3:3f942a92ceb9d300", by = "agent:recordings-thread", note = "
 stamp = { hash = "b3:b7dbe1b3935b3df8", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to outputs.rs, youtube.rs, runtime/pipeline.rs, runtime/publish.rs, runtime/sink.rs, runtime/vcam.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#outputs, matching what it relies on" }
 
 ["CRATE-jstream-core#outputs"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:4936c399c49e024d", by = "agent:recordings-thread", note = "added that the running pipeline keeps its recording's file (Running::recording), output.status reports recording_file and recordings_folder, and the active output.state_changed names the file (0.201); the folder-naming text still matches recordings.rs" }
+stamp = { hash = "b3:13fed98864367bbf", by = "agent:claude", note = "#1851: the render thread's first tick now waits for the next frame-grid tick instead of drawing at the clock; re-read, this section names no first-tick timing and still holds" }
 
 ["CRATE-jstream-core#outputs"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to outputs.rs, youtube.rs, runtime/pipeline.rs, runtime/publish.rs, runtime/sink.rs, runtime/vcam.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#outputs, matching what it relies on" }
@@ -2550,7 +2550,7 @@ stamp = { hash = "b3:809a41a805e4184a", by = "agent:ptz-builder", note = "renumb
 stamp = { hash = "b3:a6a96bdb468660b0", by = "agent:claude", note = "Re-read: lib.rs only adds the private recordings module; a recording output still needs no publish target, as the purpose says." }
 
 ["CRATE-jstream-core#runtime"."body"]
-stamp = { hash = "b3:580b931379475bb3", by = "agent:claude", note = "device_format ranks size, then rate against the canvas rate (rate_rank), then NV12 first (encoding_rank); text rewritten to match" }
+stamp = { hash = "b3:712be9c7b65b326e", by = "agent:claude", note = "#1851: edited the render-thread paragraph: every tick, the first included and the one after a first draw alone, falls on on_frame_grid, so a stream's first two frames are a whole period apart" }
 
 ["CRATE-jstream-core#runtime"."dep:docs/ARCHITECTURE.md#threading"]
 stamp = { hash = "b3:265cc716fca78aa0", by = "agent:issues-thread", note = "Render thread still reads parameter-channel values for placement/crop/camera; live gains reach the mixer through route_audio, no new thread or lock; holds" }
@@ -2577,7 +2577,7 @@ stamp = { hash = "b3:09b508a3a9c1ec32", by = "agent:issues-thread", note = "Re-r
 stamp = { hash = "b3:44c17519f371b5fa", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
 
 ["CRATE-jstream-core#runtime"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:4936c399c49e024d", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:13fed98864367bbf", by = "agent:claude", note = "#1851: edited the render-thread paragraph: every tick, the first included and the one after a first draw alone, falls on on_frame_grid, so a stream's first two frames are a whole period apart" }
 
 ["CRATE-jstream-core#runtime"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:a5c0c5084d9af49ea", note = "#562: output.status gains cleartext (protocol 0.37), by jstream-protocol's OutputKind::sends_key_in_cleartext / rtmp_url_sends_key_in_cleartext (plain rtmp:// to a non-loopback host). connect_rtmp's paragraph now names jstream_protocol::rtmp_url_sends_key_in_cleartext, the rule output.status reports as cleartext, and still logs the host only, never the path; matches publish.rs. | merge: merged wave/m1-4 at 7d24529. Changed input: publish.rs: #753 (main, reached wave/m1-3 in its sync #761) says LivePublish::send_tag drops tags while the link is down, and that a link reported Reconnecting while up but not yet stable still sends. It is a doc comment on behaviour Design describes (the 30 s window after a quick re-drop); the Runtime text says nothing it contradicts; holds." }
@@ -6843,7 +6843,7 @@ stamp = { hash = "b3:978d925ff849ccba", by = "agent:claude", note = "contents ad
 stamp = { hash = "b3:d8e958873d7d4f75", by = "agent:lane-d", note = "Added UiSettingsView and Server::ui_settings: the host reads UI settings and watches for changes; the purpose list (ui_settings.rs) still holds." }
 
 ["CRATE-jstream-sources#purpose"."body"]
-stamp = { hash = "b3:3fdb31e5d62fbac8", by = "agent:claude", note = "Model bullet now names texture_region and texture_region_N on ShownTexture | kept from the merged side: webcam with fps 0 carries Context::program_fps as DeviceFormatWant::canvas_fps; webcam bullet updated, descriptions and tests match" }
+stamp = { hash = "b3:04eed9191a0e9e82", by = "agent:claude", note = "LiveData now gives texts(input), each message's JSON text made once on first ask and shared; the browser feed sends that text and compares messages by DataText::same. Updated the LiveData bullet and the page_api_data paragraph to say so and to name benches/page_data.rs; entries/get_from/changes text still holds." }
 
 ["CRATE-jstream-sources#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-sources"]
 stamp = { hash = "b3:2479fd3ec2ea0017", by = "agent:claude", note = "Adds the midi_particles kind (#1224's note particles) beside the other ADR-0137 MIDI kinds: same input and channel settings, same CPU painter at 30 fps that settles while nothing moves. The crate map's jstream-sources row and the kinds list now name it" }
@@ -6891,7 +6891,7 @@ stamp = { hash = "b3:3d37b631c2a2b2e7", by = "agent:perf-thread", note = "Painte
 stamp = { hash = "b3:7b80176800be4eda", by = "agent:obs-ui-thread", note = "Re-read: the change only respells user-facing strings from colour to color (kind names, parameter labels, descriptions, error text) for one US spelling across the UI, as OBS and the prototype use; nothing this section describes changed (the docs' own prose keeps the project's spelling)." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/data.rs"]
-stamp = { hash = "b3:f30f057cab8309d9", by = "agent:channels", note = "Added the ChannelLevels/ChannelCell bullet; LiveData now carries channels." }
+stamp = { hash = "b3:2108213f77aa145f", by = "agent:claude", note = "LiveData now gives texts(input), each message's JSON text made once on first ask and shared; the browser feed sends that text and compares messages by DataText::same. Updated the LiveData bullet and the page_api_data paragraph to say so and to name benches/page_data.rs; entries/get_from/changes text still holds." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/describe.rs"]
 stamp = { hash = "b3:7ca129062ff4a458", by = "agent:page-api-review", note = "Page API group: page_api_shared_values and page_api_audio checkboxes gate page_api_values and page_api_bus, each setting's warning listed, and the spectrogram example added; describe.rs only adds warning: None" }
@@ -6960,7 +6960,7 @@ stamp = { hash = "b3:1d30a5ca38c4a9bb", by = "agent:claude", note = "Model bulle
 stamp = { hash = "b3:93f2fca3a1893268", by = "agent:claude", note = "Model bullet now names texture_region and texture_region_N on ShownTexture" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/page_api.rs"]
-stamp = { hash = "b3:3fa709a62e0e60ae", by = "agent:release-alpha13", note = "#1556 (streaming PC patch, applied as one train commit): Purpose holds; Feed::due now times a resting look from the last look instead of the last update, as the page API paragraph says." }
+stamp = { hash = "b3:509723931fa8733c", by = "agent:claude", note = "LiveData now gives texts(input), each message's JSON text made once on first ask and shared; the browser feed sends that text and compares messages by DataText::same. Updated the LiveData bullet and the page_api_data paragraph to say so and to name benches/page_data.rs; entries/get_from/changes text still holds." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/probe.rs"]
 stamp = { hash = "b3:0590cc4acf50353a", by = "agent:claude", note = "Re-read the Source::probe paragraph, the model kind's reflections setting and the reflection_probe kind entry (ranges 1..100000 and 0..100000, resolution 128/256/512, refresh 0..MAX_REFRESH_FRAMES, all live) against probe.rs, model/mod.rs, source.rs and registry.rs." }
@@ -9240,7 +9240,7 @@ stamp = { hash = "b3:a74200718f72ab76", by = "agent:alpha5-security", note = "Re
 stamp = { hash = "b3:435abf7e4d4105c8", by = "agent:claude", note = "Re-read the browser controls against the refused-request descriptions: the engine now gets each refusal's kind, scheme and fixed reason text, still never a URL or path; the policy itself is unchanged, so the controls hold." }
 
 ["THREAT-MODEL#browser"."file:crates/jstream-sources/src/page_api.rs"]
-stamp = { hash = "b3:3fa709a62e0e60ae", by = "agent:release-alpha13", note = "#1556 (streaming PC patch, applied as one train commit): No change to what a page is granted or sent: only when a granted page's next look is scheduled (a page frame after the last look)." }
+stamp = { hash = "b3:509723931fa8733c", by = "agent:claude", note = "Re-read against the shared-text change in page_api.rs: the feed still reads only its grant's sender (texts(input) filters by input as entries did) and sends the same JSON text, so what each page receives and the one-way flow are unchanged." }
 
 ["THREAT-MODEL#lan-inputs"."body"]
 stamp = { hash = "b3:6e5e88c26d32ab70", by = "agent:claude", note = "Added the receive buffer (kernel memory, bounded) and the 64-a-turn read bound; flooding controls unchanged: every datagram is still checked, dropped and counted as before" }
