@@ -394,7 +394,9 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   three times running, and its caption once more, with the focus handed back to the
   input after each drag's blur as WebKit does (#1859): the press doesn't focus it and it
   isn't focused after a release; a plain click on Y focuses it with its number
-  selected, and typed digits replace it.
+  selected, and typed digits replace it; clicked into, Y still drags and loses the
+  focus, while with typed text in it a drag changes nothing and Escape puts the value
+  back.
 - **Filters** (`filters.spec.js`): with no item selected the panel shows the scene's
   chain; with the Backdrop selected, its title, note, one video chain of its source
   (above the item's effects) with its count and the two rows, Blur struck through; the eye turning Blur on as one edit, a

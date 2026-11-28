@@ -885,15 +885,17 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   short caption (X, W, L) sits inside the box before the number, and a drag on it
   scrubs as a drag on the number does. Typed text is sent on Enter or blur, Escape puts the value back, and `−`
   (U+2212) and `,` are read as a minus and a decimal point; ArrowUp and ArrowDown step
-  (Shift a tenth for steps under 1, Ctrl, Meta or Alt ten times). A drag across an
-  unfocused field steps once per 3 px (Shift a tenth, Ctrl four times, per move so a
+  (Shift a tenth for steps under 1, Ctrl, Meta or Alt ten times). A drag across a
+  field steps once per 3 px (Shift a tenth, Ctrl four times, per move so a
   modifier never makes the value jump) and is sent once on release, so it is one edit
   and one undo step; a drag whose release the field never saw ends unsent at the next
-  move with no button held. A press on an unfocused field takes neither the focus nor a
-  text selection, and the release blurs it, so no browser leaves it focused after a drag
-  (WebKit, the macOS app's webview, gave the focus back mid-drag, and a focused field
-  takes a press as a caret, so every later drag did nothing, #1859); a press released
-  without a drag focuses the field with its number selected, for typing. The number
+  move with no button held. A field drags whether or not it has the focus (#1859): only
+  one holding typed text not yet sent keeps the press for its caret and selection. A
+  press on an unfocused field takes neither the focus nor a text selection, and the
+  release blurs the field, so no browser leaves it focused after a drag (WebKit, the
+  macOS app's webview, gave the focus back mid-drag); a press released without a drag
+  focuses an unfocused field with its number selected, for typing, and places the caret
+  in a focused one. The number
   and its caption are `touch-action: none`, so a pen or a touch drags them rather than
   panning the panel, which would cancel the drag. A field given `live` also hands the dragged value on at
   most once per animation frame while the drag goes (#1734), then says how it ended

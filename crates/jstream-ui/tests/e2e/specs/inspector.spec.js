@@ -89,7 +89,7 @@ test('the box fields edit the item, with the W/H link keeping its shape', async 
   await expect(field(page, 'Y')).toHaveValue('351');
   await expect(field(page, 'Y')).not.toBeFocused();
 
-  // A drag across an unfocused field changes it by a step per 3px, sent on release.
+  // A drag across a field changes it by a step per 3px, sent on release.
   const sent = await rev(page);
   const box = await field(page, 'X').boundingBox();
   await page.mouse.move(box.x + 20, box.y + box.height / 2);
@@ -331,6 +331,28 @@ test('a number field drags again and again, and a plain click edits it', async (
   await page.keyboard.press('Enter');
   await expect.poll(() => rev(page)).toBeGreaterThan(before);
   await expect(field(page, 'Y')).toHaveValue('123');
+
+  // A field clicked into still drags (#1859, on Windows): only typed text not yet sent
+  // keeps the press for the caret.
+  const drag = async (target) => {
+    const b = await target.boundingBox();
+    await page.mouse.move(b.x + 20, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 50, b.y + b.height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+  await field(page, 'Y').click();
+  await expect(field(page, 'Y')).toBeFocused();
+  await drag(field(page, 'Y'));
+  await expect(field(page, 'Y')).toHaveValue('133');
+  await expect(field(page, 'Y')).not.toBeFocused();
+  await field(page, 'Y').click();
+  await page.keyboard.type('7');
+  await drag(field(page, 'Y'));
+  await expect(field(page, 'Y')).toBeFocused();
+  await expect(field(page, 'Y')).toHaveValue('7');
+  await page.keyboard.press('Escape');
+  await expect(field(page, 'Y')).toHaveValue('133');
 });
 
 // #1739 (ADR-0213): a drag on the opacity follows on output, as a box field does: its
