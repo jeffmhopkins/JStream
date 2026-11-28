@@ -1767,6 +1767,9 @@ pub(crate) struct Running {
     profiled: Option<StreamGuard>,
     /// Its failure channel's place in the program, given up once its thread is gone.
     registration: Option<Registration>,
+    /// The file a recording writes this run, by its finished name (not `.part`), for
+    /// `output.status`'s `recording_file`. `None` for every other target.
+    recording: Option<std::path::PathBuf>,
     /// Dropped last: when this was the program's last output, that stops the render
     /// and mixer threads.
     program: Option<Arc<Program>>,
@@ -1779,6 +1782,11 @@ impl Running {
 
     pub(crate) fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// The file this run records to, by its finished name, when it is a recording.
+    pub(crate) fn recording(&self) -> Option<&std::path::Path> {
+        self.recording.as_deref()
     }
 
     /// The encoder sessions this output uses.
@@ -3252,6 +3260,10 @@ pub(crate) fn launch(
     let keep = Arc::new(AtomicBool::new(false));
     let info = stream_info(&encoders.feed, origin, &encoders.key.2, program.base_fps)?;
     let publishing = matches!(destination, Destination::Publish(_));
+    let recording = match &destination {
+        Destination::Record(path) => Some(path.clone()),
+        Destination::Publish(_) => None,
+    };
     let sink = Sink::open(destination, &info, Arc::clone(&keep))?;
     let stop = Arc::new(AtomicBool::new(false));
     let drain_by = Arc::new(OnceLock::new());
@@ -3336,6 +3348,7 @@ pub(crate) fn launch(
         meter: None,
         profiled: None,
         registration: Some(registration),
+        recording,
         program: Some(program),
     };
     running.arm_stats(engine);
@@ -3406,6 +3419,7 @@ pub(crate) fn launch_vcam(
         meter: None,
         profiled: None,
         registration: Some(registration),
+        recording: None,
         program: Some(program),
     })
 }

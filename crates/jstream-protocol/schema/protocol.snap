@@ -8224,6 +8224,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/OutputId",
               "description": "The output."
             },
+            "recording_file": {
+              "description": "With `active`, the file a recording output writes this run, as\n`output.status`'s `recording_file` names it (since 0.201): a folder output's\nstart picks a new one each time. Absent for every other state and kind, and\nfrom a server older than 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "state": {
               "$ref": "#/$defs/OutputState",
               "description": "Its new state."
@@ -15664,6 +15671,20 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/OutputId",
               "description": "The output reported on."
             },
+            "recording_file": {
+              "description": "The file a recording output writes while it runs, by its finished name (it is\nwritten as `<name>.part` until the output stops): for a folder output, the\nnew `JStream_<date>_<time>.<ext>` its start picked (ADR-0262). An absolute\npath on the engine's machine. Absent while the output isn't recording, for\nevery other output kind, and from a server older than 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "recordings_folder": {
+              "description": "The engine's own recordings folder, which a folder recording output with an\nempty `path` records into (ADR-0262): `JStream` in the person's Videos\nfolder (`Movies` on macOS). An absolute path on the engine's machine, so a\nclient can show it rather than guess. Reported for a `record` output only.\nAbsent when the engine has no folder of its own, and from a server older\nthan 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "state": {
               "$ref": "#/$defs/OutputState",
               "description": "Its current state."
@@ -21069,5 +21090,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.200"
+  "title": "JStream protocol 0.201"
 }

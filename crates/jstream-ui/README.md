@@ -1657,7 +1657,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   bundle's `icon.png` (see [Build](#build)).
 - **Outputs.** The panel reads the outputs, encoder profiles, video mixes, buses and scenes with `state.get`, then
   each output's `output.status`, and re-reads them on `state.changed` and
-  `events.dropped`; `output.state_changed` updates one output's state in place, and a
+  `events.dropped`; `output.state_changed` updates one output's state in place (and a
+  recording's file, which the `active` one names, protocol 0.201), and a
   read that one arrived during is made again rather than applied, so a row never steps
   back to an older state. Since
   #1206 the dock is a compact list: the header has the health (a dot and a word, the
@@ -1692,7 +1693,11 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   refuses those moves; a new mix or encoder applies when it starts again. In the
   desktop app a recording's folder has a Browse… button, opening a folder dialog (a
   folder recording may leave it empty for the engine's own, `NewKind::needs_target`,
-  ADR-0262), and a one-file recording's path one opening a save dialog for an `.mp4`. A
+  ADR-0262), and a one-file recording's path one opening a save dialog for an `.mp4`.
+  For an empty folder the row, its tooltip and the help name the folder a `record`
+  output's `output.status` reported as `recordings_folder` (`own_folder`, protocol
+  0.201), and never guess a platform's Videos or Movies; a running recording's row
+  shows the file it writes (`describe_row`). A
   recording with no profile of its own shows "Last recording's" as its encoder
   (`encoder_name`), since it records with the last recording's encoding. The Video section has an Edit… link (named Edit mix…) and the Encoder section
   one (Edit encoder…), each only while a mix or profile is picked, and New… (New

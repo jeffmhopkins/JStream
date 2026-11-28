@@ -213,6 +213,7 @@ fn opening_stops_every_running_output() {
     assert!(drain(&mut events).contains(&Event::OutputStateChanged {
         output_id: OutputId::new("yt"),
         state: OutputState::Stopped,
+        recording_file: None,
     }));
     // The output isn't in the new project.
     assert!(
