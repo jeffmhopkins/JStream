@@ -5525,8 +5525,8 @@ and a picture an output or a camera takes, are still drawn at their own size. A 
 one uses (pipelines, layers, uploads, its encode targets), so it can run over many
 ticks: it is drawn with no readback, and nothing of it is pushed
 (`MixFrame::priming`), so a session's first frame is one the next follows on time.
-When a tick drew first draws and otherwise only local pictures, the next is drawn at
-the clock and the ticks it ran over are not counted as skipped, since no output was
+When a tick drew first draws and otherwise only local pictures, the next is drawn on
+the next grid tick after it and the ticks it ran over are not counted as skipped, since no output was
 owed them; a running preview just misses them (`Frames::only_primed`,
 `a_mixes_first_draw_is_not_read_back`, `a_first_draw_beside_a_preview_alone_counts_no_skip`).
 A session on the GPU path has its ring of encode targets allocated by the thread that
@@ -5534,9 +5534,10 @@ opens it (`encode_targets`), not on the render thread's first tick for it, where
 platform's shared textures would lengthen that tick; the tap hands them over and they
 become the mix's ring when it has none yet, and are otherwise freed by the collector
 (`Frames::add`, `targets_allocated_ahead_become_the_new_mixs_ring`). A refusal leaves
-the ring to the render thread, which reports it as before. Each first draw is logged once at `info` with its size and how long its tick took. The first tick is drawn at once; later ones fall
-on the frame grid, multiples of the base frame period on the media clock
-(`on_frame_grid`), where the live sources' thread plans for them (*Live sources*). Between ticks the render thread sleeps until
+the ring to the render thread, which reports it as before. Each first draw is logged once at `info` with its size and how long its tick took. Every tick falls on the frame grid, multiples
+of the base frame period on the media clock (`on_frame_grid`); the first, once a session
+arrives, waits for the next grid tick rather than being drawn at once, so a stream's first
+two frames are a whole period apart like the rest (#1851), where the live sources' thread plans for them (*Live sources*). Between ticks the render thread sleeps until
 the next is due, at most 4 ms at a time, rather than waking every millisecond; it and
 the mixer thread take the host's `ThreadPriority` as they start. A mix that stops being drawn hands
 its ring to the collector; the rest drop before the compositor and the context. A
