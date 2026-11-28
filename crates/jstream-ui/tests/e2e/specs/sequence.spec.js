@@ -293,3 +293,87 @@ test.describe('Sequence panel', () => {
     }
   });
 });
+
+// Lane names as paths (channel_path.rs): lanes whose channels share a path's first parts
+// sit under a header that folds them, each showing the rest of its name, and the names'
+// column and the lanes' rows take a drag, kept with the dock (seq_layout.rs).
+test.describe('Sequence lane names', () => {
+  test.use({ viewport: { width: 1600, height: 1000 } });
+
+  /** Adds a lane on a new channel `name` to the open sequence. */
+  async function addLane(page, panel, name) {
+    await panel.getByRole('button', { name: /Add lane/ }).click();
+    await page.getByRole('searchbox', { name: 'Search channels and settings' }).fill(name);
+    await page.getByRole('button', { name: `+ New channel “${name}”` }).click();
+    await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+
+  test('lanes group by their paths and a group folds', async ({ page, daemon }) => {
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Ship.Cabin.Light');
+    await addLane(page, panel, 'Stage power');
+    await addLane(page, panel, 'Ship.Cabin.Door');
+    await addLane(page, panel, 'Ship.Engine.Glow');
+    const groups = panel.locator('.seq-group');
+    await expect(groups.locator('.seq-group-name')).toHaveText(['Ship', 'Cabin']);
+    await expect(groups.locator('.seq-group-count')).toHaveText(['3 lanes', '2 lanes']);
+    // Each lane shows its path below its group; one alone under a part keeps the rest.
+    await expect(panel.locator('.seq-lane:not(.seq-events) .seq-lane-name')).toHaveText([
+      'Light',
+      'Door',
+      'Engine.Glow',
+      'Stage power',
+    ]);
+    // Folding Cabin hides its two lanes, and the fold is kept.
+    await panel.getByRole('button', { name: /^Cabin \d/ }).click();
+    await expect(panel.getByRole('button', { name: /^Cabin \d/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(panel.getByRole('button', { name: 'Ship.Cabin.Light', exact: true })).toBeHidden();
+    await expect(panel.getByRole('button', { name: 'Ship.Engine.Glow', exact: true })).toBeVisible();
+    const kept = await page.evaluate(() => localStorage.getItem('jstream.sequence.folds'));
+    expect(JSON.parse(kept)).toEqual(['seq_1\nShip.Cabin']);
+    // Folding Ship hides the rest of it, Cabin's header too.
+    await panel.getByRole('button', { name: /^Ship \d/ }).click();
+    await expect(panel.getByRole('button', { name: /^Cabin \d/ })).toBeHidden();
+    await expect(panel.getByRole('button', { name: 'Stage power', exact: true })).toBeVisible();
+  });
+
+  test('the names column and the rows resize, and are kept', async ({ page, daemon }) => {
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    const lane = panel.locator('.seq-lane:not(.seq-events)').first();
+    const head = lane.locator('.seq-lane-head');
+    expect((await head.boundingBox()).width).toBeCloseTo(220, 0);
+    const drag = async (grip, dx, dy) => {
+      const box = await grip.boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 4 });
+      await page.mouse.up();
+    };
+    await drag(panel.getByRole('separator', { name: 'Resize the lane names' }), 100, 0);
+    expect((await head.boundingBox()).width).toBeCloseTo(320, 0);
+    const area = lane.locator('.seq-area');
+    expect((await area.boundingBox()).height).toBeCloseTo(52, 0);
+    await drag(lane.getByRole('separator', { name: "Resize the lanes' rows" }), 0, 40);
+    expect((await area.boundingBox()).height).toBeCloseTo(92, 0);
+    const dock = JSON.parse(await page.evaluate(() => localStorage.getItem('jstream.dock')));
+    expect(dock.sequence).toEqual({ names: 320, rows: 92 });
+    // Low rows show the name alone; the keyboard steps the size, Home resets it.
+    await drag(lane.getByRole('separator', { name: "Resize the lanes' rows" }), 0, -200);
+    expect((await area.boundingBox()).height).toBeCloseTo(20, 0);
+    await expect(lane.locator('.seq-lane-meta')).toBeHidden();
+    const names = panel.getByRole('separator', { name: 'Resize the lane names' });
+    await names.focus();
+    await page.keyboard.press('ArrowLeft');
+    expect((await head.boundingBox()).width).toBeCloseTo(312, 0);
+    await page.keyboard.press('Home');
+    expect((await head.boundingBox()).width).toBeCloseTo(220, 0);
+    // A reload keeps the sizes.
+    await page.reload();
+    await connect(page, daemon);
+    const dockAfter = JSON.parse(await page.evaluate(() => localStorage.getItem('jstream.dock')));
+    expect(dockAfter.sequence).toEqual({ names: 220, rows: 20 });
+  });
+});

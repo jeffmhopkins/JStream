@@ -2752,8 +2752,16 @@ darken the scene under a bloom
 (`a_depth_bloom_does_not_darken_a_rectangle_over_shared_models`). A faded or additive
 model in that draw writes no depth, and a model whose blend reads the picture under it
 keeps its layer. Program's own layer is used for that draw only when its scene shares. A model that shares does not carry `Item::depth`, so the view depth is not a
-copy of its private depth image. `draw_model_depth` poses the mesh into the view depth,
-and `Compositor::blend_scene_depth` max-blends the scene depth under that. The private
+copy of its private depth image. `Compositor::blend_scene_depth` max-blends the scene
+depth into the view depth, which holds the opaque and masked primitives of every fully
+drawn model that shared, so `draw_view_depth` does not draw those again: such a model
+with no blended material is skipped, and one with some has only those drawn
+(`draw_model_blended_depth`), as its own layer's view depth holds them at half alpha or
+more. A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
+it whole at half opacity or more
+(`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
+every model's draw and every layer's pose, so `scene_shares` stops at the second model
+that can rather than counting them all. The private
 layer and depth are cleared to transparent, the layer names an empty box so a composite
 draws none of it, and any window they had is dropped. The box
 step draws the shadow maps then, before a later chain replaces the pictures they read.
