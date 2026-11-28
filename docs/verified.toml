@@ -3516,7 +3516,7 @@ stamp = { hash = "b3:e377cd1ec7217983", by = "agent:claude", note = "Server bull
 stamp = { hash = "b3:bfa973e45abbebf9", by = "agent:claude-audio-picker", note = "Re-read: tools.rs only adds capture.targets guidance for audio_input and desktop_audio device targets" }
 
 ["CRATE-jstream-media#purpose"."body"]
-stamp = { hash = "b3:5019031cb3d24fc7", by = "agent:claude", note = "Re-read: Model::objects and Object (named primitives' rest-pose boxes, MAX_OBJECTS 256) added to the rig paragraph" }
+stamp = { hash = "b3:cc297c6fc595ecea", by = "agent:gltf-gaps", note = "compute_tangents is now MikkTSpace via bevy_mikktspace: updated the dependency sentence (thiserror and bevy_mikktspace, still no JStream crates, no unsafe) and the shapes/tangents sentence, with the fallback for vertices MikkTSpace gives no tangent." }
 
 ["CRATE-jstream-media#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-media"]
 stamp = { hash = "b3:18137b74917731cc" }
@@ -3540,7 +3540,7 @@ stamp = { hash = "b3:1d2c5fbae960d299" }
 stamp = { hash = "b3:e9781e5c790d4f08", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["CRATE-jstream-media#purpose"."file:crates/jstream-media/src/model.rs"]
-stamp = { hash = "b3:df2579b41e5784cd", by = "agent:claude", note = "Re-read: Model::objects and Object (named primitives' rest-pose boxes, MAX_OBJECTS 256) added to the rig paragraph" }
+stamp = { hash = "b3:c718dcb13b297806", by = "agent:gltf-gaps", note = "compute_tangents is now MikkTSpace via bevy_mikktspace: updated the dependency sentence (thiserror and bevy_mikktspace, still no JStream crates, no unsafe) and the shapes/tangents sentence, with the fallback for vertices MikkTSpace gives no tangent." }
 
 ["CRATE-jstream-media#purpose"."file:crates/jstream-media/src/model/pick.rs"]
 stamp = { hash = "b3:29d8d416c70d0f18", by = "agent:claude", note = "Primitive now carries its node's and mesh's names (Primitive::names); 3D models bullet says so" }
@@ -3585,7 +3585,7 @@ stamp = { hash = "b3:c69287ef170e0374", by = "agent:r9bzj2", note = "Re-read aft
 stamp = { hash = "b3:58e5f293bd798f39", by = "agent:f6b", note = "Edited for fmp4's VideoConfig (avc1/avcC, hvc1/hvcC complete arrays, av01/av1C), the ftyp brands, the per-codec first-keyframe rule, HevcDecoderConfig::to_bytes_complete, and removed HEVC/AV1 in MP4 from Not yet. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
 
 ["CRATE-jstream-mux#purpose"."dep:crates/jstream-media/README.md#purpose"]
-stamp = { hash = "b3:5019031cb3d24fc7", by = "agent:claude", note = "Re-read: depends on jstream-media's purpose, which only gained Model::objects; nothing here uses it, holds" }
+stamp = { hash = "b3:cc297c6fc595ecea", by = "agent:gltf-gaps", note = "Re-read against jstream-media's purpose change (bevy_mikktspace for model tangents): mux still depends only on jstream-media and thiserror and uses only its Packet types; nothing about models or tangents here." }
 
 ["CRATE-jstream-mux#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-mux"]
 stamp = { hash = "b3:cc699c75167f9edd" }
@@ -3717,7 +3717,7 @@ stamp = { hash = "b3:4dd2ed0785be217e" }
 stamp = { hash = "b3:adeff21649840b2b", by = "agent:claude", note = "This branch: UserFolder::Videos, RECORDINGS_DIR and LAST_RECORDING_FILE. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["CRATE-jstream-platform#purpose"."dep:crates/jstream-media/README.md#purpose"]
-stamp = { hash = "b3:5019031cb3d24fc7", by = "agent:claude", note = "Re-read: depends on jstream-media's purpose, which only gained Model::objects; nothing here uses it, holds" }
+stamp = { hash = "b3:cc297c6fc595ecea", by = "agent:gltf-gaps", note = "Re-read against jstream-media's purpose change (bevy_mikktspace for model tangents): platform uses jstream-media's frame, packet and audio types and framing only; nothing here describes models or media's own dependencies." }
 
 ["CRATE-jstream-platform#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-platform"]
 stamp = { hash = "b3:ee2cb26ac3f01c54", by = "agent:vcam-242", note = "depends_on, the VcamSink 'registering is the app's job' and paths.rs citations and lib.rs's doc now cite ADR-0066, which keeps registration in the app and the data-folder rule; crate-map dep changed only by the same swap" }
@@ -9138,7 +9138,7 @@ stamp = { hash = "b3:22388ddce6b35fcd", by = "agent:release-alpha14", note = "pu
 stamp = { hash = "b3:f5d182fb0a2e00cd", by = "agent:mac-desktop", note = "Re-read after merging #1419's head 652f92d (the link opener reaped on a thread, deny's M2 backstop, docs fixes) and adding macOS's opener (/usr/bin/open in shell.rs, review r2). The bundle-version note still matches bundle-app.sh; root Cargo.toml only has dependency features." }
 
 ["RUNBOOK-RELEASE#version"."file:Cargo.toml"]
-stamp = { hash = "b3:6750393c177844bf", by = "agent:release-alpha15", note = "Bumped the workspace version to 0.1.0-alpha.15 with cargo update -w; re-read: the section names no specific version, the apps still take version.workspace and libraries stay 0.0.0, so it holds." }
+stamp = { hash = "b3:0c9b39f397427681", by = "agent:gltf-gaps", note = "Cargo.toml changed only in [workspace.dependencies] (bevy_mikktspace added); [workspace.package] version and how the apps take it are unchanged." }
 
 ["RUNBOOK-WAVES#churn"."body"]
 stamp = { hash = "b3:2859ff67ef7dfef4", by = "agent:claude", note = "Added that a stacked PR's pass carries once its base squash-merges and it merges the wave in, when the review named its base (ADR-0154), matching review-gate.yml's carry" }
