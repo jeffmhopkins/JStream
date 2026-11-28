@@ -910,6 +910,11 @@ impl Baseline {
                     ));
                 }
             }
+            if !r["heap"].is_object() {
+                fails.push(format!(
+                    "{name}: no heap counters (is the daemon built with `heap-stats`?)"
+                ));
+            }
             for (key, base, slack, label) in [
                 (
                     "allocs_per_frame",
@@ -1082,6 +1087,14 @@ mod tests {
                 .any(|f| f.starts_with("leak: live heap grew 100.0 -> 120.0"))
         );
         assert!(fails.iter().any(|f| f.starts_with("aa8: 1 frames")));
+        // A run without the heap counters fails rather than skipping their checks.
+        let mut rows = self::rows();
+        rows[0]["heap"] = Value::Null;
+        let fails = baseline().judge(&rows);
+        assert_eq!(
+            fails,
+            vec!["bare: no heap counters (is the daemon built with `heap-stats`?)".to_owned()]
+        );
     }
 
     #[test]

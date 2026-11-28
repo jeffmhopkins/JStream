@@ -199,7 +199,8 @@ resident memory counts the textures and buffers the extras made.
 `--check` judges the run against `models/baseline-lavapipe.toml` (`--baseline` for
 another file) and exits non-zero on a regression, naming each:
 
-- a state that drew fewer than 3 frames in its window, or that the baseline lacks;
+- a state that drew fewer than 3 frames in its window, that the baseline lacks, or that has
+  no heap counters (a daemon built without `heap-stats`), so their checks never skip;
 - a CPU or GPU time a frame over `time` (3) times the baseline's: hosted runners differ
   by up to that much, so this catches a several-fold regression;
 - a state's CPU or GPU time over the run's own `bare` time, more than `relative` (2)

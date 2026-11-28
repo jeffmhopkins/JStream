@@ -8847,7 +8847,7 @@ stamp = { hash = "b3:335639140afddd29", by = "agent:claude", note = "Switch scen
 stamp = { hash = "b3:deafc942594334d1", by = "agent:streamdeck-thread", note = "new section: re-read against the plugin's manifest, inspector, actions, client and tests; the daemon and plugin tests pass against jstream-daemon --lan" }
 
 ["PERF-SUITE#models"."body"]
-stamp = { hash = "b3:a2372f118c51eced", by = "agent:claude", note = "Re-read against the warm wait before full, the probe captured every other frame, relative 2, and the baseline's states now taken from the GitHub runner's first run" }
+stamp = { hash = "b3:8872d6e6ea2b191e", by = "agent:claude", note = "Added that a state without heap counters fails (review N2); re-read the checks list against judge" }
 
 ["PERF-SUITE#models"."file:.github/workflows/perf3d.yml"]
 stamp = { hash = "b3:079e2812df3cad0d", by = "agent:claude", note = "New section: re-read against models.rs (scene, nine states, row fields, checks and their defaults), the baseline file and perf3d.yml" }
@@ -8856,7 +8856,7 @@ stamp = { hash = "b3:079e2812df3cad0d", by = "agent:claude", note = "New section
 stamp = { hash = "b3:e36d14bdd7544d70", by = "agent:claude", note = "Re-read against the warm wait before full, the probe captured every other frame, relative 2, and the baseline's states now taken from the GitHub runner's first run" }
 
 ["PERF-SUITE#models"."file:xtask/src/perf/models.rs"]
-stamp = { hash = "b3:c722bb8c4b8730a3", by = "agent:claude", note = "Re-read against the warm wait before full, the probe captured every other frame, relative 2, and the baseline's states now taken from the GitHub runner's first run" }
+stamp = { hash = "b3:1b7a192059eb41ab", by = "agent:claude", note = "Added that a state without heap counters fails (review N2); re-read the checks list against judge" }
 
 ["PERF-SUITE#runner"."body"]
 stamp = { hash = "b3:6ef2740094e0f29b", by = "agent:claude-perf-suite", note = "run() now writes report.json before running the bench, and reports both the bench and the threshold failures before returning false; the text says the bench runs after the report is written" }
@@ -8871,7 +8871,7 @@ stamp = { hash = "b3:bcc07344968ded3e", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:0d9145a62ef4fca3", by = "agent:claude", note = "Re-read the runner against the Daemon::start env parameter and build's daemon features, both empty for perf; models.rs is the 3D benchmark, described in its own section; nothing the runner does changed" }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/models.rs"]
-stamp = { hash = "b3:c722bb8c4b8730a3", by = "agent:claude", note = "Re-read the runner against models.rs's warm wait and probe refresh: both are the 3D benchmark's own; nothing the runner does changed" }
+stamp = { hash = "b3:1b7a192059eb41ab", by = "agent:claude", note = "Re-read the runner against judge's new missing-heap failure in models.rs: the 3D benchmark's own, nothing in the runner changed" }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/scene.rs"]
 stamp = { hash = "b3:30a9997dd377dd46", by = "agent:claude-perf-suite", note = "re-read after B1: the commit only drops three #[allow]s on casts (and a let-and-return); no behaviour the section describes changed" }
