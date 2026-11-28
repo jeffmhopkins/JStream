@@ -635,6 +635,42 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "model_max_mib": {
+              "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.202).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_max_texture_side": {
+              "description": "The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to\nkeep it (since 0.202).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_max_textures": {
+              "description": "The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left\nout to keep it (since 0.202).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_max_triangles": {
+              "description": "The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out\nto keep it (since 0.202).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "model_resolution": {
               "description": "How many pixels 3D models are drawn with, 0 to let the engine choose or a whole\npercentage in [`MODEL_RESOLUTION_RANGE`] (one of [`MODEL_RESOLUTIONS`] until\n0.194), or left out to keep it (since 0.178). `studio.set_rendering` refuses any\nother value.",
               "format": "uint32",
@@ -17322,6 +17358,34 @@ source: crates/jstream-protocol/src/fixtures.rs
           "minimum": 0,
           "type": "integer"
         },
+        "model_max_mib": {
+          "default": 512,
+          "description": "The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex\nand index data and its textures with their mips (since 0.202). One of\n[`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model past\nany of the `model_max_` limits doesn't load, and its source says which.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_max_texture_side": {
+          "default": 4096,
+          "description": "The longest side, in texels, a 3D model's texture keeps, one of\n[`MODEL_TEXTURE_SIDES`] (since 0.202): a longer one is halved until it fits, and a\nsource's own `texture_size` may keep it smaller. A GPU that can't hold a side\nthis long draws it smaller.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_max_textures": {
+          "default": 64,
+          "description": "The most textures a 3D model loaded from a file may have, one of\n[`MODEL_TEXTURE_COUNTS`] (since 0.202).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_max_triangles": {
+          "default": 2000000,
+          "description": "The most triangles a 3D model loaded from a file may have, one of\n[`MODEL_TRIANGLES`] (since 0.202).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "model_resolution": {
           "default": 0,
           "description": "How many pixels 3D models are drawn with, as a percentage of their canvas's width\nand of its height (ADR-0197, since 0.178): 0, the default, lets the engine choose,\nlowering it through [`MODEL_RESOLUTIONS`] while the GPU is short of time; 100\nalways draws them whole; a smaller one always draws them at that size. Until\n0.194 a fixed size was one of [`MODEL_RESOLUTIONS`]; since, it is any whole\npercentage in [`MODEL_RESOLUTION_RANGE`].",
@@ -21069,5 +21133,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.200"
+  "title": "JStream protocol 0.202"
 }

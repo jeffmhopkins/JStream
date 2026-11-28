@@ -644,8 +644,8 @@ impl std::ops::Deref for Base {
 
 /// The model the `shape` and `file` settings name: `None` for the shape `file` with no
 /// file chosen.
-/// The longest side the `texture_size` setting lets a file's textures keep. Settings
-/// saved before it existed have none: as in the file.
+/// The longest side the `texture_size` setting lets a file's textures keep, before the
+/// engine's own limit. Settings saved before it existed have none: as in the file.
 fn texture_side(settings: &Settings) -> Result<u32, SourceError> {
     match settings.get("texture_size") {
         None => Ok(jstream_media::model::MAX_TEXTURE_SIDE),
@@ -685,14 +685,22 @@ fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError
     let Some((root, path)) = source::asset(settings, "file")? else {
         return Ok(None);
     };
-    let bytes = ctx.assets.read(root, &path, ctx.limits.max_file_bytes)?;
+    // A model file may be as large as the memory a model may take, when that is more
+    // than any other asset's.
+    let model_limits = ctx.limits.model;
+    let file_bytes = ctx.limits.max_file_bytes.max(model_limits.bytes);
+    let bytes = ctx.assets.read(root, &path, file_bytes)?;
     let mut files = Files {
         ctx,
         root,
         path: &path,
         error: None,
     };
-    let loaded = gltf::load_within(&bytes, &mut files, texture_side(settings)?);
+    let limits = jstream_media::model::ModelLimits {
+        texture_side: texture_side(settings)?.min(model_limits.texture_side),
+        ..model_limits
+    };
+    let loaded = gltf::load_within(&bytes, &mut files, limits);
     // A failed read or decode keeps its own error, which names the file it was about.
     if let Some(err) = files.error {
         return Err(err);
@@ -725,7 +733,14 @@ impl gltf::Resources for Files<'_> {
         let joined = format!("{folder}{uri}");
         self.ctx
             .assets
-            .read(self.root, &joined, self.ctx.limits.max_file_bytes)
+            .read(
+                self.root,
+                &joined,
+                self.ctx
+                    .limits
+                    .max_file_bytes
+                    .max(self.ctx.limits.model.bytes),
+            )
             .map_err(|err| {
                 let message = err.to_string();
                 self.error.get_or_insert(err);

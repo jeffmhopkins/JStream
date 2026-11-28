@@ -19,8 +19,8 @@ use jstream_media::model::rig::{
     self, Channel, Clip, Interpolation, Path, Rest, Rig, RigNode, Slot,
 };
 use jstream_media::model::{
-    AlphaMode, MAX_MODEL_BYTES, MAX_TEXTURE_SIDE, MAX_TEXTURES, MAX_TRIANGLES, Material, Model,
-    ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef, VERTEX_BYTES, compute_tangents,
+    AlphaMode, MAX_TRIANGLES, Material, Model, ModelLimits, ModelTexture, ModelVertex, Primitive,
+    TextureColor, TextureRef, VERTEX_BYTES, compute_tangents,
 };
 use jstream_protocol::{AssetRoot, check_asset_path};
 use serde::Deserialize;
@@ -353,16 +353,18 @@ fn split_glb(bytes: &[u8]) -> Result<Option<Chunks<'_>>> {
 /// Builds a model from the bytes of a `.glb` or `.gltf` file.
 #[cfg(test)]
 pub(crate) fn load(bytes: &[u8], resources: &mut dyn Resources) -> Result<(Model, Ignored)> {
-    load_within(bytes, resources, MAX_TEXTURE_SIDE)
+    load_within(bytes, resources, ModelLimits::DEFAULT)
 }
 
-/// [`load`], each texture halved until neither side is past `max_side` (at most
-/// [`MAX_TEXTURE_SIDE`]), as the source's `texture_size` asks.
+/// [`load`], refusing a model past `limits` and halving each texture until neither side
+/// is past `limits.texture_side` (each held to its ceiling), as the engine's settings
+/// and the source's `texture_size` ask.
 pub(crate) fn load_within(
     bytes: &[u8],
     resources: &mut dyn Resources,
-    max_side: u32,
+    limits: ModelLimits,
 ) -> Result<(Model, Ignored)> {
+    let limits = limits.capped();
     let (json, bin) = match split_glb(bytes)? {
         Some((json, bin)) => (json, bin),
         None => (bytes, None),
@@ -389,7 +391,7 @@ pub(crate) fn load_within(
     {
         ignored.0.insert("extensions");
     }
-    let buffers = load_buffers(&doc, bin, resources)?;
+    let buffers = load_buffers(&doc, bin, resources, limits.bytes)?;
     let roots = roots(&doc)?;
     // A file with skins or animations is rigged (ADR-0151 decision 7), when its scene
     // is a tree small enough for a rig.
@@ -410,7 +412,7 @@ pub(crate) fn load_within(
         resources,
         textures: Vec::new(),
         texture_of: BTreeMap::new(),
-        max_side: max_side.clamp(1, MAX_TEXTURE_SIDE),
+        limits,
         materials: BTreeMap::new(),
         material_list: Vec::new(),
         primitives: Vec::new(),
@@ -531,6 +533,7 @@ fn load_buffers(
     doc: &Document,
     bin: Option<&[u8]>,
     resources: &mut dyn Resources,
+    max_bytes: u64,
 ) -> Result<Vec<Rc<[u8]>>> {
     let mut out: Vec<Rc<[u8]>> = Vec::with_capacity(doc.buffers.len());
     // Keyed by the decoded name, so `a.bin` and `%61.bin` are one read.
@@ -538,10 +541,10 @@ fn load_buffers(
     let mut total: u64 = 0;
     let mut count = |bytes: &[u8]| {
         total = total.saturating_add(bytes.len() as u64);
-        if total > MAX_MODEL_BYTES {
+        if total > max_bytes {
             return Err(LoadError::new(format!(
                 "the model's buffers hold more than {} MiB",
-                MAX_MODEL_BYTES / (1024 * 1024)
+                max_bytes >> 20
             )));
         }
         Ok(())
@@ -776,8 +779,9 @@ struct Builder<'a> {
     textures: Vec<ModelTexture>,
     /// Each image already decoded, by its index and how it is read.
     texture_of: BTreeMap<(usize, bool), usize>,
-    /// The longest side a texture keeps: one longer is halved until it fits.
-    max_side: u32,
+    /// How large a model it builds; the longest side a texture keeps: one longer is
+    /// halved until it fits.
+    limits: ModelLimits,
     /// Each glTF material already built (`None` for the default material).
     materials: BTreeMap<Option<usize>, usize>,
     material_list: Vec<Material>,
@@ -805,6 +809,17 @@ const MAX_ACCESSOR_COUNT: usize = 3 * MAX_TRIANGLES + 2;
 const MAX_DEPTH: usize = 64;
 
 impl Builder<'_> {
+    /// Refuses a model past its memory limit.
+    fn check_bytes(&self) -> Result<()> {
+        if self.bytes > self.limits.bytes {
+            return Err(LoadError::new(format!(
+                "the model takes more than {} MiB",
+                self.limits.bytes >> 20
+            )));
+        }
+        Ok(())
+    }
+
     fn node(&mut self, index: usize, parent: Mat4, depth: usize) -> Result<()> {
         if depth > MAX_DEPTH {
             return Err(LoadError::new(
@@ -1025,7 +1040,7 @@ impl Builder<'_> {
                     // Refuse a vertex count past the caps before anything is built from it.
                     let bytes = (count as u64).saturating_mul(VERTEX_BYTES);
                     if count > MAX_ACCESSOR_COUNT
-                        || self.bytes.saturating_add(bytes) > MAX_MODEL_BYTES
+                        || self.bytes.saturating_add(bytes) > self.limits.bytes
                     {
                         return Err(LoadError::new(format!(
                             "a primitive of mesh {index} has {count} vertices, more than a model may hold"
@@ -1113,17 +1128,13 @@ impl Builder<'_> {
             let bytes = vertices as u64 * VERTEX_BYTES + order.len() as u64 * 4;
             self.triangles = self.triangles.saturating_add(triangles);
             self.bytes = self.bytes.saturating_add(bytes);
-            if self.triangles > MAX_TRIANGLES {
+            if self.triangles > self.limits.triangles {
                 return Err(LoadError::new(format!(
-                    "the model has more than {MAX_TRIANGLES} triangles"
+                    "the model has more than {} triangles",
+                    self.limits.triangles
                 )));
             }
-            if self.bytes > MAX_MODEL_BYTES {
-                return Err(LoadError::new(format!(
-                    "the model takes more than {} MiB",
-                    MAX_MODEL_BYTES / (1024 * 1024)
-                )));
-            }
+            self.check_bytes()?;
             if order.iter().any(|&i| i as usize >= count) {
                 return Err(LoadError::new(format!(
                     "a primitive of mesh {index} names a vertex it doesn't have"
@@ -1450,9 +1461,10 @@ impl Builder<'_> {
         if let Some(&built) = self.texture_of.get(&(image, srgb)) {
             return Ok(Some(TextureRef { texture: built }));
         }
-        if self.textures.len() >= MAX_TEXTURES {
+        if self.textures.len() >= self.limits.textures {
             return Err(LoadError::new(format!(
-                "the model has more than {MAX_TEXTURES} textures"
+                "the model has more than {} textures",
+                self.limits.textures
             )));
         }
         let def = self
@@ -1479,7 +1491,7 @@ impl Builder<'_> {
             (None, None) => return Err(LoadError::new(format!("image {image} has no data"))),
         };
         let (width, height, rgba) = self.resources.decode(&bytes, &format!("image {image}"))?;
-        let (width, height, rgba) = shrink(width, height, rgba, self.max_side);
+        let (width, height, rgba) = shrink(width, height, rgba, self.limits.texture_side);
         let color = if srgb {
             TextureColor::Srgb
         } else {
@@ -1489,12 +1501,7 @@ impl Builder<'_> {
             .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
         let texture_bytes: u64 = texture.levels().iter().map(|l| l.len() as u64).sum();
         self.bytes = self.bytes.saturating_add(texture_bytes);
-        if self.bytes > MAX_MODEL_BYTES {
-            return Err(LoadError::new(format!(
-                "the model takes more than {} MiB",
-                MAX_MODEL_BYTES / (1024 * 1024)
-            )));
-        }
+        self.check_bytes()?;
         let built = self.textures.len();
         self.textures.push(texture);
         self.texture_of.insert((image, srgb), built);

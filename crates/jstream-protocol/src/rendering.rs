@@ -74,6 +74,26 @@ pub struct RenderFeatures {
     /// reads as. A count the GPU can't draw draws with the most it can below it.
     #[serde(default = "model_antialiasing")]
     pub model_antialiasing: u32,
+    /// The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex
+    /// and index data and its textures with their mips (since 0.202). One of
+    /// [`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model past
+    /// any of the `model_max_` limits doesn't load, and its source says which.
+    #[serde(default = "model_max_mib")]
+    pub model_max_mib: u32,
+    /// The most triangles a 3D model loaded from a file may have, one of
+    /// [`MODEL_TRIANGLES`] (since 0.202).
+    #[serde(default = "model_max_triangles")]
+    pub model_max_triangles: u32,
+    /// The most textures a 3D model loaded from a file may have, one of
+    /// [`MODEL_TEXTURE_COUNTS`] (since 0.202).
+    #[serde(default = "model_max_textures")]
+    pub model_max_textures: u32,
+    /// The longest side, in texels, a 3D model's texture keeps, one of
+    /// [`MODEL_TEXTURE_SIDES`] (since 0.202): a longer one is halved until it fits, and a
+    /// source's own `texture_size` may keep it smaller. A GPU that can't hold a side
+    /// this long draws it smaller.
+    #[serde(default = "model_max_texture_side")]
+    pub model_max_texture_side: u32,
 }
 
 /// The sizes a reflection probe's faces may be, in pixels a side (ADR-0170 decision 3).
@@ -96,6 +116,40 @@ pub const MODEL_RESOLUTION_RANGE: std::ops::RangeInclusive<u32> = 50..=100;
 /// ([`RenderFeatures::model_antialiasing`], ADR-0242): off, then 2x, 4x and 8x
 /// multisampling.
 pub const MODEL_ANTIALIASING: [u32; 4] = [1, 2, 4, 8];
+
+/// The GPU memory a 3D model may be limited to ([`RenderFeatures::model_max_mib`]),
+/// in MiB.
+pub const MODEL_MEMORY_MIB: [u32; 6] = [256, 512, 1024, 2048, 4096, 8192];
+
+/// The triangle counts a 3D model may be limited to
+/// ([`RenderFeatures::model_max_triangles`]).
+pub const MODEL_TRIANGLES: [u32; 6] = [
+    500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000,
+];
+
+/// The texture counts a 3D model may be limited to
+/// ([`RenderFeatures::model_max_textures`]).
+pub const MODEL_TEXTURE_COUNTS: [u32; 5] = [32, 64, 128, 256, 512];
+
+/// The longest texture sides a 3D model's textures may be limited to
+/// ([`RenderFeatures::model_max_texture_side`]), in texels.
+pub const MODEL_TEXTURE_SIDES: [u32; 4] = [2048, 4096, 8192, 16_384];
+
+fn model_max_mib() -> u32 {
+    RenderFeatures::DEFAULT.model_max_mib
+}
+
+fn model_max_triangles() -> u32 {
+    RenderFeatures::DEFAULT.model_max_triangles
+}
+
+fn model_max_textures() -> u32 {
+    RenderFeatures::DEFAULT.model_max_textures
+}
+
+fn model_max_texture_side() -> u32 {
+    RenderFeatures::DEFAULT.model_max_texture_side
+}
 
 fn model_antialiasing() -> u32 {
     MODEL_ANTIALIASING[2]
@@ -145,6 +199,10 @@ impl RenderFeatures {
         model_resolution: 0,
         min_model_resolution: 50,
         model_antialiasing: 4,
+        model_max_mib: 512,
+        model_max_triangles: 2_000_000,
+        model_max_textures: 64,
+        model_max_texture_side: 4096,
     };
 
     /// Whether a scene filter of `kind_id` is drawn: `false` only for a filter kind a
@@ -180,6 +238,14 @@ impl RenderFeatures {
                 .min_model_resolution
                 .unwrap_or(self.min_model_resolution),
             model_antialiasing: change.model_antialiasing.unwrap_or(self.model_antialiasing),
+            model_max_mib: change.model_max_mib.unwrap_or(self.model_max_mib),
+            model_max_triangles: change
+                .model_max_triangles
+                .unwrap_or(self.model_max_triangles),
+            model_max_textures: change.model_max_textures.unwrap_or(self.model_max_textures),
+            model_max_texture_side: change
+                .model_max_texture_side
+                .unwrap_or(self.model_max_texture_side),
         }
     }
 
@@ -243,6 +309,65 @@ pub struct RenderFeaturesChange {
     /// `studio.set_rendering` refuses any other count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_antialiasing: Option<u32>,
+    /// The most GPU memory a 3D model loaded from a file may take, one of
+    /// [`MODEL_MEMORY_MIB`], or left out to keep it (since 0.202).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_max_mib: Option<u32>,
+    /// The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out
+    /// to keep it (since 0.202).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_max_triangles: Option<u32>,
+    /// The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left
+    /// out to keep it (since 0.202).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_max_textures: Option<u32>,
+    /// The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to
+    /// keep it (since 0.202).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_max_texture_side: Option<u32>,
+}
+
+impl RenderFeaturesChange {
+    /// The first of its 3D model limits that is none of its choices, as the field and
+    /// why, for `studio.set_rendering` to refuse; `None` when every one it names is.
+    #[must_use]
+    pub fn model_limit_refusal(&self) -> Option<(&'static str, String)> {
+        let check = |field: &'static str, value: Option<u32>, choices: &[u32], what: &str| {
+            value
+                .filter(|value| !choices.contains(value))
+                .map(|value| (field, format!("{what} is one of {choices:?}, not {value}")))
+        };
+        check(
+            "model_max_mib",
+            self.model_max_mib,
+            &MODEL_MEMORY_MIB,
+            "a 3D model's memory limit in MiB",
+        )
+        .or_else(|| {
+            check(
+                "model_max_triangles",
+                self.model_max_triangles,
+                &MODEL_TRIANGLES,
+                "a 3D model's triangle limit",
+            )
+        })
+        .or_else(|| {
+            check(
+                "model_max_textures",
+                self.model_max_textures,
+                &MODEL_TEXTURE_COUNTS,
+                "a 3D model's texture limit",
+            )
+        })
+        .or_else(|| {
+            check(
+                "model_max_texture_side",
+                self.model_max_texture_side,
+                &MODEL_TEXTURE_SIDES,
+                "a 3D model's longest texture side",
+            )
+        })
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +416,42 @@ mod tests {
         assert!(!read.screen_space_reflections && read.screen_space_steps == 16);
         assert_eq!(read.model_resolution, 0, "the engine chooses");
         assert_eq!(read.min_model_resolution, 50, "every size it has");
+        assert_eq!(
+            (
+                read.model_max_mib,
+                read.model_max_triangles,
+                read.model_max_textures,
+                read.model_max_texture_side
+            ),
+            (512, 2_000_000, 64, 4096),
+            "the 3D model limits before 0.202"
+        );
         assert_eq!(RenderFeatures::default(), RenderFeatures::DEFAULT);
+    }
+
+    #[test]
+    fn a_model_limit_must_be_one_of_its_choices() {
+        let ok = RenderFeaturesChange {
+            model_max_mib: Some(2048),
+            model_max_triangles: Some(20_000_000),
+            model_max_textures: Some(512),
+            model_max_texture_side: Some(16_384),
+            ..RenderFeaturesChange::default()
+        };
+        assert_eq!(ok.model_limit_refusal(), None);
+        assert_eq!(RenderFeaturesChange::default().model_limit_refusal(), None);
+        let defaults = super::RenderFeatures::DEFAULT;
+        assert!(super::MODEL_MEMORY_MIB.contains(&defaults.model_max_mib));
+        assert!(super::MODEL_TRIANGLES.contains(&defaults.model_max_triangles));
+        assert!(super::MODEL_TEXTURE_COUNTS.contains(&defaults.model_max_textures));
+        assert!(super::MODEL_TEXTURE_SIDES.contains(&defaults.model_max_texture_side));
+        let refused = RenderFeaturesChange {
+            model_max_triangles: Some(3),
+            ..RenderFeaturesChange::default()
+        }
+        .model_limit_refusal()
+        .expect("refused");
+        assert_eq!(refused.0, "model_max_triangles");
+        assert!(refused.1.contains("not 3"), "{}", refused.1);
     }
 }

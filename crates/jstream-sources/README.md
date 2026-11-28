@@ -147,7 +147,10 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   injects its backends), the injected `BrowserBackend` that `browser` and
   `youtube_chat` sources open their pages in (`browser`; none by default), and `Limits`
   on what a file may decode to: 256 MiB files, 16384 px
-  sides and 1 GiB of decoded memory by default. The image's size is checked before
+  sides and 1 GiB of decoded memory by default, and the `ModelLimits` a `model` file is
+  built under (`jstream-media`'s `DEFAULT` until the engine's 3D rendering settings set
+  them; a model file and its buffers may be read up to the larger of 256 MiB and its
+  memory limit). The image's size is checked before
   anything is allocated for it, and the decoded-memory cap counts the frames kept plus
   the working buffers held while decoding: a GIF's canvas and its "restore to
   previous" copy, the PNG and WebP output buffers, and the pixel buffers `image-webp`
@@ -432,18 +435,19 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   file the model names must pass `check_asset_path` as a relative path (no `..`, no
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,
-  and a `TANGENT` must be a VEC4. ADR-0107's caps are checked while the model is built,
-  not after: triangles and bytes as each primitive is added, textures before each image
-  is decoded, an accessor's count (at most 3 × 2,000,000 + 2) before it is read, a
+  and a `TANGENT` must be a VEC4. The `Context`'s `ModelLimits` (ADR-0107's caps, settable since protocol 0.202)
+  are checked while the model is built, not after, and a refusal names the limit: triangles and bytes as each primitive is added, textures before each image
+  is decoded, an accessor's count (at most 3 × 20,000,000 + 2, the ceiling) before it is read, a
   primitive's vertex count before anything is built from it, and at most 100,000 node
   and primitive instances together, so a hierarchy that names the same children many
   times stops early even when its primitives are empty (those are skipped). Buffers that
   name the same file (once percent-decoded) share one read, and all buffers together, a
-  `.glb`'s binary chunk included, hold at most 512 MiB. Images decode as the `image` kind decodes them, within the same
-  `Limits`, and over 4096 px are shrunk, or over the side `texture_size` asks
+  `.glb`'s binary chunk included, hold at most the memory limit (512 MiB by default). Images decode as the `image` kind decodes them, within the same
+  `Limits`, and over the limit's side (4096 px by default) are shrunk, or over the side `texture_size` asks
   (`full`, the default, `2048`, `1024` or `512`; not live, so a change loads the file
   again): halved, each texel the mean of four, until it fits
-  (`a_texture_past_the_side_asked_is_halved_until_it_fits`). `color` (multiplying a file's own), `metallic`, `roughness`,
+  (`a_texture_past_the_side_asked_is_halved_until_it_fits`,
+  `a_model_past_the_limits_set_is_refused`). `color` (multiplying a file's own), `metallic`, `roughness`,
   `double_sided` (the last three for a shape only), `lighting` (`studio`, `unlit`,
   or `scene`, lit by the `light` sources of its 3D scene), and `casts_shadows` and
   `receives_shadows` (both default on,

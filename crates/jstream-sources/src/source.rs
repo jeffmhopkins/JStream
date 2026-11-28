@@ -685,16 +685,21 @@ pub struct Limits {
     /// The most bytes decoding one image may hold: the frames kept plus the decoder's
     /// working buffers.
     pub max_decoded_bytes: u64,
+    /// How large a 3D model a `model` source builds from a file (the engine's 3D
+    /// rendering settings); a model file may also be read up to its `bytes` when that
+    /// is more than `max_file_bytes`.
+    pub model: jstream_media::model::ModelLimits,
 }
 
 impl Default for Limits {
     /// 256 MiB files, 16384 px sides (the largest a source's `width` and `height` may
-    /// be) and 1 GiB of decoded memory.
+    /// be), 1 GiB of decoded memory and [`jstream_media::model::ModelLimits::DEFAULT`].
     fn default() -> Self {
         Self {
             max_file_bytes: 256 << 20,
             max_side: 16384,
             max_decoded_bytes: 1 << 30,
+            model: jstream_media::model::ModelLimits::DEFAULT,
         }
     }
 }

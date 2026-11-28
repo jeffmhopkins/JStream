@@ -420,7 +420,7 @@ impl Engine {
         if let Some(features) = crate::rendering_file::load(&path) {
             let mut state = lock(&self.shared.state);
             if state.live.set_features(features) {
-                state.publish_render();
+                state.redraw();
             }
         }
         *lock(&self.shared.rendering_file) = Some(path);
@@ -518,13 +518,16 @@ impl Engine {
                 ),
             )));
         }
+        if let Some((field, why)) = change.model_limit_refusal() {
+            return Some(Err(ProtocolError::invalid_argument(field, why)));
+        }
         let file = lock(&self.shared.rendering_file);
         let saved = {
             let mut state = lock(&self.shared.state);
             let features = state.live.filter_assets().features().with(change);
             let changed = state.live.set_features(features);
             if changed {
-                state.publish_render();
+                state.redraw();
             }
             changed.then_some(features)
         };

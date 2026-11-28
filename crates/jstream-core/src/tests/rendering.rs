@@ -267,3 +267,83 @@ fn the_model_antialiasing_is_one_of_the_counts() {
     }
     assert_eq!(rendering(&control), Some(set_to), "nothing changed");
 }
+
+/// The 3D model limits read as the limits fixed before them until set, take any of their
+/// choices, refuse anything else naming the field, and become the limits the model
+/// sources load files under.
+#[test]
+fn the_model_limits_are_one_of_their_choices() {
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    let before = rendering(&control).expect("reported");
+    assert_eq!(
+        crate::live::model_limits(before),
+        jstream_media::model::ModelLimits::DEFAULT,
+        "the limits a loader had before they were settings"
+    );
+    set(
+        &control,
+        RenderFeaturesChange {
+            model_max_mib: Some(8192),
+            model_max_triangles: Some(20_000_000),
+            model_max_textures: Some(512),
+            model_max_texture_side: Some(16_384),
+            ..RenderFeaturesChange::default()
+        },
+    );
+    let set_to = rendering(&control).expect("reported");
+    let limits = crate::live::model_limits(set_to);
+    assert_eq!(limits.bytes, 8 << 30);
+    assert_eq!(limits.triangles, 20_000_000);
+    assert_eq!(limits.textures, 512);
+    assert_eq!(limits.texture_side, 16_384);
+    assert_eq!(
+        limits,
+        limits.capped(),
+        "every choice is within the ceilings"
+    );
+    for (field, change) in [
+        (
+            "model_max_mib",
+            RenderFeaturesChange {
+                model_max_mib: Some(100),
+                ..RenderFeaturesChange::default()
+            },
+        ),
+        (
+            "model_max_triangles",
+            RenderFeaturesChange {
+                model_max_triangles: Some(0),
+                ..RenderFeaturesChange::default()
+            },
+        ),
+        (
+            "model_max_textures",
+            RenderFeaturesChange {
+                model_max_textures: Some(1000),
+                ..RenderFeaturesChange::default()
+            },
+        ),
+        (
+            "model_max_texture_side",
+            RenderFeaturesChange {
+                model_max_texture_side: Some(32_768),
+                ..RenderFeaturesChange::default()
+            },
+        ),
+    ] {
+        let refused = block_on(control.call(Call::Action {
+            action: Action::StudioSetRendering {
+                change: RenderFeaturesChange {
+                    shadows: Some(false),
+                    ..change
+                },
+            },
+        }));
+        assert!(
+            matches!(&refused, Err(error) if error.to_string().contains(field)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(rendering(&control), Some(set_to), "nothing changed");
+}

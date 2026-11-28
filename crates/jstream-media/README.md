@@ -48,8 +48,11 @@ Contents:
   viewer), each with its node's and mesh's names from the file, which a live texture
   names it by ([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), metallic-roughness `Material`s and `ModelTexture`s, each with its mips built
   on construction (in linear light for sRGB, weighted by alpha), so the render thread
-  only uploads them. `Model::new` checks every index and reference and the caps: 2,000,000
-  triangles, 64 textures, 4096 px a side, 512 MiB in all. `model::shapes` builds the
+  only uploads them. `Model::new` checks every index and reference and the ceilings: 20,000,000
+  triangles, 512 textures, 16384 px a side, 8 GiB in all. A loader holds a model to
+  `ModelLimits`, at most those (`ModelLimits::capped`): `DEFAULT` is 2,000,000
+  triangles, 64 textures, 4096 px a side and 512 MiB, and the engine's 3D rendering
+  settings change them. `model::shapes` builds the
   built-in plane, cube, sphere, cylinder and cone, a unit across, and `compute_tangents`
   fills tangents from texture coordinates. `Lighting` (`studio`, `unlit` or `scene`, by
   the lights of its 3D scene, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)) is how a model

@@ -212,7 +212,9 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   built with the program's base rate (`Context.frame_rate`), and a `browser` page with
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
   it (#1405), as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for
-  the base rate (see [Runtime](#runtime)). The program
+  the base rate (see [Runtime](#runtime)). A `model` source is built under the 3D model
+  limits the rendering settings set (`Context.limits.model`), and again when they change
+  (`LiveSources::set_features`). The program
   mix shows their frames and advances animations and videos on the media clock, and
   tells a source when it shows it again, unless `source.seek` played it on from a point
   since (`LiveSources::seek`, see *Timelines*); a `timer` countdown or stopwatch
@@ -1846,10 +1848,13 @@ decision 1) are an application setting too, answered before the collection lock
 `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
 `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
 `MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, or a
-`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, is `invalid_argument` and changes nothing; otherwise each switch the
+`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, or a 3D model limit that isn't
+one of its choices (`RenderFeaturesChange::model_limit_refusal`), is `invalid_argument` and changes nothing; otherwise each switch the
 call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
-(`LiveSources::set_features`), and the engine re-plans when one changed and, with the
+(`LiveSources::set_features`), and the 3D model limits become the `ModelLimits` the
+sources' `Context` loads model files under (`live::model_limits`), every `model` source
+built again when they changed, and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
 for the desktop app and the daemon), which the next start reads back. A file that can't
