@@ -745,6 +745,23 @@ impl<K: Ord + Clone> ResourceCache<K> {
         }
     }
 
+    /// About how many bytes of GPU memory the cache's textures take, live and retired:
+    /// each texture's levels and layers at its format's texel size (a compressed
+    /// format's block size per texel, which overstates it). Shared textures count once
+    /// per entry. For the GPU memory log; it walks the entries and allocates nothing.
+    pub fn bytes(&self) -> u64 {
+        let texture = |image: &Image| crate::image::texture_bytes(image.texture());
+        self.live
+            .values()
+            .map(|entry| texture(&entry.image))
+            .sum::<u64>()
+            + self
+                .retired
+                .iter()
+                .map(|retired| texture(&retired.image))
+                .sum::<u64>()
+    }
+
     /// How many images are live (referenced by a recent frame).
     pub fn live(&self) -> usize {
         self.live.len()

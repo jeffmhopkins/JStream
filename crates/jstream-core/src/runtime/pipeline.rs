@@ -2476,6 +2476,12 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                 if drew {
                     ticks.launch(compositor.queue());
                 }
+                // The targets the compositor keeps for itself that no draw has used
+                // for a while (a 3D pass turned off, a model removed) go.
+                if compositor.logs_memory_next() {
+                    compositor.note_cache_bytes(cache.bytes());
+                }
+                compositor.end_tick();
                 // A failed frame skips this: what it retired waits for the next frame's
                 // fence, which also covers it, so nothing is freed on this thread.
                 Ok(cache.end_frame(&compositor))
