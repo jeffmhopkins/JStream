@@ -4839,3 +4839,558 @@ fn turning_model_options_off_frees_their_targets() {
         "back to a plain draw's"
     );
 }
+
+/// Two cubes turned about the view axis, so each shows slanted edges, and far enough
+/// apart that neither's edge meets the other's: the scene of the shared-pass
+/// anti-aliasing tests (ADR-0264).
+fn turned_pair<'a>(cube: &'a crate::GpuModel, camera: SceneCamera) -> [SharedModel<'a>; 2] {
+    [40.0, 120.0].map(|x| {
+        let mut geometry = boxed(x, 50.0, 40.0);
+        geometry.rotation_deg = finite(20.0);
+        SharedModel {
+            draw: ModelDraw {
+                model: cube,
+                geometry,
+                camera: Some(camera),
+                lighting: Lighting::Unlit,
+                lights: None,
+                shadows: &[],
+                environment: None,
+                floor: None,
+                materials: &[],
+                textures: &[],
+                reflection: None,
+                probe: None,
+            },
+            opacity: 1.0,
+            blend: crate::BlendMode::Normal,
+            reflects: false,
+        }
+    })
+}
+
+/// The texels of `shot` neither the background (black) nor the cube's front face
+/// (red) nor within a level of either: a blend of the two at an edge.
+fn edge_texels(shot: &Snapshot) -> usize {
+    let mut blended = 0;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let [r, g, b] = rgb(shot, x, y);
+            if g <= 2 && b <= 2 && (8..=247).contains(&r) {
+                blended += 1;
+            }
+        }
+    }
+    blended
+}
+
+/// ADR-0264 (#1866): a shared scene pass is drawn at the models' samples, so two models
+/// in it have soft edges as one model alone in its own layer does, and none at one
+/// sample. Inside the models it is the picture a single-sampled pass draws.
+#[test]
+fn a_shared_pass_is_multisampled_at_the_models_samples() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let shared = turned_pair(&cube, camera);
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        let items = [crate::tests::item(
+            layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    let mut shots = Vec::new();
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            return;
+        }
+        let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_shared_models(&layer, &shared)
+            .expect("the models draw");
+        shots.push(shown(compositor, &layer));
+    }
+    // The left cube alone in its own layer, at 4.
+    let alone = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .draw_model(&shared[0].draw, &alone)
+        .expect("the model draws");
+    let alone = shown(compositor, &alone);
+    let (single, multi) = (&shots[0], &shots[1]);
+    assert_eq!(edge_texels(single), 0, "one sample leaves hard edges");
+    let soft = edge_texels(multi);
+    assert!(
+        soft > 40,
+        "4 samples soften the shared pass's edges: {soft}"
+    );
+    let mut differing = 0;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH / 2 {
+            let (a, b) = (rgb(multi, x, y), rgb(&alone, x, y));
+            if (0..3).any(|c| a[c].abs_diff(b[c]) > 3) {
+                differing += 1;
+            }
+        }
+    }
+    assert!(
+        differing <= 4,
+        "the shared pass's edge is the lone model's: {differing} texels differ"
+    );
+    for (x, y) in [(40, 50), (120, 50), (4, 4), (80, 50)] {
+        assert_near(rgb(multi, x, y), rgb(single, x, y), (x, y));
+    }
+}
+
+/// ADR-0264: a multisampled shared pass drawn over what its target holds keeps that
+/// picture where no model is, and a card behind a model still tests the scene depth
+/// the pass resolved: the model hides it.
+#[test]
+fn a_multisampled_shared_pass_keeps_what_it_draws_over_and_hides_cards() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    if compositor.set_model_antialiasing(4) != 4 {
+        return;
+    }
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let blue = compositor
+        .upload_rgba8(1, 1, &[0, 0, 255, 255])
+        .expect("a pixel uploads");
+    let white = compositor
+        .upload_rgba8(1, 1, &[255, 255, 255, 255])
+        .expect("a pixel uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    // A blue "sky" over the whole layer first.
+    let sky = [crate::tests::item(
+        &blue,
+        Placement::Geometry(boxed(80.0, 50.0, 400.0)),
+        Crop::NONE,
+        1.0,
+    )];
+    compositor
+        .render_into(
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &sky,
+            },
+            &layer,
+        )
+        .expect("the sky draws");
+    let mut shared = turned_pair(&cube, camera);
+    shared[0].draw.geometry.depth_px = finite(40.0);
+    compositor
+        .draw_shared_models_over(&layer, &shared)
+        .expect("the models draw");
+    // A white card behind the left cube.
+    let card = [Item {
+        camera: Some(camera),
+        ..crate::tests::item(
+            &white,
+            Placement::Geometry(boxed(40.0, 50.0, 80.0)),
+            Crop::NONE,
+            1.0,
+        )
+    }];
+    compositor
+        .render_over(
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &card,
+            },
+            &layer,
+        )
+        .expect("the card draws");
+    let items = [crate::tests::item(
+        &layer,
+        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+        Crop::NONE,
+        1.0,
+    )];
+    let shot = render(compositor, &items);
+    assert_near(rgb(&shot, 40, 50), FRONT, (40, 50));
+    assert_near(rgb(&shot, 120, 50), FRONT, (120, 50));
+    assert_near(rgb(&shot, 80, 10), [0, 0, 255], (80, 10));
+    assert_near(rgb(&shot, 80, 90), [0, 0, 255], (80, 90));
+    // The card shows where the cube isn't.
+    assert_near(rgb(&shot, 70, 50), [255, 255, 255], (70, 50));
+}
+
+/// ADR-0264: a multisampled shared pass's surface buffer resolves to the one a
+/// single-sampled pass writes, inside the models and where there are none.
+#[test]
+fn a_multisampled_shared_surface_matches_the_single_sampled_one_inside() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let sphere = compositor
+        .upload_model(&grey_sphere())
+        .expect("the model uploads");
+    let lights = [ambient(1.0)];
+    let shared = [40.0, 120.0].map(|x| SharedModel {
+        draw: ModelDraw {
+            model: &sphere,
+            geometry: boxed(x, 50.0, 50.0),
+            camera: Some(camera),
+            lighting: Lighting::Scene,
+            lights: Some(&lights[..]),
+            shadows: &[],
+            environment: None,
+            floor: None,
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        },
+        opacity: 1.0,
+        blend: crate::BlendMode::Normal,
+        reflects: true,
+    });
+    let mut drawn = Vec::new();
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            return;
+        }
+        let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+        let colour = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_shared_models_over_with_surface(
+                &colour,
+                &shared,
+                [&beside[0], &beside[1], &beside[2]],
+            )
+            .expect("the models draw");
+        drawn.push(beside.each_ref().map(|layer| read_layer(compositor, layer)));
+    }
+    for (n, (single, multi)) in drawn[0].iter().zip(&drawn[1]).enumerate() {
+        for (x, y) in [(40, 50), (30, 45), (120, 50), (128, 58), (2, 2), (80, 50)] {
+            let (one, four) = (
+                single.pixel(x, y).expect("inside"),
+                multi.pixel(x, y).expect("inside"),
+            );
+            assert!(
+                one.iter().zip(four).all(|(a, b)| a.abs_diff(b) <= 2),
+                "layer {n} at ({x}, {y}): {one:?} single-sampled, {four:?} with 4"
+            );
+        }
+    }
+}
+
+/// ADR-0265: FXAA over the shared pass softens its edges at one sample and on top of
+/// multisampling, a lone model's own layer too, and leaves the models' insides and the
+/// background as they were.
+#[test]
+fn fxaa_softens_the_models_edges_and_nothing_else() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let shared = turned_pair(&cube, camera);
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        let items = [crate::tests::item(
+            layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            return;
+        }
+        let mut shots = Vec::new();
+        for post in [crate::PostAntialiasing::Off, crate::PostAntialiasing::Fxaa] {
+            compositor.set_model_post_antialiasing(post);
+            let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+            compositor
+                .draw_shared_models(&layer, &shared)
+                .expect("the models draw");
+            let alone = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+            compositor
+                .draw_model(&shared[0].draw, &alone)
+                .expect("the model draws");
+            shots.push((shown(compositor, &layer), shown(compositor, &alone)));
+        }
+        let (off, fxaa) = (&shots[0], &shots[1]);
+        for (name, a, b) in [("shared", &off.0, &fxaa.0), ("alone", &off.1, &fxaa.1)] {
+            let (before, after) = (edge_texels(a), edge_texels(b));
+            assert!(
+                after > before + 20,
+                "{name} at {samples}x: FXAA softens more edge texels, {before} then {after}"
+            );
+            for (x, y) in [(40, 50), (4, 4), (80, 50), (150, 95)] {
+                assert_near(rgb(b, x, y), rgb(a, x, y), (x, y));
+            }
+        }
+    }
+}
+
+/// ADR-0266: the temporal pass settles a still scene's edges on their mean coverage over
+/// its jittered frames, keeps the models' insides and the sky as they are, and leaves no
+/// ghost where a model was once it moves.
+#[test]
+fn temporal_antialiasing_softens_still_edges_and_leaves_no_ghost() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let blue = compositor
+        .upload_rgba8(1, 1, &[0, 0, 255, 255])
+        .expect("a pixel uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    let sky = [crate::tests::item(
+        &blue,
+        Placement::Geometry(boxed(80.0, 50.0, 400.0)),
+        Crop::NONE,
+        1.0,
+    )];
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let frame = |compositor: &mut Compositor, shared: &[SharedModel<'_>]| {
+        compositor
+            .render_into(
+                &Scene {
+                    canvas,
+                    background: Color::TRANSPARENT,
+                    items: &sky,
+                },
+                &layer,
+            )
+            .expect("the sky draws");
+        compositor
+            .draw_shared_models_over(&layer, shared)
+            .expect("the models draw");
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    // A blend of the red front face and the blue sky at an edge.
+    let soft = |shot: &Snapshot| {
+        let mut blended = 0;
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let [r, g, b] = rgb(shot, x, y);
+                if g <= 2 && (8..=247).contains(&r) && (8..=247).contains(&b) {
+                    blended += 1;
+                }
+            }
+        }
+        blended
+    };
+    compositor.set_model_antialiasing(1);
+    let shared = turned_pair(&cube, camera);
+    let hard = frame(compositor, &shared);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let mut shot = frame(compositor, &shared);
+    for _ in 0..16 {
+        shot = frame(compositor, &shared);
+    }
+    let (before, after) = (soft(&hard), soft(&shot));
+    assert!(
+        after > before + 40,
+        "the temporal pass softens still edges: {before} then {after}"
+    );
+    for (x, y) in [(40, 50), (120, 50), (80, 10), (80, 90)] {
+        assert_near(rgb(&shot, x, y), rgb(&hard, x, y), (x, y));
+    }
+    // The left cube moves 30 px right in one frame: where it was is sky again at once.
+    let mut moved = turned_pair(&cube, camera);
+    moved[0].draw.geometry = {
+        let mut geometry = boxed(70.0, 50.0, 40.0);
+        geometry.rotation_deg = finite(20.0);
+        geometry
+    };
+    let shot = frame(compositor, &moved);
+    let at = rgb(&shot, 30, 50);
+    assert!(
+        at[0] < 40 && at[2] > 215,
+        "no ghost of the cube where it was: {at:?}"
+    );
+    assert_near(rgb(&shot, 70, 50), FRONT, (70, 50));
+    // Settled again, a passing change of the pass (a probe's capture turns it off while
+    // it draws) keeps the history: the next frame is as soft as before it.
+    for _ in 0..16 {
+        frame(compositor, &shared);
+    }
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Off);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let kept = soft(&frame(compositor, &shared));
+    assert!(
+        kept > before + 40,
+        "the history outlives a passing change: {before} then {kept}"
+    );
+    // Off, nothing is smoothed.
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Off);
+    assert_eq!(soft(&frame(compositor, &shared)), before);
+}
+
+/// A frame that draws two temporal targets (two 3D scenes on screen) still gives each
+/// target's models their motion from that target's frame before (ADR-0266): each
+/// target counts its own passes.
+#[test]
+fn temporal_motion_holds_with_two_targets_a_frame() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let first = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let second = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor.set_model_antialiasing(1);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let still = turned_pair(&cube, camera);
+    for step in 0..4u8 {
+        // The first target's left cube moves 2 px each frame; the second's stand still.
+        let mut moving = turned_pair(&cube, camera);
+        moving[0].draw.geometry = {
+            let mut geometry = boxed(40.0 + 2.0 * f32::from(step), 50.0, 40.0);
+            geometry.rotation_deg = finite(20.0);
+            geometry
+        };
+        compositor
+            .draw_shared_models_over(&first, &moving)
+            .expect("the first scene draws");
+        compositor
+            .draw_shared_models_over(&second, &still)
+            .expect("the second scene draws");
+    }
+    assert_eq!(
+        compositor.temporal_models_moving(),
+        1,
+        "the moving cube has motion, and only it"
+    );
+}
+
+/// What the post-process and temporal passes keep (the FXAA scratch target, the motion
+/// buffer and the histories) is let go once no draw has used it for `IDLE_TICKS` ticks,
+/// as the model targets are (ADR-0265, ADR-0266).
+#[test]
+fn the_smoothing_targets_are_let_go_once_idle() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let shared = turned_pair(&cube, camera);
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
+    compositor
+        .draw_shared_models_over(&layer, &shared)
+        .expect("the models draw");
+    compositor.end_tick();
+    let baseline = compositor.held_for_models().0;
+    for post in [
+        crate::PostAntialiasing::Fxaa,
+        crate::PostAntialiasing::Temporal { history: 90 },
+    ] {
+        compositor.set_model_post_antialiasing(post);
+        compositor
+            .draw_shared_models_over(&layer, &shared)
+            .expect("the models draw");
+        compositor.end_tick();
+        assert!(
+            compositor.held_for_models().0 > baseline,
+            "{post:?} keeps its targets while drawn"
+        );
+        // Still set, but nothing draws: they go once idle.
+        for _ in 0..=IDLE_TICKS {
+            compositor.end_tick();
+        }
+        assert_eq!(
+            compositor.held_for_models().0,
+            baseline,
+            "{post:?}'s targets let go once idle"
+        );
+    }
+}
+
+/// A target the temporal pass skipped compositor ticks of (its scene hidden while
+/// another drew) starts its history and its models' motion again when it is drawn
+/// again, rather than blend across the gap (ADR-0266); one drawn every tick keeps both.
+#[test]
+fn a_temporal_target_skipped_a_while_starts_again() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let shown = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let hidden = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor.set_model_antialiasing(1);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let still = turned_pair(&cube, camera);
+    let moving = |step: u8| {
+        let mut pair = turned_pair(&cube, camera);
+        pair[0].draw.geometry = {
+            let mut geometry = boxed(40.0 + 2.0 * f32::from(step), 50.0, 40.0);
+            geometry.rotation_deg = finite(20.0);
+            geometry
+        };
+        pair
+    };
+    let tick = |compositor: &mut Compositor, step: Option<u8>| {
+        compositor
+            .draw_shared_models_over(&shown, &still)
+            .expect("the shown scene draws");
+        if let Some(step) = step {
+            compositor
+                .draw_shared_models_over(&hidden, &moving(step))
+                .expect("the other scene draws");
+        }
+        compositor.end_tick();
+    };
+    for step in 0..4 {
+        tick(compositor, Some(step));
+    }
+    let restarts = compositor.temporal_restarts();
+    assert_eq!(
+        compositor.temporal_models_moving(),
+        1,
+        "drawn every tick: motion"
+    );
+    // Hidden three ticks while the other scene draws on, then shown again.
+    for _ in 0..3 {
+        tick(compositor, None);
+    }
+    tick(compositor, Some(4));
+    assert_eq!(
+        compositor.temporal_restarts(),
+        restarts + 1,
+        "its history starts again, the other's doesn't"
+    );
+    assert_eq!(
+        compositor.temporal_models_moving(),
+        0,
+        "no motion across the gap"
+    );
+    tick(compositor, Some(5));
+    assert_eq!(
+        compositor.temporal_restarts(),
+        restarts + 1,
+        "then it carries on"
+    );
+    assert_eq!(compositor.temporal_models_moving(), 1, "and moves again");
+}

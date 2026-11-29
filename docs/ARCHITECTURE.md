@@ -870,7 +870,10 @@ The wire format, versioning, error codes and compatibility policy are designed i
   samples their edges are anti-aliased with
   ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.207 the limits
   a 3D model loaded from a file is held to (memory, triangles, textures and texture
-  size).
+  size), and since 0.209 a post-process pass over them
+  ([ADR-0265](adr/0265-post-process-anti-aliasing-of-3d-models.md)) or a temporal one
+  with its history
+  ([ADR-0266](adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store` and `ptz.focus` move the physical heads the host lists by name, and the
@@ -1383,7 +1386,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 ## GPU pipeline
 <!-- @section
 covers = ["crates/jstream-render/**", "crates/jstream-platform-windows/src/gpu/**", "crates/jstream-platform-macos/src/gpu/**"]
-depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
+depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
 -->
 
 The Windows path is validated by **spike S1 in M0** before M1 builds on it:
@@ -1465,7 +1468,7 @@ keeps a stinger's items over the scenes under them), far to near by the depth of
 centre, stacking order breaking ties; cards have no depth buffer of their own. A 3D
 scene pass has a reversed `Depth32Float` target. When two or more models can share it,
 they are drawn into it together
-([ADR-0263](adr/0263-reflections-draw-models-in-one-shared-pass.md)): opaque primitives of every
+([ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md)): opaque primitives of every
 such model at full opacity with the `normal` blend, depth tested and written, then
 transparent primitives far to near (blended materials, and all of a faded or additive
 model), tested and not written, each fragment at the depth the rasterizer gives it. One
@@ -1473,9 +1476,14 @@ model, and a model that keeps a layer (filters, depth of field, a blend that rea
 picture under it), still
 carries its view depth
 ([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
-half-opacity limit [ADR-0263](adr/0263-reflections-draw-models-in-one-shared-pass.md) records.
+half-opacity limit [ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md) records.
 A model that reflects its scene shares as well: when the scene's screen-space reflections
-read a surface buffer, the shared pass writes it as it shades. A card is tested against the same depth, so one that sorts in front of a model but
+read a surface buffer, the shared pass writes it as it shades. The shared pass draws at the
+models' anti-aliasing samples and resolves once after its last model, its depth into the
+single-sample scene depth the cards test. With temporal anti-aliasing on, it draws one
+sample moved by a sub-pixel offset each frame instead, its prepass writes each model's
+screen motion, and a pass blends the picture into the frames before along it
+([ADR-0266](adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)). A card is tested against the same depth, so one that sorts in front of a model but
 passes behind it is hidden where the model is nearer. A scene with no model has no depth
 target. In a Fade between
 two scenes each side's items keep their own camera, a Move between two 3D scenes

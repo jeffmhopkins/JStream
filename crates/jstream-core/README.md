@@ -1869,9 +1869,11 @@ decision 1) are an application setting too, answered before the collection lock
 (`Engine::rendering_call`): a `screen_space_steps` that isn't one of
 `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
 `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
-`MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, or a
-`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, or a 3D model limit that isn't
-one of its choices (`RenderFeaturesChange::model_limit_refusal`), is `invalid_argument` and changes nothing; otherwise each switch the
+`MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, a
+`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, a `model_post_antialiasing`
+this version doesn't know, a `model_temporal_history` that isn't one of
+`TEMPORAL_HISTORY`, or a 3D model limit that isn't one of its choices
+(`RenderFeaturesChange::model_limit_refusal`), is `invalid_argument` and changes nothing; otherwise each switch the
 call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
 (`LiveSources::set_features`), and the 3D model limits become the `ModelLimits` the
@@ -2260,7 +2262,7 @@ The engine keeps the keyframe each placed scene is switched to
 ## Snapshots
 <!-- @section
 covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
+depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
 -->
 
 `video.snapshot` returns the program mix as a PNG
@@ -2772,7 +2774,7 @@ fails or is skipped in a frame leaves no window on its layer or depth
 (`a_model_that_fails_keeps_no_window_on_its_layer`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
-([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)); a model alone keeps
+([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)); a model alone keeps
 its window. That draw stays in linear light even when the canvas blends in sRGB. An sRGB
 pass decodes its target when it finishes, and decoding the models' linear texels would
 darken the scene under a bloom
@@ -2831,7 +2833,7 @@ down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer. The mo
 share the scene pass are drawn through that camera in one shared pass into it
 (`draw_mirrored_shared`, `Compositor::draw_shared_models`, in linear light, with their
 items' opacity and blend,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision
 10), placed as `pass_models` poses them whether or not they have a layer, and the cards
 are composited over them tested against its depth (`Compositor::render_over`,
 `a_floor_mirrors_shared_models_in_one_pass`); each other model it shows is drawn again
@@ -3082,10 +3084,10 @@ scene's space, `centre_of`) through six 90° cameras along ±x, ±y and ±z
 capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Every model it shows is
 drawn again through each face camera, all of them in one shared pass into the face with one
 depth (`Compositor::draw_shared_models`,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)), so a nearer
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)), so a nearer
 model hides a farther one, with its item's opacity and blend, lit by the scene's
 lights as that face sees them and its environment, unshadowed, with one sample
-(ADR-0242 decision 4) and with no probe, so a capture never reads itself. Each model is
+(ADR-0242 decision 4), no post-process or temporal pass (ADR-0265, ADR-0266) and no probe, so a capture never reads itself. Each model is
 placed as its layer would be whether or not the scene pass drew that layer
 (`pass_models`): a model that shares the scene pass has none. The cards are then
 composited over the models through the face camera, tested against that depth
@@ -3115,7 +3117,7 @@ draws a view depth. Such a chain reads the scene's surface buffer too
 (`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
 scene pass, that pass writes the scene's three `GpuKey::Surface` layers as it shades
 them (`Compositor::draw_shared_models_over_with_surface`,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision 9):
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision 9):
 each opaque item that reflects the scene writes its surface where it is nearest, one that
 doesn't writes none there, and the items it wrote are noted in `Chains::shared_surface`
 for the frame. `draw_surface` then neither clears the buffer nor draws those again; a
@@ -5569,7 +5571,11 @@ filters (`ViewDepth::economy`), where `ambient_occlusion` takes Low's samples an
 switches' `model_antialiasing` samples otherwise (`Compositor::set_model_antialiasing`,
 set with the blending space as the frame starts), and a probe's capture draws them with
 one, setting the frame's back after it
-([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). A drawer whose meter has no budget
+([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). The switches'
+`model_post_antialiasing` is set the same way, economy or not
+(`Compositor::set_model_post_antialiasing`), `temporal` with the switches'
+`model_temporal_history` ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)), and a probe's capture turns it off while it
+draws ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
 (not the program's) never lowers it itself. The size goes to the meter each tick
 (`DrawMeter::model_percent`), and `profile.get` reports it as the drawer's
 `model_resolution`, with the frames of the window drawn below 100 as

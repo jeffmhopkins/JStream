@@ -728,6 +728,33 @@ impl Compositor {
         self.models.set_samples(&self.gpu, samples)
     }
 
+    /// Sets the post-process anti-aliasing 3D models are smoothed with after they are
+    /// drawn, multisampled or not (ADR-0265): the shared scene pass once its models are
+    /// resolved, before the cards are drawn over them, and a model's own layer before its
+    /// filters run. [`PostAntialiasing::Off`](crate::PostAntialiasing::Off), what a new
+    /// compositor has, adds no pass.
+    pub fn set_model_post_antialiasing(&mut self, post: crate::PostAntialiasing) {
+        self.models.set_post_antialiasing(post);
+    }
+
+    /// How many temporal passes started their history again, for tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_restarts(&self) -> u64 {
+        self.models.temporal_restarts()
+    }
+
+    /// How many models of temporal passes moved since their target's pass before, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_models_moving(&self) -> usize {
+        self.models.temporal_models_moving()
+    }
+
+    /// The post-process anti-aliasing [`Self::set_model_post_antialiasing`] last set.
+    pub fn model_post_antialiasing(&self) -> crate::PostAntialiasing {
+        self.models.post_antialiasing()
+    }
+
     /// Ends one tick of drawing: call it once after a tick's last submit. The
     /// targets and buffers this compositor keeps for itself between draws (a model's
     /// depth and multisampled targets, its surface buffer's, the frame bind group that
@@ -1560,12 +1587,60 @@ impl Compositor {
         };
         self.ensure_scene_depth(target.width(), target.height());
         self.depth_on = true;
-        let depth = self
+        let scene_depth = self
             .scene_depth
             .as_ref()
             .expect("ensure_scene_depth just set it")
             .view
             .clone();
+        let target_view = target
+            .target()
+            .filter(|_| target.owner().is(&self.owner))
+            .ok_or_else(|| RenderError::Invalid {
+                what: "layer",
+                detail: "the target is not a layer this compositor made".into(),
+            })?
+            .clone();
+        // Multisampled at the models' samples (ADR-0264): the steps draw into one
+        // colour, depth and surface buffer of those samples, resolved once after the
+        // last. What the pass draws over is copied into the samples first.
+        // The temporal pass (ADR-0266) runs over a scene pass drawn over its sky, with one
+        // sample, jittered, beside a motion buffer its prepass writes.
+        let history_key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            Arc::as_ptr(target.identity()).addr().hash(&mut hasher);
+            hasher.finish()
+        };
+        let temporal = (keep_color && self.models.post_antialiasing().is_temporal()).then(|| {
+            self.models
+                .begin_temporal(&self.gpu, (target.width(), target.height()), history_key)
+        });
+        let multi = if temporal.is_some() {
+            None
+        } else {
+            self.models.begin_shared_multi(
+                &self.gpu,
+                (target.width(), target.height()),
+                surface.is_some(),
+                keep_color.then_some(&target_view),
+            )
+        };
+        if let (Some(_), Some(layers)) = (&temporal, surface) {
+            // Its prepass steps draw only depth and motion, so none clears the buffer.
+            self.models.clear_surface(&self.gpu, &self.owner, layers)?;
+        }
+        let depth = match &multi {
+            Some(multi) => multi.depth().clone(),
+            None => scene_depth.clone(),
+        };
+        let pass_surface = match (&multi, &surface_views) {
+            (Some(multi), Some(_)) => multi.surface().map(|views| views.map(Clone::clone)),
+            (_, views) => views.clone(),
+        };
+        let pass_colour = multi
+            .as_ref()
+            .map(|multi| (multi.colour().clone(), multi.samples()));
         let mut color_cleared = false;
         let mut depth_cleared = false;
         let step = |this: &mut Self,
@@ -1584,10 +1659,28 @@ impl Compositor {
                 blend: model.blend,
                 force_transparent: model.is_transparent(),
                 prims,
-                surface: surface_views
+                surface: pass_surface
                     .as_ref()
                     .map(|views| [&views[0], &views[1], &views[2]]),
                 writes_surface: model.reflects,
+                multi: pass_colour
+                    .as_ref()
+                    .map(|(colour, samples)| (colour, *samples)),
+                temporal: temporal.as_ref().map(|(velocity, jitter, tick)| {
+                    // Which model of the pass this is: its place in `models` and what it
+                    // draws, kept from frame to frame for its motion.
+                    use std::hash::{Hash, Hasher};
+                    let at = (std::ptr::from_ref(model).addr() - models.as_ptr().addr())
+                        / std::mem::size_of::<SharedModel<'_>>().max(1);
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    (history_key, at, model.draw.model.identity()).hash(&mut hasher);
+                    crate::model::TemporalStep {
+                        jitter: *jitter,
+                        velocity,
+                        key: hasher.finish(),
+                        tick: *tick,
+                    }
+                }),
             };
             let chains: Vec<Option<Arc<Mips>>> = model
                 .draw
@@ -1705,6 +1798,22 @@ impl Compositor {
             color_cleared = true;
             depth_cleared = true;
             run_at = run_end;
+        }
+        if let (Some(multi), true) = (&multi, depth_cleared) {
+            self.models.end_shared_multi(
+                &self.gpu,
+                multi,
+                (&target_view, &scene_depth),
+                surface_views
+                    .as_ref()
+                    .map(|views| [&views[0], &views[1], &views[2]]),
+            );
+            target.mark_changed();
+        } else if let (Some((velocity, _, tick)), true) = (&temporal, depth_cleared) {
+            self.models
+                .end_temporal(&self.gpu, target, (velocity, history_key, *tick));
+        } else if multi.is_none() && depth_cleared {
+            self.models.smooth_shared(&self.gpu, target);
         }
         if let Some(layers) = surface {
             // No step drew, so none cleared the buffer: it holds no surface.

@@ -96,6 +96,51 @@ pub struct RenderFeatures {
     /// this long draws it smaller.
     #[serde(default = "model_max_texture_side")]
     pub model_max_texture_side: u32,
+    /// The post-process anti-aliasing 3D models are smoothed with after they are drawn
+    /// (ADR-0265, since 0.209), on top of `model_antialiasing` or in place of it: a
+    /// full-screen pass that finds edges by contrast and blends across them. `off`, the
+    /// default, adds no pass.
+    #[serde(default)]
+    pub model_post_antialiasing: PostAntialiasing,
+    /// How much of each frame the `temporal` pass takes from the frames before, a
+    /// percentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.209): more is smoother
+    /// and steadier, less ghosts less behind fast motion. 90, the default, is what a file
+    /// or client that leaves it out reads as.
+    #[serde(default = "model_temporal_history")]
+    pub model_temporal_history: u32,
+}
+
+/// The history weights the temporal pass may take, percentages (ADR-0266).
+pub const TEMPORAL_HISTORY: [u32; 4] = [70, 80, 90, 95];
+
+fn model_temporal_history() -> u32 {
+    TEMPORAL_HISTORY[2]
+}
+
+/// A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.209).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PostAntialiasing {
+    /// No pass: the models' edges are as their samples leave them.
+    #[default]
+    Off,
+    /// Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on
+    /// a modest GPU. It softens stepped edges, and a little of fine texture with them.
+    Fxaa,
+    /// Temporal anti-aliasing (ADR-0266, since 0.209): the scene's shared 3D pass drawn
+    /// with one sample whose position moves a little each frame, blended along each
+    /// model's motion into the frames before. The smoothest edges for the least GPU time,
+    /// at the cost of a little softness, and a trace behind fast motion that
+    /// `model_temporal_history` trades against steadiness. A model drawn into its own
+    /// layer keeps its samples instead.
+    Temporal,
+    /// A pass this version of the protocol doesn't know. Never sent; produced only when
+    /// parsing a pass from a newer server, so a client from 0.209 on can still read
+    /// `studio.get` when a later pass is set. The engine refuses it in
+    /// `studio.set_rendering` with `invalid_argument`.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
 }
 
 /// The sizes a reflection probe's faces may be, in pixels a side (ADR-0170 decision 3).
@@ -205,6 +250,8 @@ impl RenderFeatures {
         model_max_triangles: 2_000_000,
         model_max_textures: 64,
         model_max_texture_side: 4096,
+        model_post_antialiasing: PostAntialiasing::Off,
+        model_temporal_history: 90,
     };
 
     /// Whether a scene filter of `kind_id` is drawn: `false` only for a filter kind a
@@ -248,6 +295,12 @@ impl RenderFeatures {
             model_max_texture_side: change
                 .model_max_texture_side
                 .unwrap_or(self.model_max_texture_side),
+            model_post_antialiasing: change
+                .model_post_antialiasing
+                .unwrap_or(self.model_post_antialiasing),
+            model_temporal_history: change
+                .model_temporal_history
+                .unwrap_or(self.model_temporal_history),
         }
     }
 
@@ -327,6 +380,14 @@ pub struct RenderFeaturesChange {
     /// keep it (since 0.207).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_texture_side: Option<u32>,
+    /// The post-process anti-aliasing 3D models are smoothed with, or left out to keep
+    /// it (since 0.209).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_post_antialiasing: Option<PostAntialiasing>,
+    /// The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to
+    /// keep it (since 0.209). `studio.set_rendering` refuses any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_temporal_history: Option<u32>,
 }
 
 impl RenderFeaturesChange {
@@ -428,6 +489,12 @@ mod tests {
             (512, 2_000_000, 64, 4096),
             "the 3D model limits before 0.207"
         );
+        assert_eq!(
+            read.model_post_antialiasing,
+            super::PostAntialiasing::Off,
+            "no post-process pass"
+        );
+        assert_eq!(read.model_temporal_history, 90);
         assert_eq!(RenderFeatures::default(), RenderFeatures::DEFAULT);
     }
 
@@ -455,5 +522,18 @@ mod tests {
         .expect("refused");
         assert_eq!(refused.0, "model_max_triangles");
         assert!(refused.1.contains("not 3"), "{}", refused.1);
+    }
+
+    #[test]
+    fn a_post_pass_a_newer_server_names_reads_as_unknown() {
+        let read: RenderFeatures =
+            serde_json::from_str(r#"{"model_post_antialiasing":"fxaa"}"#).expect("parses");
+        assert_eq!(read.model_post_antialiasing, super::PostAntialiasing::Fxaa);
+        let read: RenderFeatures =
+            serde_json::from_str(r#"{"model_post_antialiasing":"later"}"#).expect("parses");
+        assert_eq!(
+            read.model_post_antialiasing,
+            super::PostAntialiasing::Unknown
+        );
     }
 }

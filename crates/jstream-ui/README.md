@@ -432,7 +432,12 @@ Contents ([Design](#design) explains the choices):
   and a Lowest automatic resolution field (50 to 100 in steps of 1, disabled while the
   size is fixed, `min_model_resolution`, sent with `min_model_resolution`), and a 3D
   anti-aliasing select (Off, 2x, 4x or 8x multisampling, `model_antialiasing`, sent with
-  `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), then
+  `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), and a 3D
+  edge smoothing select (Off, FXAA or Temporal (TAA), `model_post_antialiasing`, sent with
+  `model_post_antialiasing`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
+  [ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)) and a Temporal history select (Least ghosting 70%, Responsive 80%, Balanced 90% or Smoothest
+  95%, `history_label`,
+  disabled unless the smoothing is Temporal, sent with `model_temporal_history`), then
   a "3D model limits" group of four selects (`Limit`, since 0.207): Model memory (256 MB
   to 8 GB, `model_max_mib`), Model triangles (500 thousand to 20 million,
   `model_max_triangles`), Model textures (32 to 512, `model_max_textures`) and Model
