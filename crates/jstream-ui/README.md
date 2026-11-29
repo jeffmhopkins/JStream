@@ -2421,6 +2421,12 @@ get a 500. A release build keeps its own profile. The UI installs no panic hook,
 panic shows in the browser console only as `RuntimeError: unreachable`, with no message
 or location; in a debug build its stack frames are unnamed (`wasm-function[N]`) too.
 
+The crate's `build.rs` gives a `wasm32` build an 8 MiB stack (`-zstack-size`) instead
+of the linker's 1 MiB. Unoptimised code keeps every local of the canvas component's
+closures on the stack, and a debug build overflowed the default as soon as it connected,
+which shows only as `RuntimeError: memory access out of bounds`. A release build uses
+far less; the larger stack costs only address space in the module's memory.
+
 CI's `wasm` job builds the UI this way on every PR, with trunk and the `wasm-bindgen`
 CLI downloaded at pinned versions and checked against pinned SHA-256 sums, and runs
 clippy for `wasm32` over `jstream-control` (with `ws`) and `jstream-ui`.

@@ -7134,7 +7134,7 @@ stamp = { hash = "b3:0c768a21be15de21" }
 stamp = { hash = "b3:3adcff769a347c8c" }
 
 ["CRATE-jstream-ui#build"."body"]
-stamp = { hash = "b3:62e74973e55c9e88", by = "agent:help-about", note = "Re-read: Cargo.toml now takes version.workspace; index.html copies apps/jstream-desktop/icons/icon.png into dist as icon.png (copy-file) and links it as the favicon; the dist contents paragraph names it; built locally with trunk 0.21.14 and the dist holds icon.png" }
+stamp = { hash = "b3:76e98c1b8d2751e9", by = "agent:claude", note = "Added the paragraph on build.rs's 8 MiB wasm32 stack: checked against build.rs (-zstack-size=8388608, wasm32 targets only) and the e2e crash it fixes (memory access out of bounds on connect in the ui-dev build)." }
 
 ["CRATE-jstream-ui#build"."dep:docs/adr/0045-leptos-web-ui.md"]
 stamp = { hash = "b3:b0a2a9cd68f6facd" }
