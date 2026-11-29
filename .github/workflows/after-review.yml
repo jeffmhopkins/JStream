@@ -26,9 +26,11 @@ on:
 permissions:
   contents: read
   statuses: write   # the commit statuses above; nothing else is written
+                    # (`plan` alone also gets actions: write, to cancel its own superseded run)
 
 # A newer head cancels a PR branch's run. On main, runs queue instead: a merge lands about
 # every 20 minutes, so cancelled runs left main with no finished run and no saved cache.
+# A dispatched run whose branch has moved on cancels itself in `plan` (below).
 concurrency:
   group: after-review-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -45,11 +47,34 @@ jobs:
   # job is not run again; this job reports its pass to the PR instead.
   plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+      actions: write   # cancel this run when it is superseded; nothing else
     outputs:
       inputs: ${{ steps.inputs.outputs.hash }}
       clippy-passed: ${{ steps.clippy.outputs.cache-hit == 'true' }}
       test-passed: ${{ steps.test.outputs.cache-hit == 'true' }}
     steps:
+      # A run review-gate dispatched tests the branch's tip as it was then. If the branch has
+      # moved on since (a push while the run waited for runners), the run is for a head that
+      # can't merge: review-gate cancels it on the push, but only once a runner takes the
+      # gate's own job, and a backlog can start this run first. So it cancels itself here,
+      # before its Windows and macOS jobs take runners. Pushes to main never cancel (above),
+      # and a branch that is gone or can't be read keeps its run.
+      - name: Cancel this run if its branch has moved on
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null) || exit 0
+          [ -n "$tip" ] && [ "$tip" != "$GITHUB_SHA" ] || exit 0
+          echo "::notice::$BRANCH is at ${tip:0:7}, not ${GITHUB_SHA:0:7}: cancelling this superseded run"
+          # A failed cancel runs the jobs as before.
+          gh api --silent -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" || exit 0
+          # The cancel takes a few seconds to land; keep later steps and jobs from starting.
+          sleep 120
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Hash the build inputs
         id: inputs
