@@ -75,7 +75,7 @@ real UI shows the engine's real state instead.
 | [PTZ cameras](#ptz) | 5 | 5 | 0 | 0 | 0 | 0 |
 | [Show panel](#show) | 22 | 12 | 4 | 0 | 5 | 1 |
 | [Keyboard](#keyboard) | 8 | 7 | 0 | 0 | 0 | 1 |
-| **Total** | **197** | **160** | **22** | **0** | **10** | **5** |
+| **Total** | **198** | **161** | **22** | **0** | **10** | **5** |
 <!-- @generated end ui-summary -->
 
 [Beyond the prototype](#beyond) lists what the real UI has that the prototype doesn't, and
