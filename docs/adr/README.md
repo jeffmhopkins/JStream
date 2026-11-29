@@ -266,4 +266,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0261](0261-a-native-crash-dump-is-user-only-on-windows.md) | A native crash dump on Windows is user-only, like a crash report | accepted | agent |  |
 | [ADR-0262](0262-a-recording-output-records-into-a-folder.md) | A recording output records into a folder | accepted | agent |  |
 | [ADR-0269](0269-model-textures-are-compressed-as-they-load.md) | A model's textures are compressed as it loads | accepted | agent |  |
+| [ADR-0270](0270-a-scene-is-warmed-on-request.md) | A scene is warmed on request, and says when it is ready | accepted | agent |  |
 <!-- @generated end adr-index -->
