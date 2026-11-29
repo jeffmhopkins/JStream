@@ -39,7 +39,7 @@ use crate::panels::scenes::RenameField;
 use crate::panels::tree::{
     Filter, Reorder, SearchBar, Side, Star, Tool, ToolBar, dropped_at, indent,
 };
-use crate::store::{Collection, Studio, apply, plan_delete, plan_summary};
+use crate::store::{Collection, SourceProblem, Studio, apply, plan_delete, plan_summary};
 use jstream_control::protocol::{
     BusInfo, DeleteTarget, Edit, FilterId, FilterInfo, ItemId, LabelId, Reference, SceneId,
     SceneInfo, SceneRole, SourceId, SourceInfo, SourceKind,
@@ -596,6 +596,13 @@ pub fn Sources() -> impl IntoView {
                 })
             }
         };
+        // A source that failed to start, or shows its file only in part, says so on its
+        // row: the badge's tip is the engine's reason, which names the file. A component
+        // of its own, boxed, so the row's view stays small on the stack.
+        let problem_badge = {
+            let id = source_id.clone();
+            move || view! { <SourceProblemBadge source_id=id.clone() /> }.into_any()
+        };
         // A badge while anything changes the item by itself: its motion, a mapping, a
         // key, a sequence (crate::automation), listed in its tooltip.
         let auto_badge = {
@@ -944,6 +951,7 @@ pub fn Sources() -> impl IntoView {
                 {move || page_badge().map(|tip| view! {
                     <span class="page-api-badge" title=tip.clone() aria-label=tip>"API"</span>
                 })}
+                {problem_badge}
                 {move || auto_badge().map(|tip| view! {
                     <span class="auto-badge" title=tip.clone() aria-label=tip><Icon name="bolt" size=12 /></span>
                 })}
@@ -1324,6 +1332,37 @@ fn step_trail(c: &Collection, trail: &mut Vec<SceneId>, from: Option<&SceneId>, 
         trail.push(from.clone());
     } else {
         trail.clear();
+    }
+}
+
+/// A source's "Failed" or "Partial" badge on its row, with the engine's reason as its tip
+/// (protocol 0.202). Nothing while the source has no problem.
+#[component]
+fn SourceProblemBadge(source_id: SourceId) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    move || {
+        studio
+            .problems
+            .with(|p| p.get(&source_id).cloned())
+            .map(|problem| {
+                let failed = matches!(problem, SourceProblem::Failed(_));
+                let tip = if failed {
+                    format!("Failed to load: {}", problem.text())
+                } else {
+                    problem.text().to_owned()
+                };
+                view! {
+                    <span
+                        class="source-problem-badge"
+                        class:failed=failed
+                        title=tip.clone()
+                        aria-label=tip
+                        role=failed.then_some("alert")
+                    >
+                        {if failed { "Failed" } else { "Partial" }}
+                    </span>
+                }
+            })
     }
 }
 

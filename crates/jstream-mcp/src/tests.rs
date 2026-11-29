@@ -1291,3 +1291,41 @@ fn handle_is_send_so_any_executor_can_run_it() {
     assert_send(&future);
     block_on(future);
 }
+
+/// A call that points a source at a file that fails to load says so in its own result
+/// (`source_loads`), so an agent can't carry on as if the file loaded.
+#[test]
+fn a_file_that_fails_to_load_is_in_the_calls_result() {
+    let f = fixture();
+    f.initialize();
+    let error = "asset `ship.fbx` is not a model JStream can draw: it is an FBX file, not glTF.";
+    let _ = f.engine.clone().with_load_error("ship", error);
+    let file = json!({"type": "asset", "root": "absolute", "path": "/models/ship.fbx"});
+    let result = f.call_tool(
+        "source",
+        json!({"op": {"type": "source.create", "source_id": "ship", "name": "Ship",
+                       "kind": {"type": "builtin", "kind": "image"},
+                       "settings": {"file": file}}}),
+    );
+    let result = ok(&result);
+    assert_eq!(
+        result["source_loads"],
+        json!([{"source_id": "ship", "error": error}]),
+        "{result}"
+    );
+    // An edit that names no file doesn't wait or report.
+    let renamed = f.call_tool(
+        "source",
+        json!({"op": {"type": "source.rename", "source_id": "ship", "name": "Ship 2"}}),
+    );
+    assert!(ok(&renamed).get("source_loads").is_none());
+}
+
+#[test]
+fn instructions_say_a_failed_load_is_reported() {
+    let f = fixture();
+    let init = f.initialize();
+    let text = init["instructions"].as_str().expect("instructions");
+    assert!(text.contains("`source_loads`"), "{text}");
+    assert!(text.contains("don't carry on as if it loaded"), "{text}");
+}

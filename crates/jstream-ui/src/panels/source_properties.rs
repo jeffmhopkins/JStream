@@ -505,6 +505,7 @@ fn PropertiesBody(
                 </label>
                 {shader_button}
                 {restart_button}
+                {view! { <crate::panels::inspector::SourceProblemNote source_id=source_id.clone() /> }.into_any()}
                 {form}
                 {move || problem.get().map(|e| view! { <p class="problem">{e}</p> })}
             </PropertiesAndFilters>
