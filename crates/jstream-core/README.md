@@ -668,7 +668,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   (another scene on an open stream) and `preview.request_keyframe`, the program
   mix, one scene, one of the collection's sources alone (`snapshot::plan_source`) or a
   draft source the collection doesn't hold as small pictures sent to the session that asked as binary frames
-  (`Control::binary`), in H.264 on a `jstream-encode` session (software, or for one stream the program stage draws the hardware encoder) when the
+  (`Control::binary`), in H.264 on a `jstream-encode` session (software, or for up to four pictures the program stage draws the hardware encoder, fed the stage's encode targets on the GPU where it takes them, #1831) when the
   platform has an encoder and in JPEG otherwise (`preview/jpeg.rs`, a baseline
   encoder of its own), or in PNG for a client that asks for it to take a screenshot
   (`video.snapshot`'s encoder, [ADR-0096](../../docs/adr/0096-item-lock-and-png-preview-frames.md)), drawn on the engine's `jstream-preview` thread with its own
@@ -1015,8 +1015,10 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   readback, getting no more of them while the GPU has not finished two earlier ticks'
   and those ticks counted as dropped, riding out 20 composite errors in a row with no
   fallback, and failing at
-  once when the context's device is lost, on a software device that stands in for the
-  platform's (`src/tests/gpu_capture.rs`; the last four skip without
+  once when the context's device is lost, and a staged H.264 preview whose hardware
+  encoder takes GPU frames encoding from the stage's encode targets, named in
+  `profile.get` (#1831), on a software device that stands in for the
+  platform's (`src/tests/gpu_capture.rs`; the last five skip without
   `TEXTURE_FORMAT_NV12`), the same output getting two-plane encode targets
   (`GpuFrame::planar`, an `R8Unorm` and an `Rg8Unorm` texture as on Metal) whose planes
   then hold the program's colour (the same file), an effect-pack filter that runs too long on the GPU being
@@ -2749,8 +2751,8 @@ darken the scene under a bloom
 (`a_depth_bloom_does_not_darken_a_rectangle_over_shared_models`). A faded or additive
 model in that draw writes no depth, and a model whose blend reads the picture under it
 keeps its layer. Program's own layer is used for that draw only when its scene shares. A model that shares does not carry `Item::depth`, so the view depth is not a
-copy of its private depth image. `Compositor::blend_scene_depth` max-blends the scene
-depth into the view depth, which holds the opaque and masked primitives of every fully
+copy of its private depth image. When the view depth is the canvas's size (one of another size has every model drawn into it instead), `Compositor::blend_scene_depth` max-blends the scene
+depth into it, which holds the opaque and masked primitives of every fully
 drawn model that shared, so `draw_view_depth` does not draw those again: such a model
 with no blended material is skipped, and one with some has only those drawn
 (`draw_model_blended_depth`), as its own layer's view depth holds them at half alpha or
@@ -2759,8 +2761,15 @@ it whole at half opacity or more
 (`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
 every model's draw and every layer's pose, so `scene_shares` stops at the second model
 that can rather than counting them all. The private
-layer and depth are cleared to transparent, the layer names an empty box so a composite
-draws none of it, and any window they had is dropped. The box
+layer and depth, which the item still names and nothing draws, are held at one texel
+each (`stub_skipped_model`) rather than at the canvas's size, placed as the canvas with
+any window they had dropped, and cleared to transparent once: the layer names an empty
+box so a composite draws none of it. `claim_layers` keeps that size as it keeps a
+windowed layer's, and the model's own draw makes both again at its size when it stops
+sharing (`a_shared_model_holds_one_texel_of_layer_and_depth`). The pass runs whenever
+the scene shares and any of those models has a pose this frame, even one alone: a model
+beside one whose upload was refused is drawn by the pass, since its own layer was left
+undrawn for it (`a_model_shows_beside_one_whose_upload_is_refused`). The box
 step draws the shadow maps then, before a later chain replaces the pictures they read.
 After the shared pass the composite names no content box, so a scene filter reads the
 whole picture
@@ -3870,7 +3879,22 @@ input at an even picture size, `staged_format`, so the render thread converts th
 picture on the GPU and reads back the planes, as it does for an output's session, and
 the encoder converts nothing; RGBA8 at an odd one,
 `a_staged_preview_encodes_nv12_at_an_even_size`) and hands its
-input to the stage (`Program::attach_preview`). The stage's render thread then draws
+input to the stage (`Program::attach_preview`). A hardware open at an even size is made
+on the stage's GPU context, as an output's session is (`VideoSession::open_on`, with a
+claim on the context from `Program::claim_context` so the render thread can't leave it
+between the open and the attach): where the platform's encoder takes GPU frames there
+(AMF direct on an AMD GPU, [ADR-0217](../../docs/adr/0217-direct-nvenc-and-amf-encoders-on-the-gpu-path.md)),
+the stream's tap is a GPU one with its encode targets allocated ahead, so the render
+thread converts the picture into them and reads nothing back for it, and the
+encoder copies nothing from the CPU (#1831: on a Radeon 780M the Media Foundation
+encoder fed CPU frames cost about 16% of a core at 1080p60, against about 2% for AMF
+direct). A software encoder, an odd size, a stage without a context, or a platform
+whose encoder takes no GPU frames stays on CPU frames, as before; a session moved by
+`preview.show` claims the context again for its new tap
+(`a_staged_preview_encodes_from_gpu_encode_targets`). While such a tap is fed, the
+render thread stays on the context as it does for an output's GPU session
+(`Frames::feeds_gpu`), so a run of composite errors fails the stage rather than moving
+it to a device of its own. The stage's render thread then draws
 the program at the stream's picture size, on every `base / fps`th base tick (at least
 every tick), on the stage's compositor, with the stage's captures. The encoder is opened
 at the rate that gives, never above the base rate, so a 60 fps ask of a 30 fps stage
@@ -3880,8 +3904,9 @@ program's frame itself, drawn once for every consumer. At a smaller size of the 
 shape, beside a larger picture of the program the stage draws anyway (an output's, or a
 camera's), the scene is not drawn again: the stream's picture is that frame scaled down
 on the GPU (`Downscaler`, each texel the box average of the texels it covers, in linear
-light), due only on that frame's ticks (`MixFrame::scaled_from`, *Runtime*). The render thread reads it back
-without waiting and pushes it to the session. A `jstream-preview-send` thread per stream
+light), due only on that frame's ticks (`MixFrame::scaled_from`, *Runtime*). On CPU frames the render thread
+reads it back without waiting and pushes it to the session; on GPU frames it pushes the
+encode target it converted the picture into. A `jstream-preview-send` thread per stream
 sends each packet as it comes, timed from the stream's first one, with the collection's
 `rev` at that moment. The hub only opens the session again when the picture size
 changes (logging at info each stream the stage starts drawing, with its channel, scene,
@@ -5377,7 +5402,9 @@ platform's context when there is one and the render thread hasn't left it (`Vide
 `Program::encoders`, through `GpuGate`): it takes GPU frames when
 the codecs can encode the context's encode targets (`Codecs::on_context`), and CPU
 frames otherwise, which is logged. The render thread learns which with the session's
-input. For each mix with a session on the GPU path it allocates a ring of
+input. A staged H.264 preview's session opens the same way, with a claim from
+`Program::claim_context`, and its tap is then a GPU one too (`Program::attach_preview`,
+#1831; *Preview streams*). For each mix with a session on the GPU path it allocates a ring of
 `encode_target`s at the mix's size once, and converts each of the mix's composites
 into the next one the ring alone holds (besides the last frame converted, kept to
 repeat it): a target is written again only once every frame queued from it has been
@@ -5527,7 +5554,7 @@ the next grid tick after it and the ticks it ran over are not counted as skipped
 owed them; a running preview just misses them (`Frames::only_primed`,
 `a_mixes_first_draw_is_not_read_back`, `a_first_draw_beside_a_preview_alone_counts_no_skip`).
 A session on the GPU path has its ring of encode targets allocated by the thread that
-opens it (`encode_targets`), not on the render thread's first tick for it, where a
+opens it (`encode_targets`; a preview's in `Program::attach_preview`), not on the render thread's first tick for it, where a
 platform's shared textures would lengthen that tick; the tap hands them over and they
 become the mix's ring when it has none yet, and are otherwise freed by the collector
 (`Frames::add`, `targets_allocated_ahead_become_the_new_mixs_ring`). A refusal leaves

@@ -35,6 +35,11 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 # dependencies; `std` (its only default feature) gives the `f32` maths that match the C
 # original.
 bevy_mikktspace = { version = "1", default-features = false, features = ["std"] }
+# Plain-data views of `f32` arrays as bytes for GPU uniforms and buffers
+# (`jstream-render`), with no copy and no `unsafe` of ours. Already in the tree through
+# wgpu and the font crates. No default features and no derive: only `cast_slice` and
+# `cast`; `min_const_generics` gives every array length.
+bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
 # The CLAP plugin ABI's raw bindings for `jstream-plugin-clap` (ADR-0035, R-UNSAFE-004):
 # MIT or Apache-2.0, no dependencies.

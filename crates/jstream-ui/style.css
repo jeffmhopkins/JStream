@@ -3347,3 +3347,16 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .show-track-linked .show-track-head { cursor: default; }
 .show-au.show-linked { opacity: 0.8; border-style: dashed; }
 .show-au.show-linked .show-link { font-style: normal; margin-right: 4px; font-size: 10px; }
+
+/* Settings › JTunnel (jtunnel.rs): the connection line, each sender's arrival, and the
+   receiver's counts as label and value pairs. */
+.jtunnel-connection { margin: 0; font-size: 12px; }
+.jtunnel-arrival { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.jtunnel-arrival[data-arrival="receiving"] { color: var(--ok); border-color: currentColor; }
+.jtunnel-arrival[data-arrival="quiet"] { color: var(--warn); border-color: currentColor; }
+.jtunnel-input { display: grid; gap: 6px; margin: 0 0 10px; }
+.jtunnel-input-head { display: flex; align-items: center; gap: 8px; }
+.jtunnel-stats { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
+.jtunnel-stats dt { color: var(--muted); }
+.jtunnel-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+.jtunnel-link button { margin-top: 8px; }

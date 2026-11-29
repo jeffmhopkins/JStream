@@ -3228,6 +3228,7 @@ dependencies = [
 name = "jstream-render"
 version = "0.0.0"
 dependencies = [
+ "bytemuck",
  "criterion",
  "insta",
  "jstream-media",
