@@ -80,8 +80,12 @@ script that runs a show by hand:
 - **Limits that remain:** a prime only makes pipelines. The program stage still does its
   own first-draw work for a 3D scene the first time it draws it: the sky's bake, the
   first probe capture, the shadow maps. Drawing a warm scene once on the program stage
-  itself, off screen, would close that at the cost of the GPU memory it then holds; that
-  is a later change, to be measured on the streaming machine first. A change to a
+  itself, off screen, would close that at the cost of the GPU memory it then holds.
+  Measured on the streaming machine (a Radeon 780M on Direct3D 12, a 24-model scene with
+  every 3D extra on), a warmed scene's first frames showed no such cost, so that change
+  isn't made. There, warming paid off for a switch that follows a scene's creation or
+  change before its prime is drawn (a cold one stalled about 0.4 s on compiles; a warmed
+  one waits for `ready`, 0.35 s at 1080p, and stalls on none). A change to a
   source's settings or filters that doesn't build it again is drawn ahead only once a
   batch marks the scenes that use it (#1889's follow-up).
 - The GPU test that checks a warmed scene becomes ready on a shared device runs where
