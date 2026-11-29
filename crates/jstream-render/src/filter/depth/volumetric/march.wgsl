@@ -1,5 +1,5 @@
 // Volumetric fog (ADR-0151 decision 6), drawn with the shader-source prelude for its
-// four textures: the picture, the scene's view depth (the input's size: red holds
+// four textures (and `noise.wgsl`'s noise lattice, a fifth): the picture, the scene's view depth (the input's size: red holds
 // 1 / w = f / D, 0 where nothing was drawn) and two shadow maps. Work is in the viewing frame
 // a scene-lit model uses (x right, y down, z toward the viewer, the viewer at z = f): the
 // point at distance D along the view through pixel q is ((q - c) D / f, D, f - D) with
@@ -11,7 +11,8 @@
 // pixel and per frame. At each the extinction is density / 1000 per pixel of ray,
 // halving every `falloff` above `base_y` (y down: above is smaller y) and even below
 // it, times 1 + noise (2 n - 1) for value noise n of two octaves drifting by `wind`
-// (already in noise features, wrapped). Its light is the fog colour plus `scattering`
+// (already in noise features, wrapped). `fog_noise` (one octave, 0 to 1, repeating every
+// 64 features) comes after this file: `noise.wgsl` reads it from the baked lattice. Its light is the fog colour plus `scattering`
 // times each scene light reaching the point (as a model receives it, with falloff and
 // cone, and where it casts shadows only if its map sees the point) times a Henyey-Greenstein phase of g = 0.4 relative to an even one. Each step
 // adds its light times (1 - exp(-sigma ds)) times what the fog lets through before it,
@@ -129,26 +130,6 @@ fn picture(uv: vec2<f32>) -> vec4<f32> {
     return to_premul_linear(textureSampleLevel(input_tex, lin, uv, 0.0), input_alpha(0u));
 }
 
-fn hash3(c: vec3<i32>) -> f32 {
-    let w = vec3<u32>(c & vec3<i32>(255));
-    var h = w.x * 73856093u ^ w.y * 19349663u ^ w.z * 83492791u;
-    h = (h ^ (h >> 13u)) * 1274126177u;
-    h = h ^ (h >> 16u);
-    return f32(h & 65535u) / 65535.0;
-}
-
-// Value noise, 0 to 1, repeating every 256 features.
-fn value_noise(x: vec3<f32>) -> f32 {
-    let i = vec3<i32>(floor(x));
-    let f = fract(x);
-    let u = f * f * (3.0 - 2.0 * f);
-    let a = mix(hash3(i), hash3(i + vec3<i32>(1, 0, 0)), u.x);
-    let b = mix(hash3(i + vec3<i32>(0, 1, 0)), hash3(i + vec3<i32>(1, 1, 0)), u.x);
-    let c = mix(hash3(i + vec3<i32>(0, 0, 1)), hash3(i + vec3<i32>(1, 0, 1)), u.x);
-    let d = mix(hash3(i + vec3<i32>(0, 1, 1)), hash3(i + vec3<i32>(1, 1, 1)), u.x);
-    return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
-}
-
 // Interleaved gradient noise, 0 to 1, for the steps' jitter.
 fn jitter(q: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(q, vec2<f32>(0.06711056, 0.00583715)) + p.noise.z));
@@ -164,7 +145,7 @@ fn extinction(scene: vec3<f32>) -> f32 {
     let amount = p.noise.x;
     if amount > 0.0 {
         let at = scene * p.noise.y - p.wind.xyz;
-        let n = value_noise(at) * 0.65 + value_noise(at * 2.03 + vec3<f32>(17.0)) * 0.35;
+        let n = fog_noise(at) * 0.65 + fog_noise(at * 2.03 + vec3<f32>(17.0)) * 0.35;
         sigma = sigma * max(1.0 + amount * (2.0 * n - 1.0), 0.0);
     }
     return sigma;
