@@ -650,6 +650,10 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the
   Inspector, under its header, and the Properties dialog, above the form, show the same
   sentence in a callout (`inspector::SourceProblemNote`, IN-14).
+  A filter whose file failed to load (`filter.assets`, kept current by
+  `filter.assets_changed` in `Studio::filter_assets`, protocol 0.205) has a "File
+  failed" badge on its row in the Filters panel, with the engine's sentence as the tip
+  (`filters::failed_file`); it passes its input through until its file changes.
   A scene that one of the object's filters uses (a scene mask, or another kind's scene
   setting, on its source's chain or its own effects) is a child row under it with a role
   badge (OB-05); under a plain object they start open, under a nested scene they open
@@ -1805,6 +1809,11 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   never a protocol call; a refused change is undone and the app's reason shown (the
   page itself only asks for a name, an address and a name no other sender has). The
   app applies a saved change at once, so nothing says to restart JStream.
+  Under the switch, the page names the collection's JTunnel audio (`network_audio`)
+  sources, through which a sender is heard in the Mixer, or, while there is none, says so
+  and offers Add JTunnel audio to the Mixer; turning receiving on or accepting a sender
+  while receiving is on adds one when there is none, with every setting at its default,
+  so it records the live sender ([ADR-0276](../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)).
   Below them, while the engine's receiver runs, "Senders on this network" lists what
   `jtunnel.senders` answers, read when the page opens and again on each
   `jtunnel.senders_changed`, each sender's name (its own text, shown as text) and

@@ -249,11 +249,13 @@ impl GpuInterop for WindowsGpu {
             // The engine's one allocator hint, as every device it opens takes (ADR-0272).
             memory_hints: jstream_platform::memory_hints(),
             // Timestamp queries where the adapter has them, so the compositor can time
-            // effect-pack passes on this device (#349), and the adapter's own format
+            // effect-pack passes on this device (#349) and stamp a frame's spans without
+            // a pass (`spans.rs` in jstream-render), and the adapter's own format
             // features, so it draws models with every sample count it can (ADR-0242).
             required_features: wgpu::Features::TEXTURE_FORMAT_NV12
                 | (adapter.features()
                     & (wgpu::Features::TIMESTAMP_QUERY
+                        | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
                         | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)),
             ..Default::default()
         }))

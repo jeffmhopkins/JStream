@@ -417,6 +417,12 @@ true}` for one with neither a size nor an error when the wait ran out; it is omi
 when every one loaded. It is not `isError`, since the edit did apply and retrying it
 would change nothing. The instructions tell the agent to tell the user what failed and
 not to carry on as if it loaded. A failure is logged at `warn` with the source's ID.
+A call whose `filter.add` or `filter.set_settings` edits name a file (a LUT, a mask:
+`filter_files`) waits the same way on `filter.assets` (protocol 0.205) until each file
+is `loaded` or `failed`, and its result gains `filter_loads`: `{path, error}` for one
+that failed and `{path, still_loading: true}` for one still loading when the wait ran
+out; a file no filter reads after the call (the filter is gone) is left out, and an
+engine that doesn't answer `filter.assets` skips the wait.
 
 MCP asks for errors the model can correct (bad input, refused operations) to come back
 as tool results with `isError`, and for problems with the request itself as JSON-RPC

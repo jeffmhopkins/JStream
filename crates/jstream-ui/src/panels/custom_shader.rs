@@ -1851,6 +1851,7 @@ mod tests {
             kinds: vec![],
             loaded: true,
             written_by: None,
+            error: None,
         }];
         assert_eq!(save_as_problem("warm-look", &packs), None);
         assert_eq!(save_as_problem("2x", &packs), None);
@@ -1947,6 +1948,7 @@ mod tests {
             kinds: Vec::new(),
             loaded: false,
             written_by: None,
+            error: None,
         }
     }
 

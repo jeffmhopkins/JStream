@@ -86,6 +86,14 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warning: Option<String>,
     },
+    /// A file the collection's video filters read started or finished loading, or
+    /// failed, or no filter reads it any more (since 0.205): every such file, as
+    /// `filter.assets` would answer now. Runtime state, so it carries no `rev`.
+    #[serde(rename = "filter.assets_changed")]
+    FilterAssetsChanged {
+        /// Every file a video filter reads, ordered by root and path.
+        assets: Vec<crate::FilterAsset>,
+    },
     /// The scene on program or on preview changed: after a `scene.switch` or a
     /// `studio.set_preview`, or after a batch, undo or redo deleted the scene (it gives
     /// way to the first remaining scene) or created the collection's first scene (it goes
@@ -482,6 +490,7 @@ impl Event {
             Event::StateChanged { .. } => Some("state.changed"),
             Event::OutputStateChanged { .. } => Some("output.state_changed"),
             Event::SourceSizeChanged { .. } => Some("source.size_changed"),
+            Event::FilterAssetsChanged { .. } => Some("filter.assets_changed"),
             Event::EventsDropped { .. } => Some("events.dropped"),
             Event::StatsTick { .. } => Some("stats.tick"),
             Event::LiveChanged { .. } => Some("live.changed"),

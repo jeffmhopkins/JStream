@@ -230,6 +230,15 @@ impl MockEngine {
         self
     }
 
+    /// Has `filter.assets` list `asset`, as the engine does for a file a video filter
+    /// reads (protocol 0.205). The mock reads no files, so this is the only way a mock
+    /// filter's file loads or fails.
+    #[must_use]
+    pub fn with_filter_asset(self, asset: jstream_protocol::FilterAsset) -> Self {
+        lock(&self.shared).filter_assets.push(asset);
+        self
+    }
+
     /// The stream key `output.set_key` stored for `output_id`, if one is set. Lets client
     /// tests check what reached the engine; the protocol itself never returns a key.
     pub fn stream_key(&self, output_id: &OutputId) -> Option<SecretString> {
@@ -375,6 +384,9 @@ struct State {
     /// The load failures [`MockEngine::with_load_error`] set, which `source.sizes`
     /// reports as each source's `error`.
     load_errors: BTreeMap<SourceId, String>,
+    /// The filter files [`MockEngine::with_filter_asset`] set, which `filter.assets`
+    /// reports.
+    filter_assets: Vec<jstream_protocol::FilterAsset>,
     /// The PTZ cameras [`MockEngine::with_ptz_cameras`] lists, which `ptz.list` reports
     /// and `ptz.*` actions move, and the actions they took, in order (ADR-0146).
     ptz_cameras: Vec<jstream_protocol::PtzCameraInfo>,
@@ -1807,6 +1819,10 @@ impl State {
                         warning: None,
                     })
                     .collect(),
+            },
+            // The mock reads no files: its filters' files are the ones a test set.
+            Query::FilterAssets => QueryResult::FilterAssets {
+                assets: self.filter_assets.clone(),
             },
             Query::ItemList { scene_id } => {
                 let index = self.collection.existing_scene(&scene_id)?;

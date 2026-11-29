@@ -430,3 +430,46 @@ fn a_shader_source_loads_before_its_pack_and_follows_its_renames() {
     assert_eq!(source["settings"]["amount"], 0.25);
     assert!(source["settings"].get("gain").is_none(), "{source}");
 }
+
+/// A pack whose files don't load is listed with why (protocol 0.205), its path relative
+/// to the packs folder, and a pack whose `effect.toml` can't even be read for its ID is
+/// listed by its folder name, so the error is never only a log line.
+#[test]
+fn pack_list_says_why_a_pack_failed_to_load() {
+    let temp = Temp::new("failed");
+    std::fs::create_dir_all(temp.pack()).expect("made");
+    std::fs::write(temp.pack().join("effect.toml"), MANIFEST).expect("written");
+    std::fs::write(temp.pack().join("mul.wgsl"), "@fragment fn fs(").expect("written");
+    let broken = temp.0.join("broken");
+    std::fs::create_dir_all(&broken).expect("made");
+    std::fs::write(broken.join("effect.toml"), "[pack\nid = ").expect("written");
+    let engine = Engine::new();
+    engine.watch_effect_packs(&temp.0);
+    let control = connected(&engine);
+    let Ok(QueryResult::PackList { packs }) = query(&control, Query::PackList) else {
+        panic!("pack.list");
+    };
+    let tint = packs
+        .iter()
+        .find(|p| p.id == "tint")
+        .expect("tint is listed");
+    assert!(!tint.loaded);
+    let error = tint.error.as_deref().expect("why it failed");
+    assert!(error.contains("mul.wgsl"), "names the file: {error}");
+    assert!(
+        !error.contains(&temp.0.display().to_string()),
+        "relative to the packs folder: {error}"
+    );
+    let broken = packs
+        .iter()
+        .find(|p| p.folder == "broken")
+        .expect("the unreadable manifest is listed");
+    assert_eq!(broken.id, "broken");
+    assert!(
+        broken
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("effect.toml")),
+        "{broken:?}"
+    );
+}
