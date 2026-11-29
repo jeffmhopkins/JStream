@@ -432,7 +432,12 @@ Contents ([Design](#design) explains the choices):
   and a Lowest automatic resolution field (50 to 100 in steps of 1, disabled while the
   size is fixed, `min_model_resolution`, sent with `min_model_resolution`), and a 3D
   anti-aliasing select (Off, 2x, 4x or 8x multisampling, `model_antialiasing`, sent with
-  `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). A typed
+  `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), then
+  a "3D model limits" group of four selects (`Limit`, since 0.207): Model memory (256 MB
+  to 8 GB, `model_max_mib`), Model triangles (500 thousand to 20 million,
+  `model_max_triangles`), Model textures (32 to 512, `model_max_textures`) and Model
+  texture size (2048 to 16384 px, `model_max_texture_side`), each sent with
+  `Limit::change` (`a_model_limit_is_set_to_one_of_its_choices`). A typed
   percentage is rounded and held to `MODEL_RESOLUTION_RANGE` (`typed_percent`). It reads the switches with
   `studio.get` each time the page opens and sends `studio.set_rendering` naming only the
   switch changed, putting back only that switch with an error if the engine refuses; an

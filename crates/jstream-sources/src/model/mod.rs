@@ -715,8 +715,8 @@ impl std::ops::Deref for Base {
 
 /// The model the `shape` and `file` settings name: `None` for the shape `file` with no
 /// file chosen.
-/// The longest side the `texture_size` setting lets a file's textures keep. Settings
-/// saved before it existed have none: as in the file.
+/// The longest side the `texture_size` setting lets a file's textures keep, before the
+/// engine's own limit. Settings saved before it existed have none: as in the file.
 fn texture_side(settings: &Settings) -> Result<u32, SourceError> {
     match settings.get("texture_size") {
         None => Ok(jstream_media::model::MAX_TEXTURE_SIDE),
@@ -757,14 +757,22 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
     let Some((root, path)) = source::asset(settings, "file")? else {
         return Ok((None, Vec::new()));
     };
-    let bytes = ctx.assets.read(root, &path, ctx.limits.max_file_bytes)?;
+    // A model file may be as large as the memory a model may take, when that is more
+    // than any other asset's.
+    let model_limits = ctx.limits.model;
+    let file_bytes = ctx.limits.max_file_bytes.max(model_limits.bytes);
+    let bytes = ctx.assets.read(root, &path, file_bytes)?;
     let mut files = Files {
         ctx,
         root,
         path: &path,
         error: None,
     };
-    let loaded = gltf::load_within(&bytes, &mut files, texture_side(settings)?);
+    let limits = jstream_media::model::ModelLimits {
+        texture_side: texture_side(settings)?.min(model_limits.texture_side),
+        ..model_limits
+    };
+    let loaded = gltf::load_within(&bytes, &mut files, limits);
     let (model, ignored) = loaded.map_err(|err| {
         // A file the model names that isn't there says where it has to be.
         let hint = match files.error {
@@ -782,6 +790,14 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
             reason: format!("{}.{hint}", err.0.trim_end_matches('.')),
         }
     })?;
+    if ignored.1 > 0 {
+        tracing::warn!(
+            path = %path,
+            halvings = ignored.1,
+            limit_mib = limits.bytes >> 20,
+            "the model's largest textures were halved to fit its memory limit"
+        );
+    }
     let ignored: Vec<String> = ignored.0.into_iter().collect();
     if !ignored.is_empty() {
         tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
@@ -807,7 +823,14 @@ impl gltf::Resources for Files<'_> {
         let joined = format!("{folder}{uri}");
         self.ctx
             .assets
-            .read(self.root, &joined, self.ctx.limits.max_file_bytes)
+            .read(
+                self.root,
+                &joined,
+                self.ctx
+                    .limits
+                    .max_file_bytes
+                    .max(self.ctx.limits.model.bytes),
+            )
             .map_err(|err| {
                 let message = err.to_string();
                 self.error.get_or_insert(err);

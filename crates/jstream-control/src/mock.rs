@@ -1531,6 +1531,9 @@ impl State {
                         ),
                     ));
                 }
+                if let Some((field, why)) = change.model_limit_refusal() {
+                    return Err(ProtocolError::invalid_argument(field, why));
+                }
                 if let Some(samples) = change.model_antialiasing
                     && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
                 {

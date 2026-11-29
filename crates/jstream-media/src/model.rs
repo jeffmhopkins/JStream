@@ -16,16 +16,61 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use thiserror::Error;
 
-/// The most triangles a model may have (ADR-0107 decision 2).
-pub const MAX_TRIANGLES: usize = 2_000_000;
-/// The most textures a model may have.
-pub const MAX_TEXTURES: usize = 64;
-/// The longest side a model's texture may have, in texels; a loader scales a larger one
-/// down.
-pub const MAX_TEXTURE_SIDE: u32 = 4096;
-/// The most memory a model may take on the GPU: its vertex and index data and its
-/// textures with their mips.
-pub const MAX_MODEL_BYTES: u64 = 512 * 1024 * 1024;
+/// The most triangles any model may have (ADR-0107 decision 2): the ceiling of what a
+/// loader's [`ModelLimits`] may allow.
+pub const MAX_TRIANGLES: usize = 20_000_000;
+/// The most textures any model may have: the ceiling of [`ModelLimits::textures`].
+pub const MAX_TEXTURES: usize = 512;
+/// The longest side any model's texture may have, in texels: the ceiling of
+/// [`ModelLimits::texture_side`]. A loader scales a larger one down.
+pub const MAX_TEXTURE_SIDE: u32 = 16_384;
+/// The most memory any model may take on the GPU, its vertex and index data and its
+/// textures with their mips: the ceiling of [`ModelLimits::bytes`].
+pub const MAX_MODEL_BYTES: u64 = 8 << 30;
+
+/// How large a model a loader builds (the engine's 3D rendering settings set them):
+/// past any of them a file is refused, but for its textures' side, which a loader
+/// scales down to fit. Each is at most its `MAX_` ceiling, which [`Model::new`] holds
+/// every model to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ModelLimits {
+    /// The most GPU memory: vertex and index data and textures with their mips.
+    pub bytes: u64,
+    /// The most triangles.
+    pub triangles: usize,
+    /// The most textures.
+    pub textures: usize,
+    /// The longest side a texture keeps, in texels.
+    pub texture_side: u32,
+}
+
+impl ModelLimits {
+    /// What a loader allows until the engine's settings change it: 512 MiB, 2 million
+    /// triangles, 64 textures of up to 4096 texels a side.
+    pub const DEFAULT: Self = Self {
+        bytes: 512 << 20,
+        triangles: 2_000_000,
+        textures: 64,
+        texture_side: 4096,
+    };
+
+    /// These limits, each held to its ceiling.
+    #[must_use]
+    pub fn capped(self) -> Self {
+        Self {
+            bytes: self.bytes.min(MAX_MODEL_BYTES),
+            triangles: self.triangles.min(MAX_TRIANGLES),
+            textures: self.textures.min(MAX_TEXTURES),
+            texture_side: self.texture_side.clamp(1, MAX_TEXTURE_SIDE),
+        }
+    }
+}
+
+impl Default for ModelLimits {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 /// Why a model can't be built.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -369,8 +414,21 @@ impl ModelTexture {
         &self.levels
     }
 
-    fn bytes(&self) -> u64 {
+    /// The bytes all its levels take.
+    pub fn bytes(&self) -> u64 {
         self.levels.iter().map(|level| level.len() as u64).sum()
+    }
+
+    /// Halves the texture: its level 1 becomes level 0 and the rest stay, so nothing
+    /// is filtered again. False, changing nothing, for a texture of one level (1 by 1).
+    pub fn halve(&mut self) -> bool {
+        if self.levels.len() < 2 {
+            return false;
+        }
+        self.levels.remove(0);
+        self.width = (self.width / 2).max(1);
+        self.height = (self.height / 2).max(1);
+        true
     }
 }
 
