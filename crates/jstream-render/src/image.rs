@@ -1071,6 +1071,23 @@ fn f16_magnitude(value: f32) -> u16 {
     rounded as u16
 }
 
+/// About how many bytes `texture` takes: each level and layer at its format's texel
+/// size (a block-compressed format's block size, per texel, which overstates it), times
+/// its samples.
+pub(crate) fn texture_bytes(texture: &wgpu::Texture) -> u64 {
+    let size = texture.size();
+    let texel = u64::from(texture.format().block_copy_size(None).unwrap_or(4));
+    let samples = u64::from(texture.sample_count());
+    (0..texture.mip_level_count())
+        .map(|level| {
+            let side = |n: u32| u64::from((n >> level).max(1));
+            side(size.width) * side(size.height) * u64::from(size.depth_or_array_layers)
+        })
+        .sum::<u64>()
+        * texel
+        * samples
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Owner, f16_bits, premultiply_to_f16};

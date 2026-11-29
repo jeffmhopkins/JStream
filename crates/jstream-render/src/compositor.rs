@@ -188,6 +188,12 @@ pub(crate) const SPARE_TARGETS: usize = 3;
 /// gives way to the outputs to come back to its own.
 pub(crate) const SPARE_RENDERS: u64 = 240;
 
+/// How many ticks ([`Compositor::end_tick`]) a target or buffer the compositor keeps
+/// for itself between draws stays after the last draw that used it: a few seconds of
+/// frames, so a pass turned off, a model removed or anti-aliasing turned down frees its
+/// memory soon after, while a draw that skips a frame or two keeps its own.
+pub(crate) const IDLE_TICKS: u64 = 240;
+
 /// The copy of what is below an item that the modes reading it sample (ADR-0082). It
 /// only grows, so targets of different sizes in one frame share it, each copying to the
 /// same texels it reads from.
@@ -216,6 +222,8 @@ struct DepthPipelines {
 /// while a later submit still holds the view is a use of a freed GPU resource.
 struct SceneDepth {
     size: (u32, u32),
+    /// [`Compositor::ticks`] when a scene last drew with it.
+    used: u64,
     /// wgpu 30's `TextureView` owns its `Texture` (`texture_view.rs`), so the view
     /// keeps the image alive for every submit that attaches it.
     view: wgpu::TextureView,
@@ -291,6 +299,13 @@ pub struct Compositor {
     spare: Vec<Targets>,
     /// How many times [`Self::render`] has readied its targets.
     renders: u64,
+    /// How many ticks [`Self::end_tick`] has ended: what the compositor keeps for itself
+    /// is let go [`IDLE_TICKS`] after the last tick that used it.
+    ticks: u64,
+    /// The allocator reserve [`Self::log_gpu_memory`] last logged.
+    logged_reserve: u64,
+    /// What [`Self::note_cache_bytes`] last said the caller's cache holds, for the log.
+    cache_bytes: u64,
     /// How many sets of targets were made, for tests.
     #[cfg(test)]
     targets_made: usize,
@@ -740,6 +755,115 @@ impl Compositor {
     /// Whether [`Self::set_compact_textures`] made textures compact.
     pub fn compact_textures(&self) -> bool {
         self.mip_format == MipFormat::Compact
+    }
+
+    /// Ends one tick of drawing: call it once after a tick's last submit. The
+    /// targets and buffers this compositor keeps for itself between draws (a model's
+    /// depth and multisampled targets, its surface buffer's, the frame bind group that
+    /// holds shadow maps and reflection pictures, depth of field's layers and a 3D
+    /// scene's depth) that no draw has used for `IDLE_TICKS` (240) ticks are let go, so
+    /// turning a 3D option off or removing a model frees what it held within a bounded
+    /// time. A caller that never calls it keeps them as before: until something of
+    /// another size or count pushes them out.
+    ///
+    /// Dropping a texture here is a wgpu call, which frees it once the GPU is done
+    /// with it; the textures are this compositor's own, never a cache's (R-RT-003).
+    pub fn end_tick(&mut self) {
+        self.ticks += 1;
+        let now = self.ticks;
+        let idle = |used: u64| now.saturating_sub(used) > IDLE_TICKS;
+        self.models.trim(now, IDLE_TICKS);
+        if self.model_focus.used.is_some_and(idle) {
+            self.model_focus.layers = None;
+            *self
+                .model_focus
+                .filter
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            self.model_focus.used = None;
+        }
+        if self
+            .scene_depth
+            .as_ref()
+            .is_some_and(|depth| idle(depth.used))
+            && !self.depth_on
+        {
+            self.scene_depth = None;
+        }
+        if now.is_multiple_of(IDLE_TICKS) {
+            self.log_gpu_memory();
+        }
+    }
+
+    /// Whether the next [`Self::end_tick`] may log the GPU memory line, so a caller
+    /// works out [`Self::note_cache_bytes`] only then.
+    pub fn logs_memory_next(&self) -> bool {
+        (self.ticks + 1).is_multiple_of(IDLE_TICKS)
+    }
+
+    /// Says how many bytes the caller's `ResourceCache` holds
+    /// ([`crate::ResourceCache::bytes`]), which the GPU memory line reports beside what
+    /// this compositor keeps for itself.
+    pub fn note_cache_bytes(&mut self, bytes: u64) {
+        self.cache_bytes = bytes;
+    }
+
+    /// Lets go at once of everything [`Self::end_tick`] lets go of once idle, for a
+    /// compositor that draws now and then rather than every tick (the snapshot thread's):
+    /// its next draw makes what it needs again.
+    pub fn let_go_of_kept(&mut self) {
+        self.ticks += IDLE_TICKS + 1;
+        self.end_tick();
+    }
+
+    /// Logs the device allocator's bytes, allocated and reserved, when its reserve moved
+    /// by 64 MiB or more since the last line: so a profile can tell memory the engine
+    /// still holds from memory the allocator keeps in blocks a few live allocations pin.
+    /// Backends without a suballocator report nothing.
+    fn log_gpu_memory(&mut self) {
+        const STEP: u64 = 64 << 20;
+        let Some(report) = self.gpu.device.generate_allocator_report() else {
+            return;
+        };
+        let reserved = report.total_reserved_bytes;
+        if self.logged_reserve.abs_diff(reserved) < STEP {
+            return;
+        }
+        self.logged_reserve = reserved;
+        let mib = |bytes: u64| bytes >> 20;
+        let (models, ..) = self.models.held();
+        tracing::info!(
+            allocated_mib = mib(report.total_allocated_bytes),
+            reserved_mib = mib(reserved),
+            blocks = report.blocks.len(),
+            model_targets_mib = mib(models),
+            cache_mib = mib(self.cache_bytes),
+            "gpu memory"
+        );
+    }
+
+    /// The bytes of the model targets kept, whether a model's surface depth and frame
+    /// bind group are, and whether depth of field's layers and a scene depth are, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn held_for_models(&self) -> (u64, [bool; 4]) {
+        let (bytes, surface_depth, frame_bind) = self.models.held();
+        (
+            bytes,
+            [
+                surface_depth,
+                frame_bind,
+                self.model_focus.layers.is_some(),
+                self.scene_depth.is_some(),
+            ],
+        )
+    }
+
+    /// How many sets of multisampled model targets are kept, and how many hold a
+    /// surface buffer's, for tests.
+    #[cfg(test)]
+    pub(crate) fn held_msaa(&self) -> (usize, usize) {
+        self.models.held_msaa()
     }
 
     /// The samples set by [`Self::set_model_antialiasing`], as the device draws them.
@@ -1694,6 +1818,7 @@ impl Compositor {
             );
         };
         let (width, height) = (target.width(), target.height());
+        self.model_focus.used = Some(self.ticks);
         let (mut colour, mut depth) = self.model_focus_layers(width, height)?;
         if let Ok(extent) = jstream_media::FrameSize::new(canvas.width, canvas.height) {
             colour.set_extent(extent);
@@ -2416,6 +2541,9 @@ impl Compositor {
             resume: false,
             blending: Blending::Linear,
             backdrop: None,
+            ticks: 0,
+            logged_reserve: 0,
+            cache_bytes: 0,
             resolve_layout,
             resolve_input,
             resolve_sampler,
@@ -3122,11 +3250,11 @@ impl Compositor {
     /// Makes the depth pipelines once, and a depth target of `width` by `height`.
     fn ensure_scene_depth(&mut self, width: u32, height: u32) {
         self.ensure_depth_pipelines();
-        if self
-            .scene_depth
-            .as_ref()
-            .is_some_and(|depth| depth.size == (width, height))
+        let now = self.ticks;
+        if let Some(depth) = &mut self.scene_depth
+            && depth.size == (width, height)
         {
+            depth.used = now;
             return;
         }
         self.make_scene_depth(width, height);
@@ -3176,6 +3304,7 @@ impl Compositor {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.scene_depth = Some(SceneDepth {
             size: (width, height),
+            used: self.ticks,
             view,
         });
     }
@@ -4024,4 +4153,7 @@ struct ModelFocusRun {
     filter: std::sync::Mutex<Option<filter::VideoFilter>>,
     /// The model's colour and its view depth, drawn before the passes blur them.
     layers: Option<(Image, Image)>,
+    /// [`Compositor::ticks`] when a model last drew with depth of field, `None` before
+    /// one has: both above are let go [`IDLE_TICKS`] after.
+    used: Option<u64>,
 }

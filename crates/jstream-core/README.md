@@ -2746,7 +2746,9 @@ it, it draws a surface, its camera has depth of field or its box can't be told
 `claim_layers`, which runs after the models are drawn, keeps such a layer and its depth
 at the size they have. Claimed at the box's size, they would be replaced by blank layers
 of the whole canvas and the model would not show
-(`a_small_model_draws_live_as_a_snapshot_does_from_every_side`).
+(`a_small_model_draws_live_as_a_snapshot_does_from_every_side`). A model whose draw
+fails or is skipped in a frame leaves no window on its layer or depth
+(`a_model_that_fails_keeps_no_window_on_its_layer`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
 ([ADR-0259](../../docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)); a model alone keeps
@@ -3649,7 +3651,12 @@ opened again. It can't read the program stage's captures, and a snapshot is take
 stage running too. The first job that shows one starts them; a job waits until each it
 shows has a frame or has failed to start (`RenderCaptures::settled`), for at most 1.5 s,
 and one still starting after that draws as nothing (logged at `info`). The captures keep
-running between jobs and stop after 10 s without one. A frame sheet's pictures all draw
+running between jobs and stop after 10 s without one. Then too the snapshot thread lets
+go of what its last job drew with: its cache's layers (probe captures among them), its
+chains and the compositor's own model targets (`ResourceCache::drain`,
+`Compositor::let_go_of_kept`), so a snapshot of a costly 3D scene, at 8x anti-aliasing
+with reflections, holds no GPU memory once it is answered; the next job makes them
+again. A frame sheet's pictures all draw
 each capture's frame at the time the sheet is drawn, not at each sample's time. No adapter is `action_failed` (#1073), as for
 `output.start`, and the reason starts with `no wgpu adapter` and, on Linux, ends naming
 the software Vulkan driver to install (`mesa-vulkan-drivers`). On Linux the daemon asks
@@ -5540,7 +5547,12 @@ two frames are a whole period apart like the rest (#1851), where the live source
 the next is due, at most 4 ms at a time, rather than waking every millisecond; it and
 the mixer thread take the host's `ThreadPriority` as they start. A mix that stops being drawn hands
 its ring to the collector; the rest drop before the compositor and the context. A
-target the platform refuses is fatal: the session could not be fed.
+target the platform refuses is fatal: the session could not be fed. After a tick's last
+submit the draw ends the compositor's tick (`Compositor::end_tick`), which lets go of the
+targets it keeps for drawing models that no draw has used for a few seconds
+([jstream-render › Resources kept across frames](../jstream-render/README.md#design)),
+then ends the cache's frame. On a tick whose end may log the GPU memory line it first
+hands the compositor the cache's bytes (`note_cache_bytes`), which the line reports.
 
 **Capture path** (ARCH › GPU pipeline, step 6). Opening the program stage asks the
 platform's `GpuInterop` for its device. With one, the render thread's compositor opens on that

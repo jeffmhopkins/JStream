@@ -307,6 +307,10 @@ impl Gpu {
     fn from_adapter(adapter: wgpu::Adapter) -> Result<Self, RenderError> {
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream-render"),
+            // Small allocator blocks: a texture over 64 MiB (a multisampled or surface
+            // target) gets its own heap, freed with it, and a freed one leaves at most a
+            // small block behind that a live allocation pins (#1864).
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             // Times effect-pack passes where the adapter can (#349, `timer.rs`), and
             // draws models with every sample count it can (ADR-0242).
             required_features: adapter.features()

@@ -2430,3 +2430,36 @@ fn renders_at_alternating_sizes_keep_their_targets() {
     }
     assert_eq!(compositor.targets_kept().1, 0);
 }
+
+/// The cache counts the bytes its textures take, live and retired, for the GPU memory
+/// log, and counts none once a frame that drew nothing has let them go.
+#[test]
+fn the_cache_counts_the_bytes_its_textures_take() {
+    let Some(opened) = open() else {
+        return;
+    };
+    let compositor = &opened.compositor;
+    let mut cache: ResourceCache<&str> = ResourceCache::new();
+    assert_eq!(cache.bytes(), 0);
+    cache.begin_frame();
+    cache.layer(compositor, &"layer", 4, 2).expect("layer");
+    cache
+        .depth_layer(compositor, &"depth", 4, 2)
+        .expect("depth layer");
+    drop(cache.end_frame(compositor));
+    // An Rgba16Float layer and an R16Float depth layer, 8 texels each.
+    assert_eq!(cache.bytes(), 8 * 8 + 8 * 2);
+    cache.begin_frame();
+    drop(cache.end_frame(compositor));
+    assert_eq!(
+        cache.bytes(),
+        8 * 8 + 8 * 2,
+        "retired, until the GPU is done"
+    );
+    compositor
+        .device()
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("polled");
+    drop(cache.reclaim());
+    assert_eq!(cache.bytes(), 0);
+}
