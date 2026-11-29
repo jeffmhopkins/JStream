@@ -2721,8 +2721,9 @@ fn output_start_returns_after_a_panicking_teardown() {
     // Armed only once the first start has succeeded: without an adapter that start
     // fails, drops the streams, and the test must skip, not panic there.
     let armed = Arc::new(AtomicBool::new(false));
+    let fake_audio = FakeAudioIo::new(clock.clone(), 48_000, ChannelLayout::Stereo).expect("audio");
     let audio = PanicAudio {
-        inner: FakeAudioIo::new(clock.clone(), 48_000, ChannelLayout::Stereo).expect("audio"),
+        inner: fake_audio.clone(),
         armed: Arc::clone(&armed),
     };
     let size = FrameSize::new(320, 180).expect("size");
@@ -2745,6 +2746,14 @@ fn output_start_returns_after_a_panicking_teardown() {
             fail: Arc::clone(&fail),
         }));
     let control = connected(&engine);
+    // A microphone source, so the pipeline has an input stream to drop: a collection
+    // records only the devices its sources name (ADR-0276).
+    block_on(control.call(Call::Batch(Batch::single(audio::audio_source(
+        "mic",
+        "audio_input",
+        None,
+    )))))
+    .expect("a microphone");
     let started = block_on(control.call(output_call("yt", true)));
     if let Err(err) = &started
         && err.protocol().is_some_and(|error| {
@@ -2761,6 +2770,10 @@ fn output_start_returns_after_a_panicking_teardown() {
         return;
     }
     started.expect("output.start");
+    assert!(
+        audio::eventually(|| !fake_audio.input_targets().is_empty()),
+        "the microphone never opened"
+    );
     armed.store(true, Ordering::Release);
 
     fail.store(true, Ordering::Relaxed);
@@ -2862,6 +2875,14 @@ fn dropping_the_engine_stops_the_pipeline() {
             finished: Arc::clone(&finished),
         }));
     let control = connected(&engine);
+    // A microphone source, so the pipeline has an input stream to drop: a collection
+    // records only the devices its sources name (ADR-0276).
+    block_on(control.call(Call::Batch(Batch::single(audio::audio_source(
+        "mic",
+        "audio_input",
+        None,
+    )))))
+    .expect("a microphone");
     let started = block_on(control.call(output_call("yt", true)));
     if let Err(err) = &started
         && err.protocol().is_some_and(|error| {
