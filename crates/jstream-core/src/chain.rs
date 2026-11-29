@@ -416,22 +416,12 @@ impl Chain {
     }
 
     /// The floor the first of its filters that mirrors its scene mirrors it in (ADR-0151
-    /// decision 4), so the scene's composite draws the scene mirrored there for it, and
-    /// the part of the canvas's width and height it asks the mirror to be drawn at.
-    pub(crate) fn reflection_floor(&self) -> Option<(f32, f32)> {
+    /// decision 4), so the scene's composite draws the scene mirrored there for it.
+    pub(crate) fn reflection_floor(&self) -> Option<f32> {
         self.filters.iter().find_map(|filter| {
             (filter.effect.is_none() && filter.program.is_none())
                 .then(|| {
-                    let floor = jstream_render::video_filter_reflection_floor(
-                        &filter.kind,
-                        &filter.settings,
-                    )?;
-                    let scale = jstream_render::video_filter_reflection_scale(
-                        &filter.kind,
-                        &filter.settings,
-                    )
-                    .unwrap_or(1.0);
-                    Some((floor, scale))
+                    jstream_render::video_filter_reflection_floor(&filter.kind, &filter.settings)
                 })
                 .flatten()
         })

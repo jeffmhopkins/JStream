@@ -3,9 +3,7 @@
 //! `y = floor_y_px`, with that picture's own view depth ([`DepthReflection`]). Each pixel
 //! whose view depth puts it on the plane takes the mirrored picture where its viewing
 //! ray, reflected, meets something above the floor, at `strength`, faded with that
-//! thing's height over `fade_px` and blurred over `blur_px`. The mirrored picture is
-//! drawn at half the canvas's width and height unless `resolution` is `full`: a quarter
-//! of the pixels, for a reflection the floor softens anyway. Everywhere else, and
+//! thing's height over `fade_px` and blurred over `blur_px`. Everywhere else, and
 //! without a view depth, its camera and a reflection (a 2D scene, any chain but a
 //! scene's), it passes its input through.
 
@@ -14,7 +12,7 @@ use jstream_protocol::{KindDescriptor, ParamDescriptor, Settings};
 use super::{DepthReflection, ViewDepth};
 use crate::error::RenderError;
 use crate::filter::multipass::copy;
-use crate::filter::params::{Read, Uniforms, choice, filter, float};
+use crate::filter::params::{Read, Uniforms, filter, float};
 use crate::filter::{Blend, Ctx, Pass, Shader};
 use crate::image::Image;
 
@@ -67,20 +65,6 @@ pub(super) fn descriptor() -> KindDescriptor {
                 description: Some("Blurs the reflection, for a rough floor.".into()),
                 ..float("blur_px", "Blur", 0.0, MAX_BLUR, 0.0, "px")
             },
-            ParamDescriptor {
-                description: Some(
-                    "How sharp the mirrored scene is drawn: half the canvas's width and \
-                     height, a quarter of the GPU work, or the full canvas for a mirror-sharp \
-                     floor."
-                        .into(),
-                ),
-                ..choice(
-                    "resolution",
-                    "Resolution",
-                    &[("half", "Half"), ("full", "Full")],
-                    "half",
-                )
-            },
         ],
     )
 }
@@ -104,16 +88,6 @@ pub(super) fn floor(settings: &Settings) -> f32 {
         px,
         DEFAULT_FLOOR,
     )
-}
-
-/// What part of the canvas's width and height the engine draws the mirrored scene at
-/// for a `floor_reflection` with `settings`: 1 for `full`, otherwise a half.
-pub(super) fn scale(settings: &Settings) -> f32 {
-    if Read(settings).choice("resolution", "half") == "full" {
-        1.0
-    } else {
-        0.5
-    }
 }
 
 /// The shader's values, from the settings.
@@ -194,18 +168,17 @@ impl Pass for FloorReflection {
         input: &Image,
         output: &Image,
     ) -> Result<(), RenderError> {
-        // The view depth must line up with the picture: a stale one across a canvas
-        // resize doesn't, and with no camera there is no ray. The mirror may be drawn
-        // smaller, its depth at its size, no larger than the picture.
+        // Every image must line up with the picture: a stale one across a canvas resize
+        // doesn't, and with no camera there is no ray.
         let size = (input.width(), input.height());
         let fits = |image: &Image| (image.width(), image.height()) == size;
-        let mirror = |r: &DepthReflection| {
-            let at = (r.image.width(), r.image.height());
-            at == (r.depth.width(), r.depth.height()) && at.0 <= size.0 && at.1 <= size.1
-        };
         let drawn = self.depth.as_ref().and_then(|d| {
             let reflection = d.reflection.as_ref()?;
-            (fits(&d.image) && mirror(reflection) && d.focal_px.is_finite() && d.focal_px > 0.0)
+            (fits(&d.image)
+                && fits(&reflection.image)
+                && fits(&reflection.depth)
+                && d.focal_px.is_finite()
+                && d.focal_px > 0.0)
                 .then_some((d, reflection))
         });
         let params = drawn.and_then(|(d, r)| uniforms(&self.values, d, r));

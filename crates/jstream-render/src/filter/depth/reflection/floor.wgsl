@@ -2,8 +2,7 @@
 // four textures: the picture; the scene's view depth (red: 1 / w = f / D, 0 where
 // nothing was drawn); the scene drawn through its camera mirrored in the floor, as a
 // right-handed camera, so its x runs the other way about the principal point; and that
-// picture's own view depth. Those two may be smaller than the picture, both one size:
-// they cover the same canvas.
+// picture's own view depth.
 //
 // Work is in the scene's space through the camera's view: the point at distance D
 // along the view through pixel q is position + D (right (q - c).x / f + down (q - c).y
@@ -43,22 +42,13 @@ fn inverse_w(t: texture_2d<f32>, px: vec2<i32>) -> f32 {
     return textureLoad(t, px, 0).r;
 }
 
-// The mirrored picture at `at`, a point in the picture's pixels, premultiplied linear,
-// transparent outside it. The mirror may be drawn smaller than the picture (half its
-// width and height by default): it is sampled between its texels there.
-fn mirrored(at: vec2<f32>) -> vec4<f32> {
-    let size = vec2<f32>(textureDimensions(input_tex));
-    if any(at < vec2<f32>(0.0)) || any(at >= size) {
+// The mirrored picture at `px`, premultiplied linear, transparent outside it.
+fn mirrored(px: vec2<i32>) -> vec4<f32> {
+    let size = vec2<i32>(textureDimensions(mirrored_tex));
+    if any(px < vec2<i32>(0)) || any(px >= size) {
         return vec4<f32>(0.0);
     }
-    return to_premul_linear(textureSampleLevel(mirrored_tex, lin, at / size, 0.0), input_alpha(2u));
-}
-
-// The texel of the mirror's depth, at its own size, under the point `at` in the
-// picture's pixels.
-fn mirror_texel(at: vec2<f32>) -> vec2<i32> {
-    let scale = vec2<f32>(textureDimensions(mirrored_depth)) / vec2<f32>(textureDimensions(input_tex));
-    return vec2<i32>(floor(at * scale));
+    return to_premul_linear(textureLoad(mirrored_tex, px, 0), input_alpha(2u));
 }
 
 @fragment
@@ -80,11 +70,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
         return c;
     }
     let at = vec2<i32>(i32(floor(2.0 * p.view.x - in.pos.x)), px.y);
-    let centre = vec2<f32>(at) + vec2<f32>(0.5);
-    // A mirror drawn smaller was seen with a focal length smaller by its height's
-    // part of the picture's, which its `1 / w = f / D` holds: brought back to `focal`.
-    let shrunk = f32(textureDimensions(input_tex).y) / f32(textureDimensions(mirrored_depth).y);
-    let there = inverse_w(mirrored_depth, mirror_texel(centre)) * shrunk;
+    let there = inverse_w(mirrored_depth, at);
     if there <= 0.0 {
         return c;
     }
@@ -107,11 +93,11 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
             let radius = sqrt((f32(k) + 0.5) / 12.0) * blur;
             let angle = f32(k) * 2.3999632 + spin;
             let tap = vec2<f32>(at) + vec2<f32>(cos(angle), sin(angle)) * radius;
-            r += mirrored(floor(tap) + vec2<f32>(0.5));
+            r += mirrored(vec2<i32>(floor(tap)));
         }
         r = r / 12.0;
     } else {
-        r = mirrored(centre);
+        r = mirrored(at);
     }
     let k = p.view.w * fade;
     return c * (1.0 - r.a * k) + r * k;

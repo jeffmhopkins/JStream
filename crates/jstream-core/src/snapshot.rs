@@ -4764,9 +4764,8 @@ struct Pass {
     /// the pass draws them when no model that receives them has.
     reads_shadows: bool,
     /// The floor its chain mirrors the scene in (ADR-0151 decision 4), so the pass draws
-    /// the scene mirrored there, and the part of the canvas's width and height the
-    /// mirror asks to be drawn at; `None` without such a filter, or a view depth.
-    reflection: Option<(f32, f32)>,
+    /// the scene mirrored there; `None` without such a filter, or a view depth.
+    reflection: Option<f32>,
     /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
@@ -7753,12 +7752,12 @@ fn run_chains(
                     }
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
-                        (Some((floor, scale)), Some(camera)) => draw_reflection(
+                        (Some(floor), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
                             (shot, at),
                             pass,
-                            (floor, scale, camera),
+                            (floor, camera),
                             &lights,
                             (live, captures),
                         )
@@ -9358,7 +9357,7 @@ fn draw_reflection(
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
     (shot, at): (&Shot, MediaTime),
     pass: &Pass,
-    (floor, scale, camera): (f32, f32, SceneCamera),
+    (floor, camera): (f32, SceneCamera),
     lights: &[jstream_render::SceneLight],
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
@@ -9367,11 +9366,13 @@ fn draw_reflection(
     };
     let canvas = shot.canvas()?;
     let (width, height) = (canvas.width(), canvas.height());
+    let image_key = GpuKey::Reflection(pass.scene.clone());
+    let depth_key = GpuKey::ReflectionDepth(pass.scene.clone());
+    cache.layer(compositor, &image_key, width, height)?;
+    cache.depth_layer(compositor, &depth_key, width, height)?;
     // Each model the pass shows, drawn through the mirrored camera, by the layer the
     // pass places for it.
     let size = [width as f32, height as f32];
-    let image_key = GpuKey::Reflection(pass.scene.clone());
-    let depth_key = GpuKey::ReflectionDepth(pass.scene.clone());
     let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
     // The models the scene pass draws together are drawn together in the mirror too, in
     // one mirrored pass with one depth, rather than into a layer each (ADR-0263).
@@ -9413,34 +9414,6 @@ fn draw_reflection(
         )?;
         models.push((shown.layer, reflected));
     }
-    // The mirror may be drawn smaller than the canvas (`floor_reflection`'s
-    // `resolution`), seen through the same camera: its cards and shared models are
-    // placed on it as on the canvas, less sharp. A layer placed in the canvas's own
-    // pixels (a model's own, mirrored) isn't, so a mirror that shows one is drawn whole.
-    let whole = scale >= 1.0
-        || !models.is_empty()
-        || pass
-            .layers
-            .iter()
-            .any(|layer| matches!(layer.placement, Placement::Layer(_)));
-    let mirror_size = if whole {
-        canvas
-    } else {
-        let side = |n: u32| ((n as f32 * scale).ceil() as u32).clamp(1, n);
-        FrameSize::new(side(width), side(height)).unwrap_or(canvas)
-    };
-    cache.layer(
-        compositor,
-        &image_key,
-        mirror_size.width(),
-        mirror_size.height(),
-    )?;
-    cache.depth_layer(
-        compositor,
-        &depth_key,
-        mirror_size.width(),
-        mirror_size.height(),
-    )?;
     let mut items = Vec::new();
     if fill_items(
         &mut items,
@@ -9496,7 +9469,7 @@ fn draw_reflection(
     let (Some(target), Some(_)) = (cache.get(&image_key), cache.get(&depth_key)) else {
         return Ok(None);
     };
-    let seen = scene(mirror_size, Color::TRANSPARENT, &mirror);
+    let seen = scene(canvas, Color::TRANSPARENT, &mirror);
     let folded = !sharing.is_empty();
     if folded {
         draw_mirrored_shared(
