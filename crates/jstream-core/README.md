@@ -208,7 +208,13 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   (ADR-0172). The sources, the engine's state and MIDI read it. See *Live sources*.
 - **Live sources** (`live.rs`): a running `jstream-sources` source for every source
   in the collection, built when it is created, rebuilt when its settings change and
-  dropped when it is deleted, on the engine's `jstream-sources` thread. Sources are
+  dropped when it is deleted, on the engine's `jstream-sources` thread. A build that
+  fails keeps its error's text on the source (`Problem`), with a `warn` log, and a
+  running one hands up `Source::warning`: `source.sizes` and `source.size_changed`
+  report them as `error` and `warning` (protocol 0.202), so a file that fails to load
+  is never only a log line. A settings change clears it as it queues the rebuild, so a
+  fix in progress doesn't read as failed; a kind described with no builder here
+  (`NotBuilt`, `UnknownKind`) isn't a failure. Sources are
   built with the program's base rate (`Context.frame_rate`), and a `browser` page with
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
   it (#1405), as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for
@@ -1258,7 +1264,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   before or just after the switch that shows the file, also on a file held at its start
   on the upcoming scene, and is `not_found` for a missing source
   (`a_seek_holds_through_the_switch_that_shows_the_file`), and a show's jump into a
-  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`). The upcoming scene stays warm
+  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
   past a budget of 0 and the GPU limit until cleared or deleted
   (`src/tests/warm_scenes.rs`,
   `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`). Effect packs over the
@@ -1558,7 +1564,9 @@ audit entry and errors.
   **`privacy.get`** always reads off (see *No privacy screen* below).
 - **`source.sizes`** reads each source's size, and every plan sends a
   `source.size_changed` for each one that changed, under the collection lock (see
-  *Source sizes* in *Snapshots*).
+  *Source sizes* in *Snapshots*). A source's `error` (its last build failed) and
+  `warning` (what of its file it doesn't show) are kept beside the sizes
+  (`State::problems`) and a change of either is a change too (protocol 0.202).
 - **`capture.targets`** lists the platform capture backend's displays, then its
   windows, then the video-device backend's devices, each with the formats the engine
   reads of it (uncompressed RGBA, BGRA, NV12 or YUY2, and MJPEG), with no engine lock
@@ -3311,8 +3319,10 @@ one keeps, so a later style edit can't undo a restart, and a `timer` started aga
 moves that anchor with its running instance's zero, `Entry::rezero`), the thread paints the new
 instance for it as soon as it is created, off the lock, so its first plan already shows
 the count, and `install` gives it that start. A build that fails is logged at `warn` with the source ID
-and an error that never names a host path, and the source draws nothing; a kind that
-is only described (`NotBuilt`) draws nothing silently. Audio-only kinds
+and its error, which names the file by the path its setting holds, the source draws
+nothing, and the error is kept on it (`Entry::failed`) for `source.sizes` to report
+until a later build succeeds; a kind that is only described (`NotBuilt`) draws nothing
+and reports no error. Audio-only kinds
 (`audio_input`, `desktop_audio`, `app_audio`, whose descriptors have no video) get no
 `Source`: the program stage records them (*Audio sources*). A source with sound of
 its own that plays while shown (`Source::sound`, a `media` file's `MediaAudio`) keeps
@@ -3406,7 +3416,10 @@ source on program shows its capture any more, which stops that capture, or the s
 closes. A `display` or `window` source's capture is its own, so it runs only while that
 source is on program; a webcam's runs while any source showing that device is, so a
 webcam source off program can have the shared device's size. A source that failed to
-build has no size, nor does an audio-only one or a deleted one. A source of a video kind with nothing to show (an `image` or `media` source
+build has no size, nor does an audio-only one or a deleted one; one that failed has its
+`error` instead, and a running one whose file it shows only in part its `warning`
+(`LiveSources::problem`, kept in `problems` and sent with the size, protocol 0.202), so
+a failure, a recovery or a new warning is a size change too. A source of a video kind with nothing to show (an `image` or `media` source
 with no file, or a `media` file with no video stream) shows one transparent pixel, and so
 reports 1×1. A `media` file whose length is known also has a duration
 (`LiveSources::duration_ms`, from `Source::duration`: its container's length, else one
@@ -5187,7 +5200,10 @@ shared values refuse is a `debug`, and a `jstream-tempo` thread that can't start
 answers; only its event is missing). A `jstream-values` thread that can't start is a
 `warn`; the value bindings, channels, MIDI action bindings and data triggers then wait for the next
 batch or channel action to start it. An action a MIDI binding or a data trigger runs logs as any call
-does, its failure at `debug` with the error code (ADR-0207).
+does, its failure at `debug` with the error code (ADR-0207). A source that can't be
+started logs a `warn` with its ID, kind and error, which names the file by the path its
+setting holds, as `source.sizes` reports it; a model that leaves part of its file out
+logs a `warn` with its path and what it leaves out (`jstream-sources`).
 
 <a id="audit-log"></a>
 ## Audit log
