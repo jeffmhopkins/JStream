@@ -219,6 +219,17 @@ impl MockEngine {
         self
     }
 
+    /// Has `source.sizes` report that `source_id`'s file failed to load with `error`, as
+    /// the engine does for a source whose start failed (protocol 0.202). The mock reads
+    /// no files, so this is the only way a mock source fails.
+    #[must_use]
+    pub fn with_load_error(self, source_id: &str, error: &str) -> Self {
+        lock(&self.shared)
+            .load_errors
+            .insert(SourceId::new(source_id), error.to_owned());
+        self
+    }
+
     /// The stream key `output.set_key` stored for `output_id`, if one is set. Lets client
     /// tests check what reached the engine; the protocol itself never returns a key.
     pub fn stream_key(&self, output_id: &OutputId) -> Option<SecretString> {
@@ -361,6 +372,9 @@ struct Removed {
 #[derive(Default)]
 struct State {
     collection: Collection,
+    /// The load failures [`MockEngine::with_load_error`] set, which `source.sizes`
+    /// reports as each source's `error`.
+    load_errors: BTreeMap<SourceId, String>,
     /// The PTZ cameras [`MockEngine::with_ptz_cameras`] lists, which `ptz.list` reports
     /// and `ptz.*` actions move, and the actions they took, in order (ADR-0146).
     ptz_cameras: Vec<jstream_protocol::PtzCameraInfo>,
@@ -1776,7 +1790,8 @@ impl State {
                 rev: self.collection.rev,
                 sources: self.collection.source_infos(),
             },
-            // The mock makes no frames, so no source has a size.
+            // The mock makes no frames, so no source has a size; one may have failed
+            // (`MockEngine::with_load_error`).
             Query::SourceSizes => QueryResult::SourceSizes {
                 sources: self
                     .collection
@@ -1788,6 +1803,8 @@ impl State {
                         depth: None,
                         duration_ms: None,
                         objects: Vec::new(),
+                        error: self.load_errors.get(source_id).cloned(),
+                        warning: None,
                     })
                     .collect(),
             },

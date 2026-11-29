@@ -444,7 +444,7 @@ fn golden_model_a_textured_plane_reads_upright() {
         .model(Material::default())
         .expect("the plane builds");
     let material = Material {
-        base_color_texture: Some(TextureRef { texture: 0 }),
+        base_color_texture: Some(TextureRef::new(0)),
         unlit: true,
         ..plane.materials()[0].clone()
     };
@@ -461,6 +461,78 @@ fn golden_model_a_textured_plane_reads_upright() {
     assert_near(rgb(&shot, 100, 30), [0, 255, 0], (100, 30));
     assert_near(rgb(&shot, 60, 70), [0, 0, 255], (60, 70));
     assert_near(rgb(&shot, 100, 70), [255, 255, 255], (100, 70));
+}
+
+/// glTF's `KHR_texture_transform` and second texture coordinates: a texture reads the
+/// set its reference names, moved by its transform.
+#[test]
+fn golden_model_a_texture_reads_its_set_through_its_transform() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let quadrant = |x: u32, y: u32| match (x < 4, y < 4) {
+        (true, true) => [255, 0, 0, 255],
+        (false, true) => [0, 255, 0, 255],
+        (true, false) => [0, 0, 255, 255],
+        (false, false) => [255, 255, 255, 255],
+    };
+    let rgba: Vec<u8> = (0..8)
+        .flat_map(|y| (0..8).flat_map(move |x| quadrant(x, y)))
+        .collect();
+    let plane = Shape::Plane
+        .model(Material::default())
+        .expect("the plane builds");
+    let mut shot = |set: u8, transform: [f32; 6], mirror_uv1: bool| {
+        let texture = ModelTexture::new(8, 8, rgba.clone(), TextureColor::Srgb).expect("a texture");
+        let mut primitives = plane.primitives().to_vec();
+        for v in &mut primitives[0].vertices {
+            // The second set is the first turned left to right.
+            v.uv1 = if mirror_uv1 {
+                [1.0 - v.uv[0], v.uv[1]]
+            } else {
+                v.uv
+            };
+        }
+        let material = Material {
+            base_color_texture: Some(TextureRef {
+                texture: 0,
+                set,
+                transform,
+            }),
+            unlit: true,
+            ..plane.materials()[0].clone()
+        };
+        let model = Model::new(primitives, vec![material], vec![texture]).expect("builds");
+        draw(
+            &mut opened.compositor,
+            &model,
+            boxed(80.0, 50.0, 80.0),
+            None,
+            Lighting::Studio,
+        )
+    };
+    let quadrants =
+        |shot: &Snapshot| [(60, 30), (100, 30), (60, 70), (100, 70)].map(|(x, y)| rgb(shot, x, y));
+    let (red, green, blue, white) = ([255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]);
+    let check = |got: [[u8; 3]; 4], want: [[u8; 3]; 4]| {
+        for (i, (got, want)) in got.into_iter().zip(want).enumerate() {
+            assert_near(got, want, (i as u32, 0));
+        }
+    };
+    // The first set, a transform that flips u: green and red swap.
+    let flip_u = [-1.0, 0.0, 1.0, 0.0, 1.0, 0.0];
+    check(
+        quadrants(&shot(0, flip_u, false)),
+        [green, red, white, blue],
+    );
+    // The second set, mirrored left to right, untransformed: the same swap.
+    let identity = jstream_media::model::UV_IDENTITY;
+    check(
+        quadrants(&shot(1, identity, true)),
+        [green, red, white, blue],
+    );
+    // The second set read back through the flip: upright again.
+    check(quadrants(&shot(1, flip_u, true)), [red, green, blue, white]);
 }
 
 /// ADR-0177 decision 1: a model another thread uploaded for a compositor draws as one
@@ -487,7 +559,7 @@ fn golden_model_one_uploaded_on_another_thread_draws_the_same() {
         .model(Material::default())
         .expect("the plane builds");
     let material = Material {
-        base_color_texture: Some(TextureRef { texture: 0 }),
+        base_color_texture: Some(TextureRef::new(0)),
         unlit: true,
         ..plane.materials()[0].clone()
     };
@@ -1501,7 +1573,7 @@ fn golden_model_a_normal_map_tilts_the_same_way_mirrored_and_from_behind() {
         Model::new(
             plane.primitives().to_vec(),
             vec![Material {
-                normal_texture: Some(TextureRef { texture: 0 }),
+                normal_texture: Some(TextureRef::new(0)),
                 ..plane.materials()[0].clone()
             }],
             vec![normals],
@@ -2657,10 +2729,11 @@ fn golden_model_a_draw_drives_its_materials_by_name_and_only_for_itself() {
 
 #[test]
 fn a_material_drive_adds_within_ranges_and_nothing_when_it_adds_nothing() {
-    let values = [
+    let mut values = [0.0; super::MATERIAL_VALUES];
+    values[..24].copy_from_slice(&[
         0.5, 0.5, 0.5, 1.0, 2.0, 1.0, 0.0, 0.0, 0.3, 0.6, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         0.0, 0.0, 1.0, 1.0, 0.0, 0.0,
-    ];
+    ]);
     assert_eq!(super::driven_values(&values, "a", &[]), None);
     let drive = |d: super::MaterialDrive<'static>| {
         super::driven_values(&values, "a", &[d]).expect("it drives")
@@ -4436,14 +4509,14 @@ fn golden_model_textures_are_block_compressed_but_normal_maps() {
         .model(Material::default())
         .expect("the plane builds");
     let textured = |base: usize| Material {
-        base_color_texture: Some(TextureRef { texture: base }),
+        base_color_texture: Some(TextureRef::new(base)),
         unlit: true,
         ..plane.materials()[0].clone()
     };
     let materials = vec![
         Material {
-            metallic_roughness_texture: Some(TextureRef { texture: 2 }),
-            normal_texture: Some(TextureRef { texture: 3 }),
+            metallic_roughness_texture: Some(TextureRef::new(2)),
+            normal_texture: Some(TextureRef::new(3)),
             ..textured(0)
         },
         textured(1),
@@ -4522,7 +4595,7 @@ fn a_texture_short_of_memory_is_uploaded_without_its_largest_levels() {
         .model(Material::default())
         .expect("the plane builds");
     let textured = Material {
-        base_color_texture: Some(TextureRef { texture: 0 }),
+        base_color_texture: Some(TextureRef::new(0)),
         unlit: true,
         ..plane.materials()[0].clone()
     };

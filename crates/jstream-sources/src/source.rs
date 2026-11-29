@@ -188,6 +188,13 @@ pub trait Source: Send {
         None
     }
 
+    /// What of its file the source loaded but doesn't show, said for a person to read
+    /// ("cameras and lights are not drawn"), so a partial load isn't silent.
+    /// `None` (the default) when it shows the whole file, and for every kind without one.
+    fn warning(&self) -> Option<String> {
+        None
+    }
+
     /// The light this source puts where an item places it (ADR-0143 decision 1), for
     /// the `light` kind, whose [`frame`](Self::frame) is a transparent pixel. `None`
     /// (the default) for every other kind.
@@ -484,7 +491,10 @@ impl AssetRoots {
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > max_bytes {
             return Err(SourceError::TooLarge {
                 path: path.to_owned(),
-                what: format!("the file is over {max_bytes} bytes"),
+                what: format!(
+                    "the file is over {}, the most a file may be",
+                    size_text(max_bytes)
+                ),
             });
         }
         Ok(bytes)
@@ -532,6 +542,23 @@ impl AssetRoots {
         let base = base.canonicalize().map_err(read_err(path))?;
         Ok(Some(base))
     }
+}
+
+/// `bytes` for a person to read: in MiB from one up, else in bytes.
+pub(crate) fn size_text(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    if bytes >= MIB {
+        mib_text(bytes)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+/// `bytes` in MiB to one decimal, rounded to nearest, in whole-number arithmetic.
+pub(crate) fn mib_text(bytes: u64) -> String {
+    const MIB: u128 = 1024 * 1024;
+    let tenths = (u128::from(bytes) * 10 + MIB / 2) / MIB;
+    format!("{}.{} MiB", tenths / 10, tenths % 10)
 }
 
 fn read_err(path: &str) -> impl Fn(std::io::Error) -> SourceError + '_ {
@@ -788,6 +815,15 @@ mod reference_tests {
 mod tests {
     use super::{Opened, check_opened};
     use std::fs::{self, File};
+
+    #[test]
+    fn sizes_read_in_mib_to_one_decimal() {
+        assert_eq!(super::size_text(512), "512 bytes");
+        assert_eq!(super::size_text(1024 * 1024), "1.0 MiB");
+        assert_eq!(super::size_text(1024 * 1024 * 3 / 2), "1.5 MiB");
+        assert_eq!(super::mib_text(536_870_912), "512.0 MiB");
+        assert_eq!(super::mib_text(1024 * 1024 * 99 / 100), "1.0 MiB");
+    }
 
     // The race itself can't be timed in a test, so this checks its two outcomes: the
     // file opened before a swap is compared with what the path names after it.
