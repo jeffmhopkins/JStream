@@ -1,6 +1,6 @@
 //! `cargo xtask`: repository automation.
 //!
-//! Docs: docs/ARCHITECTURE.md#repo-layout, docs/DOCS.md#bootstrap, docs/DOCS.md#governance, docs/DOCS.md#dependency-lint, docs/ARCHITECTURE.md#packaging, docs/adr/0095-browser-helper-on-linux.md, apps/jstream-daemon/README.md#receiver-e2e, xtask/perf/README.md#runner, xtask/perf/README.md#scenes, xtask/perf/README.md#thresholds
+//! Docs: docs/ARCHITECTURE.md#repo-layout, docs/DOCS.md#bootstrap, docs/DOCS.md#governance, docs/DOCS.md#dependency-lint, docs/ARCHITECTURE.md#packaging, docs/adr/0095-browser-helper-on-linux.md, apps/jstream-daemon/README.md#receiver-e2e, xtask/perf/README.md#runner, xtask/perf/README.md#scenes, xtask/perf/README.md#thresholds, xtask/perf/README.md#models
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -89,6 +89,14 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        Some("perf3d") => match perf::models::run(&args[1..], &root) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("xtask perf3d: {e:#}");
+                ExitCode::from(2)
+            }
+        },
         _ => {
             eprintln!("usage: cargo xtask <command>\n\ncommands:");
             for (name, what) in [
@@ -138,6 +146,10 @@ fn main() -> ExitCode {
                 (
                     "perf",
                     "the perf suite: stress scenes read through profile.get (xtask/perf/README.md)",
+                ),
+                (
+                    "perf3d",
+                    "the 3D benchmark: a generated model scene through its rendering switches (xtask/perf/README.md#models)",
                 ),
             ] {
                 eprintln!("  {name:<15} {what}");

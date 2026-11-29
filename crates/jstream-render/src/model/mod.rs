@@ -467,11 +467,7 @@ fn linear_to_srgb(c: f32) -> f32 {
 
 /// `values` as the bytes of a uniform, on the stack.
 fn material_bytes(values: &[f32; MATERIAL_VALUES]) -> [u8; MATERIAL_VALUES * 4] {
-    let mut out = [0u8; MATERIAL_VALUES * 4];
-    for (chunk, v) in out.chunks_exact_mut(4).zip(values) {
-        chunk.copy_from_slice(&v.to_le_bytes());
-    }
-    out
+    bytemuck::cast(*values)
 }
 
 /// The texels of a `size` target that a model with `bounds` can cover when drawn through
@@ -1533,7 +1529,7 @@ impl UploadKit {
             ];
             let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-model-material"),
-                contents: &f32_bytes(&values),
+                contents: f32_bytes(&values),
                 // Written again when a draw drives it (ADR-0171 decision 4).
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
@@ -1677,14 +1673,10 @@ impl ModelRuntime {
             let (bytes, changes) = &mut *posed;
             // The same pose again writes nothing, so a layer drawn of it can be kept
             // (ADR-0246).
-            let same = bytes.len() == palette.len() * 64
-                && bytes
-                    .chunks_exact(4)
-                    .zip(palette.iter().flatten())
-                    .all(|(was, v)| was == v.to_le_bytes());
-            if !same {
+            let now: &[u8] = bytemuck::cast_slice(palette);
+            if bytes.as_slice() != now {
                 bytes.clear();
-                bytes.extend(palette.iter().flatten().flat_map(|v| v.to_le_bytes()));
+                bytes.extend_from_slice(now);
                 *changes += 1;
                 gpu.queue.write_buffer(buffer, 0, bytes);
             }
@@ -1901,7 +1893,7 @@ impl ModelRuntime {
                     .device
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("jstream-render-model-live-material"),
-                        contents: &f32_bytes(&values),
+                        contents: f32_bytes(&values),
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     });
                 let mut entries = vec![
@@ -2005,7 +1997,7 @@ impl ModelRuntime {
         ];
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("jstream-render-card-material"),
-            contents: &f32_bytes(&values),
+            contents: f32_bytes(&values),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let picture = card
@@ -2419,7 +2411,7 @@ impl ModelRuntime {
             let mut asked = std::mem::take(&mut self.asked);
             asked.fill(
                 (model, draw, owner),
-                (&frame, maps, chains.map(|chain| chain.is_some())),
+                (f32_bytes(&frame), maps, chains.map(|chain| chain.is_some())),
                 self.samples,
             );
             asked.hold(target, view_depth.map(|(depth, _)| depth), &how);
@@ -2479,7 +2471,7 @@ impl ModelRuntime {
             .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        gpu.queue.write_buffer(&self.frame, 0, &frame);
+        gpu.queue.write_buffer(&self.frame, 0, f32_bytes(&frame));
         // This draw's material drives (ADR-0171 decision 4), and the last draw's put
         // back: each draw submits on its own, so a write lands before its draw only.
         // A material with a live texture binds its own uniform (ADR-0107 decision 5),
@@ -2863,7 +2855,7 @@ impl ModelRuntime {
         );
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        gpu.queue.write_buffer(&self.frame, 0, &frame);
+        gpu.queue.write_buffer(&self.frame, 0, f32_bytes(&frame));
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -3880,7 +3872,7 @@ fn frame_bytes(
     lights: Option<&SceneLighting>,
     (shadows, environment, cut, probe): FrameTail<'_>,
     opacity: f32,
-) -> Vec<u8> {
+) -> Vec<f32> {
     let mut values = Vec::with_capacity((FRAME_BYTES / 4) as usize);
     values.extend(clip.iter().flatten());
     values.extend(solid.view_matrix().iter().flatten());
@@ -3929,7 +3921,7 @@ fn frame_bytes(
     // scene pass passes the item's own.
     values.extend([opacity, 0.0, 0.0, 0.0]);
     values.resize((FRAME_BYTES / 4) as usize, 0.0);
-    f32_bytes(&values)
+    values
 }
 
 /// Whether the viewer sees the side of `solid`'s `z = 0` plane its normal points to:
@@ -4007,8 +3999,10 @@ fn floor_cut(floor: Option<f32>, view: Option<&jstream_protocol::CameraView>) ->
     [right[1], down[1], -forward[1], at].map(|c| c as f32)
 }
 
-fn f32_bytes(values: &[f32]) -> Vec<u8> {
-    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+/// `values` as the bytes the GPU reads, without a copy. Every target JStream builds for
+/// is little-endian, as WGSL's buffers are, so native order is the wire order.
+fn f32_bytes(values: &[f32]) -> &[u8] {
+    bytemuck::cast_slice(values)
 }
 
 const IDENTITY_MAT4: rig::Mat4 = [
@@ -4021,14 +4015,9 @@ fn pose_bind(
     layout: &wgpu::BindGroupLayout,
     palette: &[rig::Mat4],
 ) -> (wgpu::Buffer, wgpu::BindGroup) {
-    let bytes: Vec<u8> = palette
-        .iter()
-        .flatten()
-        .flat_map(|v| v.to_le_bytes())
-        .collect();
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("jstream-render-model-pose"),
-        contents: &bytes,
+        contents: bytemuck::cast_slice(palette),
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     });
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {

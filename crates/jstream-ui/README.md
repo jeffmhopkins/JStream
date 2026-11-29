@@ -393,7 +393,7 @@ Contents ([Design](#design) explains the choices):
   show from `studio.get`'s `show`, kept current by `show.changed`.
 - **Settings** (`settings.rs`): `Settings`, the application settings dialog File ›
   Settings…, Video settings… and Plugins… open, with its pages (`SettingsPage`: General,
-  Video, 3D rendering, Audio, Plugins, Devices)
+  Video, 3D rendering, Audio, JTunnel, Keys & MIDI, Plugins, Devices)
   listed on the left, and `SettingsDialog`, the shell's context that opens it on a page.
   The window keeps the Video page's draft, and its footer reads Cancel and Save while
   Video is shown or holds a change, and Close otherwise: every other page applies each
@@ -442,10 +442,14 @@ Contents ([Design](#design) explains the choices):
   (list and revoke devices, and Pair a device…, whose `PairDialog` shows the code), `NetworkAccessSetting`, the desktop app's "Allow devices on my
   network" switch above it with "Let devices find JStream on my network" under it, and the calls behind them, tested natively against `MockEngine` and a
   stub that answers them as the server does.
-- **JTunnel** (`jtunnel.rs`): `JtunnelSettingView`, the desktop app's "Receive from
-  JTunnel senders" switch, accepted senders (each with its "Use this sender's state"
-  and "Use this sender's MIDI" checkboxes) and the senders heard on the network
-  (`heard`, `jtunnel.senders`) on the Devices page, and `with_sender`, the add row's
+- **JTunnel** (`jtunnel.rs`): `JtunnelPage`, the Settings dialog's JTunnel page, and on
+  it `JtunnelSettingView`, the desktop app's "Receive from
+  JTunnel senders" switch with the connection under it, accepted senders (each with its "Use this sender's state"
+  and "Use this sender's MIDI" checkboxes, and the live one with whether its audio is arriving) and the senders heard on the network
+  (`heard`, `jtunnel.senders`), then the receiver's statistics (`network`, `profile.get`'s
+  `network` block read every two seconds, kept as two `Readings`; `arrival`, whether a
+  sender's audio is arriving; `input_rows` and `receiver_rows`, the counts as the page
+  lists them), and `JtunnelLink`, the Devices page's row that opens the JTunnel page. Also `with_sender`, the add row's
   check, `with_heard` (accept a heard sender, or move an accepted one to the address it
   is heard at), `with_live` and `JtunnelSetting::live_name` (the one live sender,
   [ADR-0221](../../docs/adr/0221-jtunnel-senders-are-found-on-the-mdns-group-and-one-is-live.md)), and `accepts`, whether a heard sender is on the list, tested natively. The
@@ -892,11 +896,19 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   short caption (X, W, L) sits inside the box before the number, and a drag on it
   scrubs as a drag on the number does. Typed text is sent on Enter or blur, Escape puts the value back, and `−`
   (U+2212) and `,` are read as a minus and a decimal point; ArrowUp and ArrowDown step
-  (Shift a tenth for steps under 1, Ctrl, Meta or Alt ten times). A drag across an
-  unfocused field steps once per 3 px (Shift a tenth, Ctrl four times, per move so a
+  (Shift a tenth for steps under 1, Ctrl, Meta or Alt ten times). A drag across a
+  field steps once per 3 px (Shift a tenth, Ctrl four times, per move so a
   modifier never makes the value jump) and is sent once on release, so it is one edit
   and one undo step; a drag whose release the field never saw ends unsent at the next
-  move with no button held. A field given `live` also hands the dragged value on at
+  move with no button held. A field drags whether or not it has the focus (#1859): only
+  one holding typed text not yet sent keeps the press for its caret and selection. A
+  press on an unfocused field takes neither the focus nor a text selection, and the
+  release blurs the field, so no browser leaves it focused after a drag (WebKit, the
+  macOS app's webview, gave the focus back mid-drag); a press released without a drag
+  focuses an unfocused field with its number selected, for typing, and places the caret
+  in a focused one. The number
+  and its caption are `touch-action: none`, so a pen or a touch drags them rather than
+  panning the panel, which would cancel the drag. A field given `live` also hands the dragged value on at
   most once per animation frame while the drag goes (#1734), then says how it ended
   (released, or lost with its start to put back): the Inspector's box, 3D and crop
   fields send those values as a gesture's `live.set` and the release's batch ends the
@@ -1748,7 +1760,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   ([ADR-0233](../../docs/adr/0233-announce-the-network-listener-on-mdns.md)), shown only
   when the global has `announce` and `setAnnounce`, saves the same way through
   `setAnnounce`, applied at once too; its note says finding JStream lets nothing
-  in. Below them,
+  in. Below them, a JTunnel row whose JTunnel settings… opens the JTunnel page.
+  The JTunnel page holds
   "Receive from JTunnel senders" ([ADR-0123](../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
   decisions 1 and 3), shown only when the global has `jtunnel` and `setJtunnel`: the
   switch, the accepted senders (name and `address:port`, each with a "Use this sender's
@@ -1768,7 +1781,18 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   save. A sender accepted by its name but heard at another address (its DAW moved
   port) has Accept… too, and accepting moves it there. With the receiver off it
   says senders show while receiving is on.
-  Below it, "Control PTZ cameras" (`ptz_cameras.rs`,
+  The page's Receiving section says under the switch whether it receives, which sender is live and
+  whether its audio is arriving (Receiving while its played frames grow between two
+  readings, No audio arriving once they stop, Waiting for audio before any arrive),
+  and the live sender's row shows the same. Its Statistics section, shown in a browser
+  too, lists for each sender the receiver takes its sample rate, latency, lead, clock
+  drift and its frames played, concealed, late and repeated and its restarts, then what
+  the receiver took and turned away (MIDI and state messages, state with its use off or
+  dropped, datagrams from outside the LAN or an unaccepted address, malformed, and
+  unsupported audio), counted since the receiver started; with the receiver off it says
+  there is nothing to count. Outside the desktop app the page says the senders are set
+  in the app on the engine's machine.
+  On the Devices page, below the JTunnel row, "Control PTZ cameras" (`ptz_cameras.rs`,
   [ADR-0209](../../docs/adr/0209-value-bindings-aim-ptz-cameras.md) decision 1), shown
   only when the global has `ptzCameras` and `setPtzCameras`: the switch, the cameras
   (name, address and port, transport and VISCA address, each with Edit and Remove) and

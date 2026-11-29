@@ -199,7 +199,8 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   quotes the plugin's name and says its folder stays; Cancel sends nothing, and Remove
   sends one `plugin.uninstall` and the row goes. The Inspector holds neither
   plugins nor pairing; File › Settings… opens on General, a click or Up and Down move
-  between General, Video, 3D rendering, Audio, Keys & MIDI, Plugins and Devices, and the install dialog opens
+  between General, Video, 3D rendering, Audio, JTunnel, Keys & MIDI, Plugins and Devices (JTunnel, in a
+  browser, says its senders are set in the app and that the mock's receiver is off), and the install dialog opens
   centred over a moved Settings dialog and closes alone on Escape.
 - **Audio plugins** (`clap-plugins.spec.js`): the spec routes the page's WebSocket and
   answers `plugin.clap_scan`, `plugin.clap_rescan` and `kind.list` itself. Add filter
@@ -390,7 +391,13 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   newest `live.set` carries the start, and the release sends `live.cancel` and no commit
   (#1740's review). A drag on Opacity sends `item.set_opacity` live values the same
   way, before the release that commits them in one undoable batch (ADR-0213). The mock
-  engine doesn't implement `scene.set_transitions`, so choosing one isn't run.
+  engine doesn't implement `scene.set_transitions`, so choosing one isn't run. X drags
+  three times running, and its caption once more, with the focus handed back to the
+  input after each drag's blur as WebKit does (#1859): the press doesn't focus it and it
+  isn't focused after a release; a plain click on Y focuses it with its number
+  selected, and typed digits replace it; clicked into, Y still drags and loses the
+  focus, while with typed text in it a drag changes nothing and Escape puts the value
+  back.
 - **Filters** (`filters.spec.js`): with no item selected the panel shows the scene's
   chain; with the Backdrop selected, its title, note, one video chain of its source
   (above the item's effects) with its count and the two rows, Blur struck through; the eye turning Blur on as one edit, a

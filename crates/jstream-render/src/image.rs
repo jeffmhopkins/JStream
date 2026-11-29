@@ -344,6 +344,23 @@ impl Image {
         chain
     }
 
+    /// About how many bytes the textures made for this image take besides its own: its
+    /// mip chains and their panoramas' blurred levels ([`texture_bytes`] each). For
+    /// the GPU memory log.
+    pub(crate) fn attached_bytes(&self) -> u64 {
+        let chains = self.mips.lock().unwrap_or_else(PoisonError::into_inner);
+        chains
+            .iter()
+            .map(|chain| {
+                texture_bytes(&chain.whole.0)
+                    + chain
+                        .blurred
+                        .get()
+                        .map_or(0, |blurred| texture_bytes(&blurred.whole.0))
+            })
+            .sum()
+    }
+
     /// How many times the image's mip chains were built in all, 0 without one.
     #[cfg(test)]
     pub(crate) fn mip_builds(&self) -> u64 {

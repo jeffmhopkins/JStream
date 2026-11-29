@@ -889,6 +889,9 @@ button.sm, .panel button.sm { height: 24px; padding: 0 8px; border-radius: 5px; 
   border: none;
   background: none;
   text-align: right;
+  /* A pen or a touch drags the number rather than panning the panel, which would cancel
+     the drag (#1859). */
+  touch-action: none;
 }
 .stepper input:focus-visible { outline: none; }
 .stepper .unit { padding: 0 6px 0 2px; color: var(--faint); font-size: 11px; }
@@ -917,7 +920,7 @@ button.sm, .panel button.sm { height: 24px; padding: 0 8px; border-radius: 5px; 
 .panel-inspector .motion-row > .field-grid > .number-field:not(.inline) .stepper { max-width: 104px; }
 .panel-inspector .fold-body > label.check { margin-left: calc(88px + 8px); }
 .panel-inspector .stepper, .panel-inspector .select-field select { height: 28px; }
-.number-field.inline .field-label.prefix { padding-left: 7px; cursor: ew-resize; user-select: none; }
+.number-field.inline .field-label.prefix { padding-left: 7px; cursor: ew-resize; user-select: none; touch-action: none; }
 .slider-number { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .slider-number input[type="range"] { flex: 1 1 auto; min-width: 0; }
 .slider-number .number-field { flex: none; width: 72px; }
@@ -3344,3 +3347,16 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .show-track-linked .show-track-head { cursor: default; }
 .show-au.show-linked { opacity: 0.8; border-style: dashed; }
 .show-au.show-linked .show-link { font-style: normal; margin-right: 4px; font-size: 10px; }
+
+/* Settings › JTunnel (jtunnel.rs): the connection line, each sender's arrival, and the
+   receiver's counts as label and value pairs. */
+.jtunnel-connection { margin: 0; font-size: 12px; }
+.jtunnel-arrival { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.jtunnel-arrival[data-arrival="receiving"] { color: var(--ok); border-color: currentColor; }
+.jtunnel-arrival[data-arrival="quiet"] { color: var(--warn); border-color: currentColor; }
+.jtunnel-input { display: grid; gap: 6px; margin: 0 0 10px; }
+.jtunnel-input-head { display: flex; align-items: center; gap: 8px; }
+.jtunnel-stats { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
+.jtunnel-stats dt { color: var(--muted); }
+.jtunnel-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+.jtunnel-link button { margin-top: 8px; }

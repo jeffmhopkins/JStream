@@ -60,8 +60,9 @@ jobs:
       # The browser source's CEF backend and helper on Linux (ADR-0095), and the daemon's
       # and the desktop app's wiring of them (ADR-0158), type-checked against
       # cef-dll-sys's bundled bindings without downloading CEF (`dox`); the browser-linux
-      # job below builds them for real.
-      - run: cargo clippy -p jstream-browser -p jstream-browser-helper -p jstream-daemon -p jstream-desktop --all-targets --features jstream-browser/dox,jstream-browser/fake,jstream-browser-helper/dox,jstream-daemon/dox,jstream-desktop/dox --locked -- -D warnings
+      # job below builds them for real. The daemon's `heap-stats` (its perf runs' heap
+      # counters, which only the perf3d workflow builds) is linted here too.
+      - run: cargo clippy -p jstream-browser -p jstream-browser-helper -p jstream-daemon -p jstream-desktop --all-targets --features jstream-browser/dox,jstream-browser/fake,jstream-browser-helper/dox,jstream-daemon/dox,jstream-daemon/heap-stats,jstream-desktop/dox --locked -- -D warnings
 
   test:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
