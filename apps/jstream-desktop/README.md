@@ -319,7 +319,7 @@ folder, and its log `logs\cef.log`.
   closes the listener at once, ending the devices' sessions, and keeps the paired
   devices, which work again when it is turned back on: revoke them on the same page to
   end their access for good.
-- **JTunnel senders.** Settings › Devices › "Receive from JTunnel senders" (off until
+- **JTunnel senders.** Settings › JTunnel › "Receive from JTunnel senders" (off until
   turned on) and its list of accepted senders, each a tunnel name and the address and
   port it sends from (`192.168.1.5:9000`, a private IPv4 address), save `jtunnel.json`
   in the data folder and apply at once, with no restart. Several senders may be accepted, but one is
@@ -334,7 +334,8 @@ folder, and its log `logs\cef.log`.
   sender's MIDI" is ticked, as `--jtunnel-midi` does (off by default,
   [ADR-0207](../../docs/adr/0207-mute-actions-and-held-triggers.md)), and lists the
   senders that answer on the network, each not yet accepted with Accept…, which asks
-  before adding it (so turning it on with no sender is how to find the first one). The page shows why a sender was refused, and the log names the
+  before adding it (so turning it on with no sender is how to find the first one). The page shows why a sender was refused, whether the live sender's audio is
+  arriving, and the receiver's counts (concealed, late, malformed, restarts and the rest), and the log names the
   senders at start.
 - **PTZ controllers.** Settings › Devices › "Accept a PTZ controller" (off until turned
   on), its endpoints (an address and port of this machine on the LAN, a transport, a

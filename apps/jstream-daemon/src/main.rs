@@ -22,6 +22,9 @@ mod args;
 // Windows runs it at startup; its decision is tested everywhere.
 #[cfg(any(windows, test))]
 mod components;
+// The perf runs' heap counters (`cargo xtask perf3d`): never in a shipped build.
+#[cfg(feature = "heap-stats")]
+mod heap;
 mod logs;
 mod register;
 mod serve;
@@ -269,6 +272,8 @@ fn run(mut options: Options) -> Result<(), Failure> {
     // share it.
     let secrets = Secrets::new();
     init_logging(&logs, filter, &secrets)?;
+    #[cfg(feature = "heap-stats")]
+    heap::start();
     #[cfg(windows)]
     check_media_foundation()?;
     #[cfg(windows)]
