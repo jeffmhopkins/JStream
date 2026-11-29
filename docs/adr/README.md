@@ -270,5 +270,4 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0274](0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md) | A model reads its second texture coordinates and texture transforms | accepted | agent |  |
 | [ADR-0275](0275-a-model-takes-its-morph-targets-default-weights.md) | A model takes its morph targets' default weights | accepted | agent |  |
 | [ADR-0276](0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md) | Audio devices are sources, and JTunnel audio plays like a device | accepted | agent |  |
-| [ADR-0277](0277-gpu-allocator-blocks-of-8-to-16-mib.md) | Every device suballocates from GPU memory blocks of 8 to 16 MiB | accepted | agent |  |
 <!-- @generated end adr-index -->

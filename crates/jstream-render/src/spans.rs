@@ -4,11 +4,15 @@
 //! The drawer opens a frame ([`Compositor::begin_gpu_frame`](crate::Compositor::begin_gpu_frame))
 //! and names the unit each stretch of its work belongs to
 //! ([`Compositor::gpu_unit`](crate::Compositor::gpu_unit)). While a frame is open and a
-//! unit named, every submit of the compositor's own work goes with two empty compute
-//! passes, one in a command buffer before the work and one after, each writing a
-//! timestamp ([`Gpu::submit_work`](crate::gpu::Gpu::submit_work)): the GPU runs a submit's
-//! command buffers in order, so the span between them is the GPU running that work,
-//! without the time it sat idle waiting for the drawing thread. Closing the frame
+//! unit named, every submit of the compositor's own work is bracketed by two empty
+//! compute passes in its own command buffer, one before the work and one after, each
+//! writing a timestamp ([`Gpu::work_encoder`](crate::gpu::Gpu::work_encoder) opens the
+//! encoder with the first, [`Gpu::submit_work`](crate::gpu::Gpu::submit_work) closes it
+//! with the second): the GPU runs the buffer in order, so the span between them is the
+//! GPU running that work, without the time it sat idle waiting for the drawing thread.
+//! They ride in the work's buffer rather than in buffers of their own because each
+//! command buffer takes an encoder, and the device keeps every encoder it ever made in a
+//! pool, each holding the most commands it once recorded (#1916). Closing the frame
 //! ([`Compositor::end_gpu_frame`](crate::Compositor::end_gpu_frame)) resolves its
 //! timestamps into a buffer, copies them to a mappable one in the same submit and maps
 //! it; they are read a frame or two on, without waiting
@@ -101,11 +105,8 @@ pub(crate) struct Span {
 
 impl Span {
     /// Records the write of its `which` (0, before the work, or 1, after it) timestamp
-    /// into a command buffer of its own.
-    pub(crate) fn stamp(&self, device: &wgpu::Device, which: u32) -> wgpu::CommandBuffer {
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("jstream-render span"),
-        });
+    /// into `encoder`, the work's own (`Gpu::work_encoder`), as an empty compute pass.
+    pub(crate) fn stamp(&self, encoder: &mut wgpu::CommandEncoder, which: u32) {
         drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("jstream-render span"),
             timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
@@ -114,7 +115,6 @@ impl Span {
                 end_of_pass_write_index: None,
             }),
         }));
-        encoder.finish()
     }
 }
 

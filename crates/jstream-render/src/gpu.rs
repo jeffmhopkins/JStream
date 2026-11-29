@@ -228,20 +228,57 @@ pub(crate) fn count_submit() {
     SUBMITS.set(SUBMITS.get().saturating_add(1));
 }
 
+/// A command encoder for the compositor's own work, from [`Gpu::work_encoder`], which
+/// [`Gpu::submit_work`] submits. While the drawer times a unit (`spans.rs`), it opens
+/// with the write of its span's first timestamp and the submit closes it with the
+/// second, so the span rides in the work's own command buffer: every encoder a frame
+/// uses is one more the device keeps in its pool, each holding the most commands it
+/// ever recorded (#1916), so a span costs no encoders of its own.
+pub(crate) struct WorkEncoder {
+    encoder: wgpu::CommandEncoder,
+    span: Option<crate::spans::Span>,
+}
+
+impl std::ops::Deref for WorkEncoder {
+    type Target = wgpu::CommandEncoder;
+
+    fn deref(&self) -> &wgpu::CommandEncoder {
+        &self.encoder
+    }
+}
+
+impl std::ops::DerefMut for WorkEncoder {
+    fn deref_mut(&mut self) -> &mut wgpu::CommandEncoder {
+        &mut self.encoder
+    }
+}
+
 impl Gpu {
-    /// Submits `work`, a command buffer of the compositor's own, bracketed by the
-    /// timestamps of a span while the drawer times a unit (`spans.rs`). The caller holds
-    /// the submit lock, as for any submit.
-    pub(crate) fn submit_work(&self, work: wgpu::CommandBuffer) -> wgpu::SubmissionIndex {
-        count_submit();
-        match self.spans.span() {
-            Some(span) => self.queue.submit([
-                span.stamp(&self.device, 0),
-                work,
-                span.stamp(&self.device, 1),
-            ]),
-            None => self.queue.submit([work]),
+    /// An encoder for work [`Self::submit_work`] will submit, labelled `label`. Make it
+    /// right before recording the work: the span it times belongs to the unit (and part)
+    /// the drawer names now. One dropped unsubmitted leaves its span unwritten, which
+    /// reads as no time.
+    pub(crate) fn work_encoder(&self, label: &str) -> WorkEncoder {
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+        let span = self.spans.span();
+        if let Some(span) = &span {
+            span.stamp(&mut encoder, 0);
         }
+        WorkEncoder { encoder, span }
+    }
+
+    /// Submits `work`, an encoder from [`Self::work_encoder`], closing the span it
+    /// opened with, if any (`spans.rs`). The caller holds the submit lock, as for any
+    /// submit.
+    pub(crate) fn submit_work(&self, work: WorkEncoder) -> wgpu::SubmissionIndex {
+        count_submit();
+        let WorkEncoder { mut encoder, span } = work;
+        if let Some(span) = &span {
+            span.stamp(&mut encoder, 1);
+        }
+        self.queue.submit([encoder.finish()])
     }
 
     pub(crate) fn open(options: OpenOptions) -> Result<Self, RenderError> {
