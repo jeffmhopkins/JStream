@@ -1061,6 +1061,37 @@ fn render_into_refuses_a_bad_target() {
     ));
 }
 
+/// A view depth (a light's shadow map, 2048 texels square in a scene) makes no backdrop
+/// and no scene depth at its size, since its pass reads neither: the backdrop only
+/// grows, so one made at a shadow map's size stayed after shadows went off (#1896).
+#[test]
+fn a_view_depth_leaves_the_scene_targets_at_the_canvas_size() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    compositor.set_blending(jstream_protocol::Blending::Srgb);
+    let scene = |side: u32| Scene {
+        canvas: FrameSize::new(side, side).expect("invariant: non-zero"),
+        background: Color::TRANSPARENT,
+        items: &[],
+    };
+    let colour = compositor.layer(8, 8).expect("layer");
+    compositor
+        .render_into(&scene(8), &colour)
+        .expect("a layer takes a scene");
+    let held = (compositor.backdrop_size(), compositor.held_scene_depths());
+    assert_eq!(held.0, Some((8, 8)), "an sRGB composite reads a backdrop");
+    let map = compositor.depth_layer(64, 64).expect("depth layer");
+    compositor
+        .render_view_depth(&scene(64), &map)
+        .expect("a depth layer takes a view depth");
+    assert_eq!(
+        (compositor.backdrop_size(), compositor.held_scene_depths()),
+        held
+    );
+}
+
 /// A depth layer has one channel, takes only the depth draws, and a colour layer takes
 /// none of them.
 #[test]
