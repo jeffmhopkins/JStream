@@ -1595,7 +1595,9 @@ fn a_media_file_shown_again_by_item_show_restarts() {
     // the frame slot, with no plan (ADR-0117 §3).
     let plans = engine.plans();
     clock.advance(250);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Real time, for a heavily loaded runner, as above (#1909: an Ubuntu run of 440 s
+    // missed a 5 s deadline). A pass takes milliseconds.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while shown(&engine, "video") != Some(FakeClip::pixel(2))
         && std::time::Instant::now() < deadline
     {
