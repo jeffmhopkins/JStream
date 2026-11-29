@@ -224,5 +224,5 @@ An unknown key or state fails, so a typo can't turn a check off. `--write-baseli
 keeps its `[tolerance]` and `[leak]`; rewrite it from a run on the runner the job uses
 (the job's `report.json` artifact holds the numbers) when a change moves them on
 purpose. The `perf-3d` job in `.github/workflows/perf3d.yml` runs `--check` on `main`,
-on demand, and on a ready PR into `main` that touches what draws 3D, and puts the
-summary in the job summary.
+on demand, and on a ready PR into `main` that touches what draws 3D and carries the
+`bench` label, and puts the summary in the job summary.
