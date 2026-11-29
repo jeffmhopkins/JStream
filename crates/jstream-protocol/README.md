@@ -2424,8 +2424,8 @@ Queries read and never change `rev`. Those that read the collection state carry 
   format its kind doesn't read (a 3D model in FBX, OBJ or Blender's format names that
   format and the glTF 2.0 the model source reads), corrupt or cut short, or past a limit
   (the value and the limit both given). It shows nothing until a change of its settings
-  starts it again. A source that shows its file only in part (a model whose morph
-  targets or cameras JStream doesn't read) reports what it leaves out as `warning`. Both
+  starts it again. A source that shows its file only in part (a model whose
+  cameras or lights JStream doesn't read) reports what it leaves out as `warning`. Both
   are omitted when there is nothing to say, and `warning` while `error` is given.
 - `filter.assets` (since 0.205): every file the collection's video filters read (an
   `apply_lut`'s table, a mask's image), on or off, as `FilterAsset`s ordered by path,

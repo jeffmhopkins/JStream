@@ -1128,7 +1128,15 @@ position, its normal turned by that matrix's cofactors (its inverse transpose ti
 determinant, whose sign keeps the normal outward) and its tangent by the matrix, so
 every draw of it (its layer, a view depth, a shadow map) takes the same pose. A
 blended primitive sorts by the middle of its rest pose
-(`golden_model_a_pose_turns_a_rigged_model_on_the_gpu`). `model.wgsl`
+(`golden_model_a_pose_turns_a_rigged_model_on_the_gpu`). The palette holds a rig's
+morph weights after its slots, sixteen to a matrix, and bind group 2 has a second
+buffer of morph deltas ([ADR-0278](../../docs/adr/0278-a-model-plays-its-animated-morph-weights.md)):
+a primitive whose targets a clip's weights blend in binds its own (a header of its
+target count, vertex count and first weight, then each target's position, normal and
+tangent deltas as three `vec4` a vertex), and every other draw binds one shared buffer
+of no targets. Before skinning, `vs` adds each target's deltas times its weight to the
+vertex (by `vertex_index`) and makes its normal and tangent unit again
+(`golden_model_morph_weights_reshape_a_rigged_model_on_the_gpu`). `model.wgsl`
 shades glTF's metallic-roughness model (GGX, Smith, Schlick; Karis's environment fit)
 under the studio rig, fixed to the viewing frame, or unlit.
 

@@ -11,7 +11,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use super::rig::{self, Mat4};
+use super::rig::Mat4;
 use super::{AlphaMode, Model};
 
 /// Triangles in a leaf of the hierarchy.
@@ -80,7 +80,7 @@ impl Model {
     /// points out of, and a placement that mirrors the model doesn't change which side
     /// that is: the renderer draws a mirrored model's outward faces too.
     ///
-    /// `palette` poses a rigged model (its rig's slots, as [`rig::skin`] reads them);
+    /// `palette` poses a rigged model (its rig's slots, as [`super::rig::skin`] reads them);
     /// `None`, or the rig's rest palette, keeps the rest pose, which is searched through
     /// a hierarchy built on a thread of its own the first time it is asked (tens of
     /// milliseconds for a few hundred thousand triangles), so the caller, a render
@@ -137,10 +137,8 @@ impl Model {
             }
             let double = self.materials[p.material].double_sided;
             for t in p.indices.chunks_exact(3) {
-                let corners = [t[0], t[1], t[2]].map(|i| {
-                    let v = &p.vertices[i as usize];
-                    rig::skin(palette, v.joints, v.weights, v.position)
-                });
+                let corners =
+                    [t[0], t[1], t[2]].map(|i| p.posed(i as usize, palette, self.rig.as_deref()));
                 if let Some(at) = ray.meets(corners, double)
                     && nearest.is_none_or(|n| at < n)
                 {
@@ -242,10 +240,8 @@ impl Bvh {
         let mut triangles = Vec::with_capacity(model.triangles());
         for p in &model.primitives {
             for t in p.indices.chunks_exact(3) {
-                let corners = [t[0], t[1], t[2]].map(|i| {
-                    let v = &p.vertices[i as usize];
-                    rig::skin(&rest, v.joints, v.weights, v.position)
-                });
+                let corners =
+                    [t[0], t[1], t[2]].map(|i| p.posed(i as usize, &rest, model.rig.as_deref()));
                 triangles.push(Triangle {
                     corners,
                     material: p.material as u32,
@@ -403,6 +399,7 @@ mod tests {
             indices: vec![0, 1, 2, 0, 2, 3],
             material,
             names: Vec::new(),
+            morph: None,
         }
     }
 

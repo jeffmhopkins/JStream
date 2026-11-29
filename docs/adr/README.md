@@ -270,4 +270,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0274](0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md) | A model reads its second texture coordinates and texture transforms | accepted | agent |  |
 | [ADR-0275](0275-a-model-takes-its-morph-targets-default-weights.md) | A model takes its morph targets' default weights | accepted | agent |  |
 | [ADR-0276](0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md) | Audio devices are sources, and JTunnel audio plays like a device | accepted | agent |  |
+| [ADR-0278](0278-a-model-plays-its-animated-morph-weights.md) | A model plays its animated morph weights | accepted | agent |  |
 <!-- @generated end adr-index -->

@@ -969,7 +969,7 @@ fn a_model_over_its_memory_by_textures_names_the_texture_size_setting() {
 }
 
 /// glTF 2.0 §3.7.2.2 (ADR-0275): a primitive's morph targets are blended in by the
-/// node's weights, else the mesh's; an animation of them is listed as ignored.
+/// node's weights, else the mesh's.
 #[test]
 fn morph_targets_take_their_default_weights() {
     let (mut doc, mut bin) = triangle(json!({}), true);
@@ -1019,9 +1019,27 @@ fn morph_targets_take_their_default_weights() {
     assert!(err.0.contains("morph target"), "{err:?}");
 }
 
-#[test]
-fn an_animation_of_morph_weights_is_listed_as_ignored() {
-    let (mut doc, mut bin) = triangle(json!({}), true);
+/// The highest point of `model`'s first primitive under `palette` (the scene's y is
+/// down: the most negative y).
+fn top_under(model: &Model, palette: &[jstream_media::model::rig::Mat4]) -> f32 {
+    let p = &model.primitives()[0];
+    (0..p.vertices.len())
+        .map(|i| p.posed(i, palette, model.rig().map(|r| &**r))[1])
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// A triangle whose top vertex one morph target raises by 1, with an animation that
+/// moves its weight from 0 to 1 over a second; `with_normals` as [`triangle`] has it.
+fn blinking_triangle(with_normals: bool) -> (Value, Vec<u8>) {
+    let (mut doc, mut bin) = triangle(json!({}), with_normals);
+    let delta = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC3" }),
+    );
+    doc["meshes"][0]["primitives"][0]["targets"] = json!([{ "POSITION": delta }]);
+    doc["meshes"][0]["weights"] = json!([0.25]);
     let times = add_accessor(
         &mut doc,
         &mut bin,
@@ -1035,11 +1053,99 @@ fn an_animation_of_morph_weights_is_listed_as_ignored() {
         json!({ "componentType": 5126, "count": 2, "type": "SCALAR" }),
     );
     doc["animations"] = json!([{
+        "name": "blink",
         "channels": [{ "sampler": 0, "target": { "node": 0, "path": "weights" } }],
         "samplers": [{ "input": times, "output": values }],
     }]);
-    let (_, ignored) = load_glb(&doc, &bin).expect("loads");
-    assert!(ignored.0.contains("morph target animations"), "{ignored:?}");
+    (doc, bin)
+}
+
+/// ADR-0278: a node whose weights an animation moves keeps its morph targets apart: its
+/// vertices hold the shape with no weight, its rest pose takes its default weights, and
+/// its clip blends the targets in as it plays.
+#[test]
+fn an_animation_of_morph_weights_blends_the_targets_as_it_plays() {
+    for with_normals in [true, false] {
+        let (doc, bin) = blinking_triangle(with_normals);
+        let (model, ignored) = load_glb(&doc, &bin).expect("loads");
+        assert!(ignored.0.is_empty(), "{ignored:?}");
+        let rig = model.rig().expect("rigged");
+        assert_eq!(rig.morphs().len(), 1);
+        assert_eq!(rig.morphs()[0].rest, vec![0.25]);
+        let p = &model.primitives()[0];
+        let morph = p.morph.as_ref().expect("kept apart");
+        assert_eq!(morph.targets, 1);
+        assert_eq!(morph.deltas.len(), p.vertices.len());
+        // The vertices hold the base shape; the rest pose takes the mesh's weight.
+        let base = p
+            .vertices
+            .iter()
+            .map(|v| v.position[1])
+            .fold(f32::INFINITY, f32::min);
+        assert_eq!(base, -1.0);
+        assert_eq!(top_under(&model, &rig.rest()), -1.25);
+        let clip = rig.clip("blink").expect("the clip");
+        assert_eq!(top_under(&model, &rig.pose(clip, 0.5)), -1.5);
+        assert_eq!(top_under(&model, &rig.pose(clip, 1.0)), -2.0);
+    }
+}
+
+/// A weights channel on a node whose mesh has no morph targets moves nothing, and a
+/// node no animation's weights move takes its default weights at load, rigged or not.
+#[test]
+fn weights_an_animation_doesnt_move_are_blended_at_load() {
+    let (mut doc, bin) = blinking_triangle(true);
+    doc["meshes"][0]["primitives"][0]
+        .as_object_mut()
+        .expect("a primitive")
+        .remove("targets");
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    assert!(model.rig().expect("rigged").morphs().is_empty());
+    assert!(model.primitives()[0].morph.is_none());
+
+    let (mut doc, mut bin) = blinking_triangle(true);
+    // The animation moves a node's translation instead: the weight is baked in.
+    let moves = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0; 6]),
+        json!({ "componentType": 5126, "count": 2, "type": "VEC3" }),
+    );
+    doc["animations"][0]["channels"][0]["target"]["path"] = json!("translation");
+    doc["animations"][0]["samplers"][0]["output"] = json!(moves);
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    assert!(model.primitives()[0].morph.is_none());
+    let base = model.primitives()[0]
+        .vertices
+        .iter()
+        .map(|v| v.position[1])
+        .fold(f32::INFINITY, f32::min);
+    assert_eq!(base, -1.25);
+}
+
+/// Animated targets past the cap, or of another length than POSITION, are refused.
+#[test]
+fn animated_morph_targets_that_dont_fit_are_refused() {
+    let (mut doc, mut bin) = blinking_triangle(true);
+    let short = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[9.0, 9.0, 9.0]),
+        json!({ "componentType": 5126, "count": 1, "type": "VEC3" }),
+    );
+    // Even a target no weight is given for is read, as a clip may weigh it.
+    doc["meshes"][0]["primitives"][0]["targets"]
+        .as_array_mut()
+        .expect("targets")
+        .push(json!({ "POSITION": short }));
+    let err = load_glb(&doc, &bin).expect_err("refused");
+    assert!(err.0.contains("of another length"), "{err:?}");
+
+    let (mut doc, bin) = blinking_triangle(true);
+    let target = doc["meshes"][0]["primitives"][0]["targets"][0].clone();
+    doc["meshes"][0]["primitives"][0]["targets"] = json!(vec![target; 65]);
+    let err = load_glb(&doc, &bin).expect_err("refused");
+    assert!(err.0.contains("65 morph targets"), "{err:?}");
 }
 
 /// Adds a buffer view over `bytes` and returns its index.

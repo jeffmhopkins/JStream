@@ -2540,6 +2540,115 @@ fn golden_model_a_pose_turns_a_rigged_model_on_the_gpu() {
     assert!(draw_again(compositor), "a new pose");
 }
 
+/// ADR-0278: a primitive's morph targets are blended in on the GPU by the weights its
+/// palette holds after its slots. A target that pulls the cube's every vertex halfway to
+/// its middle across x and y leaves the front face its full size at weight 0 and a
+/// quarter of it at weight 1, still in the middle.
+#[test]
+fn golden_model_morph_weights_reshape_a_rigged_model_on_the_gpu() {
+    use jstream_media::model::Morph;
+    use jstream_media::model::rig::{MorphWeights, Rest, Rig, RigNode, Slot};
+    use std::sync::Arc;
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let cube = coloured_cube();
+    let mut primitive = cube.primitives()[0].clone();
+    for v in &mut primitive.vertices {
+        v.weights = [1.0, 0.0, 0.0, 0.0];
+    }
+    primitive.morph = Some(Morph {
+        set: 0,
+        targets: 1,
+        deltas: primitive
+            .vertices
+            .iter()
+            .map(|v| {
+                [
+                    [-0.5 * v.position[0], -0.5 * v.position[1], 0.0],
+                    [0.0; 3],
+                    [0.0; 3],
+                ]
+            })
+            .collect(),
+    });
+    let identity = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let rig = Rig::with_morphs(
+        vec![RigNode {
+            parent: None,
+            rest: Rest::Matrix(identity),
+        }],
+        vec![Slot {
+            node: 0,
+            inverse_bind: identity,
+        }],
+        vec![MorphWeights {
+            node: 0,
+            rest: vec![0.0],
+        }],
+        vec![],
+    )
+    .expect("a rig");
+    let rigged = Model::rigged(
+        vec![primitive],
+        cube.materials().to_vec(),
+        vec![],
+        Some(Arc::new(rig)),
+    )
+    .expect("the cube builds");
+    let compositor = &mut opened.compositor;
+    let uploaded = compositor.upload_model(&rigged).expect("the model uploads");
+    let geometry = boxed(80.0, 50.0, 40.0);
+    let shoot = |compositor: &mut Compositor| {
+        let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_model(
+                &ModelDraw {
+                    model: &uploaded,
+                    geometry,
+                    camera: None,
+                    lighting: Lighting::Studio,
+                    lights: None,
+                    shadows: &[],
+                    environment: None,
+                    floor: None,
+                    materials: &[],
+                    textures: &[],
+                    reflection: None,
+                    probe: None,
+                },
+                &layer,
+            )
+            .expect("the model draws");
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Layer(geometry),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    let rest = shoot(compositor);
+    let full = count(&rest, FRONT);
+    assert_near(rgb(&rest, 64, 34), FRONT, (64, 34));
+    let mut weighed = [0.0f32; 16];
+    weighed[0] = 1.0;
+    compositor.pose_model(&uploaded, &[identity_f32(), weighed]);
+    let shrunk = shoot(compositor);
+    let quarter = count(&shrunk, FRONT);
+    assert_near(rgb(&shrunk, 80, 50), FRONT, (80, 50));
+    assert!(
+        rgb(&shrunk, 64, 34) != FRONT,
+        "the corner is left once the face shrinks"
+    );
+    assert!(
+        quarter * 5 > full && quarter * 3 < full,
+        "{quarter} front pixels of {full}, want about a quarter"
+    );
+}
+
 fn identity_f32() -> [f32; 16] {
     [
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
