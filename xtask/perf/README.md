@@ -152,6 +152,7 @@ covers = ["xtask/src/perf/models.rs", "xtask/perf/models/**", ".github/workflows
 ```sh
 cargo xtask perf3d --openh264 ~/libopenh264-2.6.0-linux64.8.so        # measure
 cargo xtask perf3d --check                                             # judge the run
+cargo xtask perf3d --each-extra --canvas 1920x1080                     # each extra's cost
 cargo xtask perf3d --write-baseline xtask/perf/models/baseline-lavapipe.toml
 ```
 
@@ -183,6 +184,12 @@ settle (`--settle`, 4 s) and a window (`--seconds`, 6 s). Models are always draw
 | `full_few` | as `full`, with only the first 8 models shown |
 | `bare_after` | as `bare` again, after `--release-wait` (12 s) more, so what the compositor lets go once idle has gone |
 | `full_again`, `bare_again` | a second cycle: as `full`, then as `bare_after` |
+
+`--each-extra` measures other states instead, to see what each extra costs on its own:
+`aa4`, then `shadows`, `floor`, `probe` and `ssr`, each with only that extra on, then
+`full`, all at 4 samples and each extra state after the 10 s more. An extra's cost is its
+row's GPU time less `aa4`'s. No baseline has these states, so it can't be given with
+`--check` or `--write-baseline`.
 
 Each row has the program's frames a second, its CPU frame time (mean and p95), its GPU
 time a frame (each program unit's `gpu_ms` over the frames it ran in, added up) and where
