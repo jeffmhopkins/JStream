@@ -15,6 +15,7 @@ mod audio;
 mod camera;
 mod channel;
 mod deps;
+mod devices;
 mod encoder;
 mod filter;
 mod hotkey;
@@ -35,6 +36,7 @@ mod transition;
 mod value;
 
 pub use apply::Applied;
+pub use devices::{AUDIO_ONLY_KINDS, DEFAULT_AUDIO};
 pub use filter::Upgraded;
 pub use model::{
     Bus, Chains, Encoder, Filter, Folder, Graph, Item, Label, MAX_BUSES, MAX_CANVAS_EDGE,
