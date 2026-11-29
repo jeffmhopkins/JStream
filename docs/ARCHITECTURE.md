@@ -1738,7 +1738,7 @@ queries has only the device-loss guard. Not checked yet: a forced TDR on Windows
 hardware, which only a hardware run can do.
 The same queries time the program's units of work for `profile.get`'s `gpu_ms`
 ([ADR-0103](adr/0103-per-item-performance-profile.md)): one frame in four, each submit
-of a unit's work is bracketed by timestamps in command buffers of its own (`spans.rs`),
+of a unit's work is bracketed by timestamps written into its own command buffer (`spans.rs`),
 so the time is the GPU's running it and not the render thread's recording it. Inside a
 unit the render thread also names the part that runs (a model's draw, its view depth, a
 scene's shadow maps or surface buffer, each filter of a chain), and `profile.get`

@@ -618,12 +618,7 @@ impl Compositor {
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render");
         let targets = self
             .targets
             .as_ref()
@@ -678,7 +673,7 @@ impl Compositor {
             );
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         drop(submitting);
         // The platform reuses a frame's texture once nothing holds it.
         self.staged.clear();
@@ -1050,12 +1045,7 @@ impl Compositor {
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-layer"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-layer");
         self.record_mips(&mut encoder, scene);
         // Over a transparent background, a layer whose content is known need only be
         // made transparent where that is, not cleared whole (#1449).
@@ -1072,7 +1062,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         target.mark_changed();
         self.note_drawn(scene, target);
         // Outside what the items reached the layer holds its clear colour, which is
@@ -1140,12 +1130,7 @@ impl Compositor {
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-view-depth"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-view-depth");
         self.record_mips(&mut encoder, scene);
         // A layer whose content is known need only be emptied where that is, as a
         // colour layer is (#1449).
@@ -1204,7 +1189,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         target.mark_changed();
         // Outside what the scene's items reach the layer holds nothing, as a colour
         // layer drawn over a transparent background does.
@@ -1967,12 +1952,9 @@ impl Compositor {
         if chain.claim(image) {
             let lock = self.gpu.submit.clone();
             let submitting = lock.lock();
-            let mut encoder = self
-                .gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+            let mut encoder = self.gpu.work_encoder(label);
             chain.record(&mut encoder, &self.mip_pipelines, image);
-            self.gpu.submit_work(encoder.finish());
+            self.gpu.submit_work(encoder);
             drop(submitting);
         }
         chain
@@ -1996,14 +1978,9 @@ impl Compositor {
         if blurred.claim(&chain) {
             let lock = self.gpu.submit.clone();
             let submitting = lock.lock();
-            let mut encoder =
-                self.gpu
-                    .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("jstream-render-panorama-blur"),
-                    });
+            let mut encoder = self.gpu.work_encoder("jstream-render-panorama-blur");
             blurred.record(&mut encoder, pipeline);
-            self.gpu.submit_work(encoder.finish());
+            self.gpu.submit_work(encoder);
             drop(submitting);
         }
         Some((image, chain))
@@ -2320,12 +2297,7 @@ impl Compositor {
                 size.1
             )));
         }
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-filter"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-filter");
         // Its pixel-unit settings count in the input's extent: scaled to its texels
         // before the pass says its reach or draws (#1680).
         filter.fit(input);
@@ -2394,7 +2366,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         // What each image drawn into can hold now (#1070, #1449): a filter can draw
         // anywhere in its output, unless what it reads is bounded and its kind says how
         // far past that it draws, and every draw is then cut to that.
@@ -2512,8 +2484,13 @@ impl Compositor {
 
     /// Submits `work` on [`Self::queue`], timed with the unit the drawer is timing, if
     /// any (`Gpu::submit_work`). The caller holds [`Self::submit_lock`].
-    pub(crate) fn submit_work(&self, work: wgpu::CommandBuffer) -> wgpu::SubmissionIndex {
+    pub(crate) fn submit_work(&self, work: crate::gpu::WorkEncoder) -> wgpu::SubmissionIndex {
         self.gpu.submit_work(work)
+    }
+
+    /// An encoder for work [`Self::submit_work`] submits (`Gpu::work_encoder`).
+    pub(crate) fn work_encoder(&self, label: &str) -> crate::gpu::WorkEncoder {
+        self.gpu.work_encoder(label)
     }
 
     /// The adapter the device was opened on.
