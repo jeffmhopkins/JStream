@@ -1218,6 +1218,8 @@ pub struct FakeMediaStats {
 #[derive(Clone, Debug, Default)]
 pub struct FakeMediaDecoders {
     clips: Arc<Mutex<BTreeMap<PathBuf, FakeClip>>>,
+    /// Paths whose decoder fails after this many frames, as a damaged file does.
+    fail_after: Arc<Mutex<BTreeMap<PathBuf, u32>>>,
     stats: Arc<Mutex<FakeMediaStats>>,
 }
 
@@ -1230,6 +1232,12 @@ impl FakeMediaDecoders {
     /// Makes `path` open as `clip`.
     pub fn add(&self, path: impl Into<PathBuf>, clip: FakeClip) {
         lock(&self.clips).insert(path.into(), clip);
+    }
+
+    /// Makes a file opened at `path` from now on fail to decode once it has decoded
+    /// `frames` frames, as a file damaged partway through does.
+    pub fn fail_after(&self, path: impl Into<PathBuf>, frames: u32) {
+        lock(&self.fail_after).insert(path.into(), frames);
     }
 
     /// What every file opened from this backend has done so far.
@@ -1276,6 +1284,7 @@ impl MediaDecoders for FakeMediaDecoders {
             clip,
             audio,
             info,
+            fail_after: lock(&self.fail_after).get(path).copied(),
             next: 0,
             next_block: 0,
             stats: Arc::clone(&self.stats),
@@ -1288,6 +1297,8 @@ struct FakeMediaDecoder {
     /// The audio stream, when it was asked for.
     audio: Option<FakeAudio>,
     info: MediaInfo,
+    /// The frame index at which decoding fails, when it was asked to.
+    fail_after: Option<u32>,
     /// The index of the next frame to decode.
     next: u32,
     /// The index of the next audio block to decode.
@@ -1301,6 +1312,13 @@ impl MediaDecoder for FakeMediaDecoder {
     }
 
     fn next_video(&mut self) -> Result<Option<VideoFrame>, PlatformError> {
+        if self.fail_after.is_some_and(|at| self.next >= at) {
+            return Err(PlatformError::Os {
+                call: "decode",
+                code: None,
+                message: "the file's data is damaged".into(),
+            });
+        }
         if self.next >= self.clip.frames {
             return Ok(None);
         }
