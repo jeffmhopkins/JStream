@@ -5586,7 +5586,11 @@ submit the draw ends the compositor's tick (`Compositor::end_tick`), which lets 
 targets it keeps for drawing models that no draw has used for a few seconds
 ([jstream-render › Resources kept across frames](../jstream-render/README.md#design)),
 then ends the cache's frame. On a tick whose end may log the GPU memory line it first
-hands the compositor the cache's bytes (`note_cache_bytes`), which the line reports.
+hands the compositor the cache's bytes (`note_cache_bytes`), which the line reports,
+and when that line is logged it logs `gpu memory held by the stage` beside it: the
+cache's bytes by kind of key (`snapshot::HeldBreakdown`, `kind=textures+attached` in
+MiB, retired images apart), and the running filters' count and scratch bytes
+(`Chains::filter_bytes`).
 
 **Capture path** (ARCH › GPU pipeline, step 6). Opening the program stage asks the
 platform's `GpuInterop` for its device. With one, the render thread's compositor opens on that
