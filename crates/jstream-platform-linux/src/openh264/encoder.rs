@@ -280,7 +280,7 @@ impl OpenH264Encoder {
         let info = *frame.info();
         let (w, h) = (info.size.width() as usize, info.size.height() as usize);
         let plane = |i: usize| {
-            frame.plane(i).ok_or(PlatformError::Unsupported {
+            frame.plane(i).ok_or_else(|| PlatformError::Unsupported {
                 what: "a frame missing a plane".into(),
             })
         };
@@ -318,7 +318,7 @@ impl OpenH264Encoder {
                 let src = uv
                     .data()
                     .get(row * uv.stride()..row * uv.stride() + cw * 2)
-                    .ok_or(PlatformError::Unsupported {
+                    .ok_or_else(|| PlatformError::Unsupported {
                         what: "an NV12 chroma plane shorter than its frame".into(),
                     })?;
                 let (u_row, v_row) = (&mut u[row * cw..][..cw], &mut v[row * cw..][..cw]);
@@ -443,7 +443,7 @@ impl VideoEncoder for OpenH264Encoder {
             state: "no NV12 frame for RGB input",
         })?;
         let result = (|| {
-            let plane = frame.plane(0).ok_or(PlatformError::Unsupported {
+            let plane = frame.plane(0).ok_or_else(|| PlatformError::Unsupported {
                 what: "an RGB frame missing its plane".into(),
             })?;
             rgb_to_nv12(plane.data(), plane.stride(), order, &mut converted)?;

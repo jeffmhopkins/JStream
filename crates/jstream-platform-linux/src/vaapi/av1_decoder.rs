@@ -137,16 +137,22 @@ impl VaapiAv1Decoder {
             });
         }
         let frames = parser.parse(first).map_err(parse_error)?;
-        let header = frames.first().map(|f| &f.header).ok_or(PlatformError::Os {
-            call: "AV1 parser",
-            code: None,
-            message: "the first sample holds no frame".into(),
-        })?;
-        let seq = parser.sequence().cloned().ok_or(PlatformError::Os {
-            call: "AV1 parser",
-            code: None,
-            message: "the stream has no sequence header".into(),
-        })?;
+        let header = frames
+            .first()
+            .map(|f| &f.header)
+            .ok_or_else(|| PlatformError::Os {
+                call: "AV1 parser",
+                code: None,
+                message: "the first sample holds no frame".into(),
+            })?;
+        let seq = parser
+            .sequence()
+            .cloned()
+            .ok_or_else(|| PlatformError::Os {
+                call: "AV1 parser",
+                code: None,
+                message: "the stream has no sequence header".into(),
+            })?;
         let c = &seq.color;
         if seq.profile != 0 || c.bit_depth != 8 || c.mono_chrome {
             return Err(PlatformError::Unsupported {
