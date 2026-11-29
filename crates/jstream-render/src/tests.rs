@@ -1081,7 +1081,7 @@ fn a_view_depth_leaves_the_scene_targets_at_the_canvas_size() {
         .render_into(&scene(8), &colour)
         .expect("a layer takes a scene");
     let held = compositor.held_scene_targets();
-    assert_eq!(held.0, Some((8, 8)), "an sRGB composite reads a backdrop");
+    assert_eq!(held[0], Some((8, 8)), "an sRGB composite reads a backdrop");
     let map = compositor.depth_layer(64, 64).expect("depth layer");
     compositor
         .render_view_depth(&scene(64), &map)
