@@ -717,11 +717,10 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
             reason: format!("{}.{hint}", err.0.trim_end_matches('.')),
         }
     })?;
-    let ignored: Vec<&str> = ignored.0.into_iter().collect();
+    let ignored: Vec<String> = ignored.0.into_iter().collect();
     if !ignored.is_empty() {
         tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
     }
-    let ignored = ignored.iter().map(|&what| what.to_owned()).collect();
     Ok((Some(Base::File(model)), ignored))
 }
 

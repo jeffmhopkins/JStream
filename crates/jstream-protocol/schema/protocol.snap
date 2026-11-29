@@ -2479,6 +2479,46 @@ source: crates/jstream-protocol/src/fixtures.rs
       ],
       "type": "object"
     },
+    "AssetLoad": {
+      "description": "How far a file's load has got (since 0.205).",
+      "oneOf": [
+        {
+          "const": "loading",
+          "description": "It is being read.",
+          "type": "string"
+        },
+        {
+          "const": "loaded",
+          "description": "It loaded, and its filters use it.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It failed to load: `error` says why.",
+          "type": "string"
+        }
+      ]
+    },
+    "AssetRoot": {
+      "description": "The folder an asset path is relative to.",
+      "oneOf": [
+        {
+          "const": "collection",
+          "description": "The collection file's folder.",
+          "type": "string"
+        },
+        {
+          "const": "app",
+          "description": "The app's asset folder (inside the portable folder in portable mode).",
+          "type": "string"
+        },
+        {
+          "const": "absolute",
+          "description": "No root: `path` is absolute.",
+          "type": "string"
+        }
+      ]
+    },
     "AudienceStatsInfo": {
       "description": "A running `youtube` output's audience, as YouTube last reported it (ADR-0041 §3,\n0.38): what the `youtube.stats` event sends and the `youtube.stats` query lists.\nThe engine reads it at a low fixed rate, about once a minute, while the output runs.\nA count YouTube doesn't report (the owner hides it, or the broadcast has no viewers\nnow or has ended) is omitted.",
       "properties": {
@@ -8316,6 +8356,27 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "A file the collection's video filters read started or finished loading, or\nfailed, or no filter reads it any more (since 0.205): every such file, as\n`filter.assets` would answer now. Runtime state, so it carries no `rev`.",
+          "properties": {
+            "assets": {
+              "description": "Every file a video filter reads, ordered by root and path.",
+              "items": {
+                "$ref": "#/$defs/FilterAsset"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "filter.assets_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "assets"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The scene on program or on preview changed: after a `scene.switch` or a\n`studio.set_preview`, or after a batch, undo or redo deleted the scene (it gives\nway to the first remaining scene) or created the collection's first scene (it goes\non program and on preview). Studio state is runtime state (ADR-0030), so the event\ncarries no `rev`; a `state.changed` for the same edits comes first.",
           "properties": {
             "client_id": {
@@ -9227,6 +9288,36 @@ source: crates/jstream-protocol/src/fixtures.rs
       },
       "required": [
         "event"
+      ],
+      "type": "object"
+    },
+    "FilterAsset": {
+      "description": "One file a video filter reads (a `lut`'s table, a mask's image), as `filter.assets`\nand `filter.assets_changed` report it (since 0.205). Every filter that names the\nsame file shares it, so it is listed once.",
+      "properties": {
+        "error": {
+          "description": "Why it failed to load, for a person to read: the file, what is wrong with it and\nwhat to do. A filter whose file failed passes its input through unchanged.\nOmitted unless `state` is `failed`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Its path, as the filter's setting holds it.",
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/$defs/AssetRoot",
+          "description": "The root its path is relative to, as the filter's setting holds it."
+        },
+        "state": {
+          "$ref": "#/$defs/AssetLoad",
+          "description": "Whether it is still loading, loaded, or failed to load."
+        }
+      },
+      "required": [
+        "root",
+        "path",
+        "state"
       ],
       "type": "object"
     },
@@ -12899,6 +12990,13 @@ source: crates/jstream-protocol/src/fixtures.rs
     "PackInfo": {
       "description": "One pack in the packs folder, as `pack.list` and `pack.write` report it.",
       "properties": {
+        "error": {
+          "description": "Why its latest load failed, for a person to read (since 0.205): its manifest's\nor a shader's error, naming the file (from the packs folder) and the line where it\nhas one. A pack that fails a reload keeps its last good version, so `loaded` can\nbe `true` beside it. Omitted while its latest load succeeded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "folder": {
           "description": "The folder it is in, within the packs folder. A pack written over the protocol is\nin the folder named by its ID; one a person installed may be in another.",
           "type": "string"
@@ -14874,6 +14972,19 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Every file the collection's video filters read, such as a LUT or a mask image,\nand whether it loaded (since 0.205): runtime state, so the result carries no\n`rev`. `filter.assets_changed` reports each change after this.",
+          "properties": {
+            "type": {
+              "const": "filter.assets",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Lists one scene's items, in stacking order (the first is at the bottom). Fails with\n`not_found` if the scene doesn't exist.",
           "properties": {
             "scene_id": {
@@ -16518,6 +16629,27 @@ source: crates/jstream-protocol/src/fixtures.rs
           "required": [
             "type",
             "sources"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The result of `filter.assets` (since 0.205). Runtime state, so it carries no\n`rev`.",
+          "properties": {
+            "assets": {
+              "description": "Every file a video filter of the collection reads, ordered by root and path.",
+              "items": {
+                "$ref": "#/$defs/FilterAsset"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "filter.assets",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "assets"
           ],
           "type": "object"
         },
@@ -21118,5 +21250,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.202"
+  "title": "JStream protocol 0.205"
 }

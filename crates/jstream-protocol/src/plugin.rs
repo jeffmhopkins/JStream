@@ -72,6 +72,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("output.status", Class(R)),
     ("source.list", Class(R)),
     ("source.sizes", Class(R)),
+    ("filter.assets", Class(R)),
     ("item.list", Class(R)),
     ("state.get", Class(R)),
     ("label.members", Class(R)),

@@ -92,7 +92,9 @@ each folder's manifest and the shader files that manifest named when last read, 
 modification time and size (or absence, so a named shader that appears later is seen),
 and reloads a folder whose stamp changed. Other files in the folder (a `.git`, notes)
 are never read. A poll reports kinds added, changed or removed, for `kind.changed`, and
-the errors of packs that failed. A failed reload keeps the last good version live and is
+the errors of packs that failed. Each folder also keeps its latest load's error, with
+the packs folder's own path taken out of it (`PackWatcher::error`), until a load
+succeeds: the engine's `pack.list` reports it. A failed reload keeps the last good version live and is
 reported once. Each pack loads on a scoped thread of its own named `LOAD_THREAD`
 (`jstream-pack-load`), joined before the poll goes on (or on the poll's own thread if it
 can't start). A load that panics (naga, on untrusted WGSL) is caught there, around that

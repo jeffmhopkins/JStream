@@ -883,6 +883,9 @@ pub struct Studio {
     /// Each source that failed to start, or shows its file only in part, as the engine
     /// last reported it: Sources marks its row and the Inspector says why.
     pub problems: RwSignal<SourceProblems>,
+    /// Every file a video filter reads and how its load went, as the engine last
+    /// reported it (protocol 0.205): a filter whose file failed says why.
+    pub filter_assets: RwSignal<Vec<jstream_protocol::FilterAsset>>,
     /// The object of a model item the pointer is over in the Sources panel, by its
     /// index in [`Self::objects`]: the canvas shows that object's box.
     pub hovered_object: RwSignal<Option<(ItemId, usize)>>,
@@ -998,6 +1001,7 @@ impl Studio {
             depths: RwSignal::new(SourceDepths::new()),
             objects: RwSignal::new(SourceObjects::new()),
             problems: RwSignal::new(SourceProblems::new()),
+            filter_assets: RwSignal::new(Vec::new()),
             hovered_object: RwSignal::new(None),
             crop_mode: RwSignal::new(false),
             kinds: RwSignal::new(None),
@@ -1046,6 +1050,7 @@ impl Studio {
             // scene on program.
             studio.refresh(&first);
             studio.read_sizes(&first).await;
+            studio.read_filter_assets(&first).await;
         });
         let kinds = session.clone();
         spawn_local(async move {
@@ -1206,8 +1211,14 @@ impl Studio {
                 spawn_local(async move {
                     studio.read_studio(&session).await;
                     studio.read_sizes(&session).await;
+                    studio.read_filter_assets(&session).await;
                     studio.relist_kinds(&session).await;
                 });
+            }
+            Event::FilterAssetsChanged { assets } => {
+                if self.filter_assets.with_untracked(|known| known != assets) {
+                    self.filter_assets.set(assets.clone());
+                }
             }
             Event::SourceSizeChanged {
                 source_id,
@@ -1348,6 +1359,16 @@ impl Studio {
             }
             Ok(other) => self.report(&unexpected(other.name())),
             Err(error) => self.report(&error),
+        }
+    }
+
+    /// Reads how the video filters' files loaded with `filter.assets`;
+    /// `filter.assets_changed` keeps it current after it. A server older than 0.205
+    /// doesn't answer it: then no file is known to have failed, as before.
+    async fn read_filter_assets(&self, session: &Session) {
+        if let Ok(QueryResult::FilterAssets { assets }) = query(session, Query::FilterAssets).await
+        {
+            self.filter_assets.set(assets);
         }
     }
 

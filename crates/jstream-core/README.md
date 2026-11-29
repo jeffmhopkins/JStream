@@ -1244,7 +1244,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   winning over the live source, a kind that
   isn't built showing the capture, a missing file showing nothing, an animated image
   advancing on the clock, on the sources thread by itself and after a clock swap, and
-  a `waveform` source painted
+  a video filter's file that fails to load reported by `filter.assets` and
+  `filter.assets_changed` with its reason, and cleared by a good file
+  (`a_filter_file_that_fails_to_load_reports_why`), a `waveform` source painted
   by the sources thread (`a_waveform_source_is_painted_by_the_sources_thread`) only
   while a mix draws it (`a_waveform_no_mix_draws_is_not_painted`), and a
   `timer` that keeps counting through a style change and a new density, showing the
@@ -1279,7 +1281,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   the pack loads (`a_loaded_filter_follows_the_renames_once_its_pack_loads`); and a
   collection holding a shader source opens before its pack loads, keeps the source as
   saved, then moves its settings through the renames once the pack loads and again on a
-  reload (`a_shader_source_loads_before_its_pack_and_follows_its_renames`, #1412). The parity
+  reload (`a_shader_source_loads_before_its_pack_and_follows_its_renames`, #1412); and
+  a pack that fails to load listed by `pack.list` with why, an unreadable manifest's
+  folder by its name (`pack_list_says_why_a_pack_failed_to_load`). The parity
   tests add the fixture's `mic` kind, which no built-in kind matches.
 - **PTZ** (`src/ptz/tests.rs`, `src/tests/ptz.rs`): a VISCA head emulator on loopback
   (`FakeHead`, VISCA over IP, raw UDP or raw TCP) that takes each command as a head
@@ -2669,7 +2673,10 @@ that still fails is undone, and when the undo fails too the answer says the pack
 air until the next start. The engine then marks the folder stale
 (`PackWatcher::mark_stale`, as new files may keep the old sizes and times) and polls at
 once, so its kinds change before the answer, which is the pack as `pack.list` shows
-it. A delete first removes a `.trash/<pack>` a rewrite left (its old version, when removing
+it. `pack.list` also gives each pack folder's latest load error (`PackWatcher::error`,
+its paths relative to the packs folder; protocol 0.205), and lists a folder whose
+`effect.toml` can't be read for its ID by its folder name, so a pack that fails to
+load is never only a log line. A delete first removes a `.trash/<pack>` a rewrite left (its old version, when removing
 it failed), so the next start can't take it for a stopped swap and bring the deleted pack
 back, then moves each folder whose manifest names the pack to `.deleted/<pack>` and
 removes it. `Packs::new` first recovers a stopped swap (`pack_store::recover`): a
@@ -3264,8 +3271,13 @@ layout (`jstream_render::lut_image`) or the mask or frame uploaded as straight s
 kind keeps no state between frames, so a new load makes the filter again with the new
 image, and the old filter, which holds the old image, is retired through the cache. A
 file that can't be read or decoded is logged and its filter passes its input through
-until the setting changes. Moving the collection file reloads every `collection`
-asset.
+until the setting changes. Its reason is kept on the asset (`LoadError::message`: the
+file, what is wrong and, for a LUT, that a LUT filter reads a 3D `.cube` text file or a
+tiled PNG table), and `LiveSources::asset_states` lists every asset as loading, loaded
+or failed: the engine answers `filter.assets` from it and sends `filter.assets_changed`
+when it changes (`State::sync_filter_assets`, run after every plan and after a failed
+load, which changes no plan; protocol 0.205). Moving the collection file reloads every
+`collection` asset.
 
 A `scene_mask` reads its `scene` as drawn this frame. Planning collects that scene
 like a nested one, and `Shot` holds the order a frame runs its chains in
@@ -3408,7 +3420,10 @@ bounds front to back at the scale of its stand-in's size, kept beside the size a
 with it, so a change of depth alone is a size change too. Its named objects are kept
 there as well (`Objects`, `model_objects`, protocol 0.198): each glTF node's, else
 mesh's, box, which `source.sizes` sends as fractions of the model's whole box, so the
-size and depth beside them scale them. A
+size and depth beside them scale them. The same pass brings the video filters' files
+up to date (`sync_filter_assets`, protocol 0.205): one `filter.assets_changed` when any
+started or finished loading, failed or is no longer read, and a failed file's load,
+which changes no plan, runs it alone. A
 source drawn at a density reports its extent, the size its frames are placed at
 ([ADR-0073](../../docs/adr/0073-sources-drawn-at-their-shown-size.md)). A capture
 source's (`display`, `window`, `webcam`) is the frame size of the capture the program
@@ -5206,7 +5221,9 @@ batch or channel action to start it. An action a MIDI binding or a data trigger 
 does, its failure at `debug` with the error code (ADR-0207). A source that can't be
 started logs a `warn` with its ID, kind and error, which names the file by the path its
 setting holds, as `source.sizes` reports it; a model that leaves part of its file out
-logs a `warn` with its path and what it leaves out (`jstream-sources`).
+logs a `warn` with its path and what it leaves out (`jstream-sources`). A video filter's file that
+fails to load logs a `warn` with its root, path and reason, the sentence `filter.assets`
+reports.
 
 <a id="audit-log"></a>
 ## Audit log

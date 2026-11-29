@@ -445,7 +445,10 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `morph_targets_take_their_default_weights`). An animation of morph weights, cameras,
   lights and the rest it doesn't read are left out with a `warn` log and
   `Source::warning` ("The file's cameras are not drawn: …"), which `source.sizes`
-  reports, so a partial load is never silent. Every failure is `SourceError::Model`
+  reports, so a partial load is never silent. Each optional extension it doesn't read
+  is named there, `KHR_lights_punctual` as the file's lights ("lights
+  (KHR_lights_punctual) and optional extensions (KHR_materials_clearcoat)";
+  `a_required_extension_it_lacks_is_refused_and_ignored_features_are_listed`). Every failure is `SourceError::Model`
   naming the file, said for a person to read: what is wrong and what to do. A file in
   another format is named by its first bytes (FBX, OBJ, Blender, USD, STL, PLY,
   COLLADA, 3DS, a ZIP or an image) with the formats it reads (`gltf::READS`), rather

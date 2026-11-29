@@ -516,13 +516,18 @@ fn the_watcher_hot_reloads_packs() {
     assert_eq!(changes.errors.len(), 1);
     assert!(watcher.effect("retro/scanlines").is_some());
     assert!(watcher.poll().errors.is_empty());
+    // The folder keeps why, for `pack.list`, naming the file within the packs folder.
+    let why = watcher.error(&dir).expect("the folder's error");
+    assert!(why.contains("scanlines.wgsl"), "{why}");
+    assert!(!why.contains(&temp.0.display().to_string()), "{why}");
 
-    // Fixing it reloads it.
+    // Fixing it reloads it, and the error goes.
     write(&dir.join("scanlines.wgsl"), SCANLINES);
     assert_eq!(
         watcher.poll().kinds,
         [KindChange::Changed("retro/scanlines".into())]
     );
+    assert_eq!(watcher.error(&dir), None);
 
     // A shader the manifest names before it exists is watched, and loads once written.
     std::fs::remove_file(dir.join("scanlines.wgsl")).expect("remove shader");

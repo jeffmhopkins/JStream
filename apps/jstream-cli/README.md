@@ -93,6 +93,7 @@ Global options come before the command: `--json`, `--url <url>`, `--token-file <
 | `quality probe <output-id> [<frames>]` | query `quality.probe` (PSNR and SSIM of a running output's next 3, or up to 10, encoded frames against the frames its encoder was given, printed as JSON, [ADR-0145](../../docs/adr/0145-the-quality-probe-reads-back-the-compositor.md)) |
 | `source list` | query `source.list` |
 | `source sizes` | query `source.sizes`: each source's size, and `FAILED:` with the reason for a source whose file didn't load |
+| `filter assets` | query `filter.assets` (protocol 0.205): each file a video filter reads (a LUT, a mask) as `loaded`, `loading` or `FAILED`, with the reason under a failed one |
 | `item list <scene-id>` | query `item.list` |
 | `item show\|hide\|toggle <item-id> [--scene <scene-id>]` | action `item.show`, `item.hide` or `item.toggle` (the item's own placement, or the one a keyframe `--scene` overrides, [ADR-0101](../../docs/adr/0101-item-show-hide-actions.md)) |
 | `output list` | query `output.list` |
