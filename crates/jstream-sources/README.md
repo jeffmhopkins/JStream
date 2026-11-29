@@ -432,7 +432,9 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   [ADR-0275](../../docs/adr/0275-a-model-takes-its-morph-targets-default-weights.md),
   `morph_targets_take_their_default_weights`). An animation of morph weights,
   cameras and lights are ignored with an `info` log; a required extension it doesn't
-  know, sparse accessors and a URL are errors, `SourceError::Model` naming the file. A
+  know and a URL are errors, `SourceError::Model` naming the file. Sparse accessors are
+  read, over their base view or zeros, their indices strictly increasing and below the
+  accessor's count (`a_sparse_accessor_replaces_the_elements_it_names`). A
   file the model names must pass `check_asset_path` as a relative path (no `..`, no
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,
