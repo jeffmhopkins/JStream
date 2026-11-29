@@ -208,10 +208,12 @@ impl GpuInterop for LinuxGpu {
         if render_node.is_some() {
             required_features |= wgpu::Features::TEXTURE_FORMAT_NV12;
         }
-        // So the compositor can time effect-pack passes on this device (#349), and draw
-        // models with every sample count the adapter can (ADR-0242).
+        // So the compositor can time effect-pack passes on this device (#349) and stamp a
+        // frame's spans without a pass (`spans.rs` in jstream-render), and draw models
+        // with every sample count the adapter can (ADR-0242).
         required_features |= adapter.features()
             & (wgpu::Features::TIMESTAMP_QUERY
+                | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
                 | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
