@@ -27,10 +27,16 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Starts `bin` with everything it writes under `dir`. On Linux its data folder,
-    /// where it looks for a downloaded OpenH264, is `data_home`/jstream.
-    pub fn start(bin: &Path, dir: &Path, data_home: &Path) -> Result<Daemon> {
+    /// Starts `bin` with everything it writes under `dir`, and `env` set. On Linux its
+    /// data folder, where it looks for a downloaded OpenH264, is `data_home`/jstream.
+    pub fn start(
+        bin: &Path,
+        dir: &Path,
+        data_home: &Path,
+        env: &[(&str, &Path)],
+    ) -> Result<Daemon> {
         let mut command = Command::new(bin);
+        command.envs(env.iter().copied());
         command
             .env("XDG_DATA_HOME", data_home)
             .arg("--token-file")

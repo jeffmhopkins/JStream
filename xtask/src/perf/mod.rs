@@ -13,6 +13,7 @@
 
 mod assets;
 mod client;
+pub mod models;
 mod scene;
 
 use std::fmt::Write as _;
@@ -167,7 +168,7 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
         .unwrap_or_else(|| root.join("target"));
     let profile = if o.release { "release" } else { "debug" };
     if o.build {
-        build(root, o.release)?;
+        build(root, o.release, &[])?;
     }
     let exe = |name: &str| {
         target
@@ -195,7 +196,7 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
     if let Some(library) = &o.openh264 {
         install_openh264(library, &data_home)?;
     }
-    let daemon = Daemon::start(&daemon_bin, &run_dir, &data_home)?;
+    let daemon = Daemon::start(&daemon_bin, &run_dir, &data_home, &[])?;
     let mut mcp = Mcp::start(&cli_bin, &daemon, &run_dir.join("token"))?;
     eprintln!(
         "xtask perf: engine at {}, canvas {}x{}, {} s windows after {} s",
@@ -304,8 +305,8 @@ fn bench(cli: &Path, daemon: &Daemon, run_dir: &Path, gates: &Path) -> Result<bo
     }
 }
 
-/// Builds the daemon and the CLI.
-fn build(root: &Path, release: bool) -> Result<()> {
+/// Builds the daemon, with `features` of its own, and the CLI.
+fn build(root: &Path, release: bool, features: &[&str]) -> Result<()> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(root).args([
@@ -318,6 +319,9 @@ fn build(root: &Path, release: bool) -> Result<()> {
     ]);
     if release {
         command.arg("--release");
+    }
+    for feature in features {
+        command.args(["--features", &format!("jstream-daemon/{feature}")]);
     }
     let status = command.status().context("running cargo build")?;
     if !status.success() {
