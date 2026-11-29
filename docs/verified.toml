@@ -693,7 +693,7 @@ stamp = { hash = "b3:39c41247fbc2a652", by = "agent:claude", note = "sky bake (A
 stamp = { hash = "b3:ff6a503454cc9714", by = "agent:claude", note = "Added that the render thread names parts inside a unit and profile.get reports them as gpu_parts inside gpu_ms; checked against spans.rs and the meter." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/tests.rs"]
-stamp = { hash = "b3:80c35a2fca1e0d8d", by = "agent:claude", note = "Devices take jstream_platform::memory_hints (MemoryUsage) and the backdrop shrinks once idle (ADR-0272); this section names neither and still holds. Merged main at 87007a92 (#1887 perf3d, #1901, #1862 and others) touched none of this section's inputs. | kept from the merged side: Read the ResourceCache sentences and the snapshot-thread priming lines; the render README and cache changes (a bytes count, a log field, the snapshot thread's idle release) don't change what this says." }
+stamp = { hash = "b3:88a7a0281c07f582", by = "agent:claude", note = "re-read: the bounded-blocks test now asserts 64 MiB on every adapter; the section's allocator text still holds | kept from the merged side: Read the ResourceCache sentences and the snapshot-thread priming lines; the render README and cache changes (a bytes count, a log field, the snapshot thread's idle release) don't change what this says." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/tests/blend.rs"]
 stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1230: five backdrop modes; the blending space picks linear (ADR-0082) or the encoded target with one decode pass after the last item (ADR-0126); output stays premultiplied linear FP16." }
@@ -5844,7 +5844,7 @@ stamp = { hash = "b3:39c41247fbc2a652", by = "agent:claude", note = "sky bake (A
 stamp = { hash = "b3:ff6a503454cc9714", by = "agent:claude", note = "Same change (gpu_part, gpu_unit_part, span part bits); the section's only timing text is the readback wait counted in profile.get's finish phase, which still holds." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/tests.rs"]
-stamp = { hash = "b3:80c35a2fca1e0d8d", by = "agent:claude", note = "The allocator paragraph now says the devices take MemoryUsage via memory_hints, gives the Radeon 780M numbers (1.4 GB held, 8-16 MiB halves it but costs 10-15 ms CPU, held back, #1905) and names the renamed test; checked against gpu.rs, platform gpu.rs and tests.rs. Merged main at 87007a92 (#1887 perf3d, #1901, #1862 and others) touched none of this section's inputs. | kept from the merged side: Moved the Once idle and MemoryUsage paragraphs below the Resources table (B1: they cut off its last row, ResourceCache entries), and added the log's model_targets and cache bytes and let_go_of_kept, matching compositor.rs." }
+stamp = { hash = "b3:88a7a0281c07f582", by = "agent:claude", note = "re-read: the bounded-blocks test now asserts 64 MiB on every adapter (WARP's device blocks reach it); text unchanged and still holds | kept from the merged side: Moved the Once idle and MemoryUsage paragraphs below the Resources table (B1: they cut off its last row, ResourceCache entries), and added the log's model_targets and cache bytes and let_go_of_kept, matching compositor.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/tests/blend.rs"]
 stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1230: step 3 now describes the Blending::Srgb pass (encoded clear, ENCODED pipelines, decode via a full backdrop copy and fs_decode) and the exact-at-1 curves; the tests in tests/blend.rs check every mode in both spaces." }
@@ -6675,7 +6675,7 @@ stamp = { hash = "b3:39c41247fbc2a652", by = "agent:claude", note = "sky bake (A
 stamp = { hash = "b3:ff6a503454cc9714", by = "agent:claude", note = "compositor.rs gains Compositor::gpu_part, lib.rs re-exports gpu_unit_part, spans.rs records a part per span; grepped this section for timing, spans and exports: it describes none of them, and its 3D and filter text still holds." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/tests.rs"]
-stamp = { hash = "b3:80c35a2fca1e0d8d", by = "agent:claude", note = "gpu.rs's comment names the one allocator hint; tests.rs renames the block test to the_device_suballocates_from_bounded_blocks (64 MiB, 32 for CPU-visible); the purpose holds. Merged main at 87007a92 (#1887 perf3d, #1901, #1862 and others) touched none of this section's inputs. | kept from the merged side: Re-read the ResourceCache bullet; added ResourceCache::bytes. image.rs's texture_bytes and the compositor's note_cache_bytes/logs_memory_next/let_go_of_kept are covered in Design." }
+stamp = { hash = "b3:88a7a0281c07f582", by = "agent:claude", note = "re-read: the bounded-blocks test now asserts 64 MiB on every adapter (WARP's device blocks reach it); text unchanged and still holds | kept from the merged side: Re-read the ResourceCache bullet; added ResourceCache::bytes. image.rs's texture_bytes and the compositor's note_cache_bytes/logs_memory_next/let_go_of_kept are covered in Design." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/tests/blend.rs"]
 stamp = { hash = "b3:f1a28642fd1fdea0", by = "agent:claude-settings", note = "#1230: the blend bullet lists five backdrop modes (no _srgb), and a new bullet describes set_blending, the encoded target in srgb and the decode pass; checked against blend.rs, compositor.rs and both shaders." }
@@ -6714,7 +6714,7 @@ stamp = { hash = "b3:7db1a4e21a6cee80" }
 stamp = { hash = "b3:e2b28a2df72d9e17" }
 
 ["CRATE-jstream-render#testing"."file:crates/jstream-render/src/tests.rs"]
-stamp = { hash = "b3:80c35a2fca1e0d8d", by = "agent:claude", note = "tests.rs's allocator test is now the_device_suballocates_from_bounded_blocks, offscreen like the rest; the section holds. Merged main at 87007a92 (#1887 perf3d, #1901, #1862 and others) touched none of this section's inputs. | kept from the merged side: Re-read the layers-and-cache paragraph; added the new test the_cache_counts_the_bytes_its_textures_take." }
+stamp = { hash = "b3:88a7a0281c07f582", by = "agent:claude", note = "re-read: the bounded-blocks test now asserts 64 MiB on every adapter (WARP's device blocks reach it); text unchanged and still holds | kept from the merged side: Re-read the layers-and-cache paragraph; added the new test the_cache_counts_the_bytes_its_textures_take." }
 
 ["CRATE-jstream-server#design"."body"]
 stamp = { hash = "b3:596be38bceaf186b", by = "agent:claude", note = "ask bullet and table add: closing the listener or stopping the server ends a held ask as closed with 503 (#1802 B1), mapped addresses compared as IPv4 (N2); test closing_the_listener_ends_a_held_ask | kept from the merged side: Announcing it: records, timing, local-network-only answers (on_link), once-a-second group answers, legacy answers repeating the question, goodbye; checked against announce.rs and serve_with_shutdown; socket2 in Dependencies (re-stamped after merging the train, whose changes don't touch this section's inputs)" }

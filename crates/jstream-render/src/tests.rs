@@ -2490,8 +2490,7 @@ fn a_backdrop_grown_for_a_large_draw_shrinks_once_idle() {
 }
 
 /// The device takes the engine's allocator hint (`jstream_platform::memory_hints`,
-/// ADR-0272): textures share blocks of at most 64 MiB (32 MiB of memory the CPU can
-/// see), and one larger than that gets
+/// ADR-0272): textures share blocks of at most 64 MiB, and one larger than that gets
 /// memory of its own, given back when it is dropped, so it never leaves a block behind
 /// that smaller live textures pin. wgpu's default shares blocks of 256 MiB.
 #[test]
@@ -2505,10 +2504,10 @@ fn the_device_suballocates_from_bounded_blocks() {
         // A backend without a suballocator (Metal, GL) has nothing to check.
         return;
     };
-    // A software adapter's memory is all visible to the CPU, whose blocks `MemoryUsage`
-    // holds to 32 MiB (64 MiB with wgpu's default); a GPU's own memory to 64 MiB.
-    let software = opened.compositor.adapter_description().contains("Cpu");
-    let limit = if software { 32 * MIB } else { 64 * MIB };
+    // `MemoryUsage` holds a GPU's own memory to blocks of 64 MiB (memory the CPU can see,
+    // all of lavapipe's, to 32 MiB); wgpu's default to 256 MiB (64 MiB for CPU-visible),
+    // so on lavapipe this bound can't tell the two apart, but on WARP and GPUs it does.
+    let limit = 64 * MIB;
     let make = |side: u32| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("jstream-render-test-block"),
