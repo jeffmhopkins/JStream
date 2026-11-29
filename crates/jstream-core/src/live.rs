@@ -143,6 +143,9 @@ struct AssetEntry {
     /// The load asked for last. Only its result is installed, as that version.
     ticket: u64,
     loaded: Option<Arc<FilterAsset>>,
+    /// Why the latest load failed, for a person to read (protocol 0.205). Its filters
+    /// pass their input through while it is set.
+    failed: Option<String>,
 }
 
 /// A live source's sound, for the program stage to mix.
@@ -684,6 +687,7 @@ impl LiveSources {
                 AssetEntry {
                     ticket: self.tickets,
                     loaded: None,
+                    failed: None,
                 },
             );
             loads.push(AssetJob {
@@ -706,8 +710,9 @@ impl LiveSources {
     }
 
     /// Installs a loaded asset if it is still the one wanted. Returns whether a plan
-    /// may draw differently, so the caller re-plans. A failed load is logged, and its
-    /// filters pass their input through until the setting changes.
+    /// may draw differently, so the caller re-plans. A failed load is logged and kept
+    /// for `filter.assets` (protocol 0.205), and its filters pass their input through
+    /// until the setting changes.
     pub(crate) fn install_asset(&mut self, loaded: LoadedAsset) -> bool {
         let Some(entry) = self.assets.get_mut(&loaded.key) else {
             return false;
@@ -721,19 +726,54 @@ impl LiveSources {
                     version: loaded.ticket,
                     loaded: asset,
                 }));
+                entry.failed = None;
                 self.share_assets();
                 true
             }
             Err(err) => {
+                let message = err.message(&loaded.key);
                 tracing::warn!(
                     path = %loaded.key.path,
                     root = ?loaded.key.root,
-                    error = %err,
+                    error = %message,
                     "video filter asset could not be loaded; its filter passes its input through"
                 );
+                entry.failed = Some(message);
                 false
             }
         }
+    }
+
+    /// Every file a video filter reads and how its load went, for `filter.assets`
+    /// (protocol 0.205), ordered by path, then root.
+    pub(crate) fn asset_states(&self) -> Vec<jstream_protocol::FilterAsset> {
+        use jstream_protocol::AssetLoad;
+        let mut assets: Vec<jstream_protocol::FilterAsset> = self
+            .assets
+            .iter()
+            .map(|(key, entry)| {
+                let state = match (&entry.failed, &entry.loaded) {
+                    (Some(_), _) => AssetLoad::Failed,
+                    (None, Some(_)) => AssetLoad::Loaded,
+                    (None, None) => AssetLoad::Loading,
+                };
+                jstream_protocol::FilterAsset {
+                    root: key.root,
+                    path: key.path.clone(),
+                    state,
+                    error: entry.failed.clone(),
+                }
+            })
+            .collect();
+        assets.sort_by(|a, b| {
+            (&a.path, format!("{:?}", a.root), a.state as u8).cmp(&(
+                &b.path,
+                format!("{:?}", b.root),
+                b.state as u8,
+            ))
+        });
+        assets.dedup();
+        assets
     }
 
     /// The first loaded asset again, as a finished load of the version wanted now, for

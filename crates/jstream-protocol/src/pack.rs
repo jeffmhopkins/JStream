@@ -53,6 +53,12 @@ pub struct PackInfo {
     /// Whether the engine loads it: `false` for a pack whose manifest or shaders fail
     /// to load, or whose ID another folder already holds.
     pub loaded: bool,
+    /// Why its latest load failed, for a person to read (since 0.205): its manifest's
+    /// or a shader's error, naming the file (from the packs folder) and the line where it
+    /// has one. A pack that fails a reload keeps its last good version, so `loaded` can
+    /// be `true` beside it. Omitted while its latest load succeeded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     /// The client name (from its `hello`) of the last `pack.write` of this pack ID,
     /// which says who claims to have written it, not who proved it. It stays when a
     /// person later edits or replaces the folder by hand. Omitted for a pack ID no

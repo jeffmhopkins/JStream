@@ -2105,6 +2105,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .filter-summary.no-scene { font-family: inherit; color: #e8a33d; }
 /* A quarantined effect-pack kind (ADR-0087): bypassed until a person re-enables it. */
 .filter .badge.quarantined { flex: 0 0 auto; background: color-mix(in srgb, var(--problem) 22%, transparent); color: var(--problem); }
+.filter .badge.filter-file-failed { flex: 0 0 auto; background: color-mix(in srgb, var(--problem) 22%, transparent); color: var(--problem); cursor: help; }
 .filter.quarantined .filter-name { color: var(--dim); }
 .filter-reenable { flex: 0 0 auto; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--text-soft); font-size: 12px; }
 .filter-reenable:hover:not(:disabled) { background: var(--hover); color: var(--text); }

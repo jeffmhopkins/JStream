@@ -530,15 +530,21 @@ impl Packs {
     }
 
     /// `pack.list` (ADR-0097): every folder in the packs folder whose `effect.toml`
-    /// names a pack ID, ordered by pack ID, then folder.
+    /// names a pack ID, ordered by pack ID, then folder. A folder whose `effect.toml`
+    /// can't be read for its ID is listed by its folder name, so its error is never hidden.
     pub(crate) fn list(&self) -> Vec<PackInfo> {
         let mut packs: Vec<PackInfo> = crate::pack_store::folders(self.watcher.root())
             .into_iter()
             .filter_map(|(folder, dir)| {
                 let loaded = self.watcher.packs().find(|p| p.dir() == dir);
+                let error = self.watcher.error(&dir).map(str::to_owned);
                 let id = match loaded {
                     Some(pack) => pack.id().to_owned(),
-                    None => jstream_effects::manifest_pack_id(&dir).ok()?,
+                    None => match jstream_effects::manifest_pack_id(&dir) {
+                        Ok(id) => id,
+                        Err(_) if error.is_some() => folder.clone(),
+                        Err(_) => return None,
+                    },
                 };
                 let kinds = loaded.map_or_else(Vec::new, |pack| {
                     pack.effects()
@@ -553,6 +559,7 @@ impl Packs {
                     folder,
                     kinds,
                     loaded: loaded.is_some(),
+                    error,
                 })
             })
             .collect();
