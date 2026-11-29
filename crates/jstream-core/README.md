@@ -2762,7 +2762,11 @@ it whole at half opacity or more
 every model's draw and every layer's pose, so `scene_shares` stops at the second model
 that can rather than counting them all. The private
 layer and depth are cleared to transparent, the layer names an empty box so a composite
-draws none of it, and any window they had is dropped. The box
+draws none of it, and any window they had is dropped. They are cleared once: an image
+cleared the frame before that nothing has written since (`Chains::emptied`, by its
+`Image::seen`) is left as it is, and a model that draws its own layer again forgets it.
+Clearing a canvas-sized layer and depth for every shared model each frame had cost more
+GPU time than the models' shading (`a_shared_models_view_depth_is_not_drawn_again`). The box
 step draws the shadow maps then, before a later chain replaces the pictures they read.
 After the shared pass the composite names no content box, so a scene filter reads the
 whole picture
@@ -2803,7 +2807,10 @@ are composited over them tested against its depth (`Compositor::render_over`,
 through that camera into its `GpuKey::ReflectedModel` in place of its layer. All are lit
 as they are but unshadowed, and items without a camera are left out; then that
 picture's view depth into the depth layer `GpuKey::ReflectionDepth` (`draw_view_depth` through the
-mirrored camera, every model included). The pass is cut at the floor, since the mirrored
+mirrored camera). The shared models' depth is the one the mirrored shared pass left in the
+scene depth, cut at the floor, folded in under the cards (`Compositor::blend_scene_depth`)
+as the scene's own view depth folds it; only the models that don't share, and the blended
+primitives of those that do, are drawn into it one by one. The pass is cut at the floor, since the mirrored
 camera looks up at it from below and the floor would hide everything on it: each model
 is drawn with `ModelDraw::floor`, so nothing of it at or below the plane is drawn or
 written to the depth, and a card whose four corners (`ItemGeometry::corners_in_scene`)
