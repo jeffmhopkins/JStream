@@ -345,7 +345,9 @@ covers = ["crates/jstream-protocol/src/error.rs", "crates/jstream-protocol/src/i
   form with a message.
 - **IDs and versions** (`id.rs`, `version.rs`): opaque string IDs (`BusId::master()` is
   the one fixed ID, `master`; a `GestureId`, a `TimelineId` and a `ShowId` are chosen by the client), `Rev`, and
-  `PROTOCOL_VERSION`.
+  `PROTOCOL_VERSION`. An ID's text is shared (`Arc<str>`), so a clone costs a reference
+  count and no allocation: the engine builds lookup keys from IDs many times a frame. Its
+  wire form is the plain string, serialized by hand rather than by serde's `rc` feature.
 - **Numbers** (`finite.rs`): `Finite32`, the only float type on the wire, which rejects
   NaN, infinity and out-of-range numbers at construction and deserialization. Computed
   results (`CanvasPoint`, `ContentRect`, `LegacyQuad`) use plain `f32`.
