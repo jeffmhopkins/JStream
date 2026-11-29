@@ -219,7 +219,7 @@ stamp = { hash = "b3:aa91da1c7b0070cc", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:eb23ae8b9161e1e2", by = "agent:gltf-gaps", note = "Uniform and buffer bytes are now bytemuck casts of the same f32 arrays (model frame, materials, palette, sky, probe, mips, downscale, NV12 params) instead of per-value to_le_bytes copies; same bytes on every little-endian target. Re-read: nothing in this section names how uniform bytes are built, layouts and sizes are unchanged." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/README.md"]
-stamp = { hash = "b3:f42cb164d3525106", by = "agent:claude", note = "Re-read the GPU-time guard and gpu_ms paragraphs: they say timestamps in command buffers of their own, which still holds; how a timestamp is written is not described here" }
+stamp = { hash = "b3:2666cb6b6e887b13", by = "agent:claude", note = "Re-read against the render README and tests.rs changes: gpu-pipeline says nothing about allocator block sizes; still holds. | merge: #1921's render README edits are about timestamp writes; gpu-pipeline names neither those nor allocator blocks, still holds. | kept from the merged side: Re-read the GPU-time guard and gpu_ms paragraphs: they say timestamps in command buffers of their own, which still holds; how a timestamp is written is not described here" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/composite.rs"]
 stamp = { hash = "b3:180ad23d23def296", by = "agent:grok", note = "Two or more sharing models draw into the scene depth; one model and a filtered model keep a layer and its view depth. | kept from the merged side: Model texture text now says each slot's source goes on the parts it names by material, node or mesh (ADR-0250)" }
@@ -5379,7 +5379,7 @@ stamp = { hash = "b3:83fd3bbd406c7796", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to youtube.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-render#design"."body"]
-stamp = { hash = "b3:3c952ad546f261ea", by = "agent:claude", note = "Edited the device-features paragraph: the device also asks for TIMESTAMP_QUERY_INSIDE_ENCODERS so a timestamp is a bare write; checked against gpu.rs from_adapter" }
+stamp = { hash = "b3:8aa478b398dbb432", by = "agent:claude", note = "Re-read the memory paragraph: devices take 8 to 16 MiB blocks (ADR-0277); 1.4 GB vs 0.7 GB held after the extras on a 780M at 1080p, with equal CPU and GPU frame time now; test name unchanged. | merge: #1921 changed only the device-features and timestamp paragraphs (bare timestamp writes); the allocator-block paragraph this branch edited is untouched and still holds. | kept from the merged side: Edited the device-features paragraph: the device also asks for TIMESTAMP_QUERY_INSIDE_ENCODERS so a timestamp is a bare write; checked against gpu.rs from_adapter" }
 
 ["CRATE-jstream-render#design"."dep:docs/RULES.md#R-RT-002"]
 stamp = { hash = "b3:24c0e2f735f7e770" }
