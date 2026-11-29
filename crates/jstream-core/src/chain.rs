@@ -9083,4 +9083,83 @@ mod tests {
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
+
+    /// #1847: a model whose draw fails this frame (its source shows no model) leaves no
+    /// window on its layer or its depth from the frame before, when it held a part of the
+    /// canvas (ADR-0251).
+    #[test]
+    fn a_model_that_fails_keeps_no_window_on_its_layer() {
+        use jstream_sources::SourceKind as _;
+        let (width, height) = (640_u32, 360_u32);
+        let kind = jstream_sources::ModelKind::new();
+        let mut settings: jstream_protocol::Settings = kind
+            .descriptor()
+            .params
+            .iter()
+            .map(|p| (p.id.clone(), p.default.clone()))
+            .collect();
+        settings.insert(String::from("shape"), serde_json::json!("cube"));
+        let cube = kind
+            .create(&settings, &jstream_sources::Context::default())
+            .expect("a model")
+            .model();
+        let block = Frame::new(1, 1, &[255; 4], 4)
+            .expect("invariant: 1x1 RGBA8")
+            .with_model(cube);
+        let clear = Frame::new(1, 1, &[0; 4], 5).expect("invariant: 1x1 RGBA8");
+        let mut graph = placed(&[("cam", (320.0, 180.0), (40.0, 40.0), 0.0)]);
+        apply(
+            &mut graph,
+            vec![
+                Edit::CanvasSetSize { width, height },
+                hide("logo"),
+                Edit::SceneSetCamera {
+                    scene_id: SceneId::new("main"),
+                    camera: Some(jstream_protocol::SceneCamera::framing(
+                        jstream_protocol::Canvas { width, height },
+                    )),
+                },
+            ],
+        );
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let mut cache = ResourceCache::new();
+        cache.draw_uploads_small(true);
+        let mut chains = Chains::default();
+        let layer = GpuKey::ItemBox(SceneId::new("main"), ItemId::new("cam"));
+        let depth = GpuKey::ModelDepth(SceneId::new("main"), ItemId::new("cam"));
+        let windows = |cache: &ResourceCache<GpuKey>| {
+            [&layer, &depth].map(|key| cache.get(key).and_then(|image| image.window()))
+        };
+        for (model, held) in [(true, true), (false, false)] {
+            let shot = snapshot::plan_with(
+                &graph,
+                Some(&SceneId::new("main")),
+                None,
+                &mut |id| {
+                    Some(Look::frame(
+                        if model && id.as_str() == "cam" {
+                            block.clone()
+                        } else {
+                            clear.clone()
+                        },
+                        None,
+                    ))
+                },
+                &FilterAssets::default(),
+            )
+            .shot;
+            draw_points(
+                &mut compositor,
+                (&mut cache, &mut chains),
+                (&shot, &LiveParams::default()),
+                &[(1, 1)],
+            );
+            assert_eq!(
+                windows(&cache).map(|window| window.is_some()),
+                [held, held],
+                "a model drawn: {model}"
+            );
+        }
+    }
 }
