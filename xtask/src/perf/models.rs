@@ -464,7 +464,7 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
         if state.after {
             thread::sleep(Duration::from_secs(u64::from(o.release_wait)));
         }
-        if state.warm {
+        if state.warm || (state.extras && std::env::var_os("JSTREAM_DIAG_WARM_ALL").is_some()) {
             thread::sleep(WARM_WAIT);
         }
         thread::sleep(Duration::from_secs(u64::from(o.settle)));
