@@ -1927,8 +1927,9 @@ it out; `filter::testing` reads both lists.
   reads `ViewDepth::shadows` (`reads_shadows`), the first 2 lights' shadow maps, packed
   as a model's are (`shadow_view`). At `high` one draw (`volumetric/fog.wgsl` after
   `volumetric/march.wgsl`, drawn with the
-  shader-source prelude through `Ctx::draw_program` for its four textures: the picture,
-  the depth and two maps, the depth standing in for a missing map) marches each pixel's
+  shader-source prelude through `Ctx::draw_program` for its five textures: the picture,
+  the depth, two maps, the depth standing in for a missing map, and the noise lattice)
+  marches each pixel's
   ray; at `low` and `medium` one draw (`volumetric/half.wgsl`, the depth standing in for
   the picture too) marches only the top-left pixel of each block of two by two, into a
   scratch layer of half the picture's size holding the scattered light and what is let
@@ -1943,8 +1944,19 @@ it out; `filter::testing` reads both lists.
   jittered per pixel and per frame (a seed from the clock's 60ths of a second). At each
   step the extinction is `density / 1000` per pixel of ray, halving every `falloff_px`
   above `base_y_px` and as dense below it, times `1 + noise (2n − 1)` for two octaves of
-  value noise that repeat every 256 features, drifted by `wind · seconds` wrapped to
-  that period in `f64` (`drift`). Its light is `color` plus `scattering` times each
+  value noise that repeat every 64 features, drifted by `wind · seconds` wrapped to
+  that period in `f64` (`drift`). The noise's lattice (a hash at each integer point,
+  `volumetric/lattice.wgsl`) is baked once, the first time the fog draws with noise for a
+  compositor, into a 520 by 520 layer it keeps (`volumetric/bake.wgsl`: the 64 slices
+  of z as tiles of 65 texels square, each texel holding the lattice at its slice and
+  the next), and the march reads an octave with one linear read placed at the
+  smoothstep's offset, blending the two slices itself (`volumetric/noise.wgsl`), where
+  it hashed eight corners an octave before (#1869); it draws what that hash draws
+  within a code value (`baked_noise_draws_what_hashed_noise_did`, against
+  `volumetric/analytic.wgsl`, the tests' copy of the hash). On a Radeon 780M (Windows
+  11, `benches/filters.rs` at 1080p) that took `medium` from 5.8 ms to 2.6 ms and
+  `high` from 37 ms to 13 ms, `medium` with noise now within 0.9 ms of it without; on
+  lavapipe, whose texture reads are dear, it is slower (138 ms to 173 ms). Its light is `color` plus `scattering` times each
   light reaching the point (range falloff and cone as a model's, no surface; a shadowed
   light only where one tap of its map has nothing nearer the light, by 0.2%, the
   steps' jitter softening the edge, so what stands in a beam cuts a shaft through it,
