@@ -56,7 +56,9 @@ pub use codec::{
 };
 pub use cursor::{CaptureCursor, CursorCapture, CursorImage, PointerPosition, draw_cursor};
 pub use error::PlatformError;
-pub use gpu::{AdapterId, ContextKey, FrameSync, GpuContext, GpuFrame, GpuInterop, SubmitLock};
+pub use gpu::{
+    AdapterId, ContextKey, FrameSync, GpuContext, GpuFrame, GpuInterop, SubmitLock, memory_hints,
+};
 pub use id::DeviceId;
 pub use keys::{OAuthTokenStore, Secret, StreamKeyStore};
 pub use media_file::{
