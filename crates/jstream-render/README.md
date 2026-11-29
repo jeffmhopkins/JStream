@@ -1579,7 +1579,9 @@ while one of its 3 frame sets is free), `gpu_unit` names the unit the work that 
 belongs to, and while one is named each submit of the compositor's own work
 (`Gpu::submit_work`: the model, sky, ingest and compositor passes) is bracketed by two
 timestamp writes in the work's own command buffer: `Gpu::work_encoder` opens the encoder
-with the first and `submit_work` closes it with the second. Each is a bare write on a
+with the first and `submit_work` closes it with the second. One dropped unsubmitted lets its span go (`Spans::abandon`), since
+wgpu zero-fills only query slots never written and the frame sets are reused, so its slots
+could hold an earlier frame's stamps. Each is a bare write on a
 device with `TIMESTAMP_QUERY_INSIDE_ENCODERS`, else an empty compute pass. A pass costs
 wgpu-core far more than the write, since it sizes its resource trackers by the most
 buffers and textures the device has ever had alive at once, and a timed frame stamps

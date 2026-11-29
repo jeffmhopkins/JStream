@@ -90,8 +90,9 @@ struct FrameSet {
     queries: wgpu::QuerySet,
     resolve: wgpu::Buffer,
     readback: wgpu::Buffer,
-    /// The unit of each span recorded, in order.
-    units: Vec<u32>,
+    /// The unit of each span recorded, in order; `None` for one let go unsubmitted
+    /// ([`Spans::abandon`]), whose slots may hold an earlier frame's stamps.
+    units: Vec<Option<u32>>,
     /// The drawer's tag for the frame.
     tag: u64,
     state: Arc<AtomicU8>,
@@ -103,6 +104,8 @@ struct FrameSet {
 pub(crate) struct Span {
     queries: wgpu::QuerySet,
     first: u32,
+    /// The frame set it was taken from.
+    frame: usize,
 }
 
 impl Span {
@@ -214,11 +217,25 @@ impl Spans {
         if index >= SPANS {
             return None;
         }
-        set.units.push(unit);
+        set.units.push(Some(unit));
         Some(Span {
             queries: set.queries.clone(),
             first: index * 2,
+            frame: inner.open?,
         })
+    }
+
+    /// Lets go of `span`, whose work was never submitted: its slots were never written
+    /// this frame, so they may hold an earlier frame's stamps, which must not count.
+    pub(crate) fn abandon(&self, span: &Span) {
+        if let Some(inner) = self.lock().as_mut()
+            && inner.open == Some(span.frame)
+            && let Some(unit) = inner.frames[span.frame]
+                .units
+                .get_mut((span.first / 2) as usize)
+        {
+            *unit = None;
+        }
     }
 
     /// Closes the open frame: resolves its timestamps and maps them. The caller holds
@@ -289,6 +306,9 @@ impl Spans {
                     let count = set.units.len().min(SPANS as usize);
                     if let Ok(view) = set.readback.slice(..count as u64 * 16).get_mapped_range() {
                         for (span, unit) in view.chunks_exact(16).zip(&set.units) {
+                            let Some(unit) = unit else {
+                                continue;
+                            };
                             let tick = |at: usize| {
                                 span.get(at..at + 8)
                                     .and_then(|b| b.try_into().ok())
@@ -361,6 +381,59 @@ mod tests {
     use crate::filter::FilterClock;
     use crate::filter::testing::{filter, image};
     use crate::tests::open;
+
+    /// A work encoder dropped unsubmitted counts no time for its unit, even when its
+    /// slots hold an earlier frame's stamps (wgpu zero-fills only slots never written).
+    #[test]
+    fn an_encoder_dropped_unsubmitted_counts_no_time() {
+        let Some(mut opened) = open() else {
+            return;
+        };
+        if !opened.compositor.times_gpu() {
+            return;
+        }
+        let input = image(&opened, 64, &[[255, 0, 0, 255]; 64 * 64]);
+        let mut sharpen = filter("sharpen", serde_json::json!({}));
+        let clock = FilterClock::default();
+        let read = |opened: &mut crate::tests::Opened| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut times = Vec::new();
+            while times.is_empty() && Instant::now() < deadline {
+                let _ = opened
+                    .compositor
+                    .device()
+                    .poll(wgpu::PollType::wait_indefinitely());
+                opened
+                    .compositor
+                    .gpu_units(|tag, unit, _| times.push((tag, unit)));
+            }
+            times
+        };
+        // Each frame set is written once with unit 5's work, so its first slots hold
+        // stamps an abandoned span would otherwise read back.
+        for tag in 0..3 {
+            assert!(opened.compositor.begin_gpu_frame(tag));
+            opened.compositor.gpu_unit(Some(5));
+            opened
+                .compositor
+                .apply_filter(&mut sharpen, &input, clock)
+                .expect("drawn");
+            opened.compositor.end_gpu_frame();
+            assert_eq!(read(&mut opened), vec![(tag, 5)]);
+        }
+        for tag in 3..6 {
+            assert!(opened.compositor.begin_gpu_frame(tag));
+            opened.compositor.gpu_unit(Some(9));
+            drop(opened.compositor.work_encoder("abandoned"));
+            opened.compositor.gpu_unit(Some(5));
+            opened
+                .compositor
+                .apply_filter(&mut sharpen, &input, clock)
+                .expect("drawn");
+            opened.compositor.end_gpu_frame();
+            assert_eq!(read(&mut opened), vec![(tag, 5)]);
+        }
+    }
 
     /// The work submitted while a unit is named comes back as that unit's GPU time, a
     /// frame or so late, once per unit per frame; work outside any unit, and work

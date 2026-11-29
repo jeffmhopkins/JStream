@@ -236,7 +236,23 @@ pub(crate) fn count_submit() {
 /// ever recorded (#1916), so a span costs no encoders of its own.
 pub(crate) struct WorkEncoder {
     encoder: wgpu::CommandEncoder,
-    span: Option<crate::spans::Span>,
+    span: Option<OpenSpan>,
+}
+
+/// A span a [`WorkEncoder`] opened: let go ([`crate::spans::Spans::abandon`]) if the
+/// encoder is dropped before [`Gpu::submit_work`] closes it.
+struct OpenSpan {
+    span: crate::spans::Span,
+    spans: Arc<crate::spans::Spans>,
+    closed: bool,
+}
+
+impl Drop for OpenSpan {
+    fn drop(&mut self) {
+        if !self.closed {
+            self.spans.abandon(&self.span);
+        }
+    }
 }
 
 impl std::ops::Deref for WorkEncoder {
@@ -256,20 +272,24 @@ impl std::ops::DerefMut for WorkEncoder {
 impl Gpu {
     /// An encoder for work [`Self::submit_work`] will submit, labelled `label`. Make it
     /// right before recording the work: the span it times belongs to the unit (and part)
-    /// the drawer names now. One dropped unsubmitted leaves its span unwritten, which
-    /// reads as no time.
+    /// the drawer names now. One dropped unsubmitted lets its span go, so it counts no
+    /// time.
     pub(crate) fn work_encoder(&self, label: &str) -> WorkEncoder {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
-        let span = self.spans.span();
-        if let Some(span) = &span {
+        let span = self.spans.span().map(|span| {
             span.stamp(
                 &mut encoder,
                 crate::spans::stamps_without_pass(&self.device),
                 0,
             );
-        }
+            OpenSpan {
+                span,
+                spans: Arc::clone(&self.spans),
+                closed: false,
+            }
+        });
         WorkEncoder { encoder, span }
     }
 
@@ -279,12 +299,13 @@ impl Gpu {
     pub(crate) fn submit_work(&self, work: WorkEncoder) -> wgpu::SubmissionIndex {
         count_submit();
         let WorkEncoder { mut encoder, span } = work;
-        if let Some(span) = &span {
-            span.stamp(
+        if let Some(mut open) = span {
+            open.span.stamp(
                 &mut encoder,
                 crate::spans::stamps_without_pass(&self.device),
                 1,
             );
+            open.closed = true;
         }
         self.queue.submit([encoder.finish()])
     }
