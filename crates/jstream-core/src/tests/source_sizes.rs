@@ -454,3 +454,73 @@ fn a_model_by_absolute_path_loads_as_a_collection_one_does() {
     assert_eq!((abs.size, abs.depth), (rel.size, rel.depth));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A source that started but stopped showing is never silent either: a page that
+/// didn't load says why in `source.sizes` and `source.size_changed`, with no plan
+/// needed to notice (the stats tick looks), and a later load that works clears it.
+#[test]
+fn a_page_that_does_not_load_reports_why_until_it_loads() {
+    use jstream_browser::fake::FakeBrowser;
+
+    let browser = FakeBrowser::new();
+    let engine = Engine::new().with_browser(browser.clone());
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            Edit::SourceCreate {
+                source_id: SourceId::new("page"),
+                name: "page".into(),
+                kind: SourceKind::Builtin {
+                    kind: "browser".into(),
+                },
+                settings: Settings(
+                    [("url".to_owned(), json!("https://no-such-host.invalid/"))]
+                        .into_iter()
+                        .collect(),
+                ),
+                duplicated_from: None,
+            },
+            add("a", "i1", "page"),
+        ]),
+    )
+    .expect("created");
+    assert!(engine.settle_sources(), "the page was built in time");
+    let page = browser.pages().first().cloned().expect("the page opened");
+    let error = |control: &dyn Control| {
+        sizes(control)
+            .into_iter()
+            .find(|s| s.source_id.as_str() == "page")
+            .and_then(|s| s.error)
+    };
+    assert_eq!(error(&control), None, "nothing failed yet");
+    let mut events = control.events();
+
+    let why = jstream_browser::load_outcome(-105, 0);
+    let jstream_browser::LoadOutcome::Failed(why) = why else {
+        panic!("a failure: {why:?}");
+    };
+    page.set_load_failure(Some(&why));
+    engine.emit_stats_tick();
+    assert_eq!(error(&control).as_deref(), Some(why.as_str()));
+    assert!(
+        size_events(drain(&mut events)).iter().any(|event| matches!(
+            event,
+            Event::SourceSizeChanged { source_id, error: Some(e), .. }
+                if source_id.as_str() == "page" && e.contains("host name wasn't found")
+        )),
+        "the failure is announced"
+    );
+
+    page.set_load_failure(None);
+    engine.emit_stats_tick();
+    assert_eq!(error(&control), None, "a load that works clears it");
+    assert!(
+        size_events(drain(&mut events)).iter().any(|event| matches!(
+            event,
+            Event::SourceSizeChanged { source_id, error: None, .. } if source_id.as_str() == "page"
+        )),
+        "the recovery is announced"
+    );
+}

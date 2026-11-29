@@ -557,6 +557,15 @@ pub fn Sources() -> impl IntoView {
         }
     };
 
+    // Every driver in the collection (crate::automation), worked out once a change and
+    // shared by the rows' automation badges.
+    let drivers = Memo::new(move |_| {
+        studio.collection.with(|c| {
+            c.as_ref()
+                .map(crate::automation::drivers)
+                .unwrap_or_default()
+        })
+    });
     let row = move |row: Row| {
         let Row {
             item_id,
@@ -609,9 +618,10 @@ pub fn Sources() -> impl IntoView {
             let id = item_id.clone();
             let scene = row_scene.clone();
             move || {
+                let all = drivers.read();
                 studio.collection.with(|c| {
                     let c = c.as_ref()?;
-                    let lines: Vec<String> = crate::automation::of_item(c, &scene, &id)
+                    let lines: Vec<String> = crate::automation::of_item_among(&all, c, &scene, &id)
                         .iter()
                         .filter(|d| !matches!(d.origin, crate::automation::Origin::PageApi { .. }))
                         .map(crate::automation::Driver::line)
