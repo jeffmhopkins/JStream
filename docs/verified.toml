@@ -1695,7 +1695,7 @@ stamp = { hash = "b3:67529d27e725a225", by = "agent:claude", note = "Kept #1190'
 stamp = { hash = "b3:1d145550dc742b43", by = "agent:claude", note = "Helper::stop only logs now (asked to exit, exited after N ms); the backend's map and the job object line still hold." }
 
 ["CRATE-jstream-browser#purpose"."file:crates/jstream-browser/src/cef/pipe.rs"]
-stamp = { hash = "b3:25e90671051603e0", by = "agent:claude@session_01E4Mb9bbGDC2GsaQqW2Vb3L", note = "C8b1: intro says CEF runs in a sandboxed helper process and only the helper's build builds CEF; PageAudio takes interleaved packets from the helper (push_interleaved); the CEF backend bullets now describe starting the helper over two single-instance named pipes with the PID check, the 30 s start wait, sticky start failure and restart after a crash, the 15 s kill on drop; the pipe (wire.rs, link.rs) bullet; frames duplicated from the helper, opened once per slot and copied into the page's ring, use_device passing the adapter LUID; the helper's side (run_helper, sandbox on, handlers and RequestPolicy in the helper); all match cef/, helper/, wire.rs and link.rs; C8b2's RequestPolicy bullet and C8's host-device wording kept" }
+stamp = { hash = "b3:c80f74e91c33e526", by = "agent:claude", note = "Re-read against test-only changes: pipe.rs's connect tests now tell the exit and timeout failures apart by reason, not wall-clock bounds (#1927); handlers.rs gains a test pinning every TYPES/REQUEST_KINDS pair (#1883). No behaviour the map describes changed." }
 
 ["CRATE-jstream-browser#purpose"."file:crates/jstream-browser/src/cpu_frames.rs"]
 stamp = { hash = "b3:d0c56e0615bbaa7f", by = "agent:mac-browser", note = "Module doc now says Linux and macOS with ADR-0157; no code change. The CPU frames row (Linux, macOS, tests) matches. The ADR was renumbered 0156 to 0157 in this PR (number clash with #1521); every reference here says 0157." }
@@ -1710,7 +1710,7 @@ stamp = { hash = "b3:73f2d6cdaffa7f32", by = "agent:claude-browser-paints", note
 stamp = { hash = "b3:cd958f28783e2ed1", by = "agent:claude-browser-paints", note = "d3d11.rs drops kept CEF textures of the old size on a resize; map unchanged" }
 
 ["CRATE-jstream-browser#purpose"."file:crates/jstream-browser/src/helper/handlers.rs"]
-stamp = { hash = "b3:eec83eebe6880c31", by = "agent:claude", note = "Added load_failure to the seam paragraph, the numbers-only load end (CEF error code and HTTP status, never the URL; load_outcome in load.rs turns them into the sentence, a failure stays until a load, an aborted load changes nothing) and a load.rs row to the parts table; checked against wire.rs ToEngine::Loaded, link.rs's handler, helper/handlers.rs on_load_error/on_load_end and fake.rs set_load_failure." }
+stamp = { hash = "b3:24cfe6decd8ea7fa", by = "agent:claude", note = "Re-read against test-only changes: pipe.rs's connect tests now tell the exit and timeout failures apart by reason, not wall-clock bounds (#1927); handlers.rs gains a test pinning every TYPES/REQUEST_KINDS pair (#1883). No behaviour the map describes changed." }
 
 ["CRATE-jstream-browser#purpose"."file:crates/jstream-browser/src/helper/mac.rs"]
 stamp = { hash = "b3:8fde2678f6ca09f6", by = "agent:mac-browser", note = "New file: is_subprocess, the Sandbox and Framework RAII wrappers over cef_scoped_sandbox_initialize and cef_scoped_library_loader_create, bundle_settings and BundlePaths, and the HelperApplication NSApplication subclass with the Cr/Cef app protocols. The run_helper row names exactly these (framework loader, sandbox, NSApp class). The ADR was renumbered 0156 to 0157 in this PR (number clash with #1521); every reference here says 0157." }
@@ -9351,7 +9351,7 @@ stamp = { hash = "b3:91baf30b25242110", by = "agent:mac-browser", note = "New de
 stamp = { hash = "b3:956a50f6752c97f7", by = "agent:claude-ci-load", note = "linux-testing#script only gained when linux-install CI runs; browser-linux still opens a page through the sandboxed helper on main and on PRs into main, so the section holds" }
 
 ["THREAT-MODEL#browser"."file:crates/jstream-browser/src/helper/handlers.rs"]
-stamp = { hash = "b3:eec83eebe6880c31", by = "agent:claude", note = "Added that the helper tells the engine only CEF's error code and the HTTP status when a main-document load ends, which load.rs turns into the engine's own sentence, never the URL or page text; checked against helper/mod.rs load_ended and handlers.rs, which send only those two numbers. The request, permission and sandbox controls are unchanged." }
+stamp = { hash = "b3:24cfe6decd8ea7fa", by = "agent:claude", note = "Re-read: handlers.rs only gains a test pinning each resource type to its refused-request kind name (#1883); refusal descriptions (kind, scheme, reason, never the URL) are unchanged." }
 
 ["THREAT-MODEL#browser"."file:crates/jstream-browser/src/helper/mod.rs"]
 stamp = { hash = "b3:54c06c16dc0cf92b", by = "agent:claude", note = "Added that the helper tells the engine only CEF's error code and the HTTP status when a main-document load ends, which load.rs turns into the engine's own sentence, never the URL or page text; checked against helper/mod.rs load_ended and handlers.rs, which send only those two numbers. The request, permission and sandbox controls are unchanged." }
