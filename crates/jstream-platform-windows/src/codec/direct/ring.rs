@@ -56,7 +56,7 @@ impl Ring {
                     .CreateTexture2D(&desc, None, Some(&mut texture))
             }
             .os("ID3D11Device::CreateTexture2D (encoder input)")?;
-            textures.push(texture.ok_or(PlatformError::Os {
+            textures.push(texture.ok_or_else(|| PlatformError::Os {
                 call: "ID3D11Device::CreateTexture2D (encoder input)",
                 code: None,
                 message: "returned no texture".into(),

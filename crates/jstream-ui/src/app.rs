@@ -321,6 +321,7 @@ fn Shell(info: RwSignal<SessionInfo>, disconnect: impl Fn() + 'static) -> impl I
     ));
     provide_context(PropertiesDialog::new());
     provide_context(SceneDialog::new());
+    provide_context(crate::panels::automation::ShowMotion::new());
     provide_context(FilterDialogs::new());
     provide_context(Folds::restore());
     provide_context(LabelManager::new());

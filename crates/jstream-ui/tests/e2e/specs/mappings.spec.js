@@ -1,6 +1,7 @@
 // The Mappings panel (UI-FEATURES MP-01, MP-02): a channel shows as a group in the
 // Mappings tab, opening it from there shows its card, the Sources tab says where a
-// sender's Mods come from while none is sending.
+// sender's Mods come from while none is sending, and the Automation tab (MP-04) lists
+// what changes a scene by itself.
 import { test, expect, connect, rev, liveSources } from '../fixtures.js';
 
 async function showFromView(page, name) {
@@ -40,6 +41,14 @@ test('the Mappings panel lists a channel and opens it', async ({ page, daemon })
   await expect(panel.getByText('No JTunnel sender is sending its state.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel.getByText('Click a Mod or another source to arm it')).toBeVisible();
+
+  // The hint's JTunnel settings… opens Settings on the JTunnel page.
+  await panel.getByRole('button', { name: 'JTunnel settings…' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings.getByRole('tab', { name: 'JTunnel', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(settings.getByRole('tabpanel')).toHaveAttribute('data-page', 'jtunnel');
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
 });
 
 test('naming a Mod makes its channel, and the Mappings tab shows it by name', async ({ page, daemon }) => {
@@ -89,4 +98,40 @@ test('the Triggers tab binds a key and lists what starts sequences', async ({ pa
   await expect(panel.locator('.trigger-row', { hasText: 'F8' }).locator('.trigger-action'))
     .toHaveText(['Switch to Intro✕']);
   await page.screenshot({ path: test.info().outputPath('triggers-tab.png') });
+});
+
+test('the Automation tab, the Inspector and the Sources row show a motion modifier', async ({ page, daemon }) => {
+  await connect(page, daemon);
+  await showFromView(page, 'Mappings');
+  const panel = page.locator('.mp-panel');
+  await panel.getByRole('tab', { name: 'Automation' }).click();
+  await expect(panel.getByText('Nothing here changes by itself.')).toBeVisible();
+
+  // A wiggle reads no source, so the Mappings tab doesn't list it; the Automation tab,
+  // the Inspector and the Sources row do.
+  const row = page.locator('.sources-panel li.row', { hasText: 'Backdrop' });
+  await row.locator('.row-main').click();
+  const inspector = page.locator('.panel-inspector');
+  await expect(inspector.locator('.auto-section')).toHaveCount(0);
+  await inspector.getByRole('tablist', { name: 'Inspector' }).getByRole('tab', { name: /^Motion/ }).click();
+  const before = await rev(page);
+  await inspector.getByRole('button', { name: '+ Add motion' }).click();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+
+  await expect(row.locator('.auto-badge')).toHaveAttribute('title', /^Automated:\nBackdrop · /);
+  await expect(inspector.locator('.auto-section .auto-row')).toHaveCount(1);
+  const driver = panel.locator('.auto-row', { hasText: 'Backdrop' });
+  await expect(driver.locator('.auto-tag')).toHaveText('Motion');
+
+  const bypassed = await rev(page);
+  await driver.getByRole('button', { name: /^Bypass/ }).click();
+  await expect.poll(() => rev(page)).toBe(bypassed + 1);
+  await expect(driver.getByRole('button', { name: /^Bypass/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(driver).toHaveClass(/off/);
+
+  await inspector.getByRole('tablist', { name: 'Inspector' }).getByRole('tab', { name: /^Transform/ }).click();
+  await driver.getByRole('button', { name: 'Edit' }).click();
+  await expect(inspector.getByRole('tablist', { name: 'Inspector' }).getByRole('tab', { name: /^Motion/ }))
+    .toHaveAttribute('aria-selected', 'true');
+  await page.screenshot({ path: test.info().outputPath('automation-tab.png') });
 });

@@ -738,7 +738,7 @@ fn golden_model_a_layer_sorts_with_cards_by_the_models_depth() {
     }
 }
 
-/// ADR-0259: two models in one camera are one depth. A rod through a cube hides and is
+/// ADR-0263: two models in one camera are one depth. A rod through a cube hides and is
 /// hidden per pixel whichever centre sorts nearer. A blended rod, an additive rod, and
 /// a faint additive rod show only where they are in front of the cube.
 #[test]
@@ -846,7 +846,7 @@ fn models_in_one_scene_occlude_each_other_per_pixel() {
     }
 }
 
-/// ADR-0259: transparent primitives of two models are sorted together, far to near.
+/// ADR-0263: transparent primitives of two models are sorted together, far to near.
 /// One model has a far red plane and a near blue plane; the other has a green plane
 /// between them. Only that order leaves blue above green above red.
 #[test]
@@ -918,7 +918,7 @@ fn transparent_models_interleave_per_primitive() {
     );
 }
 
-/// ADR-0259 decision 2: a faded item, or an additive one, writes no depth even where
+/// ADR-0263 decision 2: a faded item, or an additive one, writes no depth even where
 /// its materials are opaque. Where it is in front of another model, that model still
 /// shows through it, rather than the backdrop.
 #[test]
@@ -1138,6 +1138,7 @@ fn many_models_share_one_depth_across_many_frames() {
                 } else {
                     crate::BlendMode::Additive
                 },
+                reflects: false,
             })
             .collect();
         compositor
@@ -1167,7 +1168,7 @@ fn many_models_share_one_depth_across_many_frames() {
     );
 }
 
-/// ADR-0259: a card seen through the same camera tests the depth the shared pass wrote.
+/// ADR-0263: a card seen through the same camera tests the depth the shared pass wrote.
 /// A nearer model hides it. An item with no camera is not in that space.
 #[test]
 fn a_shared_model_hides_a_farther_card() {
@@ -1199,6 +1200,7 @@ fn a_shared_model_hides_a_farther_card() {
         },
         opacity: 1.0,
         blend: crate::BlendMode::Normal,
+        reflects: false,
     }];
     let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
     let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
@@ -1320,7 +1322,7 @@ fn rod_pixel(
     (px, rgb(shot, px.0, px.1))
 }
 
-/// Draws every model into one colour and depth target (ADR-0259), then reads that
+/// Draws every model into one colour and depth target (ADR-0263), then reads that
 /// target over black. `opacity` and `blend` are the item's.
 fn composite_models(
     compositor: &mut Compositor,
@@ -1352,6 +1354,7 @@ fn composite_models(
             },
             opacity: *opacity,
             blend: *blend,
+            reflects: false,
         })
         .collect();
     compositor
@@ -2325,7 +2328,7 @@ fn golden_model_a_floor_cuts_what_is_below_it() {
     assert_eq!(rgb(&seen, 80, 60)[0], 0, "the lower half has none");
 }
 
-/// ADR-0259 decision 5: a shared pass's scene depth holds a fully drawn model's opaque
+/// ADR-0263 decision 5: a shared pass's scene depth holds a fully drawn model's opaque
 /// primitives, so the view depth draws only its blended ones. The left half of this
 /// model is opaque and the right half blended at alpha 0.8.
 #[test]
@@ -4663,6 +4666,74 @@ fn warming_3d_makes_the_model_layers_pipelines_at_its_samples() {
             "drawn at {samples}x, nothing more made"
         );
     }
+}
+
+/// The scene depth is kept for the last two sizes a shared pass drew (a canvas and a
+/// probe's faces): the size drawn again is stamped whichever slot it was in, and the
+/// spare goes once no pass has drawn it for `IDLE_TICKS` ticks, as the scene depth
+/// itself does once no pass resumes over it.
+#[test]
+fn a_scene_depth_of_a_size_no_longer_drawn_is_let_go() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let sphere = compositor
+        .upload_model(&grey_sphere())
+        .expect("the model uploads");
+    let canvas_layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let face = compositor.layer(32, 32).expect("a layer");
+    let shared = |geometry| {
+        vec![SharedModel {
+            draw: ModelDraw {
+                model: &sphere,
+                geometry,
+                camera: Some(SceneCamera::framing(canvas())),
+                lighting: Lighting::Unlit,
+                lights: None,
+                shadows: &[],
+                environment: None,
+                floor: None,
+                materials: &[],
+                textures: &[],
+                reflection: None,
+                probe: None,
+            },
+            opacity: 1.0,
+            blend: crate::BlendMode::Normal,
+            reflects: false,
+        }]
+    };
+    let both = |compositor: &mut Compositor| {
+        compositor
+            .draw_shared_models(&face, &shared(boxed(16.0, 16.0, 20.0)))
+            .expect("the face draws");
+        compositor
+            .draw_shared_models(&canvas_layer, &shared(boxed(80.0, 50.0, 60.0)))
+            .expect("the canvas draws");
+        compositor.end_tick();
+    };
+    // Each tick swaps the two sizes, so both slots are stamped as they are drawn.
+    for _ in 0..IDLE_TICKS + 5 {
+        both(compositor);
+    }
+    assert_eq!(
+        compositor.held_scene_depths(),
+        [Some((WIDTH, HEIGHT)), Some((32, 32))],
+        "both sizes kept while drawn"
+    );
+    // The faces stop: the canvas's depth stays, the face's goes.
+    for _ in 0..IDLE_TICKS + 1 {
+        compositor
+            .draw_shared_models(&canvas_layer, &shared(boxed(80.0, 50.0, 60.0)))
+            .expect("the canvas draws");
+        compositor.end_tick();
+    }
+    assert_eq!(
+        compositor.held_scene_depths(),
+        [Some((WIDTH, HEIGHT)), None],
+        "the face's let go"
+    );
 }
 
 /// What the compositor keeps for itself to draw models with is let go once no draw has

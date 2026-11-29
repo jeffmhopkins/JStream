@@ -17,7 +17,7 @@ depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-media", "docs/adr/0140-sou
 
 Layer-0 media value types: plain data and the invariants that keep it consistent. No I/O,
 no GPU handles, no platform code, no `unsafe`, and no dependencies on other JStream
-crates (its only dependency is `thiserror`). Layering allows only strictly lower layers
+crates (its dependencies are `thiserror` and `bevy_mikktspace`). Layering allows only strictly lower layers
 ([R-ARCH-002](../../docs/RULES.md#R-ARCH-002)), so this crate can't use
 `jstream-types` (also layer 0); `Timebase` is its own type rather than a `Rational`.
 
@@ -51,7 +51,9 @@ Contents:
   only uploads them. `Model::new` checks every index and reference and the caps: 2,000,000
   triangles, 64 textures, 4096 px a side, 512 MiB in all. `model::shapes` builds the
   built-in plane, cube, sphere, cylinder and cone, a unit across, and `compute_tangents`
-  fills tangents from texture coordinates. `Lighting` (`studio`, `unlit` or `scene`, by
+  fills tangents from texture coordinates by MikkTSpace (`bevy_mikktspace`), the tangent
+  space normal-map bakers assume; a vertex it gives none gets any tangent perpendicular
+  to its normal. `Lighting` (`studio`, `unlit` or `scene`, by
   the lights of its 3D scene, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)) is how a model
   is lit, which the `model` source sets and the renderer draws. A vertex also names up
   to four palette slots with weights (`joints`, `weights`), all zero for a model without
