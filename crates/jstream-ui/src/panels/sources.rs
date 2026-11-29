@@ -603,6 +603,23 @@ pub fn Sources() -> impl IntoView {
                 })
             }
         };
+        // A badge while anything changes the item by itself: its motion, a mapping, a
+        // key, a sequence (crate::automation), listed in its tooltip.
+        let auto_badge = {
+            let id = item_id.clone();
+            let scene = row_scene.clone();
+            move || {
+                studio.collection.with(|c| {
+                    let c = c.as_ref()?;
+                    let lines: Vec<String> = crate::automation::of_item(c, &scene, &id)
+                        .iter()
+                        .filter(|d| !matches!(d.origin, crate::automation::Origin::PageApi { .. }))
+                        .map(crate::automation::Driver::line)
+                        .collect();
+                    auto_tip(&lines)
+                })
+            }
+        };
         let key = item_id.to_string();
         // A nested scene's item is selected in its own scene, which the panel then shows,
         // but a group's child in a keyframe's tree in the keyframe, which overrides it.
@@ -929,6 +946,9 @@ pub fn Sources() -> impl IntoView {
                 {move || page_badge().map(|tip| view! {
                     <span class="page-api-badge" title=tip.clone() aria-label=tip>"API"</span>
                 })}
+                {move || auto_badge().map(|tip| view! {
+                    <span class="auto-badge" title=tip.clone() aria-label=tip><Icon name="bolt" size=12 /></span>
+                })}
                 <button
                     type="button"
                     class="hov tree-tool eye"
@@ -1188,6 +1208,12 @@ pub fn Sources() -> impl IntoView {
             <ToolBar label="Source tools" tools=tools />
         </section>
     }
+}
+
+/// The automation badge's tooltip: "Automated: " and each driver on its own line, or
+/// `None` when nothing drives the item.
+pub fn auto_tip(lines: &[String]) -> Option<String> {
+    (!lines.is_empty()).then(|| format!("Automated:\n{}", lines.join("\n")))
 }
 
 /// What a `browser` source's page is granted, as its Sources badge's tooltip ("Page API:

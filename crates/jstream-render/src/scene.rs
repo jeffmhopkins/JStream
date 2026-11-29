@@ -209,7 +209,7 @@ pub struct Item<'a> {
     pub depth: Option<&'a Image>,
     /// Whether a model with [`Self::depth`] writes that depth: a `normal` item whose
     /// model has an opaque or masked material, even when it also has a blended one
-    /// (ADR-0259). The compositor also skips the write for an item under half opacity.
+    /// (ADR-0263). The compositor also skips the write for an item under half opacity.
     /// Ignored when `depth` is `None`.
     pub occludes: bool,
 }
