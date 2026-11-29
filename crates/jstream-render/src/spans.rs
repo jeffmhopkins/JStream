@@ -4,11 +4,13 @@
 //! The drawer opens a frame ([`Compositor::begin_gpu_frame`](crate::Compositor::begin_gpu_frame))
 //! and names the unit each stretch of its work belongs to
 //! ([`Compositor::gpu_unit`](crate::Compositor::gpu_unit)). While a frame is open and a
-//! unit named, every submit of the compositor's own work goes with two empty compute
-//! passes, one in a command buffer before the work and one after, each writing a
-//! timestamp ([`Gpu::submit_work`](crate::gpu::Gpu::submit_work)): the GPU runs a submit's
-//! command buffers in order, so the span between them is the GPU running that work,
-//! without the time it sat idle waiting for the drawing thread. Closing the frame
+//! unit named, every submit of the compositor's own work goes with two timestamp
+//! writes, one in a command buffer before the work and one after
+//! ([`Gpu::submit_work`](crate::gpu::Gpu::submit_work)). Each is a bare write where the
+//! device has `TIMESTAMP_QUERY_INSIDE_ENCODERS`, else an empty compute pass that writes
+//! it, which costs wgpu-core a pass's resource trackers ([`Span::stamp`]). The GPU runs
+//! a submit's command buffers in order, so the span between them is the GPU running
+//! that work, without the time it sat idle waiting for the drawing thread. Closing the frame
 //! ([`Compositor::end_gpu_frame`](crate::Compositor::end_gpu_frame)) resolves its
 //! timestamps into a buffer, copies them to a mappable one in the same submit and maps
 //! it; they are read a frame or two on, without waiting
@@ -101,21 +103,37 @@ pub(crate) struct Span {
 
 impl Span {
     /// Records the write of its `which` (0, before the work, or 1, after it) timestamp
-    /// into a command buffer of its own.
+    /// into a command buffer of its own: as a bare timestamp write where the device has
+    /// `TIMESTAMP_QUERY_INSIDE_ENCODERS`, else as an empty compute pass that writes it.
+    ///
+    /// A pass costs wgpu-core far more than the write: each one sizes its resource
+    /// trackers by every buffer and texture the device has ever had alive at once, and
+    /// a timed frame stamps every submit twice (#1896).
     pub(crate) fn stamp(&self, device: &wgpu::Device, which: u32) -> wgpu::CommandBuffer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("jstream-render span"),
         });
-        drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("jstream-render span"),
-            timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
-                query_set: &self.queries,
-                beginning_of_pass_write_index: Some(self.first + which),
-                end_of_pass_write_index: None,
-            }),
-        }));
+        if stamps_without_pass(device) {
+            encoder.write_timestamp(&self.queries, self.first + which);
+        } else {
+            drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("jstream-render span"),
+                timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+                    query_set: &self.queries,
+                    beginning_of_pass_write_index: Some(self.first + which),
+                    end_of_pass_write_index: None,
+                }),
+            }));
+        }
         encoder.finish()
     }
+}
+
+/// Whether [`Span::stamp`] writes its timestamp without a pass on `device`.
+pub(crate) fn stamps_without_pass(device: &wgpu::Device) -> bool {
+    device
+        .features()
+        .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
 }
 
 impl Spans {
@@ -400,6 +418,20 @@ mod tests {
         opened
             .compositor
             .gpu_units(|tag, unit, _| panic!("frame {tag} unit {unit} came back twice"));
+    }
+
+    /// A device whose adapter can write a timestamp outside a pass is opened with that
+    /// feature, so a span's stamps are bare writes, not empty compute passes (#1896).
+    #[test]
+    fn a_device_that_can_stamps_without_a_pass() {
+        let Some(opened) = open() else {
+            return;
+        };
+        let device = opened.compositor.device();
+        let can = opened.compositor.adapter().features().contains(
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS,
+        );
+        assert_eq!(super::stamps_without_pass(device), can);
     }
 
     /// A part named inside a unit comes back under the unit's id with the part in its

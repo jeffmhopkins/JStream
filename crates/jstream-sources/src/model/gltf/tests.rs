@@ -262,7 +262,23 @@ fn a_required_extension_it_lacks_is_refused_and_ignored_features_are_listed() {
     let (_, ignored) = load_glb(&doc, &bin).expect("loads");
     assert_eq!(
         ignored.0.into_iter().collect::<Vec<_>>(),
-        vec!["cameras", "optional extensions"]
+        vec!["cameras", "optional extensions (EXT_lights_ies)"]
+    );
+    // Each optional extension it doesn't read is named; lights by what they are.
+    let (doc, bin) = triangle(
+        json!({ "extensionsUsed": [
+            "KHR_materials_clearcoat", "KHR_lights_punctual", "KHR_materials_unlit",
+            "EXT_meshopt_compression", "KHR_materials_clearcoat"
+        ] }),
+        true,
+    );
+    let (_, ignored) = load_glb(&doc, &bin).expect("loads");
+    assert_eq!(
+        ignored.0.into_iter().collect::<Vec<_>>(),
+        vec![
+            "lights (KHR_lights_punctual) and optional extensions \
+             (KHR_materials_clearcoat, EXT_meshopt_compression)"
+        ]
     );
 }
 

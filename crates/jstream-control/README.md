@@ -449,6 +449,9 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   since the mock makes no frames and plays no files, so it never sends
   `source.size_changed`; a source `MockEngine::with_load_error` names reports that
   `error`, so a client's handling of a failed load can be tested;
+- `filter.assets`, answered with the files `MockEngine::with_filter_asset` set (none
+  otherwise: the mock reads no files), so a client's handling of a filter's failed
+  file can be tested;
 - `activity.list`, answered with no entries and the host's clock as `now_ms`: the mock
   keeps no activity log ([ADR-0083](../../docs/adr/0083-activity-log-over-the-protocol.md));
 - the deprecated privacy calls, as from the engine

@@ -162,7 +162,8 @@ covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/au
   in [Design](#design)).
 - **Collection file** (`collection.rs`): loads the collection from the file the host
   names with `with_collection_file` (or creates it, with the four sample labels,
-  `Graph::with_sample_labels`, at the same `rev`), and saves it atomically after every
+  `Graph::with_sample_labels`, the default recording output and the default microphone
+  and desktop audio sources, `Graph::with_default_audio`, at the same `rev`), and saves it atomically after every
   change (see *Collection file* in [Design](#design)).
 
 <a id="contents-plugins"></a>
@@ -249,8 +250,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   sound of its own whose audio is on, a `media` file's, fed while the program shows it.
   Each runs the source's enabled
   audio filters and is listed for the audio routing, which sets its fader, mute and
-  sends. While there is no audio-only source, the default microphone and desktop audio
-  are recorded too, sent to master at unity (see *Audio sources* in
+  sends. Nothing else is recorded: the default microphone and desktop audio are sources
+  of their own, which a new collection starts with (see *Audio sources* in
   [Design](#design)). A `network_audio` source records a JTunnel sender through the
   JTunnel receiver, below, rather than the platform's audio I/O: its input opens once
   the sender has been heard, at the stream's rate, and is unavailable while the
@@ -266,7 +267,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   taken as itself; at most `MAX_SENDERS`, 32, no two at one address and port). It binds one UDP socket, with a
   receive buffer of 4 MiB asked of the system so a heavy sender's bursts wait in it
   rather than being dropped, and runs a
-  `jstream-jtunnel` thread that subscribes to each sender by name every half second and
+  `jstream-jtunnel` thread, raised to the platform's audio priority as a device's
+  capture thread is (ADR-0276), that subscribes to each sender by name every half second and
   says bye when it stops (once a datagram comes, it reads up to 64 more that are waiting
   before playing out what is due); it never announces itself or sends audio or MIDI. A
   `network_audio` source with an empty `sender` records the first accepted sender, the
@@ -1244,7 +1246,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   winning over the live source, a kind that
   isn't built showing the capture, a missing file showing nothing, an animated image
   advancing on the clock, on the sources thread by itself and after a clock swap, and
-  a `waveform` source painted
+  a video filter's file that fails to load reported by `filter.assets` and
+  `filter.assets_changed` with its reason, and cleared by a good file
+  (`a_filter_file_that_fails_to_load_reports_why`), a `waveform` source painted
   by the sources thread (`a_waveform_source_is_painted_by_the_sources_thread`) only
   while a mix draws it (`a_waveform_no_mix_draws_is_not_painted`), and a
   `timer` that keeps counting through a style change and a new density, showing the
@@ -1279,7 +1283,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   the pack loads (`a_loaded_filter_follows_the_renames_once_its_pack_loads`); and a
   collection holding a shader source opens before its pack loads, keeps the source as
   saved, then moves its settings through the renames once the pack loads and again on a
-  reload (`a_shader_source_loads_before_its_pack_and_follows_its_renames`, #1412). The parity
+  reload (`a_shader_source_loads_before_its_pack_and_follows_its_renames`, #1412); and
+  a pack that fails to load listed by `pack.list` with why, an unreadable manifest's
+  folder by its name (`pack_list_says_why_a_pack_failed_to_load`). The parity
   tests add the fixture's `mic` kind, which no built-in kind matches.
 - **PTZ** (`src/ptz/tests.rs`, `src/tests/ptz.rs`): a VISCA head emulator on loopback
   (`FakeHead`, VISCA over IP, raw UDP or raw TCP) that takes each command as a head
@@ -2669,7 +2675,10 @@ that still fails is undone, and when the undo fails too the answer says the pack
 air until the next start. The engine then marks the folder stale
 (`PackWatcher::mark_stale`, as new files may keep the old sizes and times) and polls at
 once, so its kinds change before the answer, which is the pack as `pack.list` shows
-it. A delete first removes a `.trash/<pack>` a rewrite left (its old version, when removing
+it. `pack.list` also gives each pack folder's latest load error (`PackWatcher::error`,
+its paths relative to the packs folder; protocol 0.205), and lists a folder whose
+`effect.toml` can't be read for its ID by its folder name, so a pack that fails to
+load is never only a log line. A delete first removes a `.trash/<pack>` a rewrite left (its old version, when removing
 it failed), so the next start can't take it for a stopped swap and bring the deleted pack
 back, then moves each folder whose manifest names the pack to `.deleted/<pack>` and
 removes it. `Packs::new` first recovers a stopped swap (`pack_store::recover`): a
@@ -3264,8 +3273,13 @@ layout (`jstream_render::lut_image`) or the mask or frame uploaded as straight s
 kind keeps no state between frames, so a new load makes the filter again with the new
 image, and the old filter, which holds the old image, is retired through the cache. A
 file that can't be read or decoded is logged and its filter passes its input through
-until the setting changes. Moving the collection file reloads every `collection`
-asset.
+until the setting changes. Its reason is kept on the asset (`LoadError::message`: the
+file, what is wrong and, for a LUT, that a LUT filter reads a 3D `.cube` text file or a
+tiled PNG table), and `LiveSources::asset_states` lists every asset as loading, loaded
+or failed: the engine answers `filter.assets` from it and sends `filter.assets_changed`
+when it changes (`State::sync_filter_assets`, run after every plan and after a failed
+load, which changes no plan; protocol 0.205). Moving the collection file reloads every
+`collection` asset.
 
 A `scene_mask` reads its `scene` as drawn this frame. Planning collects that scene
 like a nested one, and `Shot` holds the order a frame runs its chains in
@@ -3408,7 +3422,10 @@ bounds front to back at the scale of its stand-in's size, kept beside the size a
 with it, so a change of depth alone is a size change too. Its named objects are kept
 there as well (`Objects`, `model_objects`, protocol 0.198): each glTF node's, else
 mesh's, box, which `source.sizes` sends as fractions of the model's whole box, so the
-size and depth beside them scale them. A
+size and depth beside them scale them. The same pass brings the video filters' files
+up to date (`sync_filter_assets`, protocol 0.205): one `filter.assets_changed` when any
+started or finished loading, failed or is no longer read, and a failed file's load,
+which changes no plan, runs it alone. A
 source drawn at a density reports its extent, the size its frames are placed at
 ([ADR-0073](../../docs/adr/0073-sources-drawn-at-their-shown-size.md)). A capture
 source's (`display`, `window`, `webcam`) is the frame size of the capture the program
@@ -3437,8 +3454,7 @@ sources' and wakes the program stage's thread when that set changes. When the pr
 stage starts, its `AudioInputs` opens one mixer input per audio source that is on through
 `MixerControl` (D1's live API). A source's input opens muted and is listed in
 `audio_sources::Routed`, where the audio routing finds it (see *Audio routing*) and
-sets it up as the collection says; the default microphone and desktop inputs send to
-the master bus at unity, as every new input does. Each source's input runs the
+sets it up as the collection says. Each source's input runs the
 source's audio filter chain ([ADR-0026](../../docs/adr/0026-source-filter-chains.md)):
 `sync` also records each source's enabled filters of a built-in or `clap/` kind, in
 order (`filters::chain_of`; a disabled filter or a pack kind is left out, so
@@ -3556,10 +3572,12 @@ audio loads with its audio off; see `jstream-graph`'s persistence.) A new webcam
 its last send closes the input, and a send opens it again. The trade-off: a webcam
 with no send records nothing, so its channel meter reads silence.
 
-While the collection has no audio source, the
-program records the default microphone and desktop audio, as it did before audio
-sources existed, so an earlier collection is not silent; the first audio source
-replaces them, and keeps them away while its audio is off. Whether a source is recording or unavailable is not reported to
+The program records only what the collection's sources name
+([ADR-0276](../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)):
+a new collection starts with a **Microphone** (`audio_input`) and a **Desktop audio**
+(`desktop_audio`) source, each following its default device, and a collection file from
+before version 25 with no audio-only source gains the two as it loads, so it sounds as it
+did. Deleting them silences them. Whether a source is recording or unavailable is not reported to
 clients yet: that needs a protocol field (D5's lane).
 
 A live source's sound is one more input of the same set, keyed by its source ID and,
@@ -5206,7 +5224,9 @@ batch or channel action to start it. An action a MIDI binding or a data trigger 
 does, its failure at `debug` with the error code (ADR-0207). A source that can't be
 started logs a `warn` with its ID, kind and error, which names the file by the path its
 setting holds, as `source.sizes` reports it; a model that leaves part of its file out
-logs a `warn` with its path and what it leaves out (`jstream-sources`).
+logs a `warn` with its path and what it leaves out (`jstream-sources`). A video filter's file that
+fails to load logs a `warn` with its root, path and reason, the sentence `filter.assets`
+reports.
 
 <a id="audit-log"></a>
 ## Audit log
@@ -5348,7 +5368,8 @@ history, idempotency keys and the program and preview scenes are not saved (see 
 `collection.save_as` switch the file the engine saves to, and `collection.info` reports
 it; without one they answer `unsupported`. Each holds the collection file's mutex for the
 whole call. An open reads and loads the file into a graph with the engine's kinds and a
-new loads an empty one with the sample labels and the default `recording` output. Then the open file is saved, and a save
+new loads an empty one with the sample labels, the default `recording` output and the
+default microphone and desktop audio sources (ADR-0276). Then the open file is saved, and a save
 that fails refuses the call. Then the new collection is written to its path before
 anything stops (a new one with `CollectionFile::create_new`, which never replaces a file),
 so a file that can't be read, loaded or written leaves everything as it was. Then pending
@@ -5398,10 +5419,6 @@ and then removed; a store failure leaves that key where it was and is logged.
   listing the devices and applications an audio source can record in
   `kind.describe`: an `Enum` of them would make a collection naming an unplugged
   device fail validation, so it needs a query, which takes a protocol queue slot.
-- Whether the default microphone and desktop audio stay as implicit inputs of a
-  collection with no audio source once gain, mute and routing reach the protocol
-  (D5): ADR-0028 models every mixer input as a source with sends, and these two have
-  none.
 - Reporting a source that failed to build to clients (it is only logged), and
   updating a source in place for a change to a `live` setting instead of rebuilding
   it.
@@ -5809,8 +5826,7 @@ beside a read that took no new frame (see [Drop counts](#drop-counts)). At the e
 
 The mixer thread builds its mixer, polls the media clock and pushes 48 kHz stereo
 blocks mixed from the audio sources' inputs, the pages' audio and the media files' sound (see *Audio
-sources* in Design; the microphone and the desktop loopback while the collection has
-no audio source), meters each master block's true peak and loudness, and also pushes
+sources* in Design), meters each master block's true peak and loudness, and also pushes
 each block into the engine's program audio scope for the `waveform` and `spectrum`
 sources, and each drawn bus's and source's block into its scope (lock-free rings: no
 lock, no allocation; the list of scopes comes through `arc-swap`, see *Audio routing*

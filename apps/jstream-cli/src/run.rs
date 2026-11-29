@@ -598,6 +598,22 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
                 }
             }
         }
+        QueryResult::FilterAssets { assets } => {
+            if assets.is_empty() {
+                writeln!(out, "no filter reads a file")?;
+            }
+            for asset in assets {
+                let state = match asset.state {
+                    jstream_control::protocol::AssetLoad::Loading => "loading",
+                    jstream_control::protocol::AssetLoad::Loaded => "loaded",
+                    jstream_control::protocol::AssetLoad::Failed => "FAILED",
+                };
+                writeln!(out, "{} {state}", asset.path)?;
+                if let Some(error) = &asset.error {
+                    writeln!(out, "  {error}")?;
+                }
+            }
+        }
         QueryResult::CaptureTargets { targets } => {
             if targets.is_empty() {
                 writeln!(out, "nothing to capture")?;

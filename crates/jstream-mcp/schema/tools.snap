@@ -3917,7 +3917,7 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Runs one `filter` operation: set `op.type` to one of `filter.add` (edit), `filter.remove` (edit), `filter.set_enabled` (edit), `filter.set_settings` (edit), `filter.reorder` (edit). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. Failures come back as a tool error whose `error.code` is stable.",
+      "description": "Runs one `filter` operation: set `op.type` to one of `filter.add` (edit), `filter.remove` (edit), `filter.set_enabled` (edit), `filter.set_settings` (edit), `filter.reorder` (edit), `filter.assets` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. A query only reads. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
         "$defs": {
           "FilterChain": {
@@ -4270,6 +4270,19 @@ source: crates/jstream-mcp/src/tests.rs
                   "owner",
                   "filter_id",
                   "index"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Every file the collection's video filters read, such as a LUT or a mask image,\nand whether it loaded (since 0.205): runtime state, so the result carries no\n`rev`. `filter.assets_changed` reports each change after this.",
+                "properties": {
+                  "type": {
+                    "const": "filter.assets",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
                 ],
                 "type": "object"
               }

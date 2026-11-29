@@ -636,7 +636,7 @@ change nothing.
 
 **The collection file** (`persist/`, [ARCH › Persistence](../../docs/ARCHITECTURE.md#persistence)):
 `Graph::to_collection_json` writes the collection as pretty JSON: `schema_version`
-(`SCHEMA_VERSION`, now 22), `rev`, the `canvas`, the `blending` space (ADR-0126,
+(`SCHEMA_VERSION`, now 25), `rev`, the `canvas`, the `blending` space (ADR-0126,
 `schema_version` 12, omitted at `srgb`), scenes in display order (a group with
 `role: "group"`, ADR-0024, and its `filters` as a source's, omitted while empty) with
 their items bottom first (each with its placement in
@@ -723,7 +723,9 @@ the engine's; this crate does no I/O.
   `keep_warm`, 15 to 16 a group's `share_space` and a scene's `camera_anchor`, 16 to
   17 a version 16 modifier that drives a source setting, 17 to 18 a scene's
   `reflections` in a version 17 file, and 18 to 19 a version 18 file's `value_bindings`
-  and a `width` or `height` modifier),
+  and a `width` or `height` modifier, and 24 to 25 gives a file with no audio-only source
+  the default microphone and desktop audio sources, which the engine recorded unseen
+  before version 25 ([ADR-0276](../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md))),
   and refuses unknown fields in the file's own objects, so a newer field is never
   silently dropped by the next save. Scene filters and item effects are added after
   every scene, item and source, so their references find what they name.

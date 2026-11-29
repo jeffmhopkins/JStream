@@ -1363,8 +1363,10 @@ the platform's capture, interop and encoders are D3D11/D3D12 and wgpu's own pick
 Radeon 780M was Vulkan (a D3D12 device that won't open is logged and skipped, and WARP,
 which D3D12 offers when it has no GPU, is skipped too); then, everywhere, the
 high-performance adapter without `force_fallback_adapter`, then the software adapter,
-then `RenderError::NoAdapter`. The device asks for `TIMESTAMP_QUERY` when the adapter
-has it (the pack passes' and the frame units' GPU time, [Filters](#filters)),
+then `RenderError::NoAdapter`. The device asks for `TIMESTAMP_QUERY` and
+`TIMESTAMP_QUERY_INSIDE_ENCODERS` when the adapter has them (the pack passes' and the
+frame units' GPU time, the second so a timestamp is a bare write and not an empty
+compute pass, [Filters](#filters)),
 `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES` and `TEXTURE_COMPRESSION_BC` (a model's
 textures block compressed, **Models**) likewise, and no other optional feature.
 A hardware adapter whose device refuses to open (limits
@@ -1570,7 +1572,11 @@ audio image, and
 while one of its 3 frame sets is free), `gpu_unit` names the unit the work that follows
 belongs to, and while one is named each submit of the compositor's own work
 (`Gpu::submit_work`: the model, sky, ingest and compositor passes) carries a command
-buffer before it and one after it, each an empty compute pass writing a timestamp. A
+buffer before it and one after it, each writing a timestamp: a bare write on a device
+with `TIMESTAMP_QUERY_INSIDE_ENCODERS`, else an empty compute pass. A pass costs wgpu-core
+far more than the write, since it sizes its resource trackers by the most buffers and
+textures the device has ever had alive at once, and a timed frame stamps every submit
+twice (#1896). A
 submit's command buffers run in order, so the span is the GPU running that work, not the
 time it sat waiting for the drawing thread. `end_gpu_frame` resolves the frame's
 timestamps (at most 256 spans) and maps them, and `gpu_units` polls without waiting and
@@ -1603,13 +1609,14 @@ built-in 3D extras `ambient_occlusion`, `volumetric_fog` and `screen_space_refle
 (timed under their own kind, which has no `/`, for `jstream-core` to draw them cheaper
 when one runs too long,
 [ADR-0247](../../docs/adr/0247-a-3d-extra-that-runs-too-long-holds-the-extras-at-their-cheapest.md);
-the other built-in kinds return `None`), is bracketed by two empty compute passes that write a timestamp each,
+the other built-in kinds return `None`), is bracketed by two timestamp writes (bare writes where the device can, as for spans,
+else empty compute passes),
 resolved and copied to a small mappable buffer in the same submit, one of 32 slots.
 `Compositor::gpu_times` polls without waiting and hands back each time whose map has
 finished, with its kind, a frame or two after its draw; an application with every slot
 on its way isn't timed. It allocates nothing: a slot's label string is reused. A
 device opened by this crate, or by the platform crates' contexts, asks for
-`TIMESTAMP_QUERY` when the adapter has it. A test times a pack filter on the test
+`TIMESTAMP_QUERY` and `TIMESTAMP_QUERY_INSIDE_ENCODERS` when the adapter has them. A test times a pack filter on the test
 adapter (lavapipe has the feature) and checks a built-in one isn't timed, while a 3D
 extra is, under its kind.
 
