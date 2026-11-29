@@ -8865,7 +8865,7 @@ stamp = { hash = "b3:83bf1bfb3a1f87f6", by = "agent:claude", note = "Step 5 now 
 stamp = { hash = "b3:df0c7bc5d7765f2b", by = "agent:claude-perf-suite", note = "re-read after B1: the commit only drops three #[allow]s on casts (and a let-and-return); no behaviour the section describes changed" }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/client.rs"]
-stamp = { hash = "b3:bcc07344968ded3e", by = "agent:claude", note = "Re-read the runner against the Daemon::start env parameter and build's daemon features, both empty for perf; models.rs is the 3D benchmark, described in its own section; nothing the runner does changed" }
+stamp = { hash = "b3:5b870a1b0a607a65", by = "agent:claude", note = "Step 5 now says the process columns come from /proc on Linux and PowerShell (Get-Process, Win32_Process) on Windows, blank elsewhere, matching client::process; the rest of the runner steps are unchanged by this diff. | merge: #1887 added perf3d's models.rs under xtask/src/perf and a 3D benchmark section; the runner steps are unchanged and step 5's process columns still match client::process. | kept from the merged side: Re-read the runner against the Daemon::start env parameter and build's daemon features, both empty for perf; models.rs is the 3D benchmark, described in its own section; nothing the runner does changed" }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/mod.rs"]
 stamp = { hash = "b3:0d9145a62ef4fca3", by = "agent:claude", note = "Re-read the runner against the Daemon::start env parameter and build's daemon features, both empty for perf; models.rs is the 3D benchmark, described in its own section; nothing the runner does changed" }
