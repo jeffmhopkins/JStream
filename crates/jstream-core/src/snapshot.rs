@@ -5998,6 +5998,20 @@ impl SnapshotWorker {
         self.enqueue_prime(shot, at, None, Some(Then(Some(then))));
     }
 
+    /// [`Self::prime_scene`] for `scene`, then `then` as [`Self::prime_then`] runs it: a
+    /// warm scene's prime (ADR-0270). A newer prime of the same scene still queued takes
+    /// its place, and `then` runs as the replaced job is dropped, so it must tell its
+    /// own prime from a newer one.
+    pub(crate) fn prime_scene_then(
+        &self,
+        shot: Shot,
+        at: MediaTime,
+        scene: SceneId,
+        then: Box<dyn FnOnce() + Send>,
+    ) {
+        self.enqueue_prime(shot, at, Some(scene), Some(Then(Some(then))));
+    }
+
     fn enqueue_prime(&self, shot: Shot, at: MediaTime, scene: Option<SceneId>, then: Option<Then>) {
         // Nobody waits for it.
         let (reply, _) = reply_pair();
@@ -6041,9 +6055,11 @@ impl SnapshotWorker {
         if let Some((tx, _)) = queue.as_ref()
             && let Err(mpsc::SendError(job)) = tx.send(Job { work, reply })
         {
-            // The thread is gone; dropping the job answers `internal`.
-            drop(job);
             *queue = None;
+            // The thread is gone; dropping the job answers `internal`, and runs a prime's
+            // `then`, which may queue more: after the queue's lock is let go.
+            drop(queue);
+            drop(job);
         }
     }
 }

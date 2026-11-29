@@ -1200,6 +1200,35 @@ pub fn Scenes() -> impl IntoView {
                     .checked(on)
                     .disabled_if(keyframe)
                 };
+                // "Warm now" (ADR-0270): ready it for the next switch without keeping it
+                // warm for good; once warmed, "Stop warming" lets it go.
+                let warm_now = {
+                    let id = id.clone();
+                    let requested = studio.warm.with_untracked(|warm| {
+                        warm.iter().any(|w| {
+                            w.scene_id == id && w.by == jstream_control::protocol::WarmBy::Request
+                        })
+                    });
+                    let on_program = studio.program.get_untracked().as_ref() == Some(&id);
+                    let keyframe = studio.collection.with_untracked(|c| {
+                        c.as_ref()
+                            .and_then(|c| c.scene(&id))
+                            .is_none_or(|s| s.variant_of.is_some())
+                    });
+                    let label = if requested { "Stop warming" } else { "Warm now" };
+                    Entry::item(label, move || {
+                        if let Some(s) = session.get() {
+                            let scene_id = id.clone();
+                            let action = if requested {
+                                Action::SceneCool { scene_id }
+                            } else {
+                                Action::SceneWarm { scene_id }
+                            };
+                            studio.act(&s, action);
+                        }
+                    })
+                    .disabled_if(keyframe || on_program)
+                };
                 let copy_id = id.clone();
                 menus.open(
                     &event,
@@ -1248,6 +1277,7 @@ pub fn Scenes() -> impl IntoView {
                         ),
                         multiview,
                         keep_warm,
+                        warm_now,
                         Entry::Sep,
                         Entry::item("New scene", move || new_scene(scene_folder.clone())),
                         Entry::item("New keyframe", move || {

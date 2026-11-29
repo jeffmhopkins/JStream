@@ -168,6 +168,9 @@ struct Entry {
     /// (`SourceKind::keeps_time`, a `timer`'s style); `None` starts it at its install.
     anchor: Option<MediaTime>,
     running: Option<Running>,
+    /// The ticket of the build installed last, whether it started or failed: the build
+    /// asked for last has settled once it is `ticket` (ADR-0270).
+    installed: Option<u64>,
 }
 
 impl Entry {
@@ -547,6 +550,7 @@ impl LiveSources {
                 ticket: 0,
                 anchor: None,
                 running: None,
+                installed: None,
             });
             let settings = built_from(kind, source.settings());
             if entry.kind == kind && entry.settings == settings {
@@ -789,6 +793,7 @@ impl LiveSources {
         let plan = self.plan;
         self.audio_changed = true;
         self.installs += 1;
+        entry.installed = Some(built.ticket);
         let running = match built.result {
             Ok(source) => Some({
                 let start = entry.anchor.unwrap_or_else(|| self.worker.now());
@@ -1112,6 +1117,14 @@ impl LiveSources {
             .get(source_id)
             .and_then(|entry| entry.running.as_ref())
             .is_some_and(|running| running.looked == self.plan)
+    }
+
+    /// The build asked for last of `source_id`, by its ticket, and whether it has settled:
+    /// installed, started or failed, with no newer build in flight (ADR-0270). `None` for
+    /// a source with no live instance to build, which waits for nothing.
+    pub(crate) fn build_of(&self, source_id: &SourceId) -> Option<(u64, bool)> {
+        let entry = self.entries.get(source_id)?;
+        Some((entry.ticket, entry.installed == Some(entry.ticket)))
     }
 
     /// How many builds have been installed: it changes whenever a running source does.

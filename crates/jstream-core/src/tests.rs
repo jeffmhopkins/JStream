@@ -266,7 +266,9 @@ pub(crate) fn check_stale_expected_rev_is_rejected() {
 
 /// A batch that makes a scene or gives one new items or effects marks it to be primed
 /// once the call's lock is released, so a switch to it compiles nothing; the program
-/// scene isn't (the stage draws it anyway), nor one an item only moved within.
+/// scene isn't (the stage draws it anyway), nor one an item only moved within, nor a
+/// warm scene, which asks for a prime of its own that says when it is ready
+/// (ADR-0270).
 #[test]
 fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
     let engine = Engine::new();
@@ -276,13 +278,16 @@ fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
         edits(vec![
             create("a"),
             create("b"),
+            create("c"),
             webcam(),
             add("a", "cam", "webcam"),
+            add("c", "cam_c", "webcam"),
         ]),
     )
     .expect("applies");
     block_on(control.call(switch_call("b"))).expect("switches");
-    assert_eq!(engine.take_primes(), [SceneId::new("a")]);
+    // a is Preview, so warm.
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
     assert!(engine.take_primes().is_empty(), "taken once");
     batch(
         &control,

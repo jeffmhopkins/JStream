@@ -2577,3 +2577,66 @@ fn a_snapshot_draws_a_display_capture() {
     );
     assert_eq!(starts.load(Ordering::Relaxed), 1, "started once for both");
 }
+
+/// With a GPU context the snapshot thread shares with the program stage, a scene
+/// `scene.warm` warms is drawn ahead there, and `studio.get` reports it ready once that
+/// prime is drawn (ADR-0270); `studio.warm_changed` says so.
+#[test]
+fn a_warmed_scene_is_ready_once_it_is_drawn_ahead_on_the_shared_device() {
+    use jstream_protocol::{Action, Edit, Event, Query, QueryResult, SceneId, SourceId, SourceKind};
+    let _gpu = one_gpu_test_at_a_time();
+    if !have_software_gpu() {
+        return;
+    }
+    let clock = FakeClock::new(Timebase::MICROS);
+    let backends = backends(&clock, Arc::new(SoftwareGpu), GpuMode::Deliver);
+    let engine = Engine::new()
+        .with_output(OutputId::new("yt"))
+        .with_backends(backends)
+        .with_open_timeout(GPU_OPEN_TIMEOUT)
+        .with_publish(Box::new(RecordingPublish::new()));
+    let control = connected(&engine);
+    batch(
+        &control,
+        super::edits(vec![
+            create("main"),
+            create("b"),
+            Edit::SourceCreate {
+                source_id: SourceId::new("red"),
+                name: "Red".into(),
+                kind: SourceKind::Builtin {
+                    kind: "color".into(),
+                },
+                settings: Default::default(),
+                duplicated_from: None,
+            },
+            add("b", "red_item", "red"),
+        ]),
+    )
+    .expect("scenes");
+    block_on(control.call(output_call("yt", true))).expect("output.start");
+    let mut events = control.events();
+    block_on(control.call(jstream_protocol::Call::Action {
+        action: Action::SceneWarm {
+            scene_id: SceneId::new("b"),
+        },
+    }))
+    .expect("scene.warm");
+    let ready = || match super::query(&control, Query::StudioGet) {
+        Ok(QueryResult::StudioGet { warm, .. }) => warm
+            .iter()
+            .any(|scene| scene.scene_id.as_str() == "b" && scene.ready),
+        other => panic!("studio.get answered {other:?}"),
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !ready() && Instant::now() < deadline {
+        clock.advance(50_000);
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ready(), "b was drawn ahead and is ready");
+    let readied = drain(&mut events).into_iter().any(|event| {
+        matches!(event, Event::StudioWarmChanged { warm }
+            if warm.iter().any(|scene| scene.scene_id.as_str() == "b" && scene.ready))
+    });
+    assert!(readied, "studio.warm_changed said b is ready");
+}

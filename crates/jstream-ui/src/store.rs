@@ -825,6 +825,9 @@ pub struct Studio {
     pub program: RwSignal<Option<SceneId>>,
     /// The scene on preview.
     pub preview: RwSignal<Option<SceneId>>,
+    /// The scenes kept warm beside the program, as the engine last reported them
+    /// (ADR-0270): the Scenes list marks each, and whether it is ready.
+    pub warm: RwSignal<Vec<jstream_control::protocol::WarmScene>>,
     /// Whether studio mode is on: clicking a scene puts it on preview, and the
     /// Transitions panel shows preview and program. The engine has no such switch, so
     /// this is the page's, kept in the browser's storage.
@@ -876,6 +879,9 @@ pub struct Studio {
     /// Bumped by each `studio.changed`, so a `studio.get` answer that an event
     /// overtook is dropped.
     studio_seq: StoredValue<u64>,
+    /// Bumped by each `studio.warm_changed`, so an older `studio.get` keeps the warm
+    /// scenes it brings no longer.
+    warm_seq: StoredValue<u64>,
     /// Bumped by each `timeline.changed` and each play or stop [`Studio::act`] shows at
     /// once, so a `studio.get` answer they overtook doesn't put back what played before.
     timeline_seq: StoredValue<u64>,
@@ -947,6 +953,7 @@ impl Studio {
             collection: RwSignal::new(None),
             program: RwSignal::new(None),
             preview: RwSignal::new(None),
+            warm: RwSignal::new(Vec::new()),
             studio_mode: RwSignal::new(false),
             selection: RwSignal::new(Selection::default()),
             sizes: RwSignal::new(Sizes::new()),
@@ -966,6 +973,7 @@ impl Studio {
             show: RwSignal::new(None),
             refresh: StoredValue::new((false, false)),
             studio_seq: StoredValue::new(0),
+            warm_seq: StoredValue::new(0),
             timeline_seq: StoredValue::new(0),
             next_id: StoredValue::new(0),
             next_toast: StoredValue::new(0),
@@ -1014,14 +1022,20 @@ impl Studio {
     async fn read_studio(&self, session: &Session) {
         let asked = self.studio_seq.get_value();
         let timelines_asked = self.timeline_seq.get_value();
+        let warm_asked = self.warm_seq.get_value();
         if let Ok(QueryResult::StudioGet {
             program_scene,
             preview_scene,
             timelines,
             show,
+            warm,
             ..
         }) = query(session, Query::StudioGet).await
         {
+            // A `studio.warm_changed` since is newer.
+            if self.warm_seq.get_value() == warm_asked {
+                self.warm.set(warm);
+            }
             // The running show's play head is heard now, whatever else is newer.
             let heard = now_ms();
             self.show.set(show.map(|s| (*s, heard)));
@@ -1205,6 +1219,11 @@ impl Studio {
                 preview_scene,
                 ..
             } => self.studio_changed(program_scene.clone(), preview_scene.clone()),
+            // The warm scenes changed, or one became ready (ADR-0270).
+            Event::StudioWarmChanged { warm } => {
+                self.warm_seq.update_value(|seq| *seq += 1);
+                self.warm.set(warm.clone());
+            }
             // A CLAP scan or an effect pack changed the kinds (0.107), perhaps from
             // another client.
             // The JTunnel senders heard on the LAN changed (0.114).
@@ -1747,6 +1766,7 @@ mod tests {
             keyframes: Vec::new(),
             warm_scenes: None,
             warm_gpu_mib: None,
+            warm: Vec::new(),
             rendering: None,
             show: None,
             overlays: Vec::new(),
