@@ -58,6 +58,10 @@ pub fn start() {
         .name("jstream-heap-stats".into())
         .spawn(move || {
             loop {
+                #[cfg(windows)]
+                if std::env::var_os("JSTREAM_DIAG_BLOCKS").is_some() {
+                    tracing::info!(vmem = %jstream_platform_windows::diag_vmem::line(), "DIAG vmem");
+                }
                 if std::fs::write(&partial, totals()).is_ok() {
                     let _ = std::fs::rename(&partial, &path);
                 }

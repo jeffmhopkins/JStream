@@ -102,6 +102,8 @@
 //!
 //! Docs: crates/jstream-platform-windows/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#gpu-pipeline, docs/adr/0004-wgpu-with-native-interop.md, docs/adr/0140-source-types-and-decoding-scope-v3.md, docs/adr/0014-media-clock.md, docs/security/threat-model.md#vcam
 
+#[allow(unsafe_code, missing_docs)]
+pub mod diag_vmem;
 mod audio;
 mod capture;
 mod clock;
