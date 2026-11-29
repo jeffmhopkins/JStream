@@ -144,6 +144,7 @@ fn heavier(kind: &str) -> Vec<(&'static str, Value)> {
         "ambient_occlusion" => vec![("high", json!({ "quality": "high" }))],
         "volumetric_fog" => vec![
             ("low", json!({ "quality": "low" })),
+            ("noise_0", json!({ "noise": 0.0 })),
             (LIT, json!({})),
             ("high", json!({ "quality": "high" })),
         ],

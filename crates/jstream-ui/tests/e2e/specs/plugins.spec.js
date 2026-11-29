@@ -217,6 +217,14 @@ test('plugins and devices live in the Settings dialog, not the Inspector', async
   await expect(settings.getByRole('checkbox', { name: 'Check for updates at launch' })).toBeVisible();
   await tab('Audio').click();
   await page.keyboard.press('ArrowDown');
+  // JTunnel has a page of its own; a browser gets the receiver's statistics, and the
+  // mock's receiver is off.
+  await expect(tab('JTunnel')).toHaveAttribute('aria-selected', 'true');
+  await expect(settings.getByRole('tabpanel')).toHaveAttribute('data-page', 'jtunnel');
+  await expect(settings.getByText('is set in the JStream app', { exact: false })).toBeVisible();
+  await expect(settings.locator('section.jtunnel-statistics')
+    .getByText('The receiver is off, so there is nothing to count.')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
   await expect(tab('Keys & MIDI')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('ArrowDown');
   await expect(tab('Plugins')).toHaveAttribute('aria-selected', 'true');
