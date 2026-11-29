@@ -1,11 +1,24 @@
-# vendor
+<!-- @doc
+id = "VENDOR"
+title = "Vendored crates"
+kind = "normative"
+status = "active"
+review_every = "90d"
+-->
+
+# Vendored crates
 
 Third-party crates JStream builds from a patched copy, through `[patch.crates-io]` in the
 root `Cargo.toml`. Each is the published crate at the version `Cargo.lock` pins, with one
 small change, listed here. Upgrading the crate means copying the new release over the
 folder and re-applying the change, or removing the patch once upstream has it.
 
+<a id="wgpu-core"></a>
 ## `wgpu-core` 30.0.1
+<!-- @section
+covers = []
+depends_on = []
+-->
 
 Only `src/command/allocator.rs` differs from the crates.io release (diff it against
 `~/.cargo/registry/src/*/wgpu-core-30.0.1`). Upstream's pool of free command encoders
