@@ -601,6 +601,7 @@ pub fn Inspector() -> impl IntoView {
                 <div class="inspector">
                     <div class="inspector-top">
                         <ItemHeader item=item.clone() />
+                        {view! { <ItemSourceProblem item=item.clone() /> }.into_any()}
                         <TabStrip tab=tab scene=scene.clone() item=item.clone() />
                     </div>
                     <super::automation::DrivenBy scene=scene.clone() item=item.clone() />
@@ -910,6 +911,54 @@ struct Head {
 /// The selected item's header (I1): its type icon, its name (in italics when its source
 /// is placed in other scenes too), its kind, "+N" for the others selected, its labels'
 /// chips, the tag button whose popover opens under the header, and the favourite star.
+/// Why the selected item's source shows nothing, or what of its file it leaves out, as
+/// the engine reports it (protocol 0.202): the file, what is wrong and what to do.
+#[component]
+fn ItemSourceProblem(item: ItemId) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    let source_id = Memo::new(move |_| {
+        studio
+            .collection
+            .with(|c| Some(c.as_ref()?.item(&item)?.1.source_id.clone()))
+    });
+    move || {
+        source_id
+            .get()
+            .map(|id| view! { <SourceProblemNote source_id=id /> })
+    }
+}
+
+/// A source's problem, as a note: a failure in the error colour, a partial load as a
+/// warning. Nothing while it has none.
+#[component]
+pub fn SourceProblemNote(
+    /// The source whose problem it shows.
+    source_id: SourceId,
+) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    move || {
+        studio
+            .problems
+            .with(|p| p.get(&source_id).cloned())
+            .map(|problem| match problem {
+                crate::store::SourceProblem::Failed(text) => view! {
+                    <p class="callout warn source-problem" role="alert">
+                        <Icon name="info" size=14 />
+                        <span><strong>"This source failed to load. "</strong>{text}</span>
+                    </p>
+                }
+                .into_any(),
+                crate::store::SourceProblem::Partial(text) => view! {
+                    <p class="callout source-problem" role="status">
+                        <Icon name="info" size=14 />
+                        <span>{text}</span>
+                    </p>
+                }
+                .into_any(),
+            })
+    }
+}
+
 #[component]
 fn ItemHeader(item: ItemId) -> impl IntoView {
     let studio = expect_context::<Studio>();

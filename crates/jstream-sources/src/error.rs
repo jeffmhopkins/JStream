@@ -55,7 +55,7 @@ pub enum SourceError {
     },
     /// The asset's root has no folder: an unsaved collection has no `collection`
     /// folder, and an engine may be run without an `app` one.
-    #[error("no {root:?} asset folder is configured")]
+    #[error("{}", no_root(*root))]
     NoAssetRoot {
         /// The root the reference names.
         root: AssetRoot,
@@ -69,7 +69,7 @@ pub enum SourceError {
         path: String,
     },
     /// The asset could not be read.
-    #[error("asset `{path}` could not be read: {kind}")]
+    #[error("asset `{path}` could not be read: {}", io_reason(*kind))]
     AssetRead {
         /// The path the reference holds.
         path: String,
@@ -123,4 +123,29 @@ pub enum SourceError {
     /// A frame could not be built.
     #[error(transparent)]
     Media(#[from] jstream_media::MediaError),
+}
+
+/// Why a root has no folder, and what to do about it.
+fn no_root(root: AssetRoot) -> String {
+    match root {
+        AssetRoot::Collection => "the collection hasn't been saved, so it has no folder for its \
+             files: save the collection first, or pick the file by its full path"
+            .to_owned(),
+        AssetRoot::App => "this engine was started without an app asset folder".to_owned(),
+        other => format!("no {other:?} asset folder is configured"),
+    }
+}
+
+/// What a failed read means for the person who picked the file.
+fn io_reason(kind: std::io::ErrorKind) -> String {
+    use std::io::ErrorKind;
+    match kind {
+        ErrorKind::NotFound => {
+            "no file is there (it may have been moved, renamed or deleted)".to_owned()
+        }
+        ErrorKind::PermissionDenied => "JStream isn't allowed to read it".to_owned(),
+        ErrorKind::IsADirectory => "it is a folder, not a file".to_owned(),
+        ErrorKind::UnexpectedEof => "it ended early: it is cut short".to_owned(),
+        other => other.to_string(),
+    }
 }

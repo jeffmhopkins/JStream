@@ -417,7 +417,10 @@ covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src
 parameter type `object_poses` (`ParamType::ObjectPoses`), moves and turns each of the
 model's named objects on its own: an offset in the model's pixels and three angles about
 the object's centre, per name ([Kinds](#kinds),
-[ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)); 0.201 because `output.status` names the file a recording
+[ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)); 0.202 because `source.sizes` and `source.size_changed` say why a
+source failed to start (`SourceSize`'s `error`) and what of its file it doesn't show
+(`warning`), so a file that fails to load is never only a log line; 0.201 because
+`output.status` names the file a recording
 output writes while it runs (`recording_file`) and, for a `record` output, the engine's
 own recordings folder (`recordings_folder`), and `output.state_changed` names the file
 when a recording goes `active` ([Outputs](#outputs)); 0.200 because a `record` output can name a folder (`folder`) that
@@ -1309,7 +1312,11 @@ never a type per kind.
   `absolute`, and `CON.png` and `media/nul` under `collection` or `app` (joined to the
   root folder, they still open the device), while `CONSOLE.png` or `COM10.png` is not.
   Earlier components may use these names: Win32 fails to open such a path, and elsewhere
-  they are ordinary folders. An asset that doesn't exist yet is accepted. A value that
+  they are ordinary folders. An asset whose extension isn't in its parameter's `accept`
+  is refused naming the file, its extension and what the setting takes (`` `ship.fbx`
+  is a .fbx file, which this setting doesn't read: it takes .glb or .gltf files ``). An
+  asset that doesn't exist yet is accepted: whether its file loads is runtime state,
+  which `source.sizes`' `error` reports. A value that
   isn't the reference a parameter takes (a bare path or id string, or another kind's
   reference) is refused with a reason that shows the reference's shape, such as
   `{"type": "asset", "root": "absolute", "path": "/path/to/file.png"}` (#1021).
@@ -2420,7 +2427,15 @@ Queries read and never change `rev`. Those that read the collection state carry 
   more named objects also lists them, as `objects` (`ModelObject`: its glTF node's name,
   else its mesh's, and its box as `min` and `max` fractions 0 to 1 of the model's own
   box, x right, y down, z toward the viewer as `depth` is), up to 256 in file order, so
-  an editor can list a model's parts and outline one. Omitted when it has none.
+  an editor can list a model's parts and outline one. Omitted when it has none. Since
+  0.202 a source whose last start failed reports why as `error`, a sentence for a person
+  that names the file and says what is wrong with it and what to do: missing, in a
+  format its kind doesn't read (a 3D model in FBX, OBJ or Blender's format names that
+  format and the glTF 2.0 the model source reads), corrupt or cut short, or past a limit
+  (the value and the limit both given). It shows nothing until a change of its settings
+  starts it again. A source that shows its file only in part (a model whose morph
+  targets or cameras JStream doesn't read) reports what it leaves out as `warning`. Both
+  are omitted when there is nothing to say, and `warning` while `error` is given.
 - `activity.list {after_seq?, limit?}`: the engine's recent activity, newest first
   ([ADR-0083](../../docs/adr/0083-activity-log-over-the-protocol.md)): one
   `ActivityEntry` for each batch, undo, redo and action the audit log records (not
@@ -2795,7 +2810,7 @@ After `welcome`, the server pushes every event to every client.
 - `privacy.changed {on, client_id, request_id?}`: deprecated
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)), removed in
   1.0. JStream has no privacy screen, so the engine never sends it. Added in 0.33.
-- `source.size_changed {source_id, size?, depth?, duration_ms?, objects?}` says a source's size changed: it became
+- `source.size_changed {source_id, size?, depth?, duration_ms?, objects?, error?, warning?}` says a source's size changed: it became
   known (the first frame), changed, or became unknown (`size` omitted: the source
   stopped, failed or was deleted; a deletion's comes after its `state.changed`). The
   size is the one `source.sizes` reports, which a client reads once and then follows
@@ -2804,7 +2819,8 @@ After `welcome`, the server pushes every event to every client.
   `depth`, as `source.sizes` reports it, since 0.157; `duration_ms`, likewise, since
   0.177: a length becoming known (once a play reaches the end of a file whose container
   didn't say) is a change too, even when the size stays the same; `objects`, as
-  `source.sizes` reports them, since 0.198.
+  `source.sizes` reports them, since 0.198; `error` and `warning`, likewise, since
+  0.202: a source failing to start, or starting again after a failure, is a change too.
 - `events.dropped {count}` says that `count` of this connection's events were dropped
   because the client read too slowly. A WebSocket server keeps a bounded event buffer
   per connection; when it overflows, it drops the queued events and sends this one

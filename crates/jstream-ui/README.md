@@ -163,7 +163,9 @@ Contents ([Design](#design) explains the choices):
   in either mode, and `followed_scene`, the scene the canvas moves to when the preview
   scene changes in studio mode, or the program scene outside it), the `Selection`,
   each source's size (`Sizes`, from `source.sizes` and `source.size_changed`, and a
-  3D model's depth, `SourceDepths`, and its named objects, `SourceObjects`, from the same; a media file's `duration_ms` isn't
+  3D model's depth, `SourceDepths`, and its named objects, `SourceObjects`, from the same,
+  and each source that failed to load or loaded in part, `SourceProblems`, from their
+  `error` and `warning`; a media file's `duration_ms` isn't
   kept, since nothing in the UI shows it yet;
   `Collection::source_size` adds a nested scene's, the canvas), whether the canvas is in
   crop mode (which a switch of scene leaves), the source kinds
@@ -656,6 +658,10 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   `selected_object` and read by `picked_object` while the model's item is the only one
   selected): its row is highlighted, the Inspector shows its pose, and the canvas its
   posed box and gizmo (OB-12, ADR-0268). Selecting items drops the pick.
+  A source whose file failed to load has a "Failed" badge on its row, and one that
+  loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the
+  Inspector, under its header, and the Properties dialog, above the form, show the same
+  sentence in a callout (`inspector::SourceProblemNote`, IN-14).
   A scene that one of the object's filters uses (a scene mask, or another kind's scene
   setting, on its source's chain or its own effects) is a child row under it with a role
   badge (OB-05); under a plain object they start open, under a nested scene they open

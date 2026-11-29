@@ -8268,6 +8268,13 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "error": {
+              "description": "Why it shows nothing, as [`SourceSize::error`](crate::SourceSize::error)\nreports it (since 0.202): a source failing to start is a change too.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "objects": {
               "description": "Its objects, as [`SourceSize::objects`](crate::SourceSize::objects) reports\nthem (since 0.198): a model loaded with others is a size change too.",
               "items": {
@@ -8293,6 +8300,13 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type": {
               "const": "source.size_changed",
               "type": "string"
+            },
+            "warning": {
+              "description": "What of its file it doesn't show, as\n[`SourceSize::warning`](crate::SourceSize::warning) reports it (since 0.202).",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -18664,6 +18678,13 @@ source: crates/jstream-protocol/src/fixtures.rs
             "null"
           ]
         },
+        "error": {
+          "description": "Why it shows nothing, for a source whose last start failed (since 0.202): its\nfile is missing, in a format its kind doesn't read, corrupt, or past a limit,\nsaid for a person to read, naming the file. A source that fails shows nothing\nuntil a change of its settings starts it again. Omitted while it hasn't failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "objects": {
           "description": "The named objects of a 3D model, in the order its file draws them (since 0.198):\neach node, or a mesh with no node name, and the box around it, at most 256.\nOmitted for every other source, a model with no names, and while `size` is.",
           "items": {
@@ -18685,6 +18706,13 @@ source: crates/jstream-protocol/src/fixtures.rs
         "source_id": {
           "$ref": "#/$defs/SourceId",
           "description": "The source."
+        },
+        "warning": {
+          "description": "What of its file it loaded but doesn't show (since 0.202), such as a 3D\nmodel's parts that JStream doesn't read, said for a person to read. Omitted when\nit shows the whole file, and while `error` is given.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

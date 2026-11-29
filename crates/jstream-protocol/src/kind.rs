@@ -959,11 +959,21 @@ fn check_extension(path: &str, accept: &[String]) -> Result<(), String> {
     }
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    if ext.is_some_and(|e| accept.contains(&e)) {
-        Ok(())
-    } else {
-        Err(format!("the file must be one of: {}", accept.join(", ")))
+    if ext.as_ref().is_some_and(|e| accept.contains(e)) {
+        return Ok(());
     }
+    let takes: Vec<String> = accept.iter().map(|e| format!(".{e}")).collect();
+    let takes = match takes.as_slice() {
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    Err(match ext {
+        Some(ext) => format!(
+            "`{name}` is a .{ext} file, which this setting doesn't read: it takes {takes} files"
+        ),
+        None => format!("`{name}` has no file extension: this setting takes {takes} files"),
+    })
 }
 
 #[cfg(test)]
