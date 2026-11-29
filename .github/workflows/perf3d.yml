@@ -7,7 +7,9 @@
 # summary and its report is uploaded as an artifact. Not required (R-GIT-003): hosted
 # runners are noisy, and the baseline's tolerances are wide for times and narrow for
 # allocations. Runs on `main`, on demand, and on a ready PR into `main` that touches what
-# draws 3D or the benchmark; a PR into any other branch skips it (ADR-0231).
+# draws 3D or the benchmark and carries the `bench` label, as bench.yml's jobs do: it is
+# not required and takes a runner for up to 45 minutes, so a PR asks for it. A PR into any
+# other branch skips it (ADR-0231).
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
@@ -21,7 +23,8 @@ on:
   workflow_dispatch:
   pull_request:
     # ready_for_review: drafts skip the job, so it runs when a draft is marked ready.
-    types: [opened, synchronize, reopened, ready_for_review]
+    # labeled: adding the `bench` label starts it.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "crates/jstream-render/**"
       - "crates/jstream-core/**"
@@ -37,8 +40,12 @@ on:
 permissions:
   contents: read
 
+# Adding any other label gets a group of its own, so it doesn't cancel a run in progress.
 concurrency:
-  group: perf3d-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    ${{ (github.event.action == 'labeled' && github.event.label.name != 'bench')
+    && format('perf3d-skip-{0}', github.run_id)
+    || format('perf3d-{0}', github.event.pull_request.number || github.ref) }}
   # A PR's older run is superseded; every commit on `main` keeps its record.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -48,7 +55,10 @@ env:
 
 jobs:
   perf-3d:
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.base_ref == 'main')
+    if: >-
+      github.event_name != 'pull_request' || (!github.event.pull_request.draft &&
+      github.base_ref == 'main' && contains(github.event.pull_request.labels.*.name, 'bench') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'bench'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

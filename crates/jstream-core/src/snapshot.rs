@@ -7690,6 +7690,10 @@ fn run_chains(
                     live,
                 )?;
                 let drawn = scene(size, pass.background, &items);
+                // The scene depth the pass wrote is folded into the view depth only at
+                // the canvas's size, which a 3D scene's layer always has. What is folded
+                // in is not drawn there again, so both go by this one answer.
+                let folded = shared && size == canvas;
                 profile::gpu_part(compositor, Some(profile::GpuPart::ViewDepth));
                 let view = match (&pass.view_depth, camera) {
                     (Some(depth), Some(camera)) => draw_view_depth(
@@ -7698,12 +7702,11 @@ fn run_chains(
                         (shot, pass, &drawn),
                         depth,
                         (at, canvas, camera),
-                        // The scene depth is folded in below only at the canvas's size.
-                        (live, None, shared && size == canvas),
+                        (live, None, folded),
                     )?,
                     _ => None,
                 };
-                if shared
+                if folded
                     && let Some(depth) = &pass.view_depth
                     && let Some(image) = cache.get(depth)
                 {
@@ -8330,8 +8333,12 @@ fn render_models<'a>(
             owner,
         });
     }
-    // One model keeps its windowed layer (ADR-0251). Sharing starts at two.
-    if poses.len() < 2 {
+    // One model keeps its windowed layer (ADR-0251). Sharing starts at two that can
+    // (`scene_shares`), which is what `draw_model` went by when it left these models'
+    // layers undrawn: so they are drawn here even when only one of them has a pose this
+    // frame, its neighbour's upload refused. Counting the poses instead would composite
+    // the one model left from the layer nothing drew.
+    if poses.is_empty() || !scene_shares(shot, &pass.scene, Some(camera)) {
         compositor.render_into(&scene(size, background, items), layer)?;
         return Ok(false);
     }
@@ -8506,19 +8513,60 @@ fn render_models<'a>(
     Ok(true)
 }
 
-/// Empties the layer and depth image of a model the shared pass draws instead. The
-/// images stay allocated. Their texels are transparent, and the layer names an empty
-/// content box, so a composite trims it away. An image emptied the run before that
-/// nothing has written since is left as it is: emptying a canvas-sized layer and depth
-/// for every shared model each frame cost more GPU time than the models' own shading.
+/// The size of the layer and depth image a model keeps while the shared pass draws it
+/// instead (ADR-0259): one texel. Its item still names the layer, so there is one, but
+/// nothing draws it or reads more of it than that it is empty.
+const STUB: [u32; 2] = [1, 1];
+
+/// Whether `image` is such a stub, emptied and not written since.
+fn is_stub(image: &jstream_render::Image) -> bool {
+    [image.width(), image.height()] == STUB && image.content_is_empty()
+}
+
+/// Holds the layer `key` and the depth image of `owner`'s model, which the shared pass
+/// draws instead, at [`STUB`]'s size, placed as `extent` with no window, and empties
+/// them when they are not that already. A model that stops sharing has both made again
+/// at its own size by its draw.
+///
+/// # Errors
+/// What the compositor reports for making or emptying them.
+fn stub_skipped_model(
+    compositor: &mut Compositor,
+    cache: &mut ResourceCache<GpuKey>,
+    (key, owner): (&GpuKey, &ChainOwner),
+    extent: Option<FrameSize>,
+) -> Result<(), RenderError> {
+    let ChainOwner::Item(scene_id, item_id) = owner else {
+        return Ok(());
+    };
+    let depth_key = GpuKey::ModelDepth(scene_id.clone(), item_id.clone());
+    let held = [key, &depth_key]
+        .iter()
+        .all(|key| cache.get(key).is_some_and(is_stub));
+    cache.layer(compositor, key, STUB[0], STUB[1])?;
+    cache.depth_layer(compositor, &depth_key, STUB[0], STUB[1])?;
+    for key in [key, &depth_key] {
+        if let Some(extent) = extent {
+            cache.set_extent(key, extent);
+        }
+        cache.set_window(key, None);
+    }
+    if held {
+        return Ok(());
+    }
+    clear_skipped_model(compositor, cache, key, scene_id, owner)
+}
+
+/// Empties the layer and depth image of a model the shared pass draws instead. Their
+/// texels are transparent, and the layer names an empty content box, so a composite
+/// trims it away.
 fn clear_skipped_model(
     compositor: &mut Compositor,
-    (cache, chains): (&mut ResourceCache<GpuKey>, &mut Chains),
+    cache: &mut ResourceCache<GpuKey>,
     key: &GpuKey,
     scene_id: &SceneId,
     owner: &ChainOwner,
 ) -> Result<(), RenderError> {
-    let frame = cache.frame();
     let blank = |image: &jstream_render::Image| {
         image.mark_everywhere();
         FrameSize::new(image.width(), image.height())
@@ -8529,20 +8577,7 @@ fn clear_skipped_model(
                 items: &[],
             })
     };
-    // Whether `image` is as emptying it left it, the run before: kept for this run too.
-    let still = |emptied: &mut BTreeMap<GpuKey, (u64, jstream_render::Seen)>,
-                 key: &GpuKey,
-                 image: &jstream_render::Image| {
-        match emptied.get_mut(key).filter(|(_, seen)| seen.still(image)) {
-            Some((run, _)) => {
-                *run = frame;
-                true
-            }
-            None => false,
-        }
-    };
     if let Some(layer) = cache.get(key)
-        && !still(&mut chains.emptied, key, layer)
         && let Some(scene) = blank(layer)
     {
         compositor.render_into(&scene, layer)?;
@@ -8550,18 +8585,15 @@ fn clear_skipped_model(
         // `mark_everywhere` above would then leave the layer covering the whole frame.
         // An empty box is what a composite trims away.
         layer.mark_undrawn();
-        chains.emptied.insert(key.clone(), (frame, layer.seen()));
     }
     let ChainOwner::Item(_, item_id) = owner else {
         return Ok(());
     };
     let depth_key = GpuKey::ModelDepth(scene_id.clone(), item_id.clone());
     if let Some(depth) = cache.get(&depth_key)
-        && !still(&mut chains.emptied, &depth_key, depth)
         && let Some(scene) = blank(depth)
     {
         compositor.render_view_depth(&scene, depth)?;
-        chains.emptied.insert(depth_key, (frame, depth.seen()));
     }
     Ok(())
 }
@@ -8700,21 +8732,16 @@ fn draw_model(
             chains.lights = lights;
             chains.shadowed = shadowed;
         }
-        // The pass draws this model. Its private layer and depth are allocated and
-        // not drawn. Clear them: a composite that still samples the layer, or a copy
-        // of the depth, must read transparent texels. An undefined rectangle there is
-        // what a scene bloom shows over the ship on a device that does not zero new
-        // images. A window from a frame when the model was alone would place that
-        // rectangle, which is why the window was cleared above.
-        clear_skipped_model(compositor, (cache, chains), key, scene_id, owner)?;
+        // The pass draws this model. Nothing draws its private layer or depth, so
+        // they are held at one texel each, not the canvas's size. They are cleared: a
+        // composite that still samples the layer, or a copy of the depth, must read
+        // transparent texels. An undefined rectangle there is what a scene bloom
+        // shows over the ship on a device that does not zero new images. A window
+        // from a frame when the model was alone would place that rectangle, which is
+        // why the window was cleared above.
+        stub_skipped_model(compositor, cache, (key, owner), boxed.boxed.extent())?;
         return Ok(());
     }
-    // It draws its own layer and depth from here on, which a later frame that shares
-    // again must empty.
-    chains.emptied.remove(key);
-    chains
-        .emptied
-        .remove(&GpuKey::ModelDepth(scene_id.clone(), item_id.clone()));
     // A `scene`-lit model in a 3D scene is lit by the scene's lights (ADR-0143
     // decision 3); in a 2D scene it is studio-lit.
     let view = camera.and_then(|camera| camera.view(shot.canvas).ok());
@@ -10395,9 +10422,12 @@ pub(crate) fn claim_layers(
                     // is kept at its own size, with its depth. Claimed at the box's
                     // size, it would be replaced by a blank layer of the whole canvas
                     // after the model was drawn, and the model would vanish (#1834).
+                    // So is the one texel of a model the shared pass draws (ADR-0259):
+                    // claimed at the box's size it would be a canvas-sized layer and
+                    // depth for every such model, which nothing draws or reads.
                     let windowed = cache
                         .get(&key)
-                        .filter(|layer| layer.window().is_some())
+                        .filter(|layer| layer.window().is_some() || is_stub(layer))
                         .map(|layer| [layer.width(), layer.height()]);
                     let [width, height] =
                         windowed.unwrap_or_else(|| boxed.boxed.pixels(chains.model_percent.get()));
