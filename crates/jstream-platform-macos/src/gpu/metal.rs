@@ -357,10 +357,12 @@ impl GpuInterop for MetalGpu {
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
             // Timestamp queries where the adapter has them, so the compositor can time
-            // effect-pack passes on this device (#349), and the adapter's own format
+            // effect-pack passes on this device (#349) and stamp a frame's spans without
+            // a pass (`spans.rs` in jstream-render), and the adapter's own format
             // features, so it draws models with every sample count it can (ADR-0242).
             required_features: adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
+                    | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
             // The hint every device the engine opens takes (#1888); Metal ignores it.
             memory_hints: jstream_platform::memory_hints(),

@@ -264,7 +264,11 @@ impl Gpu {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
         let span = self.spans.span();
         if let Some(span) = &span {
-            span.stamp(&mut encoder, 0);
+            span.stamp(
+                &mut encoder,
+                crate::spans::stamps_without_pass(&self.device),
+                0,
+            );
         }
         WorkEncoder { encoder, span }
     }
@@ -276,7 +280,11 @@ impl Gpu {
         count_submit();
         let WorkEncoder { mut encoder, span } = work;
         if let Some(span) = &span {
-            span.stamp(&mut encoder, 1);
+            span.stamp(
+                &mut encoder,
+                crate::spans::stamps_without_pass(&self.device),
+                1,
+            );
         }
         self.queue.submit([encoder.finish()])
     }
@@ -346,10 +354,12 @@ impl Gpu {
             label: Some("jstream-render"),
             // The engine's one allocator hint, as every device it opens takes (ADR-0272).
             memory_hints: jstream_platform::memory_hints(),
-            // Times effect-pack passes where the adapter can (#349, `timer.rs`), and
-            // draws models with every sample count it can (ADR-0242).
+            // Times effect-pack passes where the adapter can (#349, `timer.rs`), stamps
+            // a frame's spans without a pass (`spans.rs`), and draws models with every
+            // sample count it can (ADR-0242).
             required_features: adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
+                    | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                     // A model's textures are block compressed where it can (`model/bc.rs`).
                     | wgpu::Features::TEXTURE_COMPRESSION_BC),

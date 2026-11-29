@@ -1061,6 +1061,37 @@ fn render_into_refuses_a_bad_target() {
     ));
 }
 
+/// A view depth (a light's shadow map, 2048 texels square in a scene) makes no backdrop
+/// and no scene depth at its size, since its pass reads neither: the backdrop only
+/// grows, so one made at a shadow map's size stayed after shadows went off (#1896).
+#[test]
+fn a_view_depth_leaves_the_scene_targets_at_the_canvas_size() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    compositor.set_blending(jstream_protocol::Blending::Srgb);
+    let scene = |side: u32| Scene {
+        canvas: FrameSize::new(side, side).expect("invariant: non-zero"),
+        background: Color::TRANSPARENT,
+        items: &[],
+    };
+    let colour = compositor.layer(8, 8).expect("layer");
+    compositor
+        .render_into(&scene(8), &colour)
+        .expect("a layer takes a scene");
+    let held = (compositor.backdrop_size(), compositor.held_scene_depths());
+    assert_eq!(held.0, Some((8, 8)), "an sRGB composite reads a backdrop");
+    let map = compositor.depth_layer(64, 64).expect("depth layer");
+    compositor
+        .render_view_depth(&scene(64), &map)
+        .expect("a depth layer takes a view depth");
+    assert_eq!(
+        (compositor.backdrop_size(), compositor.held_scene_depths()),
+        held
+    );
+}
+
 /// A depth layer has one channel, takes only the depth draws, and a colour layer takes
 /// none of them.
 #[test]
@@ -2499,9 +2530,10 @@ fn a_backdrop_grown_for_a_large_draw_shrinks_once_idle() {
 }
 
 /// The device takes the engine's allocator hint (`jstream_platform::memory_hints`,
-/// ADR-0272): textures share blocks of at most 64 MiB, and one larger than that gets
-/// memory of its own, given back when it is dropped, so it never leaves a block behind
-/// that smaller live textures pin. wgpu's default shares blocks of 256 MiB.
+/// ADR-0272, ADR-0277): textures share blocks of at most 16 MiB, and one larger than
+/// that gets memory of its own, given back when it is dropped, so it never leaves a
+/// block behind that smaller live textures pin. wgpu's `MemoryUsage` shares blocks of
+/// up to 64 MiB, and its default of 256 MiB.
 #[test]
 fn the_device_suballocates_from_bounded_blocks() {
     const MIB: u64 = 1 << 20;
@@ -2513,10 +2545,10 @@ fn the_device_suballocates_from_bounded_blocks() {
         // A backend without a suballocator (Metal, GL) has nothing to check.
         return;
     };
-    // `MemoryUsage` holds a GPU's own memory to blocks of 64 MiB (memory the CPU can see,
-    // all of lavapipe's, to 32 MiB); wgpu's default to 256 MiB (64 MiB for CPU-visible),
-    // so on lavapipe this bound can't tell the two apart, but on WARP and GPUs it does.
-    let limit = 64 * MIB;
+    // The hint holds a GPU's own memory to blocks of 16 MiB, and memory the CPU can see
+    // (all of lavapipe's) to 8 MiB. `MemoryUsage` would let them grow to 64 and 32 MiB,
+    // and wgpu's default to 256 and 64 MiB, so this bound tells them apart everywhere.
+    let limit = 16 * MIB;
     let make = |side: u32| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("jstream-render-test-block"),

@@ -1325,6 +1325,9 @@ pub fn midi_text(trigger: &Trigger) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jstream_control::protocol::{
+        ChannelInfo, Finite32, HotkeyBinding, MotionCurve, SourceId, ValueBinding,
+    };
 
     #[test]
     fn a_value_binding_is_bypassed_where_it_is_held() {
@@ -1344,9 +1347,6 @@ mod tests {
         assert_eq!(enabled_of(&c, &input), None);
         assert_eq!(set_enabled(&c, &input, false), None);
     }
-    use jstream_control::protocol::{
-        ChannelInfo, Finite32, HotkeyBinding, MotionCurve, SourceId, ValueBinding,
-    };
 
     fn cc(n: u8, input: Option<&str>) -> MotionKind {
         MotionKind::Midi {

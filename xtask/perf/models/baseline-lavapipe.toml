@@ -12,7 +12,7 @@ alloc_kb_slack = 256
 
 [leak]
 max_heap_growth_mb = 16
-max_rss_retained_mb = 512
+max_rss_retained_mb = 128
 max_rss_growth_mb = 128
 
 [state.bare]
