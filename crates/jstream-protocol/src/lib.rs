@@ -124,7 +124,8 @@ pub use keyframe::{DroppedOverride, ItemOverride, OverrideField, PlacedKeyframe}
 pub use kind::{
     CAMERA_CONTROL_AUTO, CaptureFormatPart, EnumOption, KindCategory, KindDescriptor, KindSummary,
     LOOK_ABSENT, LOOK_CELL_COLOR, MAX_BLINK_HZ, MAX_CAMERA_CONTROL_NAME, MAX_CAMERA_CONTROLS,
-    MAX_CAPTURE_FPS, MAX_CAPTURE_SIDE, MAX_LOOK_NAME, MAX_LOOKS, Media, PIXEL_FORMATS,
+    MAX_CAPTURE_FPS, MAX_CAPTURE_SIDE, MAX_LOOK_NAME, MAX_LOOKS, MAX_OBJECT_NAME,
+    MAX_OBJECT_OFFSET, MAX_OBJECT_POSES, MAX_OBJECT_ROTATION, Media, PIXEL_FORMATS,
     ParamDescriptor, ParamType, VisibleIf, check_asset_path, not_a_reference, parse_resolution,
 };
 pub use live::{

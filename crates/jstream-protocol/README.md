@@ -413,7 +413,11 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.205 because a file a video filter reads (a LUT, a mask) reports
+`PROTOCOL_VERSION` is 0.206 because a `model` source's `object_poses` setting, of the new
+parameter type `object_poses` (`ParamType::ObjectPoses`), moves and turns each of the
+model's named objects on its own: an offset in the model's pixels and three angles about
+the object's centre, per name ([Kinds](#kinds),
+[ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)); 0.205 because a file a video filter reads (a LUT, a mask) reports
 how its load went (`filter.assets` and `filter.assets_changed`, each a `FilterAsset` with
 its `state` and, when it failed, `error`), and `pack.list` says why a pack failed to load
 (`PackInfo`'s `error`); 0.202 because `source.sizes` and `source.size_changed` say why a
@@ -1264,7 +1268,15 @@ never a type per kind.
   `{"color", "brightness", "blink_hz"}`, each optional: `color` a `#rrggbb` or
   `LOOK_CELL_COLOR` (`"cell"`, the cell's own colour), `brightness` 0 to 1 and `blink_hz`
   0 to `MAX_BLINK_HZ`, any other field refused; `LOOK_ABSENT` (`"absent"`) names the look
-  of a cell the data doesn't have, for the `grid` kind's cells), a
+  of a cell the data doesn't have, for the `grid` kind's cells; `object_poses`, since
+  0.206: an object of at most `MAX_OBJECT_POSES` entries, each an object's name as
+  `source.sizes` lists a model's `objects` (1 to `MAX_OBJECT_NAME` bytes) set to a pose,
+  `{"offset": [x, y, z], "rotation": [x, y, z]}`, each optional for zeros: `offset` in the
+  model's own space and the pixels its size and depth are reported in, each within
+  ±`MAX_OBJECT_OFFSET`, and `rotation` degrees about the object's centre, about z, then
+  y, then x as an item's angles turn it, each within ±`MAX_OBJECT_ROTATION`, any other
+  field refused; a name the model lacks is kept and moves nothing, for the `model`
+  kind's objects), a
   `default`, a `label`, an
   optional `description`, an optional `warning` (since 0.93: one line a client shows
   beside the control, not only in a tooltip, saying what the setting gives away), the UI
