@@ -147,7 +147,11 @@ A 2D scene is unchanged.
   buffer no longer holds: the found reflection there can be a little stronger along the
   hiding model's edge. A mirror's and a probe's models are one sample, where a mirrored
   model's layer was multisampled. A faded model that reflects is still shaded a second time for the
-  buffer, and the buffer's depth is set from it in one full-screen pass first.
+  buffer, and the buffer's depth is set from it in one full-screen pass first. A probe
+face draws every model in its shared pass, which knows only the `normal` and `additive`
+blends and no item filters: a model kept out of the scene pass for an item filter or
+another blend is captured without them, where its face layer used to be composited with
+both. The floor mirror keeps such a model as its own mirrored layer.
 - **Not decided here:** a multisampled scene target whose colour and depth resolve into
   the single-sample ones the cards and the filters read; sorting transparent fragments
   rather than primitives; interleaving cards with the transparent primitives; a faded
