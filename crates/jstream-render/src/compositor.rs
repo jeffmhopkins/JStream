@@ -804,6 +804,17 @@ impl Compositor {
         );
     }
 
+    /// The sizes of the backdrop and of the scene depth target kept, for tests.
+    #[cfg(test)]
+    pub(crate) fn held_scene_targets(&self) -> (Option<(u32, u32)>, Option<(u32, u32)>) {
+        (
+            self.backdrop
+                .as_ref()
+                .map(|backdrop| (backdrop.texture.width(), backdrop.texture.height())),
+            self.scene_depth.as_ref().map(|depth| depth.size),
+        )
+    }
+
     /// The bytes of the model targets kept, whether a model's surface depth and frame
     /// bind group are, and whether depth of field's layers and a scene depth are, for
     /// tests.
@@ -1047,7 +1058,12 @@ impl Compositor {
     /// [`Self::render_view_depth`], its errors not yet collected.
     fn draw_view_depth(&mut self, scene: &Scene<'_>, target: &Image) -> Result<(), RenderError> {
         let view = self.scene_target(scene, target, true)?;
-        self.load(scene)?;
+        // Its pass has no depth target and reads no backdrop, so it makes neither: a
+        // light's shadow map is 2048 texels square, and making them at its size would
+        // grow the backdrop for good and replace the canvas-sized scene depth with one
+        // the next scene pass replaces again (#1896).
+        self.ready(scene)?;
+        self.load_targets(scene, false)?;
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
@@ -2959,6 +2975,11 @@ impl Compositor {
         self.load_ready(scene)
     }
 
+    /// The second half of [`Self::load`]: what the readied scene needs on the GPU.
+    fn load_ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
+        self.load_targets(scene, true)
+    }
+
     /// The first half of [`Self::load`]: validates `scene` and builds its vertices and
     /// draws, writing nothing to the GPU.
     fn ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
@@ -3127,18 +3148,24 @@ impl Compositor {
         }
     }
 
-    /// The second half of [`Self::load`]: what the readied scene needs on the GPU.
-    fn load_ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
+    /// [`Self::load_ready`]; with `composite` false, for a pass that composites
+    /// nothing ([`Self::render_view_depth`]), only the vertices: no backdrop and no
+    /// scene depth.
+    fn load_targets(&mut self, scene: &Scene<'_>, composite: bool) -> Result<(), RenderError> {
         self.ensure_vertex_buffer()?;
-        if self.blending == Blending::Srgb || self.draws.iter().any(|draw| draw.rect.is_some()) {
+        if composite
+            && (self.blending == Blending::Srgb
+                || self.draws.iter().any(|draw| draw.rect.is_some()))
+        {
             self.ensure_backdrop(scene.canvas.width(), scene.canvas.height());
         }
         // A model's depth gives the pass a depth target (ADR-0107 decision 7).
-        self.depth_on = self.resume
-            || self
-                .draws
-                .iter()
-                .any(|draw| scene.items[draw.index].depth.is_some());
+        self.depth_on = composite
+            && (self.resume
+                || self
+                    .draws
+                    .iter()
+                    .any(|draw| scene.items[draw.index].depth.is_some()));
         if self.depth_on {
             self.ensure_scene_depth(scene.canvas.width(), scene.canvas.height());
         }
