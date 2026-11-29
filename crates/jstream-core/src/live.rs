@@ -1106,9 +1106,10 @@ impl LiveSources {
 
     /// The size `source.sizes` reports for `source_id`'s live instance, if it runs and
     /// has made a frame.
-    /// Why `source_id` shows nothing, if its last build failed, and else what of its
-    /// file its running instance doesn't show ([`Source::warning`]): `source.sizes`'s
-    /// `error` and `warning` (protocol 0.202).
+    /// Why `source_id` shows nothing, if its last build failed or its running instance
+    /// stopped showing ([`Source::failure`]), and else what of its file its running
+    /// instance doesn't show ([`Source::warning`]): `source.sizes`'s `error` and
+    /// `warning` (protocol 0.202).
     pub(crate) fn problem(&self, source_id: &SourceId) -> Problem {
         let Some(entry) = self.entries.get(source_id) else {
             return Problem::default();
@@ -1119,9 +1120,20 @@ impl LiveSources {
                 warning: None,
             };
         }
-        Problem {
-            error: None,
-            warning: entry.running.as_ref().and_then(|r| r.source.warning()),
+        let Some(running) = &entry.running else {
+            return Problem::default();
+        };
+        // A source that started but shows nothing now (a page that didn't load, a file
+        // that stopped decoding) says why as an error, as a failed start does.
+        match running.source.failure() {
+            Some(error) => Problem {
+                error: Some(error),
+                warning: None,
+            },
+            None => Problem {
+                error: None,
+                warning: running.source.warning(),
+            },
         }
     }
 

@@ -233,11 +233,7 @@ impl Nv12Converter {
         let queue = compositor.queue();
         let _submitting = compositor.submit_lock().lock();
         frame.stage(queue).map_err(RenderError::Sync)?;
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render nv12"),
-            });
+        let mut encoder = compositor.work_encoder("jstream-render nv12");
         pass.encode(&mut encoder);
         let textures = match frame.planes() {
             Some((y, uv)) => [Some(y), Some(uv)],
@@ -255,7 +251,7 @@ impl Nv12Converter {
                 }),
         );
         // Through the compositor, so a drawer timing a unit times the conversion in it.
-        compositor.submit_work(encoder.finish());
+        compositor.submit_work(encoder);
         Ok(())
     }
 }

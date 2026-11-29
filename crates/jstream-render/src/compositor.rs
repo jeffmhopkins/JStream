@@ -618,12 +618,7 @@ impl Compositor {
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render");
         let targets = self
             .targets
             .as_ref()
@@ -678,7 +673,7 @@ impl Compositor {
             );
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         drop(submitting);
         // The platform reuses a frame's texture once nothing holds it.
         self.staged.clear();
@@ -1023,12 +1018,7 @@ impl Compositor {
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-layer"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-layer");
         self.record_mips(&mut encoder, scene);
         // Over a transparent background, a layer whose content is known need only be
         // made transparent where that is, not cleared whole (#1449).
@@ -1045,7 +1035,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         target.mark_changed();
         self.note_drawn(scene, target);
         // Outside what the items reached the layer holds its clear colour, which is
@@ -1104,16 +1094,16 @@ impl Compositor {
     /// [`Self::render_view_depth`], its errors not yet collected.
     fn draw_view_depth(&mut self, scene: &Scene<'_>, target: &Image) -> Result<(), RenderError> {
         let view = self.scene_target(scene, target, true)?;
-        self.load(scene)?;
+        // Its pass has no depth target and reads no backdrop, so it makes neither: a
+        // light's shadow map is 2048 texels square, and making them at its size would
+        // grow the backdrop for good and replace the canvas-sized scene depth with one
+        // the next scene pass replaces again (#1896).
+        self.ready(scene)?;
+        self.load_targets(scene, false)?;
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-view-depth"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-view-depth");
         self.record_mips(&mut encoder, scene);
         // A layer whose content is known need only be emptied where that is, as a
         // colour layer is (#1449).
@@ -1172,7 +1162,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         target.mark_changed();
         // Outside what the scene's items reach the layer holds nothing, as a colour
         // layer drawn over a transparent background does.
@@ -1566,6 +1556,12 @@ impl Compositor {
             .expect("ensure_scene_depth just set it")
             .view
             .clone();
+        // A model whose box lies wholly off the target, or behind its viewer, shows
+        // nothing of itself here: it is left out of every step.
+        let seen: Vec<&SharedModel<'_>> = models
+            .iter()
+            .filter(|model| !crate::model::off_target(&model.draw, target))
+            .collect();
         let mut color_cleared = false;
         let mut depth_cleared = false;
         let step = |this: &mut Self,
@@ -1635,8 +1631,8 @@ impl Compositor {
         // A faded or additive item writes no depth, even where its materials are
         // opaque: a model behind it must still be shaded there (ADR-0263).
         let occludes =
-            |model: &&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
-        for model in models.iter().filter(occludes) {
+            |model: &&&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
+        for model in seen.iter().filter(occludes) {
             step(
                 self,
                 model,
@@ -1648,7 +1644,7 @@ impl Compositor {
             color_cleared = true;
             depth_cleared = true;
         }
-        for model in models.iter().filter(occludes) {
+        for model in seen.iter().filter(occludes) {
             step(
                 self,
                 model,
@@ -1660,7 +1656,7 @@ impl Compositor {
         }
         // Every transparent primitive, across models, far to near.
         let mut order: Vec<(f64, usize, usize)> = Vec::new();
-        for (index, model) in models.iter().enumerate() {
+        for (index, model) in seen.iter().enumerate() {
             let Some(camera) = model.draw.camera else {
                 continue;
             };
@@ -1696,7 +1692,7 @@ impl Compositor {
             let prims: Vec<usize> = order[run_at..run_end].iter().map(|bit| bit.2).collect();
             step(
                 self,
-                &models[model_index],
+                seen[model_index],
                 crate::model::SharePhase::Transparent,
                 Some(&prims),
                 !keep_color && !color_cleared,
@@ -1705,6 +1701,19 @@ impl Compositor {
             color_cleared = true;
             depth_cleared = true;
             run_at = run_end;
+        }
+        // Every model was off the target: one step that draws nothing still clears
+        // what the first step would have, so no earlier frame's models stay there.
+        if !depth_cleared && seen.len() < models.len() {
+            step(
+                self,
+                &models[0],
+                crate::model::SharePhase::Transparent,
+                Some(&[]),
+                !keep_color,
+                true,
+            )?;
+            depth_cleared = true;
         }
         if let Some(layers) = surface {
             // No step drew, so none cleared the buffer: it holds no surface.
@@ -1834,12 +1843,9 @@ impl Compositor {
         if chain.claim(image) {
             let lock = self.gpu.submit.clone();
             let submitting = lock.lock();
-            let mut encoder = self
-                .gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+            let mut encoder = self.gpu.work_encoder(label);
             chain.record(&mut encoder, &self.mip_pipelines, image);
-            self.gpu.submit_work(encoder.finish());
+            self.gpu.submit_work(encoder);
             drop(submitting);
         }
         chain
@@ -1863,14 +1869,9 @@ impl Compositor {
         if blurred.claim(&chain) {
             let lock = self.gpu.submit.clone();
             let submitting = lock.lock();
-            let mut encoder =
-                self.gpu
-                    .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("jstream-render-panorama-blur"),
-                    });
+            let mut encoder = self.gpu.work_encoder("jstream-render-panorama-blur");
             blurred.record(&mut encoder, pipeline);
-            self.gpu.submit_work(encoder.finish());
+            self.gpu.submit_work(encoder);
             drop(submitting);
         }
         Some((image, chain))
@@ -2187,12 +2188,7 @@ impl Compositor {
                 size.1
             )));
         }
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-filter"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-filter");
         // Its pixel-unit settings count in the input's extent: scaled to its texels
         // before the pass says its reach or draws (#1680).
         filter.fit(input);
@@ -2261,7 +2257,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         // What each image drawn into can hold now (#1070, #1449): a filter can draw
         // anywhere in its output, unless what it reads is bounded and its kind says how
         // far past that it draws, and every draw is then cut to that.
@@ -2379,8 +2375,13 @@ impl Compositor {
 
     /// Submits `work` on [`Self::queue`], timed with the unit the drawer is timing, if
     /// any (`Gpu::submit_work`). The caller holds [`Self::submit_lock`].
-    pub(crate) fn submit_work(&self, work: wgpu::CommandBuffer) -> wgpu::SubmissionIndex {
+    pub(crate) fn submit_work(&self, work: crate::gpu::WorkEncoder) -> wgpu::SubmissionIndex {
         self.gpu.submit_work(work)
+    }
+
+    /// An encoder for work [`Self::submit_work`] submits (`Gpu::work_encoder`).
+    pub(crate) fn work_encoder(&self, label: &str) -> crate::gpu::WorkEncoder {
+        self.gpu.work_encoder(label)
     }
 
     /// The adapter the device was opened on.
@@ -3095,6 +3096,11 @@ impl Compositor {
         self.load_ready(scene)
     }
 
+    /// The second half of [`Self::load`]: what the readied scene needs on the GPU.
+    fn load_ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
+        self.load_targets(scene, true)
+    }
+
     /// The first half of [`Self::load`]: validates `scene` and builds its vertices and
     /// draws, writing nothing to the GPU.
     fn ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
@@ -3263,18 +3269,24 @@ impl Compositor {
         }
     }
 
-    /// The second half of [`Self::load`]: what the readied scene needs on the GPU.
-    fn load_ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
+    /// [`Self::load_ready`]; with `composite` false, for a pass that composites
+    /// nothing ([`Self::render_view_depth`]), only the vertices: no backdrop and no
+    /// scene depth.
+    fn load_targets(&mut self, scene: &Scene<'_>, composite: bool) -> Result<(), RenderError> {
         self.ensure_vertex_buffer()?;
-        if self.blending == Blending::Srgb || self.draws.iter().any(|draw| draw.rect.is_some()) {
+        if composite
+            && (self.blending == Blending::Srgb
+                || self.draws.iter().any(|draw| draw.rect.is_some()))
+        {
             self.ensure_backdrop(scene.canvas.width(), scene.canvas.height());
         }
         // A model's depth gives the pass a depth target (ADR-0107 decision 7).
-        self.depth_on = self.resume
-            || self
-                .draws
-                .iter()
-                .any(|draw| scene.items[draw.index].depth.is_some());
+        self.depth_on = composite
+            && (self.resume
+                || self
+                    .draws
+                    .iter()
+                    .any(|draw| scene.items[draw.index].depth.is_some()));
         if self.depth_on {
             self.ensure_scene_depth(scene.canvas.width(), scene.canvas.height());
         }

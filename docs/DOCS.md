@@ -725,7 +725,9 @@ It also generates one block from data rather than from docs:
   each squash commit, the `(#N)` of each `* …` line in a wave's landing squash, which
   lists the wave's PRs among every commit on the wave branch, and item IDs that PR titles name in parentheses) and
   prints, as Markdown, the entries it contradicts, the `planned` and `review` items with
-  no `needs` and the `done` items still listing it; the weekly `sweep` reports them. It
+  no `needs` and the `done` items still listing it; the weekly `sweep` reports them. A PR
+  whose title names an item's ID for something else goes in that item's `unrelated`, and
+  the report stops asking for it. It
   never fails a PR, because a PR's own merge commit doesn't exist yet.
 
 And one from the tables of a hand-written doc:

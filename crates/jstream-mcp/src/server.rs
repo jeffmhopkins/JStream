@@ -668,6 +668,12 @@ impl Server {
              part (`warning`) or is still loading (`still_loading`). A failed source shows \
              nothing. Tell the user what failed and why; don't carry on as if it loaded. \
              `source.sizes` and `source.size_changed` report the same `error` later. \
+             A web page (a `browser` source's `url`) isn't waited for, since a page \
+             takes as long as its server does: if it doesn't load (a host not found, a \
+             refused connection, an HTTP 404), `source.sizes` reports why as its \
+             `error` once it fails, and clears it once it loads, so read \
+             `source.sizes` a few seconds after pointing a source at a page, before you \
+             say it shows. A video that stops decoding partway reports there too. \
              A video filter that reads a file (a LUT, a mask) is the same: a call that \
              adds one or changes its file waits for it, and its result's `filter_loads` \
              lists each file that failed (`error`) or is still loading; a filter whose \

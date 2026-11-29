@@ -82,7 +82,13 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (decision 5). Only the `model` kind has one.
   `warning()` (default `None`) says, for a person, what of its file a running source
   doesn't show (a model's cameras or lights), which `source.sizes` reports as
-  `warning` so a partial load isn't silent. Only the `model` kind has one. A
+  `warning` so a partial load isn't silent. Only the `model` kind has one.
+  `failure()` (default `None`) says why a running source shows nothing now, which
+  `source.sizes` reports as `error` in place of the warning: a `browser` page that
+  didn't load (the browser crate's `load_failure`: a host not found, a refused
+  connection, a certificate, an HTTP 404 and the like, until the page loads), and a
+  `media` file that stopped decoding partway ("… it stopped playing: …", with the
+  file's path). A
   `SourceError`'s text is what `source.sizes` reports as `error` when a start fails, so
   each names the file by the path its setting holds and says what to do: a missing file
   reads "no file is there (it may have been moved, renamed or deleted)", an unsaved
@@ -1075,7 +1081,8 @@ program mix, of a bus and of another source, don't allocate once the pool has fi
 `jstream-platform`'s fake media files (`FakeMediaDecoders`, frames told apart by
 colour): frames on the clock, the last frame held, looping and the seek after a gap,
 speed and a speed change, restarting when shown, turning `loop` on after the end, no
-file, and the errors and limits; a seek forward and back, past the end of a looping and
+file, and the errors and limits, a file that stops decoding partway saying why in
+`failure` (`fail_after`); a seek forward and back, past the end of a looping and
 a non-looping file, and after a cue, and the container's length reported (none with no
 file); and its audio (fake blocks told apart by level),
 handed to a recording handler: nothing until heard, stamps 100 ms ahead of the

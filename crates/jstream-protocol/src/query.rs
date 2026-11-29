@@ -1315,7 +1315,9 @@ pub struct SourceSize {
     /// Why it shows nothing, for a source whose last start failed (since 0.202): its
     /// file is missing, in a format its kind doesn't read, corrupt, or past a limit,
     /// said for a person to read, naming the file. A source that fails shows nothing
-    /// until a change of its settings starts it again. Omitted while it hasn't failed.
+    /// until a change of its settings starts it again. A running source that shows
+    /// nothing now says why the same way (a web page that didn't load, until it loads; a
+    /// video that stopped decoding). Omitted while it hasn't failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// What of its file it loaded but doesn't show (since 0.202), such as a 3D

@@ -535,6 +535,66 @@ fn drawn_box(clip: &[[f32; 4]; 4], bounds: SolidBounds, size: (u32, u32)) -> Opt
     })
 }
 
+/// Whether `draw`, drawn through its camera into `target`, can't reach any of the
+/// target's texels: the box of its bounds' eight corners, projected as
+/// [`ModelRuntime::draw_as`] projects them, lies wholly off the target, or every corner
+/// is at or behind the viewer. False whenever that can't be told: a 2D placement, a
+/// rigged model (its pose can take it past its bounds), or a placement that isn't
+/// drawable, which the draw itself then reports. A shared scene pass leaves such a model
+/// out of the target it draws, which shows nothing of it (its shadows and what other
+/// views see of it are drawn by their own passes).
+pub(crate) fn off_target(draw: &ModelDraw<'_>, target: &Image) -> bool {
+    let model = &draw.model.inner;
+    let Some(camera) = draw.camera else {
+        return false;
+    };
+    if model.pose.is_some() {
+        return false;
+    }
+    let window = target.window();
+    let canvas = match window {
+        Some(window) => Canvas {
+            width: window.canvas.0,
+            height: window.canvas.1,
+        },
+        None => canvas_of(target),
+    };
+    let Ok(view) = camera.view(canvas) else {
+        return false;
+    };
+    let Ok(solid) = draw.geometry.solid(model.bounds, Some(&view)) else {
+        return false;
+    };
+    // The depth scale doesn't move a projected point, so any will do.
+    let clip = solid.clip_matrix(canvas, 0.45);
+    let clip = match window {
+        Some(window) => windowed(clip, window, target.extent()),
+        None => clip,
+    };
+    if behind_viewer(&clip, model.bounds) {
+        return true;
+    }
+    drawn_box(&clip, model.bounds, (target.width(), target.height()))
+        .is_some_and(|region| region.width == 0 || region.height == 0)
+}
+
+/// Whether every corner of `bounds` drawn through `clip` is at or behind the viewer,
+/// where nothing of it can be seen.
+fn behind_viewer(clip: &[[f32; 4]; 4], bounds: SolidBounds) -> bool {
+    (0..8).all(|corner| {
+        let pick = |bit: usize, axis: usize| {
+            f64::from(if corner & (1 << bit) == 0 {
+                bounds.min[axis]
+            } else {
+                bounds.max[axis]
+            })
+        };
+        let at = [pick(0, 0), pick(1, 1), pick(2, 2), 1.0];
+        let w = (0..4).map(|c| f64::from(clip[c][3]) * at[c]).sum::<f64>();
+        w <= 1e-6
+    })
+}
+
 /// `clip`, which takes a model to the clip space of the whole canvas of `window`, cut to
 /// the part `window` holds, `extent` canvas pixels across: that part's clip space spans
 /// what the whole canvas's did over it.
@@ -1936,11 +1996,7 @@ impl ModelRuntime {
         });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-merge"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-merge");
         {
             let keep = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -1971,7 +2027,7 @@ impl ModelRuntime {
             if let Some(region) = layers[0].content() {
                 if region.width == 0 || region.height == 0 {
                     drop(pass);
-                    gpu.submit_work(encoder.finish());
+                    gpu.submit_work(encoder);
                     drop(submitting);
                     return Ok(());
                 }
@@ -1982,7 +2038,7 @@ impl ModelRuntime {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
         }
@@ -2015,11 +2071,7 @@ impl ModelRuntime {
         });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-seed"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-seed");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model-surface-seed"),
@@ -2040,7 +2092,7 @@ impl ModelRuntime {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         Ok(())
     }
@@ -2387,14 +2439,10 @@ impl ModelRuntime {
         depth: &wgpu::TextureView,
         target: &wgpu::TextureView,
     ) {
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-scene-depth"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-scene-depth");
         self.depth_resolve
             .record_max(gpu, &mut encoder, depth, target);
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
     }
 
     /// One step of a shared scene pass: `share` says whether this is the depth prepass,
@@ -2743,11 +2791,7 @@ impl ModelRuntime {
             drop(submitting);
             return drawn;
         }
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model");
         {
             let color_load = if share.is_some_and(|share| !share.clear_color) {
                 wgpu::LoadOp::Load
@@ -2948,7 +2992,7 @@ impl ModelRuntime {
                 depth_view,
             );
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         target.mark_changed();
         // Outside the model's box on the target the layer is transparent: what places
         // or filters it draws only over the rest (#1070).
@@ -3112,11 +3156,7 @@ impl ModelRuntime {
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
         gpu.queue.write_buffer(&self.frame, 0, f32_bytes(&frame));
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-view-depth"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-view-depth");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model-view-depth"),
@@ -3155,7 +3195,7 @@ impl ModelRuntime {
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         // The target holds what it held and the model's box more.
         let prior = target.content();
         target.mark_changed();
@@ -3185,11 +3225,7 @@ impl ModelRuntime {
         let depth = self.surface_depth_view(gpu, width, height);
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-clear"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-clear");
         {
             let clear = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -3218,7 +3254,7 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
             target.set_content(None);
@@ -3266,11 +3302,7 @@ impl ModelRuntime {
         let views = surface_views(owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface");
         {
             let keep = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -3319,7 +3351,7 @@ impl ModelRuntime {
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
         }
