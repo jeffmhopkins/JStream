@@ -89,7 +89,7 @@ test('the box fields edit the item, with the W/H link keeping its shape', async 
   await expect(field(page, 'Y')).toHaveValue('351');
   await expect(field(page, 'Y')).not.toBeFocused();
 
-  // A drag across an unfocused field changes it by a step per 3px, sent on release.
+  // A drag across a field changes it by a step per 3px, sent on release.
   const sent = await rev(page);
   const box = await field(page, 'X').boundingBox();
   await page.mouse.move(box.x + 20, box.y + box.height / 2);
@@ -285,6 +285,74 @@ test('dragging a box field back to its start shows the start live', async ({ pag
   await expect.poll(() => frames.sent.some((f) => f.includes('"live.cancel"'))).toBe(true);
   expect(frames.sent.some((f) => f.includes('"ends_gesture"'))).toBe(false);
   expect(await rev(page)).toBe(start);
+});
+
+// #1859: a press on a number field doesn't focus it, so a browser that hands the focus
+// back to the input during the drag (WebKit, as in the macOS app) can't leave it
+// focused, which made every later drag on it place a caret instead. The test gives the
+// focus back mid-drag as WebKit does. A click without a drag still focuses the field,
+// its number selected for typing.
+test('a number field drags again and again, and a plain click edits it', async ({ page, daemon }) => {
+  await selectBackdrop(page, daemon);
+  await expect(field(page, 'X')).toHaveValue('640');
+  const x = field(page, 'X');
+  // WebKit focuses the input again after the blur that starts the drag.
+  await x.evaluate((input) => {
+    input.addEventListener('blur', () => setTimeout(() => input.focus(), 0));
+  });
+  const focusedX = () => x.evaluate((input) => document.activeElement === input);
+  for (const expected of ['650', '660', '670']) {
+    const box = await x.boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + 20, y);
+    await page.mouse.down();
+    expect(await focusedX()).toBe(false);
+    await page.mouse.move(box.x + 50, y, { steps: 5 });
+    await page.mouse.up();
+    await expect(x).toHaveValue(expected);
+    await expect.poll(focusedX).toBe(false);
+  }
+  // The caption drags the same field.
+  const caption = inspector(page).locator('.axis-row .field-label.prefix').first();
+  const cap = await caption.boundingBox();
+  await page.mouse.move(cap.x + 2, cap.y + cap.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(cap.x + 32, cap.y + cap.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(x).toHaveValue('680');
+
+  // A click without a drag focuses the field with its number selected, so typing
+  // replaces it.
+  await field(page, 'Y').click();
+  await expect(field(page, 'Y')).toBeFocused();
+  expect(await field(page, 'Y').evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([0, 3]);
+  const before = await rev(page);
+  await page.keyboard.type('123');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => rev(page)).toBeGreaterThan(before);
+  await expect(field(page, 'Y')).toHaveValue('123');
+
+  // A field clicked into still drags (#1859, on Windows): only typed text not yet sent
+  // keeps the press for the caret.
+  const drag = async (target) => {
+    const b = await target.boundingBox();
+    await page.mouse.move(b.x + 20, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 50, b.y + b.height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+  await field(page, 'Y').click();
+  await expect(field(page, 'Y')).toBeFocused();
+  await drag(field(page, 'Y'));
+  await expect(field(page, 'Y')).toHaveValue('133');
+  await expect(field(page, 'Y')).not.toBeFocused();
+  await field(page, 'Y').click();
+  await page.keyboard.type('7');
+  await drag(field(page, 'Y'));
+  await expect(field(page, 'Y')).toBeFocused();
+  await expect(field(page, 'Y')).toHaveValue('7');
+  await page.keyboard.press('Escape');
+  await expect(field(page, 'Y')).toHaveValue('133');
 });
 
 // #1739 (ADR-0213): a drag on the opacity follows on output, as a box field does: its
