@@ -8,6 +8,11 @@
 //! time, and [`Rig::rest`] for the rest pose, which is what a model's bounds are taken in.
 //! Both are in the scene's axes (x right, y down, z toward the viewer): the rig is kept
 //! in glTF's (y up), and each slot's matrix is turned by the flip on both sides.
+//!
+//! A rig may also hold morph weights a clip moves (ADR-0278): each [`MorphWeights`] is
+//! one node's weights, which its primitives' morph targets are blended by. The palette
+//! holds them after its slots, sixteen to a matrix, in order ([`Rig::weight_base`] is
+//! where the first is, counted in floats from the palette's start).
 
 use thiserror::Error;
 
@@ -22,6 +27,10 @@ pub const MAX_SLOTS: usize = 4096;
 pub const MAX_NODES: usize = 4096;
 /// The most keyframe values a rig's clips may hold in all.
 pub const MAX_KEY_VALUES: usize = 16 * 1024 * 1024;
+/// The most morph targets one node's animated weights may move (ADR-0278).
+pub const MAX_MORPH_TARGETS: usize = 64;
+/// The most morph weights a rig may hold in all.
+pub const MAX_MORPH_WEIGHTS: usize = 16 * 1024;
 
 /// Why a rig can't be built.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -52,6 +61,14 @@ pub enum RigError {
         clip: String,
         /// The channel.
         channel: usize,
+    },
+    /// A weights channel moves a node with no morph weights, or a node has two sets.
+    #[error("{what} node {node}'s morph weights")]
+    Weights {
+        /// What is wrong.
+        what: &'static str,
+        /// The node.
+        node: usize,
     },
     /// The rig is past one of its caps.
     #[error("the rig has {got} {what}, more than the {limit} a rig may have")]
@@ -109,15 +126,17 @@ pub enum Path {
     Rotation,
     /// Its scale (3 values a key).
     Scale,
+    /// Its morph weights (ADR-0278): as many values a key as its [`MorphWeights`] has.
+    Weights,
 }
 
-impl Path {
-    fn width(self) -> usize {
-        match self {
-            Path::Rotation => 4,
-            Path::Translation | Path::Scale => 3,
-        }
-    }
+/// One node's morph weights, which its primitives' targets are blended by (ADR-0278).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MorphWeights {
+    /// The node.
+    pub node: usize,
+    /// Each weight when no clip moves it: the node's own, else its mesh's.
+    pub rest: Vec<f32>,
 }
 
 /// How a channel goes from one key to the next (glTF's sampler interpolation).
@@ -164,6 +183,9 @@ pub struct Rig {
     nodes: Vec<RigNode>,
     slots: Vec<Slot>,
     clips: Vec<Clip>,
+    morphs: Vec<MorphWeights>,
+    /// Where each of `morphs` starts among all the weights.
+    morph_at: Vec<usize>,
 }
 
 impl Rig {
@@ -172,9 +194,21 @@ impl Rig {
     /// # Errors
     /// A [`RigError`] naming the first problem: a parent that isn't before its child, a
     /// node out of range, keys that don't match their times, or a cap.
-    pub fn new(
+    pub fn new(nodes: Vec<RigNode>, slots: Vec<Slot>, clips: Vec<Clip>) -> Result<Self, RigError> {
+        Self::with_morphs(nodes, slots, Vec::new(), clips)
+    }
+
+    /// [`Self::new`] with morph weights a clip's [`Path::Weights`] channels move
+    /// (ADR-0278): at most one set a node, each of at most [`MAX_MORPH_TARGETS`] finite
+    /// weights, and a weights channel only on a node with a set.
+    ///
+    /// # Errors
+    /// What [`Self::new`] refuses, and a [`RigError::Weights`] for a set or channel that
+    /// doesn't fit.
+    pub fn with_morphs(
         nodes: Vec<RigNode>,
         slots: Vec<Slot>,
+        morphs: Vec<MorphWeights>,
         mut clips: Vec<Clip>,
     ) -> Result<Self, RigError> {
         let large = |what, got, limit| RigError::TooLarge { what, got, limit };
@@ -205,12 +239,52 @@ impl Rig {
         for slot in &slots {
             in_range("a palette slot", slot.node)?;
         }
+        let mut morph_at = Vec::with_capacity(morphs.len());
+        let mut weights = 0usize;
+        for (i, m) in morphs.iter().enumerate() {
+            in_range("morph weights", m.node)?;
+            if morphs[..i].iter().any(|o| o.node == m.node) {
+                return Err(RigError::Weights {
+                    what: "a second set of",
+                    node: m.node,
+                });
+            }
+            if m.rest.len() > MAX_MORPH_TARGETS {
+                return Err(large(
+                    "morph targets on a node",
+                    m.rest.len(),
+                    MAX_MORPH_TARGETS,
+                ));
+            }
+            if m.rest.iter().any(|w| !w.is_finite()) {
+                return Err(RigError::Weights {
+                    what: "a weight that isn't finite in",
+                    node: m.node,
+                });
+            }
+            morph_at.push(weights);
+            weights += m.rest.len();
+        }
+        if weights > MAX_MORPH_WEIGHTS {
+            return Err(large("morph weights", weights, MAX_MORPH_WEIGHTS));
+        }
         let mut values = 0usize;
         for clip in &mut clips {
             let mut duration = 0.0f64;
             for (channel, c) in clip.channels.iter().enumerate() {
                 in_range("a channel", c.node)?;
-                let per_key = c.path.width()
+                let width = match c.path {
+                    Path::Weights => morphs
+                        .iter()
+                        .find(|m| m.node == c.node)
+                        .map(|m| m.rest.len())
+                        .ok_or(RigError::Weights {
+                            what: "a weights channel moves no",
+                            node: c.node,
+                        })?,
+                    path => path_width(path),
+                };
+                let per_key = width
                     * if c.interpolation == Interpolation::CubicSpline {
                         3
                     } else {
@@ -219,6 +293,7 @@ impl Rig {
                 let ascending = c.times.windows(2).all(|w| w[0] <= w[1]);
                 let finite = c.times.iter().chain(&c.values).all(|v| v.is_finite());
                 if c.times.is_empty()
+                    || width == 0
                     || c.values.len() != c.times.len() * per_key
                     || !ascending
                     || !finite
@@ -240,12 +315,38 @@ impl Rig {
             nodes,
             slots,
             clips,
+            morphs,
+            morph_at,
         })
     }
 
-    /// How many palette slots it has: the length of [`Self::rest`] and [`Self::pose`].
+    /// How many palette slots it has: the matrices that place vertices, which the
+    /// palette's morph weights follow.
     pub fn slots(&self) -> usize {
         self.slots.len()
+    }
+
+    /// The length of [`Self::rest`] and [`Self::pose`]: its slots, then its morph
+    /// weights sixteen to a matrix.
+    pub fn palette_len(&self) -> usize {
+        self.slots.len() + self.weight_count().div_ceil(16)
+    }
+
+    /// Its morph weights in all.
+    pub fn weight_count(&self) -> usize {
+        self.morphs.iter().map(|m| m.rest.len()).sum()
+    }
+
+    /// Where the weights of morph set `set` (its index among those the rig was built
+    /// with) start in a palette, counted in floats from its start: the slots' sixteen
+    /// floats each come first. `None` for a set it doesn't have.
+    pub fn weight_base(&self, set: usize) -> Option<usize> {
+        self.morph_at.get(set).map(|at| self.slots.len() * 16 + at)
+    }
+
+    /// Its morph weight sets.
+    pub fn morphs(&self) -> &[MorphWeights] {
+        &self.morphs
     }
 
     /// Its clips.
@@ -261,7 +362,8 @@ impl Rig {
     /// The palette at rest.
     pub fn rest(&self) -> Vec<Mat4> {
         let locals: Vec<[f64; 16]> = self.nodes.iter().map(|n| rest_local(&n.rest)).collect();
-        self.palette(&locals)
+        let weights: Vec<f32> = self.morphs.iter().flat_map(|m| m.rest.clone()).collect();
+        self.palette(&locals, &weights)
     }
 
     /// The palette for clip `clip` at `seconds` into it, which the caller has looped or
@@ -287,15 +389,30 @@ impl Rig {
                 }),
             })
             .collect();
+        let mut weights: Vec<f32> = self.morphs.iter().flat_map(|m| m.rest.clone()).collect();
         for c in &clip.channels {
+            if c.path == Path::Weights {
+                // Checked at build: every weights channel's node has a set.
+                if let Some(set) = self.morphs.iter().position(|m| m.node == c.node) {
+                    let (at, width) = (self.morph_at[set], self.morphs[set].rest.len());
+                    for (w, v) in weights[at..at + width]
+                        .iter_mut()
+                        .zip(sample(c, width, seconds))
+                    {
+                        *w = v as f32;
+                    }
+                }
+                continue;
+            }
             let Some(Some(node)) = trs.get_mut(c.node) else {
                 continue;
             };
-            let value = sample(c, seconds);
+            let value = sample(c, path_width(c.path), seconds);
             match c.path {
                 Path::Translation => node.translation = [value[0], value[1], value[2]],
                 Path::Rotation => node.rotation = unit([value[0], value[1], value[2], value[3]]),
                 Path::Scale => node.scale = [value[0], value[1], value[2]],
+                Path::Weights => {}
             }
         }
         let locals: Vec<[f64; 16]> = self
@@ -307,10 +424,10 @@ impl Rig {
                 None => rest_local(&n.rest),
             })
             .collect();
-        self.palette(&locals)
+        self.palette(&locals, &weights)
     }
 
-    fn palette(&self, locals: &[[f64; 16]]) -> Vec<Mat4> {
+    fn palette(&self, locals: &[[f64; 16]], weights: &[f32]) -> Vec<Mat4> {
         let mut worlds: Vec<[f64; 16]> = Vec::with_capacity(locals.len());
         for (n, local) in self.nodes.iter().zip(locals) {
             let world = match n.parent {
@@ -319,7 +436,8 @@ impl Rig {
             };
             worlds.push(world);
         }
-        self.slots
+        let mut out: Vec<Mat4> = self
+            .slots
             .iter()
             .map(|s| {
                 let m = multiply(&worlds[s.node], &s.inverse_bind);
@@ -330,7 +448,28 @@ impl Rig {
                     (m[i] * sign) as f32
                 })
             })
-            .collect()
+            .collect();
+        for chunk in weights.chunks(16) {
+            let mut m = [0.0f32; 16];
+            m[..chunk.len()].copy_from_slice(chunk);
+            out.push(m);
+        }
+        out
+    }
+}
+
+/// The weight at float `index` of `palette` (ADR-0278), as [`Rig::weight_base`] counts
+/// them: 0 past its end.
+pub fn weight(palette: &[Mat4], index: usize) -> f32 {
+    palette.get(index / 16).map_or(0.0, |m| m[index % 16])
+}
+
+fn path_width(path: Path) -> usize {
+    match path {
+        Path::Rotation => 4,
+        Path::Translation | Path::Scale => 3,
+        // A weights channel's width is its node's set's, which the rig knows.
+        Path::Weights => 0,
     }
 }
 
@@ -423,9 +562,8 @@ fn unit(q: [f64; 4]) -> [f64; 4] {
     q.map(|c| c / length)
 }
 
-/// A channel's value at `t` seconds, as `f64`s, the path's width of them.
-fn sample(c: &Channel, t: f64) -> Vec<f64> {
-    let width = c.path.width();
+/// A channel's value at `t` seconds, as `f64`s, `width` of them a key.
+fn sample(c: &Channel, width: usize, t: f64) -> Vec<f64> {
     let cubic = c.interpolation == Interpolation::CubicSpline;
     // The value of key `k`: the middle of its three parts for a cubic spline.
     let value = |k: usize| -> Vec<f64> {

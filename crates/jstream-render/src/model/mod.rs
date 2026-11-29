@@ -338,6 +338,10 @@ struct GpuPrimitive {
     names: Vec<String>,
     /// The box of its vertices, in the model's space.
     bounds: SolidBounds,
+    /// Its own pose bind group, when its morph targets are blended in by its rig's
+    /// weights as a clip plays (ADR-0278): the model's palette and its deltas. `None`
+    /// draws with the model's.
+    pose: Option<wgpu::BindGroup>,
 }
 
 struct GpuMaterial {
@@ -1113,8 +1117,12 @@ pub(crate) struct ModelRuntime {
     frame_layout: wgpu::BindGroupLayout,
     /// A rig's palette (ADR-0151 decision 7), read by the vertex shader.
     pose_layout: wgpu::BindGroupLayout,
-    /// The palette of a model without a rig: one identity, which no vertex weighs.
+    /// The palette of a model without a rig: one identity, which no vertex weighs, and
+    /// no morph targets.
     rest_pose: wgpu::BindGroup,
+    /// A morph buffer of no targets (ADR-0278), which every pose bind group of a
+    /// primitive without its own binds.
+    no_morph: wgpu::Buffer,
     /// The frame bind group with the shadow maps and environment picture of the last
     /// draw that had any, and their textures, so a steady frame makes no bind group
     /// (ADR-0151 decisions 3 and 9).
@@ -1251,20 +1259,27 @@ impl ModelRuntime {
                 },
             ],
         });
+        let storage = |binding, min| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(min),
+            },
+            count: None,
+        };
+        // The palette, then a primitive's morph deltas (ADR-0278).
         let pose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jstream-render-model-pose"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(64),
-                },
-                count: None,
-            }],
+            entries: &[storage(0, 64), storage(1, 16)],
         });
-        let rest_pose = pose_bind(&gpu.device, &pose_layout, &[IDENTITY_MAT4]).1;
+        let no_morph = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("jstream-render-model-no-morph"),
+            contents: &[0; 16],
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let rest_pose = pose_bind(&gpu.device, &pose_layout, &[IDENTITY_MAT4], &no_morph).1;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("jstream-render-model"),
             source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
@@ -1456,6 +1471,7 @@ impl ModelRuntime {
             frame_layout,
             pose_layout,
             rest_pose,
+            no_morph,
             shadow_bind: None,
             layer: vec![(1, first)],
             shader,
@@ -1491,9 +1507,11 @@ impl ModelRuntime {
             queue: gpu.queue.clone(),
             max_texture_dimension_2d: gpu.max_texture_dimension_2d,
             max_buffer_size: gpu.max_buffer_size,
+            max_storage_binding: gpu.max_storage_binding,
             owner: owner.clone(),
             material_layout: self.material_layout.clone(),
             pose_layout: self.pose_layout.clone(),
+            no_morph: self.no_morph.clone(),
             sampler: self.sampler.clone(),
             detail_sampler: self.detail_sampler.clone(),
             white: self.white.clone(),
@@ -1516,9 +1534,11 @@ pub(crate) struct UploadKit {
     queue: wgpu::Queue,
     max_texture_dimension_2d: u32,
     max_buffer_size: u64,
+    max_storage_binding: u64,
     owner: Owner,
     material_layout: wgpu::BindGroupLayout,
     pose_layout: wgpu::BindGroupLayout,
+    no_morph: wgpu::Buffer,
     sampler: wgpu::Sampler,
     detail_sampler: wgpu::Sampler,
     white: wgpu::TextureView,
@@ -1543,6 +1563,17 @@ impl UploadKit {
         for p in model.primitives() {
             let vertex_bytes = p.vertices.len() as u64 * VERTEX_STRIDE;
             let index_bytes = p.indices.len() as u64 * 4;
+            let morph_bytes = p.morph.as_ref().map_or(0, morph_bytes);
+            if morph_bytes > self.max_buffer_size.min(self.max_storage_binding) {
+                return Err(RenderError::Invalid {
+                    what: "model",
+                    detail: format!(
+                        "a primitive of {} vertices needs a {morph_bytes} byte buffer for its morph targets; this GPU takes {}",
+                        p.vertices.len(),
+                        self.max_buffer_size.min(self.max_storage_binding)
+                    ),
+                });
+            }
             if vertex_bytes.max(index_bytes) > self.max_buffer_size {
                 return Err(RenderError::Invalid {
                     what: "model",
@@ -1680,6 +1711,10 @@ impl UploadKit {
             });
         }
         let rest = model.rig().map(|r| r.rest()).unwrap_or_default();
+        let pose = (!rest.is_empty()).then(|| {
+            let (buffer, bind) = pose_bind(device, &self.pose_layout, &rest, &self.no_morph);
+            (buffer, bind, rest.len())
+        });
         let mut primitives = Vec::with_capacity(model.primitives().len());
         for p in model.primitives() {
             if p.indices.is_empty() {
@@ -1708,8 +1743,10 @@ impl UploadKit {
                 for value in v.uv1 {
                     bytes.extend_from_slice(&value.to_le_bytes());
                 }
+            }
+            for i in 0..p.vertices.len() {
                 // Where the rest pose stands it, which a blended primitive sorts by.
-                let at = rig::skin(&rest, v.joints, v.weights, v.position);
+                let at = p.posed(i, &rest, model.rig().map(|r| &**r));
                 for c in 0..3 {
                     min[c] = min[c].min(at[c]);
                     max[c] = max[c].max(at[c]);
@@ -1738,6 +1775,7 @@ impl UploadKit {
                 texel_density: texel_density(p),
                 names: p.names.clone(),
                 bounds: SolidBounds { min, max },
+                pose: self.morph_bind(p, model, pose.as_ref().map(|(buffer, ..)| buffer)),
             });
         }
         let bounds = model.bounds();
@@ -1751,16 +1789,88 @@ impl UploadKit {
                 },
                 primitives,
                 materials,
-                pose: (!rest.is_empty()).then(|| {
-                    let (buffer, bind) = pose_bind(device, &self.pose_layout, &rest);
-                    (buffer, bind, rest.len())
-                }),
+                pose,
                 posed: Mutex::new((Vec::new(), 0)),
                 live: Mutex::new(None),
                 #[cfg(test)]
                 formats,
             }),
         })
+    }
+}
+
+impl UploadKit {
+    /// The pose bind group of primitive `p` of `model` whose morph targets its rig's
+    /// weights blend in (ADR-0278): the model's palette `pose` and a buffer of its
+    /// deltas, after a header of its target count, its vertex count and where its
+    /// weights start in the palette. `None` for a primitive with no such targets.
+    fn morph_bind(
+        &self,
+        p: &jstream_media::model::Primitive,
+        model: &Model,
+        pose: Option<&wgpu::Buffer>,
+    ) -> Option<wgpu::BindGroup> {
+        let (morph, pose) = (p.morph.as_ref()?, pose?);
+        let base = model.rig()?.weight_base(morph.set)?;
+        let header = [
+            u32::try_from(morph.targets).ok()?,
+            u32::try_from(p.vertices.len()).ok()?,
+            u32::try_from(base).ok()?,
+            0,
+        ];
+        let mut bytes = Vec::with_capacity(morph_bytes(morph) as usize);
+        for word in header {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        for parts in &morph.deltas {
+            for part in parts {
+                for value in part.iter().chain(&[0.0]) {
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+            }
+        }
+        let deltas = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("jstream-render-model-morph"),
+                contents: &bytes,
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+        Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("jstream-render-model-morph"),
+            layout: &self.pose_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: pose.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: deltas.as_entire_binding(),
+                },
+            ],
+        }))
+    }
+}
+
+/// The bytes a primitive's morph buffer takes (ADR-0278): a header, then three `vec4`s
+/// for each vertex of each target.
+fn morph_bytes(morph: &jstream_media::model::Morph) -> u64 {
+    16 + morph.deltas.len() as u64 * jstream_media::model::MORPH_DELTA_BYTES
+}
+
+impl Uploaded {
+    /// The pose bind group primitive `p` draws with: its own, else the model's, else
+    /// `rest` for a model without a rig.
+    fn pose_for<'a>(
+        &'a self,
+        p: &'a GpuPrimitive,
+        rest: &'a wgpu::BindGroup,
+    ) -> &'a wgpu::BindGroup {
+        p.pose
+            .as_ref()
+            .or(self.pose.as_ref().map(|(_, bind, _)| bind))
+            .unwrap_or(rest)
     }
 }
 
@@ -2212,6 +2322,7 @@ impl ModelRuntime {
                     texel_density: 0.0,
                     names: Vec::new(),
                     bounds: CARD_BOUNDS,
+                    pose: None,
                 }],
                 materials: vec![GpuMaterial {
                     bind,
@@ -2810,6 +2921,7 @@ impl ModelRuntime {
                     .and_then(|live| live.bind(p, &model.materials))
                     .unwrap_or(&material.bind);
                 pass.set_bind_group(1, bind, &[]);
+                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
@@ -2990,6 +3102,7 @@ impl ModelRuntime {
                 continue;
             };
             pass.set_bind_group(1, &material.bind, &[]);
+            pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
             pass.set_vertex_buffer(0, p.vertices.slice(..));
             pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..p.index_count, 0, 0..1);
@@ -3076,6 +3189,7 @@ impl ModelRuntime {
                     continue;
                 }
                 pass.set_bind_group(1, &material.bind, &[]);
+                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
@@ -3231,6 +3345,7 @@ impl ModelRuntime {
                     .and_then(|live| live.bind(p, &model.materials))
                     .unwrap_or(&material.bind);
                 pass.set_bind_group(1, bind, &[]);
+                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
@@ -4223,6 +4338,7 @@ fn pose_bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     palette: &[rig::Mat4],
+    no_morph: &wgpu::Buffer,
 ) -> (wgpu::Buffer, wgpu::BindGroup) {
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("jstream-render-model-pose"),
@@ -4232,10 +4348,16 @@ fn pose_bind(
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("jstream-render-model-pose"),
         layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: no_morph.as_entire_binding(),
+            },
+        ],
     });
     (buffer, bind)
 }
