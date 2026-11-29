@@ -90,6 +90,7 @@ use jstream_jtunnel::{Decoded, OpusFrames, Playout, StateAssembler, StateStep};
 use jstream_media::{AudioFormat, ChannelLayout, MediaTime, Rounding, SampleFormat, Timebase};
 use jstream_platform::{
     AudioInputHandler, AudioPacket, AudioPacketFlags, AudioStream, MediaClock, PlatformError,
+    ThreadPriority, ThreadRole,
 };
 use jstream_sources::{DataRefused, LiveData, MidiFeed, MidiInputs};
 
@@ -458,12 +459,31 @@ impl Receiver {
     ///
     /// # Errors
     /// The socket could not be bound or set up, or the thread could not start.
+    #[cfg(test)]
     pub(crate) fn start(
         setup: &JtunnelSetup,
         clock: Arc<dyn MediaClock>,
         midi: Option<Arc<MidiInputs>>,
         data: LiveData,
         changed: Option<SyncSender<()>>,
+    ) -> io::Result<Self> {
+        Self::start_raised(setup, clock, midi, data, changed, None)
+    }
+
+    /// [`start`](Self::start), with the thread raised by `priority` for audio
+    /// ([ADR-0276](../../../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)):
+    /// it stands in for a device's capture thread, so it is scheduled like one, and a
+    /// busy machine doesn't hold a frame past its turn.
+    ///
+    /// # Errors
+    /// As [`start`](Self::start).
+    pub(crate) fn start_raised(
+        setup: &JtunnelSetup,
+        clock: Arc<dyn MediaClock>,
+        midi: Option<Arc<MidiInputs>>,
+        data: LiveData,
+        changed: Option<SyncSender<()>>,
+        priority: Option<Arc<dyn ThreadPriority>>,
     ) -> io::Result<Self> {
         let socket = receive_socket(setup.bind)?;
         socket.set_read_timeout(Some(MAX_WAIT))?;
@@ -516,7 +536,10 @@ impl Receiver {
             };
             thread::Builder::new()
                 .name("jstream-jtunnel".into())
-                .spawn(move || run.run())?
+                .spawn(move || {
+                    let _raised = priority.as_deref().and_then(|p| p.raise(ThreadRole::Audio));
+                    run.run();
+                })?
         };
         Ok(Self {
             senders,

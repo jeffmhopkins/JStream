@@ -108,7 +108,10 @@ adds, which makes soft glows and veils brighter.
    then type its name.
 2. In **Sources**, click **+** under the list (or right-click and choose **Add source…**).
    Pick a type, or type in the search box to find one: display or window capture, a
-   webcam, an audio input (your microphone), a media file, an image, a 3D model (a glTF
+   webcam, an audio input (another microphone or interface: a new project already has a
+   **Microphone** and a **Desktop audio** source on your system's default devices, which
+   you can repoint, mute or delete in the **Mixer** and **Sources**), JTunnel audio (a DAW
+   sending over JTunnel), a media file, an image, a 3D model (a glTF
    or GLB file, or a built-in shape such as a cube), a browser page,
    text (it starts bold with a soft shadow), a colour, a backdrop (a painted studio
    backdrop, generated), a fog card (a wisp of fog to place in a 3D scene), a shape

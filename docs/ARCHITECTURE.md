@@ -1927,6 +1927,9 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   recording output's `folder`, refused the same way, and moves each older recording
   output into its file's folder, and a file with no recording output gains the
   `recording` output that a new collection starts with, into the engine's own folder.
+  Version 25 (ADR-0276) holds the default audio as sources: a file with no audio-only
+  source gains the Microphone and Desktop audio sources a new collection starts with,
+  which an older engine recorded with no source, so it sounds as it did.
   A chord or trigger
   with several actions (ADR-0208) is stored as one entry per action with no version
   bump: an older file loads as before, and an older engine refuses a newer file that

@@ -34,7 +34,7 @@ mod tests;
 /// The collection file's current `schema_version`. Bumping it ships a migration in the
 /// crate's private `MIGRATIONS` table and a fixture of the previous version that a test
 /// loads (R-API-003).
-pub const SCHEMA_VERSION: u32 = 24;
+pub const SCHEMA_VERSION: u32 = 25;
 
 fn is_srgb(blending: &Blending) -> bool {
     *blending == Blending::Srgb
@@ -65,8 +65,71 @@ type Migration = fn(&mut Value) -> Result<(), String>;
 const MIGRATIONS: [Migration; SCHEMA_VERSION as usize - 1] = [
     v1_to_v2, v2_to_v3, v3_to_v4, v4_to_v5, v5_to_v6, v6_to_v7, v7_to_v8, v8_to_v9, v9_to_v10,
     v10_to_v11, v11_to_v12, v12_to_v13, v13_to_v14, v14_to_v15, v15_to_v16, v16_to_v17, v17_to_v18,
-    v18_to_v19, v19_to_v20, v20_to_v21, v21_to_v22, v22_to_v23, v23_to_v24,
+    v18_to_v19, v19_to_v20, v20_to_v21, v21_to_v22, v22_to_v23, v23_to_v24, v24_to_v25,
 ];
+
+/// Version 25 holds the default audio as sources (ADR-0276). A version 24 collection
+/// with no audio-only source (none of [`AUDIO_ONLY_KINDS`](crate::AUDIO_ONLY_KINDS))
+/// had the system's default input and what its default output plays recorded with no
+/// source, so it gains the default audio sources ([`DEFAULT_AUDIO`](crate::DEFAULT_AUDIO)),
+/// each following its default device, sent to the master at 0 dB: it sounds as it did,
+/// and the Mixer now shows and controls them. Their settings are left out, so they load
+/// with their kind's defaults: an empty `device`, the default one. An ID already taken
+/// is skipped. A file
+/// with an audio-only source upgrades unchanged.
+fn v24_to_v25(value: &mut Value) -> Result<(), String> {
+    let Some(file) = value.as_object_mut() else {
+        return Ok(());
+    };
+    let sources = file
+        .entry("sources")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Some(sources) = sources.as_array_mut() else {
+        return Ok(());
+    };
+    let audio_only = |source: &Value| {
+        source
+            .get("kind")
+            .and_then(|k| k.get("type"))
+            .and_then(Value::as_str)
+            == Some("builtin")
+            && source
+                .get("kind")
+                .and_then(|k| k.get("kind"))
+                .and_then(Value::as_str)
+                .is_some_and(|kind| crate::AUDIO_ONLY_KINDS.contains(&kind))
+    };
+    if sources.iter().any(audio_only) {
+        return Ok(());
+    }
+    let mut added = Vec::new();
+    for (id, name, kind) in crate::DEFAULT_AUDIO {
+        if sources
+            .iter()
+            .any(|s| s.get("id").and_then(Value::as_str) == Some(id))
+        {
+            continue;
+        }
+        sources.push(serde_json::json!({
+            "id": id,
+            "name": name,
+            "kind": { "type": "builtin", "kind": kind },
+        }));
+        added.push(id);
+    }
+    // A file without `sends` keeps every channel's master send; one with them names
+    // each, so the new sources' go in.
+    if let Some(sends) = file.get_mut("sends").and_then(Value::as_array_mut) {
+        for id in added {
+            sends.push(serde_json::json!({
+                "source_id": id,
+                "bus_id": "master",
+                "gain_db": 0.0,
+            }));
+        }
+    }
+    Ok(())
+}
 
 /// Version 24 records into folders (ADR-0262): a recording output's `folder`. A version
 /// 23 recording output names one file, which can be recorded to only once, so each

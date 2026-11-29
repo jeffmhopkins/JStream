@@ -118,18 +118,32 @@ const V22: &str = include_str!("fixtures/v22.json");
 /// order. It must keep loading as version 1 must.
 const V23: &str = include_str!("fixtures/v23.json");
 
-/// A collection file at schema version 24, the current one: version 23 with the
-/// recording output `rec` recording into its file's folder, `/home/me/Videos`
-/// (ADR-0262), as every older fixture's `rec` loads. The same rule applies once version
-/// 25 exists.
+/// A collection file at schema version 24: version 23 with the recording output `rec`
+/// recording into its file's folder, `/home/me/Videos` (ADR-0262), as every older
+/// fixture's `rec` loads. It must keep loading as version 1 must.
 const V24: &str = include_str!("fixtures/v24.json");
 
-/// The parity fixture's `webcam`, the follow camera's `follow_pointer` (ADR-0120), and
-/// `color`, whose `follow` parameter refers to
-/// another source.
+/// A collection file at schema version 25, the current one: version 24, whose
+/// audio-only sources (`desk`, `mic`) keep it from gaining the default audio
+/// (ADR-0276). The same rule applies once version 26 exists.
+const V25: &str = include_str!("fixtures/v25.json");
+
+/// The parity fixture's `webcam`, the follow camera's `follow_pointer` (ADR-0120),
+/// `audio_input`, the default microphone's kind (ADR-0276), and `color`, whose `follow`
+/// parameter refers to another source.
 fn kinds() -> Vec<KindDescriptor> {
     let mut kinds = parity::kinds();
     kinds.push(jstream_protocol::follow_pointer_descriptor());
+    kinds.push(KindDescriptor {
+        kind_id: "audio_input".into(),
+        category: KindCategory::Source,
+        name: "Audio input".into(),
+        version: 1,
+        video: false,
+        audio: true,
+        max_outset_px: None,
+        params: vec![],
+    });
     kinds.push(KindDescriptor {
         kind_id: "color".into(),
         category: KindCategory::Source,
@@ -1104,7 +1118,70 @@ fn v23_graph() -> Graph {
 
 #[test]
 fn the_fixture_is_what_the_collection_saves() {
-    assert_eq!(v23_graph().to_collection_json(), V24);
+    assert_eq!(v23_graph().to_collection_json(), V25);
+}
+
+#[test]
+fn the_v25_fixture_loads_exactly() {
+    let expected = v23_graph();
+    let loaded = load(V25);
+    assert_eq!(loaded.as_ref().map(Graph::rev), Ok(Rev(21)));
+    assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
+}
+
+/// Version 25 holds the default audio as sources (ADR-0276): a version 24 file with no
+/// audio-only source gains the default microphone and desktop audio, each following
+/// its default device, heard always and sent to the master at 0 dB, so it sounds as it
+/// did; one with an audio-only source gains nothing.
+#[test]
+fn a_version_24_collection_without_audio_gains_the_default_audio() {
+    let audio_only = ["desk", "mic", "mic_copy"];
+    let mut file: Value = serde_json::from_str(V24).expect("the v24 fixture");
+    let removed: Vec<String> = file["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| crate::AUDIO_ONLY_KINDS.contains(&s["kind"]["kind"].as_str().unwrap_or("")))
+        .filter_map(|s| s["id"].as_str().map(str::to_owned))
+        .collect();
+    assert!(!removed.is_empty());
+    for id in &removed {
+        assert!(audio_only.contains(&id.as_str()), "{id}");
+    }
+    let sources = file["sources"].as_array_mut().expect("sources");
+    sources.retain(|s| !removed.iter().any(|id| s["id"] == json!(id)));
+    for scene in file["scenes"].as_array_mut().into_iter().flatten() {
+        if let Some(items) = scene["items"].as_array_mut() {
+            items.retain(|i| !removed.iter().any(|id| i["source_id"] == json!(id)));
+        }
+    }
+    if let Some(sends) = file["sends"].as_array_mut() {
+        sends.retain(|s| !removed.iter().any(|id| s["source_id"] == json!(id)));
+    }
+    let loaded = load(&file.to_string());
+    let graph = loaded
+        .as_ref()
+        .expect("a version 24 file without audio loads");
+    for (id, name, kind) in crate::DEFAULT_AUDIO {
+        let id = SourceId::new(id);
+        let source = graph.state().source(&id).expect("a default audio source");
+        assert_eq!(source.name(), name);
+        assert_eq!(source.kind(), &SourceKind::Builtin { kind: kind.into() });
+        assert_eq!(
+            source.audio().map(|a| a.follow),
+            Some(jstream_protocol::AudioFollow::Always)
+        );
+        assert_eq!(
+            graph.state().sends.get(&(BusId::master(), id.clone())),
+            Some(&jstream_protocol::Finite32::ZERO),
+            "{id}"
+        );
+    }
+    // With its audio-only sources, it gains none.
+    let kept = load(V24).expect("the v24 fixture");
+    for (id, ..) in crate::DEFAULT_AUDIO {
+        assert!(kept.state().source(&SourceId::new(id)).is_none(), "{id}");
+    }
 }
 
 #[test]
