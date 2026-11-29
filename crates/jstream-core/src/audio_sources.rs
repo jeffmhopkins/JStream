@@ -44,10 +44,12 @@
 //! its visibility or follow mode: removing its last send closes it, so a webcam no bus
 //! hears never records, and its channel meter then reads silence.
 //!
-//! While the collection has no audio source, the program records the default
-//! microphone and desktop audio, as it did before audio sources existed, so a
-//! collection made earlier is not silent. A page's audio, and a webcam's, don't count
-//! as an audio source here: they play alongside the defaults.
+//! The program records only what the collection's sources name. The system's default
+//! microphone and desktop audio are sources like any other, which a new collection
+//! starts with and an older one without audio sources gains as it loads
+//! ([ADR-0276](../../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)),
+//! so the Mixer shows and controls everything the program hears, and deleting them
+//! silences them.
 //!
 //! Each source's open input (an audio source's, a page's or a media file's) is also
 //! listed in [`Routed`], where the engine's audio routing (`crate::audio`) finds it to
@@ -494,14 +496,8 @@ fn changed(wanted: &mut WantedState, wake: &Condvar) {
     wake.notify_all();
 }
 
-/// One input the program records: an audio source, or while there is none, the default
-/// microphone or desktop audio.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Key {
-    Source(SourceId),
-    Microphone,
-    Desktop,
-}
+/// One input the program records: the source whose input it is.
+type Key = SourceId;
 
 /// What one input records, resolved as far as it can be without the OS.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -595,38 +591,20 @@ impl Wants {
 }
 
 /// The inputs to record: one per audio source, per running source's own audio and per
-/// live source's sound whose audio is on, and the defaults while the collection has no
-/// audio-only source at all (one whose audio is off still counts, so turning the last
-/// one off doesn't bring the defaults back; a page's or a file's sound doesn't count).
+/// live source's sound whose audio is on.
 fn wanted_inputs(wants: &Wants) -> BTreeMap<Key, Want> {
-    let targets = &wants.targets;
-    let mut wanted: BTreeMap<Key, Want> = targets
+    wants
+        .targets
         .iter()
         .filter(|(_, target)| target.on)
-        .map(|(id, target)| (Key::Source(id.clone()), Want::of(&target.recorded)))
+        .map(|(id, target)| (id.clone(), Want::of(&target.recorded)))
         .chain(
             wants
                 .live
                 .iter()
-                .map(|(id, live)| (Key::Source(id.clone()), Want::Live(live.clone()))),
+                .map(|(id, live)| (id.clone(), Want::Live(live.clone()))),
         )
-        .collect();
-    if !targets
-        .values()
-        .any(|target| matches!(target.recorded, Recorded::Device(_)))
-    {
-        wanted.extend([
-            (
-                Key::Microphone,
-                Want::Target(AudioInputTarget::DefaultInput),
-            ),
-            (
-                Key::Desktop,
-                Want::Target(AudioInputTarget::DefaultOutputLoopback),
-            ),
-        ]);
-    }
-    wanted
+        .collect()
 }
 
 /// The program stage's audio inputs and the thread that keeps them in line with the
@@ -1014,12 +992,12 @@ impl Open {
             .inputs
             .iter()
             .filter_map(|(key, input)| match (key, &input.live) {
-                (Key::Source(id), Some(live)) => Some((id.clone(), live.control.id())),
+                (id, Some(live)) => Some((id.clone(), live.control.id())),
                 _ => None,
             })
             .collect();
         for (key, input) in &mut self.inputs {
-            if let (Key::Source(id), Some(live)) = (key, input.live.as_mut()) {
+            if let (id, Some(live)) = (key, input.live.as_mut()) {
                 let chain = wants.chains.get(id).map_or(&[][..], Vec::as_slice);
                 let chain = resolve_keys(chain, |source| playing.get(source).copied());
                 let clap = Clap::Run(wants.clap.as_deref());
@@ -1031,15 +1009,12 @@ impl Open {
         let status = self
             .inputs
             .iter()
-            .filter_map(|(key, input)| {
-                let Key::Source(id) = key else {
-                    return None;
-                };
+            .map(|(id, input)| {
                 let status = match (&input.live, &input.unavailable) {
                     (Some(_), _) => AudioStatus::Recording,
                     (None, reason) => AudioStatus::Unavailable(reason.clone().unwrap_or_default()),
                 };
-                Some((id.clone(), status))
+                (id.clone(), status)
             })
             .collect();
         let monitor_status = self.reconcile_monitors(wants, &mut notes);
@@ -1049,7 +1024,7 @@ impl Open {
             .inputs
             .iter()
             .filter_map(|(key, input)| {
-                let (Key::Source(id), Some(live)) = (key, &input.live) else {
+                let (id, Some(live)) = (key, &input.live) else {
                     return None;
                 };
                 Some((id.clone(), live.control.stats().packets))
@@ -1060,7 +1035,7 @@ impl Open {
             .inputs
             .iter()
             .filter_map(|(key, input)| {
-                let (Key::Source(id), Some(live)) = (key, &input.live) else {
+                let (id, Some(live)) = (key, &input.live) else {
                     return None;
                 };
                 let keyed = Keyed {
@@ -1262,10 +1237,7 @@ impl Open {
                 (paired_input(devices, device.as_ref())?, None)
             }
             Want::Live(live) => {
-                let Key::Source(id) = key else {
-                    return Err("a live source's sound without its source".into());
-                };
-                return self.open_live(id, live);
+                return self.open_live(key, live);
             }
             Want::Own(audio) => return self.open_own(key, audio),
             Want::Network { sender, latency_ms } => {
@@ -1290,9 +1262,7 @@ impl Open {
             .mixer
             .add_input(format)
             .map_err(|err| format!("mixer input: {err}"))?;
-        if matches!(key, Key::Source(_)) {
-            control.set_muted(true);
-        }
+        control.set_muted(true);
         let stream = match self.audio.open_input(&target, Box::new(producer)) {
             Ok(stream) if stream.format() == format => stream,
             Ok(stream) => {
@@ -1309,9 +1279,7 @@ impl Open {
             }
         };
         let drops = lock_ledger(&self.ledger).add(AudioInputDrops::new(control.clone()));
-        if let Key::Source(id) = key {
-            self.wanted.routed.insert(id.clone(), control.clone());
-        }
+        self.wanted.routed.insert(key.clone(), control.clone());
         Ok(Live {
             stream,
             control,
@@ -1349,9 +1317,7 @@ impl Open {
             }
         };
         let drops = lock_ledger(&self.ledger).add(AudioInputDrops::new(control.clone()));
-        if let Key::Source(id) = key {
-            self.wanted.routed.insert(id.clone(), control.clone());
-        }
+        self.wanted.routed.insert(key.clone(), control.clone());
         Ok(Live {
             stream,
             control,
@@ -1372,9 +1338,7 @@ impl Open {
         control.set_muted(true);
         let stream = audio.0.open(Box::new(producer));
         let drops = lock_ledger(&self.ledger).add(AudioInputDrops::new(control.clone()));
-        if let Key::Source(id) = key {
-            self.wanted.routed.insert(id.clone(), control.clone());
-        }
+        self.wanted.routed.insert(key.clone(), control.clone());
         Ok(Live {
             stream,
             control,
@@ -1416,9 +1380,7 @@ impl Open {
     /// Stops a recording input and removes it from the mixer and the routing, latching
     /// its drops.
     fn close(&mut self, key: &Key, live: Live) {
-        if let Key::Source(id) = key {
-            self.wanted.routed.remove(id);
-        }
+        self.wanted.routed.remove(key);
         let Live {
             stream,
             control,

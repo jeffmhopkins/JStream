@@ -1012,8 +1012,10 @@ impl Engine {
     /// is older, and checked as edits are, against this engine's kinds. When there is
     /// no file at `path`, it is created with the current collection, given the
     /// prototype's four sample labels if it has none
-    /// ([`Graph::with_sample_labels`](jstream_graph::Graph::with_sample_labels)), still
-    /// at its `rev`, so a path that can't be written fails here rather than at the first
+    /// ([`Graph::with_sample_labels`](jstream_graph::Graph::with_sample_labels)), the
+    /// default recording output and the default microphone and desktop audio sources
+    /// ([`Graph::with_default_audio`](jstream_graph::Graph::with_default_audio),
+    /// ADR-0276) when it has none of their kinds, still at its `rev`, so a path that can't be written fails here rather than at the first
     /// change.
     ///
     /// Every applied batch, undo and redo then replaces the file atomically before its
@@ -1166,7 +1168,10 @@ impl Engine {
             if fs_exists(&target) {
                 return Err(file_exists(path));
             }
-            empty.with_sample_labels().with_default_recording()
+            empty
+                .with_sample_labels()
+                .with_default_recording()
+                .with_default_audio()
         } else {
             CollectionFile::read(&target, empty).map_err(|err| ProtocolError::ActionFailed {
                 reason: err.to_string(),
@@ -1677,12 +1682,13 @@ impl Engine {
         };
         // One waiting message stands for any number of changes (`Receiver::start`).
         let (changed, heard) = std::sync::mpsc::sync_channel(1);
-        let receiver = Arc::new(crate::jtunnel::Receiver::start(
+        let receiver = Arc::new(crate::jtunnel::Receiver::start_raised(
             setup,
             clock,
             midi.clone(),
             self.shared.data.clone(),
             Some(changed),
+            self.thread_priority(),
         )?);
         spawn_jtunnel_events(Arc::downgrade(&self.shared), heard);
         // Only a sender with "Use this sender's MIDI" on runs action bindings
