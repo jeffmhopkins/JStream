@@ -362,6 +362,8 @@ impl GpuInterop for MetalGpu {
             required_features: adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
+            // The hint every device the engine opens takes (#1888); Metal ignores it.
+            memory_hints: jstream_platform::memory_hints(),
             ..Default::default()
         }))
         .ok_or_else(|| os("wgpu", "request_device didn't complete at once on Metal"))?
