@@ -307,7 +307,7 @@ impl Gpu {
     fn from_adapter(adapter: wgpu::Adapter) -> Result<Self, RenderError> {
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream-render"),
-            // Small allocator blocks, as every device the engine opens (#1864, #1888).
+            // The engine's one allocator hint, as every device it opens takes (ADR-0272).
             memory_hints: jstream_platform::memory_hints(),
             // Times effect-pack passes where the adapter can (#349, `timer.rs`), and
             // draws models with every sample count it can (ADR-0242).

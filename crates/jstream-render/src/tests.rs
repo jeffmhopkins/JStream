@@ -2489,12 +2489,13 @@ fn a_backdrop_grown_for_a_large_draw_shrinks_once_idle() {
     assert_eq!(compositor.backdrop_size(), None);
 }
 
-/// The device takes the engine's small allocator blocks (`jstream_platform::memory_hints`,
-/// #1888): textures share blocks of at most 16 MiB, and one larger than that gets memory of
-/// its own, given back when it is dropped, so it never leaves a block behind that smaller
-/// live textures pin.
+/// The device takes the engine's allocator hint (`jstream_platform::memory_hints`,
+/// ADR-0272): textures share blocks of at most 64 MiB (32 MiB of memory the CPU can
+/// see), and one larger than that gets
+/// memory of its own, given back when it is dropped, so it never leaves a block behind
+/// that smaller live textures pin. wgpu's default shares blocks of 256 MiB.
 #[test]
-fn the_device_suballocates_from_small_blocks() {
+fn the_device_suballocates_from_bounded_blocks() {
     const MIB: u64 = 1 << 20;
     let Some(opened) = open() else {
         return;
@@ -2504,6 +2505,10 @@ fn the_device_suballocates_from_small_blocks() {
         // A backend without a suballocator (Metal, GL) has nothing to check.
         return;
     };
+    // A software adapter's memory is all visible to the CPU, whose blocks `MemoryUsage`
+    // holds to 32 MiB (64 MiB with wgpu's default); a GPU's own memory to 64 MiB.
+    let software = opened.compositor.adapter_description().contains("Cpu");
+    let limit = if software { 32 * MIB } else { 64 * MIB };
     let make = |side: u32| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("jstream-render-test-block"),
@@ -2520,9 +2525,9 @@ fn the_device_suballocates_from_small_blocks() {
             view_formats: &[],
         })
     };
-    // Thirty-two of 1 MiB, and one of 64 MiB.
-    let small: Vec<_> = (0..32).map(|_| make(512)).collect();
-    let large = make(4096);
+    // A hundred of 1 MiB, so the blocks grow to their largest, and one of 128 MiB.
+    let small: Vec<_> = (0..100).map(|_| make(512)).collect();
+    let large = make(8192);
     let report = device.generate_allocator_report().expect("a report");
     let largest_shared = report
         .blocks
@@ -2532,7 +2537,7 @@ fn the_device_suballocates_from_small_blocks() {
         .max()
         .unwrap_or(0);
     assert!(
-        largest_shared <= 16 * MIB,
+        largest_shared <= limit,
         "a shared block of {largest_shared} bytes"
     );
     let own = report
@@ -2541,7 +2546,7 @@ fn the_device_suballocates_from_small_blocks() {
         .filter(|block| {
             report.allocations[block.allocations.clone()]
                 .iter()
-                .any(|a| a.size >= 64 * MIB)
+                .any(|a| a.size >= 128 * MIB)
         })
         .map(|block| block.allocations.len())
         .collect::<Vec<_>>();
@@ -2553,7 +2558,7 @@ fn the_device_suballocates_from_small_blocks() {
         .expect("polled");
     let after = device.generate_allocator_report().expect("a report");
     assert!(
-        after.total_reserved_bytes <= before.total_reserved_bytes + 16 * MIB,
+        after.total_reserved_bytes <= before.total_reserved_bytes + 64 * MIB,
         "reserve {} after, {} before",
         after.total_reserved_bytes,
         before.total_reserved_bytes

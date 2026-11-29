@@ -1,12 +1,12 @@
 <!-- @doc
 id = "ADR-0272"
-title = "GPU memory goes back once a large draw is over: the backdrop shrinks, and devices allocate from small blocks"
+title = "GPU memory goes back once a large draw is over: the backdrop shrinks, and every device takes one allocator hint"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0272: GPU memory goes back once a large draw is over: the backdrop shrinks, and devices allocate from small blocks
+# ADR-0272: GPU memory goes back once a large draw is over: the backdrop shrinks, and every device takes one allocator hint
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
@@ -41,31 +41,25 @@ defragmentation. A block can only be smaller.
    `end_tick` lets it go if no draw since needed all of it; the next draw that reads one
    makes it again at the size it needs. This amends ADR-0082 decision 4's "only grows";
    the rest of that decision is unchanged.
-2. **Every device allocates from small blocks.** The render device and each platform's
-   (Windows, Linux, macOS) take `jstream_platform::memory_hints()`: blocks of 8 MiB,
-   growing to 16 MiB (half that for memory the CPU can see). A texture or buffer larger
-   than a block gets memory of its own, released when it is freed, and a block that live
-   textures pin holds at most 16 MiB.
+2. **Every device takes one allocator hint.** The render device and each platform's
+   (Windows, Linux, macOS) take `jstream_platform::memory_hints()`, which is wgpu's
+   `MemoryUsage`: blocks of at most 64 MiB, so a larger target gets memory of its own,
+   released when it is freed. Linux and macOS took wgpu's default (256 MiB blocks)
+   before. Smaller blocks are not taken yet (below); the one function is where they
+   would be set.
 
 <a id="consequences"></a>
 ## Consequences
 
 - `cargo xtask perf3d`, 24 models, compared block sizes, each with the backdrop shrink.
   On a Radeon 780M (DX12) at 1080p, the process held this much more GPU memory after
-  the extras went off: about 1.4 GB with `MemoryUsage` (64 MiB blocks, the same as
-  before this change), 0.8–0.9 GB with 16–32 MiB, and 0.7 GB with 4–8 or 8–16 MiB.
-  The allocator's reserve over what is allocated was 750–820 MiB with `MemoryUsage`
-  and 80–110 MiB with 8–16 MiB. GPU times were the same with every size. About 0.6 GB
-  of what stays is outside wgpu's allocator (the driver's). On lavapipe at 640×360,
-  what stays falls from about 250 MB to about 125 MB.
-- 8–16 MiB rather than 4–8 MiB: both hold the same, but creating a 512×512 texture took
-  about 50% longer than with `MemoryUsage` with 4–8 MiB blocks, and about 20% longer
-  with 8–16. With the extras on at 1080p, where the frame is GPU-bound, CPU time (which
-  includes waiting on the GPU) was 10–15 ms higher with every size smaller than
-  `MemoryUsage`'s. It was highest with 16–32 MiB, so it doesn't simply follow block
-  size. That cost is left for a follow-up; the memory each frame holds is the larger
-  problem on a GPU that shares system memory.
-- More textures have memory of their own: at 1080p every multisampled target does.
-  Vulkan allows at least 4096 allocations, far more than a scene makes.
+  the extras went off: about 1.4 GB with `MemoryUsage`, 0.8–0.9 GB with 16–32 MiB
+  blocks, and 0.7 GB with 4–8 or 8–16 MiB. GPU times were the same with every size, but
+  with the extras on, CPU time a frame was 10–15 ms higher with every size smaller than
+  `MemoryUsage`'s, against a 33 ms budget, and small textures were 20–50% slower to
+  create. So the small blocks wait until that cost is found and fixed (#1905); with
+  them, the memory win is about 0.7 GB at 1080p on that GPU.
+- On lavapipe at 640×360, the backdrop shrink alone takes what stays after the extras
+  from about 250 MB to about 215 MB.
 - A draw that reads the backdrop after it was let go makes it again: one texture, once
   in `IDLE_TICKS` ticks at most.

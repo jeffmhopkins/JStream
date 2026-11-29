@@ -16,21 +16,16 @@ use crate::PlatformError;
 /// The allocator hint every wgpu device the engine opens takes: the render device and
 /// each platform's (README › GPU frames, ADR-0272).
 ///
-/// The allocator suballocates textures and buffers from blocks of 8 MiB, growing to
-/// 16 MiB (half that for memory the CPU can see). Anything larger gets memory of its own
-/// that is released when it is freed, and a block a few live textures still pin holds at
-/// most 16 MiB. wgpu's `MemoryUsage` hint uses blocks of up to 64 MiB, and its default up
-/// to 256 MiB, so the targets of a 3D option turned off left blocks behind that the
-/// textures made meanwhile kept alive. On a Radeon 780M (DX12, 1080p, `cargo xtask
-/// perf3d`) the process held about 1.4 GB more after the extras went off with
-/// `MemoryUsage`, and about 0.7 GB more with these. Blocks of 4 to 8 MiB held the same
-/// but made small textures 50% slower to create; these make them about 20% slower.
-/// Metal has no suballocator and ignores it.
+/// wgpu's `MemoryUsage` hint: the allocator suballocates from blocks of at most 64 MiB
+/// (32 MiB for memory the CPU can see) instead of its default's 256 MiB, so a target
+/// larger than that gets memory of its own, released when it is freed.
+///
+/// Smaller blocks give back more once the 3D extras are off: on a Radeon 780M (DX12,
+/// 1080p, `cargo xtask perf3d`), 8 to 16 MiB blocks held about 0.7 GB over the bare
+/// scene against 1.4 GB with these. But they cost 10 to 15 ms more CPU a frame with the
+/// extras on, so they stay off until that is understood (#1905).
 pub fn memory_hints() -> wgpu::MemoryHints {
-    const MIB: u64 = 1 << 20;
-    wgpu::MemoryHints::Manual {
-        suballocated_device_memory_block_size: 8 * MIB..16 * MIB,
-    }
+    wgpu::MemoryHints::MemoryUsage
 }
 
 /// Which GPU a device is on, so encoders can be matched to it.
