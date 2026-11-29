@@ -6041,9 +6041,11 @@ impl SnapshotWorker {
         if let Some((tx, _)) = queue.as_ref()
             && let Err(mpsc::SendError(job)) = tx.send(Job { work, reply })
         {
-            // The thread is gone; dropping the job answers `internal`.
-            drop(job);
+            // The thread is gone; dropping the job answers `internal`, and runs what
+            // waits on a prime, which may queue more: only once the lock is released.
             *queue = None;
+            drop(queue);
+            drop(job);
         }
     }
 }
