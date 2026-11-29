@@ -218,13 +218,15 @@ another file) and exits non-zero on a regression, naming each:
   on the runner;
 - `[leak]`: the live heap grown by more than `max_heap_growth_mb` (16) from `bare` to
   `bare_after` or from `bare_after` to `bare_again`; resident memory grown by more than
-  `max_rss_retained_mb` (512) from `bare` to `bare_after`, what the extras held that
+  `max_rss_retained_mb` (128) from `bare` to `bare_after`, what the extras held that
   turning them off didn't give back; or by more than `max_rss_growth_mb` (128) from
   `bare_after` to `bare_again`, what a second cycle kept on top of the first's. A leak
   grows with every cycle; memory an allocator keeps once (glibc's heap, the GPU
-  allocator's blocks) doesn't. On `main` today the first cycle keeps about 330 MB
-  resident and the second about 50 MB more, so `max_rss_retained_mb` only catches a
-  regression past that; lower it as the engine gives more back.
+  allocator's blocks) doesn't. With the allocator's 8 to 16 MiB blocks
+  ([ADR-0277](../../docs/adr/0277-gpu-allocator-blocks-of-8-to-16-mib.md)) the first cycle
+  keeps about 20 MB resident on lavapipe and the second a few MB more, against about
+  215 MB with wgpu's `MemoryUsage` blocks, so `max_rss_retained_mb` catches a return to
+  those with room for the runner.
 
 An unknown key or state fails, so a typo can't turn a check off. `--write-baseline
 <file>` writes the run's times and allocations as the file's `[state.*]` tables and

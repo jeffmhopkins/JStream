@@ -335,9 +335,10 @@ encode targets on the context they reached through `Codecs::on_context`, and the
 engine's render thread converts each video mix's composite into the next of that mix's
 ring of them and pushes it to the mix's sessions on that path.
 Every wgpu device the engine opens, each platform's and `jstream-render`'s own, takes
-`memory_hints()`, wgpu's `MemoryUsage`: allocator blocks of at most 64 MiB, so a large
-target gets memory of its own, given back when it is freed. Smaller blocks gave back
-more but cost CPU time with the 3D extras on, so they are held back ([ADR-0272](../../docs/adr/0272-gpu-memory-goes-back-once-a-large-draw-is-over.md)).
+`memory_hints()`: allocator blocks of 8 to 16 MiB, so a large target gets memory of its
+own, given back when it is freed, and few live textures can pin much once the 3D extras
+are off ([ADR-0272](../../docs/adr/0272-gpu-memory-goes-back-once-a-large-draw-is-over.md),
+[ADR-0277](../../docs/adr/0277-gpu-allocator-blocks-of-8-to-16-mib.md)).
 On Linux, `LinuxGpu` opens the device on Vulkan, and the portal capture
 (`PortalCapture::on_context`) imports PipeWire's DMA-BUF frames there and copies each
 into a ring of RGBA textures of its own on the context's queue, so its frames need no
