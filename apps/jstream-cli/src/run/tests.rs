@@ -1891,3 +1891,38 @@ fn output_status_names_the_recording_file_and_folder() {
          folder: /home/me/Videos/JStream\n"
     );
 }
+
+/// `filter assets` prints each file a video filter reads and why one failed, under it.
+#[test]
+fn filter_assets_prints_a_failed_file() {
+    use jstream_control::protocol::{AssetLoad, AssetRoot, FilterAsset, QueryResult};
+    let asset = |path: &str, state, error: Option<&str>| FilterAsset {
+        root: AssetRoot::Collection,
+        path: path.into(),
+        state,
+        error: error.map(str::to_owned),
+    };
+    let result = QueryResult::FilterAssets {
+        assets: vec![
+            asset("luts/teal.cube", AssetLoad::Loaded, None),
+            asset(
+                "masks/v.psd",
+                AssetLoad::Failed,
+                Some("asset `masks/v.psd` could not be decoded as an image"),
+            ),
+        ],
+    };
+    let mut out = Vec::new();
+    super::write_query(&mut out, &result).expect("written");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "luts/teal.cube loaded\nmasks/v.psd FAILED\n  asset `masks/v.psd` could not be decoded as an image\n"
+    );
+    let mut out = Vec::new();
+    super::write_query(&mut out, &QueryResult::FilterAssets { assets: Vec::new() })
+        .expect("written");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "no filter reads a file\n"
+    );
+}

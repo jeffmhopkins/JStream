@@ -1321,11 +1321,47 @@ fn a_file_that_fails_to_load_is_in_the_calls_result() {
     assert!(ok(&renamed).get("source_loads").is_none());
 }
 
+/// A call that points a video filter at a file that fails to load says so in its own
+/// result (`filter_loads`, protocol 0.205).
+#[test]
+fn a_filter_file_that_fails_to_load_is_in_the_calls_result() {
+    use jstream_protocol::{AssetLoad, AssetRoot, FilterAsset};
+    let f = fixture();
+    f.initialize();
+    let error = "`grade.cube` is not a LUT JStream can read: line 1: 1D LUTs are not supported";
+    let _ = f.engine.clone().with_filter_asset(FilterAsset {
+        root: AssetRoot::Absolute,
+        path: "/luts/grade.cube".into(),
+        state: AssetLoad::Failed,
+        error: Some(error.into()),
+    });
+    let lut = json!({"type": "asset", "root": "absolute", "path": "/luts/grade.cube"});
+    let result = f.call_tool(
+        "source",
+        json!({"op": {"type": "source.create", "source_id": "pic", "name": "Pic",
+                       "kind": {"type": "builtin", "kind": "color"}, "settings": {}}}),
+    );
+    let _ = ok(&result);
+    let result = f.call_tool(
+        "filter",
+        json!({"op": {"type": "filter.add", "owner": {"type": "source", "source_id": "pic"},
+                       "chain": "video", "filter_id": "grade", "kind": "apply_lut",
+                       "settings": {"lut": lut}}}),
+    );
+    let result = ok(&result);
+    assert_eq!(
+        result["filter_loads"],
+        json!([{"path": "/luts/grade.cube", "error": error}]),
+        "{result}"
+    );
+}
+
 #[test]
 fn instructions_say_a_failed_load_is_reported() {
     let f = fixture();
     let init = f.initialize();
     let text = init["instructions"].as_str().expect("instructions");
     assert!(text.contains("`source_loads`"), "{text}");
+    assert!(text.contains("`filter_loads`"), "{text}");
     assert!(text.contains("don't carry on as if it loaded"), "{text}");
 }
