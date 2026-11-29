@@ -2055,6 +2055,14 @@ pub(crate) fn actions() -> Vec<Action> {
             scene_id: None,
         },
         Action::PreviewRequestKeyframe { channel: 1 },
+        Action::PreviewSetView {
+            channel: 1,
+            view: Some(SceneCamera::framing(CameraCanvas::DEFAULT)),
+        },
+        Action::PreviewSetView {
+            channel: 1,
+            view: None,
+        },
         Action::PreviewReport {
             view: "projector:program".into(),
             counts: crate::ViewCounts {

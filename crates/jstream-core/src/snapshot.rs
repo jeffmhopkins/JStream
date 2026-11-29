@@ -2903,6 +2903,7 @@ impl<'a> Planner<'a, '_> {
             supplied,
             moves: None,
             family,
+            scene: id.clone(),
             anchor: groups::anchor_of(self.state, scene),
             glide,
         })
@@ -4909,6 +4910,8 @@ struct PassCamera {
     moves: Option<Arc<CameraMoves>>,
     /// Its scene family: whose live aim turns it (ADR-0152).
     family: SceneId,
+    /// The scene whose pass it is, which an editor's view names (ADR-0267).
+    scene: SceneId,
     /// The 3D group its family's camera rides with (ADR-0164 §5): its numbers are in
     /// that group's space, placed through the group item as each frame is drawn.
     /// `None` for a camera in the scene's own space.
@@ -5711,7 +5714,7 @@ fn placement(placement: &GraphPlacement) -> Placement {
 /// shows only where that keyframe draws the item. Where a keyframe draws the item and
 /// holds no live value of a field, the item's own live value shows if the keyframe
 /// doesn't override that field, since the field follows the parent there (ADR-0049 §1).
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct LiveParams {
     items: BTreeMap<ItemId, LiveItem>,
     /// Live cameras (ADR-0094), by the scene whose `scene.set_camera` set them: `None`
@@ -5725,6 +5728,10 @@ pub(crate) struct LiveParams {
     /// `scene.drive_camera` and `scene.aim_camera` gave its camera, drawn on top of the
     /// camera and its moves. A family without one draws its camera as it is.
     aims: BTreeMap<SceneId, crate::aim::Aim>,
+    /// An editor's view of one scene (`preview.set_view`, ADR-0267): that scene's pass
+    /// is drawn through this camera as it is, nothing moving it. Only the preview
+    /// thread sets it, on its own copy, for the one stream that shows the view.
+    view: Option<(SceneId, SceneCamera)>,
 }
 
 /// One item's live values: its own, and those addressed to each keyframe scene.
@@ -5853,7 +5860,37 @@ impl LiveParams {
             cameras,
             zooms: BTreeMap::new(),
             aims: BTreeMap::new(),
+            view: None,
         }
+    }
+
+    /// These values with `scene` drawn through the editor's view `camera`
+    /// (ADR-0267), for one preview stream's pictures.
+    pub(crate) fn with_view(&self, scene: SceneId, camera: SceneCamera) -> Self {
+        Self {
+            view: Some((scene, camera)),
+            ..self.clone()
+        }
+    }
+
+    /// The editor's view these values draw, with the scene it is of, for tests.
+    #[cfg(test)]
+    pub(crate) fn view(&self) -> Option<&(SceneId, SceneCamera)> {
+        self.view.as_ref()
+    }
+
+    /// The editor's view `planned`'s scene is drawn through, if it has one.
+    fn view_of(&self, planned: Option<&PassCamera>) -> Option<SceneCamera> {
+        match (&self.view, planned) {
+            (Some((scene, camera)), Some(planned)) if *scene == planned.scene => Some(*camera),
+            _ => None,
+        }
+    }
+
+    /// Whether `pass` is drawn through an editor's view: its camera isn't the scene's,
+    /// so `scene.drawn_camera` doesn't note it.
+    fn views(&self, pass: &Pass) -> bool {
+        self.view_of(pass.camera.as_ref()).is_some()
     }
 
     /// With `zooms` as the zoom steps asked for each scene family's follow camera.
@@ -7418,7 +7455,9 @@ pub(crate) fn compose_metered(
                 (at, canvas),
                 (live, captures),
             );
-            meter.drew_camera(&pass.scene, camera);
+            if !live.views(pass) {
+                meter.drew_camera(&pass.scene, camera);
+            }
             under_sky(&mut items, (cache, chains), pass, canvas, camera);
             // A layer with fewer pixels than the canvas, for a nested scene shown small
             // (ADR-0249), is drawn at its own size.
@@ -7495,7 +7534,9 @@ pub(crate) fn compose_metered(
                     (at, canvas),
                     (live, captures),
                 );
-                meter.drew_camera(&root.scene, camera);
+                if !live.views(root) {
+                    meter.drew_camera(&root.scene, camera);
+                }
                 under_sky(&mut items, (cache, chains), root, canvas, camera);
                 (root.background, Some(root), camera)
             }
@@ -7526,7 +7567,9 @@ pub(crate) fn compose_metered(
                 (at, canvas),
                 (live, captures),
             );
-            meter.drew_camera(&show_root.scene, camera);
+            if !live.views(show_root) {
+                meter.drew_camera(&show_root.scene, camera);
+            }
             under_sky(&mut over, (cache, chains), show_root, canvas, camera);
             items.clear();
             items.push(fitted(under, canvas, canvas));
@@ -7792,7 +7835,9 @@ fn run_chains(
                     (at, canvas),
                     (live, captures),
                 );
-                meter.drew_camera(&pass.scene, camera);
+                if !live.views(pass) {
+                    meter.drew_camera(&pass.scene, camera);
+                }
                 under_sky(&mut items, (&*cache, &*chains), pass, canvas, camera);
                 let Some(layer) = cache.get(&pass.key) else {
                     continue;
@@ -11620,6 +11665,11 @@ fn moved_camera(
         Some(glide) => glide.camera(at).or(base)?,
         None => base?,
     };
+    // An editor's view of the scene is drawn as it is (ADR-0267): what moves the scene's
+    // camera doesn't move it.
+    if let Some(view) = live.view_of(planned) {
+        return Some(view);
+    }
     let moved = match planned.and_then(|camera| camera.moves.as_deref()) {
         Some(moves) => moves.apply(
             base,
@@ -12786,6 +12836,100 @@ pub(crate) mod tests {
         let live = LiveParams::from_values([(None, &live_flat)]);
         assert_eq!(seen(&live, "flat"), Some(moved(300.0)));
         assert_eq!(seen(&live, "kf"), Some(moved(300.0)));
+    }
+
+    /// An editor's view (ADR-0267) is what a pass of the scene it names draws through,
+    /// as it is: its camera motion doesn't move it, though it moves the scene's own
+    /// camera; a view of another scene, or of a 2D scene, changes nothing; and a pass
+    /// seen through a view is not noted as the scene's drawn camera.
+    #[test]
+    fn an_editors_view_draws_its_scene_as_it_is() {
+        use super::{FilterAssets, LiveParams, NoCaptures, moved_camera, plan_scene};
+        use jstream_graph::Graph;
+        use jstream_protocol::{
+            CameraMotionModifier, CameraProperty, Canvas, Edit, Finite32, MappingMode, MotionClock,
+            MotionKind, SceneCamera, Vec3,
+        };
+
+        let framing = SceneCamera::framing(Canvas::DEFAULT);
+        let view = SceneCamera {
+            position: Vec3::new(-400.0, 100.0, 900.0).expect("finite"),
+            roll_deg: Finite32::new(10.0).expect("finite"),
+            ..framing
+        };
+        let slide = CameraMotionModifier {
+            mode: MappingMode::Add,
+            modifier_id: "slide".into(),
+            property: CameraProperty::PositionX,
+            kind: MotionKind::Drift {
+                rate_per_s: Finite32::new(100.0).expect("finite"),
+                wrap: None,
+            },
+            clock: MotionClock::Engine,
+            enabled: true,
+            amount: None,
+        };
+        let mut graph = Graph::default();
+        graph
+            .apply(
+                &[
+                    Edit::SceneCreate {
+                        scene_id: SceneId::new("main"),
+                        name: "Main".into(),
+                        role: None,
+                    },
+                    Edit::SceneCreate {
+                        scene_id: SceneId::new("flat"),
+                        name: "Flat".into(),
+                        role: None,
+                    },
+                    Edit::SceneSetCamera {
+                        scene_id: SceneId::new("main"),
+                        camera: Some(framing),
+                    },
+                    Edit::SceneSetCameraMotion {
+                        scene_id: SceneId::new("main"),
+                        motion: vec![slide],
+                    },
+                ],
+                None,
+            )
+            .expect("edits");
+        let at = MediaTime::new(2_000, Timebase::new(1, 1000).expect("valid"));
+        let seen = |live: &LiveParams, program: &str| {
+            let planned = plan_scene(
+                &graph,
+                &SceneId::new(program),
+                &mut |_| None,
+                &FilterAssets::default(),
+            );
+            let pass = planned.shot.passes.last().expect("a pass");
+            let camera = moved_camera(
+                live.camera(pass),
+                pass.camera.as_ref(),
+                (&planned.shot, at, None),
+                (live, &NoCaptures),
+                &Chains::default(),
+            );
+            (camera, live.views(pass))
+        };
+        let none = LiveParams::default();
+        let (moved, viewed) = seen(&none, "main");
+        let moved = moved.expect("3D");
+        assert!(
+            (moved.position.x.get() - (framing.position.x.get() + 200.0)).abs() < 0.5,
+            "the scene's camera slides: {moved:?}"
+        );
+        assert!(!viewed);
+        let viewing = none.with_view(SceneId::new("main"), view);
+        assert_eq!(seen(&viewing, "main"), (Some(view), true), "drawn as it is");
+        let elsewhere = none.with_view(SceneId::new("flat"), view);
+        assert_eq!(seen(&elsewhere, "main"), (Some(moved), false));
+        assert_eq!(
+            seen(&elsewhere, "flat"),
+            (None, false),
+            "a 2D scene is drawn as it is"
+        );
     }
 
     /// A Move between two 3D scenes moves the camera with the preset's timing; a Fade
