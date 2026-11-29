@@ -1163,6 +1163,17 @@ pub(crate) struct Chains {
 }
 
 impl Chains {
+    /// About how many bytes the running filters' scratch layers take, and how many
+    /// filters run, for the GPU memory log.
+    pub(crate) fn filter_bytes(&self) -> (u64, usize) {
+        self.running
+            .values()
+            .flatten()
+            .fold((0, 0), |(bytes, count), r| {
+                (bytes + r.filter.scratch_bytes(), count + 1)
+            })
+    }
+
     /// Starts a frame of the chains in `chains`, between the caller's
     /// [`ResourceCache::begin_frame`] and [`ResourceCache::end_frame`]: keeps a
     /// [`VideoFilter`] for each of their filters, retiring the ones no chain runs any
