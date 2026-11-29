@@ -2825,7 +2825,10 @@ are composited over them tested against its depth (`Compositor::render_over`,
 through that camera into its `GpuKey::ReflectedModel` in place of its layer. All are lit
 as they are but unshadowed, and items without a camera are left out; then that
 picture's view depth into the depth layer `GpuKey::ReflectionDepth` (`draw_view_depth` through the
-mirrored camera, every model included). The pass is cut at the floor, since the mirrored
+mirrored camera). The shared models' depth is the one the mirrored shared pass left in the
+scene depth, cut at the floor, folded in under the cards (`Compositor::blend_scene_depth`)
+as the scene's own view depth folds it; only the models that don't share, and the blended
+primitives of those that do, are drawn into it one by one. The pass is cut at the floor, since the mirrored
 camera looks up at it from below and the floor would hide everything on it: each model
 is drawn with `ModelDraw::floor`, so nothing of it at or below the plane is drawn or
 written to the depth, and a card whose four corners (`ItemGeometry::corners_in_scene`)
