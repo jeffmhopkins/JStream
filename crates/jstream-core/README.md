@@ -2243,7 +2243,7 @@ The engine keeps the keyframe each placed scene is switched to
 ## Snapshots
 <!-- @section
 covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md"]
+depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
 -->
 
 `video.snapshot` returns the program mix as a PNG
@@ -2752,7 +2752,7 @@ fails or is skipped in a frame leaves no window on its layer or depth
 (`a_model_that_fails_keeps_no_window_on_its_layer`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
-([ADR-0259](../../docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)); a model alone keeps
+([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)); a model alone keeps
 its window. That draw stays in linear light even when the canvas blends in sRGB. An sRGB
 pass decodes its target when it finishes, and decoding the models' linear texels would
 darken the scene under a bloom
@@ -2807,16 +2807,24 @@ A chain with a `floor_reflection` (`Chain::reflection_floor`, its first one's fl
 ADR-0151 decision 4) gives its pass that floor (`Pass::reflection`): after the view
 depth, `draw_reflection` draws the scene through the camera mirrored in the floor
 (`mirrored_camera`: position and target mirrored, rolled so its down is the mirrored
-down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer, each model it
-shows drawn again through that camera into its `GpuKey::ReflectedModel`, lit as it is
-but unshadowed, in place of its layer, and items without a camera left out; then that
+down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer. The models that
+share the scene pass are drawn through that camera in one shared pass into it
+(`draw_mirrored_shared`, `Compositor::draw_shared_models`, in linear light, with their
+items' opacity and blend,
+[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision
+10), placed as `pass_models` poses them whether or not they have a layer, and the cards
+are composited over them tested against its depth (`Compositor::render_over`,
+`a_floor_mirrors_shared_models_in_one_pass`); each other model it shows is drawn again
+through that camera into its `GpuKey::ReflectedModel` in place of its layer. All are lit
+as they are but unshadowed, and items without a camera are left out; then that
 picture's view depth into the depth layer `GpuKey::ReflectionDepth` (`draw_view_depth` through the
 mirrored camera, every model included). The pass is cut at the floor, since the mirrored
 camera looks up at it from below and the floor would hide everything on it: each model
 is drawn with `ModelDraw::floor`, so nothing of it at or below the plane is drawn or
 written to the depth, and a card whose four corners (`ItemGeometry::corners_in_scene`)
-are all within half a pixel of the floor or below it is left out. Each kept model costs
-a canvas-sized layer (about 16 MB at 1080p) while a reflection is on. `drew_depth` hands
+are all within half a pixel of the floor or below it is left out. Each model that keeps
+its layer costs a canvas-sized mirrored layer (about 16 MB at 1080p) while a reflection is
+on; the sharing models cost none. `drew_depth` hands
 both and the floor to the filter in `ViewDepth::reflection`
 (`a_floor_reflection_gets_its_scene_mirrored_in_its_floor`,
 `a_floor_card_reflects_what_stands_on_it`).
@@ -3048,12 +3056,18 @@ size and refresh, and starts again otherwise), so a refresh costs a sixth of a c
 each frame for six frames rather than all of it in one; each face is the scene's pass drawn from the probe's box's centre (its item's centre in the
 scene's space, `centre_of`) through six 90° cameras along ±x, ±y and ±z
 (`face_cameras`), into square `GpuKey::ProbeFace` layers at the probe's `resolution`
-capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Each model it shows is
-drawn again through each face camera into its `GpuKey::ProbeModel`, lit by the scene's
+capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Every model it shows is
+drawn again through each face camera, all of them in one shared pass into the face with one
+depth (`Compositor::draw_shared_models`,
+[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)), so a nearer
+model hides a farther one, with its item's opacity and blend, lit by the scene's
 lights as that face sees them and its environment, unshadowed, with one sample
-(ADR-0242 decision 4) and with no probe, so a capture never reads itself, and with no depth layer, since a model's `Item::depth` is
-seen from the scene's camera rather than a face's; cards keep their lit layers, and the compositor sorts them
-again for each face. The faces are kept between the frames of a capture, and in the frame
+(ADR-0242 decision 4) and with no probe, so a capture never reads itself. Each model is
+placed as its layer would be whether or not the scene pass drew that layer
+(`pass_models`): a model that shares the scene pass has none. The cards are then
+composited over the models through the face camera, tested against that depth
+(`Compositor::render_over`), keeping their lit layers, and sorted again for each face
+(`probe_faces_draw_every_model_in_one_pass`). The faces are kept between the frames of a capture, and in the frame
 that draws the sixth `Compositor::resample_probe` turns the six into the probe's
 `GpuKey::ProbeMap`, which every frame keeps while the scene is drawn; until then surfaces
 read its previous capture. A probe is due
@@ -3075,7 +3089,17 @@ switch is on, a 3D scene whose `reflections` is on starts its video chain with t
 `screen_space_reflections` pass at `screen_space_steps` (`Chain::with_screen_reflections`,
 before the scene's own filters, and the whole chain when it has none), so its composite
 draws a view depth. Such a chain reads the scene's surface buffer too
-(`Chain::reads_surface`, `Pass::surface`). Each model item in such a scene that
+(`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
+scene pass, that pass writes the scene's three `GpuKey::Surface` layers as it shades
+them (`Compositor::draw_shared_models_over_with_surface`,
+[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision 9):
+each opaque item that reflects the scene writes its surface where it is nearest, one that
+doesn't writes none there, and the items it wrote are noted in `Chains::shared_surface`
+for the frame. `draw_surface` then neither clears the buffer nor draws those again; a
+reflecting model the pass did not write (faded or additive there, or one with its own
+layer) is merged or drawn after `Compositor::seed_surface` sets the buffer's depth from
+what the pass wrote (`shared_models_write_the_surface_buffer_and_reflect_a_card`).
+Otherwise, each model item in such a scene that
 reflects it (`scene`-lit, its source's `reflections` on) draws its surface with its layer, into three `GpuKey::ModelSurface` layers of its layer's size
 (`Compositor::draw_model_with_surface`, noted in `Chains::surfaced` for the frame), so
 it is shaded once. After the view depth, `draw_surface` hands the pass those layers
@@ -3087,8 +3111,9 @@ buffer's size, since a merge would only copy them
 drawn into them again through the scene's camera with the scene's lights, sky and probe
 as its layer was lit, and with its live texture and its materials' drives. A model that
 doesn't reflect writes no surface: in front of one that does, it is nearer in the view
-depth, where the pass leaves the picture as it is. Each reflecting model's surface costs three
-canvas-sized half-float layers (about 48 MB at 1080p) while the pass runs.
+depth, where the pass leaves the picture as it is. Each reflecting model with a layer of its
+own costs three canvas-sized half-float layers for its surface (about 48 MB at 1080p) while
+the pass runs; one in the shared pass costs none.
 `Chains::drew_depth` hands the scene's layers to the pass as `ViewDepth::surface`
 (`a_metal_floor_reflects_a_card_on_screen`, which checks the surface was merged). Since the scene then
 has a chain, a transition shows it as one picture.
