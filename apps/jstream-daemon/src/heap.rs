@@ -14,61 +14,8 @@ use std::time::Duration;
 
 use stats_alloc::{INSTRUMENTED_SYSTEM, StatsAlloc};
 
-static GLOBAL: &StatsAlloc<std::alloc::System> = &INSTRUMENTED_SYSTEM;
-
-// DIAGNOSTIC ONLY
-use std::alloc::{GlobalAlloc, Layout};
-use std::cell::Cell;
-use std::collections::HashMap;
-use std::sync::Mutex;
-struct Sites;
-thread_local! { static IN: Cell<bool> = const { Cell::new(false) }; }
-static MAP: Mutex<Option<HashMap<String, (u64, u64, u64)>>> = Mutex::new(None);
-const BIG: usize = 32 * 1024;
-thread_local! { static RNG: Cell<u64> = const { Cell::new(0x9e3779b97f4a7c15) }; }
-static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-fn note(size: usize) {
-    if !ON.load(std::sync::atomic::Ordering::Relaxed) { return; }
-    let real = size as u64;
-    let w = if size >= BIG { size as u64 } else {
-        let r = RNG.try_with(|r| { let mut x = r.get(); x ^= x << 13; x ^= x >> 7; x ^= x << 17; r.set(x); x }).unwrap_or(1);
-        if (r % BIG as u64) >= size as u64 { return; }
-        BIG as u64
-    };
-    let size = w as usize;
-    let _ = IN.try_with(|f| {
-        if f.get() { return; }
-        f.set(true);
-        let bt = std::backtrace::Backtrace::force_capture().to_string();
-        let key: String = bt.lines().filter(|l| (l.contains("jstream") || l.contains("wgpu")) && !l.contains("heap.rs") && !l.contains("try_with")).take(10).collect::<Vec<_>>().join("\n");
-        if let Ok(mut m) = MAP.lock() {
-            let e = m.get_or_insert_with(HashMap::new).entry(key).or_insert((0, 0, 0));
-            e.0 += 1; e.1 += size as u64; e.2 = e.2.max(real);
-        }
-        f.set(false);
-    });
-}
-unsafe impl GlobalAlloc for Sites {
-    unsafe fn alloc(&self, l: Layout) -> *mut u8 { note(l.size()); unsafe { GLOBAL.alloc(l) } }
-    unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { GLOBAL.dealloc(p, l) } }
-    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 { note(l.size()); unsafe { GLOBAL.alloc_zeroed(l) } }
-    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 { if n > l.size() { note(n); } unsafe { GLOBAL.realloc(p, l, n) } }
-}
 #[global_allocator]
-static SITES: Sites = Sites;
-fn dump_sites(path: &std::path::Path) {
-    let was = IN.with(|f| f.replace(true));
-    let mut out = String::new();
-    if let Ok(m) = MAP.lock() {
-        if let Some(m) = m.as_ref() {
-            let mut v: Vec<_> = m.iter().collect();
-            v.sort_by(|a, b| b.1.1.cmp(&a.1.1));
-            for (k, (n, b, mx)) in v.iter().take(60) { out.push_str(&format!("=== {n} {b} {mx}\n{k}\n")); }
-        }
-    }
-    let _ = std::fs::write(path, out);
-    IN.with(|f| f.set(was));
-}
+static GLOBAL: &StatsAlloc<std::alloc::System> = &INSTRUMENTED_SYSTEM;
 
 /// The environment variable naming the file the totals are written to.
 pub const ENV: &str = "JSTREAM_HEAP_STATS";
@@ -104,7 +51,6 @@ pub fn start() {
         return;
     };
     let path = PathBuf::from(path);
-    if std::env::var_os("JSTREAM_DIAG_SITES").is_some() { ON.store(true, std::sync::atomic::Ordering::Relaxed); }
     let mut partial = path.clone().into_os_string();
     partial.push(".partial");
     let partial = PathBuf::from(partial);
@@ -112,7 +58,6 @@ pub fn start() {
         .name("jstream-heap-stats".into())
         .spawn(move || {
             loop {
-                let mut sp = path.clone().into_os_string(); sp.push(".sites"); dump_sites(std::path::Path::new(&sp));
                 if std::fs::write(&partial, totals()).is_ok() {
                     let _ = std::fs::rename(&partial, &path);
                 }

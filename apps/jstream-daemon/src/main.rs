@@ -16,7 +16,7 @@
 //!
 //! Docs: docs/ARCHITECTURE.md#shape, docs/ARCHITECTURE.md#crate-map, apps/jstream-daemon/README.md#purpose, apps/jstream-daemon/README.md#usage, apps/jstream-daemon/README.md#design, docs/adr/0001-library-first-engine.md, docs/adr/0006-mcp-full-access.md
 
-
+#![forbid(unsafe_code)]
 
 mod args;
 // Windows runs it at startup; its decision is tested everywhere.

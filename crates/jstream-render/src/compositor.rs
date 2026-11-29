@@ -755,11 +755,6 @@ impl Compositor {
         if now.is_multiple_of(IDLE_TICKS) {
             self.log_gpu_memory();
         }
-        if now.is_multiple_of(30) {
-            let c = self.gpu.device.get_internal_counters();
-            let (ra, rr, rb) = self.gpu.device.generate_allocator_report().map_or((0, 0, 0), |r| (r.total_allocated_bytes >> 20, r.total_reserved_bytes >> 20, r.blocks.len()));
-            tracing::info!(alloc_mib = ra, reserved_mib = rr, blocks = rb, rp = c.hal.render_pipelines.read(), cp = c.hal.compute_pipelines.read(), sm = c.hal.shader_modules.read(), enc = c.hal.command_encoders.read(), views = c.hal.texture_views.read(), buffers = c.hal.buffers.read(), bind_groups = c.hal.bind_groups.read(), tex_mem = c.hal.texture_memory.read(), "DIAG counters");
-        }
     }
 
     /// Whether the next [`Self::end_tick`] may log the GPU memory line, so a caller
