@@ -2,14 +2,14 @@
 id = "ADR-0281"
 title = "Cast outputs serve the program over plain HTTP to the one device they cast to"
 kind = "adr"
-status = "proposed"
+status = "accepted"
 tier = "maintainer"
 -->
 
 # ADR-0281: Cast outputs serve the program over plain HTTP to the one device they cast to
 
 <!-- @generated begin adr-status -->
-> **Status:** proposed
+> **Status:** accepted
 <!-- @generated end adr-status -->
 
 <a id="context"></a>
