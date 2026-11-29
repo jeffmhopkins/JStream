@@ -1080,13 +1080,16 @@ fn a_view_depth_leaves_the_scene_targets_at_the_canvas_size() {
     compositor
         .render_into(&scene(8), &colour)
         .expect("a layer takes a scene");
-    let held = compositor.held_scene_targets();
-    assert_eq!(held[0], Some((8, 8)), "an sRGB composite reads a backdrop");
+    let held = (compositor.backdrop_size(), compositor.held_scene_depths());
+    assert_eq!(held.0, Some((8, 8)), "an sRGB composite reads a backdrop");
     let map = compositor.depth_layer(64, 64).expect("depth layer");
     compositor
         .render_view_depth(&scene(64), &map)
         .expect("a depth layer takes a view depth");
-    assert_eq!(compositor.held_scene_targets(), held);
+    assert_eq!(
+        (compositor.backdrop_size(), compositor.held_scene_depths()),
+        held
+    );
 }
 
 /// A depth layer has one channel, takes only the depth draws, and a colour layer takes

@@ -847,17 +847,6 @@ impl Compositor {
         true
     }
 
-    /// The sizes of the backdrop and of the scene depth target kept, for tests.
-    #[cfg(test)]
-    pub(crate) fn held_scene_targets(&self) -> [Option<(u32, u32)>; 2] {
-        [
-            self.backdrop
-                .as_ref()
-                .map(|backdrop| (backdrop.texture.width(), backdrop.texture.height())),
-            self.scene_depth.as_ref().map(|depth| depth.size),
-        ]
-    }
-
     /// The bytes of the model targets kept, whether a model's surface depth and frame
     /// bind group are, and whether depth of field's layers and a scene depth are, for
     /// tests.
