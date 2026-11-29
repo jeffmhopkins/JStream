@@ -958,20 +958,23 @@ pub fn Scenes() -> impl IntoView {
             let id = scene_id.clone();
             Memo::new(move |_| studio.program.with(|p| p.as_ref() == Some(&id)))
         };
-        // A scene warmed on purpose, by "Warm now" or "Keep warm" (ADR-0270), shows
+        // A scene warmed on purpose, by "Warm now" or "Keep warm", and in studio mode
+        // the Preview scene, which the engine always keeps warm (ADR-0270), shows
         // whether a switch to it is ready.
         let warmth = {
             let id = scene_id.clone();
             Memo::new(move |_| {
+                let studio_mode = studio.studio_mode.get();
                 studio.warm.with(|warm| {
                     warm.iter()
                         .find(|w| {
                             w.scene_id == id
-                                && matches!(
-                                    w.by,
+                                && match w.by {
                                     jstream_control::protocol::WarmBy::Request
-                                        | jstream_control::protocol::WarmBy::KeepWarm
-                                )
+                                    | jstream_control::protocol::WarmBy::KeepWarm => true,
+                                    jstream_control::protocol::WarmBy::Preview => studio_mode,
+                                    _ => false,
+                                }
                         })
                         .map(|w| warm_badge(w.ready, w.cold))
                 })

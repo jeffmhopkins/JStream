@@ -696,7 +696,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   `scene.warm` and, once the scene is warmed, Stop warming sends `scene.cool` (disabled on
   a keyframe scene and on the program scene,
   [ADR-0270](../../docs/adr/0270-a-scene-is-warmed-on-request.md)), and a scene warmed
-  either way shows "warming", "ready" or "cold" from `studio.get`'s `warm` (the store's
+  either way, and in studio mode the Preview scene, which the engine always keeps warm,
+  shows "warming", "ready" or "cold" from `studio.get`'s `warm` (the store's
   `warm`, kept current by `studio.warm_changed`), Copy and Paste scene do what
   Ctrl+C and Ctrl+V do, and Duplicate scene sends `clipboard.rs`'s copy of it). A
   Sources row's menu for one item starts with Rename, as F2. The

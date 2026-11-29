@@ -66,7 +66,10 @@ script that runs a show by hand:
    the engine's own work.
 5. **Surfaces.** The Scenes list's row menu gains "Warm now" (and "Stop warming" once
    warmed) beside "Keep warm", and a scene warmed either way shows "warming", "ready" or
-   "cold". The bindings editor offers "Warm a scene" and "Stop warming a scene". The CLI
+   "cold". So does the Preview scene in studio mode: it is always warm first
+   ([ADR-0149](0149-where-warm-scenes-are-pinned.md)), and its readiness is followed like
+   any warm scene's, so the scene put on preview is drawn ahead and the next Transition
+   or Cut to it starts nothing; the badge says when it is ready. The bindings editor offers "Warm a scene" and "Stop warming a scene". The CLI
    gains `scene warm <id> [--wait]` and `scene cool <id>`; `--wait` returns once the scene
    is ready, and exits 6 if it stops being warm first. MCP carries both actions as
    reversible.
