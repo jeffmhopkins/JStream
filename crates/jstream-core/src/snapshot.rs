@@ -8508,14 +8508,17 @@ fn render_models<'a>(
 
 /// Empties the layer and depth image of a model the shared pass draws instead. The
 /// images stay allocated. Their texels are transparent, and the layer names an empty
-/// content box, so a composite trims it away.
+/// content box, so a composite trims it away. An image emptied the run before that
+/// nothing has written since is left as it is: emptying a canvas-sized layer and depth
+/// for every shared model each frame cost more GPU time than the models' own shading.
 fn clear_skipped_model(
     compositor: &mut Compositor,
-    cache: &mut ResourceCache<GpuKey>,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &mut Chains),
     key: &GpuKey,
     scene_id: &SceneId,
     owner: &ChainOwner,
 ) -> Result<(), RenderError> {
+    let frame = cache.frame();
     let blank = |image: &jstream_render::Image| {
         image.mark_everywhere();
         FrameSize::new(image.width(), image.height())
@@ -8526,7 +8529,20 @@ fn clear_skipped_model(
                 items: &[],
             })
     };
+    // Whether `image` is as emptying it left it, the run before: kept for this run too.
+    let still = |emptied: &mut BTreeMap<GpuKey, (u64, jstream_render::Seen)>,
+                 key: &GpuKey,
+                 image: &jstream_render::Image| {
+        match emptied.get_mut(key).filter(|(_, seen)| seen.still(image)) {
+            Some((run, _)) => {
+                *run = frame;
+                true
+            }
+            None => false,
+        }
+    };
     if let Some(layer) = cache.get(key)
+        && !still(&mut chains.emptied, key, layer)
         && let Some(scene) = blank(layer)
     {
         compositor.render_into(&scene, layer)?;
@@ -8534,15 +8550,18 @@ fn clear_skipped_model(
         // `mark_everywhere` above would then leave the layer covering the whole frame.
         // An empty box is what a composite trims away.
         layer.mark_undrawn();
+        chains.emptied.insert(key.clone(), (frame, layer.seen()));
     }
     let ChainOwner::Item(_, item_id) = owner else {
         return Ok(());
     };
     let depth_key = GpuKey::ModelDepth(scene_id.clone(), item_id.clone());
     if let Some(depth) = cache.get(&depth_key)
+        && !still(&mut chains.emptied, &depth_key, depth)
         && let Some(scene) = blank(depth)
     {
         compositor.render_view_depth(&scene, depth)?;
+        chains.emptied.insert(depth_key, (frame, depth.seen()));
     }
     Ok(())
 }
@@ -8687,9 +8706,15 @@ fn draw_model(
         // what a scene bloom shows over the ship on a device that does not zero new
         // images. A window from a frame when the model was alone would place that
         // rectangle, which is why the window was cleared above.
-        clear_skipped_model(compositor, cache, key, scene_id, owner)?;
+        clear_skipped_model(compositor, (cache, chains), key, scene_id, owner)?;
         return Ok(());
     }
+    // It draws its own layer and depth from here on, which a later frame that shares
+    // again must empty.
+    chains.emptied.remove(key);
+    chains
+        .emptied
+        .remove(&GpuKey::ModelDepth(scene_id.clone(), item_id.clone()));
     // A `scene`-lit model in a 3D scene is lit by the scene's lights (ADR-0143
     // decision 3); in a 2D scene it is studio-lit.
     let view = camera.and_then(|camera| camera.view(shot.canvas).ok());
@@ -9445,9 +9470,8 @@ fn draw_reflection(
         return Ok(None);
     };
     let seen = scene(canvas, Color::TRANSPARENT, &mirror);
-    if sharing.is_empty() {
-        compositor.render_into(&seen, target)?;
-    } else {
+    let folded = !sharing.is_empty();
+    if folded {
         draw_mirrored_shared(
             compositor,
             (&*cache, chains),
@@ -9457,15 +9481,23 @@ fn draw_reflection(
             (mirrored, floor, lights),
             (live, &seen),
         )?;
+    } else {
+        compositor.render_into(&seen, target)?;
     }
+    // The mirrored shared pass left its depth in the scene depth, cut at the floor as
+    // the depth draws cut it, so its models aren't drawn again for the mirror's view
+    // depth: it is folded in under the cards, as the scene's own is (ADR-0263).
     draw_view_depth(
         compositor,
         (&*cache, chains),
         (shot, pass, &seen),
         &depth_key,
         (at, canvas, camera),
-        (live, Some((mirrored, false, Some(floor))), false),
+        (live, Some((mirrored, false, Some(floor))), folded),
     )?;
+    if folded && let Some(depth) = cache.get(&depth_key) {
+        compositor.blend_scene_depth(depth)?;
+    }
     Ok(Some((image_key, depth_key, floor)))
 }
 
@@ -11139,7 +11171,6 @@ fn draw_view_depth(
         }
         // What the shared pass wrote of it into the scene depth is not drawn again.
         let in_scene_depth = folded
-            && from.is_none()
             && opacity >= 1.0
             && blend == BlendMode::Normal
             && model_shares(
@@ -11152,10 +11183,14 @@ fn draw_view_depth(
         }
         pose(compositor, model, shown);
         #[cfg(test)]
-        if from.is_none() {
-            chains
+        match from {
+            None => chains
                 .scene_model_draws
-                .set(chains.scene_model_draws.get() + 1);
+                .set(chains.scene_model_draws.get() + 1),
+            Some((_, false, Some(_))) => chains
+                .mirror_depth_draws
+                .set(chains.mirror_depth_draws.get() + 1),
+            Some(_) => {}
         }
         let draw = jstream_render::ModelDraw {
             model,

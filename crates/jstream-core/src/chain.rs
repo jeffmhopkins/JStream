@@ -1039,6 +1039,11 @@ pub(crate) struct Chains {
     /// The model items whose surface was drawn with their layer since the chains last
     /// began a frame (ADR-0170 decision 4): the surface buffer merges theirs.
     pub(crate) surfaced: BTreeSet<(jstream_protocol::SceneId, jstream_protocol::ItemId)>,
+    /// The private layers and depths of models the shared pass draws instead, as each
+    /// was left once emptied, with the run that emptied it: one that nothing wrote since
+    /// is still transparent and isn't emptied again (ADR-0263). Kept only from the run
+    /// before, as the view depths are.
+    pub(crate) emptied: BTreeMap<GpuKey, (u64, jstream_render::Seen)>,
     /// The model items whose surface a shared scene pass wrote straight into their
     /// scene's surface buffer this frame, as it shaded them (ADR-0263), by scene: the
     /// buffer already holds them, so they are neither merged nor drawn again. A scene
@@ -1128,6 +1133,9 @@ pub(crate) struct Chains {
     /// How many models a floor's mirror drew in its shared pass, for tests.
     #[cfg(test)]
     pub(crate) mirrored_model_draws: std::cell::Cell<u64>,
+    /// How many models were drawn one by one into a floor mirror's view depth, for tests.
+    #[cfg(test)]
+    pub(crate) mirror_depth_draws: std::cell::Cell<u64>,
     /// How many models a reflection probe's faces drew in their shared passes, for tests.
     #[cfg(test)]
     pub(crate) probe_model_draws: std::cell::Cell<u64>,
@@ -1195,6 +1203,8 @@ impl Chains {
                 .get(scene)
                 .is_some_and(|(drawn, _)| Some(*drawn) == last)
         });
+        self.emptied
+            .retain(|_, (emptied, _)| Some(*emptied) == last);
         self.ran = Some(frame);
         #[cfg(test)]
         {
@@ -6381,9 +6391,13 @@ mod tests {
                 (&shot, &LiveParams::default()),
                 &points,
             );
-            Some((read, chains.mirrored_model_draws.get()))
+            Some((
+                read,
+                chains.mirrored_model_draws.get(),
+                chains.mirror_depth_draws.get(),
+            ))
         };
-        let Some((mirrored, draws)) = draw(&graph) else {
+        let Some((mirrored, draws, depth_draws)) = draw(&graph) else {
             return;
         };
         if let Some(dir) = std::env::var_os("JSTREAM_DUMP_SSR") {
@@ -6391,6 +6405,12 @@ mod tests {
             std::fs::write(std::path::Path::new(&dir).join("mirror"), bytes).expect("dump");
         }
         assert_eq!(draws, 2, "both models drawn in the mirror's shared pass");
+        // Their depth comes from that pass, folded into the mirror's view depth, which
+        // the pixels under them read: they aren't drawn again for it.
+        assert_eq!(
+            depth_draws, 0,
+            "no model drawn again for the mirror's depth"
+        );
         let pixel = |x: u32, y: u32| mirrored[(y * CANVAS.0 + x) as usize];
         let (under_red, under_green, bare) = (pixel(20, 35), pixel(42, 35), pixel(5, 35));
         assert!(
@@ -6414,7 +6434,7 @@ mod tests {
                 enabled: false,
             }],
         );
-        let (unmirrored, none) = draw(&plain).expect("an adapter");
+        let (unmirrored, none, _) = draw(&plain).expect("an adapter");
         assert_eq!(none, 0, "no mirror without the filter");
         for (at, (a, b)) in mirrored.iter().zip(&unmirrored).enumerate() {
             let (x, y) = (at as u32 % CANVAS.0, at as u32 / CANVAS.0);
@@ -7899,6 +7919,56 @@ mod tests {
             "the far model is past the fog's end: {:?}",
             seen[1]
         );
+        // Each model's private layer and depth, made at the end of the first frame,
+        // are emptied in the next. A later frame leaves them as they are, until
+        // something writes to one, which is emptied again.
+        let private = [
+            GpuKey::ItemBox(main.clone(), ItemId::new("cam")),
+            GpuKey::ModelDepth(main.clone(), ItemId::new("cam")),
+            GpuKey::ItemBox(main.clone(), ItemId::new("logo")),
+            GpuKey::ModelDepth(main.clone(), ItemId::new("logo")),
+        ];
+        let held = |cache: &ResourceCache<GpuKey>| {
+            private
+                .each_ref()
+                .map(|key| cache.get(key).expect("allocated").seen())
+        };
+        let again = draw_points(
+            &mut compositor,
+            (&mut cache, &mut chains),
+            (&shot, &LiveParams::default()),
+            &[(19, 18), (34, 18)],
+        );
+        assert_eq!(again, seen, "the same picture");
+        let first = held(&cache);
+        for key in &private {
+            assert!(chains.emptied.contains_key(key), "{key:?} emptied");
+        }
+        for _ in 0..2 {
+            let again = draw_points(
+                &mut compositor,
+                (&mut cache, &mut chains),
+                (&shot, &LiveParams::default()),
+                &[(19, 18), (34, 18)],
+            );
+            assert_eq!(again, seen, "the same picture");
+            assert_eq!(held(&cache), first, "not emptied again");
+        }
+        cache.get(&private[0]).expect("allocated").mark_changed();
+        let written = cache.get(&private[0]).expect("allocated").seen();
+        let again = draw_points(
+            &mut compositor,
+            (&mut cache, &mut chains),
+            (&shot, &LiveParams::default()),
+            &[(19, 18), (34, 18)],
+        );
+        assert_eq!(again, seen, "the same picture");
+        let after = held(&cache);
+        assert!(
+            !written.still(cache.get(&private[0]).expect("allocated")),
+            "emptied again once written"
+        );
+        assert_eq!(after[1..], first[1..], "the others left as they were");
     }
 
     /// A depth bloom over a lit model and an additive one in front of it, in sRGB
