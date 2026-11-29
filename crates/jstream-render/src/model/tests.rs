@@ -10,6 +10,7 @@ use jstream_media::model::{
 use jstream_protocol::{Canvas, Finite32, FitMode, ItemGeometry, SceneCamera, Size, Vec2, Vec3};
 
 use super::{LightKind, Lighting, MAX_SCENE_LIGHTS, ModelDraw, SceneLight, SharedModel};
+use crate::compositor::IDLE_TICKS;
 use crate::tests::open;
 use crate::{Color, Compositor, Crop, Item, Placement, Scene, Snapshot};
 
@@ -4651,4 +4652,108 @@ fn warming_3d_makes_the_model_layers_pipelines_at_its_samples() {
             "drawn at {samples}x, nothing more made"
         );
     }
+}
+
+/// What the compositor keeps for itself to draw models with is let go once no draw has
+/// used it for `IDLE_TICKS` ticks: turning anti-aliasing up and down and drawing a
+/// surface buffer (a scene's screen-space reflections) and then no more returns the
+/// bytes it holds to what a plain single-sampled draw holds, rather than keeping every
+/// count's and the surface's targets for good. A set of targets drawn with every tick
+/// is kept, and the targets of a count no longer set go at once.
+#[test]
+fn turning_model_options_off_frees_their_targets() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let sphere = compositor
+        .upload_model(&grey_sphere())
+        .expect("the model uploads");
+    let lights = [ambient(1.0)];
+    // A draw of the same again leaves the layer as it is (ADR-0246) and uses no
+    // targets, so each tick moves the model a pixel.
+    let draw = |tick: u64| ModelDraw {
+        model: &sphere,
+        geometry: boxed(80.0 + (tick % 2) as f32, 50.0, 60.0),
+        camera: Some(SceneCamera::framing(canvas())),
+        lighting: Lighting::Scene,
+        lights: Some(&lights[..]),
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    };
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+    let surface = [&beside[0], &beside[1], &beside[2]];
+    let tick = std::cell::Cell::new(0);
+    let plain = |compositor: &mut Compositor| {
+        tick.set(tick.get() + 1);
+        compositor
+            .draw_model(&draw(tick.get()), &layer)
+            .expect("the model draws");
+        compositor.end_tick();
+    };
+    let reflecting = |compositor: &mut Compositor| {
+        tick.set(tick.get() + 1);
+        compositor
+            .draw_model_with_surface(&draw(tick.get()), &layer, surface)
+            .expect("the model draws");
+        compositor.clear_surface(surface).expect("it clears");
+        compositor
+            .draw_model_surface(&draw(tick.get()), surface)
+            .expect("the surface draws");
+        compositor.end_tick();
+    };
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
+    plain(compositor);
+    let baseline = compositor.held_for_models();
+    assert_eq!(compositor.held_msaa(), (0, 0), "single-sampled");
+
+    // Anti-aliasing at every count the device draws, with a surface buffer.
+    let mut counts = Vec::new();
+    for asked in [2, 4, 8] {
+        let samples = compositor.set_model_antialiasing(asked);
+        if samples > 1 && !counts.contains(&samples) {
+            counts.push(samples);
+            reflecting(compositor);
+            assert_eq!(
+                compositor.held_msaa(),
+                (1, 1),
+                "{samples}x, the one count set"
+            );
+        }
+    }
+    assert!(counts.contains(&4), "every device draws four");
+    let (bytes, held) = compositor.held_for_models();
+    assert!(
+        bytes > baseline.0,
+        "{bytes} held at {counts:?}, {} before",
+        baseline.0
+    );
+    assert!(held[0], "a surface depth");
+
+    // Drawn every tick, the targets stay.
+    for _ in 0..IDLE_TICKS + 5 {
+        reflecting(compositor);
+    }
+    assert_eq!(compositor.held_msaa(), (1, 1), "kept while drawn with");
+    // The surface buffer no longer drawn: its targets go, the layer's stay.
+    for _ in 0..IDLE_TICKS + 1 {
+        plain(compositor);
+    }
+    assert_eq!(compositor.held_msaa(), (1, 0), "the surface's let go");
+
+    // Anti-aliasing off: the multisampled targets go at once.
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
+    assert_eq!(compositor.held_msaa(), (0, 0), "no count's kept");
+    plain(compositor);
+    assert_eq!(
+        compositor.held_for_models(),
+        baseline,
+        "back to a plain draw's"
+    );
 }

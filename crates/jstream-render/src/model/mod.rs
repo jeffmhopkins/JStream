@@ -1037,7 +1037,13 @@ pub(crate) struct ModelRuntime {
     /// The frame bind group with the shadow maps and environment picture of the last
     /// draw that had any, and their textures, so a steady frame makes no bind group
     /// (ADR-0151 decisions 3 and 9).
-    shadow_bind: Option<([Option<wgpu::Texture>; FRAME_TEXTURES], wgpu::BindGroup)>,
+    /// Held with the tick it was last drawn with, since its textures stay alive while it
+    /// is: [`Self::trim`] lets it go once idle.
+    shadow_bind: Option<(
+        [Option<wgpu::Texture>; FRAME_TEXTURES],
+        wgpu::BindGroup,
+        u64,
+    )>,
     /// The layer's pipelines at each sample count drawn with (ADR-0242), made the
     /// first time a count is: single-sampled first.
     layer: Vec<(u32, LayerPipelines)>,
@@ -1061,8 +1067,9 @@ pub(crate) struct ModelRuntime {
     /// The layer's pipelines with a surface buffer beside it, and the merge of such a
     /// surface into its scene's buffer.
     with_surface: WithSurface,
-    /// Its depth, kept across the models drawn into one set of targets.
-    surface_depth: Option<(u32, u32, wgpu::TextureView)>,
+    /// Its depth, kept across the models drawn into one set of targets, with the tick
+    /// it was last used.
+    surface_depth: Option<(u32, u32, wgpu::TextureView, u64)>,
     sampler: wgpu::Sampler,
     /// The sampler of a material's normal, surface, occlusion and emissive maps.
     detail_sampler: wgpu::Sampler,
@@ -1075,7 +1082,11 @@ pub(crate) struct ModelRuntime {
     /// A live texture whose source isn't drawing: transparent, and its texture, which
     /// [`LiveBinds`] tells apart from a mip chain's.
     clear: (wgpu::Texture, wgpu::TextureView),
-    depth: Vec<(u32, u32, wgpu::TextureView)>,
+    /// The depth buffers of the sizes drawn last, each with the tick it was last used.
+    depth: Vec<(u32, u32, wgpu::TextureView, u64)>,
+    /// The compositor's tick ([`Self::trim`]), which what is kept above is stamped with
+    /// when used.
+    now: u64,
     /// Blended primitives in the order they draw, kept to reuse the allocation.
     order: Vec<(f64, usize)>,
     /// What each layer a model was last drawn into was drawn of, to leave it as it is
@@ -1385,6 +1396,7 @@ impl ModelRuntime {
             depth: Vec::with_capacity(KEPT_DEPTHS),
             order: Vec::new(),
             kept: Vec::new(),
+            now: 0,
             asked: Kept::default(),
             card: None,
         }
@@ -1690,9 +1702,10 @@ impl ModelRuntime {
                 Some((texture, _)) => Some(texture.clone()),
                 None => maps[n].map(|image| image.texture().clone()),
             });
-        if let Some((kept, bind)) = &self.shadow_bind
+        if let Some((kept, bind, used)) = &mut self.shadow_bind
             && *kept == textures
         {
+            *used = self.now;
             return bind.clone();
         }
         let views: [Option<wgpu::TextureView>; FRAME_TEXTURES] =
@@ -1711,7 +1724,7 @@ impl ModelRuntime {
             (&self.frame, &self.sampler),
             [view(0), view(1), view(2), view(3)],
         );
-        self.shadow_bind = Some((textures, bind.clone()));
+        self.shadow_bind = Some((textures, bind.clone(), self.now));
         bind
     }
 
@@ -2437,7 +2450,8 @@ impl ModelRuntime {
         };
         let multi = (samples > 1).then(|| {
             let resolve = beside.as_ref().map(|_| &self.surface_resolve);
-            self.msaa.get(gpu, ((width, height), samples), resolve)
+            self.msaa
+                .get(gpu, ((width, height), samples), resolve, self.now)
         });
         let own_depth = match &multi {
             Some(multi) => multi.depth.clone(),
@@ -3059,9 +3073,10 @@ impl ModelRuntime {
     /// The depth a surface buffer's models test against, kept between
     /// [`Self::clear_surface`] and the draws after it; made again for another size.
     fn surface_depth_view(&mut self, gpu: &Gpu, width: u32, height: u32) -> wgpu::TextureView {
-        if let Some((w, h, view)) = &self.surface_depth
+        if let Some((w, h, view, used)) = &mut self.surface_depth
             && (*w, *h) == (width, height)
         {
+            *used = self.now;
             return view.clone();
         }
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -3079,7 +3094,7 @@ impl ModelRuntime {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.surface_depth = Some((width, height, view.clone()));
+        self.surface_depth = Some((width, height, view.clone(), self.now));
         view
     }
 
@@ -3088,7 +3103,57 @@ impl ModelRuntime {
     /// Returns the count it draws with.
     pub(crate) fn set_samples(&mut self, gpu: &Gpu, samples: u32) -> u32 {
         self.samples = msaa::supported(gpu, samples);
+        // The targets of the count drawn with before are never drawn into again.
+        self.msaa.trim(self.now, u64::MAX, self.samples);
         self.samples
+    }
+
+    /// Advances the tick what this keeps is stamped with to `now`, and lets go of the
+    /// depth buffers, multisampled targets, surface depth and frame bind group (with
+    /// the shadow maps and pictures it holds) no draw has used for more than `idle`
+    /// ticks: a pass turned off, a model removed or a size no longer drawn frees its
+    /// memory within a bounded time rather than when something else pushes it out.
+    pub(crate) fn trim(&mut self, now: u64, idle: u64) {
+        self.now = now;
+        let fresh = |used: u64| now.saturating_sub(used) <= idle;
+        self.depth.retain(|(.., used)| fresh(*used));
+        if self
+            .surface_depth
+            .as_ref()
+            .is_some_and(|(.., used)| !fresh(*used))
+        {
+            self.surface_depth = None;
+        }
+        if self
+            .shadow_bind
+            .as_ref()
+            .is_some_and(|(.., used)| !fresh(*used))
+        {
+            self.shadow_bind = None;
+        }
+        self.msaa.trim(now, idle, self.samples);
+    }
+
+    /// The bytes of the depth buffers and multisampled targets kept, and whether a
+    /// surface depth and a frame bind group are, for tests and the GPU memory log.
+    pub(crate) fn held(&self) -> (u64, bool, bool) {
+        let depth: u64 = self
+            .depth
+            .iter()
+            .map(|(w, h, ..)| u64::from(*w) * u64::from(*h) * texel_bytes(DEPTH_FORMAT))
+            .sum();
+        (
+            depth + self.msaa.held_bytes(),
+            self.surface_depth.is_some(),
+            self.shadow_bind.is_some(),
+        )
+    }
+
+    /// How many sets of multisampled targets are kept, and how many hold a surface
+    /// buffer's, for tests.
+    #[cfg(test)]
+    pub(crate) fn held_msaa(&self) -> (usize, usize) {
+        self.msaa.held()
     }
 
     /// The samples a model's layer is drawn with, as [`Self::set_samples`] last set it.
@@ -3118,10 +3183,11 @@ impl ModelRuntime {
         if let Some(at) = self
             .depth
             .iter()
-            .position(|(w, h, _)| (*w, *h) == (width, height))
+            .position(|(w, h, ..)| (*w, *h) == (width, height))
         {
             // The latest used is kept first.
             self.depth[..=at].rotate_right(1);
+            self.depth[0].3 = self.now;
             return self.depth[0].2.clone();
         }
         // A pass's attachments must all be one size, so a layer of another size makes a
@@ -3146,8 +3212,16 @@ impl ModelRuntime {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.depth.truncate(KEPT_DEPTHS - 1);
-        self.depth.insert(0, (w, h, view.clone()));
+        self.depth.insert(0, (w, h, view.clone(), self.now));
         view
+    }
+}
+
+/// Bytes of one texel of `format`, for counting what is kept.
+fn texel_bytes(format: wgpu::TextureFormat) -> u64 {
+    match format {
+        wgpu::TextureFormat::Depth32Float => 4,
+        format => u64::from(format.block_copy_size(None).unwrap_or(4)),
     }
 }
 
