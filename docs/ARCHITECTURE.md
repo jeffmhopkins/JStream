@@ -2003,7 +2003,8 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   screen-space reflections), a switch it leaves out takes its default, a cap it leaves
   out is the largest face size, steps it leaves out are 16, and a 3D model limit it
   leaves out is the limit fixed before protocol 0.207 (512 MiB, 2 million triangles, 64
-  textures, 4096 px).
+  textures, 4096 px), a post-process pass it leaves out is `off` and a temporal history
+  it leaves out is 90.
 - **Last recording's encoding:** `last-recording.json` (version 1) in the data
   directory, the encoder profile the last recording started with, which a recording
   output with no profile of its own records with
