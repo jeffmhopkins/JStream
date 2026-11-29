@@ -2435,6 +2435,15 @@ fn the_cache_counts_the_bytes_its_textures_take() {
     drop(cache.end_frame(compositor));
     // An Rgba16Float layer and an R16Float depth layer, 8 texels each.
     assert_eq!(cache.bytes(), 8 * 8 + 8 * 2);
+    let (mut textures, mut attached) = ([0; 3], [0; 3]);
+    cache.bytes_by(
+        |key| usize::from(*key == "depth"),
+        2,
+        &mut textures,
+        &mut attached,
+    );
+    assert_eq!(textures, [8 * 8, 8 * 2, 0], "by kind, none retired yet");
+    assert_eq!(attached, [0; 3], "nothing made for them");
     cache.begin_frame();
     drop(cache.end_frame(compositor));
     assert_eq!(
@@ -2562,4 +2571,25 @@ fn the_device_suballocates_from_bounded_blocks() {
         after.total_reserved_bytes,
         before.total_reserved_bytes
     );
+}
+
+#[test]
+fn allocations_sum_by_label_largest_first_with_the_rest_as_other() {
+    let a = |name: &str, mib: u64| wgpu::wgt::AllocationReport {
+        name: name.to_owned(),
+        offset: 0,
+        size: mib << 20,
+    };
+    let allocations = [
+        a("frame", 8),
+        a("model texture", 40),
+        a("frame", 8),
+        a("readback", 2),
+        a("uniforms", 1),
+    ];
+    assert_eq!(
+        crate::compositor::by_label(&allocations, 2),
+        "model texture=40×1, frame=16×2, other=3"
+    );
+    assert_eq!(crate::compositor::by_label(&[], 2), "");
 }

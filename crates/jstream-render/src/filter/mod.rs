@@ -258,6 +258,12 @@ impl VideoFilter {
         (self.pass.as_mut(), &mut self.scratch)
     }
 
+    /// About how many bytes the filter's scratch layers take, with what was made for
+    /// them, for the GPU memory log.
+    pub fn scratch_bytes(&self) -> u64 {
+        self.scratch.bytes()
+    }
+
     /// The scratch layers it keeps, for tests.
     #[cfg(test)]
     pub(crate) fn scratch(&self) -> &Scratch {
