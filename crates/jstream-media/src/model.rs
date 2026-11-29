@@ -124,6 +124,9 @@ pub struct ModelVertex {
     pub tangent: [f32; 4],
     /// Texture coordinate: (0, 0) the top-left of a texture, v down.
     pub uv: [f32; 2],
+    /// The second texture coordinate set (glTF's `TEXCOORD_1`), which a texture reads
+    /// with when its [`TextureRef::set`] is 1. `uv` again for a mesh that has none.
+    pub uv1: [f32; 2],
     /// Vertex colour, linear and straight, multiplying the base colour.
     pub color: [f32; 4],
     /// The rig's palette slots that place it (ADR-0151 decision 7), with `weights`.
@@ -141,6 +144,7 @@ impl ModelVertex {
             normal,
             tangent: [1.0, 0.0, 0.0, 1.0],
             uv,
+            uv1: uv,
             color: [1.0; 4],
             joints: [0; 4],
             weights: [0.0; 4],
@@ -164,10 +168,31 @@ pub enum AlphaMode {
 }
 
 /// A texture a material reads, and which texture coordinates it reads with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextureRef {
     /// The texture's index in [`Model::textures`].
     pub texture: usize,
+    /// The texture coordinate set it reads: 0 for [`ModelVertex::uv`], 1 for
+    /// [`ModelVertex::uv1`].
+    pub set: u8,
+    /// How its coordinates are moved before it is read (glTF's
+    /// `KHR_texture_transform`): a 2 × 3 matrix by rows, `u' = m[0]·u + m[1]·v + m[2]`
+    /// and `v' = m[3]·u + m[4]·v + m[5]`. [`UV_IDENTITY`] leaves them as they are.
+    pub transform: [f32; 6],
+}
+
+/// A [`TextureRef::transform`] that moves nothing.
+pub const UV_IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+impl TextureRef {
+    /// Texture `texture`, read with the first coordinate set as it is.
+    pub fn new(texture: usize) -> Self {
+        Self {
+            texture,
+            set: 0,
+            transform: UV_IDENTITY,
+        }
+    }
 }
 
 /// A metallic-roughness material (glTF 2.0's core material).
@@ -756,9 +781,9 @@ impl bevy_mikktspace::Geometry for Tangents<'_> {
     }
 }
 
-/// The bytes one vertex takes on the GPU: 16 `f32`s, then its four joints as `u16`s and
-/// its four weights as `f32`s.
-pub const VERTEX_BYTES: u64 = 88;
+/// The bytes one vertex takes on the GPU: 16 `f32`s, then its four joints as `u16`s, its
+/// four weights as `f32`s and its second texture coordinates as two `f32`s.
+pub const VERTEX_BYTES: u64 = 96;
 
 fn too_large(what: &'static str, got: u64, limit: u64) -> ModelError {
     ModelError::TooLarge { what, got, limit }
@@ -896,7 +921,7 @@ mod tests {
             Err(ModelError::Material { material: 1, .. })
         ));
         let textured = Material {
-            base_color_texture: Some(TextureRef { texture: 0 }),
+            base_color_texture: Some(TextureRef::new(0)),
             ..Material::default()
         };
         assert!(matches!(

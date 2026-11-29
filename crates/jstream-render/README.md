@@ -1132,9 +1132,13 @@ out-of-memory error from making it, caught in a scope of its own) is made again 
 its largest level, then the next, until it fits, and a warning says so: the model draws
 a little softer rather than not at all. When not even its 1 × 1 level fits, the upload
 fails with that error
-(`a_texture_short_of_memory_is_uploaded_without_its_largest_levels`). A vertex is 88
-bytes: position, normal, tangent, UV and colour as `f32`s, then four joints as `u16`s
-and four weights.
+(`a_texture_short_of_memory_is_uploaded_without_its_largest_levels`). A vertex is 96
+bytes: position, normal, tangent, UV and colour as `f32`s, then four joints as `u16`s,
+four weights and the second UV. Each of a material's five textures reads the set its
+`TextureRef` names through its transform: the material uniform's last ten `vec4`, two
+a texture (`uv_values`, `tex_uv` in `model.wgsl`,
+[ADR-0274](../../docs/adr/0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md);
+`golden_model_a_texture_reads_its_set_through_its_transform`).
 
 **Skinning** ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md) decision
 7). A rigged model's upload holds its palette in a storage buffer (bind group 2, read by
@@ -1155,7 +1159,8 @@ replaces the base-colour texture of the parts it is on with another image
 ([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)):
 a part (a primitive) takes the first whose `on` is its material's glTF name or its node's
 or mesh's (`Primitive::names`), else the first with no `on` (`slot_of`), read over its
-`region` of the part's texture coordinates (the material uniform's sixth `vec4`,
+`region` of the part's first texture coordinates, whatever set and transform the file's
+own texture had (the material uniform's sixth `vec4`,
 `live_values`, `a_live_texture_spans_its_region`). `draw_model` samples each through a mip chain of the whole
 image (`Region::whole`, kept on the image like a 3D item's and rebuilt only when the
 image changed), bound with the material's own repeating anisotropic sampler (16× for the

@@ -8,7 +8,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use jstream_media::model::{AlphaMode, Model, ModelTexture, TextureColor, TextureRef, rig};
+use jstream_media::model::{
+    AlphaMode, Model, ModelTexture, TextureColor, TextureRef, UV_IDENTITY, rig,
+};
 use jstream_protocol::{BlendMode, Canvas, ItemGeometry, SceneCamera, Solid, SolidBounds};
 use wgpu::util::DeviceExt;
 
@@ -111,7 +113,7 @@ impl<'a> Panoramas<'a> {
             .map(|blurred| &blurred.whole)
     }
 }
-/// Bytes of a material's uniform: six `vec4`.
+/// Bytes of a material's uniform: six `vec4`, then two for each texture's coordinates.
 const MATERIAL_BYTES: u64 = (MATERIAL_VALUES * 4) as u64;
 /// The most bytes of a texture level one queue write copies ([`upload_texture`]).
 const TEXTURE_BAND_BYTES: usize = 4 << 20;
@@ -365,8 +367,28 @@ struct GpuMaterial {
     views: [wgpu::TextureView; 5],
 }
 
-/// How many `f32`s a material's uniform holds.
-const MATERIAL_VALUES: usize = 24;
+/// How many `f32`s a material's uniform holds: six `vec4`, then two for each of its five
+/// textures' coordinates ([`uv_values`]).
+const MATERIAL_VALUES: usize = 24 + 5 * UV_VALUES;
+
+/// The `f32`s of one texture's coordinates in a material's uniform: its transform's two
+/// rows, the first ending in the set it reads (0 or 1) and the second in 0.
+const UV_VALUES: usize = 8;
+
+/// The uniform values of `texture`'s coordinates: which set, and moved how (glTF's
+/// `KHR_texture_transform`). The first set as it is for no texture, or a transform that
+/// isn't finite.
+fn uv_values(texture: Option<TextureRef>) -> [f32; UV_VALUES] {
+    let (set, m) = texture.map_or((0.0, UV_IDENTITY), |t| {
+        let m = if t.transform.iter().all(|v| v.is_finite()) {
+            t.transform
+        } else {
+            UV_IDENTITY
+        };
+        (if t.set == 1 { 1.0 } else { 0.0 }, m)
+    });
+    [m[0], m[1], m[2], set, m[3], m[4], m[5], 0.0]
+}
 
 /// How one placement of a model changes some of its materials as it draws them, by
 /// motion modifiers on its source's settings (ADR-0171 decision 4). Nothing is stored:
@@ -1255,6 +1277,7 @@ impl ModelRuntime {
                         4 => Float32x4,
                         5 => Uint16x4,
                         6 => Float32x4,
+                        7 => Float32x2,
                     ],
                 })],
             },
@@ -1309,6 +1332,7 @@ impl ModelRuntime {
                         4 => Float32x4,
                         5 => Uint16x4,
                         6 => Float32x4,
+                        7 => Float32x2,
                     ],
                 })],
             },
@@ -1569,7 +1593,22 @@ impl UploadKit {
                 1.0,
                 0.0,
                 0.0,
-            ];
+            ]
+            .into_iter()
+            .chain(
+                [
+                    m.base_color_texture,
+                    m.metallic_roughness_texture,
+                    m.normal_texture,
+                    m.occlusion_texture,
+                    m.emissive_texture,
+                ]
+                .into_iter()
+                .flat_map(uv_values),
+            )
+            .collect::<Vec<f32>>()
+            .try_into()
+            .expect("a material's values");
             let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-model-material"),
                 contents: f32_bytes(&values),
@@ -1644,6 +1683,9 @@ impl UploadKit {
                 }
                 for weight in v.weights {
                     bytes.extend_from_slice(&weight.to_le_bytes());
+                }
+                for value in v.uv1 {
+                    bytes.extend_from_slice(&value.to_le_bytes());
                 }
                 // Where the rest pose stands it, which a blended primitive sorts by.
                 let at = rig::skin(&rest, v.joints, v.weights, v.position);
@@ -2092,7 +2134,13 @@ impl ModelRuntime {
             1.0,
             0.0,
             0.0,
-        ];
+        ]
+        .into_iter()
+        // Every texture reads the first coordinates as they are.
+        .chain((0..5).flat_map(|_| uv_values(None)))
+        .collect::<Vec<f32>>()
+        .try_into()
+        .expect("a card's values");
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("jstream-render-card-material"),
             contents: f32_bytes(&values),
@@ -2234,6 +2282,8 @@ impl ModelRuntime {
             // No joints and no weights: it stands where it is.
             bytes.extend([0u8; 8]);
             bytes.extend(f32_bytes(&[0.0; 4]));
+            // Its second coordinates are its first.
+            bytes.extend(f32_bytes(&[x + 0.5, y + 0.5]));
         }
         let vertices = gpu
             .device
@@ -3787,6 +3837,7 @@ fn layer_pipelines(
                         4 => Float32x4,
                         5 => Uint16x4,
                         6 => Float32x4,
+                        7 => Float32x2,
                     ],
                 })],
             },

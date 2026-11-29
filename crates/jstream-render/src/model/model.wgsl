@@ -138,12 +138,26 @@ struct Material {
     // the picture, so the part of the coordinates the region gives spans all of it.
     // (1, 1, 0, 0) for every other texture.
     region: vec4<f32>,
+    // Each texture's coordinates (base colour, metal and roughness, normal, occlusion,
+    // emissive), two rows each: a 2 × 3 transform (glTF's KHR_texture_transform), its
+    // first row's w the set it reads, 0 or 1.
+    uv: array<vec4<f32>, 10>,
 }
 
-// The texture coordinates the base colour texture is read at: a live texture's within
-// its region (ADR-0250), any other's as they are.
-fn base_uv(uv: vec2<f32>) -> vec2<f32> {
-    return uv * material.region.xy + material.region.zw;
+// The texture coordinates texture `slot` is read at: its set of `uv` (the first in xy,
+// the second in zw), moved by its transform.
+fn tex_uv(slot: u32, uv: vec4<f32>) -> vec2<f32> {
+    let r0 = material.uv[slot * 2u];
+    let r1 = material.uv[slot * 2u + 1u];
+    let c = select(uv.xy, uv.zw, r0.w > 0.5);
+    return vec2<f32>(dot(r0.xy, c) + r0.z, dot(r1.xy, c) + r1.z);
+}
+
+// The texture coordinates the base colour texture is read at: a live texture's, the
+// first set within its region (ADR-0250), the file's own as its slot says.
+fn base_uv(uv: vec4<f32>) -> vec2<f32> {
+    let at = select(tex_uv(0u, uv), uv.xy, material.card.y > 0.5);
+    return at * material.region.xy + material.region.zw;
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -179,7 +193,8 @@ struct VsOut {
     @location(0) seen: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) tangent: vec4<f32>,
-    @location(3) uv: vec2<f32>,
+    // The first texture coordinates in xy, the second in zw.
+    @location(3) uv: vec4<f32>,
     @location(4) color: vec4<f32>,
     // The vertex through `motion_now` and `motion_prev`, for the motion `fs_velocity`
     // writes (ADR-0266).
@@ -196,6 +211,7 @@ fn vs(
     @location(4) color: vec4<f32>,
     @location(5) joints: vec4<u32>,
     @location(6) weights: vec4<f32>,
+    @location(7) uv1: vec2<f32>,
 ) -> VsOut {
     var position = bound;
     var normal = bound_normal;
@@ -219,7 +235,7 @@ fn vs(
     out.normal = frame.normal * normal;
     let linear = mat3x3<f32>(frame.view[0].xyz, frame.view[1].xyz, frame.view[2].xyz);
     out.tangent = vec4<f32>(linear * tangent.xyz, tangent.w);
-    out.uv = uv;
+    out.uv = vec4<f32>(uv, uv1);
     out.color = color;
     return out;
 }
@@ -620,7 +636,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     } else if mode < 0.5 {
         base.a = 1.0;
     }
-    var emitted = material.emissive.rgb * textureSample(emissive_tex, detail_sampler, in.uv).rgb;
+    var emitted = material.emissive.rgb * textureSample(emissive_tex, detail_sampler, tex_uv(4u, in.uv)).rgb;
     if card {
         emitted = material.emissive.rgb * base.rgb;
     }
@@ -628,7 +644,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     if frame.params.z > 0.5 || material.flags.w > 0.5 {
         color = base.rgb + emitted;
     } else {
-        let surface = textureSample(surface_tex, detail_sampler, in.uv);
+        let surface = textureSample(surface_tex, detail_sampler, tex_uv(1u, in.uv));
         let metallic = clamp(material.surface.x * surface.b, 0.0, 1.0);
         let roughness = clamp(material.surface.y * surface.g, 0.03, 1.0);
         var n = normalize(in.normal);
@@ -647,7 +663,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             // n and t turned over together leave it as it was. The raw front_facing is
             // false with either one alone and true with both, so its sign covers them.
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
-            var m = textureSample(normal_tex, detail_sampler, in.uv).xyz * 2.0 - vec3<f32>(1.0);
+            var m = textureSample(normal_tex, detail_sampler, tex_uv(2u, in.uv)).xyz * 2.0 - vec3<f32>(1.0);
             m = vec3<f32>(m.xy * material.surface.z, m.z);
             // The scene's y is down, glTF's normal maps are y-up in texture space: the
             // texture's v runs down, so its green, which points up the texture, is -b.
@@ -703,7 +719,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             reflected = probed(probe, ambient * environment(blurred)) * brdf;
         }
         lit += reflected;
-        let occlusion = mix(1.0, textureSample(occlusion_tex, detail_sampler, in.uv).r, material.surface.w);
+        let occlusion = mix(1.0, textureSample(occlusion_tex, detail_sampler, tex_uv(3u, in.uv)).r, material.surface.w);
         color = lit * occlusion + emitted;
         out.n = n;
         out.roughness = roughness;

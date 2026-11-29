@@ -269,5 +269,6 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0264](0264-the-shared-3d-pass-is-multisampled.md) | The shared 3D pass is multisampled | accepted | agent |  |
 | [ADR-0265](0265-post-process-anti-aliasing-of-3d-models.md) | Post-process anti-aliasing of 3D models | accepted | agent |  |
 | [ADR-0266](0266-temporal-anti-aliasing-of-the-shared-3d-pass.md) | Temporal anti-aliasing of the shared 3D pass | accepted | agent |  |
+| [ADR-0274](0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md) | A model reads its second texture coordinates and texture transforms | accepted | agent |  |
 | [ADR-0275](0275-a-model-takes-its-morph-targets-default-weights.md) | A model takes its morph targets' default weights | accepted | agent |  |
 <!-- @generated end adr-index -->
