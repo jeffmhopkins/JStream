@@ -1298,6 +1298,17 @@ pub struct SourceSize {
     /// Omitted for every other source, a model with no names, and while `size` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ModelObject>,
+    /// Why it shows nothing, for a source whose last start failed (since 0.202): its
+    /// file is missing, in a format its kind doesn't read, corrupt, or past a limit,
+    /// said for a person to read, naming the file. A source that fails shows nothing
+    /// until a change of its settings starts it again. Omitted while it hasn't failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// What of its file it loaded but doesn't show (since 0.202), such as a 3D
+    /// model's parts that JStream doesn't read, said for a person to read. Omitted when
+    /// it shows the whole file, and while `error` is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 /// One named object of a 3D model, in a [`SourceSize`] (since 0.198).

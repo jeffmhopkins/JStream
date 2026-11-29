@@ -469,6 +469,48 @@ pub type SourceDepths = HashMap<SourceId, u32>;
 /// and `source.size_changed` list them (protocol 0.198). Every other source is absent.
 pub type SourceObjects = HashMap<SourceId, Vec<ModelObject>>;
 
+/// Why a source shows nothing, or what of its file it leaves out, as `source.sizes`
+/// and `source.size_changed` report it (protocol 0.202).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SourceProblem {
+    /// Its last start failed: it shows nothing.
+    Failed(String),
+    /// It shows its file without some of it.
+    Partial(String),
+}
+
+impl SourceProblem {
+    /// The problem a source's `error` and `warning` say, the error first.
+    pub fn of(error: Option<&String>, warning: Option<&String>) -> Option<Self> {
+        match (error, warning) {
+            (Some(error), _) => Some(Self::Failed(error.clone())),
+            (None, Some(warning)) => Some(Self::Partial(warning.clone())),
+            (None, None) => None,
+        }
+    }
+
+    /// What it says.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Failed(text) | Self::Partial(text) => text,
+        }
+    }
+}
+
+/// Each source with a problem. Every other source is absent.
+pub type SourceProblems = HashMap<SourceId, SourceProblem>;
+
+/// The problems a `source.sizes` result reports.
+pub fn problems_of(sources: &[SourceSize]) -> SourceProblems {
+    sources
+        .iter()
+        .filter_map(|s| {
+            let problem = SourceProblem::of(s.error.as_ref(), s.warning.as_ref())?;
+            Some((s.source_id.clone(), problem))
+        })
+        .collect()
+}
+
 /// The objects a `source.sizes` result lists, for the models with two or more.
 pub fn objects_of(sources: &[SourceSize]) -> SourceObjects {
     sources
@@ -838,6 +880,9 @@ pub struct Studio {
     /// The named objects of each model source with two or more, as the engine last
     /// listed them: the Sources panel lists them under the model's item.
     pub objects: RwSignal<SourceObjects>,
+    /// Each source that failed to start, or shows its file only in part, as the engine
+    /// last reported it: Sources marks its row and the Inspector says why.
+    pub problems: RwSignal<SourceProblems>,
     /// The object of a model item the pointer is over in the Sources panel, by its
     /// index in [`Self::objects`]: the canvas shows that object's box.
     pub hovered_object: RwSignal<Option<(ItemId, usize)>>,
@@ -952,6 +997,7 @@ impl Studio {
             sizes: RwSignal::new(Sizes::new()),
             depths: RwSignal::new(SourceDepths::new()),
             objects: RwSignal::new(SourceObjects::new()),
+            problems: RwSignal::new(SourceProblems::new()),
             hovered_object: RwSignal::new(None),
             crop_mode: RwSignal::new(false),
             kinds: RwSignal::new(None),
@@ -1168,8 +1214,20 @@ impl Studio {
                 size,
                 depth,
                 objects,
+                error,
+                warning,
                 ..
             } => {
+                let problem = SourceProblem::of(error.as_ref(), warning.as_ref());
+                if self
+                    .problems
+                    .with_untracked(|p| p.get(source_id) != problem.as_ref())
+                {
+                    self.problems.update(|problems| match problem {
+                        Some(problem) => _ = problems.insert(source_id.clone(), problem),
+                        None => _ = problems.remove(source_id),
+                    });
+                }
                 let listed = objects.len() >= 2;
                 let same = self
                     .objects
@@ -1285,6 +1343,7 @@ impl Studio {
             Ok(QueryResult::SourceSizes { sources }) => {
                 self.depths.set(depths_of(&sources));
                 self.objects.set(objects_of(&sources));
+                self.problems.set(problems_of(&sources));
                 self.sizes.set(sizes_of(sources));
             }
             Ok(other) => self.report(&unexpected(other.name())),
@@ -1772,6 +1831,8 @@ mod tests {
             depth: Some(100),
             duration_ms: None,
             objects,
+            error: None,
+            warning: None,
         };
         let listed = objects_of(&[
             size("ship", vec![object("hull"), object("canopy")]),
@@ -1799,6 +1860,8 @@ mod tests {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
             SourceSize {
                 source_id: SourceId::new("dark"),
@@ -1806,6 +1869,8 @@ mod tests {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
         ]);
         assert_eq!(sizes.len(), 1, "a source with no size is left out");
