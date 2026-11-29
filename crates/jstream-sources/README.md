@@ -453,9 +453,11 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   so; a required extension it doesn't know names every one missing and those it reads;
   a buffer or image file that isn't there names the part, the file and where it must
   be. A cap error gives the value, the limit and `gltf::cap_hint()`, one place for what
-  to do about it; a texture that pushes the model over its memory says instead to set
-  the source's Texture size a step lower than it keeps now (`texture_hint`), or, at
-  512 px already, to shrink the file's textures. A URL is an error too.
+  to do about it: raise the limit in Settings › 3D rendering › 3D model limits, or make
+  the model smaller. Textures past four times the memory limit say instead to set the
+  source's Texture size a step lower than it keeps now or raise Model memory
+  (`texture_hint`), or, at 512 px already, to raise it or shrink the file's textures. A
+  URL is an error too.
   Sparse accessors are read, over their base view or zeros, their indices strictly
   increasing and below the accessor's count
   (`a_sparse_accessor_replaces_the_elements_it_names`). A
