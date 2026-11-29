@@ -841,13 +841,13 @@ that its next draw makes them again. A compositor that never ends a tick keeps t
 before.
 
 The devices this crate and every platform open take `jstream_platform::memory_hints`:
-wgpu's `MemoryUsage`, so the allocator's blocks stay at 64 MiB at most and a target
-larger than that, a multisampled or surface target among them, gets memory of its own,
-released when it is freed. Blocks freed by the 3D extras' targets can still be kept by
-textures made meanwhile: in `cargo xtask perf3d` on a Radeon 780M at 1080p, the process
-held about 1.4 GB more after the extras went off. Blocks of 8 to 16 MiB halved that,
-but cost 10 to 15 ms more CPU a frame with the extras on, so they are held back (#1905,
-ADR-0272;
+allocator blocks of 8 to 16 MiB, so a target larger than that, a multisampled or surface
+target among them, gets memory of its own, released when it is freed. Blocks freed by
+the 3D extras' targets can still be kept by textures made meanwhile, but small blocks
+keep little: in `cargo xtask perf3d` on a Radeon 780M at 1080p, wgpu's `MemoryUsage`
+(blocks of up to 64 MiB) left about 1.4 GB more held after the extras went off, and
+these blocks about 0.7 GB, with the same CPU and GPU time a frame
+([ADR-0277](../../docs/adr/0277-gpu-allocator-blocks-of-8-to-16-mib.md), ADR-0272;
 `the_device_suballocates_from_bounded_blocks`). Every `IDLE_TICKS` ticks `end_tick` logs the allocator's allocated
 and reserved bytes at `info` (`gpu memory`) when the reserve moved by 64 MiB or more,
 beside the bytes of the model targets the compositor keeps and of the caller's cache

@@ -417,6 +417,11 @@ true}` for one with neither a size nor an error when the wait ran out; it is omi
 when every one loaded. It is not `isError`, since the edit did apply and retrying it
 would change nothing. The instructions tell the agent to tell the user what failed and
 not to carry on as if it loaded. A failure is logged at `warn` with the source's ID.
+A web page's load isn't waited for (a `browser` source's `url` is no asset reference,
+and a page takes as long as its server does): the instructions tell the agent that a
+page that didn't load, or a video that stopped decoding, shows as its `error` in
+`source.sizes` once it fails, and to read it a few seconds after pointing a source at a
+page.
 A call whose `filter.add` or `filter.set_settings` edits name a file (a LUT, a mask:
 `filter_files`) waits the same way on `filter.assets` (protocol 0.205) until each file
 is `loaded` or `failed`, and its result gains `filter_loads`: `{path, error}` for one

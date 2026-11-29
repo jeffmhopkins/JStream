@@ -369,7 +369,9 @@ keyring or the macOS login Keychain; every request a page makes, navigations
 included, passes a request policy that allows only `http`, `https`, `ws`, `wss`,
 `data:`, `blob:`, `about:blank` and `about:srcdoc`, and `file:` only in a local page's
 own folder or below it, compared by name and again after resolving links; popups are not
-shown. The control server refuses a page's WebSocket upgrade, since its `Origin` is
+shown. When a page's main document load ends, the helper tells the engine only CEF's
+error code and the HTTP status, two numbers the engine turns into a sentence of its own
+(`crates/jstream-browser/src/load.rs`), never the URL or any text from the page. The control server refuses a page's WebSocket upgrade, since its `Origin` is
 foreign or `null`. On Linux and macOS the engine's line to the helper is a socket pair, which no
 other process can join, and pages' frames cross through a folder made fresh for each
 helper with mode 0700, which the engine reads only up to the size of the page it opened.
