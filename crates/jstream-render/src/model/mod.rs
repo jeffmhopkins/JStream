@@ -2426,14 +2426,10 @@ impl ModelRuntime {
         if let Some(under) = under {
             let lock = gpu.submit.clone();
             let submitting = lock.lock();
-            let mut encoder = gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("jstream-render-model-msaa-seed"),
-                });
+            let mut encoder = gpu.work_encoder("jstream-render-model-msaa-seed");
             self.seed
                 .record(gpu, &mut encoder, under, (&drawn.colour, samples));
-            gpu.submit_work(encoder.finish());
+            gpu.submit_work(encoder);
             drop(submitting);
         }
         Some(SharedMulti {
@@ -2455,11 +2451,7 @@ impl ModelRuntime {
     ) {
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-msaa-resolve"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-msaa-resolve");
         // Smoothed after (ADR-0265), the colour resolves into the pass's scratch target,
         // which the pass reads into `target`.
         if self.post != PostAntialiasing::Fxaa {
@@ -2475,7 +2467,7 @@ impl ModelRuntime {
         if let (Some((_, bind)), Some(layers)) = (&multi.drawn.surface, surface) {
             self.surface_resolve.record(&mut encoder, bind, layers);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
     }
 
@@ -3530,14 +3522,10 @@ impl ModelRuntime {
         }
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-smooth"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-smooth");
         self.smoothing
             .record_in_place(gpu, &mut encoder, self.post, (target.texture(), view));
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         target.mark_changed();
     }
@@ -3571,13 +3559,9 @@ impl ModelRuntime {
         let tick = kept.count;
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-velocity-clear"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-velocity-clear");
         let velocity = self.smoothing.velocity(gpu, &mut encoder, size);
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         (velocity, smooth::jitter(tick), tick)
     }
@@ -3597,18 +3581,14 @@ impl ModelRuntime {
         };
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-taa"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-taa");
         self.smoothing.record_temporal(
             gpu,
             &mut encoder,
             (target.texture(), view),
             (velocity, (key, tick), f32::from(history) / 100.0),
         );
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         target.mark_changed();
     }
