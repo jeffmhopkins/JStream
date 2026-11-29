@@ -816,13 +816,12 @@ impl Compositor {
     /// still holds from memory the allocator keeps in blocks a few live allocations pin.
     /// Backends without a suballocator report nothing.
     fn log_gpu_memory(&mut self) -> bool {
-        let step_env = std::env::var("JSTREAM_DIAG_STEP").ok().and_then(|v| v.parse::<u64>().ok());
-        let STEP: u64 = step_env.unwrap_or(64 << 20);
+        const STEP: u64 = 64 << 20;
         let Some(report) = self.gpu.device.generate_allocator_report() else {
             return false;
         };
         let reserved = report.total_reserved_bytes;
-        if self.logged_reserve.abs_diff(reserved) < STEP && std::env::var_os("JSTREAM_DIAG_BLOCKS").is_none() {
+        if self.logged_reserve.abs_diff(reserved) < STEP {
             return false;
         }
         self.logged_reserve = reserved;
@@ -840,15 +839,6 @@ impl Compositor {
             by_label = %by_label(&report.allocations, BY_LABEL_TOP),
             "gpu memory by allocation label"
         );
-        if std::env::var_os("JSTREAM_DIAG_BLOCKS").is_some() {
-            let c = self.gpu.device.get_internal_counters();
-            tracing::info!(enc = c.hal.command_encoders.read(), rp = c.hal.render_pipelines.read(), buffers = c.hal.buffers.read(), textures = c.hal.textures.read(), tex_mib = c.hal.texture_memory.read() >> 20, buf_mib = c.hal.buffer_memory.read() >> 20, bind_groups = c.hal.bind_groups.read(), "DIAG counters");
-            for (i, block) in report.blocks.iter().enumerate() {
-                let allocs = &report.allocations[block.allocations.clone()];
-                let used: u64 = allocs.iter().map(|a| a.size).sum();
-                tracing::info!(i, size_kib = block.size >> 10, used_kib = used >> 10, n = allocs.len(), labels = %by_label(allocs, 6), "DIAG block");
-            }
-        }
         true
     }
 
@@ -3401,7 +3391,6 @@ impl Compositor {
         if have_w >= width && have_h >= height {
             return;
         }
-        tracing::info!(width, height, have_w, have_h, "DIAG backdrop grows");
         let texture = texture(
             &self.gpu.device,
             "jstream-render-backdrop",
