@@ -1096,6 +1096,95 @@ fn many_models_share_one_depth_across_many_frames() {
     );
 }
 
+/// A cube placed at `geometry` in a framing camera's 3D scene, unlit, for the shared pass.
+fn shared_cube(cube: &super::GpuModel, geometry: ItemGeometry) -> SharedModel<'_> {
+    SharedModel {
+        draw: ModelDraw {
+            model: cube,
+            geometry,
+            camera: Some(SceneCamera::framing(canvas())),
+            lighting: Lighting::Unlit,
+            lights: None,
+            shadows: &[],
+            environment: None,
+            floor: None,
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        },
+        opacity: 1.0,
+        blend: crate::BlendMode::Normal,
+        reflects: false,
+    }
+}
+
+/// A model whose box lies wholly off the target can't reach it; one that only partly
+/// does, or has no camera, still can.
+#[test]
+fn a_model_off_the_target_is_told() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let at = |x: f32, y: f32| shared_cube(&cube, boxed(x, y, 30.0)).draw;
+    assert!(!super::off_target(&at(80.0, 50.0), &layer), "in the middle");
+    assert!(
+        !super::off_target(&at(-5.0, 50.0), &layer),
+        "half over the left edge"
+    );
+    assert!(
+        super::off_target(&at(-400.0, 50.0), &layer),
+        "far to the left"
+    );
+    assert!(super::off_target(&at(80.0, 600.0), &layer), "far below");
+    let flat = ModelDraw {
+        camera: None,
+        ..at(-400.0, 50.0)
+    };
+    assert!(
+        !super::off_target(&flat, &layer),
+        "a 2D placement isn't told"
+    );
+}
+
+/// The shared pass leaves out a model off its target and draws the rest as before; with
+/// every model off it, the target still holds none of an earlier frame's.
+#[test]
+fn the_shared_pass_leaves_out_a_model_off_its_target() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    fn shown(layer: &crate::Image) -> [Item<'_>; 1] {
+        [crate::tests::item(
+            layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )]
+    }
+    let both = [
+        shared_cube(&cube, boxed(80.0, 50.0, 30.0)),
+        shared_cube(&cube, boxed(-400.0, 50.0, 30.0)),
+    ];
+    compositor
+        .draw_shared_models(&layer, &both)
+        .expect("the models draw");
+    let shot = render(compositor, &shown(&layer));
+    assert_near(rgb(&shot, 80, 50), FRONT, (80, 50));
+    let off = [shared_cube(&cube, boxed(-400.0, 50.0, 30.0))];
+    compositor
+        .draw_shared_models(&layer, &off)
+        .expect("the pass draws");
+    let shot = render(compositor, &shown(&layer));
+    assert_near(rgb(&shot, 80, 50), [0, 0, 0], (80, 50));
+}
+
 /// ADR-0263: a card seen through the same camera tests the depth the shared pass wrote.
 /// A nearer model hides it. An item with no camera is not in that space.
 #[test]

@@ -1532,6 +1532,12 @@ impl Compositor {
             .expect("ensure_scene_depth just set it")
             .view
             .clone();
+        // A model whose box lies wholly off the target, or behind its viewer, shows
+        // nothing of itself here: it is left out of every step.
+        let seen: Vec<&SharedModel<'_>> = models
+            .iter()
+            .filter(|model| !crate::model::off_target(&model.draw, target))
+            .collect();
         let mut color_cleared = false;
         let mut depth_cleared = false;
         let step = |this: &mut Self,
@@ -1601,8 +1607,8 @@ impl Compositor {
         // A faded or additive item writes no depth, even where its materials are
         // opaque: a model behind it must still be shaded there (ADR-0263).
         let occludes =
-            |model: &&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
-        for model in models.iter().filter(occludes) {
+            |model: &&&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
+        for model in seen.iter().filter(occludes) {
             step(
                 self,
                 model,
@@ -1614,7 +1620,7 @@ impl Compositor {
             color_cleared = true;
             depth_cleared = true;
         }
-        for model in models.iter().filter(occludes) {
+        for model in seen.iter().filter(occludes) {
             step(
                 self,
                 model,
@@ -1626,7 +1632,7 @@ impl Compositor {
         }
         // Every transparent primitive, across models, far to near.
         let mut order: Vec<(f64, usize, usize)> = Vec::new();
-        for (index, model) in models.iter().enumerate() {
+        for (index, model) in seen.iter().enumerate() {
             let Some(camera) = model.draw.camera else {
                 continue;
             };
@@ -1662,7 +1668,7 @@ impl Compositor {
             let prims: Vec<usize> = order[run_at..run_end].iter().map(|bit| bit.2).collect();
             step(
                 self,
-                &models[model_index],
+                seen[model_index],
                 crate::model::SharePhase::Transparent,
                 Some(&prims),
                 !keep_color && !color_cleared,
@@ -1671,6 +1677,19 @@ impl Compositor {
             color_cleared = true;
             depth_cleared = true;
             run_at = run_end;
+        }
+        // Every model was off the target: one step that draws nothing still clears
+        // what the first step would have, so no earlier frame's models stay there.
+        if !depth_cleared && seen.len() < models.len() {
+            step(
+                self,
+                &models[0],
+                crate::model::SharePhase::Transparent,
+                Some(&[]),
+                !keep_color,
+                true,
+            )?;
+            depth_cleared = true;
         }
         if let Some(layers) = surface {
             // No step drew, so none cleared the buffer: it holds no surface.
