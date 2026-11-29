@@ -287,7 +287,8 @@ Contents:
   `FakeMediaDecoders` (a path registered with `add` plays a `FakeClip`, synthetic RGBA
   frames whose colour tells them apart, seeking to the key frame before as a real
   decoder does, and with a `FakeAudio` blocks of one level each, which tells them
-  apart; any other path is `Unsupported`, and nothing is read from disk; its `stats`
+  apart; any other path is `Unsupported`, and nothing is read from disk; `fail_after`
+  makes a path's later opens fail to decode after so many frames, as a damaged file does; its `stats`
   count opens, seeks, frames and audio blocks),
   `MemoryKeyStore` (an in-memory `StreamKeyStore` that can be made to fail),
   `MemoryTokenStore` (the same for `OAuthTokenStore`, apart from any key store),

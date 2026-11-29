@@ -403,6 +403,33 @@ fn files_it_cant_play_are_errors() {
 }
 
 #[test]
+fn a_file_that_stops_decoding_says_why() {
+    let (dir, fake) = setup("stops", clip());
+    fake.fail_after(dir.join("clip.mp4").canonicalize().expect("the file"), 3);
+    let mut source = create(
+        &ctx(&dir, &fake),
+        &settings(Some("clip.mp4"), false, 1.0, true),
+    )
+    .expect("it opens: the damage is further in");
+    assert_eq!(source.failure(), None, "nothing has failed yet");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let shown_err = loop {
+        if let Err(e) = source.frame(ms(200)) {
+            break e;
+        }
+        assert!(Instant::now() < deadline, "the decoder never failed");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert!(matches!(&shown_err, SourceError::Decode { path, .. } if path == "clip.mp4"));
+    let why = source
+        .failure()
+        .expect("the failure, for the Sources badge");
+    assert!(why.contains("clip.mp4"), "{why}");
+    assert!(why.contains("it stopped playing"), "{why}");
+    assert!(why.contains("the file's data is damaged"), "{why}");
+}
+
+#[test]
 fn frames_past_the_limits_are_refused() {
     let (dir, fake) = setup("limits", clip());
     let file = settings(Some("clip.mp4"), true, 1.0, true);

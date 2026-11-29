@@ -1286,7 +1286,9 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   waits a few seconds for it and lists in `source_loads` each that failed, with the
   engine's reason, loaded in part or is still loading; a call that points a video
   filter at a file does the same in `filter_loads`
-  ([jstream-mcp › Design](../crates/jstream-mcp/README.md#design)).
+  ([jstream-mcp › Design](../crates/jstream-mcp/README.md#design)). A web page isn't
+  waited for: the instructions tell the agent that a page that didn't load shows as its
+  `error` in `source.sizes`, and to read it before saying the page shows.
 - **Schema size:** the goal is progressive discovery. Tools list only their op names, and
   `describe_api` returns detailed schemas on demand, so the agent's context stays small.
   Part of this is built: each group tool carries its own ops' full schemas, but where an
