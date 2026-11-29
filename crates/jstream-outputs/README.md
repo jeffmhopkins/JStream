@@ -19,15 +19,18 @@ Layer-4 stream outputs ([ARCH › Crate map](../../docs/ARCHITECTURE.md#crate-ma
 first piece is an **RTMP and RTMPS publish client** in the `rtmp` module, written in Rust
 as [ADR-0140](../../docs/adr/0140-source-types-and-decoding-scope-v3.md) requires and needed for the
 generic RTMP/RTMPS output of [ADR-0058](../../docs/adr/0058-youtube-sign-in-with-a-jstream-client.md). The
-second is the **recording file sink** in the `record` module (below). The `Output` trait
+second is the **recording file sink** in the `record` module (below). The third is the
+**cast output's sockets** in the `cast` module ([Cast output](#cast)). The `Output` trait
 comes later. The virtual-camera output is not here: it runs in `jstream-core`'s runtime
 ([jstream-core › Runtime](../jstream-core/README.md#runtime)). Its JStream dependencies are `jstream-media`
-(for `MediaTime` and `Packet`) and the layer-2 `jstream-mux`, whose public `amf0` codec
+(for `MediaTime` and `Packet`), the layer-2 `jstream-mux`, whose public `amf0` codec
 and `flv::to_ms` conversion the client uses, and whose `fmp4` muxer the recorder
-uses. Its third-party dependencies are `thiserror`, `tracing` for logging
+uses, and the layer-0 `jstream-cast`, whose formats and sender session the `cast` module
+moves bytes for. Its third-party dependencies are `thiserror`, `tracing` for logging
 ([R-RS-005](../../docs/RULES.md#R-RS-005)), and for TLS `rustls` (with the `ring` provider, per
-[R-DEP-006](../../docs/RULES.md#R-DEP-006)) and `rustls-native-certs`. Tests also use
-`rcgen` to generate certificates.
+[R-DEP-006](../../docs/RULES.md#R-DEP-006)) and `rustls-native-certs`, and `getrandom` for
+the cast stream's random path. Tests also use `rcgen` to generate certificates and
+`serde_json` to read a fake Cast device's messages.
 
 **What the client does.** The RTMP layer only carries bytes: callers hand it
 already-built FLV tag bodies and millisecond timestamps. Building those bodies (FLV
@@ -245,6 +248,48 @@ check misses, stands in for a file that appears after the check, so the race is
 tested deterministically); a rejected packet leaves the recording going. A writer
 that fails on demand checks that a full disk is `DiskFull` and other write or sync failures `Write`, that each ends the recording, and
 that every fragment is synced.
+
+<a id="cast"></a>
+## Cast output
+<!-- @section
+covers = ["crates/jstream-outputs/src/cast/**"]
+depends_on = ["docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md", "docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md", "crates/jstream-cast/README.md#purpose"]
+-->
+
+The `cast` module is the I/O for the cast output
+([ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)), within
+the posture [ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md) set.
+The formats and the sender session are `jstream-cast`'s
+([jstream-cast › Purpose](../jstream-cast/README.md#purpose)). Everything runs on plain
+threads with blocking sockets, as the RTMP client does.
+
+- `discover`: `scan` sends the one-shot `_googlecast._tcp` query from an ordinary UDP
+  port once a second until its timeout and returns the devices that answered, one per
+  ID, sorted by name; `find` returns as soon as the device with a given ID answers, or
+  `CastError::NotFound`. A failed send (no route to the group) finds nothing rather than
+  failing.
+- `server`: `MediaServer::start(bind, device, window)` makes the 128-bit token, binds a
+  listener on `bind` with a system-picked port and serves the shared `LiveWindow` on a
+  thread until it is dropped. A connection from any address but `device` is closed
+  unread; at most 8 are served at once, each on its own thread with a 15 s read and
+  write timeout. A request head (at most 8 KiB) must be HTTP/1.1 or 1.0 `GET` or `HEAD`
+  with exactly one `Host`, naming the server's own address and port, and no body, under
+  `/<token>/`; it is answered with 200 and the window's body (`Cache-Control: no-cache`,
+  `Access-Control-Allow-Origin: *`), or 400, 404 or 405 with nothing from the stream,
+  which also closes the connection. 200s keep the connection alive unless the request
+  says `close` or is HTTP/1.0 without `keep-alive`. `playlist_url` is the URL to hand
+  the device. `local_addr_toward` is the engine's address on the route to the device,
+  found by connecting a UDP socket, which sends nothing.
+- `channel`: `CastLink::open` connects TCP to the device (5 s), runs the TLS handshake
+  (rustls on `ring`, TLS 1.3 or 1.2) with a verifier that accepts the device's
+  certificate unchecked but verifies the handshake signature with it, sends the
+  session's `CONNECT` and `LAUNCH`, and leaves a thread reading the channel in 250 ms
+  slices, handing each message to the `Session`, ticking it, and writing what it
+  returns. The thread ends when the session ends, when the device closes or the channel
+  fails (`EndReason::Closed`), or on `stop`, which sends the session's `STOP` and
+  `CLOSE`s and a TLS close before it joins. `state` is the session's state as last
+  seen. A test runs the whole cast against a fake device: a TLS server with an `rcgen`
+  certificate that launches the app and plays on `LOAD`.
 
 <a id="open-questions"></a>
 ## Open questions
