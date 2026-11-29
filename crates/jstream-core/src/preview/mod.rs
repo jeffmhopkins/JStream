@@ -95,13 +95,14 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use futures_core::Stream;
-use jstream_encode::{SessionOptions, Subscription, VideoInput, VideoSession};
+use jstream_encode::{SessionOptions, Subscription, VideoInput, VideoPath, VideoSession};
 use jstream_media::{
     Codec, ColorInfo, ColorRange, ColorSpace, FrameSize, MediaTime, PixelFormat, Plane, Rounding,
     Timebase, VideoFrame, VideoFrameInfo,
 };
 use jstream_platform::{
-    CodecRole, Codecs, HardwarePreference, RateControl, VideoEncoderConfig, VideoSurface,
+    CodecRole, Codecs, GpuContext, HardwarePreference, RateControl, VideoEncoderConfig,
+    VideoSurface,
 };
 use jstream_protocol::{
     BinaryFrame, BinaryHeader, KeyframeGate, PreviewCodec, PreviewSettings, ProfileStream,
@@ -115,7 +116,7 @@ use crate::chain::Chains;
 use crate::lock;
 use crate::profile::{self, DrawMeter, StreamGuard, StreamMeter, StreamRegistry, StreamTotals};
 use crate::runtime::{
-    CaptureBackends, PictureOutput, Program, RenderCaptures, RenderSnapshot, SharedGpu,
+    CaptureBackends, GpuClaim, PictureOutput, Program, RenderCaptures, RenderSnapshot, SharedGpu,
     output_size, picture_queue, spawn_captures,
 };
 use crate::snapshot::{self, CaptureKey, Captures, GpuKey, LiveParams, NoCaptures, Shot};
@@ -770,9 +771,11 @@ impl Work {
 
 impl H264 {
     /// Opens the platform's H.264 encoder at `width` × `height`, as `hardware` says,
-    /// for frames pushed in `input_format`.
+    /// for frames pushed in `input_format`, or for the GPU frames of `context` when the
+    /// platform has an encoder that takes them there ([`VideoSession::open_on`]).
     fn open(
         codecs: &dyn Codecs,
+        context: Option<&GpuContext>,
         (width, height): (u32, u32),
         fps: u32,
         input_format: PixelFormat,
@@ -802,7 +805,7 @@ impl H264 {
             subscriber_capacity: BINARY_BUFFER * 2,
             ..SessionOptions::default()
         };
-        let session = VideoSession::open(codecs, config, options)
+        let session = VideoSession::open_on(codecs, context, config, options)
             .map_err(|err| format!("opening the H.264 encoder: {err}"))?;
         let input = session.input();
         let packets = session.subscribe();
@@ -1045,7 +1048,19 @@ impl SharedEncode {
     fn show(&self, stage: &Program, scene: Option<SceneId>) {
         let mut cut = lock(&self.cut);
         cut.store(true, Ordering::Release);
-        *cut = stage.attach_preview(self.size, self.divisor, scene.clone(), self.session.input());
+        // A session on the GPU path takes only encode targets, so its new tap claims the
+        // context as its first did. Its old tap keeps the render thread there until the
+        // new one is added, so the claim is there to have.
+        let gpu = (*self.session.path() == VideoPath::Gpu)
+            .then(|| stage.claim_context().map(|(claim, _)| claim))
+            .flatten();
+        *cut = stage.attach_preview(
+            self.size,
+            self.divisor,
+            scene.clone(),
+            self.session.input(),
+            gpu,
+        );
         *lock(&self.scene) = scene;
         self.session.request_keyframe();
     }
@@ -1118,19 +1133,50 @@ impl SharedEncodes {
     }
 }
 
+/// A staged stream's H.264 encoder as [`open_staged_h264`] opened it.
+struct StagedH264 {
+    h264: H264,
+    /// The stage's hardware session, while the encoder is a hardware one.
+    hardware: Option<HardwareTaken>,
+    /// The claim on the stage's GPU context, while the encoder takes its GPU frames
+    /// ([`VideoPath::Gpu`]): the render thread's tap then gets its encode targets.
+    gpu: Option<GpuClaim>,
+}
+
 /// Opens a staged stream's H.264 encoder: on hardware while `slot` is free, falling back
 /// to software when no hardware encoder opens, or in software while another stream holds
 /// the slot. The slot stays taken while the session is a hardware one.
+///
+/// A hardware encoder opens on `gpu`'s context when the platform has one that takes GPU
+/// frames there, as an output's does (ADR-0217): the stage then converts the picture into
+/// the encoder's encode targets on the GPU, with no readback and no CPU copy (#1831).
+/// The claim is kept only while it does; a software encoder always takes CPU frames.
 fn open_staged_h264(
     codecs: &dyn Codecs,
     size: (u32, u32),
     fps: u32,
     format: PixelFormat,
     slot: &HardwareSlot,
-) -> Result<(H264, Option<HardwareTaken>), String> {
+    gpu: Option<(GpuClaim, &GpuContext)>,
+) -> Result<StagedH264, String> {
+    let (claim, context) = gpu.unzip();
     if let Some(taken) = slot.take() {
-        match H264::open(codecs, size, fps, format, HardwarePreference::Prefer) {
-            Ok(h264) if h264.session.info().codec.hardware => return Ok((h264, Some(taken))),
+        match H264::open(
+            codecs,
+            context,
+            size,
+            fps,
+            format,
+            HardwarePreference::Prefer,
+        ) {
+            Ok(h264) if h264.session.info().codec.hardware => {
+                let gpu = claim.filter(|_| *h264.session.path() == VideoPath::Gpu);
+                return Ok(StagedH264 {
+                    h264,
+                    hardware: Some(taken),
+                    gpu,
+                });
+            }
             // `Prefer` fell back to software inside the platform: the slot is free again.
             // A software encoder keeps the software cap, which only a rate above 1080p30
             // reaches: such a session opens again, in software.
@@ -1138,7 +1184,11 @@ fn open_staged_h264(
                 if preview_kbps(size, fps, MAX_HARDWARE_H264_KBPS)
                     == preview_kbps(size, fps, MAX_H264_KBPS) =>
             {
-                return Ok((h264, None));
+                return Ok(StagedH264 {
+                    h264,
+                    hardware: None,
+                    gpu: None,
+                });
             }
             Ok(h264) => drop(h264),
             // Linux's `Prefer` has no software fallback when VA-API refuses. A platform
@@ -1150,7 +1200,11 @@ fn open_staged_h264(
             ),
         }
     }
-    H264::open(codecs, size, fps, format, HardwarePreference::Avoid).map(|h264| (h264, None))
+    H264::open(codecs, None, size, fps, format, HardwarePreference::Avoid).map(|h264| StagedH264 {
+        h264,
+        hardware: None,
+        gpu: None,
+    })
 }
 
 /// The format the program stage's render thread pushes a preview's pictures of `size`
@@ -1190,19 +1244,34 @@ impl Staged {
                 (session, packets)
             }
             None => {
-                let (
-                    H264 {
+                let format = staged_format(size);
+                // Only NV12 has encode targets: an odd size stays on CPU frames.
+                let context = (format == PixelFormat::Nv12)
+                    .then(|| stage.claim_context())
+                    .flatten();
+                let StagedH264 {
+                    h264: H264 {
                         session, packets, ..
                     },
                     hardware,
-                ) = open_staged_h264(
+                    gpu,
+                } = open_staged_h264(
                     codecs,
                     (size.width(), size.height()),
                     fps,
-                    staged_format(size),
+                    format,
                     slot,
+                    context,
                 )?;
-                let cut = stage.attach_preview(size, divisor, scene.clone(), session.input());
+                if gpu.is_some() {
+                    tracing::info!(
+                        encoder = %session.info().codec.name,
+                        width = size.width(),
+                        height = size.height(),
+                        "the preview's encoder takes GPU frames"
+                    );
+                }
+                let cut = stage.attach_preview(size, divisor, scene.clone(), session.input(), gpu);
                 let session = Arc::new(SharedEncode {
                     session,
                     scene: Mutex::new(scene.clone()),
@@ -2311,6 +2380,7 @@ fn open_h264(stream: &PreviewStream, work: &mut Work, size: FrameSize) -> Result
     // This thread pushes the RGBA8 it read back itself.
     let mut h264 = H264::open(
         codecs.as_ref(),
+        None,
         (size.width(), size.height()),
         stream.settings.fps,
         PixelFormat::Rgba8,
@@ -2610,7 +2680,10 @@ mod hardware_tests {
         codecs: &HardwareCodecs,
         slot: &HardwareSlot,
     ) -> (super::H264, Option<super::HardwareTaken>) {
-        open_staged_h264(codecs, (640, 360), 30, PixelFormat::Nv12, slot).expect("opens")
+        let staged =
+            open_staged_h264(codecs, (640, 360), 30, PixelFormat::Nv12, slot, None).expect("opens");
+        assert!(staged.gpu.is_none(), "no context, no GPU frames");
+        (staged.h264, staged.hardware)
     }
 
     /// A staged preview encodes on the hardware encoder rather than a software one that
@@ -2683,6 +2756,7 @@ mod hardware_tests {
         let output = || {
             super::H264::open(
                 &codecs,
+                None,
                 (1280, 720),
                 30,
                 PixelFormat::Nv12,
