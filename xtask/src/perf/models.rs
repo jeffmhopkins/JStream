@@ -29,7 +29,7 @@ use super::{BASE, RECORDING, Run};
 
 const USAGE: &str = "usage: cargo xtask perf3d [--models <10-50>] [--seconds <n>] [--settle <n>] \
 [--release-wait <n>] [--canvas <w>x<h>] [--openh264 <library>] [--out <dir>] \
-[--check [--baseline <file>]] [--write-baseline <file>] [--no-build] [--debug]";
+[--check [--baseline <file>]] [--write-baseline <file>] [--each-extra] [--no-build] [--debug]";
 
 /// The models the scene holds unless `--models` says otherwise.
 const DEFAULT_MODELS: u32 = 24;
@@ -65,6 +65,7 @@ struct Options {
     write_baseline: Option<PathBuf>,
     build: bool,
     release: bool,
+    each_extra: bool,
 }
 
 fn parse(args: &[String]) -> Result<Options> {
@@ -81,6 +82,7 @@ fn parse(args: &[String]) -> Result<Options> {
         write_baseline: None,
         build: true,
         release: true,
+        each_extra: false,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -121,8 +123,12 @@ fn parse(args: &[String]) -> Result<Options> {
             "--write-baseline" => o.write_baseline = Some(value()?.into()),
             "--no-build" => o.build = false,
             "--debug" => o.release = false,
+            "--each-extra" => o.each_extra = true,
             _ => bail!("unknown argument `{arg}`\n{USAGE}"),
         }
+    }
+    if o.each_extra && (o.check || o.write_baseline.is_some()) {
+        bail!("--each-extra measures states no baseline has\n{USAGE}");
     }
     if o.baseline.is_some() && !o.check {
         bail!("--baseline needs --check\n{USAGE}");
@@ -135,8 +141,9 @@ fn parse(args: &[String]) -> Result<Options> {
 struct State {
     name: &'static str,
     about: &'static str,
-    /// Shadows, floor reflections, reflection probes and screen-space reflections.
-    extras: bool,
+    /// Which of the extras are on: [`SHADOWS`], [`FLOOR`], [`PROBE`] and [`SSR`], or
+    /// [`ALL`] of them.
+    extras: u8,
     samples: u32,
     few: bool,
     /// Waits `--release-wait` first, so what the compositor keeps for itself and lets
@@ -147,6 +154,77 @@ struct State {
     warm: bool,
 }
 
+/// Shadows, in [`State::extras`].
+const SHADOWS: u8 = 1;
+/// Floor reflections.
+const FLOOR: u8 = 2;
+/// Reflection probes.
+const PROBE: u8 = 4;
+/// Screen-space reflections.
+const SSR: u8 = 8;
+/// Every extra.
+const ALL: u8 = SHADOWS | FLOOR | PROBE | SSR;
+
+/// The states `--each-extra` measures instead of [`STATES`]: 4x anti-aliasing with the
+/// extras off, each extra on by itself, and all of them, so each extra's cost reads as
+/// its row's GPU time less `aa4`'s. No baseline judges them.
+const EACH_EXTRA: [State; 6] = [
+    State {
+        name: "aa4",
+        about: "extras off, 4x anti-aliasing",
+        extras: 0,
+        samples: 4,
+        few: false,
+        after: false,
+        warm: false,
+    },
+    State {
+        name: "shadows",
+        about: "shadows alone, 4x anti-aliasing",
+        extras: SHADOWS,
+        samples: 4,
+        few: false,
+        after: false,
+        warm: true,
+    },
+    State {
+        name: "floor",
+        about: "floor reflection alone, 4x anti-aliasing",
+        extras: FLOOR,
+        samples: 4,
+        few: false,
+        after: false,
+        warm: true,
+    },
+    State {
+        name: "probe",
+        about: "reflection probe alone, 4x anti-aliasing",
+        extras: PROBE,
+        samples: 4,
+        few: false,
+        after: false,
+        warm: true,
+    },
+    State {
+        name: "ssr",
+        about: "screen-space reflections alone, 4x anti-aliasing",
+        extras: SSR,
+        samples: 4,
+        few: false,
+        after: false,
+        warm: true,
+    },
+    State {
+        name: "full",
+        about: "shadows, floor reflection, probe and SSR on, 4x anti-aliasing",
+        extras: ALL,
+        samples: 4,
+        few: false,
+        after: false,
+        warm: true,
+    },
+];
+
 /// The states, measured in this order. Memory the extras held and didn't give back
 /// shows as growth from `bare` to `bare_after`; memory each cycle of them leaks, as
 /// growth again from `bare_after` to `bare_again`, while what an allocator keeps once
@@ -155,7 +233,7 @@ const STATES: [State; 9] = [
     State {
         name: "bare",
         about: "every 3D extra off, no anti-aliasing",
-        extras: false,
+        extras: 0,
         samples: 1,
         few: false,
         after: false,
@@ -164,7 +242,7 @@ const STATES: [State; 9] = [
     State {
         name: "aa2",
         about: "extras off, 2x anti-aliasing",
-        extras: false,
+        extras: 0,
         samples: 2,
         few: false,
         after: false,
@@ -173,7 +251,7 @@ const STATES: [State; 9] = [
     State {
         name: "aa4",
         about: "extras off, 4x anti-aliasing (the default)",
-        extras: false,
+        extras: 0,
         samples: 4,
         few: false,
         after: false,
@@ -182,7 +260,7 @@ const STATES: [State; 9] = [
     State {
         name: "aa8",
         about: "extras off, 8x anti-aliasing (or the most the GPU draws)",
-        extras: false,
+        extras: 0,
         samples: 8,
         few: false,
         after: false,
@@ -191,7 +269,7 @@ const STATES: [State; 9] = [
     State {
         name: "full",
         about: "shadows, floor reflection, probe and SSR on, 4x anti-aliasing",
-        extras: true,
+        extras: ALL,
         samples: 4,
         few: false,
         after: false,
@@ -200,7 +278,7 @@ const STATES: [State; 9] = [
     State {
         name: "full_few",
         about: "as full, with only 8 models shown",
-        extras: true,
+        extras: ALL,
         samples: 4,
         few: true,
         after: false,
@@ -209,7 +287,7 @@ const STATES: [State; 9] = [
     State {
         name: "bare_after",
         about: "as bare again, after the release wait",
-        extras: false,
+        extras: 0,
         samples: 1,
         few: false,
         after: true,
@@ -218,7 +296,7 @@ const STATES: [State; 9] = [
     State {
         name: "full_again",
         about: "as full again: a second cycle of the extras",
-        extras: true,
+        extras: ALL,
         samples: 4,
         few: false,
         after: false,
@@ -227,7 +305,7 @@ const STATES: [State; 9] = [
     State {
         name: "bare_again",
         about: "as bare_after, after the second cycle",
-        extras: false,
+        extras: 0,
         samples: 1,
         few: false,
         after: true,
@@ -241,10 +319,10 @@ const STATES: [State; 9] = [
 fn rendering(state: &State) -> Value {
     json!({
         "type": "studio.set_rendering",
-        "shadows": state.extras,
-        "floor_reflections": state.extras,
-        "reflection_probes": state.extras,
-        "screen_space_reflections": state.extras,
+        "shadows": state.extras & SHADOWS != 0,
+        "floor_reflections": state.extras & FLOOR != 0,
+        "reflection_probes": state.extras & PROBE != 0,
+        "screen_space_reflections": state.extras & SSR != 0,
         "screen_space_steps": 16,
         "model_antialiasing": state.samples,
         "model_resolution": 100,
@@ -452,7 +530,8 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
     let logs = run_dir.join("logs");
     let mut rows = Vec::new();
     let mut few = false;
-    for state in &STATES {
+    let states: &[State] = if o.each_extra { &EACH_EXTRA } else { &STATES };
+    for state in states {
         eprintln!("xtask perf3d: {}", state.name);
         if state.few != few {
             run.mcp.batch(&visibility(o.models, state.few))?;
@@ -1184,5 +1263,28 @@ mod tests {
         assert!(parse(&a(&["--models", "60"])).is_err());
         assert!(parse(&a(&["--baseline", "b.toml"])).is_err());
         assert!(parse(&a(&["--nope"])).is_err());
+        assert!(parse(&a(&["--each-extra"])).expect("ok").each_extra);
+        assert!(parse(&a(&["--each-extra", "--check"])).is_err());
+    }
+
+    #[test]
+    fn each_extra_turns_on_one_extra_a_state() {
+        let on = |s: &State| {
+            let r = rendering(s);
+            [
+                "shadows",
+                "floor_reflections",
+                "reflection_probes",
+                "screen_space_reflections",
+            ]
+            .map(|k| r[k] == true)
+        };
+        let alone: Vec<_> = EACH_EXTRA[1..5].iter().map(on).collect();
+        for (i, flags) in alone.iter().enumerate() {
+            assert_eq!(flags.iter().filter(|f| **f).count(), 1, "{i}");
+            assert!(flags[i]);
+        }
+        assert_eq!(on(&EACH_EXTRA[0]), [false; 4]);
+        assert_eq!(on(&EACH_EXTRA[5]), [true; 4]);
     }
 }
