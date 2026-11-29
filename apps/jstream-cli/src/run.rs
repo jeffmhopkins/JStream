@@ -582,6 +582,22 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
             writeln!(out, "rev {rev}")?;
             write_sources(out, "", sources)?;
         }
+        QueryResult::SourceSizes { sources } => {
+            for source in sources {
+                write!(out, "{}", source.source_id)?;
+                match source.size {
+                    Some(size) => write!(out, " {}x{}", size.width, size.height)?,
+                    None => write!(out, " no size")?,
+                }
+                writeln!(out)?;
+                if let Some(error) = &source.error {
+                    writeln!(out, "  FAILED: {error}")?;
+                }
+                if let Some(warning) = &source.warning {
+                    writeln!(out, "  warning: {warning}")?;
+                }
+            }
+        }
         QueryResult::CaptureTargets { targets } => {
             if targets.is_empty() {
                 writeln!(out, "nothing to capture")?;

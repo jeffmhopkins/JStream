@@ -3996,6 +3996,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    error: None,
+                    warning: None,
                 },
                 SourceSize {
                     source_id: SourceId::new("mic"),
@@ -4003,6 +4005,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    error: None,
+                    warning: None,
                 },
                 SourceSize {
                     source_id: SourceId::new("teapot"),
@@ -4024,6 +4028,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                             max: [0.55, 0.25, 0.7],
                         },
                     ],
+                    error: None,
+                    warning: None,
                 },
                 SourceSize {
                     source_id: SourceId::new("intro"),
@@ -4034,6 +4040,39 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: Some(12_480),
                     objects: Vec::new(),
+                    error: None,
+                    warning: None,
+                },
+                SourceSize {
+                    source_id: SourceId::new("ship"),
+                    size: None,
+                    depth: None,
+                    duration_ms: None,
+                    objects: Vec::new(),
+                    error: Some(
+                        "asset `models/ship.fbx` is not a model JStream can draw: it is an \
+                         FBX file, not glTF. The model source reads glTF 2.0 only: a .glb \
+                         file, or a .gltf file with its .bin and image files beside it. \
+                         Export or convert the model to .glb (most 3D tools, Blender among \
+                         them, export glTF 2.0)."
+                            .into(),
+                    ),
+                    warning: None,
+                },
+                SourceSize {
+                    source_id: SourceId::new("rig"),
+                    size: Some(PixelSize {
+                        width: 512,
+                        height: 512,
+                    }),
+                    depth: Some(512),
+                    duration_ms: None,
+                    objects: Vec::new(),
+                    error: None,
+                    warning: Some(
+                        "The file's morph targets are not drawn: JStream doesn't read them."
+                            .into(),
+                    ),
                 },
             ],
         },
@@ -4915,6 +4954,8 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        error: None,
+        warning: None,
     });
     events.push(Event::SourceSizeChanged {
         source_id: SourceId::new("window"),
@@ -4922,6 +4963,17 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        error: None,
+        warning: None,
+    });
+    events.push(Event::SourceSizeChanged {
+        source_id: SourceId::new("ship"),
+        size: None,
+        depth: None,
+        duration_ms: None,
+        objects: Vec::new(),
+        error: Some("asset `models/ship.glb` could not be read: no file is there (it may have been moved, renamed or deleted)".into()),
+        warning: None,
     });
     events.push(Event::SourceSizeChanged {
         source_id: SourceId::new("theme"),
@@ -4932,6 +4984,8 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: Some(184_000),
         objects: Vec::new(),
+        error: None,
+        warning: None,
     });
     events.push(Event::SourceSizeChanged {
         source_id: SourceId::new("teapot"),
@@ -4946,6 +5000,8 @@ pub(crate) fn events() -> Vec<Event> {
             min: [0.0, 0.0, 0.0],
             max: [1.0, 1.0, 1.0],
         }],
+        error: None,
+        warning: None,
     });
     events.push(Event::YoutubeStats {
         stats: AudienceStatsInfo {

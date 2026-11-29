@@ -41,6 +41,8 @@ fn changed(id: &str, size: Option<PixelSize>) -> Event {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        error: None,
+        warning: None,
     }
 }
 
@@ -89,6 +91,8 @@ fn sizes_follow_live_sources_stored_frames_and_deletes() {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
             SourceSize {
                 source_id: SourceId::new("spare"),
@@ -96,6 +100,8 @@ fn sizes_follow_live_sources_stored_frames_and_deletes() {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
             SourceSize {
                 source_id: SourceId::new("webcam"),
@@ -103,6 +109,8 @@ fn sizes_follow_live_sources_stored_frames_and_deletes() {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
         ]
     );
@@ -201,6 +209,8 @@ fn a_model_reports_its_depth_beside_its_size() {
                 depth: Some(512),
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
             SourceSize {
                 source_id: SourceId::new("fill"),
@@ -208,6 +218,8 @@ fn a_model_reports_its_depth_beside_its_size() {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
         ]
     );
@@ -218,6 +230,8 @@ fn a_model_reports_its_depth_beside_its_size() {
             depth: Some(512),
             duration_ms: None,
             objects: Vec::new(),
+            error: None,
+            warning: None,
         }),
         "the model's first size carries its depth"
     );
@@ -256,4 +270,187 @@ fn a_models_objects_are_fractions_of_its_box() {
     assert_eq!(listed[0].max, [0.5, 1.0, 1.0]);
     assert_eq!(listed[1].min, [1.0, 0.5, 0.5]);
     assert!(crate::engine::model_objects(&None).is_empty());
+}
+
+/// A model source pointed at `path`, by its absolute path.
+fn model(id: &str, path: &std::path::Path) -> Edit {
+    Edit::SourceCreate {
+        source_id: SourceId::new(id),
+        name: id.into(),
+        kind: SourceKind::Builtin {
+            kind: "model".into(),
+        },
+        settings: Settings(
+            [(
+                "file".to_owned(),
+                json!({"type": "asset", "root": "absolute", "path": path.to_string_lossy()}),
+            )]
+            .into_iter()
+            .collect(),
+        ),
+        duplicated_from: None,
+    }
+}
+
+/// A file that fails to load is never only a log line: `source.sizes` and
+/// `source.size_changed` say why, naming the file (protocol 0.202), and a fix clears it.
+#[test]
+fn a_source_whose_file_fails_to_load_reports_why() {
+    let dir = std::env::temp_dir().join(format!("jstream-core-failed-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("made");
+    let fbx = dir.join("ship.glb");
+    std::fs::write(&fbx, b"Kaydara FBX Binary  \0").expect("written");
+    let missing = dir.join("gone.glb");
+    let engine = Engine::new();
+    let control = connected(&engine);
+    let mut events = control.events();
+    batch(
+        &control,
+        edits(vec![model("ship", &fbx), model("gone", &missing)]),
+    )
+    .expect("created: the engine checks the file when it starts the source");
+    assert!(engine.settle_sources(), "the sources were built in time");
+
+    let reported = sizes(&control);
+    let error = |id: &str| {
+        reported
+            .iter()
+            .find(|s| s.source_id.as_str() == id)
+            .and_then(|s| s.error.clone())
+            .unwrap_or_default()
+    };
+    let ship = error("ship");
+    assert!(ship.contains("ship.glb"), "names the file: {ship}");
+    assert!(ship.contains("it is an FBX file, not glTF"), "{ship}");
+    assert!(ship.contains("glTF 2.0"), "says what it reads: {ship}");
+    let gone = error("gone");
+    assert!(gone.contains("gone.glb"), "{gone}");
+    assert!(gone.contains("no file is there"), "{gone}");
+
+    let announced = size_events(drain(&mut events));
+    for id in ["ship", "gone"] {
+        assert!(
+            announced.iter().any(|event| matches!(
+                event,
+                Event::SourceSizeChanged { source_id, error: Some(_), .. } if source_id.as_str() == id
+            )),
+            "{id}'s failure is announced: {announced:?}"
+        );
+    }
+
+    // Pointing it at a shape starts it again, and the error goes.
+    batch(
+        &control,
+        edits(vec![Edit::SourceSetSettings {
+            source_id: SourceId::new("ship"),
+            patch: Settings([("shape".to_owned(), json!("cube"))].into_iter().collect()),
+        }]),
+    )
+    .expect("set");
+    // At once, before the new build is back: the old file's error is gone, so a caller
+    // waiting on the fix doesn't read it as the fix failing (#1877 review B2).
+    let pending = sizes(&control);
+    let ship = pending
+        .iter()
+        .find(|s| s.source_id.as_str() == "ship")
+        .expect("listed");
+    assert_eq!(ship.error, None, "cleared as the rebuild is queued");
+    assert!(engine.settle_sources(), "rebuilt in time");
+    let after = sizes(&control);
+    let ship = after
+        .iter()
+        .find(|s| s.source_id.as_str() == "ship")
+        .expect("listed");
+    assert_eq!(ship.error, None);
+    assert!(ship.size.is_some());
+    assert!(
+        size_events(drain(&mut events)).iter().any(|event| matches!(
+            event,
+            Event::SourceSizeChanged { source_id, error: None, size: Some(_), .. }
+                if source_id.as_str() == "ship"
+        )),
+        "the recovery is announced"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One triangle as a `.glb`: the JSON chunk and the binary chunk holding its positions.
+fn triangle_glb() -> Vec<u8> {
+    let positions: Vec<u8> = [0.0f32, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let mut json = serde_json::to_vec(&json!({
+        "asset": { "version": "2.0" },
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+        "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                        "min": [0.0, 0.0, 0.0], "max": [2.0, 1.0, 0.0] }],
+        "bufferViews": [{ "buffer": 0, "byteLength": 36 }],
+        "buffers": [{ "byteLength": 36 }],
+    }))
+    .expect("json");
+    while !json.len().is_multiple_of(4) {
+        json.push(b' ');
+    }
+    let total = 12 + 8 + json.len() + 8 + positions.len();
+    let mut glb = Vec::new();
+    glb.extend(b"glTF");
+    glb.extend(2u32.to_le_bytes());
+    glb.extend(u32::try_from(total).expect("small").to_le_bytes());
+    glb.extend(u32::try_from(json.len()).expect("small").to_le_bytes());
+    glb.extend(b"JSON");
+    glb.extend(&json);
+    glb.extend(u32::try_from(positions.len()).expect("small").to_le_bytes());
+    glb.extend(b"BIN\0");
+    glb.extend(&positions);
+    glb
+}
+
+/// A `.glb` named by its absolute path loads as one named under the collection's
+/// folder does: the same model, the same size, no error.
+#[test]
+fn a_model_by_absolute_path_loads_as_a_collection_one_does() {
+    let dir = std::env::temp_dir().join(format!("jstream-core-abs-model-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("made");
+    std::fs::write(dir.join("tri.glb"), triangle_glb()).expect("written");
+    let engine = Engine::new()
+        .with_collection_file(dir.join("scenes.json"))
+        .expect("collection file");
+    let control = connected(&engine);
+    let relative = Edit::SourceCreate {
+        source_id: SourceId::new("rel"),
+        name: "rel".into(),
+        kind: SourceKind::Builtin {
+            kind: "model".into(),
+        },
+        settings: Settings(
+            [(
+                "file".to_owned(),
+                json!({"type": "asset", "root": "collection", "path": "tri.glb"}),
+            )]
+            .into_iter()
+            .collect(),
+        ),
+        duplicated_from: None,
+    };
+    batch(
+        &control,
+        edits(vec![model("abs", &dir.join("tri.glb")), relative]),
+    )
+    .expect("created");
+    assert!(engine.settle_sources(), "built in time");
+    let reported = sizes(&control);
+    let of = |id: &str| {
+        reported
+            .iter()
+            .find(|s| s.source_id.as_str() == id)
+            .cloned()
+            .expect("listed")
+    };
+    let (abs, rel) = (of("abs"), of("rel"));
+    assert_eq!(abs.error, None, "{abs:?}");
+    assert_eq!(abs.size, size(512, 256));
+    assert_eq!((abs.size, abs.depth), (rel.size, rel.depth));
+    let _ = std::fs::remove_dir_all(&dir);
 }

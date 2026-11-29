@@ -125,7 +125,10 @@ adds, which makes soft glows and veils brighter.
    desktop app a file field has a **Browse…** button; a browser page keeps the path as
    text. A display,
    window or webcam shows its live picture at the top of the dialog as you pick it,
-   before you press **OK**.
+   before you press **OK**. If a file can't be loaded (it was moved, it is in a format
+   the source doesn't read, such as an FBX model where glTF is needed, or it is damaged
+   or too large), the source's row in **Sources** shows **Failed**, and the Inspector
+   and the source's Properties say which file and why.
 3. Drag the source on the canvas to move it, and its handles to resize it. To crop it,
    hold Alt on a handle, or press C for crop mode (V leaves it). The **Inspector** holds
    the exact numbers, and the **Arrange** panel aligns and fits what you select.

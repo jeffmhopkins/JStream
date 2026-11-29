@@ -262,7 +262,7 @@ fn a_required_extension_it_lacks_is_refused_and_ignored_features_are_listed() {
     let (_, ignored) = load_glb(&doc, &bin).expect("loads");
     assert_eq!(
         ignored.0.into_iter().collect::<Vec<_>>(),
-        vec!["cameras", "extensions"]
+        vec!["cameras", "optional extensions"]
     );
 }
 
@@ -386,7 +386,7 @@ fn an_accessor_past_the_caps_is_refused_before_it_is_read() {
     doc["accessors"][0] =
         json!({ "componentType": 5126, "count": 1_000_000_000u64, "type": "VEC3" });
     let err = load_glb(&doc, &bin).expect_err("refused");
-    assert!(err.0.contains("more than a model may hold"), "{err:?}");
+    assert!(err.0.contains("limit is"), "{err:?}");
     // The same without indices, which would count every vertex into an index list.
     let (mut doc, bin) = triangle(json!({}), true);
     doc["accessors"][0] =
@@ -396,7 +396,7 @@ fn an_accessor_past_the_caps_is_refused_before_it_is_read() {
         .expect("an object")
         .remove("indices");
     let err = load_glb(&doc, &bin).expect_err("refused unindexed");
-    assert!(err.0.contains("more than a model may hold"), "{err:?}");
+    assert!(err.0.contains("limit is"), "{err:?}");
 }
 
 #[test]
@@ -478,7 +478,12 @@ fn the_buffers_together_are_capped() {
     );
     let json = serde_json::to_vec(&doc).expect("serialises");
     let err = load(&json, &mut Big).expect_err("refused");
-    assert!(err.0.contains("buffers hold more than 512 MiB"), "{err:?}");
+    assert!(
+        err.0.contains(
+            "the size of the model's buffers is at least 600.0 MiB; the limit is 512.0 MiB"
+        ),
+        "{err:?}"
+    );
     // A `.glb`'s binary chunk counts too: 100 MiB of it and five 100 MiB files are over.
     let (mut doc, mut bin) = triangle(json!({}), true);
     bin.resize(100 * 1024 * 1024, 0);
@@ -486,7 +491,12 @@ fn the_buffers_together_are_capped() {
     buffers.extend((0..5).map(|i| json!({ "uri": format!("part{i}.bin"), "byteLength": 1 })));
     doc["buffers"] = json!(buffers);
     let err = load(&glb(&doc, &bin), &mut Big).expect_err("refused with the chunk");
-    assert!(err.0.contains("buffers hold more than 512 MiB"), "{err:?}");
+    assert!(
+        err.0.contains(
+            "the size of the model's buffers is at least 600.0 MiB; the limit is 512.0 MiB"
+        ),
+        "{err:?}"
+    );
 }
 
 #[test]
@@ -550,7 +560,11 @@ fn the_texture_cap_stops_before_decoding_past_it() {
     );
     let mut counting = Counting::default();
     let err = load(&glb(&doc, &bin), &mut counting).expect_err("refused");
-    assert!(err.0.contains("more than 64 textures"), "{err:?}");
+    assert!(
+        err.0
+            .contains("texture count is over 64 (its file holds 65 images); the limit is 64"),
+        "{err:?}"
+    );
     assert_eq!(counting.0, 64);
 }
 
@@ -727,6 +741,135 @@ fn a_texture_past_the_side_asked_is_halved_until_it_fits() {
     assert_eq!(side(64), (64, 32));
     assert_eq!(side(16), (16, 8));
     assert_eq!(side(20), (16, 8));
+}
+
+/// Issue: a model in a format the loader doesn't read must say which format it is and
+/// which it reads, not fail as broken glTF.
+#[test]
+fn a_model_in_another_format_names_it_and_the_formats_read() {
+    let cases: [(&[u8], &str); 11] = [
+        (b"Kaydara FBX Binary  \0\x1a\0", "an FBX file"),
+        (b"; FBX 7.4.0 project file\n", "an FBX file"),
+        (
+            b"# Blender OBJ\nmtllib a.mtl\nv 0 0 0\n",
+            "a Wavefront OBJ file",
+        ),
+        (b"v 0 0 0\nv 1 0 0\nf 1 2 3\n", "a Wavefront OBJ file"),
+        (b"BLENDER-v300", "a Blender (.blend) file"),
+        (b"solid cube\nfacet normal 0 0 1\n", "an STL file"),
+        (b"ply\nformat ascii 1.0\n", "a PLY file"),
+        (b"<?xml version=\"1.0\"?><COLLADA>", "a COLLADA (.dae) file"),
+        (b"\x89PNG\r\n\x1a\n", "an image, not a model"),
+        // A 3DS file opens with its version chunk, or else its editor chunk.
+        (b"MM\x10\0\0\0\x02\0\x0a\0", "a 3DS file"),
+        (b"MM\x10\0\0\0\x3d\x3d\x0a\0", "a 3DS file"),
+    ];
+    for (bytes, format) in cases {
+        let err = load(bytes, &mut Files::default()).expect_err("refused");
+        assert!(err.0.contains(format), "{format}: {err:?}");
+        assert!(err.0.contains(".glb"), "names what it reads: {err:?}");
+    }
+}
+
+#[test]
+fn an_empty_cut_short_or_corrupt_file_says_so() {
+    let err = load(b"", &mut Files::default()).expect_err("refused");
+    assert_eq!(err.0, "the file is empty");
+    // A `.glb` whose header promises more bytes than it has.
+    let (doc, bin) = triangle(json!({}), true);
+    let whole = glb(&doc, &bin);
+    let err = load(&whole[..whole.len() / 2], &mut Files::default()).expect_err("refused");
+    assert!(err.0.contains("cut short"), "{err:?}");
+    assert!(err.0.contains(&format!("{} bytes", whole.len())), "{err:?}");
+    // JSON that breaks off.
+    let err =
+        load(b"{\"asset\": {\"version\": \"2.0\"", &mut Files::default()).expect_err("refused");
+    assert!(err.0.contains("corrupt or cut short"), "{err:?}");
+    // Bytes that are no format at all.
+    let err = load(&[7, 1, 200, 3, 0, 9], &mut Files::default()).expect_err("refused");
+    assert!(err.0.contains("neither a .glb nor .gltf"), "{err:?}");
+}
+
+#[test]
+fn a_gltf_1_file_is_refused_by_its_version() {
+    let (doc, _) = triangle(json!({ "asset": { "version": "1.0" } }), true);
+    let json = serde_json::to_vec(&doc).expect("serialises");
+    let err = load(&json, &mut Files::default()).expect_err("refused");
+    assert!(
+        err.0.contains("glTF 1.0, and only glTF 2.0 is read"),
+        "{err:?}"
+    );
+    let mut old = glb(&json!({}), &[]);
+    old[4] = 1;
+    let err = load(&old, &mut Files::default()).expect_err("refused");
+    assert!(err.0.contains("glTF 1.0 binary"), "{err:?}");
+}
+
+#[test]
+fn a_required_extension_names_what_is_read_instead() {
+    let (doc, bin) = triangle(
+        json!({ "extensionsRequired": ["KHR_draco_mesh_compression", "EXT_meshopt_compression"] }),
+        true,
+    );
+    let err = load_glb(&doc, &bin).expect_err("refused");
+    assert!(
+        err.0
+            .contains("extensions KHR_draco_mesh_compression, EXT_meshopt_compression"),
+        "{err:?}"
+    );
+    assert!(err.0.contains("it reads KHR_materials_unlit"), "{err:?}");
+}
+
+#[test]
+fn a_missing_buffer_or_image_file_names_the_part_and_the_file() {
+    let (mut doc, _) = triangle(json!({}), true);
+    doc["buffers"][0]["uri"] = json!("parts/tri.bin");
+    let json = serde_json::to_vec(&doc).expect("serialises");
+    let err = load(&json, &mut Files::default()).expect_err("refused");
+    assert_eq!(err.0, "buffer 0 (`parts/tri.bin`): no file parts/tri.bin");
+    let (mut doc, bin) = triangle(json!({}), true);
+    doc["images"] = json!([{ "uri": "wood.png" }]);
+    doc["textures"] = json!([{ "source": 0 }]);
+    doc["materials"] = json!([{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let err = load_glb(&doc, &bin).expect_err("refused");
+    assert_eq!(err.0, "image 0 (`wood.png`): no file wood.png");
+}
+
+#[test]
+fn a_file_with_nothing_to_draw_says_so() {
+    let doc = json!({ "asset": { "version": "2.0" }, "nodes": [{}] });
+    let json = serde_json::to_vec(&doc).expect("serialises");
+    let err = load(&json, &mut Files::default()).expect_err("refused");
+    assert!(err.0.contains("no triangles to draw"), "{err:?}");
+}
+
+/// Every cap error names the value, the cap and what to do (where the caps are set).
+#[test]
+fn a_cap_error_names_the_value_the_limit_and_the_fix() {
+    let err = LoadError::over_cap("the model's triangle count", "at least 2000001", 2_000_000);
+    assert_eq!(
+        err.0,
+        format!(
+            "the model's triangle count is at least 2000001; the limit is 2000000. {}",
+            super::cap_hint()
+        )
+    );
+}
+
+/// Textures that push a model over its memory say which setting fits it: the source's
+/// Texture size, one step below the side it keeps now.
+#[test]
+fn a_model_over_its_memory_by_textures_names_the_texture_size_setting() {
+    let full = super::texture_hint(jstream_media::model::MAX_TEXTURE_SIDE);
+    assert!(
+        full.contains("Texture size to \"At most 2048 px\""),
+        "{full}"
+    );
+    assert!(super::texture_hint(2048).contains("At most 1024 px"));
+    assert!(super::texture_hint(1024).contains("At most 512 px"));
+    let least = super::texture_hint(512);
+    assert!(least.contains("even at 512 px"), "{least}");
 }
 
 /// glTF 2.0 §3.7.2.2 (ADR-0275): a primitive's morph targets are blended in by the
