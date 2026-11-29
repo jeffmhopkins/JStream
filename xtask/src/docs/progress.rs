@@ -90,6 +90,9 @@ struct Item {
     title: String,
     status: String,
     prs: Vec<u64>,
+    /// Merged PRs whose title names its ID for something else (another board's row of the
+    /// same name), which the sweep doesn't ask to add to `prs`.
+    unrelated: Vec<u64>,
     note: Option<String>,
     /// The release it first ships in, when that is known.
     release: Option<String>,
@@ -161,7 +164,7 @@ fn numbers(t: &toml::Table, key: &str, what: &str, errs: &mut Vec<String>) -> Ve
     let nums = nums
         .filter(|n| n.iter().all(|&p| p > 0))
         .unwrap_or_else(|| {
-            let noun = if key == "prs" { "PR" } else { "issue" };
+            let noun = if key == "issues" { "issue" } else { "PR" };
             errs.push(format!(
                 "{what}: `{key}` must be an array of {noun} numbers"
             ));
@@ -169,7 +172,7 @@ fn numbers(t: &toml::Table, key: &str, what: &str, errs: &mut Vec<String>) -> Ve
         });
     let mut seen = BTreeSet::new();
     if nums.iter().any(|p| !seen.insert(p)) {
-        let noun = if key == "prs" { "a PR" } else { "an issue" };
+        let noun = if key == "issues" { "an issue" } else { "a PR" };
         errs.push(format!("{what}: {noun} is listed twice in `{key}`"));
     }
     nums
@@ -356,6 +359,7 @@ fn parse(text: &str) -> Result<Progress, Vec<String>> {
                 "title",
                 "status",
                 "prs",
+                "unrelated",
                 "note",
                 "needs",
                 "release",
@@ -366,6 +370,10 @@ fn parse(text: &str) -> Result<Progress, Vec<String>> {
             &mut errs,
         );
         let prs = numbers(t, "prs", &what, &mut errs);
+        let unrelated = numbers(t, "unrelated", &what, &mut errs);
+        if unrelated.iter().any(|n| prs.contains(n)) {
+            errs.push(format!("{what}: a PR is in both `prs` and `unrelated`"));
+        }
         let note = optional(t, "note", &what, &mut errs);
         let needs = match t.get("needs") {
             None => Vec::new(),
@@ -434,6 +442,7 @@ fn parse(text: &str) -> Result<Progress, Vec<String>> {
             title: string(t, "title", &what, &mut errs),
             status: string(t, "status", &what, &mut errs),
             prs,
+            unrelated,
             note,
             release,
             gate,
@@ -950,7 +959,11 @@ fn stale(p: &Progress, merged: &[Merged]) -> Vec<String> {
         }
         let unlisted: Vec<String> = merged
             .iter()
-            .filter(|m| m.names.contains(&i.id) && !i.prs.contains(&m.number))
+            .filter(|m| {
+                m.names.contains(&i.id)
+                    && !i.prs.contains(&m.number)
+                    && !i.unrelated.contains(&m.number)
+            })
             .map(|m| format!("#{}", m.number))
             .collect();
         if !unlisted.is_empty() {
@@ -1510,5 +1523,12 @@ gate = true
             s.contains("**A1** is `done` but still lists `needs`: remove it."),
             "{s}"
         );
+        // A PR that names A4 for something else is set aside in `unrelated`.
+        let aside = DATA_OK.replace("id = \"A4\"", "id = \"A4\"\nunrelated = [14]");
+        assert_ne!(aside, DATA_OK, "invariant: DATA_OK has an A4 item");
+        let s = stale(&parse(&aside).expect("invariant: valid"), &merged).join("\n");
+        assert!(!s.contains("**A4**"), "{s}");
+        let both = parse(&aside.replace("unrelated = [14]", "unrelated = [14, 15]\nprs = [15]"));
+        assert!(both.is_err());
     }
 }
