@@ -556,7 +556,8 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   is mapped, then listing a channel made in the Channels panel as a group with
   "+ Target…"; a search that matches nothing saying so; a click on the channel opening its
   card; "+ Target…" arming it, which the Sources tab shows beside its "No JTunnel sender"
-  hint, and Escape disarming it; and, with a live sender, naming Mod 20 in the Sources
+  hint, and Escape disarming it, then the hint's JTunnel settings… opening Settings on its
+  JTunnel page; and, with a live sender, naming Mod 20 in the Sources
   tab, which makes its channel, shown in the Mappings tab as "Camera roll (Mod 20)" with
   the Mod's live value; and the Triggers tab saying nothing runs yet and no sequence
   starts by itself, then binding F8 to switch to Intro.

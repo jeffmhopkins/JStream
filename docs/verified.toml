@@ -7209,7 +7209,7 @@ stamp = { hash = "b3:8207aab1afa325b5", by = "agent:claude", note = "The preview
 stamp = { hash = "b3:6815581f86e0828c", by = "agent:claude-crop-ui", note = "Re-read against the whole PR. Body: the Crop bullet (crop mode from the tool, C or the menu; V, Move, Escape and a scene switch leave it; Alt crops on the box's handles; amber chrome and the ghost; the readout's crop, cropped and no source size yet, and with no size the box's handles resize as usual, review N1) and Layout::sized. crop.rs (new): Picture::of over ItemGeometry::content with flips and fill clipping, CropGesture in the rotated frame clamped to the extent and MIN_SIZE, settled, clear and readout. mod.rs: Action::Crop, single_handle (crop handles on the picture; without a picture the box's handles resize, with Alt too), on_move, end and cancel, the keys, the drawing and the toolbar. model.rs: CanvasItem.crop and source_size, Layout::sized and item, and the commit's crops after its geometries in one ends_gesture batch. live.rs: Values carries crops, so live.set sends item.set_crop beside item.set_geometry. transform.rs: rotate and from_local are pub(crate) for crop.rs, otherwise unchanged." }
 
 ["CRATE-jstream-ui#design"."body"]
-stamp = { hash = "b3:9bcdc2d8c2f27b57", by = "agent:claude", note = "Settings lists JTunnel and Keys & MIDI among SettingsPage; JTunnel bullet names JtunnelPage, Readings, arrival, input_rows, receiver_rows and JtunnelLink; the Devices paragraph now has the JTunnel row and the JTunnel page's Receiving and Statistics sections match jtunnel.rs; Mappings' empty Sources tab adds JTunnel settings…; style.css adds jtunnel-* classes on existing tokens | merge: the merge brought in #1862 (number fields drag after a click and after a drag: number.rs, a style.css rule for number fields, inspector.spec.js); unrelated to the JTunnel page, this section still holds | kept from the merged side: Number fields bullet now says a field drags focused or not unless it holds typed text not yet sent, a press on an unfocused field takes no focus, the release blurs, and a plain click focuses an unfocused field with its number selected or places the caret in a focused one (#1859) | merge: main's #1861 adds a recording's file and recordings folder to the outputs text in Design; the Number fields bullet from this branch is untouched and still matches number.rs | kept from the merged side: the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
+stamp = { hash = "b3:16b8966cfc2aa68b", by = "agent:claude", note = "The JTunnel page paragraph now says a played count lower than the reading before is a restarted receiver, which reads Receiving, matching arrival and its test" }
 
 ["CRATE-jstream-ui#design"."dep:crates/jstream-control/README.md#design"]
 stamp = { hash = "b3:040bda13012e92c5", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
@@ -7314,7 +7314,7 @@ stamp = { hash = "b3:f054e7bcc6774c9c", by = "agent:mute-thread", note = "Contro
 stamp = { hash = "b3:b04d410e1b9d177d", by = "agent:claude", note = "Edited the scene-row menu, Filters panel and nested-scene bullets: Edit filters… opens Properties/Scene properties on Filters (open_filters), Properties and Edit filters lead, Sources backs out of a nested scene via holder/step_trail; re-read the rest, holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/jtunnel.rs"]
-stamp = { hash = "b3:901431ca8b8b2f9c", by = "agent:claude", note = "Settings lists JTunnel and Keys & MIDI among SettingsPage; JTunnel bullet names JtunnelPage, Readings, arrival, input_rows, receiver_rows and JtunnelLink; the Devices paragraph now has the JTunnel row and the JTunnel page's Receiving and Statistics sections match jtunnel.rs; Mappings' empty Sources tab adds JTunnel settings…; style.css adds jtunnel-* classes on existing tokens" }
+stamp = { hash = "b3:60250577f6a52de9", by = "agent:claude", note = "The JTunnel page paragraph now says a played count lower than the reading before is a restarted receiver, which reads Receiving, matching arrival and its test" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/lib.rs"]
 stamp = { hash = "b3:56fd360f88296c50", by = "agent:claude", note = "Device asks bullet describes DevicePrompt: on pairing.asked, Deny/Allow via pairing.answer, closed on pairing.ask_ended, holds no session" }
@@ -7680,7 +7680,7 @@ stamp = { hash = "b3:f054e7bcc6774c9c", by = "agent:mute-thread", note = "Conten
 stamp = { hash = "b3:b04d410e1b9d177d", by = "agent:claude", note = "item_menu.rs, scene_properties.rs, source_properties.rs, scenes.rs and sources.rs changed behaviour (Edit filters opens Properties on Filters, menu order, Sources back-out) but not what each module is; the module list holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/jtunnel.rs"]
-stamp = { hash = "b3:901431ca8b8b2f9c", by = "agent:claude", note = "Header/File menu bullets unchanged: Settings…, Video settings… and Plugins… still open General, Video and Plugins; the new JTunnel page is described under Design" }
+stamp = { hash = "b3:60250577f6a52de9", by = "agent:claude", note = "jtunnel.rs only changes arrival (a lower played count reads Receiving); the Header and File menu bullets don't cover it and still hold" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/lib.rs"]
 stamp = { hash = "b3:56fd360f88296c50", by = "agent:claude", note = "lib adds device_asks; app draws DevicePrompt beside AgentPrompt; purpose holds" }
@@ -8049,7 +8049,7 @@ stamp = { hash = "b3:9ecee40f1fed87c4", by = "agent:obs-ui-thread", note = "labe
 stamp = { hash = "b3:bd6b1e63aa1b86d2", by = "agent:a13-train", note = "Re-read: the harness (fixtures, mock daemon, config) is unchanged; only map-control.spec.js's fader helper and one menu text changed" }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/mappings.spec.js"]
-stamp = { hash = "b3:aaf7fc7be9160d3f", by = "agent:mappings-panel", note = "mappings.spec.js's Triggers test now waits for the key capture's focus before F8, as keys-and-midi.spec does; the section's description holds | merge: Merged #1697's head 9b0b36f0 (item targets, map_target, channel_reader) with #1708 and the Mappings panel: specs only; harness unchanged" }
+stamp = { hash = "b3:455c40beea976c8b", by = "agent:claude", note = "mappings.spec.js only adds a click on the Sources hint's JTunnel settings… button; the mock daemon and fixtures are unchanged" }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/menus.spec.js"]
 stamp = { hash = "b3:9ac5600b01e1d70a", by = "agent:preview-toggle", note = "Re-read the harness: the new spec uses only connect, page.reload and the existing fixtures; the mock daemon, setup and browser notes still hold." }
@@ -8139,7 +8139,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:21cf942b0a126fd2", by = "agent:claude", note = "Plugins bullet now lists JTunnel between Audio and Keys & MIDI and what the spec checks on it in a browser | merge: the merge brought in #1862 (number fields drag after a click and after a drag: number.rs, a style.css rule for number fields, inspector.spec.js); unrelated to the JTunnel page, this section still holds | kept from the merged side: Inspector bullet adds the #1859 steps: Y clicked into still drags and loses the focus, while with typed text in it a drag changes nothing and Escape restores the value | merge: main's #1863 adds the 3D gizmos bullet (gizmos.spec.js); this branch's Inspector #1859 steps are unaffected and both bullets read correctly together | merge: main's #1873 extends the Sequence bullet with lane groups, folds and resize grips; this branch's Inspector #1859 steps are unchanged | kept from the merged side: Added the 3D gizmos entry for gizmos.spec.js and checked it against the spec's steps and assertions. | kept from the merged side: Added the Sequence lane names tests (groups, folds, the two grips, kept sizes) to the Sequences entry | merge: Main brought #1863's gizmo specs into the section's inputs; re-read the Sequences entry and the new gizmo entry, both still describe their specs" }
+stamp = { hash = "b3:b3ffd504d4a2134f", by = "agent:claude", note = "The Mappings bullet now says the hint's JTunnel settings… opens Settings on its JTunnel page, as mappings.spec.js checks" }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
@@ -8217,7 +8217,7 @@ stamp = { hash = "b3:9ecee40f1fed87c4", by = "agent:obs-ui-thread", note = "labe
 stamp = { hash = "b3:bd6b1e63aa1b86d2", by = "agent:a13-train", note = "Map control: the fader's button is found by its data-map (the row also holds the mute's and the mute keys' buttons); the Override menu line has no sender name (ADR-0221); all 221 specs pass locally" }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/mappings.spec.js"]
-stamp = { hash = "b3:aaf7fc7be9160d3f", by = "agent:mappings-panel", note = "mappings.spec.js's Triggers test now waits for the key capture's focus before F8, as keys-and-midi.spec does; the section's description holds | merge: Merged #1697's head 9b0b36f0 (item targets, map_target, channel_reader) with #1708 and the Mappings panel: map-control bullet's Inspector item test kept, then the Mappings bullet" }
+stamp = { hash = "b3:455c40beea976c8b", by = "agent:claude", note = "The Mappings bullet now says the hint's JTunnel settings… opens Settings on its JTunnel page, as mappings.spec.js checks" }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/menus.spec.js"]
 stamp = { hash = "b3:9ac5600b01e1d70a", by = "agent:preview-toggle", note = "menus.spec.js entry now names the live preview toggle test (off text, kept across a reload, on again) and the menus' new Disable live preview entry; the rest of the list is unchanged." }
