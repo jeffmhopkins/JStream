@@ -1132,6 +1132,9 @@ pub(crate) struct Chains {
     /// How many models a floor's mirror drew in its shared pass, for tests.
     #[cfg(test)]
     pub(crate) mirrored_model_draws: std::cell::Cell<u64>,
+    /// How many models were drawn one by one into a floor mirror's view depth, for tests.
+    #[cfg(test)]
+    pub(crate) mirror_depth_draws: std::cell::Cell<u64>,
     /// How many models a reflection probe's faces drew in their shared passes, for tests.
     #[cfg(test)]
     pub(crate) probe_model_draws: std::cell::Cell<u64>,
@@ -6404,9 +6407,13 @@ mod tests {
                 (&shot, &LiveParams::default()),
                 &points,
             );
-            Some((read, chains.mirrored_model_draws.get()))
+            Some((
+                read,
+                chains.mirrored_model_draws.get(),
+                chains.mirror_depth_draws.get(),
+            ))
         };
-        let Some((mirrored, draws)) = draw(&graph) else {
+        let Some((mirrored, draws, depth_draws)) = draw(&graph) else {
             return;
         };
         if let Some(dir) = std::env::var_os("JSTREAM_DUMP_SSR") {
@@ -6414,6 +6421,12 @@ mod tests {
             std::fs::write(std::path::Path::new(&dir).join("mirror"), bytes).expect("dump");
         }
         assert_eq!(draws, 2, "both models drawn in the mirror's shared pass");
+        // Their depth comes from that pass, folded into the mirror's view depth, which
+        // the pixels under them read: they aren't drawn again for it.
+        assert_eq!(
+            depth_draws, 0,
+            "no model drawn again for the mirror's depth"
+        );
         let pixel = |x: u32, y: u32| mirrored[(y * CANVAS.0 + x) as usize];
         let (under_red, under_green, bare) = (pixel(20, 35), pixel(42, 35), pixel(5, 35));
         assert!(
@@ -6437,7 +6450,7 @@ mod tests {
                 enabled: false,
             }],
         );
-        let (unmirrored, none) = draw(&plain).expect("an adapter");
+        let (unmirrored, none, _) = draw(&plain).expect("an adapter");
         assert_eq!(none, 0, "no mirror without the filter");
         for (at, (a, b)) in mirrored.iter().zip(&unmirrored).enumerate() {
             let (x, y) = (at as u32 % CANVAS.0, at as u32 / CANVAS.0);
