@@ -443,7 +443,7 @@ mod encoder {
         // SAFETY: valid out-pointers to locals.
         unsafe { MFCreateDXGIDeviceManager(&mut token, &mut manager) }
             .os("MFCreateDXGIDeviceManager")?;
-        let manager = manager.ok_or(PlatformError::Os {
+        let manager = manager.ok_or_else(|| PlatformError::Os {
             call: "MFCreateDXGIDeviceManager",
             code: None,
             message: "returned no manager".into(),
@@ -475,7 +475,7 @@ mod encoder {
                 .os("IMFVideoSampleAllocator::SetDirectXManager")?;
             let mut attributes: Option<IMFAttributes> = None;
             MFCreateAttributes(&mut attributes, 1).os("MFCreateAttributes")?;
-            let attributes = attributes.ok_or(PlatformError::Os {
+            let attributes = attributes.ok_or_else(|| PlatformError::Os {
                 call: "MFCreateAttributes",
                 code: None,
                 message: "returned no attribute store".into(),
