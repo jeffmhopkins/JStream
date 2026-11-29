@@ -9159,7 +9159,7 @@ stamp = { hash = "b3:22388ddce6b35fcd", by = "agent:release-alpha14", note = "pu
 stamp = { hash = "b3:f5d182fb0a2e00cd", by = "agent:mac-desktop", note = "Re-read after merging #1419's head 652f92d (the link opener reaped on a thread, deny's M2 backstop, docs fixes) and adding macOS's opener (/usr/bin/open in shell.rs, review r2). The bundle-version note still matches bundle-app.sh; root Cargo.toml only has dependency features." }
 
 ["RUNBOOK-RELEASE#version"."file:Cargo.toml"]
-stamp = { hash = "b3:fe06bcaf8ae51626", by = "agent:claude", note = "Cargo.toml only gains the stats_alloc workspace dependency; the workspace version and the apps that take it are unchanged" }
+stamp = { hash = "b3:0edbb9fdba9e63f1", by = "agent:gltf-gaps", note = "Cargo.toml changed only in [workspace.dependencies] (bytemuck added); [workspace.package] version and how the apps take it are unchanged. | merge: #1887 added stats_alloc to [workspace.dependencies] only; version and how the apps take it unchanged | kept from the merged side: Cargo.toml only gains the stats_alloc workspace dependency; the workspace version and the apps that take it are unchanged" }
 
 ["RUNBOOK-WAVES#churn"."body"]
 stamp = { hash = "b3:2859ff67ef7dfef4", by = "agent:claude", note = "Added that a stacked PR's pass carries once its base squash-merges and it merges the wave in, when the review named its base (ADR-0154), matching review-gate.yml's carry" }
