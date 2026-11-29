@@ -71,6 +71,9 @@ struct History {
     held: usize,
     /// The history holds a frame.
     filled: bool,
+    /// The target's pass that frame was drawn on: a history whose target skipped
+    /// passes (the temporal pass off a while, or the target not drawn) starts again.
+    tick: u64,
     used: u64,
 }
 
@@ -485,6 +488,7 @@ impl Smoothing {
                 views: [view(), view()],
                 held: 0,
                 filled: false,
+                tick: 0,
                 used: self.drawn,
             },
         ));
@@ -493,7 +497,7 @@ impl Smoothing {
 
     /// Lets go of every temporal history and the motion buffer, when the temporal pass
     /// is turned off (ADR-0266).
-    pub(super) fn drop_temporal(&mut self) {
+    fn drop_temporal(&mut self) {
         self.histories.clear();
         self.velocity = None;
     }
@@ -529,14 +533,14 @@ impl Smoothing {
     /// Records the temporal pass over `layer` (ADR-0266): the layer copied into the
     /// scratch target, then blended with the history kept under `key` along `velocity`
     /// back into the layer and into the history's other picture, which then holds it.
-    /// `history` is the history's weight, 0 to 1. Called under the submit lock, since it
-    /// writes the pass's parameters.
+    /// `history` is the history's weight, 0 to 1, and `tick` the target's pass count.
+    /// Called under the submit lock, since it writes the pass's parameters.
     pub(super) fn record_temporal(
         &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         (layer, view): (&wgpu::Texture, &wgpu::TextureView),
-        (velocity, key, history): (&wgpu::TextureView, u64, f32),
+        (velocity, (key, tick), history): (&wgpu::TextureView, (u64, u64), f32),
     ) {
         let size = (layer.width(), layer.height());
         self.taa(gpu);
@@ -554,7 +558,11 @@ impl Smoothing {
         );
         let (layout, pipeline, params) = self.taa.as_ref().expect("just made");
         let kept = &self.histories[at].1;
-        let reset = if kept.filled { 0.0f32 } else { 1.0 };
+        let reset = if kept.filled && kept.tick + 1 == tick {
+            0.0f32
+        } else {
+            1.0
+        };
         let values = [history.clamp(0.0, 1.0), reset, 0.0, 0.0];
         let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
         gpu.queue.write_buffer(params, 0, &bytes);
@@ -612,5 +620,6 @@ impl Smoothing {
         let kept = &mut self.histories[at].1;
         kept.held = 1 - kept.held;
         kept.filled = true;
+        kept.tick = tick;
     }
 }

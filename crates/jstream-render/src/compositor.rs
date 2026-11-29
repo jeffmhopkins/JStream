@@ -732,6 +732,13 @@ impl Compositor {
         self.models.set_post_antialiasing(post);
     }
 
+    /// How many models of temporal passes moved since their target's pass before, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_models_moving(&self) -> usize {
+        self.models.temporal_models_moving()
+    }
+
     /// The post-process anti-aliasing [`Self::set_model_post_antialiasing`] last set.
     pub fn model_post_antialiasing(&self) -> crate::PostAntialiasing {
         self.models.post_antialiasing()
@@ -1559,16 +1566,16 @@ impl Compositor {
         // last. What the pass draws over is copied into the samples first.
         // The temporal pass (ADR-0266) runs over a scene pass drawn over its sky, with one
         // sample, jittered, beside a motion buffer its prepass writes.
-        let temporal = (keep_color && self.models.post_antialiasing().is_temporal()).then(|| {
-            self.models
-                .begin_temporal(&self.gpu, (target.width(), target.height()))
-        });
         let history_key = {
             use std::hash::{Hash, Hasher};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             Arc::as_ptr(target.identity()).addr().hash(&mut hasher);
             hasher.finish()
         };
+        let temporal = (keep_color && self.models.post_antialiasing().is_temporal()).then(|| {
+            self.models
+                .begin_temporal(&self.gpu, (target.width(), target.height()), history_key)
+        });
         let multi = if temporal.is_some() {
             None
         } else {
@@ -1762,9 +1769,9 @@ impl Compositor {
                     .map(|views| [&views[0], &views[1], &views[2]]),
             );
             target.mark_changed();
-        } else if let (Some((velocity, _, _)), true) = (&temporal, depth_cleared) {
+        } else if let (Some((velocity, _, tick)), true) = (&temporal, depth_cleared) {
             self.models
-                .end_temporal(&self.gpu, target, (velocity, history_key));
+                .end_temporal(&self.gpu, target, (velocity, history_key, *tick));
         } else if multi.is_none() && depth_cleared {
             self.models.smooth_shared(&self.gpu, target);
         }

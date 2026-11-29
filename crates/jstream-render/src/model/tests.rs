@@ -5154,9 +5154,59 @@ fn temporal_antialiasing_softens_still_edges_and_leaves_no_ghost() {
         "no ghost of the cube where it was: {at:?}"
     );
     assert_near(rgb(&shot, 70, 50), FRONT, (70, 50));
-    // Off again, its history goes.
+    // Settled again, a passing change of the pass (a probe's capture turns it off while
+    // it draws) keeps the history: the next frame is as soft as before it.
+    for _ in 0..16 {
+        frame(compositor, &shared);
+    }
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Off);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let kept = soft(&frame(compositor, &shared));
+    assert!(
+        kept > before + 40,
+        "the history outlives a passing change: {before} then {kept}"
+    );
+    // Off, nothing is smoothed.
     compositor.set_model_post_antialiasing(crate::PostAntialiasing::Off);
     assert_eq!(soft(&frame(compositor, &shared)), before);
+}
+
+/// A frame that draws two temporal targets (two 3D scenes on screen) still gives each
+/// target's models their motion from that target's frame before (ADR-0266): each
+/// target counts its own passes.
+#[test]
+fn temporal_motion_holds_with_two_targets_a_frame() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let first = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let second = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor.set_model_antialiasing(1);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let still = turned_pair(&cube, camera);
+    for step in 0..4u8 {
+        // The first target's left cube moves 2 px each frame; the second's stand still.
+        let mut moving = turned_pair(&cube, camera);
+        moving[0].draw.geometry = {
+            let mut geometry = boxed(40.0 + 2.0 * f32::from(step), 50.0, 40.0);
+            geometry.rotation_deg = finite(20.0);
+            geometry
+        };
+        compositor
+            .draw_shared_models_over(&first, &moving)
+            .expect("the first scene draws");
+        compositor
+            .draw_shared_models_over(&second, &still)
+            .expect("the second scene draws");
+    }
+    assert_eq!(
+        compositor.temporal_models_moving(),
+        1,
+        "the moving cube has motion, and only it"
+    );
 }
 
 /// What the post-process and temporal passes keep (the FXAA scratch target, the motion

@@ -38,22 +38,28 @@ ADR-0265 left temporal anti-aliasing to a later value of the same switch.
    a mirror and a probe's faces keep `model_antialiasing` and are not temporal: their
    layers are transparent around the model, and a history of a picture filters then
    move would smear.
-3. **Offsets.** Each temporal pass moves the models' clip transform by the next of 8
-   Halton (2, 3) offsets inside the texel. The models' lighting, depth and reflections
+3. **Offsets.** Each target counts its own temporal passes, so a frame that draws
+   several 3D scenes steps each through every offset and gives each its own frame
+   before. Each pass moves the models' clip transform by the next of 8 Halton (2, 3)
+   offsets inside the texel, by its target's count. The models' lighting, depth and reflections
    are drawn from the moved transform; nothing else in the scene moves.
 4. **Motion.** The depth prepass of a temporal pass writes each texel's screen motion
    (`Rg16Float`) from the model's clip transform this frame and the one before, both
    without the offset. The transform before is kept for each model by its place in the
    pass, the model and the target, and forgotten 600 temporal passes after it was last
-   used. A model drawn for the first time has no motion. A texel no model drew takes a
+   used. A model drawn for the first time, or not on its target's pass before, has no
+   motion. A texel no model drew takes a
    neighbour's motion, so a silhouette's edge moves with its model; one with no model
    near it keeps no history.
 5. **History and ghosting.** Each target keeps two pictures of its history, read and
    written in turn, for 4 targets at most (the one used longest ago makes way). The
    history is read along the motion, clipped to the mean and spread of the texel's 3×3
    neighbourhood this frame (in YCoCg, within its least and greatest), and weighed less
-   the faster the texel moves. A history of another size, or one read off the picture,
-   starts again. Turning the pass off drops the histories and the motion buffer.
+   the faster the texel moves. A history of another size, one read off the picture, or
+   one whose target skipped passes starts again. Setting another pass keeps the
+   histories, so a passing change (a probe's capture draws with no post pass) doesn't
+   start them again; the histories and the motion buffer are let go once no pass has
+   used them for a while, as the model targets are.
 
 <a id="consequences"></a>
 ## Consequences

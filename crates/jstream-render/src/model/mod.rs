@@ -1081,8 +1081,14 @@ pub(crate) struct ModelRuntime {
     /// Each temporal-pass model's clip transform now and before (ADR-0266), by
     /// [`TemporalStep::key`].
     motion: std::collections::HashMap<u64, Motion>,
-    /// Counts the shared passes drawn for the temporal pass, which pick its jitter.
+    /// Counts the shared passes drawn for the temporal pass, to forget what no pass
+    /// has used for a while.
     temporal_tick: u64,
+    /// Each target's own count of temporal passes drawn into it (ADR-0266), by the
+    /// target's key, with the [`Self::temporal_tick`] of its last: a target's frames
+    /// follow one another by this count, whatever other targets a frame draws, so its
+    /// jitter steps through every offset and its models' motion is from its last pass.
+    target_ticks: std::collections::HashMap<u64, (u64, u64)>,
     /// The model's view depth (ADR-0143 decision 4), keeping the larger value.
     depth_only: wgpu::RenderPipeline,
     /// The view depth read from a layer's own tested depth instead.
@@ -1411,6 +1417,7 @@ impl ModelRuntime {
             smoothing: smooth::Smoothing::new(gpu),
             motion: std::collections::HashMap::new(),
             temporal_tick: 0,
+            target_ticks: std::collections::HashMap::new(),
             depth_only,
             depth_resolve: depth_resolve::DepthResolve::new(gpu),
             surface,
@@ -2273,15 +2280,18 @@ impl ModelRuntime {
     /// frame. Models no pass has drawn for a while are forgotten.
     fn motion_before(&mut self, temporal: TemporalStep<'_>, clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
         const FORGET_AFTER: u64 = 600;
+        let pass = self.temporal_tick;
         if self.motion.len() > 512 {
             self.motion
-                .retain(|_, kept| kept.tick + FORGET_AFTER > temporal.tick);
+                .retain(|_, kept| kept.seen + FORGET_AFTER > pass);
         }
         let kept = self.motion.entry(temporal.key).or_insert(Motion {
             tick: temporal.tick,
+            seen: pass,
             now: clip,
             prev: clip,
         });
+        kept.seen = pass;
         if kept.tick != temporal.tick {
             // A frame missed between them is no motion to blend across.
             kept.prev = if kept.tick + 1 == temporal.tick {
@@ -3389,12 +3399,23 @@ impl ModelRuntime {
 
     /// Sets the post-process anti-aliasing models are smoothed with from now on
     /// (ADR-0265).
+    ///
+    /// Setting another pass keeps what the temporal pass holds (its histories, its
+    /// motion buffer and the models' transforms), so a passing change, such as a
+    /// probe's capture turning it off while it draws, doesn't start the histories
+    /// again; [`Self::trim`] lets them go once no pass has used them for a while, and
+    /// a history a target skipped frames of starts again.
     pub(crate) fn set_post_antialiasing(&mut self, post: PostAntialiasing) {
-        if !post.is_temporal() {
-            self.smoothing.drop_temporal();
-            self.motion.clear();
-        }
         self.post = post;
+    }
+
+    /// How many temporal-pass models moved since their pass before, for tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_models_moving(&self) -> usize {
+        self.motion
+            .values()
+            .filter(|kept| kept.now != kept.prev)
+            .count()
     }
 
     /// The post-process anti-aliasing [`Self::set_post_antialiasing`] last set.
@@ -3431,9 +3452,19 @@ impl ModelRuntime {
         &mut self,
         gpu: &Gpu,
         size: (u32, u32),
+        key: u64,
     ) -> (wgpu::TextureView, [f32; 2], u64) {
+        const FORGET_AFTER: u64 = 600;
         self.temporal_tick += 1;
-        let tick = self.temporal_tick;
+        let pass = self.temporal_tick;
+        if self.target_ticks.len() > 64 {
+            self.target_ticks
+                .retain(|_, (_, seen)| *seen + FORGET_AFTER > pass);
+        }
+        let (tick, seen) = self.target_ticks.entry(key).or_insert((0, pass));
+        *tick += 1;
+        *seen = pass;
+        let tick = *tick;
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
         let mut encoder = gpu
@@ -3448,12 +3479,13 @@ impl ModelRuntime {
     }
 
     /// Runs the temporal pass over `target`, which a shared scene pass just drew with
-    /// `velocity` beside it (ADR-0266), with the history kept under `key`.
+    /// `velocity` beside it (ADR-0266), with the history kept under `key`, on the
+    /// target's pass `tick`.
     pub(crate) fn end_temporal(
         &mut self,
         gpu: &Gpu,
         target: &Image,
-        (velocity, key): (&wgpu::TextureView, u64),
+        (velocity, key, tick): (&wgpu::TextureView, u64, u64),
     ) {
         let (Some(view), PostAntialiasing::Temporal { history }) = (target.target(), self.post)
         else {
@@ -3470,7 +3502,7 @@ impl ModelRuntime {
             gpu,
             &mut encoder,
             (target.texture(), view),
-            (velocity, key, f32::from(history) / 100.0),
+            (velocity, (key, tick), f32::from(history) / 100.0),
         );
         gpu.submit_work(encoder.finish());
         drop(submitting);
@@ -3963,13 +3995,17 @@ pub(crate) struct TemporalStep<'a> {
     pub(crate) velocity: &'a wgpu::TextureView,
     /// Which model of which pass this is, from frame to frame.
     pub(crate) key: u64,
-    /// The pass's frame: a model's transform moves to "before" when it changes.
+    /// The target's own pass count: a model's transform moves to "before" when it
+    /// changes, and is motion only from the pass just before.
     pub(crate) tick: u64,
 }
 
 /// A model's clip transform this frame and the one before (ADR-0266).
 struct Motion {
+    /// The target's pass this was drawn on last ([`TemporalStep::tick`]).
     tick: u64,
+    /// The runtime's temporal pass count then, to forget it after a while.
+    seen: u64,
     now: [[f32; 4]; 4],
     prev: [[f32; 4]; 4],
 }
