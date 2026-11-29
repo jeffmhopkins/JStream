@@ -16,19 +16,20 @@ use crate::PlatformError;
 /// The allocator hint every wgpu device the engine opens takes: the render device and
 /// each platform's (README › GPU frames, ADR-0272).
 ///
-/// The allocator suballocates textures and buffers from blocks of 4 MiB, growing to
-/// 8 MiB. Anything larger gets memory of its own that is released when it is freed, and
-/// a block a few live textures still pin holds at most 8 MiB. wgpu's `MemoryUsage`
-/// hint uses blocks of up to 64 MiB (32 MiB for memory the CPU can see), and its
-/// default up to 256 MiB, so the targets of a 3D option turned off left blocks behind
-/// that the textures made meanwhile kept alive: on lavapipe, 160 MiB of reserve over
-/// what was allocated, against 56 MiB with these. Making a texture or buffer is not
-/// measurably slower (`cargo xtask perf3d`, lavapipe). Metal has no suballocator and
-/// ignores it.
+/// The allocator suballocates textures and buffers from blocks of 8 MiB, growing to
+/// 16 MiB (half that for memory the CPU can see). Anything larger gets memory of its own
+/// that is released when it is freed, and a block a few live textures still pin holds at
+/// most 16 MiB. wgpu's `MemoryUsage` hint uses blocks of up to 64 MiB, and its default up
+/// to 256 MiB, so the targets of a 3D option turned off left blocks behind that the
+/// textures made meanwhile kept alive. On a Radeon 780M (DX12, 1080p, `cargo xtask
+/// perf3d`) the process held about 1.4 GB more after the extras went off with
+/// `MemoryUsage`, and about 0.7 GB more with these. Blocks of 4 to 8 MiB held the same
+/// but made small textures 50% slower to create; these make them about 20% slower.
+/// Metal has no suballocator and ignores it.
 pub fn memory_hints() -> wgpu::MemoryHints {
     const MIB: u64 = 1 << 20;
     wgpu::MemoryHints::Manual {
-        suballocated_device_memory_block_size: 4 * MIB..8 * MIB,
+        suballocated_device_memory_block_size: 8 * MIB..16 * MIB,
     }
 }
 

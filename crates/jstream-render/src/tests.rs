@@ -2490,7 +2490,7 @@ fn a_backdrop_grown_for_a_large_draw_shrinks_once_idle() {
 }
 
 /// The device takes the engine's small allocator blocks (`jstream_platform::memory_hints`,
-/// #1888): textures share blocks of at most 8 MiB, and one larger than that gets memory of
+/// #1888): textures share blocks of at most 16 MiB, and one larger than that gets memory of
 /// its own, given back when it is dropped, so it never leaves a block behind that smaller
 /// live textures pin.
 #[test]
@@ -2520,9 +2520,9 @@ fn the_device_suballocates_from_small_blocks() {
             view_formats: &[],
         })
     };
-    // Sixteen of 1 MiB, and one of 16 MiB.
-    let small: Vec<_> = (0..16).map(|_| make(512)).collect();
-    let large = make(2048);
+    // Thirty-two of 1 MiB, and one of 64 MiB.
+    let small: Vec<_> = (0..32).map(|_| make(512)).collect();
+    let large = make(4096);
     let report = device.generate_allocator_report().expect("a report");
     let largest_shared = report
         .blocks
@@ -2532,7 +2532,7 @@ fn the_device_suballocates_from_small_blocks() {
         .max()
         .unwrap_or(0);
     assert!(
-        largest_shared <= 8 * MIB,
+        largest_shared <= 16 * MIB,
         "a shared block of {largest_shared} bytes"
     );
     let own = report
@@ -2541,7 +2541,7 @@ fn the_device_suballocates_from_small_blocks() {
         .filter(|block| {
             report.allocations[block.allocations.clone()]
                 .iter()
-                .any(|a| a.size >= 16 * MIB)
+                .any(|a| a.size >= 64 * MIB)
         })
         .map(|block| block.allocations.len())
         .collect::<Vec<_>>();
@@ -2553,7 +2553,7 @@ fn the_device_suballocates_from_small_blocks() {
         .expect("polled");
     let after = device.generate_allocator_report().expect("a report");
     assert!(
-        after.total_reserved_bytes <= before.total_reserved_bytes + 8 * MIB,
+        after.total_reserved_bytes <= before.total_reserved_bytes + 16 * MIB,
         "reserve {} after, {} before",
         after.total_reserved_bytes,
         before.total_reserved_bytes
