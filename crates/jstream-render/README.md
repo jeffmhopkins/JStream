@@ -94,7 +94,9 @@ and calls this crate.
   is its frame before, so two 3D scenes in one frame each keep their motion
   (`temporal_motion_holds_with_two_targets_a_frame`). A model's own layer, a mirror and a
   probe's faces are not temporal; setting another pass keeps the histories, so a probe's
-  capture doesn't start them again, and a history whose target skipped passes starts again
+  capture doesn't start them again, and a target not drawn on the compositor tick before
+  (`Compositor::end_tick`) starts its history and its models' motion again
+  (`a_temporal_target_skipped_a_while_starts_again`)
   ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the

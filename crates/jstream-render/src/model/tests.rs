@@ -5325,3 +5325,72 @@ fn the_smoothing_targets_are_let_go_once_idle() {
         );
     }
 }
+
+/// A target the temporal pass skipped compositor ticks of (its scene hidden while
+/// another drew) starts its history and its models' motion again when it is drawn
+/// again, rather than blend across the gap (ADR-0266); one drawn every tick keeps both.
+#[test]
+fn a_temporal_target_skipped_a_while_starts_again() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let shown = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let hidden = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor.set_model_antialiasing(1);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let still = turned_pair(&cube, camera);
+    let moving = |step: u8| {
+        let mut pair = turned_pair(&cube, camera);
+        pair[0].draw.geometry = {
+            let mut geometry = boxed(40.0 + 2.0 * f32::from(step), 50.0, 40.0);
+            geometry.rotation_deg = finite(20.0);
+            geometry
+        };
+        pair
+    };
+    let tick = |compositor: &mut Compositor, step: Option<u8>| {
+        compositor
+            .draw_shared_models_over(&shown, &still)
+            .expect("the shown scene draws");
+        if let Some(step) = step {
+            compositor
+                .draw_shared_models_over(&hidden, &moving(step))
+                .expect("the other scene draws");
+        }
+        compositor.end_tick();
+    };
+    for step in 0..4 {
+        tick(compositor, Some(step));
+    }
+    let restarts = compositor.temporal_restarts();
+    assert_eq!(
+        compositor.temporal_models_moving(),
+        1,
+        "drawn every tick: motion"
+    );
+    // Hidden three ticks while the other scene draws on, then shown again.
+    for _ in 0..3 {
+        tick(compositor, None);
+    }
+    tick(compositor, Some(4));
+    assert_eq!(
+        compositor.temporal_restarts(),
+        restarts + 1,
+        "its history starts again, the other's doesn't"
+    );
+    assert_eq!(
+        compositor.temporal_models_moving(),
+        0,
+        "no motion across the gap"
+    );
+    tick(compositor, Some(5));
+    assert_eq!(
+        compositor.temporal_restarts(),
+        restarts + 1,
+        "then it carries on"
+    );
+    assert_eq!(compositor.temporal_models_moving(), 1, "and moves again");
+}

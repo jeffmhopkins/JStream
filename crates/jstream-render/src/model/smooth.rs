@@ -71,8 +71,9 @@ struct History {
     held: usize,
     /// The history holds a frame.
     filled: bool,
-    /// The target's pass that frame was drawn on: a history whose target skipped
-    /// passes (the temporal pass off a while, or the target not drawn) starts again.
+    /// The target's pass that frame was drawn on: a history whose target's pass count
+    /// moved on by more than one (a pass that drew nothing, or the target not drawn,
+    /// or the temporal pass off, on the compositor tick before) starts again.
     tick: u64,
     used: u64,
 }
@@ -103,6 +104,9 @@ pub(super) struct Smoothing {
     now: u64,
     scratch_used: u64,
     temporal_used: u64,
+    /// How many temporal passes started their history again, for tests.
+    #[cfg(test)]
+    pub(super) restarts: u64,
 }
 
 impl Smoothing {
@@ -147,6 +151,8 @@ impl Smoothing {
             now: 0,
             scratch_used: 0,
             temporal_used: 0,
+            #[cfg(test)]
+            restarts: 0,
         }
     }
 
@@ -561,6 +567,10 @@ impl Smoothing {
         let reset = if kept.filled && kept.tick + 1 == tick {
             0.0f32
         } else {
+            #[cfg(test)]
+            {
+                self.restarts += 1;
+            }
             1.0
         };
         let values = [history.clamp(0.0, 1.0), reset, 0.0, 0.0];

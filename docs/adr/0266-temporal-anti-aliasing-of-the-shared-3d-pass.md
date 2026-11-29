@@ -56,7 +56,8 @@ ADR-0265 left temporal anti-aliasing to a later value of the same switch.
    history is read along the motion, clipped to the mean and spread of the texel's 3×3
    neighbourhood this frame (in YCoCg, within its least and greatest), and weighed less
    the faster the texel moves. A history of another size, one read off the picture, or
-   one whose target skipped passes starts again. Setting another pass keeps the
+   one whose target was not drawn on the compositor's tick before (its scene hidden a
+   while, or the pass off) starts again, and so does its models' motion. Setting another pass keeps the
    histories, so a passing change (a probe's capture draws with no post pass) doesn't
    start them again; the histories and the motion buffer are let go once no pass has
    used them for a while, as the model targets are.

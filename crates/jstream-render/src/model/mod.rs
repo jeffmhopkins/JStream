@@ -1107,10 +1107,13 @@ pub(crate) struct ModelRuntime {
     /// has used for a while.
     temporal_tick: u64,
     /// Each target's own count of temporal passes drawn into it (ADR-0266), by the
-    /// target's key, with the [`Self::temporal_tick`] of its last: a target's frames
-    /// follow one another by this count, whatever other targets a frame draws, so its
-    /// jitter steps through every offset and its models' motion is from its last pass.
-    target_ticks: std::collections::HashMap<u64, (u64, u64)>,
+    /// target's key, with the [`Self::temporal_tick`] and the compositor tick
+    /// ([`Self::trim`]'s `now`) of its last: a target's frames follow one another by
+    /// this count, whatever other targets a frame draws, so its jitter steps through
+    /// every offset and its models' motion is from its last pass. A target not drawn on
+    /// the compositor tick before has its count skip one, so its history and its
+    /// models' motion start again rather than blend across the gap.
+    target_ticks: std::collections::HashMap<u64, TargetTicks>,
     /// The model's view depth (ADR-0143 decision 4), keeping the larger value.
     depth_only: wgpu::RenderPipeline,
     /// The view depth read from a layer's own tested depth instead.
@@ -3459,6 +3462,12 @@ impl ModelRuntime {
         self.post = post;
     }
 
+    /// How many temporal passes started their history again, for tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_restarts(&self) -> u64 {
+        self.smoothing.restarts
+    }
+
     /// How many temporal-pass models moved since their pass before, for tests.
     #[cfg(test)]
     pub(crate) fn temporal_models_moving(&self) -> usize {
@@ -3509,12 +3518,20 @@ impl ModelRuntime {
         let pass = self.temporal_tick;
         if self.target_ticks.len() > 64 {
             self.target_ticks
-                .retain(|_, (_, seen)| *seen + FORGET_AFTER > pass);
+                .retain(|_, kept| kept.seen + FORGET_AFTER > pass);
         }
-        let (tick, seen) = self.target_ticks.entry(key).or_insert((0, pass));
-        *tick += 1;
-        *seen = pass;
-        let tick = *tick;
+        let now = self.now;
+        let kept = self.target_ticks.entry(key).or_insert(TargetTicks {
+            count: 0,
+            seen: pass,
+            drawn: now,
+        });
+        // Skipped compositor ticks (the scene hidden, or the pass off a while) are a
+        // gap: the count skips one, so nothing before it reads as the frame before.
+        kept.count += if now > kept.drawn + 1 { 2 } else { 1 };
+        kept.seen = pass;
+        kept.drawn = now;
+        let tick = kept.count;
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
         let mut encoder = gpu
@@ -4049,6 +4066,14 @@ pub(crate) struct TemporalStep<'a> {
     /// The target's own pass count: a model's transform moves to "before" when it
     /// changes, and is motion only from the pass just before.
     pub(crate) tick: u64,
+}
+
+/// A target's temporal pass counts (ADR-0266): its own, the runtime's at its last
+/// pass, and the compositor tick of its last pass.
+struct TargetTicks {
+    count: u64,
+    seen: u64,
+    drawn: u64,
 }
 
 /// A model's clip transform this frame and the one before (ADR-0266).

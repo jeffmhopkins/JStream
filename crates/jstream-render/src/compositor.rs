@@ -732,6 +732,12 @@ impl Compositor {
         self.models.set_post_antialiasing(post);
     }
 
+    /// How many temporal passes started their history again, for tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_restarts(&self) -> u64 {
+        self.models.temporal_restarts()
+    }
+
     /// How many models of temporal passes moved since their target's pass before, for
     /// tests.
     #[cfg(test)]
