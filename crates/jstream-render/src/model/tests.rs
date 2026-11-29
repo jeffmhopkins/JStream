@@ -5158,3 +5158,47 @@ fn temporal_antialiasing_softens_still_edges_and_leaves_no_ghost() {
     compositor.set_model_post_antialiasing(crate::PostAntialiasing::Off);
     assert_eq!(soft(&frame(compositor, &shared)), before);
 }
+
+/// What the post-process and temporal passes keep (the FXAA scratch target, the motion
+/// buffer and the histories) is let go once no draw has used it for `IDLE_TICKS` ticks,
+/// as the model targets are (ADR-0265, ADR-0266).
+#[test]
+fn the_smoothing_targets_are_let_go_once_idle() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let shared = turned_pair(&cube, camera);
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
+    compositor
+        .draw_shared_models_over(&layer, &shared)
+        .expect("the models draw");
+    compositor.end_tick();
+    let baseline = compositor.held_for_models().0;
+    for post in [
+        crate::PostAntialiasing::Fxaa,
+        crate::PostAntialiasing::Temporal { history: 90 },
+    ] {
+        compositor.set_model_post_antialiasing(post);
+        compositor
+            .draw_shared_models_over(&layer, &shared)
+            .expect("the models draw");
+        compositor.end_tick();
+        assert!(
+            compositor.held_for_models().0 > baseline,
+            "{post:?} keeps its targets while drawn"
+        );
+        // Still set, but nothing draws: they go once idle.
+        for _ in 0..=IDLE_TICKS {
+            compositor.end_tick();
+        }
+        assert_eq!(
+            compositor.held_for_models().0,
+            baseline,
+            "{post:?}'s targets let go once idle"
+        );
+    }
+}
