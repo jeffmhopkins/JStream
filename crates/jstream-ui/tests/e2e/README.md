@@ -390,7 +390,13 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   newest `live.set` carries the start, and the release sends `live.cancel` and no commit
   (#1740's review). A drag on Opacity sends `item.set_opacity` live values the same
   way, before the release that commits them in one undoable batch (ADR-0213). The mock
-  engine doesn't implement `scene.set_transitions`, so choosing one isn't run.
+  engine doesn't implement `scene.set_transitions`, so choosing one isn't run. X drags
+  three times running, and its caption once more, with the focus handed back to the
+  input after each drag's blur as WebKit does (#1859): the press doesn't focus it and it
+  isn't focused after a release; a plain click on Y focuses it with its number
+  selected, and typed digits replace it; clicked into, Y still drags and loses the
+  focus, while with typed text in it a drag changes nothing and Escape puts the value
+  back.
 - **Filters** (`filters.spec.js`): with no item selected the panel shows the scene's
   chain; with the Backdrop selected, its title, note, one video chain of its source
   (above the item's effects) with its count and the two rows, Blur struck through; the eye turning Blur on as one edit, a
