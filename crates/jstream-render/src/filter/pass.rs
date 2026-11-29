@@ -583,6 +583,14 @@ struct DrawSlot {
 }
 
 impl Scratch {
+    /// About how many bytes its layers take, with what was made for them.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.layers
+            .iter()
+            .map(|layer| crate::image::texture_bytes(layer.texture()) + layer.attached_bytes())
+            .sum()
+    }
+
     /// Starts a call: its first [`Self::take`] gets the first layer.
     pub(crate) fn begin(&mut self) {
         self.taken = 0;
