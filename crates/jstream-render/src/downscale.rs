@@ -148,8 +148,9 @@ impl Downscaler {
                 mapped_at_creation: false,
             });
             let dst = [width as f32, height as f32, 0.0, 0.0];
-            let bytes: Vec<u8> = dst.iter().flat_map(|v| v.to_le_bytes()).collect();
-            compositor.queue().write_buffer(&params, 0, &bytes);
+            compositor
+                .queue()
+                .write_buffer(&params, 0, bytemuck::cast_slice(&dst));
             Ok(Downscaled {
                 texture,
                 view,
