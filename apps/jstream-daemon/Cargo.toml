@@ -26,6 +26,10 @@ cef = ["jstream-browser/cef"]
 # Compile-checks the CEF wiring without CEF (`jstream-browser`'s `dox`), for CI's clippy.
 # A binary built with it doesn't link.
 dox = ["cef", "jstream-browser/dox"]
+# Counts the daemon's heap allocations and their bytes, and writes the totals to the file
+# `JSTREAM_HEAP_STATS` names (`src/heap.rs`), for `cargo xtask perf3d`. Off by default
+# and never in a build the app ships: it puts a counting wrapper around the allocator.
+heap-stats = ["dep:stats_alloc"]
 
 [dependencies]
 anyhow.workspace = true
@@ -49,6 +53,8 @@ jstream-server = { workspace = true, features = ["tls"] }
 serde_json.workspace = true
 # The runtime the server runs on; `signal` for Ctrl-C (and SIGTERM on Unix).
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+# The counting allocator behind the `heap-stats` feature.
+stats_alloc = { workspace = true, optional = true }
 # The startup log line, with the log file's path.
 tracing.workspace = true
 # The log subscriber: the libraries' `tracing` events, filtered by `--log-level` or
