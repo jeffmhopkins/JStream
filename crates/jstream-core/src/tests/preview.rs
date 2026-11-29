@@ -63,7 +63,7 @@ fn next(frames: &mut BinaryStream, within: Duration) -> Next {
     }
 }
 
-fn frame(frames: &mut BinaryStream) -> BinaryFrame {
+pub(super) fn frame(frames: &mut BinaryStream) -> BinaryFrame {
     match next(frames, WAIT) {
         Next::Frame(frame) => frame,
         other => panic!("expected a frame, got {other:?}"),
@@ -82,7 +82,7 @@ fn frame_at(frames: &mut BinaryStream, rev: Rev) -> BinaryFrame {
     }
 }
 
-fn subscribe(channel: u32, fps: Option<u32>, codecs: Vec<PreviewCodec>) -> Call {
+pub(super) fn subscribe(channel: u32, fps: Option<u32>, codecs: Vec<PreviewCodec>) -> Call {
     Call::Action {
         action: Action::PreviewSubscribe {
             channel,

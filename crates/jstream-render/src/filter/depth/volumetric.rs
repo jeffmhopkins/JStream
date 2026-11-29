@@ -29,6 +29,7 @@ const SHADER: Shader = Shader {
     label: "filter-volumetric-fog",
     source: concat!(
         include_str!("volumetric/march.wgsl"),
+        include_str!("volumetric/noise.wgsl"),
         include_str!("volumetric/fog.wgsl")
     ),
     blend: Blend::Replace,
@@ -40,10 +41,50 @@ const HALF: Shader = Shader {
     label: "filter-volumetric-fog-half",
     source: concat!(
         include_str!("volumetric/march.wgsl"),
+        include_str!("volumetric/noise.wgsl"),
         include_str!("volumetric/half.wgsl")
     ),
     blend: Blend::Replace,
 };
+
+/// Bakes the noise's lattice into a [`LATTICE_SIZE`]-texel square, once (#1869): the
+/// march reads it, one linear read a noise octave, instead of hashing eight corners.
+const BAKE: Shader = Shader {
+    label: "filter-volumetric-fog-bake",
+    source: concat!(
+        include_str!("volumetric/lattice.wgsl"),
+        include_str!("volumetric/bake.wgsl")
+    ),
+    blend: Blend::Replace,
+};
+
+/// The baked lattice's width and height: 8 by 8 tiles, one for each of the 64 slices,
+/// of 65 texels square (64 and the first again, so a linear read never leaves its tile).
+const LATTICE_SIZE: u32 = 8 * 65;
+
+/// [`SHADER`] and [`HALF`] hashing the noise at every step, as they did before the
+/// lattice was baked: what the tests hold the baked noise's pictures to.
+#[cfg(test)]
+const ANALYTIC: [Shader; 2] = [
+    Shader {
+        label: "filter-volumetric-fog-analytic",
+        source: concat!(
+            include_str!("volumetric/march.wgsl"),
+            include_str!("volumetric/analytic.wgsl"),
+            include_str!("volumetric/fog.wgsl")
+        ),
+        blend: Blend::Replace,
+    },
+    Shader {
+        label: "filter-volumetric-fog-half-analytic",
+        source: concat!(
+            include_str!("volumetric/march.wgsl"),
+            include_str!("volumetric/analytic.wgsl"),
+            include_str!("volumetric/half.wgsl")
+        ),
+        blend: Blend::Replace,
+    },
+];
 
 /// Lays [`HALF`]'s fog over the picture at its size, keeping to texels at about the
 /// pixel's distance.
@@ -66,8 +107,9 @@ const MAX_LIGHTS: usize = crate::MAX_SCENE_LIGHTS;
 /// Low's, marched at half size.
 const ECONOMY_STEPS: u32 = 24;
 
-/// The noise repeats every this many of its features, so its drift can be wrapped.
-const NOISE_PERIOD: f64 = 256.0;
+/// The noise repeats every this many of its features, so its drift can be wrapped: the
+/// baked lattice's slices (`volumetric/lattice.wgsl`).
+const NOISE_PERIOD: f64 = 64.0;
 
 /// The most a setting in scene pixels may be, other than the distances.
 const MAX_PX: f64 = 100_000.0;
@@ -297,8 +339,8 @@ fn uniforms(v: &Values, depth: &ViewDepth, clock: FilterClock) -> Option<Vec<u8>
 }
 
 /// The `sys` uniform of the program prelude the shader is drawn with: the sizes, and
-/// how each of its four inputs stores alpha.
-fn system(input: &Image, inputs: &[Image; 4]) -> [u8; 96] {
+/// how each of its inputs stores alpha.
+fn system(input: &Image, inputs: &[Image]) -> [u8; 96] {
     let mut bytes = [0u8; 96];
     let size = [input.width() as f32, input.height() as f32];
     for (at, value) in [size[0], size[1], size[0], size[1]].iter().enumerate() {
@@ -314,6 +356,13 @@ fn system(input: &Image, inputs: &[Image; 4]) -> [u8; 96] {
 pub(super) struct VolumetricFog {
     values: Values,
     depth: Option<ViewDepth>,
+    /// The noise's lattice ([`BAKE`]), baked the first time the fog draws with noise and
+    /// kept while it draws for the same compositor.
+    lattice: Option<Image>,
+    /// Tests only: hash the noise at every step ([`ANALYTIC`]) instead of reading the
+    /// lattice.
+    #[cfg(test)]
+    analytic: bool,
 }
 
 impl VolumetricFog {
@@ -321,8 +370,36 @@ impl VolumetricFog {
         Self {
             values: values(settings),
             depth: None,
+            lattice: None,
+            #[cfg(test)]
+            analytic: false,
         }
     }
+
+    /// Tests only: the fog hashing its noise at every step, as it did before the lattice
+    /// was baked.
+    #[cfg(test)]
+    fn analytic(settings: &Settings) -> Self {
+        Self {
+            analytic: true,
+            ..Self::new(settings)
+        }
+    }
+}
+
+/// The baked noise lattice `kept`, baking it first if it holds none for this compositor.
+fn lattice(kept: &mut Option<Image>, ctx: &mut Ctx<'_>) -> Result<Image, RenderError> {
+    if let Some(lattice) = kept
+        && lattice.owner().is(ctx.maker.owner)
+    {
+        return Ok(lattice.clone());
+    }
+    let lattice = ctx.layer(LATTICE_SIZE, LATTICE_SIZE)?;
+    let system = crate::filter::program_system(&lattice, &lattice, &[]);
+    let unused = Uniforms::new().vec4([0.0; 4]).finish();
+    ctx.draw_program(BAKE.into(), &[], &system, &unused, &lattice)?;
+    *kept = Some(lattice.clone());
+    Ok(lattice)
 }
 
 impl Pass for VolumetricFog {
@@ -374,10 +451,30 @@ impl Pass for VolumetricFog {
                 .get(slot)
                 .map_or_else(|| depth.image.as_ref().clone(), |s| s.image.clone())
         };
+        // The march shaders, and the noise lattice they read as their fifth input (none
+        // for the tests' analytic ones).
+        #[cfg(test)]
+        let analytic = self.analytic.then_some(ANALYTIC);
+        #[cfg(not(test))]
+        let analytic: Option<[Shader; 2]> = None;
+        let ([full, half], count) = analytic.map_or(([SHADER, HALF], 5), |shaders| (shaders, 4));
+        // Without noise the lattice is never read: the depth stands in, and none is baked.
+        let lattice = if count == 5 && values.noise > 0.0 {
+            lattice(&mut self.lattice, ctx)?
+        } else {
+            depth.image.as_ref().clone()
+        };
         if !values.half {
-            let inputs = [input.clone(), depth.image.as_ref().clone(), map(0), map(1)];
-            let system = system(input, &inputs);
-            return ctx.draw_program(SHADER.into(), &inputs, &system, &params, output);
+            let inputs = [
+                input.clone(),
+                depth.image.as_ref().clone(),
+                map(0),
+                map(1),
+                lattice,
+            ];
+            let inputs = &inputs[..count];
+            let system = system(input, inputs);
+            return ctx.draw_program(full.into(), inputs, &system, &params, output);
         }
         // The march's first input is never read at half size: the depth stands in.
         let marched = ctx.scratch(input.width().div_ceil(2), input.height().div_ceil(2))?;
@@ -386,9 +483,11 @@ impl Pass for VolumetricFog {
             depth.image.as_ref().clone(),
             map(0),
             map(1),
+            lattice,
         ];
-        let system = system(input, &inputs);
-        ctx.draw_program(HALF.into(), &inputs, &system, &params, &marched)?;
+        let inputs = &inputs[..count];
+        let system = system(input, inputs);
+        ctx.draw_program(half.into(), inputs, &system, &params, &marched)?;
         let inputs = [input.clone(), marched, depth.image.as_ref().clone()];
         let system = crate::filter::program_system(input, output, &inputs);
         let alpha = Uniforms::new()
