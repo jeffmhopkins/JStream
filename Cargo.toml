@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*", "crates/jstream-ui/tests/e2e/mock-daemon", "xtask"]
+# Patched third-party crates (vendor/README.md) build as dependencies, not members.
+exclude = ["vendor/wgpu-core"]
 
 [workspace.package]
 # The release version, which the apps in the portable zip take (`version.workspace`); a
@@ -384,3 +386,8 @@ strip = "symbols"
 # real time in a debug app, and its round-trip tests encode seconds of audio.
 [profile.dev.package.jstream-aac]
 opt-level = 3
+
+# wgpu-core with its command-encoder pool trimmed (#1916): vendor/README.md says what
+# differs from the release `Cargo.lock` pins and how to upgrade it.
+[patch.crates-io]
+wgpu-core = { path = "vendor/wgpu-core" }

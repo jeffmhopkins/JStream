@@ -1886,11 +1886,7 @@ impl ModelRuntime {
         });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-merge"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-merge");
         {
             let keep = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -1921,7 +1917,7 @@ impl ModelRuntime {
             if let Some(region) = layers[0].content() {
                 if region.width == 0 || region.height == 0 {
                     drop(pass);
-                    gpu.submit_work(encoder.finish());
+                    gpu.submit_work(encoder);
                     drop(submitting);
                     return Ok(());
                 }
@@ -1932,7 +1928,7 @@ impl ModelRuntime {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
         }
@@ -1965,11 +1961,7 @@ impl ModelRuntime {
         });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-seed"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-seed");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model-surface-seed"),
@@ -1990,7 +1982,7 @@ impl ModelRuntime {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         Ok(())
     }
@@ -2336,14 +2328,10 @@ impl ModelRuntime {
         depth: &wgpu::TextureView,
         target: &wgpu::TextureView,
     ) {
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-scene-depth"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-scene-depth");
         self.depth_resolve
             .record_max(gpu, &mut encoder, depth, target);
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
     }
 
     /// One step of a shared scene pass: `share` says whether this is the depth prepass,
@@ -2692,11 +2680,7 @@ impl ModelRuntime {
             drop(submitting);
             return drawn;
         }
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model");
         {
             let color_load = if share.is_some_and(|share| !share.clear_color) {
                 wgpu::LoadOp::Load
@@ -2896,7 +2880,7 @@ impl ModelRuntime {
                 depth_view,
             );
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         target.mark_changed();
         // Outside the model's box on the target the layer is transparent: what places
         // or filters it draws only over the rest (#1070).
@@ -3059,11 +3043,7 @@ impl ModelRuntime {
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
         gpu.queue.write_buffer(&self.frame, 0, f32_bytes(&frame));
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-view-depth"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-view-depth");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model-view-depth"),
@@ -3101,7 +3081,7 @@ impl ModelRuntime {
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         // The target holds what it held and the model's box more.
         let prior = target.content();
         target.mark_changed();
@@ -3131,11 +3111,7 @@ impl ModelRuntime {
         let depth = self.surface_depth_view(gpu, width, height);
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-clear"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-clear");
         {
             let clear = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -3164,7 +3140,7 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
             target.set_content(None);
@@ -3212,11 +3188,7 @@ impl ModelRuntime {
         let views = surface_views(owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface");
         {
             let keep = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -3264,7 +3236,7 @@ impl ModelRuntime {
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
         }
