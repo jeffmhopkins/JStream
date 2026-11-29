@@ -419,10 +419,7 @@ impl Baker {
             ];
             let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-sky-bake"),
-                contents: &values
-                    .iter()
-                    .flat_map(|value| value.to_le_bytes())
-                    .collect::<Vec<u8>>(),
+                contents: bytemuck::cast_slice(&values),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -764,10 +761,7 @@ impl SkyRuntime {
         let device = &gpu.device;
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("jstream-render-sky"),
-            contents: &values
-                .iter()
-                .flat_map(|value| value.to_le_bytes())
-                .collect::<Vec<u8>>(),
+            contents: bytemuck::cast_slice(&values),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let picture = image.map(|image| {
