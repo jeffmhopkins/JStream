@@ -402,6 +402,22 @@ motion, such as a stinger's cover at its `cut_ms` or a 600 ms move, which one
 snapshot can't show. `scene.switch_and_watch` is an action, so the `video` tool, whose
 ops are all queries, stays `readOnlyHint`.
 
+**Files that fail to load.** A source reads its file after its edit applies, so an
+applied `source.create` or `source.set_settings` doesn't mean the file loaded, and an
+agent that read only the batch result once carried on with a model that had failed.
+So a call whose `source.create` or `source.set_settings` edits hold an asset reference
+(`file_sources`) waits up to 3 s (`LOAD_WAIT`), re-reading `source.sizes` every 50 ms,
+until each of those sources has an `error` or a size it didn't have before the call
+(so a call that fixes a failed source doesn't settle on the old file's error; one that
+swaps in a file of the same size waits the whole 3 s).
+The result's `structuredContent` then gains `source_loads`: `{source_id, error}` for one
+that failed (the engine's sentence: the file, what is wrong and what to do),
+`{source_id, warning}` for one that loaded in part, and `{source_id, still_loading:
+true}` for one with neither a size nor an error when the wait ran out; it is omitted
+when every one loaded. It is not `isError`, since the edit did apply and retrying it
+would change nothing. The instructions tell the agent to tell the user what failed and
+not to carry on as if it loaded. A failure is logged at `warn` with the source's ID.
+
 MCP asks for errors the model can correct (bad input, refused operations) to come back
 as tool results with `isError`, and for problems with the request itself as JSON-RPC
 errors. Engine errors keep their protocol shape, so an agent matches on the same `code`

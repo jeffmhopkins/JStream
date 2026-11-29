@@ -20,13 +20,18 @@ use jstream_media::model::rig::{
 };
 use jstream_media::model::{
     AlphaMode, MAX_MODEL_BYTES, MAX_TEXTURE_SIDE, MAX_TEXTURES, MAX_TRIANGLES, Material, Model,
-    ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef, VERTEX_BYTES, compute_tangents,
+    ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef, UV_IDENTITY, VERTEX_BYTES,
+    compute_tangents,
 };
 use jstream_protocol::{AssetRoot, check_asset_path};
 use serde::Deserialize;
 
 /// Extensions the loader understands. Any other the file *requires* is refused.
-const SUPPORTED: [&str; 2] = ["KHR_materials_unlit", "KHR_materials_emissive_strength"];
+const SUPPORTED: [&str; 3] = [
+    "KHR_materials_unlit",
+    "KHR_materials_emissive_strength",
+    "KHR_texture_transform",
+];
 
 const GLB_MAGIC: u32 = 0x4654_6C67;
 const CHUNK_JSON: u32 = 0x4E4F_534A;
@@ -40,6 +45,114 @@ impl LoadError {
     fn new(reason: impl Into<String>) -> Self {
         Self(reason.into())
     }
+
+    /// `what` is `actual`, past `limit`: the cap and the value both named, and what to
+    /// do about it.
+    fn over_cap(what: &str, actual: impl std::fmt::Display, limit: impl std::fmt::Display) -> Self {
+        Self(format!(
+            "{what} is {actual}; the limit is {limit}. {}",
+            cap_hint()
+        ))
+    }
+
+    /// The same error, saying which part of the file it was about.
+    fn about(self, part: impl std::fmt::Display) -> Self {
+        Self(format!("{part}: {}", self.0))
+    }
+}
+
+/// What a cap error tells the reader to do. One place, so a host that lets the caps be
+/// set can point here at where they are set.
+/// What to do when a model's textures take more memory than the limit, at
+/// `max_side`, the longest side its source's Texture size setting lets them keep: set
+/// a smaller one, else shrink the textures in the file.
+fn texture_hint(max_side: u32) -> String {
+    let smaller = [2048, 1024, 512].into_iter().find(|&side| side < max_side);
+    match smaller {
+        Some(side) => format!(
+            "A texture pushed it over: set the source's Texture size to \"At most {side} px\" \
+             (or smaller), or shrink the textures in the file."
+        ),
+        None => "A texture pushed it over, even at 512 px: shrink or remove textures in \
+                 the file, or simplify the model."
+            .to_owned(),
+    }
+}
+
+pub(crate) fn cap_hint() -> &'static str {
+    "Simplify the model or shrink its textures to bring it under the limit."
+}
+
+/// `bytes` in MiB, to one decimal.
+fn mib(bytes: u64) -> String {
+    crate::source::mib_text(bytes)
+}
+
+/// What the formats the loader reads are, for an error about a file that isn't one.
+pub(crate) const READS: &str = "The model source reads glTF 2.0 only: a .glb file, or a \
+     .gltf file with its .bin and image files beside it. Export or convert the model to \
+     .glb (most 3D tools, Blender among them, export glTF 2.0).";
+
+/// What another kind of file is, read from its first bytes, so a model in a format the
+/// loader doesn't read says which it is rather than failing as broken glTF.
+pub(crate) fn other_format(bytes: &[u8]) -> Option<&'static str> {
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let starts = |magic: &[u8]| bytes.starts_with(magic);
+    if starts(b"Kaydara FBX Binary") || text.starts_with("; FBX") {
+        return Some("an FBX file");
+    }
+    if starts(b"BLENDER") {
+        return Some("a Blender (.blend) file");
+    }
+    if starts(b"PXR-USDC") || text.starts_with("#usda") {
+        return Some("a USD file");
+    }
+    if starts(b"PK\x03\x04") {
+        return Some("a ZIP archive (a .usdz, .3mf or zipped model)");
+    }
+    if starts(b"\x89PNG") || starts(b"\xFF\xD8\xFF") || starts(b"GIF8") {
+        return Some("an image, not a model (an image source shows it)");
+    }
+    if starts(b"glTF") {
+        return None;
+    }
+    if text.starts_with("ply") {
+        return Some("a PLY file");
+    }
+    if text.starts_with("solid ") || text.starts_with("solid\n") {
+        return Some("an STL file");
+    }
+    if text.starts_with("<?xml") || text.starts_with("<COLLADA") {
+        return Some(if text.contains("COLLADA") {
+            "a COLLADA (.dae) file"
+        } else {
+            "an XML file"
+        });
+    }
+    // A 3DS file's main chunk (`MM`) starts with its version chunk (0x0002) or its
+    // editor chunk (0x3D3D).
+    if starts(b"MM") && bytes.len() > 6 && matches!(bytes[6], 0x02 | 0x3D) {
+        return Some("a 3DS file");
+    }
+    // OBJ is lines of `v`, `vn`, `vt`, `f`, `o`, `g`, `mtllib` and `#` comments.
+    if !text.starts_with('{') && !text.starts_with('[') {
+        let obj = text
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.starts_with('#'))
+            .is_some_and(|line| {
+                [
+                    "v ", "vn ", "vt ", "f ", "o ", "g ", "mtllib ", "usemtl ", "s ",
+                ]
+                .iter()
+                .any(|word| line.starts_with(word))
+            });
+        if obj {
+            return Some("a Wavefront OBJ file");
+        }
+    }
+    None
 }
 
 type Result<T> = std::result::Result<T, LoadError>;
@@ -60,6 +173,8 @@ pub(crate) struct Ignored(pub(crate) BTreeSet<&'static str>);
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Document {
+    #[serde(default)]
+    asset: Option<AssetDef>,
     #[serde(default)]
     extensions_used: Vec<String>,
     #[serde(default)]
@@ -90,6 +205,13 @@ struct Document {
     animations: Vec<AnimationDef>,
     #[serde(default)]
     cameras: Vec<serde_json::Value>,
+}
+
+/// The file's `asset` block: only its glTF version is read.
+#[derive(Deserialize, Default)]
+struct AssetDef {
+    #[serde(default)]
+    version: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -275,6 +397,43 @@ struct TextureInfo {
     scale: Option<f32>,
     #[serde(default)]
     strength: Option<f32>,
+    #[serde(default)]
+    extensions: TextureInfoExtensions,
+}
+
+#[derive(Deserialize, Default)]
+struct TextureInfoExtensions {
+    #[serde(default, rename = "KHR_texture_transform")]
+    transform: Option<TextureTransform>,
+}
+
+/// glTF's `KHR_texture_transform`: the texture's coordinates scaled, then rotated, then
+/// offset, and maybe read from another set.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TextureTransform {
+    #[serde(default)]
+    offset: [f32; 2],
+    #[serde(default)]
+    rotation: f32,
+    #[serde(default = "unit_scale")]
+    scale: [f32; 2],
+    #[serde(default)]
+    tex_coord: Option<usize>,
+}
+
+fn unit_scale() -> [f32; 2] {
+    [1.0, 1.0]
+}
+
+impl TextureTransform {
+    /// As a [`TextureRef::transform`]: `T × R × S`, with the extension's rotation
+    /// matrix (counter-clockwise in its v-down coordinates).
+    fn matrix(&self) -> [f32; 6] {
+        let (sin, cos) = self.rotation.sin_cos();
+        let ([ox, oy], [sx, sy]) = (self.offset, self.scale);
+        [cos * sx, sin * sy, ox, -sin * sx, cos * sy, oy]
+    }
 }
 
 #[derive(Deserialize)]
@@ -368,10 +527,21 @@ fn split_glb(bytes: &[u8]) -> Result<Option<Chunks<'_>>> {
     if word(0) != Some(GLB_MAGIC) {
         return Ok(None);
     }
-    if word(4) != Some(2) {
-        return Err(LoadError::new("only glTF 2.0 binary files are read"));
+    if let Some(version) = word(4).filter(|&v| v != 2) {
+        return Err(LoadError::new(format!(
+            "it is a glTF {version}.0 binary file, and only glTF 2.0 is read. Re-export it \
+             as glTF 2.0 (.glb)"
+        )));
     }
-    let total = (word(8).unwrap_or(0) as usize).min(bytes.len());
+    let declared = word(8).unwrap_or(0) as usize;
+    if bytes.len() < 12 || declared > bytes.len() {
+        return Err(LoadError::new(format!(
+            "the file is cut short: its header says {declared} bytes, but it has {}. It \
+             may not have finished copying or downloading",
+            bytes.len()
+        )));
+    }
+    let total = declared;
     let mut at = 12;
     let (mut json, mut bin) = (None, None);
     while at + 8 <= total {
@@ -382,7 +552,9 @@ fn split_glb(bytes: &[u8]) -> Result<Option<Chunks<'_>>> {
         let end = start
             .checked_add(length as usize)
             .filter(|&end| end <= total)
-            .ok_or_else(|| LoadError::new("a chunk runs past the end of the file"))?;
+            .ok_or_else(|| {
+                LoadError::new("a chunk runs past the end of the file: it is cut short or corrupt")
+            })?;
         match kind {
             CHUNK_JSON if json.is_none() => json = Some(&bytes[start..end]),
             CHUNK_BIN if bin.is_none() => bin = Some(&bytes[start..end]),
@@ -390,7 +562,7 @@ fn split_glb(bytes: &[u8]) -> Result<Option<Chunks<'_>>> {
         }
         at = end;
     }
-    let json = json.ok_or_else(|| LoadError::new("the file has no JSON chunk"))?;
+    let json = json.ok_or_else(|| LoadError::new("the .glb has no JSON chunk: it is corrupt"))?;
     Ok(Some((json, bin)))
 }
 
@@ -407,19 +579,54 @@ pub(crate) fn load_within(
     resources: &mut dyn Resources,
     max_side: u32,
 ) -> Result<(Model, Ignored)> {
+    if bytes.is_empty() {
+        return Err(LoadError::new("the file is empty"));
+    }
+    if let Some(format) = other_format(bytes) {
+        return Err(LoadError::new(format!("it is {format}, not glTF. {READS}")));
+    }
     let (json, bin) = match split_glb(bytes)? {
         Some((json, bin)) => (json, bin),
         None => (bytes, None),
     };
-    let doc: Document = serde_json::from_slice(json)
-        .map_err(|err| LoadError::new(format!("the glTF JSON is not valid: {err}")))?;
-    if let Some(missing) = doc
-        .extensions_required
-        .iter()
-        .find(|ext| !SUPPORTED.contains(&ext.as_str()))
+    let doc: Document = serde_json::from_slice(json).map_err(|err| {
+        if json.trim_ascii_start().first() == Some(&b'{') {
+            LoadError::new(format!(
+                "its glTF JSON is broken ({err}): the file is corrupt or cut short"
+            ))
+        } else {
+            LoadError::new(format!(
+                "it is neither a .glb nor .gltf JSON, so it is another kind of file or \
+                 corrupt. {READS}"
+            ))
+        }
+    })?;
+    if let Some(version) = doc.asset.as_ref().map(|a| a.version.as_str())
+        && !version.is_empty()
+        && !version.starts_with("2.")
     {
         return Err(LoadError::new(format!(
-            "the file requires the {missing} extension, which JStream can't read"
+            "it is glTF {version}, and only glTF 2.0 is read. Re-export it as glTF 2.0 (.glb)"
+        )));
+    }
+    let missing: Vec<&str> = doc
+        .extensions_required
+        .iter()
+        .map(String::as_str)
+        .filter(|ext| !SUPPORTED.contains(ext))
+        .collect();
+    if !missing.is_empty() {
+        return Err(LoadError::new(format!(
+            "it requires the glTF {} {}, which JStream can't read (it reads {}). \
+             Export it again without {}",
+            if missing.len() == 1 {
+                "extension"
+            } else {
+                "extensions"
+            },
+            missing.join(", "),
+            SUPPORTED.join(" and "),
+            if missing.len() == 1 { "it" } else { "them" },
         )));
     }
     let mut ignored = Ignored::default();
@@ -431,7 +638,7 @@ pub(crate) fn load_within(
         .iter()
         .any(|ext| !SUPPORTED.contains(&ext.as_str()))
     {
-        ignored.0.insert("extensions");
+        ignored.0.insert("optional extensions");
     }
     let buffers = load_buffers(&doc, bin, resources)?;
     let roots = roots(&doc)?;
@@ -477,8 +684,16 @@ pub(crate) fn load_within(
         primitives,
         ..
     } = builder;
-    let model = Model::rigged(primitives, material_list, textures, rig)
-        .map_err(|err| LoadError::new(err.to_string()))?;
+    let model =
+        Model::rigged(primitives, material_list, textures, rig).map_err(|err| match err {
+            jstream_media::model::ModelError::Empty => LoadError::new(
+                "it has no triangles to draw: its scene has no meshes, or only points and lines",
+            ),
+            jstream_media::model::ModelError::TooLarge { what, got, limit } => {
+                LoadError::over_cap(&format!("its count of {what}"), got, limit)
+            }
+            other => LoadError::new(format!("it is not a valid model: {other}")),
+        })?;
     Ok((model, ignored))
 }
 
@@ -583,10 +798,11 @@ fn load_buffers(
     let mut count = |bytes: &[u8]| {
         total = total.saturating_add(bytes.len() as u64);
         if total > MAX_MODEL_BYTES {
-            return Err(LoadError::new(format!(
-                "the model's buffers hold more than {} MiB",
-                MAX_MODEL_BYTES / (1024 * 1024)
-            )));
+            return Err(LoadError::over_cap(
+                "the size of the model's buffers",
+                format!("at least {}", mib(total)),
+                mib(MAX_MODEL_BYTES),
+            ));
         }
         Ok(())
     };
@@ -601,7 +817,9 @@ fn load_buffers(
                 match read.get(&key) {
                     Some(bytes) => Rc::clone(bytes),
                     None => {
-                        let bytes: Rc<[u8]> = read_uri(uri, resources)?.into();
+                        let bytes: Rc<[u8]> = read_uri(uri, resources)
+                            .map_err(|err| err.about(format_args!("buffer {index} (`{uri}`)")))?
+                            .into();
                         count(&bytes)?;
                         read.insert(key, Rc::clone(&bytes));
                         bytes
@@ -611,7 +829,9 @@ fn load_buffers(
             None if index == 0 => {
                 let bytes: Rc<[u8]> = bin
                     .ok_or_else(|| {
-                        LoadError::new("buffer 0 has no URI and the file no binary chunk")
+                        LoadError::new(
+                            "buffer 0 has no URI and the file no binary chunk: it is corrupt",
+                        )
                     })?
                     .into();
                 // The `.glb`'s own binary chunk counts toward the total too.
@@ -622,7 +842,8 @@ fn load_buffers(
         };
         if bytes.len() < buffer.byte_length {
             return Err(LoadError::new(format!(
-                "buffer {index} has {} bytes, fewer than its byteLength of {}",
+                "buffer {index} has {} bytes, fewer than its byteLength of {}: it is cut \
+                 short, or not the file this model was saved with",
                 bytes.len(),
                 buffer.byte_length
             )));
@@ -1066,12 +1287,19 @@ impl Builder<'_> {
                     let count = self.accessor_count(p.attributes.get("POSITION"))?;
                     // Refuse a vertex count past the caps before anything is built from it.
                     let bytes = (count as u64).saturating_mul(VERTEX_BYTES);
-                    if count > MAX_ACCESSOR_COUNT
-                        || self.bytes.saturating_add(bytes) > MAX_MODEL_BYTES
-                    {
-                        return Err(LoadError::new(format!(
-                            "a primitive of mesh {index} has {count} vertices, more than a model may hold"
-                        )));
+                    if count > MAX_ACCESSOR_COUNT {
+                        return Err(LoadError::over_cap(
+                            &format!("the vertex count of a primitive of mesh {index}"),
+                            count,
+                            MAX_ACCESSOR_COUNT,
+                        ));
+                    }
+                    if self.bytes.saturating_add(bytes) > MAX_MODEL_BYTES {
+                        return Err(LoadError::over_cap(
+                            "the memory the model takes",
+                            format!("at least {}", mib(self.bytes.saturating_add(bytes))),
+                            mib(MAX_MODEL_BYTES),
+                        ));
                     }
                     let raw = match p.indices {
                         Some(i) => self.indices(i)?,
@@ -1118,6 +1346,10 @@ impl Builder<'_> {
                 Some(&a) => Some(self.floats(a, 2)?),
                 None => None,
             };
+            let uv1_data = match p.attributes.get("TEXCOORD_1") {
+                Some(&a) => Some(self.floats(a, 2)?),
+                None => None,
+            };
             let color_data = match p.attributes.get("COLOR_0") {
                 Some(&a) => Some(self.colors(a)?),
                 None => None,
@@ -1152,6 +1384,7 @@ impl Builder<'_> {
                 ("NORMAL", &normal_data, 3),
                 ("TANGENT", &tangent_data, 4),
                 ("TEXCOORD_0", &uv_data, 2),
+                ("TEXCOORD_1", &uv1_data, 2),
                 ("COLOR_0", &color_data, 4),
             ] {
                 if data.as_ref().is_some_and(|d| d.len() != count * n) {
@@ -1167,15 +1400,18 @@ impl Builder<'_> {
             self.triangles = self.triangles.saturating_add(triangles);
             self.bytes = self.bytes.saturating_add(bytes);
             if self.triangles > MAX_TRIANGLES {
-                return Err(LoadError::new(format!(
-                    "the model has more than {MAX_TRIANGLES} triangles"
-                )));
+                return Err(LoadError::over_cap(
+                    "the model's triangle count",
+                    format!("at least {}", self.triangles),
+                    MAX_TRIANGLES,
+                ));
             }
             if self.bytes > MAX_MODEL_BYTES {
-                return Err(LoadError::new(format!(
-                    "the model takes more than {} MiB",
-                    MAX_MODEL_BYTES / (1024 * 1024)
-                )));
+                return Err(LoadError::over_cap(
+                    "the memory the model takes",
+                    format!("at least {}", mib(self.bytes)),
+                    mib(MAX_MODEL_BYTES),
+                ));
             }
             if order.iter().any(|&i| i as usize >= count) {
                 return Err(LoadError::new(format!(
@@ -1228,6 +1464,11 @@ impl Builder<'_> {
                     let uv = uv_data
                         .as_ref()
                         .map_or([0.0, 0.0], |d| [at(d, i, 2)[0], at(d, i, 2)[1]]);
+                    // A texture that reads the second set where a mesh has none reads
+                    // its first.
+                    let uv1 = uv1_data
+                        .as_ref()
+                        .map_or(uv, |d| [at(d, i, 2)[0], at(d, i, 2)[1]]);
                     let color = color_data.as_ref().map_or([1.0; 4], |d| {
                         let c = at(d, i, 4);
                         [c[0], c[1], c[2], c[3]]
@@ -1237,6 +1478,7 @@ impl Builder<'_> {
                         normal: flip(normal),
                         tangent,
                         uv,
+                        uv1,
                         color,
                         joints,
                         weights,
@@ -1633,9 +1875,26 @@ impl Builder<'_> {
         let Some(info) = info else {
             return Ok(None);
         };
-        if info.tex_coord != 0 {
-            self.ignored.0.insert("second texture coordinates");
-        }
+        let transform = info.extensions.transform.as_ref();
+        let set = match transform
+            .and_then(|t| t.tex_coord)
+            .unwrap_or(info.tex_coord)
+        {
+            0 => 0,
+            1 => 1,
+            _ => {
+                // Drawn with the first set, as before the second was read.
+                self.ignored
+                    .0
+                    .insert("texture coordinate sets past the second");
+                0
+            }
+        };
+        let reference = |texture: usize| TextureRef {
+            texture,
+            set,
+            transform: transform.map_or(UV_IDENTITY, TextureTransform::matrix),
+        };
         let Some(image) = self.doc.textures.get(info.index).and_then(|t| t.source) else {
             // A texture with no image (or only an extension's): drawn without it.
             self.ignored
@@ -1644,20 +1903,29 @@ impl Builder<'_> {
             return Ok(None);
         };
         if let Some(&built) = self.texture_of.get(&(image, srgb)) {
-            return Ok(Some(TextureRef { texture: built }));
+            return Ok(Some(reference(built)));
         }
         if self.textures.len() >= MAX_TEXTURES {
-            return Err(LoadError::new(format!(
-                "the model has more than {MAX_TEXTURES} textures"
-            )));
+            return Err(LoadError::over_cap(
+                "the model's texture count",
+                format!(
+                    "over {MAX_TEXTURES} (its file holds {} images)",
+                    self.doc.images.len()
+                ),
+                MAX_TEXTURES,
+            ));
         }
         let def = self
             .doc
             .images
             .get(image)
             .ok_or_else(|| LoadError::new(format!("image {image} doesn't exist")))?;
+        let part = match &def.uri {
+            Some(uri) if !uri.starts_with("data:") => format!("image {image} (`{uri}`)"),
+            _ => format!("image {image}"),
+        };
         let bytes = match (&def.uri, def.buffer_view) {
-            (Some(uri), _) => read_uri(uri, self.resources)?,
+            (Some(uri), _) => read_uri(uri, self.resources).map_err(|err| err.about(&part))?,
             (None, Some(view)) => {
                 let v =
                     self.doc.buffer_views.get(view).ok_or_else(|| {
@@ -1674,7 +1942,7 @@ impl Builder<'_> {
             }
             (None, None) => return Err(LoadError::new(format!("image {image} has no data"))),
         };
-        let (width, height, rgba) = self.resources.decode(&bytes, &format!("image {image}"))?;
+        let (width, height, rgba) = self.resources.decode(&bytes, &part)?;
         let (width, height, rgba) = shrink(width, height, rgba, self.max_side);
         let color = if srgb {
             TextureColor::Srgb
@@ -1686,15 +1954,17 @@ impl Builder<'_> {
         let texture_bytes: u64 = texture.levels().iter().map(|l| l.len() as u64).sum();
         self.bytes = self.bytes.saturating_add(texture_bytes);
         if self.bytes > MAX_MODEL_BYTES {
-            return Err(LoadError::new(format!(
-                "the model takes more than {} MiB",
-                MAX_MODEL_BYTES / (1024 * 1024)
+            return Err(LoadError(format!(
+                "the memory the model and its textures take is at least {}; the limit is {}. {}",
+                mib(self.bytes),
+                mib(MAX_MODEL_BYTES),
+                texture_hint(self.max_side)
             )));
         }
         let built = self.textures.len();
         self.textures.push(texture);
         self.texture_of.insert((image, srgb), built);
-        Ok(Some(TextureRef { texture: built }))
+        Ok(Some(reference(built)))
     }
 }
 

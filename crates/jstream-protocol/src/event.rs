@@ -77,6 +77,14 @@ pub enum Event {
         /// them (since 0.198): a model loaded with others is a size change too.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         objects: Vec<crate::ModelObject>,
+        /// Why it shows nothing, as [`SourceSize::error`](crate::SourceSize::error)
+        /// reports it (since 0.202): a source failing to start is a change too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        /// What of its file it doesn't show, as
+        /// [`SourceSize::warning`](crate::SourceSize::warning) reports it (since 0.202).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
     },
     /// The scene on program or on preview changed: after a `scene.switch` or a
     /// `studio.set_preview`, or after a batch, undo or redo deleted the scene (it gives
