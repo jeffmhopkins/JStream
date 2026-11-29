@@ -33,7 +33,8 @@ one job, and a screen uses only these tokens from `style.css`.
 | Hover | `--menu-hover` | A hovered menu line or row: neutral, so it never looks selected |
 | Danger | `--danger-text`, `--danger-solid` | Red text on a secondary button or menu line that deletes, and the solid button that confirms a delete |
 | On air | `--danger` | Go Live, the program tag, live badges and live outputs only |
-| Warning | `--warn` | Dropped frames and degraded health |
+| Warning | `--warn` | Dropped frames and degraded health, and a source that shows its file only in part |
+| Problem | `--problem` | Text saying what failed and needs fixing: a refused change, a source whose file failed to load |
 | Success | `--ok` | Healthy and connected |
 | Text | `--text`, `--muted`, `--dim`, `--faint` | Body text, labels, help and section headers, disabled |
 
