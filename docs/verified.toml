@@ -8847,10 +8847,10 @@ stamp = { hash = "b3:335639140afddd29", by = "agent:claude", note = "Switch scen
 stamp = { hash = "b3:deafc942594334d1", by = "agent:streamdeck-thread", note = "new section: re-read against the plugin's manifest, inspector, actions, client and tests; the daemon and plugin tests pass against jstream-daemon --lan" }
 
 ["PERF-SUITE#models"."body"]
-stamp = { hash = "b3:8872d6e6ea2b191e", by = "agent:claude", note = "Added that a state without heap counters fails (review N2); re-read the checks list against judge" }
+stamp = { hash = "b3:e65a4de051a9299a", by = "agent:ci-backlog", note = "perf3d.yml now runs on a PR only with the bench label; the CI sentence says so, and the rest (scenes, switches, baseline, summary/report) is unchanged by the workflow edit | kept from the merged side: Added that a state without heap counters fails (review N2); re-read the checks list against judge" }
 
 ["PERF-SUITE#models"."file:.github/workflows/perf3d.yml"]
-stamp = { hash = "b3:079e2812df3cad0d", by = "agent:claude", note = "New section: re-read against models.rs (scene, nine states, row fields, checks and their defaults), the baseline file and perf3d.yml" }
+stamp = { hash = "b3:133b49a9930dc55a", by = "agent:ci-backlog", note = "perf3d.yml now runs on a PR only with the bench label; the CI sentence says so, and the rest (scenes, switches, baseline, summary/report) is unchanged by the workflow edit | kept from the merged side: New section: re-read against models.rs (scene, nine states, row fields, checks and their defaults), the baseline file and perf3d.yml" }
 
 ["PERF-SUITE#models"."file:xtask/perf/models/baseline-lavapipe.toml"]
 stamp = { hash = "b3:e36d14bdd7544d70", by = "agent:claude", note = "Re-read against the warm wait before full, the probe captured every other frame, relative 2, and the baseline's states now taken from the GitHub runner's first run" }
