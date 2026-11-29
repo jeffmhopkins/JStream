@@ -278,13 +278,9 @@ impl Mips {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bytes: Vec<u8> = region
-            .uniform((width, height))
-            .iter()
-            .flat_map(|value| value.to_le_bytes())
-            .collect();
+        let values = region.uniform((width, height));
         // Ordered before the submit that first builds the chain.
-        queue.write_buffer(&uniform, 0, &bytes);
+        queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&values));
         let region_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("jstream-render-mip-region"),
             layout: &pipelines.region_layout,

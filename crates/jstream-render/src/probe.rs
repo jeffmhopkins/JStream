@@ -160,10 +160,7 @@ impl ProbeRuntime {
         let values = axes_values(faces);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("jstream-render-probe"),
-            contents: &values
-                .iter()
-                .flat_map(|value| value.to_le_bytes())
-                .collect::<Vec<u8>>(),
+            contents: bytemuck::cast_slice(&values),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let views: Vec<wgpu::TextureView> = faces

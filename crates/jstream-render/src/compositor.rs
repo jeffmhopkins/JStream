@@ -730,7 +730,8 @@ impl Compositor {
     ///
     /// Dropping a texture here is a wgpu call, which frees it once the GPU is done
     /// with it; the textures are this compositor's own, never a cache's (R-RT-003).
-    pub fn end_tick(&mut self) {
+    /// Returns whether it logged the GPU memory line, so a caller can log beside it.
+    pub fn end_tick(&mut self) -> bool {
         self.ticks += 1;
         let now = self.ticks;
         let idle = |used: u64| now.saturating_sub(used) > IDLE_TICKS;
@@ -752,9 +753,7 @@ impl Compositor {
         {
             self.scene_depth = None;
         }
-        if now.is_multiple_of(IDLE_TICKS) {
-            self.log_gpu_memory();
-        }
+        now.is_multiple_of(IDLE_TICKS) && self.log_gpu_memory()
     }
 
     /// Whether the next [`Self::end_tick`] may log the GPU memory line, so a caller
@@ -775,21 +774,21 @@ impl Compositor {
     /// its next draw makes what it needs again.
     pub fn let_go_of_kept(&mut self) {
         self.ticks += IDLE_TICKS + 1;
-        self.end_tick();
+        let _ = self.end_tick();
     }
 
     /// Logs the device allocator's bytes, allocated and reserved, when its reserve moved
     /// by 64 MiB or more since the last line: so a profile can tell memory the engine
     /// still holds from memory the allocator keeps in blocks a few live allocations pin.
     /// Backends without a suballocator report nothing.
-    fn log_gpu_memory(&mut self) {
+    fn log_gpu_memory(&mut self) -> bool {
         const STEP: u64 = 64 << 20;
         let Some(report) = self.gpu.device.generate_allocator_report() else {
-            return;
+            return false;
         };
         let reserved = report.total_reserved_bytes;
         if self.logged_reserve.abs_diff(reserved) < STEP {
-            return;
+            return false;
         }
         self.logged_reserve = reserved;
         let mib = |bytes: u64| bytes >> 20;
@@ -802,6 +801,11 @@ impl Compositor {
             cache_mib = mib(self.cache_bytes),
             "gpu memory"
         );
+        tracing::info!(
+            by_label = %by_label(&report.allocations, BY_LABEL_TOP),
+            "gpu memory by allocation label"
+        );
+        true
     }
 
     /// The sizes of the backdrop and of the scene depth target kept, for tests.
@@ -4132,4 +4136,31 @@ struct ModelFocusRun {
     /// [`Compositor::ticks`] when a model last drew with depth of field, `None` before
     /// one has: both above are let go [`IDLE_TICKS`] after.
     used: Option<u64>,
+}
+
+/// How many labels the `gpu memory by allocation label` line names.
+const BY_LABEL_TOP: usize = 16;
+
+/// The device's live allocations summed by their label, the largest `top` first as
+/// `label=MiB×count`, and the rest summed as `other`. Labels are what the code gave each
+/// texture and buffer, so this says which of them hold memory outside the stage's cache.
+pub(crate) fn by_label(allocations: &[wgpu::wgt::AllocationReport], top: usize) -> String {
+    let mut sums: std::collections::HashMap<&str, (u64, u32)> = std::collections::HashMap::new();
+    for a in allocations {
+        let entry = sums.entry(a.name.as_str()).or_default();
+        entry.0 += a.size;
+        entry.1 += 1;
+    }
+    let mut sums: Vec<_> = sums.into_iter().collect();
+    sums.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(b.0)));
+    let mut out: Vec<String> = sums
+        .iter()
+        .take(top)
+        .map(|(name, (bytes, count))| format!("{name}={}×{count}", bytes >> 20))
+        .collect();
+    let rest: u64 = sums.iter().skip(top).map(|(_, (bytes, _))| bytes).sum();
+    if rest > 0 {
+        out.push(format!("other={}", rest >> 20));
+    }
+    out.join(", ")
 }

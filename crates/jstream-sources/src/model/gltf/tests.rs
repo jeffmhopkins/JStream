@@ -729,6 +729,80 @@ fn a_texture_past_the_side_asked_is_halved_until_it_fits() {
     assert_eq!(side(20), (16, 8));
 }
 
+/// glTF 2.0 §3.7.2.2 (ADR-0275): a primitive's morph targets are blended in by the
+/// node's weights, else the mesh's; an animation of them is listed as ignored.
+#[test]
+fn morph_targets_take_their_default_weights() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let delta = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC3" }),
+    );
+    // A second target nobody weighs, of the wrong length: never read.
+    let short = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[9.0, 9.0, 9.0]),
+        json!({ "componentType": 5126, "count": 1, "type": "VEC3" }),
+    );
+    doc["meshes"][0]["primitives"][0]["targets"] =
+        json!([{ "POSITION": delta }, { "POSITION": short }]);
+    doc["meshes"][0]["weights"] = json!([0.5, 0.0]);
+    let top = |doc: &Value, bin: &[u8]| -> f32 {
+        let (model, _) = load_glb(doc, bin).expect("loads");
+        // The scene's y is down: the top vertex is the most negative.
+        model.primitives()[0]
+            .vertices
+            .iter()
+            .map(|v| v.position[1])
+            .fold(f32::INFINITY, f32::min)
+    };
+    assert_eq!(top(&doc, &bin), -1.5);
+    // The node's own weights win over the mesh's.
+    doc["nodes"][0]["weights"] = json!([1.0, 0.0]);
+    assert_eq!(top(&doc, &bin), -2.0);
+    // No weights at all: the base shape.
+    doc["nodes"][0]
+        .as_object_mut()
+        .expect("a node")
+        .remove("weights");
+    doc["meshes"][0]
+        .as_object_mut()
+        .expect("a mesh")
+        .remove("weights");
+    assert_eq!(top(&doc, &bin), -1.0);
+
+    // A weighted target of another length than POSITION is refused.
+    doc["meshes"][0]["weights"] = json!([0.0, 1.0]);
+    let err = load_glb(&doc, &bin).expect_err("refused");
+    assert!(err.0.contains("morph target"), "{err:?}");
+}
+
+#[test]
+fn an_animation_of_morph_weights_is_listed_as_ignored() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let times = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 1.0]),
+        json!({ "componentType": 5126, "count": 2, "type": "SCALAR" }),
+    );
+    let values = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 1.0]),
+        json!({ "componentType": 5126, "count": 2, "type": "SCALAR" }),
+    );
+    doc["animations"] = json!([{
+        "channels": [{ "sampler": 0, "target": { "node": 0, "path": "weights" } }],
+        "samplers": [{ "input": times, "output": values }],
+    }]);
+    let (_, ignored) = load_glb(&doc, &bin).expect("loads");
+    assert!(ignored.0.contains("morph target animations"), "{ignored:?}");
+}
+
 /// Adds a buffer view over `bytes` and returns its index.
 fn add_view(doc: &mut Value, bin: &mut Vec<u8>, bytes: &[u8]) -> usize {
     while !bin.len().is_multiple_of(4) {

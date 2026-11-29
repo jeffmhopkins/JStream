@@ -426,7 +426,11 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   sum to 1; a skin's inverse bind matrices are a MAT4 accessor). The file's animations
   are the rig's clips, by their names (`animation <n>` for an unnamed one). A joint
   outside the scene, more than 256 joints, or more than 4096 slots is an error; a scene
-  that isn't a tree is drawn as before, its skins and animations ignored. Morph targets,
+  that isn't a tree is drawn as before, its skins and animations ignored. Morph targets
+  are blended in at load by the node's weights, else the mesh's (position, normal and
+  tangent deltas; at most 64 weighted a primitive;
+  [ADR-0275](../../docs/adr/0275-a-model-takes-its-morph-targets-default-weights.md),
+  `morph_targets_take_their_default_weights`). An animation of morph weights,
   cameras and lights are ignored with an `info` log; a required extension it doesn't
   know and a URL are errors, `SourceError::Model` naming the file. Sparse accessors are
   read, over their base view or zeros, their indices strictly increasing and below the
