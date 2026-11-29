@@ -5451,6 +5451,9 @@ struct State {
     /// Each source's failure or warning as `source.size_changed` last announced it
     /// (protocol 0.202), for a source that has one: runtime state like `sizes`.
     problems: BTreeMap<SourceId, crate::live::Problem>,
+    /// Every file a video filter reads and how its load went, as `filter.assets`
+    /// reports it and `filter.assets_changed` last announced it (protocol 0.205).
+    filter_assets: Vec<jstream_protocol::FilterAsset>,
     /// The size of each capture the program stage runs, as its render thread reports
     /// it: what a `display`, `window` or `webcam` source's size comes from.
     capture_sizes: BTreeMap<CaptureKey, FrameSize>,
@@ -6944,6 +6947,9 @@ impl State {
                 Query::ValuesList { prefix } => QueryResult::ValuesList {
                     values: self.values.list(prefix.as_deref()),
                 },
+                Query::FilterAssets => QueryResult::FilterAssets {
+                    assets: self.filter_assets.clone(),
+                },
                 Query::SourceSizes => QueryResult::SourceSizes {
                     sources: self
                         .graph
@@ -7571,6 +7577,24 @@ impl State {
                 None => durations.remove(source_id),
             };
         }
+        self.sync_filter_assets(wake);
+    }
+
+    /// Brings `filter_assets` in line with the video filters' files now and sends a
+    /// `filter.assets_changed` when any started or finished loading, failed, or is no
+    /// longer read (protocol 0.205).
+    fn sync_filter_assets(&mut self, wake: &mut Vec<Waker>) {
+        let now = self.live.asset_states();
+        if now == self.filter_assets {
+            return;
+        }
+        self.filter_assets = now;
+        self.subscribers.emit(
+            &Event::FilterAssetsChanged {
+                assets: self.filter_assets.clone(),
+            },
+            wake,
+        );
     }
 
     /// `scene_id`'s scene planned alone now, as its preview stream plans it, with the open
@@ -8757,6 +8781,9 @@ impl LiveHost for Shared {
                 state.publish_render();
                 state.sync_sizes(&mut wake);
                 state.feed_pages();
+            } else {
+                // A failed load changes no plan, but `filter.assets` reports it.
+                state.sync_filter_assets(&mut wake);
             }
         }
         wake_all(wake);

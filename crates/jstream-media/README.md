@@ -53,7 +53,9 @@ Contents:
   built-in plane, cube, sphere, cylinder and cone, a unit across, and `compute_tangents`
   fills tangents from texture coordinates by MikkTSpace (`bevy_mikktspace`), the tangent
   space normal-map bakers assume; a vertex it gives none gets any tangent perpendicular
-  to its normal. `Lighting` (`studio`, `unlit` or `scene`, by
+  to its normal. A vertex the mesh shares across a UV mirror seam keeps the last face's
+  tangent, so a normal map can show a seam there unless the file splits those vertices
+  or ships its own tangents, as exporters do. `Lighting` (`studio`, `unlit` or `scene`, by
   the lights of its 3D scene, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)) is how a model
   is lit, which the `model` source sets and the renderer draws. A vertex also names up
   to four palette slots with weights (`joints`, `weights`), all zero for a model without

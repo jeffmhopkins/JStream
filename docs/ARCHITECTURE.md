@@ -1284,7 +1284,8 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **A file that fails to load is in the call's result.** A source reads its file after
   its edit applies, so a call that creates a source with a file or changes its file
   waits a few seconds for it and lists in `source_loads` each that failed, with the
-  engine's reason, loaded in part or is still loading
+  engine's reason, loaded in part or is still loading; a call that points a video
+  filter at a file does the same in `filter_loads`
   ([jstream-mcp › Design](../crates/jstream-mcp/README.md#design)).
 - **Schema size:** the goal is progressive discovery. Tools list only their op names, and
   `describe_api` returns detailed schemas on demand, so the agent's context stays small.

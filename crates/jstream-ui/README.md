@@ -650,6 +650,10 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the
   Inspector, under its header, and the Properties dialog, above the form, show the same
   sentence in a callout (`inspector::SourceProblemNote`, IN-14).
+  A filter whose file failed to load (`filter.assets`, kept current by
+  `filter.assets_changed` in `Studio::filter_assets`, protocol 0.205) has a "File
+  failed" badge on its row in the Filters panel, with the engine's sentence as the tip
+  (`filters::failed_file`); it passes its input through until its file changes.
   A scene that one of the object's filters uses (a scene mask, or another kind's scene
   setting, on its source's chain or its own effects) is a child row under it with a role
   badge (OB-05); under a plain object they start open, under a nested scene they open

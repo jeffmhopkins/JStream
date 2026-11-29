@@ -1840,6 +1840,102 @@ fn a_video_filters_asset_is_loaded_for_its_chain() {
     let _ = fs::remove_dir_all(dir);
 }
 
+/// A file a video filter can't read is never only a log line: `filter.assets` and
+/// `filter.assets_changed` say which file failed and why, and what a LUT filter reads
+/// (protocol 0.205); pointing the filter at a good file clears it.
+#[test]
+fn a_filter_file_that_fails_to_load_reports_why() {
+    use jstream_protocol::{AssetLoad, FilterAsset, Query, QueryResult};
+    let dir = temp_dir("filter-asset-failed");
+    fs::write(dir.join("grade.cube"), "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n").expect("written");
+    fs::write(dir.join("invert.cube"), INVERT).expect("the table");
+    let engine = Engine::new()
+        .with_collection_file(dir.join("scenes.json"))
+        .expect("collection file");
+    let control = connected(&engine);
+    let mut events = control.events();
+    let lut = |path: &str| {
+        Reference::Asset {
+            root: AssetRoot::Collection,
+            path: path.into(),
+        }
+        .to_value()
+    };
+    let owner = jstream_protocol::FilterOwner::Source {
+        source_id: SourceId::new("pic"),
+    };
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            source("pic", "color", color("#ffffff")),
+            add("a", "i1", "pic"),
+            Edit::FilterAdd {
+                owner: owner.clone(),
+                chain: jstream_protocol::FilterChain::Video,
+                filter_id: jstream_protocol::FilterId::new("grade"),
+                kind: "apply_lut".into(),
+                settings: settings(&[("lut", lut("grade.cube"))]),
+                enabled: None,
+                index: None,
+            },
+        ]),
+    )
+    .expect("created");
+    assert!(engine.settle_sources(), "loaded in time");
+    let assets = |control: &dyn Control| match super::query(control, Query::FilterAssets) {
+        Ok(QueryResult::FilterAssets { assets }) => assets,
+        other => panic!("not filter.assets: {other:?}"),
+    };
+    let listed = assets(&control);
+    let [
+        FilterAsset {
+            path,
+            state: AssetLoad::Failed,
+            error: Some(error),
+            ..
+        },
+    ] = listed.as_slice()
+    else {
+        panic!("one failed file: {listed:?}");
+    };
+    assert_eq!(path, "grade.cube");
+    assert!(error.contains("`grade.cube`"), "names the file: {error}");
+    assert!(
+        error.contains("1D LUTs are not supported"),
+        "says why: {error}"
+    );
+    assert!(error.contains("3D `.cube`"), "says what it reads: {error}");
+    let announced: Vec<Event> = drain(&mut events)
+        .into_iter()
+        .filter(|event| matches!(event, Event::FilterAssetsChanged { .. }))
+        .collect();
+    assert_eq!(
+        announced.last(),
+        Some(&Event::FilterAssetsChanged {
+            assets: listed.clone()
+        }),
+        "the failure is announced"
+    );
+
+    batch(
+        &control,
+        edits(vec![Edit::FilterSetSettings {
+            owner,
+            filter_id: jstream_protocol::FilterId::new("grade"),
+            patch: settings(&[("lut", lut("invert.cube"))]),
+        }]),
+    )
+    .expect("set");
+    assert!(engine.settle_sources(), "loaded in time");
+    let fixed = assets(&control);
+    assert_eq!(fixed.len(), 1, "the old file is no longer read: {fixed:?}");
+    assert_eq!(fixed[0].path, "invert.cube");
+    assert_eq!(fixed[0].state, AssetLoad::Loaded);
+    assert_eq!(fixed[0].error, None);
+    let _ = fs::remove_dir_all(dir);
+}
+
 /// ADR-0065: a scene's video filter and an item's effect get the file they read too,
 /// as a source's filter does.
 #[test]

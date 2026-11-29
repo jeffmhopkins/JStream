@@ -166,9 +166,10 @@ pub(crate) trait Resources {
     fn decode(&mut self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>)>;
 }
 
-/// What the loader ignored, so the caller can log each once.
+/// What the loader ignored, so the caller can log each once: each phrase names what the
+/// file holds that isn't drawn, an optional extension by its name.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Ignored(pub(crate) BTreeSet<&'static str>);
+pub(crate) struct Ignored(pub(crate) BTreeSet<String>);
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -566,6 +567,29 @@ fn split_glb(bytes: &[u8]) -> Result<Option<Chunks<'_>>> {
     Ok(Some((json, bin)))
 }
 
+/// The optional extensions the file uses that the loader doesn't read, by name, as one
+/// phrase: `KHR_lights_punctual` is the file's lights. `None` when it reads them all.
+fn unread_extensions(used: &[String]) -> Option<String> {
+    let mut lights = false;
+    let mut names: Vec<&str> = Vec::new();
+    for ext in used {
+        if ext == "KHR_lights_punctual" {
+            lights = true;
+        } else if !SUPPORTED.contains(&ext.as_str()) && !names.contains(&ext.as_str()) {
+            names.push(ext);
+        }
+    }
+    // Plural either way, as the source's warning reads "The file's … are not drawn".
+    let extensions =
+        (!names.is_empty()).then(|| format!("optional extensions ({})", names.join(", ")));
+    match (lights, extensions) {
+        (false, None) => None,
+        (true, None) => Some("lights (KHR_lights_punctual)".to_owned()),
+        (false, Some(extensions)) => Some(extensions),
+        (true, Some(extensions)) => Some(format!("lights (KHR_lights_punctual) and {extensions}")),
+    }
+}
+
 /// Builds a model from the bytes of a `.glb` or `.gltf` file.
 #[cfg(test)]
 pub(crate) fn load(bytes: &[u8], resources: &mut dyn Resources) -> Result<(Model, Ignored)> {
@@ -631,14 +655,10 @@ pub(crate) fn load_within(
     }
     let mut ignored = Ignored::default();
     if !doc.cameras.is_empty() {
-        ignored.0.insert("cameras");
+        ignored.0.insert("cameras".into());
     }
-    if doc
-        .extensions_used
-        .iter()
-        .any(|ext| !SUPPORTED.contains(&ext.as_str()))
-    {
-        ignored.0.insert("optional extensions");
+    if let Some(unread) = unread_extensions(&doc.extensions_used) {
+        ignored.0.insert(unread);
     }
     let buffers = load_buffers(&doc, bin, resources)?;
     let roots = roots(&doc)?;
@@ -651,7 +671,7 @@ pub(crate) fn load_within(
         if tree.is_none() {
             ignored
                 .0
-                .insert("skins and animations of a scene too large or not a tree");
+                .insert("skins and animations of a scene too large or not a tree".into());
         }
         tree
     };
@@ -1112,7 +1132,7 @@ impl Builder<'_> {
     fn placed(&mut self, index: usize, skin: Option<usize>) -> Result<Placed> {
         let Some(tree) = self.rig.as_mut() else {
             if skin.is_some() {
-                self.ignored.0.insert("skins");
+                self.ignored.0.insert("skins".into());
             }
             return Ok(Placed::Baked);
         };
@@ -1203,7 +1223,7 @@ impl Builder<'_> {
                     "rotation" => Path::Rotation,
                     "scale" => Path::Scale,
                     "weights" => {
-                        self.ignored.0.insert("morph target animations");
+                        self.ignored.0.insert("morph target animations".into());
                         continue;
                     }
                     _ => continue,
@@ -1308,7 +1328,7 @@ impl Builder<'_> {
                     triangulate(&raw, p.mode)
                 }
                 _ => {
-                    self.ignored.0.insert("points and lines");
+                    self.ignored.0.insert("points and lines".into());
                     continue;
                 }
             };
@@ -1886,7 +1906,7 @@ impl Builder<'_> {
                 // Drawn with the first set, as before the second was read.
                 self.ignored
                     .0
-                    .insert("texture coordinate sets past the second");
+                    .insert("texture coordinate sets past the second".into());
                 0
             }
         };
@@ -1899,7 +1919,7 @@ impl Builder<'_> {
             // A texture with no image (or only an extension's): drawn without it.
             self.ignored
                 .0
-                .insert("textures without a PNG or JPEG image");
+                .insert("textures without a PNG or JPEG image".into());
             return Ok(None);
         };
         if let Some(&built) = self.texture_of.get(&(image, srgb)) {

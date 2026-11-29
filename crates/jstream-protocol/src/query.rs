@@ -79,6 +79,11 @@ pub enum Query {
     /// change after this.
     #[serde(rename = "source.sizes")]
     SourceSizes,
+    /// Every file the collection's video filters read, such as a LUT or a mask image,
+    /// and whether it loaded (since 0.205): runtime state, so the result carries no
+    /// `rev`. `filter.assets_changed` reports each change after this.
+    #[serde(rename = "filter.assets")]
+    FilterAssets,
     /// Lists one scene's items, in stacking order (the first is at the bottom). Fails with
     /// `not_found` if the scene doesn't exist.
     #[serde(rename = "item.list")]
@@ -489,6 +494,7 @@ impl Query {
             Query::OutputStatus { .. } => "output.status",
             Query::SourceList => "source.list",
             Query::SourceSizes => "source.sizes",
+            Query::FilterAssets => "filter.assets",
             Query::ItemList { .. } => "item.list",
             Query::StateGet => "state.get",
             Query::VideoSnapshot => "video.snapshot",
@@ -896,6 +902,13 @@ pub enum QueryResult {
         /// Every source in the collection, ordered by ID.
         sources: Vec<SourceSize>,
     },
+    /// The result of `filter.assets` (since 0.205). Runtime state, so it carries no
+    /// `rev`.
+    #[serde(rename = "filter.assets")]
+    FilterAssets {
+        /// Every file a video filter of the collection reads, ordered by root and path.
+        assets: Vec<FilterAsset>,
+    },
     /// The result of `capture.targets`.
     #[serde(rename = "capture.targets")]
     CaptureTargets {
@@ -1101,6 +1114,7 @@ impl QueryResult {
             QueryResult::DeletePlan { .. } => "delete.plan",
             QueryResult::LabelMembers { .. } => "label.members",
             QueryResult::SourceSizes { .. } => "source.sizes",
+            QueryResult::FilterAssets { .. } => "filter.assets",
             QueryResult::CaptureTargets { .. } => "capture.targets",
             QueryResult::PtzList { .. } => "ptz.list",
             QueryResult::JtunnelSenders { .. } => "jtunnel.senders",
@@ -1309,6 +1323,36 @@ pub struct SourceSize {
     /// it shows the whole file, and while `error` is given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+}
+
+/// One file a video filter reads (a `lut`'s table, a mask's image), as `filter.assets`
+/// and `filter.assets_changed` report it (since 0.205). Every filter that names the
+/// same file shares it, so it is listed once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FilterAsset {
+    /// The root its path is relative to, as the filter's setting holds it.
+    pub root: crate::AssetRoot,
+    /// Its path, as the filter's setting holds it.
+    pub path: String,
+    /// Whether it is still loading, loaded, or failed to load.
+    pub state: AssetLoad,
+    /// Why it failed to load, for a person to read: the file, what is wrong with it and
+    /// what to do. A filter whose file failed passes its input through unchanged.
+    /// Omitted unless `state` is `failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// How far a file's load has got (since 0.205).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetLoad {
+    /// It is being read.
+    Loading,
+    /// It loaded, and its filters use it.
+    Loaded,
+    /// It failed to load: `error` says why.
+    Failed,
 }
 
 /// One named object of a 3D model, in a [`SourceSize`] (since 0.198).

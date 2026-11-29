@@ -196,7 +196,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `kind.describe`, `delete.plan` (with its `DeleteTarget`: a scene, a source, a bus, a
   folder or a label),
   `studio.get`, `privacy.get` (deprecated), `device.list`, `agent.approved`, `live.list`, `capture.targets`,
-  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
+  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `filter.assets` (since 0.205, with `FilterAsset` and `AssetLoad`), `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
   `pack.read`, `values.list`, `channel.values` (since 0.169, with `ChannelValueInfo` in `channel.rs`), `label.members` (since 0.100,
   [ADR-0133](../../docs/adr/0133-labels-on-hotkeys-and-timelines.md)) and `profile.get` (`profile.rs`, with `ProfileInfo` and the shapes it
   holds, `StreamProfile`, `ProfileStream`, `MixerProfile`, `ViewProfile` and, since
@@ -301,7 +301,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   (Transitions above).
 - **Events** (`event.rs`): `state.changed`, `output.state_changed`, `studio.changed`
   (program, preview and the transition a switch started), `privacy.changed` (deprecated),
-  `source.size_changed`, `events.dropped`,
+  `source.size_changed`, `filter.assets_changed` (with `FilterAsset`), `events.dropped`,
   `stats.tick` (with `DropCounts`, `EngineLoad`, `ChainCost` and each running output's
   `OutputStatsInfo` and `OutputHealth`), `meters.tick`,
   `youtube.status_changed`, `youtube.health_changed`,
@@ -413,7 +413,10 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.202 because `source.sizes` and `source.size_changed` say why a
+`PROTOCOL_VERSION` is 0.205 because a file a video filter reads (a LUT, a mask) reports
+how its load went (`filter.assets` and `filter.assets_changed`, each a `FilterAsset` with
+its `state` and, when it failed, `error`), and `pack.list` says why a pack failed to load
+(`PackInfo`'s `error`); 0.202 because `source.sizes` and `source.size_changed` say why a
 source failed to start (`SourceSize`'s `error`) and what of its file it doesn't show
 (`warning`), so a file that fails to load is never only a log line; 0.201 because
 `output.status` names the file a recording
@@ -2424,6 +2427,15 @@ Queries read and never change `rev`. Those that read the collection state carry 
   starts it again. A source that shows its file only in part (a model whose morph
   targets or cameras JStream doesn't read) reports what it leaves out as `warning`. Both
   are omitted when there is nothing to say, and `warning` while `error` is given.
+- `filter.assets` (since 0.205): every file the collection's video filters read (an
+  `apply_lut`'s table, a mask's image), on or off, as `FilterAsset`s ordered by path,
+  then root: its `root` and `path` as the filter's setting holds them, its `state`
+  (`loading`, `loaded` or `failed`) and, when it failed, `error`, a sentence for a
+  person that names the file and says what is wrong with it and, for a LUT, what a LUT
+  filter reads (a 3D `.cube` text file or a tiled PNG table). Filters that name the
+  same file for the same use share it, so it is listed once. A filter whose file
+  failed passes its input through until its setting changes. Runtime state, so no
+  `rev`; `filter.assets_changed` announces every change.
 - `activity.list {after_seq?, limit?}`: the engine's recent activity, newest first
   ([ADR-0083](../../docs/adr/0083-activity-log-over-the-protocol.md)): one
   `ActivityEntry` for each batch, undo, redo and action the audit log records (not
@@ -2809,6 +2821,9 @@ After `welcome`, the server pushes every event to every client.
   didn't say) is a change too, even when the size stays the same; `objects`, as
   `source.sizes` reports them, since 0.198; `error` and `warning`, likewise, since
   0.202: a source failing to start, or starting again after a failure, is a change too.
+- `filter.assets_changed {assets}` (since 0.205) says a file a video filter reads
+  started or finished loading, failed, or is no longer read by any filter: every such
+  file, as `filter.assets` would answer now. Runtime state, so no `rev`.
 - `events.dropped {count}` says that `count` of this connection's events were dropped
   because the client read too slowly. A WebSocket server keeps a bounded event buffer
   per connection; when it overflows, it drops the queued events and sends this one
@@ -3194,7 +3209,10 @@ actions and queries, not edits: undo doesn't reach the disk, and there is no `re
   `not_found` with `EntityKind::Pack`.
 - **`pack.list`** answers each pack's `PackInfo`: its `id`, `folder`, `kinds` while it
   loads, `loaded`, and `written_by`, the client name of the last `pack.write` of that
-  pack ID (omitted when it gave none).
+  pack ID (omitted when it gave none). Since 0.205 a pack whose latest load failed
+  says why as `error` (its file and line, paths relative to the packs folder);
+  `loaded` stays true beside it while the last good version still runs. A folder whose
+  `effect.toml` can't be read for its pack ID is listed by its folder name.
 - **`pack.read {pack, path?}`** answers `PackFileInfo`s: each file's `path`, `size` and
   BLAKE3 `digest`, the `text` of text files (up to 3 MiB of text in all; a text file
   over that read by `path` is `too_large`), and with `path` an image's `base64`.

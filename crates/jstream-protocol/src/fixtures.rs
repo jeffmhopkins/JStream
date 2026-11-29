@@ -28,6 +28,7 @@ use crate::{
     IssueSeverity, RateControl, StreamHealth, StreamInfo, StreamStatus, VideoCodec, VideoEncoding,
     YoutubeAuth,
 };
+use crate::{AssetLoad, AssetRoot, FilterAsset};
 use crate::{AudienceStatsInfo, QuotaInfo, StatsPolling};
 use crate::{GpuPart, GpuPartProfile};
 
@@ -2926,6 +2927,7 @@ pub(crate) fn queries() -> Vec<Query> {
         Query::CollectionInfo,
         Query::YoutubeStats,
         Query::SourceSizes,
+        Query::FilterAssets,
         Query::VideoFrames {
             strip: FrameStrip {
                 count: 4,
@@ -3982,6 +3984,9 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             rev: Rev(12),
             video_mixes: mix_infos(),
         },
+        QueryResult::FilterAssets {
+            assets: filter_assets(),
+        },
         QueryResult::SourceSizes {
             sources: vec![
                 SourceSize {
@@ -4215,7 +4220,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             ],
         },
         QueryResult::PackList {
-            packs: vec![pack_info()],
+            packs: vec![pack_info(), broken_pack_info()],
         },
         QueryResult::ValuesList {
             values: vec![
@@ -4939,6 +4944,9 @@ pub(crate) fn events() -> Vec<Event> {
         })
         .collect(),
     });
+    events.push(Event::FilterAssetsChanged {
+        assets: filter_assets(),
+    });
     events.push(Event::YoutubeStats {
         stats: audience_stats(),
     });
@@ -5324,6 +5332,49 @@ fn pack_info() -> PackInfo {
         kinds: vec!["glow/ramp".into()],
         loaded: true,
         written_by: Some("claude-desktop".into()),
+        error: None,
+    }
+}
+
+/// The files the video filters read, as `filter.assets` reports them (protocol 0.205):
+/// one loaded, one loading and one that failed.
+fn filter_assets() -> Vec<FilterAsset> {
+    vec![
+        FilterAsset {
+            root: AssetRoot::Collection,
+            path: "luts/teal.cube".into(),
+            state: AssetLoad::Loaded,
+            error: None,
+        },
+        FilterAsset {
+            root: AssetRoot::Collection,
+            path: "luts/warm.png".into(),
+            state: AssetLoad::Loading,
+            error: None,
+        },
+        FilterAsset {
+            root: AssetRoot::Collection,
+            path: "masks/vignette.psd".into(),
+            state: AssetLoad::Failed,
+            error: Some(
+                "asset `masks/vignette.psd` could not be decoded as an image: unsupported format"
+                    .into(),
+            ),
+        },
+    ]
+}
+
+/// A pack folder whose latest load failed, as `pack.list` reports it (protocol 0.205).
+fn broken_pack_info() -> PackInfo {
+    PackInfo {
+        id: "warp".into(),
+        folder: "warp".into(),
+        kinds: Vec::new(),
+        loaded: false,
+        written_by: None,
+        error: Some(
+            "warp/effect.toml: line 3: expected a string for `name`, found a number".into(),
+        ),
     }
 }
 

@@ -249,6 +249,31 @@ pub(crate) enum LoadError {
     NotText,
 }
 
+/// What a LUT filter reads, for a message about a file it can't.
+const LUT_READS: &str = "A LUT filter reads a 3D `.cube` text file or a tiled PNG table.";
+
+impl LoadError {
+    /// The error for a person to read: which file, what is wrong with it, and what the
+    /// filter reads instead (protocol 0.205). A reading error names the file already.
+    pub(crate) fn message(&self, key: &AssetKey) -> String {
+        let path = &key.path;
+        match self {
+            LoadError::Source(error) => match key.reads {
+                Use::Lut if matches!(error, SourceError::Decode { .. }) => {
+                    format!("{error}. {LUT_READS}")
+                }
+                _ => error.to_string(),
+            },
+            LoadError::Lut(error) => {
+                format!("`{path}` is not a LUT JStream can read: {error}. {LUT_READS}")
+            }
+            LoadError::NotText => {
+                format!("`{path}` is neither `.cube` text nor a PNG. {LUT_READS}")
+            }
+        }
+    }
+}
+
 /// The PNG signature, which tells a tiled PNG table from a `.cube` file.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
