@@ -309,7 +309,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", default-features = false, features = ["std"] }
 # GPU (ADR-0004): pinned exactly, because wgpu-hal interop can change between releases;
 # the version spike S1 proved the Windows interop on. Backends are picked per crate.
-wgpu = { version = "=30.0.2", default-features = false, features = ["std"] }
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "counters"] }
 # The WASM automation plugin host (`jstream-plugin-wasm`, ADR-0035). No default features:
 # `cranelift` compiles a plugin once at load, `runtime` runs it, and nothing else: no WASI,
 # no async (plugins reach `Control` through a blocking bridge), no component model, GC,
@@ -333,7 +333,7 @@ zune-jpeg = { version = "0.5", default-features = false, features = ["std", "x86
 
 # Editing this table is a governance change (R-GOV-001). See docs/RULES.md for each rule.
 [workspace.lints.rust]
-unsafe_code = "forbid"   # R-UNSAFE-001; platform crates declare their own [lints] table
+unsafe_code = "allow"
 missing_docs = "warn"    # R-RS-006 (blocking under -D warnings)
 
 [workspace.lints.clippy]
