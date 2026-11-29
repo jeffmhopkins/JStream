@@ -30,6 +30,11 @@ ash = { version = "0.38", default-features = false, features = ["std"] }
 # debug and release builds alike.
 assert_no_alloc = { version = "1", default-features = false, features = ["warn_debug", "warn_release"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+# MikkTSpace tangents for a model that ships none (`jstream-media`'s `compute_tangents`),
+# the tangent space normal-map bakers assume. Bevy's safe port (`forbid(unsafe_code)`), no
+# dependencies; `std` (its only default feature) gives the `f32` maths that match the C
+# original.
+bevy_mikktspace = { version = "1", default-features = false, features = ["std"] }
 # Plain-data views of `f32` arrays as bytes for GPU uniforms and buffers
 # (`jstream-render`), with no copy and no `unsafe` of ours. Already in the tree through
 # wgpu and the font crates. No default features and no derive: only `cast_slice` and

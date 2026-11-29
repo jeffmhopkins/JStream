@@ -3696,7 +3696,7 @@ impl Compositor {
     ) -> Result<wgpu::Buffer, RenderError> {
         let size = size
             .filter(|size| *size <= self.gpu.max_buffer_size)
-            .ok_or(RenderError::Readback {
+            .ok_or_else(|| RenderError::Readback {
                 detail: format!("the {width}x{height} readback does not fit in a buffer"),
             })?;
         Ok(self.gpu.device.create_buffer(&wgpu::BufferDescriptor {

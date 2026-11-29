@@ -551,6 +551,15 @@ pub fn Inspector() -> impl IntoView {
     let linked = RwSignal::new(true);
     // The tab shown: the one last picked, here or in an earlier session.
     let tab = RwSignal::new(Tab::restore());
+    // An Automation row's Edit on a motion modifier asks for the Motion tab.
+    if let Some(motion) = use_context::<super::automation::ShowMotion>() {
+        Effect::new(move |seen: Option<()>| {
+            motion.0.track();
+            if seen.is_some() {
+                tab.set(Tab::Motion);
+            }
+        });
+    }
 
     // The Show panel's selection, when it names something in the open show: its page
     // comes first. Selecting a scene or an item elsewhere clears it.
@@ -595,6 +604,7 @@ pub fn Inspector() -> impl IntoView {
                         {view! { <ItemSourceProblem item=item.clone() /> }.into_any()}
                         <TabStrip tab=tab scene=scene.clone() item=item.clone() />
                     </div>
+                    <super::automation::DrivenBy scene=scene.clone() item=item.clone() />
                     <Placement scene=scene.clone() item=item.clone() linked=linked tab=tab />
                     <div class="tab-panel" role="tabpanel" aria-label="Motion"
                         hidden=move || tab.get() != Tab::Motion>
@@ -605,7 +615,8 @@ pub fn Inspector() -> impl IntoView {
             .into_any(),
             Shown::Scene(scene) => view! {
                 <div class="inspector">
-                    <SceneSections scene=scene />
+                    <SceneSections scene=scene.clone() />
+                    <super::automation::DrivenBy scene=scene />
                 </div>
             }
             .into_any(),

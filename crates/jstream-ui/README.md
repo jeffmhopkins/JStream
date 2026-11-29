@@ -281,11 +281,15 @@ Contents ([Design](#design) explains the choices):
   the Channels panel (`channels.rs`: `Channels`, the channel
   search `ChannelSearch` the control button and the Sequence panel share, and the live
   values `live_values` reads, with channel IDs, the search and its order tested natively),
-  the Mappings panel (`mappings.rs`: `Mappings`, its Mappings, Sources and Triggers tabs over
+  the Mappings panel (`mappings.rs`: `Mappings`, its Mappings, Sources, Triggers and Automation tabs over
   `live_sources`, arming through the Shell's `MappingMode`, with a source's live value,
   what moved and a Mod's reader tested natively, over `mapping_index.rs`, every
   reader grouped by source with the edits that write one back, bypass it, name a Mod and
-  list and remove what starts and stops a sequence, tested natively),
+  list and remove what starts and stops a sequence, tested natively), its Automation tab
+  and the Inspector's Automation section (`automation.rs`: `AutomationTab`, `DrivenBy`
+  and each row's Edit, `open`, over the crate's `automation.rs`, every driver that changes
+  a scene by itself with what it reaches, tested natively, and `saved_fields.rs`, the test
+  that every saved field names where the app shows it),
   channel names read as paths (`channel_path.rs`: a name's parts, a setting's path that
   names a channel made for it, and the Sequence panel's lane groups, tested natively),
   the Sequence panel's grips and folds (`seq_layout.rs`: the names column's and the
@@ -643,9 +647,9 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   `SourceObjects`) has a caret that lists them under its row; hovering one draws its
   3D bounding box on the canvas, and a click selects the model's item (OB-12).
   A source whose file failed to load has a "Failed" badge on its row, and one that
-  loaded in part a "Partial" one, with the engine's sentence as the tip (OB-13); the
+  loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the
   Inspector, under its header, and the Properties dialog, above the form, show the same
-  sentence in a callout (`inspector::SourceProblemNote`, IN-13).
+  sentence in a callout (`inspector::SourceProblemNote`, IN-14).
   A scene that one of the object's filters uses (a scene mask, or another kind's scene
   setting, on its source's chain or its own effects) is a child row under it with a role
   badge (OB-05); under a plain object they start open, under a nested scene they open
@@ -1145,7 +1149,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   (Mod 20)". The **Mappings** tab draws them as a table: the source, its live value
   (`channel.values`, or `live_sources` for a named Mod and a direct source), and per target its Amount (one-sided "+15°", centred
   "±20°", or "0 → 6.5" for a value binding, which replaces the value), Mode, Smoothing (at
-  least `MIN_CHANNEL_SMOOTHING_MS` through a channel), Curve and Bypass (a motion row's
+  least `MIN_CHANNEL_SMOOTHING_MS` through a channel), Curve and Bypass (a motion row's or value binding's
   `enabled`), each edited in place as one edit of the list that holds it
   (`write_all`, so two readers in one list change together), and ×. A search, "On
   program now" (the program scene), the kind of source and "Find by moving a control"
@@ -1164,6 +1168,29 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   which opens the Sequence panel on it, and Remove (`remove_sequence_trigger`, only the
   trigger the row was drawn from). The panel reads
   what is arriving through `live_sources()` (below) while it lives.
+- **Automation** (`panels/automation.rs` over `automation.rs`). Nothing a collection holds
+  changes the picture or the sound by itself without the app showing it.
+  `automation::drivers` lists every driver as a `Driver` (what it changes, what drives it,
+  whether it is on, and the scenes, items and sources it reaches): each item's and
+  camera's motion modifier of any kind (a wiggle, oscillator, drift or shake as well as
+  audio, MIDI, data and channel readers), each follow camera and scene's PTZ shots, each
+  sequence (its starts, the channels its lanes set, the scenes and items its cues name),
+  each value binding (audio-level ones too), each channel input, each key and MIDI or data
+  trigger (`bindings::rows`) with the scenes, items and sources its actions name (read from
+  each action's JSON, so a new action is covered), and each browser page granted live
+  data. `in_scene` keeps those that reach a scene or the scenes it nests (`shown_scenes`),
+  `of_item` those that change one item, its source or its filters. The Mappings panel's
+  **Automation** tab groups them by scene (the shown one, or every scene), then what
+  reaches no scene; the Inspector's Automation section (`DrivenBy`, under the tab strip)
+  lists the selected item's or scene's; and the Sources panel badges each row something
+  drives, with the drivers in its tooltip. A row's Edit opens it where it is edited
+  (`automation::open`: the Inspector's Motion tab through `ShowMotion`, the Scene
+  properties dialog, the Channels or Sequence panel, the Triggers tab through
+  `ShowTriggers`, the source's Properties); a motion, value binding or channel input row has
+  Bypass and ×, written through `mapping_index::set_enabled` and `remove`.
+  `saved_fields.rs` is a test: it walks the protocol schema snapshot from `state.get`'s
+  result and fails on any saved field, tagged variant (a motion kind, a binding target, a
+  trigger) or action that `SHOWN` doesn't name with where the app shows it.
 - **Sequences** (`panels/sequence.rs`, [ADR-0184](../../docs/adr/0184-sequences-lanes-and-triggers.md)).
   The Sequence panel (`PanelId::Sequence`, in the bottom dock from the View menu) edits a
   timeline with lanes of the selected scene (a keyframe's parent): the one in
