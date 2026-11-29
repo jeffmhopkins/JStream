@@ -673,64 +673,86 @@ impl Model {
 }
 
 /// Fills in each vertex's tangent from the texture coordinates of the triangles that use
-/// it (glTF's rule for a mesh that has none): along increasing u, made perpendicular to
-/// the normal, with the sign of the bitangent along increasing v in `w`. A vertex whose
-/// triangles have no usable texture coordinates gets any tangent perpendicular to its
+/// it, by MikkTSpace (glTF's rule for a mesh that has none, and what normal-map bakers
+/// assume): along increasing u, perpendicular to the normal, with the sign of the
+/// bitangent along increasing v in `w`. A vertex MikkTSpace gives no tangent (its
+/// triangles have no usable texture coordinates) gets any tangent perpendicular to its
 /// normal.
 pub fn compute_tangents(primitive: &mut Primitive) {
-    let n = primitive.vertices.len();
-    let mut tangents = vec![[0.0f32; 3]; n];
-    let mut bitangents = vec![[0.0f32; 3]; n];
-    for t in primitive.indices.chunks_exact(3) {
-        let [a, b, c] = [t[0], t[1], t[2]].map(|i| primitive.vertices[i as usize]);
-        let e1 = [0, 1, 2].map(|i| b.position[i] - a.position[i]);
-        let e2 = [0, 1, 2].map(|i| c.position[i] - a.position[i]);
-        let (du1, dv1) = (b.uv[0] - a.uv[0], b.uv[1] - a.uv[1]);
-        let (du2, dv2) = (c.uv[0] - a.uv[0], c.uv[1] - a.uv[1]);
-        let det = du1 * dv2 - du2 * dv1;
-        if det.abs() < 1e-12 {
-            continue;
-        }
-        let r = 1.0 / det;
-        let tangent = [0, 1, 2].map(|i| (e1[i] * dv2 - e2[i] * dv1) * r);
-        let bitangent = [0, 1, 2].map(|i| (e2[i] * du1 - e1[i] * du2) * r);
-        for &i in t {
-            for c in 0..3 {
-                tangents[i as usize][c] += tangent[c];
-                bitangents[i as usize][c] += bitangent[c];
-            }
-        }
-    }
-    for (i, vertex) in primitive.vertices.iter_mut().enumerate() {
-        let normal = vertex.normal;
-        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        let mut t = tangents[i];
-        let along = dot(t, normal);
-        t = [0, 1, 2].map(|c| t[c] - normal[c] * along);
-        let mut length = dot(t, t).sqrt();
-        if length < 1e-8 {
-            // Any direction perpendicular to the normal.
-            let other = if normal[0].abs() < 0.9 {
-                [1.0, 0.0, 0.0]
-            } else {
-                [0.0, 1.0, 0.0]
-            };
-            let along = dot(other, normal);
-            t = [0, 1, 2].map(|c| other[c] - normal[c] * along);
-            length = dot(t, t).sqrt().max(1e-8);
-        }
-        let t = t.map(|c| c / length);
-        let cross = [
-            normal[1] * t[2] - normal[2] * t[1],
-            normal[2] * t[0] - normal[0] * t[2],
-            normal[0] * t[1] - normal[1] * t[0],
-        ];
-        let sign = if dot(cross, bitangents[i]) < 0.0 {
-            -1.0
-        } else {
-            1.0
+    let mut found: Vec<Option<[f32; 4]>> = vec![None; primitive.vertices.len()];
+    let mut geometry = Tangents {
+        primitive,
+        found: &mut found,
+    };
+    // Its error type has no values: it can't fail.
+    let _ = bevy_mikktspace::generate_tangents(&mut geometry);
+    for (vertex, tangent) in primitive.vertices.iter_mut().zip(found) {
+        vertex.tangent = match tangent {
+            Some(t) if t[..3].iter().all(|c| c.is_finite()) => t,
+            _ => any_tangent(vertex.normal),
         };
-        vertex.tangent = [t[0], t[1], t[2], sign];
+    }
+}
+
+/// Any unit tangent perpendicular to `normal`, with a bitangent sign of 1.
+fn any_tangent(normal: [f32; 3]) -> [f32; 4] {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let other = if normal[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let along = dot(other, normal);
+    let t = [0, 1, 2].map(|c| other[c] - normal[c] * along);
+    let length = dot(t, t).sqrt().max(1e-8);
+    [t[0] / length, t[1] / length, t[2] / length, 1.0]
+}
+
+/// A primitive's triangles as MikkTSpace reads them, and the tangent it gives each vertex.
+struct Tangents<'a> {
+    primitive: &'a Primitive,
+    found: &'a mut [Option<[f32; 4]>],
+}
+
+impl Tangents<'_> {
+    fn vertex(&self, face: usize, vert: usize) -> &ModelVertex {
+        &self.primitive.vertices[self.primitive.indices[face * 3 + vert] as usize]
+    }
+}
+
+impl bevy_mikktspace::Geometry for Tangents<'_> {
+    fn num_faces(&self) -> usize {
+        self.primitive.indices.len() / 3
+    }
+
+    fn num_vertices_of_face(&self, _: usize) -> usize {
+        3
+    }
+
+    fn position(&self, face: usize, vert: usize) -> [f32; 3] {
+        self.vertex(face, vert).position
+    }
+
+    fn normal(&self, face: usize, vert: usize) -> [f32; 3] {
+        self.vertex(face, vert).normal
+    }
+
+    fn tex_coord(&self, face: usize, vert: usize) -> [f32; 2] {
+        self.vertex(face, vert).uv
+    }
+
+    fn set_tangent(
+        &mut self,
+        tangent: Option<bevy_mikktspace::TangentSpace>,
+        face: usize,
+        vert: usize,
+    ) {
+        let index = self.primitive.indices[face * 3 + vert] as usize;
+        // A vertex shared by faces MikkTSpace gives different tangents keeps the last,
+        // as every glTF importer does; files split vertices at texture seams.
+        if let Some(t) = tangent {
+            self.found[index] = Some(t.tangent_encoded());
+        }
     }
 }
 
@@ -753,6 +775,66 @@ mod tests {
             indices: vec![0, 1, 2],
             material,
             names: Vec::new(),
+        }
+    }
+
+    /// A quad in the xy plane facing +z, as two triangles, with `uv` at its corners
+    /// (0, 0), (1, 0), (1, 1) and (0, 1).
+    fn quad(uv: impl Fn([f32; 2]) -> [f32; 2]) -> Primitive {
+        let v = |x: f32, y: f32| ModelVertex::new([x, y, 0.0], [0.0, 0.0, 1.0], uv([x, y]));
+        let mut p = Primitive {
+            vertices: vec![v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            material: 0,
+            names: Vec::new(),
+        };
+        for v in &mut p.vertices {
+            v.tangent = [0.0; 4];
+        }
+        p
+    }
+
+    /// MikkTSpace: the tangent runs along increasing u, and `w` is the sign of the
+    /// bitangent along increasing v against normal × tangent.
+    #[test]
+    fn tangents_follow_u_with_vs_side_in_w() {
+        let mut p = quad(|xy| xy);
+        compute_tangents(&mut p);
+        for v in &p.vertices {
+            assert!((v.tangent[0] - 1.0).abs() < 1e-5, "{:?}", v.tangent);
+            assert!(v.tangent[1].abs() < 1e-5 && v.tangent[2].abs() < 1e-5);
+            // v along +y, and normal (+z) × tangent (+x) is +y.
+            assert_eq!(v.tangent[3], 1.0);
+        }
+
+        // u along -y, v along +x: normal × tangent is +x, along v.
+        let mut p = quad(|[x, y]| [1.0 - y, x]);
+        compute_tangents(&mut p);
+        for v in &p.vertices {
+            assert!((v.tangent[1] + 1.0).abs() < 1e-5, "{:?}", v.tangent);
+            assert_eq!(v.tangent[3], 1.0);
+        }
+
+        // A mirrored map: v runs down y, against normal × tangent.
+        let mut p = quad(|[x, y]| [x, 1.0 - y]);
+        compute_tangents(&mut p);
+        for v in &p.vertices {
+            assert!((v.tangent[0] - 1.0).abs() < 1e-5, "{:?}", v.tangent);
+            assert_eq!(v.tangent[3], -1.0);
+        }
+    }
+
+    /// No usable texture coordinates: still a unit tangent perpendicular to the normal.
+    #[test]
+    fn a_vertex_without_texture_coordinates_gets_a_perpendicular_tangent() {
+        let mut p = quad(|_| [0.0, 0.0]);
+        compute_tangents(&mut p);
+        for v in &p.vertices {
+            let t = v.tangent;
+            let length = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
+            assert!((length - 1.0).abs() < 1e-5, "{t:?}");
+            assert!(t[2].abs() < 1e-5, "{t:?}");
+            assert!(t[3].abs() == 1.0);
         }
     }
 
