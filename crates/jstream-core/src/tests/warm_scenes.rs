@@ -704,7 +704,10 @@ fn a_warmed_scene_is_warm_past_both_limits_until_it_goes_on_program() {
         },
     );
     assert_eq!(hub.load_warm().len(), 0, "b is neither preview nor shown");
-    assert!(warm_report(&control).is_empty(), "main is preview and program");
+    assert!(
+        warm_report(&control).is_empty(),
+        "main is preview and program"
+    );
 
     let mut events = control.events();
     act(
@@ -857,6 +860,10 @@ fn warming_refuses_a_keyframe_and_keeps_the_most_recent_requests() {
         .map(|(id, _, _)| id)
         .collect();
     assert_eq!(warm.len(), MAX_WARM_SCENES as usize);
-    assert_eq!(warm.first().map(String::as_str), Some("s1"), "s0 was let go");
+    assert_eq!(
+        warm.first().map(String::as_str),
+        Some("s1"),
+        "s0 was let go"
+    );
     assert_eq!(warm.last(), names.last());
 }

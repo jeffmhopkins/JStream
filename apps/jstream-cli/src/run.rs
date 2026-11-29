@@ -13,7 +13,8 @@ use crate::mcp;
 use jstream_control::protocol::{
     Action, ActionResult, Batch, Call, CallResult, Canvas, Edit, Event, Hello, HotkeyBinding,
     ItemGeometry, ItemInfo, OutputHealth, OutputInfo, OutputKind, PROTOCOL_VERSION, Query,
-    QueryResult, Response, RtmpTarget, SecretString, SourceId, SourceInfo, SourceKind, Welcome,
+    QueryResult, Response, RtmpTarget, SceneId, SecretString, SourceId, SourceInfo, SourceKind,
+    WarmScene, Welcome,
 };
 use jstream_control::{Control, ControlError, EventStream, WsConfig, WsControl};
 use serde_json::json;
@@ -226,6 +227,7 @@ pub fn execute(
             write_response(out, &block_on(control.call(call))?, json)
         }
         Command::Events { count } => stream_events(control.events(), *count, json, out),
+        Command::WarmAndWait(scene_id) => warm_and_wait(&*control, scene_id, json, out),
         Command::Bench(options) => {
             if bench::run(&*control, options, out)? {
                 Ok(())
@@ -339,6 +341,81 @@ fn state(control: &dyn Control) -> Result<(Canvas, Vec<SourceInfo>), CliError> {
 
 /// Prints events as they arrive, flushing after each, until `count` have been printed.
 /// A stream that ends first means the engine went away: `Disconnected`.
+/// `scene warm <id> --wait` (ADR-0270): runs `scene.warm`, then returns once the scene
+/// is ready. The events are followed before the call, so a `studio.warm_changed` that
+/// comes before `studio.get` answers is not missed. A scene that stops being warm, or
+/// that the GPU limit leaves cold, ends the wait with [`CliError::NotWarm`]. It waits as
+/// long as it takes; a script that wants a limit runs it under one.
+fn warm_and_wait(
+    control: &dyn Control,
+    scene_id: &SceneId,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let mut events = control.events();
+    block_on(control.call(Call::Action {
+        action: Action::SceneWarm {
+            scene_id: scene_id.clone(),
+        },
+    }))?;
+    let warm = match block_on(control.call(Call::Query {
+        query: Query::StudioGet,
+    }))?
+    .result
+    {
+        CallResult::Query {
+            result: QueryResult::StudioGet { warm, .. },
+        } => warm,
+        _ => Vec::new(),
+    };
+    let mut state = warm_state(&warm, scene_id);
+    while state == Some(false) {
+        let Some(event) = next_event(&mut events) else {
+            return Err(ControlError::Disconnected {
+                reason: "the event stream ended".into(),
+            }
+            .into());
+        };
+        if let Event::StudioWarmChanged { warm } = &event {
+            state = warm_state(warm, scene_id);
+        }
+    }
+    match state {
+        Some(_) => {
+            if json {
+                line(out, &json!({"scene_id": scene_id, "ready": true}))
+            } else {
+                writeln!(out, "{scene_id} is warm and ready")?;
+                Ok(())
+            }
+        }
+        None => Err(CliError::NotWarm(format!(
+            "{scene_id} stopped being warm before it was ready (it went on program, was \
+             cooled or deleted, or the warm scenes' GPU limit left it cold)"
+        ))),
+    }
+}
+
+/// One warm scene as the human output reads it: `b (request, ready)`.
+fn warm_line(scene: &WarmScene) -> String {
+    let state = if scene.cold {
+        "cold"
+    } else if scene.ready {
+        "ready"
+    } else {
+        "warming"
+    };
+    format!("{} ({}, {state})", scene.scene_id, wire_name(&scene.by))
+}
+
+/// Whether `scene_id` is among `warm` and ready: `None` when it isn't warm, or the GPU
+/// limit leaves it cold.
+fn warm_state(warm: &[WarmScene], scene_id: &SceneId) -> Option<bool> {
+    warm.iter()
+        .find(|scene| scene.scene_id == *scene_id && !scene.cold)
+        .map(|scene| scene.ready)
+}
+
 fn stream_events(
     mut events: EventStream,
     count: Option<u64>,
@@ -398,7 +475,10 @@ fn write_action(out: &mut dyn Write, action: &Action, response: &Response) -> Re
         | Action::OutputClearKey { output_id } => {
             writeln!(out, "{} accepted for {output_id} ({id})", action.name())?;
         }
-        Action::SceneSwitch { scene_id, .. } | Action::StudioSetPreview { scene_id } => {
+        Action::SceneSwitch { scene_id, .. }
+        | Action::StudioSetPreview { scene_id }
+        | Action::SceneWarm { scene_id }
+        | Action::SceneCool { scene_id } => {
             writeln!(out, "{} accepted for {scene_id} ({id})", action.name())?;
         }
         Action::ItemShow { item_id, .. }
@@ -569,6 +649,7 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
         QueryResult::StudioGet {
             program_scene,
             preview_scene,
+            warm,
             ..
         } => {
             for (label, scene) in [("program", program_scene), ("preview", preview_scene)] {
@@ -576,6 +657,10 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
                     Some(scene_id) => writeln!(out, "{label}: {scene_id}")?,
                     None => writeln!(out, "{label}: none (no scenes)")?,
                 }
+            }
+            // The warm scenes, in order (ADR-0270): each with why, and whether it is ready.
+            for scene in warm {
+                writeln!(out, "warm: {}", warm_line(scene))?;
             }
         }
         QueryResult::SourceList { rev, sources } => {
@@ -887,6 +972,16 @@ fn write_event(out: &mut dyn Write, event: &Event, json: bool) -> Result<bool, C
             }
             writeln!(out)?;
         }
+        Event::StudioWarmChanged { warm } => {
+            write!(out, "studio.warm_changed")?;
+            if warm.is_empty() {
+                write!(out, " none")?;
+            }
+            for scene in warm {
+                write!(out, " [{}]", warm_line(scene))?;
+            }
+            writeln!(out)?;
+        }
         Event::StudioChanged {
             program_scene,
             preview_scene,
@@ -1023,6 +1118,9 @@ fn report(error: &CliError, json: bool, err: &mut dyn Write) {
             }
             CliError::Bench(message) => {
                 json!({"error": {"code": "bench_failed", "message": message}})
+            }
+            CliError::NotWarm(message) => {
+                json!({"error": {"code": "not_warm", "message": message}})
             }
         };
         writeln!(err, "{body}")

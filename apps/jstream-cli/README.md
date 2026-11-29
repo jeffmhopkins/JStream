@@ -85,7 +85,9 @@ Global options come before the command: `--json`, `--url <url>`, `--token-file <
 | `state get` | query `state.get` |
 | `scene list` | query `scene.list` |
 | `scene switch <scene-id> [--preset <preset-id>]` | action `scene.switch` (to that scene, with the preset's transition, else the one the engine resolves) |
-| `studio get` | query `studio.get` (the scenes on program and preview) |
+| `scene warm <scene-id> [--wait]` | action `scene.warm` ([ADR-0270](../../docs/adr/0270-a-scene-is-warmed-on-request.md)): warm a scene ahead of a switch; with `--wait` it follows the events from before the call and returns once `studio.get` or a `studio.warm_changed` reports the scene `ready` (`<id> is warm and ready`, or `{"scene_id","ready":true}` with `--json`), and exits 6 if the scene stops being warm first. It waits as long as that takes: a script that wants a limit runs it under one |
+| `scene cool <scene-id>` | action `scene.cool`: let go of a scene `scene warm` warmed |
+| `studio get` | query `studio.get` (the scenes on program and preview, then one `warm: <id> (<by>, ready\|warming\|cold)` line per warm scene) |
 | `studio set-preview <scene-id>` | action `studio.set_preview` |
 | `capture targets` | query `capture.targets` (the displays and windows a `display` or `window` source's `target` can name, and the webcams a `webcam`'s `device` can, each with its formats, then its camera controls (name, value, range, step, default, and whether the camera sets it itself), on the lines below it) |
 | `font list` | query `font.list` (the installed fonts, each printed as family, style and path, [ADR-0092](../../docs/adr/0092-installed-fonts-query.md)) |
@@ -252,7 +254,8 @@ Every command except `version`, `help` and `mcp` sends `hello` first, as client
   `--json` (found among the global options even when parsing fails): an object
   `{"error": {"code": …, "message": …}}`. For an engine error it is the protocol's wire
   error, with its detail fields; otherwise the code is one of the CLI's own, `usage`,
-  `disconnected`, `io`, `gates_failed` or `bench_failed`, which appear only in JSON output.
+  `disconnected`, `io`, `gates_failed`, `bench_failed` or `not_warm`, which appear only
+  in JSON output.
 - **Events** are printed and flushed one by one until `--count` is reached or the
   stream ends. A stream that ends means the engine went away, so it exits with code 3.
   When the server dropped events because the CLI read too slowly, it prints
@@ -260,6 +263,8 @@ Every command except `version`, `help` and `mcp` sends `hello` first, as client
   `output.state_changed <id> <state>`, then the file when a recording goes active
   (protocol 0.201). A pipeline drop sample prints
   `stats.tick seq <n> capture_frames <n> audio_frames <n> render_ticks <n> encode_frames <n> encode_blocks <n> output_packets <n>`, then `elapsed_ms <n> program_frames <n> cpus <n>` and `cpu_ms <n>` when the tick carries the engine's load (protocol 0.48) and the host reads CPU time, then for each running output (protocol 0.57) `output <id> uptime_ms <n> kbps <n> bytes <n> frames <n> dropped_frames <n> dropped_packets <n> health <waiting|good|fair|poor>`.
+  A change to the warm scenes (protocol 0.208) prints `studio.warm_changed`, then
+  `[<id> (<by>, ready|warming|cold)]` for each warm scene in order, or `none`.
   Any other event, `meters.tick` among them, prints as its JSON.
 
 **MCP.** `jstream-cli mcp` is the stdio MCP proxy for an agent's MCP client to launch,
@@ -386,6 +391,7 @@ measured the same way on every machine (#1220).
 | 3 | `Disconnected`: no connection to the engine (unreachable, or it refused the token, `Origin` or `Host`), or it was lost (whether the call took effect is unknown) |
 | 4 | `bench` ran, and at least one of its gates failed |
 | 5 | `bench` couldn't finish a run: the recording sent no frame, or the engine answered with something it can't read |
+| 6 | `scene warm --wait`: the scene stopped being warm before it was ready (it went on program, was cooled or deleted, or the warm scenes' GPU limit left it cold); `not_warm` with `--json` |
 | 10 | `unsupported_version` |
 | 11 | `handshake_required` |
 | 12 | `malformed` |

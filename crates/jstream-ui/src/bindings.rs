@@ -462,9 +462,7 @@ impl Pick {
             | Pick::OutputToggle
             | Pick::OutputStart
             | Pick::OutputStop => "Go live and record",
-            Pick::SceneSwitch | Pick::ScenePreview | Pick::SceneWarm | Pick::SceneCool => {
-                "Scenes"
-            }
+            Pick::SceneSwitch | Pick::ScenePreview | Pick::SceneWarm | Pick::SceneCool => "Scenes",
             Pick::ItemToggle | Pick::ItemShow | Pick::ItemHide => "Items",
             Pick::ChannelToggle
             | Pick::ChannelOn

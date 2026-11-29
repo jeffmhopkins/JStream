@@ -401,7 +401,12 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   ([ADR-0030](../../docs/adr/0030-studio-state-and-scene-switching.md)): `scene.switch`
   and `studio.set_preview` (`not_found` for a missing scene, no `rev`), `studio.set_warm`
   (`invalid_argument` past `MAX_WARM_SCENES` or past `MAX_WARM_GPU_MIB` on `gpu_mib`; it
-  only keeps the numbers for `studio.get`, since the mock runs no sources),
+  only keeps the numbers for `studio.get`, since the mock runs no sources), `scene.warm`
+  and `scene.cool` (ADR-0270: `invalid_argument` for a keyframe scene, at most
+  `MAX_WARM_SCENES` kept, the oldest let go, and a switch to it ends its warming);
+  `studio.get`'s `warm` lists the Preview scene (unless it is on program) and the warmed
+  ones, each ready at once, since the mock keeps no budget it reports no kept-warm, bound
+  or recent scene, and `studio.warm_changed` follows each change to that list),
   `studio.set_rendering` (`invalid_argument` for a `screen_space_steps` that isn't one
   of `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
   `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in

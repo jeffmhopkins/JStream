@@ -1363,7 +1363,21 @@ fn scene_switch_changes_program_without_an_edit() {
     let switch = block_on(agent.call(switch_call("b"))).expect("switch");
     assert_eq!(switch.result, CallResult::action());
     assert_eq!(engine.rev(), Rev(1), "a switch is not an edit");
-    assert_eq!(drain(&mut events), vec![switched("b", &agent, switch.id)]);
+    // The old program scene is Preview now, so it is warm (ADR-0270).
+    assert_eq!(
+        drain(&mut events),
+        vec![
+            switched("b", &agent, switch.id),
+            Event::StudioWarmChanged {
+                warm: vec![jstream_protocol::WarmScene {
+                    scene_id: SceneId::new("a"),
+                    by: jstream_protocol::WarmBy::Preview,
+                    ready: true,
+                    cold: false,
+                }],
+            },
+        ]
+    );
     assert_eq!(program(&user), Some(SceneId::new("b")));
     // Switching to what is already on program succeeds and says nothing.
     block_on(user.call(switch_call("b"))).expect("same scene");
@@ -1401,7 +1415,14 @@ fn scene_switch_changes_program_without_an_edit() {
     .expect("delete");
     let seen = drain(&mut events);
     assert!(matches!(seen[0], Event::StateChanged { rev: Rev(3), .. }));
-    assert_eq!(seen[1..], [moved("a", &agent, deleted.id)]);
+    // `a` was warm as Preview; on program now, nothing is (ADR-0270).
+    assert_eq!(
+        seen[1..],
+        [
+            moved("a", &agent, deleted.id),
+            Event::StudioWarmChanged { warm: Vec::new() },
+        ]
+    );
     batch(
         &agent,
         Batch::single(Edit::SceneDelete {
@@ -2080,6 +2101,21 @@ fn the_engine_answers_like_the_mock() {
                     result: QueryResult::LiveList { gestures },
                 }
             }
+            // The mock keeps no warm budget, so it reports only the Preview and warmed
+            // scenes; the engine's kept-warm, bound and recent ones are tested in
+            // `tests/warm_scenes.rs` (ADR-0270).
+            CallResult::Query {
+                result: QueryResult::StudioGet { .. },
+            } => {
+                let mut result = result;
+                if let CallResult::Query {
+                    result: QueryResult::StudioGet { warm, .. },
+                } = &mut result
+                {
+                    warm.clear();
+                }
+                result
+            }
             other => other,
         });
         result.map_err(|error| match error.protocol() {
@@ -2260,8 +2296,18 @@ fn the_engine_answers_like_the_mock() {
         }
     }
     assert_eq!(engine.rev(), mock_engine.rev());
-    let real_events: Vec<Event> = drain(&mut real_events).into_iter().map(normalize).collect();
-    let mock_events: Vec<Event> = drain(&mut mock_events).into_iter().map(normalize).collect();
+    // `studio.warm_changed` is left out for the reason `comparable` clears `warm`.
+    let warm = |event: &Event| !matches!(event, Event::StudioWarmChanged { .. });
+    let real_events: Vec<Event> = drain(&mut real_events)
+        .into_iter()
+        .filter(warm)
+        .map(normalize)
+        .collect();
+    let mock_events: Vec<Event> = drain(&mut mock_events)
+        .into_iter()
+        .filter(warm)
+        .map(normalize)
+        .collect();
     assert_eq!(real_events, mock_events);
     assert!(real_events.len() >= 5);
     let programs: Vec<_> = real_events

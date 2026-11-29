@@ -2583,7 +2583,9 @@ fn a_snapshot_draws_a_display_capture() {
 /// prime is drawn (ADR-0270); `studio.warm_changed` says so.
 #[test]
 fn a_warmed_scene_is_ready_once_it_is_drawn_ahead_on_the_shared_device() {
-    use jstream_protocol::{Action, Edit, Event, Query, QueryResult, SceneId, SourceId, SourceKind};
+    use jstream_protocol::{
+        Action, Edit, Event, Query, QueryResult, SceneId, SourceId, SourceKind,
+    };
     let _gpu = one_gpu_test_at_a_time();
     if !have_software_gpu() {
         return;

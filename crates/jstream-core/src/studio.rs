@@ -277,7 +277,9 @@ impl Studio {
         {
             return Err(ProtocolError::invalid_argument(
                 "scene_id",
-                format!("scene `{scene_id}` is a keyframe scene, which is warmed through its parent"),
+                format!(
+                    "scene `{scene_id}` is a keyframe scene, which is warmed through its parent"
+                ),
             ));
         }
         if self.program.as_ref() == Some(scene_id) || self.requested.contains(scene_id) {

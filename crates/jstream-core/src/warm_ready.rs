@@ -176,7 +176,10 @@ mod tests {
             .sync([seen(&scene, &sources)], build_of, true)
             .expect("the first report");
         assert!(!report[0].ready, "its model is still loading");
-        assert!(ready.take_pending().is_empty(), "nothing is drawn ahead yet");
+        assert!(
+            ready.take_pending().is_empty(),
+            "nothing is drawn ahead yet"
+        );
 
         builds.borrow_mut().insert(sources[0].clone(), (1, true));
         assert_eq!(ready.sync([seen(&scene, &sources)], build_of, true), None);

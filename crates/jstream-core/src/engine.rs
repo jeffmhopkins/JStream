@@ -7657,7 +7657,10 @@ impl State {
     fn sync_warm(&mut self, wake: &mut Vec<Waker>) {
         let graph: &Graph = self.shown.as_ref().unwrap_or(&self.graph);
         let warm = self.studio.warm_by(graph.state());
-        let primes = self.shared.upgrade().is_some_and(|shared| shared.gpu.lends());
+        let primes = self
+            .shared
+            .upgrade()
+            .is_some_and(|shared| shared.gpu.lends());
         let Self {
             warm_ready,
             warm: planned,

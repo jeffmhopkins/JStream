@@ -313,6 +313,8 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene.switch",
                   "scene.switch_and_watch",
                   "studio.set_preview",
+                  "scene.warm",
+                  "scene.cool",
                   "studio.set_warm",
                   "studio.set_rendering",
                   "item.show",
@@ -4644,6 +4646,8 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene.switch",
                   "scene.switch_and_watch",
                   "studio.set_preview",
+                  "scene.warm",
+                  "scene.cool",
                   "studio.set_warm",
                   "studio.set_rendering",
                   "item.show",
@@ -9017,7 +9021,7 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Runs one `scene` operation: set `op.type` to one of `scene.create` (edit), `scene.create_variant` (edit), `scene.rename` (edit), `scene.set_role` (edit), `scene.delete` (edit), `scene.reorder` (edit), `scene.set_folder` (edit), `scene.set_meta` (edit), `scene.set_options` (edit), `scene.set_camera` (edit), `scene.set_ptz_shots` (edit), `scene.set_camera_anchor` (edit), `scene.set_camera_motion` (edit), `scene.set_camera_follow` (edit), `scene.set_transitions` (edit), `scene.switch` (action), `scene.switch_and_watch` (action), `scene.zoom_camera` (action), `scene.drive_camera` (action), `scene.aim_camera` (action), `scene.set_keyframe` (action), `scene.list` (query), `scene.camera_aim` (query), `scene.drawn_camera` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. An action has side effects and is never undone; the answer only says it was accepted. A query only reads. `scene.switch_and_watch` is `scene.switch` followed by a `video.frames` sheet of the program mix from the switch on, in one call, so you can see a transition play: say a stinger's cover at its `cut_ms`, or a 600 ms move. Its result leads with the sheet as an image content block. Failures come back as a tool error whose `error.code` is stable.",
+      "description": "Runs one `scene` operation: set `op.type` to one of `scene.create` (edit), `scene.create_variant` (edit), `scene.rename` (edit), `scene.set_role` (edit), `scene.delete` (edit), `scene.reorder` (edit), `scene.set_folder` (edit), `scene.set_meta` (edit), `scene.set_options` (edit), `scene.set_camera` (edit), `scene.set_ptz_shots` (edit), `scene.set_camera_anchor` (edit), `scene.set_camera_motion` (edit), `scene.set_camera_follow` (edit), `scene.set_transitions` (edit), `scene.switch` (action), `scene.switch_and_watch` (action), `scene.warm` (action), `scene.cool` (action), `scene.zoom_camera` (action), `scene.drive_camera` (action), `scene.aim_camera` (action), `scene.set_keyframe` (action), `scene.list` (query), `scene.camera_aim` (query), `scene.drawn_camera` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. An action has side effects and is never undone; the answer only says it was accepted. A query only reads. `scene.switch_and_watch` is `scene.switch` followed by a `video.frames` sheet of the program mix from the switch on, in one call, so you can see a transition play: say a stinger's cover at its `cut_ms`, or a 600 ms move. Its result leads with the sheet as an image content block. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
         "$defs": {
           "BusId": {
@@ -10530,6 +10534,42 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "object"
               },
               {
+                "description": "Warms a scene now (ADR-0270, since 0.208), so a later `scene.switch` to it starts\nnothing and waits for no shader: its sources start and stay running, its models\nand stills stay uploaded, and it is drawn once ahead on the snapshot thread with\nwhat it draws now. It ranks right after the Preview scene and the show's upcoming\nscene, past the warm count and the GPU-byte limit (`studio.set_warm`), until it\ngoes on program, `scene.cool` names it or it is deleted. At most\n[`MAX_WARM_SCENES`] scenes are warmed this way: warming one more lets go of the\none warmed longest ago. Studio state, like `studio.set_preview`: it changes no\n`rev` and is never undone. `studio.warm_changed` follows, and again when the\nscene is ready (`studio.get`'s `warm`). Warming the program scene, or a scene\nalready warmed this way, succeeds and changes nothing; the latter draws it ahead\nagain if it changed. `not_found` for a scene not in the collection, and\n`invalid_argument` for a keyframe scene, which is warmed through its parent.",
+                "properties": {
+                  "scene_id": {
+                    "$ref": "#/$defs/SceneId",
+                    "description": "The scene to warm."
+                  },
+                  "type": {
+                    "const": "scene.warm",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "scene_id"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Lets go of a scene `scene.warm` warmed (ADR-0270, since 0.208). It stays warm only\nif something else keeps it so: Preview, `keep_warm`, a binding or the warm\ncount's recent scenes (ADR-0149). A scene `scene.warm` didn't warm succeeds and\nchanges nothing. `not_found` for a scene not in the collection.",
+                "properties": {
+                  "scene_id": {
+                    "$ref": "#/$defs/SceneId",
+                    "description": "The scene to let go of."
+                  },
+                  "type": {
+                    "const": "scene.cool",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "scene_id"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "Zooms a scene's follow camera (ADR-0113 §4, since 0.85): multiplies its live zoom by 1.25 per\nstep, a negative step zooming out, held to 1 to 4, and smoothed over 350 ms. Not an\nedit: nothing is stored or undone, and the zoom starts again at the follow camera's\nown `zoom` when it changes or the engine restarts. One step by default, so a hotkey\ncan run it (ADR-0112). `not_found` for a scene that doesn't exist,\n`action_failed` for one without a camera that follows, and\n`invalid_argument` for `steps` outside -16..=16.",
                 "properties": {
                   "scene_id": {
@@ -10919,6 +10959,8 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene.switch",
                   "scene.switch_and_watch",
                   "studio.set_preview",
+                  "scene.warm",
+                  "scene.cool",
                   "studio.set_warm",
                   "studio.set_rendering",
                   "item.show",
@@ -12610,6 +12652,8 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene.switch",
                   "scene.switch_and_watch",
                   "studio.set_preview",
+                  "scene.warm",
+                  "scene.cool",
                   "studio.set_warm",
                   "studio.set_rendering",
                   "item.show",

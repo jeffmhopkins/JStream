@@ -23,6 +23,9 @@ pub const GATES_FAILED: u8 = 4;
 /// `bench` couldn't finish its run: the recording sent no frame, or the engine answered
 /// with something the bench can't read.
 pub const BENCH_FAILED: u8 = 5;
+/// `scene warm --wait`: the scene stopped being warm before it was ready (it went on
+/// program, was cooled or deleted, or the GPU limit left it cold).
+pub const NOT_WARM: u8 = 6;
 
 /// The exit code for an error the engine answered with: 10 plus a fixed number per
 /// protocol error code. A code this CLI doesn't know yet (from a newer engine) is 20.
@@ -58,6 +61,9 @@ pub enum CliError {
     GatesFailed,
     /// `bench` couldn't finish a run. The message says why.
     Bench(String),
+    /// `scene warm --wait`: the scene stopped being warm before it was ready. The
+    /// message says how.
+    NotWarm(String),
 }
 
 impl CliError {
@@ -67,6 +73,7 @@ impl CliError {
             CliError::Usage(_) => USAGE,
             CliError::GatesFailed => GATES_FAILED,
             CliError::Bench(_) => BENCH_FAILED,
+            CliError::NotWarm(_) => NOT_WARM,
             CliError::Io(_) | CliError::Read(_) => IO,
             CliError::Control(ControlError::Protocol(wire)) => for_protocol(&wire.error),
             CliError::Control(_) => DISCONNECTED,
@@ -89,6 +96,7 @@ impl fmt::Display for CliError {
             CliError::Read(error) => write!(f, "could not read the input: {error}"),
             CliError::GatesFailed => f.write_str("the bench failed at least one gate"),
             CliError::Bench(message) => write!(f, "the bench couldn't run: {message}"),
+            CliError::NotWarm(message) => f.write_str(message),
         }
     }
 }

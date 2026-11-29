@@ -157,7 +157,7 @@ covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/au
   keeps entries in memory; `AuditFile` writes them as JSON lines to a size-capped
   `audit.jsonl` from its own writer thread (see *Audit log* in [Design](#design)).
 - **Activity log** (`activity_log.rs`): the last 100 audit entries with a sentence for
-  each, kept whether or not the host gave a sink, for `activity.list`
+  each ("Warmed X" and "Stopped warming X" for `scene.warm` and `scene.cool`), kept whether or not the host gave a sink, for `activity.list`
   ([ADR-0083](../../docs/adr/0083-activity-log-over-the-protocol.md); see *Audit log*
   in [Design](#design)).
 - **Collection file** (`collection.rs`): loads the collection from the file the host
@@ -208,7 +208,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   (ADR-0172). The sources, the engine's state and MIDI read it. See *Live sources*.
 - **Live sources** (`live.rs`): a running `jstream-sources` source for every source
   in the collection, built when it is created, rebuilt when its settings change and
-  dropped when it is deleted, on the engine's `jstream-sources` thread. Sources are
+  dropped when it is deleted, on the engine's `jstream-sources` thread. `build_of`
+  names a source's latest build and whether it has settled, for warm readiness. Sources are
   built with the program's base rate (`Context.frame_rate`), and a `browser` page with
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
   it (#1405), as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for
@@ -386,7 +387,11 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   thread draws them, and the program mix as the preview thread and `video.snapshot`
   draw it (`plan`, `compose`, each with the live values), and `video.snapshot`, the program mix
   read back as a PNG on the engine's own snapshot thread, which owns the snapshot
-  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made or gave new items, to compile what it draws with (*Snapshots*, Priming). A keyframe scene draws its parent's items at their effective values
+  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made or gave new items, to compile what it draws with (*Snapshots*, Priming), and a warm scene ahead of its switch (`prime_scene_then`, whose answer marks it ready, ADR-0270).
+- **Warm readiness** (`warm_ready.rs`, ADR-0270): `WarmReady`, whether each warm scene
+  is ready (its sources settled and, on a shared GPU context, drawn ahead with what it
+  draws now), for `studio.get`'s `warm` and `studio.warm_changed` (see
+  [Program scene](#program-scene)). A keyframe scene draws its parent's items at their effective values
   (`State::shown_items`), effects included where it overrides them
   ([ADR-0088](../../docs/adr/0088-keyframe-scenes-override-item-effects.md)), so it
   follows every edit to the parent; so does what the
@@ -627,9 +632,10 @@ Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
   transition running onto program, runtime state under the collection lock that
   `scene.switch` and `studio.set_preview` set and `studio.get` reads
   ([ADR-0030](../../docs/adr/0030-studio-state-and-scene-switching.md)), the warm
-  scenes beside the program (ADR-0117 §7, see [Program scene](#program-scene)), and the
+  scenes beside the program (ADR-0117 §7, see [Program scene](#program-scene)), the
   scene a show runs to next (`Studio::upcoming`, set through `State::set_upcoming`),
-  warm right after Preview, and the show scene's items fading in or out over program on
+  warm right after Preview, the scenes `scene.warm` warmed (`Studio::request`,
+  `Studio::cool`, ADR-0270), and the show scene's items fading in or out over program on
   their own, apart from the transition onto program (`Studio::fades`).
 - **Timelines** (`timelines.rs`,
   [ADR-0115](../../docs/adr/0115-timelines-on-the-wire.md)): the timelines playing,
@@ -1262,7 +1268,14 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`). The upcoming scene stays warm
   past a budget of 0 and the GPU limit until cleared or deleted
   (`src/tests/warm_scenes.rs`,
-  `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`). Effect packs over the
+  `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`), and so does a scene
+  `scene.warm` warmed, reported ready, until it goes on program
+  (`a_warmed_scene_is_warm_past_both_limits_until_it_goes_on_program`); `scene.warm`
+  refuses a keyframe scene and keeps the eight warmed last
+  (`warming_refuses_a_keyframe_and_keeps_the_most_recent_requests`); a warmed scene
+  becomes ready once it is drawn ahead on a shared software device
+  (`src/tests/gpu_capture.rs`,
+  `a_warmed_scene_is_ready_once_it_is_drawn_ahead_on_the_shared_device`). Effect packs over the
   protocol (`src/tests/packs.rs`): a pack written, read, rewritten and deleted, with its
   activity entries, and a setting renamed by a pack's new version (#1353): a live
   filter's value moves to the new ID in one revision, is saved at the new version, and
@@ -1499,8 +1512,8 @@ audit entry and errors.
   the collection lock is released (`internal` if the store fails). `video.snapshot` is answered here, not by
   the graph.
 - **Actions**: `output.start` and `output.stop` (see *Outputs* below),
-  `output.set_key` and `output.clear_key` (see *Stream keys* below), `scene.switch`
-  and `studio.set_preview` (see *Program scene* below), `studio.set_warm` and
+  `output.set_key` and `output.clear_key` (see *Stream keys* below), `scene.switch`,
+  `studio.set_preview`, `scene.warm` and `scene.cool` (see *Program scene* below), `studio.set_warm` and
   `studio.set_rendering`, answered before the collection lock (a held rendering change
   once the program scene is primed with it; see *Program scene*), `audio.reset_loudness` (see *Audio routing*), which succeeds whether
   or not the mixer runs, `live.set` and `live.cancel` (see *Live values* below), and
@@ -1824,8 +1837,15 @@ named with `State::set_upcoming`, `not_found` for a scene the collection doesn't
 the one under its play head, see [Shows](#shows)): unless
 it is on program or is the Preview scene, it is warm past the budget and the GPU limit
 too, so a media file on it is held at its first frame and the cut to it starts nothing.
-A budget of 0 keeps only those two. A deleted scene stops being upcoming, and is
-forgotten. The budget is `studio.set_warm`'s (0 to
+After it come the scenes `scene.warm` warmed
+([ADR-0270](../../docs/adr/0270-a-scene-is-warmed-on-request.md), `Studio::request`,
+the longest warmed first, at most `MAX_WARM_SCENES`, one more letting go of the oldest),
+warm past the budget and the GPU limit too, until each goes on program
+(`Studio::switch` ends its request), `scene.cool` lets it go (`Studio::cool`) or it is
+deleted; `scene.warm` refuses a keyframe scene (`invalid_argument`) and changes nothing
+for the program scene. `Studio::warm_by` names why each scene is warm (`WarmBy`), for
+`studio.get`'s `warm`. A budget of 0 keeps only those. A deleted scene stops being
+upcoming or warmed, and is forgotten. The budget is `studio.set_warm`'s (0 to
 `MAX_WARM_SCENES`, `DEFAULT_WARM_SCENES` until set, `invalid_argument` past it), an
 application setting: it changes no `rev` and emits nothing, a newly opened collection's
 studio keeps it (`Studio::fresh`), and `studio.get` reports it. The engine answers it
@@ -1842,6 +1862,25 @@ beside the count (a file without it has no limit). Their captures stay running (
 *Preview streams*), and their other sources never rest (`LiveSources::set_warm`), so a
 page they show stays loaded and painting, and a `restart_on_show` media file waits at
 its start with its first frame decoded.
+
+Whether each warm scene is **ready** (ADR-0270) is `warm_ready.rs`'s `WarmReady`, which
+`State::sync_warm` feeds after every plan (from `sync_sizes`), after `studio.set_preview`,
+`scene.warm` and `scene.cool`, and once more after a call's `take_primes`. A scene is
+ready once every source it draws, as `WarmCaptures` planned it, has settled
+(`LiveSources::build_of`: its latest build installed, started or failed) and, while the
+snapshot thread shares the program stage's GPU context (`SharedGpu::lends`), it has
+been drawn ahead there with what it draws now: a `Print` of its sources' builds and of
+how often a batch touched it. A scene whose print moved on (a source built again, a
+batch that `State::take_primes` would have primed it for, which it leaves to the warm
+scene's own prime, or `scene.warm` on a warmed scene) asks for another prime once its
+sources settle; `flush_warm` plans those under the collection lock and queues them with
+it released (`SnapshotWorker::prime_scene_then`, a newer prime of the same scene taking
+the place of one still queued), at the call, at a source's install, at
+`replan_and_sync`, when the engine gets a GPU context and with the collection's primes.
+Each prime's answer (`warm_primed`, on the snapshot thread) marks its print primed if it
+is still the one queued, syncs again and flushes what that asks for. Without a shared
+context a scene is ready once its sources have settled; a cold one never is. A change to
+what `studio.get`'s `warm` reports sends `studio.warm_changed`.
 
 The **3D rendering switches** (`studio.set_rendering`,
 [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
@@ -2300,8 +2339,10 @@ made and waited for, the time that took and the frame's), from
 missed shows. A batch, undo or redo that makes a scene or gives one new items or
 effects (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`)
 primes that scene once the call's lock is released (`State::take_primes`), unless it
-is on program, whose stage draws it anyway
-(`a_scene_given_new_items_is_primed_and_the_program_is_not`). Such a prime takes the place of
+is on program, whose stage draws it anyway, or warm, whose own prime draws it again
+(`SnapshotWorker::prime_scene_then`, ADR-0270, see *Program scene*)
+(`a_scene_given_new_items_is_primed_and_the_program_is_not`). A queued job's answer
+(a `Then`) runs once the queue's lock is let go, so it may take the collection lock. Such a prime takes the place of
 one of the same scene still queued, so a scene built up over many batches is drawn
 about once (`a_scenes_newer_prime_replaces_the_one_waiting`). Without a context to
 share they wait for the first call that has one. Not primed: a scene changed in other
@@ -5066,7 +5107,7 @@ a plan reaches after the thread skipped it (*Live sources*). A painter's frame s
 a leaf mutex its writers take, the plan under the collection lock and that thread alone;
 no draw takes it, and the render thread reads the slot with no lock at all. The snapshot compositor belongs to the snapshot
 thread, which takes no engine lock; the queue to it is taken only after the
-collection lock is released, by priming too (*Snapshots*), which asks the GPU context whether it lends before it takes the collection lock to plan the scenes. The engine's GPU context (`SharedGpu`, `runtime/gpu.rs`)
+collection lock is released, by priming too (*Snapshots*), which asks the GPU context whether it lends before it takes the collection lock to plan the scenes. A warm scene's prime (`flush_warm`, ADR-0270) is planned under the collection lock and queued after releasing it; its answer runs on the snapshot thread once the queue's lock is let go, and takes the collection lock alone to mark the scene primed and queue what that asks for. The engine's GPU context (`SharedGpu`, `runtime/gpu.rs`)
 has locks of its own, never taken under the collection lock: it opens a device holding
 only its own, and tells the engine of a replaced context after releasing them, which
 then takes the collection lock to hand it to the browser engine. The preview thread takes its own state lock, and the
@@ -5176,7 +5217,7 @@ Every agent action goes to the audit log
 the time, `client_id`, the client's name from its latest `hello` (`client_name`, cut
 to 128 bytes; `client_id`s restart at `client_1` with the engine, so the name is what
 says which agent acted across restarts), the session's `request_id`, the call (`batch`,
-`history.undo`, `history.redo` or the action's name), a batch's edits by name in order, an action's `output_id` or `scene_id` (`scene.switch`, `studio.set_preview`), the `rev` before and
+`history.undo`, `history.redo` or the action's name), a batch's edits by name in order, an action's `output_id` or `scene_id` (`scene.switch`, `studio.set_preview`, `scene.warm`, `scene.cool`), the `rev` before and
 after, the result (`ok` or the error code), and `replayed` for a batch, undo or redo whose
 idempotency key had already been applied. It holds no argument of any call: no names,
 settings, URLs or keys, so `output.set_key` records only that action on that output

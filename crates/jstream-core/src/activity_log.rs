@@ -146,6 +146,8 @@ fn describe_action(action: &Action, state: &State) -> String {
         Action::StudioSetPreview { scene_id } => {
             format!("Put {} on preview", scene(state, scene_id))
         }
+        Action::SceneWarm { scene_id } => format!("Warmed {}", scene(state, scene_id)),
+        Action::SceneCool { scene_id } => format!("Stopped warming {}", scene(state, scene_id)),
         Action::ItemShow { item_id, .. } => format!("Showed {}", item(state, item_id)),
         // Described before it runs, so a toggle reads the mute it is about to flip.
         Action::SourceMute { source_id, to } => {

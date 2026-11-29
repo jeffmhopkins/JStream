@@ -1052,6 +1052,12 @@ The wire format, versioning, error codes and compatibility policy are designed i
 - **Studio mode** (protocol 0.30): the action `studio.set_preview { scene_id }` puts a
   scene on preview, also with no `rev` change; `studio.get` and `studio.changed` carry
   `preview_scene` beside `program_scene`.
+- **Warming a scene** (protocol 0.208,
+  [ADR-0270](adr/0270-a-scene-is-warmed-on-request.md)): the actions `scene.warm` and
+  `scene.cool` keep a scene warm past the warm budget until it goes on program, with no
+  `rev` change; `studio.get`'s `warm` lists the warm scenes, each with why it is warm and
+  whether it is ready, and `studio.warm_changed` carries the list whenever it changes, so
+  a script can wait for a scene to be ready before it switches.
 - **Transitions** (protocol 0.30, [ADR-0029](adr/0029-transitions.md)): the edits
   `transition.create`, `transition.update` and `transition.delete` manage presets (each
   with a kind and a settings map or patch,
