@@ -1,4 +1,4 @@
-// Temporal anti-aliasing over a 3D scene's shared pass (ADR-0266). Each frame the pass
+// Temporal anti-aliasing over a 3D scene's shared pass (ADR-0277). Each frame the pass
 // is drawn with its samples moved by a different sub-pixel offset, and this pass blends
 // the new picture into a history of the frames before, so an edge texel settles on its
 // mean coverage over those offsets.
@@ -10,10 +10,15 @@
 // - Ghosting: the history is clipped to the colours of the texel's 3×3 neighbourhood
 //   this frame (their mean and spread, in YCoCg), so what was behind a model that moved
 //   does not linger, and is weighed less where the motion is fast.
+// - Shimmer: a still texel clips to its neighbourhood's whole range and a margin, and
+//   keeps at least STILL_HISTORY of the history, so a still edge settles rather than
+//   flickering with each frame's offset; a history's first frames are their running
+//   mean.
 // Colour and alpha are premultiplied, and blended together.
 
 struct Params {
-    // x: the weight of the history (0 to 1); y: 1 to start the history again.
+    // x: the weight of the history (0 to 1); y: 1 to start the history again; z: the
+    // frames the history holds.
     values: vec4<f32>,
 }
 
@@ -25,6 +30,13 @@ struct Params {
 
 // What the motion buffer is cleared to: no model drew there.
 const NO_MOTION: f32 = 60000.0;
+// The least history a still texel keeps: what one frame's sample of a still edge adds is
+// then too little to see, so the edge doesn't flicker between the offsets.
+const STILL_HISTORY: f32 = 0.98;
+// How far past its neighbourhood's colours a still texel's history may stay (linear
+// light): one sample's neighbourhood of a still edge often misses a colour the edge
+// holds, and clipping to it would make the edge jump.
+const STILL_MARGIN: f32 = 0.1;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -101,13 +113,17 @@ fn fs(@builtin(position) position: vec4<f32>) -> Out {
     }
     mean /= 9.0;
     let spread = sqrt(max(square / 9.0 - mean * mean, vec4<f32>(0.0)));
-    let lo = max(low, mean - spread);
-    let hi = min(high, mean + spread);
+    // A texel that moved less than a pixel is still: it clips to its neighbourhood's
+    // whole range, a margin wider, and keeps at least STILL_HISTORY.
+    let pixels = length(moved * vec2<f32>(size));
+    let still = clamp(1.0 - pixels, 0.0, 1.0);
+    let lo = mix(max(low, mean - spread), low, still);
+    let hi = mix(min(high, mean + spread), high, still);
     let kept = textureSampleLevel(history, linear, before, 0.0);
     var h = vec4<f32>(ycocg(kept.rgb), kept.a);
     // Clip towards the mean rather than clamp each channel, so the colour's hue holds.
     let centre = 0.5 * (hi + lo);
-    let extent = max(0.5 * (hi - lo), vec4<f32>(1e-4));
+    let extent = max(0.5 * (hi - lo), vec4<f32>(1e-4)) + vec4<f32>(STILL_MARGIN * still);
     let off = h - centre;
     let reach = max(max(abs(off.x) / extent.x, abs(off.y) / extent.y), max(abs(off.z) / extent.z, abs(off.w) / extent.w));
     if reach > 1.0 {
@@ -116,8 +132,11 @@ fn fs(@builtin(position) position: vec4<f32>) -> Out {
     let history_rgba = vec4<f32>(rgb(h.xyz), h.w);
     // Fast motion keeps less history: a texel moving more than a few pixels a frame
     // shows mostly what it is now.
-    let pixels = length(moved * vec2<f32>(size));
-    let weight = params.values.x * clamp(1.0 - pixels / 32.0, 0.5, 1.0);
+    let moving = params.values.x * clamp(1.0 - pixels / 32.0, 0.5, 1.0);
+    // A still texel keeps more, so the offsets' samples average out rather than
+    // flicker; the first frames after a start are their running mean.
+    let frames = params.values.z;
+    let weight = min(mix(moving, max(moving, STILL_HISTORY), still), frames / (frames + 1.0));
     let blended = mix(now, history_rgba, weight);
     out.picture = blended;
     out.history = blended;

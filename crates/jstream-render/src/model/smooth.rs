@@ -17,6 +17,10 @@ const TAA: &str = include_str!("taa.wgsl");
 /// few others drawn in the same frames.
 const HISTORIES: usize = 4;
 
+/// The most frames a history counts (`History::frames`): past it the weight it is
+/// blended with is the one the pass asks for.
+const FRAMES_HELD: u32 = 1024;
+
 /// What the motion buffer is cleared to where no model draws (`NO_MOTION` in
 /// `taa.wgsl`).
 pub(super) const NO_MOTION: f64 = 60000.0;
@@ -75,6 +79,9 @@ struct History {
     /// moved on by more than one (a pass that drew nothing, or the target not drawn,
     /// or the temporal pass off, on the compositor tick before) starts again.
     tick: u64,
+    /// The frames blended into it since it started again, so its first frames are
+    /// their running mean rather than mostly the first.
+    frames: u32,
     used: u64,
 }
 
@@ -495,6 +502,7 @@ impl Smoothing {
                 held: 0,
                 filled: false,
                 tick: 0,
+                frames: 0,
                 used: self.drawn,
             },
         ));
@@ -564,7 +572,8 @@ impl Smoothing {
         );
         let (layout, pipeline, params) = self.taa.as_ref().expect("just made");
         let kept = &self.histories[at].1;
-        let reset = if kept.filled && kept.tick + 1 == tick {
+        let restart = !(kept.filled && kept.tick + 1 == tick);
+        let reset = if !restart {
             0.0f32
         } else {
             #[cfg(test)]
@@ -573,7 +582,12 @@ impl Smoothing {
             }
             1.0
         };
-        let values = [history.clamp(0.0, 1.0), reset, 0.0, 0.0];
+        let frames = if restart { 0 } else { kept.frames };
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "frames is capped at FRAMES_HELD"
+        )]
+        let values = [history.clamp(0.0, 1.0), reset, frames as f32, 0.0];
         let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
         gpu.queue.write_buffer(params, 0, &bytes);
         let (read, write) = (&kept.views[kept.held], &kept.views[1 - kept.held]);
@@ -630,6 +644,11 @@ impl Smoothing {
         let kept = &mut self.histories[at].1;
         kept.held = 1 - kept.held;
         kept.filled = true;
+        kept.frames = if restart {
+            1
+        } else {
+            (kept.frames + 1).min(FRAMES_HELD)
+        };
         kept.tick = tick;
     }
 }

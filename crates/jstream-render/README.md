@@ -90,14 +90,17 @@ and calls this crate.
   pass, the model and the target); then `model/taa.wgsl` blends the picture into the
   target's history (two pictures, read and written in turn, for 4 targets at most) along
   that motion, a neighbour's where the texel has none, clipped to the neighbourhood's
-  colours. Each target counts its own passes, which pick its offset and say which pass
+  colours. A texel that moved less than a pixel keeps at least 98% of its history and is
+  clipped to its neighbourhood's whole range and a margin, and a history's first frames
+  are their running mean, so a still scene settles rather than shimmering
+  (`a_still_scene_under_the_temporal_pass_does_not_shimmer`). Each target counts its own passes, which pick its offset and say which pass
   is its frame before, so two 3D scenes in one frame each keep their motion
   (`temporal_motion_holds_with_two_targets_a_frame`). A model's own layer, a mirror and a
   probe's faces are not temporal; setting another pass keeps the histories, so a probe's
   capture doesn't start them again, and a target not drawn on the compositor tick before
   (`Compositor::end_tick`) starts its history and its models' motion again
   (`a_temporal_target_skipped_a_while_starts_again`)
-  ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
+  ([ADR-0277](../../docs/adr/0277-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the
   `Environment`, the camera, the stars, the deep sky, the warp and travel, and an opacity) into a canvas-sized layer, every
@@ -839,7 +842,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |
 | Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go at once, and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another, and let go once idle (below) |
-| Temporal anti-aliasing (ADR-0266): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
+| Temporal anti-aliasing (ADR-0277): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
 | `GpuModel` vertex and index buffers, textures with their mips (BC1 or BC3 where the device samples them, a normal map RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
 | `Nv12Converter` pipelines and layout | The converter |

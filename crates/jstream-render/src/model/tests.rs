@@ -5394,3 +5394,83 @@ fn a_temporal_target_skipped_a_while_starts_again() {
     );
     assert_eq!(compositor.temporal_models_moving(), 1, "and moves again");
 }
+
+/// ADR-0277: a still scene under the temporal pass settles and stays settled: once its
+/// history has filled, no texel changes by more than 8 levels from one frame to the
+/// next, though each frame's samples move (before the still texels' rule, 338 of the
+/// edges' texels flickered a frame).
+#[test]
+fn a_still_scene_under_the_temporal_pass_does_not_shimmer() {
+    const SETTLE: usize = 64;
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let blue = compositor
+        .upload_rgba8(1, 1, &[0, 0, 255, 255])
+        .expect("a pixel uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    let sky = [crate::tests::item(
+        &blue,
+        Placement::Geometry(boxed(80.0, 50.0, 400.0)),
+        Crop::NONE,
+        1.0,
+    )];
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let frame = |compositor: &mut Compositor, shared: &[SharedModel<'_>]| {
+        compositor
+            .render_into(
+                &Scene {
+                    canvas,
+                    background: Color::TRANSPARENT,
+                    items: &sky,
+                },
+                &layer,
+            )
+            .expect("the sky draws");
+        compositor
+            .draw_shared_models_over(&layer, shared)
+            .expect("the models draw");
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    let changed = |a: &Snapshot, b: &Snapshot| {
+        let mut count = 0;
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let (p, q) = (rgb(a, x, y), rgb(b, x, y));
+                if p.iter().zip(q).any(|(p, q)| p.abs_diff(q) > 8) {
+                    count += 1;
+                }
+            }
+        }
+        count
+    };
+    compositor.set_model_antialiasing(1);
+    let shared = turned_pair(&cube, camera);
+    // The least history asked for too: a still texel keeps more than it asks.
+    for history in [90, 70] {
+        compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history });
+        for _ in 0..SETTLE {
+            frame(compositor, &shared);
+        }
+        let mut last = frame(compositor, &shared);
+        let mut flicker = 0;
+        for _ in 0..8 {
+            let next = frame(compositor, &shared);
+            flicker = flicker.max(changed(&last, &next));
+            last = next;
+        }
+        assert_eq!(
+            flicker, 0,
+            "at {history}%, settled texels change by more than 8 levels"
+        );
+    }
+}

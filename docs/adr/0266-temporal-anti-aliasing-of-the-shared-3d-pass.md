@@ -2,14 +2,15 @@
 id = "ADR-0266"
 title = "Temporal anti-aliasing of the shared 3D pass"
 kind = "adr"
-status = "accepted"
+status = "superseded"
 tier = "agent"
+superseded_by = "docs/adr/0277-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md"
 -->
 
 # ADR-0266: Temporal anti-aliasing of the shared 3D pass
 
 <!-- @generated begin adr-status -->
-> **Status:** accepted
+> **Superseded** by [ADR-0277: Temporal anti-aliasing steadies still texels and multisamples what it leaves](0277-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md). This decision no longer applies.
 <!-- @generated end adr-status -->
 
 <a id="context"></a>
