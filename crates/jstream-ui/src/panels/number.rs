@@ -99,6 +99,9 @@ struct Scrub {
     pointer: i32,
     last: f64,
     started: bool,
+    /// Whether the field had the focus when pressed: a press released there without a
+    /// drag places the caret, as the browser does.
+    editing: bool,
     /// The committed value the drag started from.
     start: f64,
     value: f64,
@@ -411,8 +414,7 @@ pub fn NumberField(
         }
     };
 
-    // A drag starts only on an unfocused field, so a press in a focused one places the
-    // caret as usual.
+    // Whether the input has the focus.
     let focused = move || {
         let Some(el) = input.get_untracked() else {
             return false;
@@ -429,18 +431,39 @@ pub fn NumberField(
         let (x, y) = crate::ui_scale::pointer(event);
         if vertical { -y } else { x }
     };
+    // Whether the input holds typed text not yet sent.
+    let typed = move || {
+        input
+            .get_untracked()
+            .is_some_and(|el| el.value() != untrack(shown))
+    };
     let on_down = move |event: ev::PointerEvent| {
-        if event.button() != 0 || focused() {
+        if event.button() != 0 {
             return;
         }
         let Some(v) = value.get_untracked() else {
             return;
         };
+        // A field being typed in keeps the press for its caret and selection; any other
+        // field drags, focused or not (#1859): a click into a field no longer stops it
+        // dragging until it loses the focus.
+        let editing = focused();
+        if editing && typed() {
+            return;
+        }
+        // On an unfocused field the press doesn't focus the input or start a text
+        // selection (#1859): a browser that focuses it during the drag (WebKit gives the
+        // focus back after the drag's blur) would leave it focused. A press released
+        // without a drag focuses it in `on_up` instead.
+        if !editing {
+            event.prevent_default();
+        }
         dragged.set(None);
         scrub.set_value(Some(Scrub {
             pointer: event.pointer_id(),
             last: along(&event),
             started: false,
+            editing,
             start: v,
             value: v,
         }));
@@ -497,10 +520,18 @@ pub fn NumberField(
             event.prevent_default();
             dragged.set(None);
             dropped.set_value(true);
+            blur();
             put(s.value);
             if let Some(live) = live {
                 live.run(Scrubbing::Ended);
             }
+        } else if !s.editing
+            && let Some(el) = input.get_untracked()
+        {
+            // A click without a drag: the field takes typing, its number selected. In a
+            // field that had the focus the click has placed the caret.
+            _ = el.focus();
+            el.select();
         }
     };
     // The click a drag ends with would focus the input through its label: drop it.
