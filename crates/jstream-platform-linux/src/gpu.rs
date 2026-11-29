@@ -216,6 +216,8 @@ impl GpuInterop for LinuxGpu {
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
             required_features,
+            // The engine's one allocator hint, as every device it opens takes (ADR-0272).
+            memory_hints: jstream_platform::memory_hints(),
             ..Default::default()
         }))
         .ok_or_else(|| not_ready("request_device"))?
