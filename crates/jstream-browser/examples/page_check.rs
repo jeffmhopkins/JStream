@@ -471,7 +471,6 @@ setInterval(() => {
                 denied - refused.len() as u64
             ));
         }
-        // `../outside.svg`: an image from a file outside the page's folder.
         // `../outside.svg`: an image from a file outside the page's folder. Chromium asks
         // for a refused image more than once (run #341 refused it twice), so the built-in
         // page expects one or more of these and nothing else.

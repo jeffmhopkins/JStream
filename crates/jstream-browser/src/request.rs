@@ -135,8 +135,66 @@ struct Folder {
 /// ones. Later refusals are still counted.
 pub const MAX_REFUSED_REQUESTS: usize = 16;
 
-/// The longest each of a [`RefusedRequest`]'s words may be, in characters.
-const MAX_REFUSAL_WORDS: usize = 96;
+/// Why the policy refuses a request ([`Verdict::Deny`]): fixed text that names no path.
+/// The engine keeps a [`RefusedRequest`]'s reason only when it is one of these.
+pub(crate) const DENY_REASONS: [&str; 10] = [
+    NO_SCHEME,
+    HTML_NAME,
+    URL_KIND,
+    LOCAL_NETWORK,
+    NO_HOST,
+    NOT_A_FILE_PAGE,
+    MALFORMED_FILE,
+    OUTSIDE_FOLDER,
+    RESOLVES_OUTSIDE,
+    UNREADABLE,
+];
+const NO_SCHEME: &str = "the URL has no scheme";
+const HTML_NAME: &str = "nothing loads from the name reserved for pages given as HTML";
+const URL_KIND: &str = "the page may not load this kind of URL";
+const LOCAL_NETWORK: &str = "a page from the internet may not reach this computer or the local network \
+     unless it is the source's own page and its source allows it";
+const NO_HOST: &str = "the URL has no host";
+const NOT_A_FILE_PAGE: &str = "only a page loaded from a local file may load local files";
+const MALFORMED_FILE: &str = "the file URL is malformed";
+const OUTSIDE_FOLDER: &str = "the file is outside the page's folder";
+const RESOLVES_OUTSIDE: &str = "the file resolves to outside the page's folder";
+const UNREADABLE: &str = "the file does not exist or can't be read";
+
+/// What a refused request was, in words, as the helper names each of the browser's
+/// resource types, in its order ([`RefusedRequest::kind`]). The engine keeps a kind only
+/// when it is one of these or [`OTHER_REQUEST`], with or without [`REDIRECT`] after it.
+pub(crate) const REQUEST_KINDS: [&str; 20] = [
+    "main frame",
+    "frame",
+    "stylesheet",
+    "script",
+    "image",
+    "font",
+    "subresource",
+    "object",
+    "media",
+    "worker",
+    "shared worker",
+    "prefetch",
+    "favicon",
+    "fetch",
+    "ping",
+    "service worker",
+    "CSP report",
+    "plugin resource",
+    "main frame preload",
+    "frame preload",
+];
+
+/// The kind of a refused request whose resource type the helper doesn't name.
+pub(crate) const OTHER_REQUEST: &str = "request";
+
+/// What follows a refused request's kind when it was a redirect's target.
+pub(crate) const REDIRECT: &str = " (redirect)";
+
+/// A refused request's kind or reason when the helper sent one that isn't a known text.
+pub(crate) const UNKNOWN_REFUSAL: &str = "unknown";
 
 /// One refused request of a page, described without its URL, which may be a local path
 /// that the engine and its logs must never name (ADR-0048): what kind of request it was,
@@ -145,12 +203,13 @@ const MAX_REFUSAL_WORDS: usize = 96;
 pub struct RefusedRequest {
     /// What the page asked for, as the browser classes it: `image`, `favicon`,
     /// `main frame`, `script` and so on, with ` (redirect)` when it was a redirect's
-    /// target.
+    /// target, or `unknown` when the helper sent a kind that isn't one of these.
     pub kind: String,
     /// The URL's scheme in lower case (`file`, `https`, `chrome`), or `none` when it
     /// has none that can be read.
     pub scheme: String,
-    /// Why the policy refused it ([`Verdict::Deny`]'s text, which names no path).
+    /// Why the policy refused it ([`Verdict::Deny`]'s text, which names no path), or
+    /// `unknown` when the helper sent a reason that isn't one of the policy's.
     pub reason: String,
 }
 
@@ -165,24 +224,29 @@ impl RefusedRequest {
         .bounded()
     }
 
-    /// The same, with each field cut to a bounded length and the scheme checked again:
-    /// what the engine keeps of a description the helper sent.
+    /// The same, with a kind or reason that isn't one of the known texts replaced by
+    /// [`UNKNOWN_REFUSAL`], and the scheme checked again: what the engine keeps of a
+    /// description the helper sent, which it doesn't trust to name no path (#1852).
     pub(crate) fn bounded(self) -> Self {
-        fn cut(text: String) -> String {
-            match text.char_indices().nth(MAX_REFUSAL_WORDS) {
-                Some((at, _)) => text[..at].to_owned(),
-                None => text,
-            }
-        }
+        let kind = self.kind.strip_suffix(REDIRECT).unwrap_or(&self.kind);
+        let known_kind = kind == OTHER_REQUEST || REQUEST_KINDS.contains(&kind);
         let scheme = if is_scheme(&self.scheme) {
             self.scheme.to_ascii_lowercase()
         } else {
             "none".to_owned()
         };
         Self {
-            kind: cut(self.kind),
+            kind: if known_kind {
+                self.kind
+            } else {
+                UNKNOWN_REFUSAL.to_owned()
+            },
             scheme,
-            reason: cut(self.reason),
+            reason: if DENY_REASONS.contains(&self.reason.as_str()) {
+                self.reason
+            } else {
+                UNKNOWN_REFUSAL.to_owned()
+            },
         }
     }
 }
@@ -389,7 +453,7 @@ impl RequestPolicy {
         if own.is_some_and(|own| same_load(&strip_query(url), &own)) {
             Verdict::Allow
         } else {
-            Verdict::Deny("nothing loads from the name reserved for pages given as HTML")
+            Verdict::Deny(HTML_NAME)
         }
     }
 
@@ -476,18 +540,18 @@ impl RequestPolicy {
 
     fn verdict(&self, url: &str, initiator: Option<&str>) -> Verdict {
         let Some((scheme, rest)) = url.split_once(':') else {
-            return Verdict::Deny("the URL has no scheme");
+            return Verdict::Deny(NO_SCHEME);
         };
         if is_html_host(url) {
             // Only a main frame loads the HTML page ([`check_main_frame_from`]).
-            return Verdict::Deny("nothing loads from the name reserved for pages given as HTML");
+            return Verdict::Deny(HTML_NAME);
         }
         match scheme.to_ascii_lowercase().as_str() {
             "http" | "https" | "ws" | "wss" => self.network(rest, initiator),
             "data" | "blob" => Verdict::Allow,
             "about" if matches!(before_query(rest), "blank" | "srcdoc") => Verdict::Allow,
             "file" => self.file(rest),
-            _ => Verdict::Deny("the page may not load this kind of URL"),
+            _ => Verdict::Deny(URL_KIND),
         }
     }
 
@@ -497,32 +561,29 @@ impl RequestPolicy {
         match url_host(rest) {
             Some(host) if !is_local(&host) => Verdict::Allow,
             _ if self.local_allowed_from(initiator) => Verdict::Allow,
-            Some(_) => Verdict::Deny(
-                "a page from the internet may not reach this computer or the local network \
-                 unless it is the source's own page and its source allows it",
-            ),
-            None => Verdict::Deny("the URL has no host"),
+            Some(_) => Verdict::Deny(LOCAL_NETWORK),
+            None => Verdict::Deny(NO_HOST),
         }
     }
 
     /// The verdict on a `file:` URL, given what follows `file:`.
     fn file(&self, rest: &str) -> Verdict {
         let Some(folder) = &self.folder else {
-            return Verdict::Deny("only a page loaded from a local file may load local files");
+            return Verdict::Deny(NOT_A_FILE_PAGE);
         };
         let Some(path) = file_path(rest) else {
-            return Verdict::Deny("the file URL is malformed");
+            return Verdict::Deny(MALFORMED_FILE);
         };
         // By name first: opening a path outside the folder is itself the access the
         // policy refuses (on Windows, a server's name makes an SMB connection).
         match lexical(&path) {
             Some(named) if named.starts_with(&folder.named) => {}
-            _ => return Verdict::Deny("the file is outside the page's folder"),
+            _ => return Verdict::Deny(OUTSIDE_FOLDER),
         }
         match path.canonicalize() {
             Ok(path) if path.starts_with(&folder.resolved) => Verdict::Allow,
-            Ok(_) => Verdict::Deny("the file resolves to outside the page's folder"),
-            Err(_) => Verdict::Deny("the file does not exist or can't be read"),
+            Ok(_) => Verdict::Deny(RESOLVES_OUTSIDE),
+            Err(_) => Verdict::Deny(UNREADABLE),
         }
     }
 }
@@ -880,9 +941,56 @@ mod tests {
         for no_scheme in ["", "no scheme", "/a/b:c", "1abc:x", "a b:c", "C\\Users:x"] {
             assert_eq!(RefusedRequest::new("image", no_scheme, "r").scheme, "none");
         }
-        let long = RefusedRequest::new(&"k".repeat(200), "x:", &"é".repeat(200));
-        assert_eq!(long.kind.chars().count(), MAX_REFUSAL_WORDS);
-        assert_eq!(long.reason.chars().count(), MAX_REFUSAL_WORDS);
+    }
+
+    /// A kind or reason that isn't one of the helper's fixed texts, which could carry a
+    /// path, becomes `unknown`; a known one is kept whole (#1852).
+    #[test]
+    fn a_refusal_keeps_only_known_kinds_and_reasons() {
+        for kind in REQUEST_KINDS.into_iter().chain([OTHER_REQUEST]) {
+            for kind in [kind.to_owned(), format!("{kind}{REDIRECT}")] {
+                assert_eq!(RefusedRequest::new(&kind, "x:", OUTSIDE_FOLDER).kind, kind);
+            }
+        }
+        for reason in DENY_REASONS {
+            assert_eq!(RefusedRequest::new("image", "x:", reason).reason, reason);
+        }
+        for kind in [
+            "",
+            "C:\\Users\\someone\\secret.svg",
+            "Image",
+            "image ",
+            " (redirect)",
+            "image (redirect) (redirect)",
+            "unknown",
+        ] {
+            assert_eq!(
+                RefusedRequest::new(kind, "x:", NO_HOST).kind,
+                UNKNOWN_REFUSAL
+            );
+        }
+        for reason in ["", "/home/someone/secret.txt", "the URL has no host."] {
+            assert_eq!(
+                RefusedRequest::new("image", "x:", reason).reason,
+                UNKNOWN_REFUSAL
+            );
+        }
+    }
+
+    /// Every refusal the policy gives is one the engine keeps: no `Verdict::Deny` outside
+    /// the tests names its text in place of one of [`DENY_REASONS`].
+    #[test]
+    fn every_deny_reason_is_a_known_one() {
+        let source = include_str!("request.rs");
+        let code = &source[..source.find("#[cfg(test)]").expect("tests")];
+        for (at, _) in code.match_indices("Deny(") {
+            let rest = code[at + "Deny(".len()..].trim_start();
+            assert!(
+                !rest.starts_with('"'),
+                "a literal reason: {}",
+                &code[at..at + 60]
+            );
+        }
     }
 
     /// The log keeps the first [`MAX_REFUSED_REQUESTS`] refusals, oldest first.
@@ -890,14 +998,14 @@ mod tests {
     fn the_refused_log_keeps_the_first_ones() {
         let log = RefusedLog::default();
         for n in 0..MAX_REFUSED_REQUESTS + 5 {
-            log.push(RefusedRequest::new(&format!("k{n}"), "file:", "r"));
+            log.push(RefusedRequest::new("image", &format!("s{n}:"), NO_HOST));
         }
         let list = log.list();
         assert_eq!(list.len(), MAX_REFUSED_REQUESTS);
-        assert_eq!(list[0].kind, "k0");
+        assert_eq!(list[0].scheme, "s0");
         assert_eq!(
-            list[MAX_REFUSED_REQUESTS - 1].kind,
-            format!("k{}", MAX_REFUSED_REQUESTS - 1)
+            list[MAX_REFUSED_REQUESTS - 1].scheme,
+            format!("s{}", MAX_REFUSED_REQUESTS - 1)
         );
     }
 

@@ -575,8 +575,9 @@ wrap_resource_request_handler! {
                     // only when CEF passed no string to write into, and then nothing here
                     // can stop the redirect.
                     if new_url.try_set(REFUSED_REDIRECT) {
-                        let kind = resource.map_or("request", resource_kind);
-                        page.denied(&format!("{kind} (redirect)"), &target, reason);
+                        let kind = resource.map_or(crate::request::OTHER_REQUEST, resource_kind);
+                        let redirect = crate::request::REDIRECT;
+                        page.denied(&format!("{kind}{redirect}"), &target, reason);
                     }
                 }
             }
@@ -585,37 +586,36 @@ wrap_resource_request_handler! {
 }
 
 /// What a refused request was, in words, for its description to the engine
-/// ([`RefusedRequest`](crate::RefusedRequest)).
+/// ([`RefusedRequest`](crate::RefusedRequest)): the name in
+/// [`REQUEST_KINDS`](crate::request::REQUEST_KINDS) at the type's place in `TYPES`.
 fn resource_kind(kind: ResourceType) -> &'static str {
-    const KINDS: [(ResourceType, &str); 20] = [
-        (ResourceType::MAIN_FRAME, "main frame"),
-        (ResourceType::SUB_FRAME, "frame"),
-        (ResourceType::STYLESHEET, "stylesheet"),
-        (ResourceType::SCRIPT, "script"),
-        (ResourceType::IMAGE, "image"),
-        (ResourceType::FONT_RESOURCE, "font"),
-        (ResourceType::SUB_RESOURCE, "subresource"),
-        (ResourceType::OBJECT, "object"),
-        (ResourceType::MEDIA, "media"),
-        (ResourceType::WORKER, "worker"),
-        (ResourceType::SHARED_WORKER, "shared worker"),
-        (ResourceType::PREFETCH, "prefetch"),
-        (ResourceType::FAVICON, "favicon"),
-        (ResourceType::XHR, "fetch"),
-        (ResourceType::PING, "ping"),
-        (ResourceType::SERVICE_WORKER, "service worker"),
-        (ResourceType::CSP_REPORT, "CSP report"),
-        (ResourceType::PLUGIN_RESOURCE, "plugin resource"),
-        (
-            ResourceType::NAVIGATION_PRELOAD_MAIN_FRAME,
-            "main frame preload",
-        ),
-        (ResourceType::NAVIGATION_PRELOAD_SUB_FRAME, "frame preload"),
+    const TYPES: [ResourceType; crate::request::REQUEST_KINDS.len()] = [
+        ResourceType::MAIN_FRAME,
+        ResourceType::SUB_FRAME,
+        ResourceType::STYLESHEET,
+        ResourceType::SCRIPT,
+        ResourceType::IMAGE,
+        ResourceType::FONT_RESOURCE,
+        ResourceType::SUB_RESOURCE,
+        ResourceType::OBJECT,
+        ResourceType::MEDIA,
+        ResourceType::WORKER,
+        ResourceType::SHARED_WORKER,
+        ResourceType::PREFETCH,
+        ResourceType::FAVICON,
+        ResourceType::XHR,
+        ResourceType::PING,
+        ResourceType::SERVICE_WORKER,
+        ResourceType::CSP_REPORT,
+        ResourceType::PLUGIN_RESOURCE,
+        ResourceType::NAVIGATION_PRELOAD_MAIN_FRAME,
+        ResourceType::NAVIGATION_PRELOAD_SUB_FRAME,
     ];
-    KINDS
+    TYPES
         .iter()
-        .find(|(known, _)| *known == kind)
-        .map_or("request", |(_, name)| name)
+        .zip(crate::request::REQUEST_KINDS)
+        .find(|(known, _)| **known == kind)
+        .map_or(crate::request::OTHER_REQUEST, |(_, name)| name)
 }
 
 // The page given as HTML, as the response to its URL: `200`, `text/html` in UTF-8.
