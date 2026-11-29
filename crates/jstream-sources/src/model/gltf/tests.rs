@@ -584,14 +584,7 @@ fn a_file_uri_stays_below_the_models_folder() {
 /// Appends `bytes` to the buffer as a new view and an accessor over it, and returns the
 /// accessor's index.
 fn add_accessor(doc: &mut Value, bin: &mut Vec<u8>, bytes: &[u8], accessor: Value) -> usize {
-    while !bin.len().is_multiple_of(4) {
-        bin.push(0);
-    }
-    let views = doc["bufferViews"].as_array_mut().expect("views");
-    views.push(json!({ "buffer": 0, "byteOffset": bin.len(), "byteLength": bytes.len() }));
-    let view = views.len() - 1;
-    bin.extend_from_slice(bytes);
-    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    let view = add_view(doc, bin, bytes);
     let mut accessor = accessor;
     accessor["bufferView"] = json!(view);
     let accessors = doc["accessors"].as_array_mut().expect("accessors");
@@ -734,4 +727,157 @@ fn a_texture_past_the_side_asked_is_halved_until_it_fits() {
     assert_eq!(side(64), (64, 32));
     assert_eq!(side(16), (16, 8));
     assert_eq!(side(20), (16, 8));
+}
+
+/// glTF 2.0 §3.7.2.2 (ADR-0275): a primitive's morph targets are blended in by the
+/// node's weights, else the mesh's; an animation of them is listed as ignored.
+#[test]
+fn morph_targets_take_their_default_weights() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let delta = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC3" }),
+    );
+    // A second target nobody weighs, of the wrong length: never read.
+    let short = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[9.0, 9.0, 9.0]),
+        json!({ "componentType": 5126, "count": 1, "type": "VEC3" }),
+    );
+    doc["meshes"][0]["primitives"][0]["targets"] =
+        json!([{ "POSITION": delta }, { "POSITION": short }]);
+    doc["meshes"][0]["weights"] = json!([0.5, 0.0]);
+    let top = |doc: &Value, bin: &[u8]| -> f32 {
+        let (model, _) = load_glb(doc, bin).expect("loads");
+        // The scene's y is down: the top vertex is the most negative.
+        model.primitives()[0]
+            .vertices
+            .iter()
+            .map(|v| v.position[1])
+            .fold(f32::INFINITY, f32::min)
+    };
+    assert_eq!(top(&doc, &bin), -1.5);
+    // The node's own weights win over the mesh's.
+    doc["nodes"][0]["weights"] = json!([1.0, 0.0]);
+    assert_eq!(top(&doc, &bin), -2.0);
+    // No weights at all: the base shape.
+    doc["nodes"][0]
+        .as_object_mut()
+        .expect("a node")
+        .remove("weights");
+    doc["meshes"][0]
+        .as_object_mut()
+        .expect("a mesh")
+        .remove("weights");
+    assert_eq!(top(&doc, &bin), -1.0);
+
+    // A weighted target of another length than POSITION is refused.
+    doc["meshes"][0]["weights"] = json!([0.0, 1.0]);
+    let err = load_glb(&doc, &bin).expect_err("refused");
+    assert!(err.0.contains("morph target"), "{err:?}");
+}
+
+#[test]
+fn an_animation_of_morph_weights_is_listed_as_ignored() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let times = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 1.0]),
+        json!({ "componentType": 5126, "count": 2, "type": "SCALAR" }),
+    );
+    let values = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 1.0]),
+        json!({ "componentType": 5126, "count": 2, "type": "SCALAR" }),
+    );
+    doc["animations"] = json!([{
+        "channels": [{ "sampler": 0, "target": { "node": 0, "path": "weights" } }],
+        "samplers": [{ "input": times, "output": values }],
+    }]);
+    let (_, ignored) = load_glb(&doc, &bin).expect("loads");
+    assert!(ignored.0.contains("morph target animations"), "{ignored:?}");
+}
+
+/// Adds a buffer view over `bytes` and returns its index.
+fn add_view(doc: &mut Value, bin: &mut Vec<u8>, bytes: &[u8]) -> usize {
+    while !bin.len().is_multiple_of(4) {
+        bin.push(0);
+    }
+    let views = doc["bufferViews"].as_array_mut().expect("views");
+    views.push(json!({ "buffer": 0, "byteOffset": bin.len(), "byteLength": bytes.len() }));
+    let view = views.len() - 1;
+    bin.extend_from_slice(bytes);
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    view
+}
+
+/// glTF 2.0 §3.6.2.3: a sparse accessor's indices name the elements its values replace,
+/// over the base view's or over zeros when it has none.
+#[test]
+fn a_sparse_accessor_replaces_the_elements_it_names() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let indices_view = add_view(&mut doc, &mut bin, &[2]);
+    let values_view = add_view(&mut doc, &mut bin, &f32s(&[0.0, 2.0, 0.0]));
+    doc["accessors"][0]["sparse"] = json!({
+        "count": 1,
+        "indices": { "bufferView": indices_view, "componentType": 5121 },
+        "values": { "bufferView": values_view },
+    });
+    doc["accessors"][0]["max"] = json!([1, 2, 0]);
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    let p = &model.primitives()[0];
+    // The third vertex moved from (0, 1, 0) to (0, 2, 0), y flipped into the scene.
+    assert!(p.vertices.iter().any(|v| v.position == [0.0, -2.0, 0.0]));
+    assert!(p.vertices.iter().any(|v| v.position == [1.0, 0.0, 0.0]));
+    assert!(!p.vertices.iter().any(|v| v.position == [0.0, -1.0, 0.0]));
+
+    // With no base view, the elements it doesn't name are zeros.
+    doc["accessors"][0]
+        .as_object_mut()
+        .expect("an accessor")
+        .remove("bufferView");
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    let positions: Vec<_> = model.primitives()[0]
+        .vertices
+        .iter()
+        .map(|v| v.position)
+        .collect();
+    assert_eq!(
+        positions.iter().filter(|p| **p == [0.0, 0.0, 0.0]).count(),
+        2
+    );
+    assert!(positions.contains(&[0.0, -2.0, 0.0]));
+}
+
+#[test]
+fn a_sparse_accessor_with_bad_indices_is_refused() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let values_view = add_view(&mut doc, &mut bin, &f32s(&[0.0; 12]));
+    for (indices, kind, count, says) in [
+        // Not increasing.
+        (u16s(&[2, 1]), 5123, 2, "increasing"),
+        // Past the accessor's count.
+        (u16s(&[0, 3]), 5123, 2, "increasing"),
+        // A float can't index.
+        (f32s(&[0.0]), 5126, 1, "unsigned integer"),
+        // More values than the accessor has elements.
+        (u16s(&[0, 1, 2, 3]), 5123, 4, "not 1 to its count"),
+        // Indices past their view.
+        (u16s(&[0]), 5123, 2, "runs past"),
+    ] {
+        let (mut doc, mut bin) = (doc.clone(), bin.clone());
+        let view = add_view(&mut doc, &mut bin, &indices);
+        doc["accessors"][0]["sparse"] = json!({
+            "count": count,
+            "indices": { "bufferView": view, "componentType": kind },
+            "values": { "bufferView": values_view },
+        });
+        let err = load_glb(&doc, &bin).expect_err("refused");
+        assert!(err.0.contains(says), "{says}: {err:?}");
+    }
 }

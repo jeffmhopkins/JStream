@@ -745,6 +745,51 @@ impl<K: Ord + Clone> ResourceCache<K> {
         }
     }
 
+    /// About how many bytes of GPU memory the cache's textures take, live and retired:
+    /// each texture's levels and layers at its format's texel size (a compressed
+    /// format's block size per texel, which overstates it). Shared textures count once
+    /// per entry. For the GPU memory log; it walks the entries and allocates nothing.
+    pub fn bytes(&self) -> u64 {
+        let texture = |image: &Image| crate::image::texture_bytes(image.texture());
+        self.live
+            .values()
+            .map(|entry| texture(&entry.image))
+            .sum::<u64>()
+            + self
+                .retired
+                .iter()
+                .map(|retired| texture(&retired.image))
+                .sum::<u64>()
+    }
+
+    /// [`Self::bytes`] by kind of key, for the GPU memory log: each live and retired
+    /// image's own texture adds to `textures[kind(key)]` and what was made for it (its
+    /// mip chains and blurred panoramas) to `attached[kind(key)]`; a retired image counts
+    /// under `retired`, and a kind past either slice's end isn't counted. Allocates
+    /// nothing.
+    pub fn bytes_by(
+        &self,
+        kind: impl Fn(&K) -> usize,
+        retired: usize,
+        textures: &mut [u64],
+        attached: &mut [u64],
+    ) {
+        let mut add = |index: usize, image: &Image| {
+            if let Some(slot) = textures.get_mut(index) {
+                *slot += crate::image::texture_bytes(image.texture());
+            }
+            if let Some(slot) = attached.get_mut(index) {
+                *slot += image.attached_bytes();
+            }
+        };
+        for (key, entry) in &self.live {
+            add(kind(key), &entry.image);
+        }
+        for old in &self.retired {
+            add(retired, &old.image);
+        }
+    }
+
     /// How many images are live (referenced by a recent frame).
     pub fn live(&self) -> usize {
         self.live.len()

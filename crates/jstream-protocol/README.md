@@ -84,8 +84,8 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   with `MODEL_RESOLUTIONS`, and `min_model_resolution` since 0.194, with
   `MODEL_RESOLUTION_RANGE`, which a fixed `model_resolution` may be since then too, and
   `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, and
-  `model_post_antialiasing` since 0.202, with `PostAntialiasing`, and
-  `model_temporal_history` since 0.203, with `TEMPORAL_HISTORY`),
+  `model_post_antialiasing` since 0.209, with `PostAntialiasing`, and
+  `model_temporal_history` since 0.209, with `TEMPORAL_HISTORY`),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store`, `ptz.focus`, `item.show`,
@@ -347,7 +347,9 @@ covers = ["crates/jstream-protocol/src/error.rs", "crates/jstream-protocol/src/i
   form with a message.
 - **IDs and versions** (`id.rs`, `version.rs`): opaque string IDs (`BusId::master()` is
   the one fixed ID, `master`; a `GestureId`, a `TimelineId` and a `ShowId` are chosen by the client), `Rev`, and
-  `PROTOCOL_VERSION`.
+  `PROTOCOL_VERSION`. An ID's text is shared (`Arc<str>`), so a clone costs a reference
+  count and no allocation: the engine builds lookup keys from IDs many times a frame. Its
+  wire form is the plain string, serialized by hand rather than by serde's `rc` feature.
 - **Numbers** (`finite.rs`): `Finite32`, the only float type on the wire, which rejects
   NaN, infinity and out-of-range numbers at construction and deserialization. Computed
   results (`CanvasPoint`, `ContentRect`, `LegacyQuad`) use plain `f32`.
@@ -413,11 +415,14 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.203 because `model_post_antialiasing` gains `temporal`, temporal
-anti-aliasing of the shared 3D pass, with `model_temporal_history`, how much of the frames
-before it keeps (`TEMPORAL_HISTORY`, [ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)); 0.202 because the rendering switches gain
-`model_post_antialiasing`, a post-process anti-aliasing pass over 3D models (`off` or
-`fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)); 0.200 because a `record` output can name a folder (`folder`) that
+`PROTOCOL_VERSION` is 0.209 because the rendering switches gain `model_post_antialiasing`,
+a post-process anti-aliasing pass over 3D models (`off`, `fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
+or `temporal`, temporal anti-aliasing of the shared 3D pass), and `model_temporal_history`,
+how much of the frames before the temporal pass keeps (`TEMPORAL_HISTORY`,
+[ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)); 0.201 because `output.status` names the file a recording
+output writes while it runs (`recording_file`) and, for a `record` output, the engine's
+own recordings folder (`recordings_folder`), and `output.state_changed` names the file
+when a recording goes `active` ([Outputs](#outputs)); 0.200 because a `record` output can name a folder (`folder`) that
 each `output.start` records a new, timestamped file into, and an empty folder means the
 engine's own recordings folder ([Outputs](#outputs),
 [ADR-0262](../../docs/adr/0262-a-recording-output-records-into-a-folder.md)); 0.199 because a value binding can switch a filter on and off
@@ -1455,7 +1460,9 @@ A folder path follows the file rules above except that it may end in a separator
 a drive's root, and only a DOS device name is refused as its last segment. A recording
 output with no encoder profile records with the encoding of the last recording this
 engine made, which it keeps in its data folder, or the default before its first. A
-client older than 0.200 reads a folder output as a file output with that path. A `virtual_cam` output (0.18) has no fields: it offers the program
+client older than 0.200 reads a folder output as a file output with that path. While a
+recording runs, `output.status` names its file (`recording_file`, 0.201) and, for any
+`record` output, the engine's own folder (`recordings_folder`). A `virtual_cam` output (0.18) has no fields: it offers the program
 video to other apps on the engine's machine as a webcam, with no audio, at the canvas
 size it has when it starts and 30 fps. `output.start` fails with `action_failed` when
 the engine has no virtual camera, the camera isn't registered on the machine, or it
@@ -2024,7 +2031,7 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   model_temporal_history?}` (0.147,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
-  `model_antialiasing` since 0.196, `model_post_antialiasing` since 0.202, `model_temporal_history` since 0.203, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
+  `model_antialiasing` since 0.196, `model_post_antialiasing` and `model_temporal_history` since 0.209, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 1) sets the 3D rendering switches (`RenderFeatures`): each one it names takes
   its value, and the rest keep theirs (`RenderFeaturesChange`). A switch that is off
   draws its effect in no scene, whatever a light (`shadows`) or a scene filter
@@ -2059,8 +2066,8 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   `model_post_antialiasing` is a full-screen pass that smooths 3D models after they are
   drawn, on top of their samples or in place of them: `off` (the default), `fxaa`
   (`PostAntialiasing`,
-  [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)) or, since
-  0.203, `temporal`: the scene's shared 3D pass drawn with one jittered sample and blended
+  [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)) or
+  `temporal`: the scene's shared 3D pass drawn with one jittered sample and blended
   along each model's motion into the frames before, a model in its own layer keeping its
   samples ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
   A value this server doesn't know parses as an unknown pass, which `studio.set_rendering`
@@ -2185,8 +2192,13 @@ Queries read and never change `rev`. Those that read the collection state carry 
   publishing sends the stream key across the network unencrypted: a generic RTMP
   target whose URL is plain `rtmp://` to a host other than `localhost` or a loopback
   address (`OutputKind::sends_key_in_cleartext`; 0.37, missing it parses as `false`).
-  The engine still publishes; a client shows it as a warning. None of it is
-  collection state, so it carries no `rev`.
+  The engine still publishes; a client shows it as a warning. While a recording
+  output runs, `recording_file` is the absolute path of the file it writes, by its
+  finished name (a folder output's start picks a new `JStream_<date>_<time>.<ext>`
+  each time), and a `record` output's status carries `recordings_folder`, the engine's
+  own recordings folder that an empty folder `path` records into, so a client shows
+  the real path (0.201; both absent otherwise and from an older server). None of it
+  is collection state, so it carries no `rev`.
 - `kind.list` and `kind.describe {kind_id, source_id?}`: the kinds the engine describes, above.
   Not collection state, so no `rev`.
 - `studio.get`: the scene on program (`program_scene`) and on preview
@@ -2764,8 +2776,10 @@ After `welcome`, the server pushes every event to every client.
   matches it to its own response by `request_id`; there is no ordering promise between
   the two. Every other client re-reads what it shows. Since each batch adds exactly one
   to `rev`, a gap shows that an event was missed.
-- `output.state_changed {output_id, state}` reports runtime state, which is not part of
-  the collection, so it carries no `rev`.
+- `output.state_changed {output_id, state, recording_file?}` reports runtime state,
+  which is not part of the collection, so it carries no `rev`. When a recording output
+  goes `active` it names the file it writes, as `output.status`'s `recording_file`
+  does (0.201).
 - `studio.changed {program_scene?, preview_scene?, transition?, client_id, request_id?}`
   reports a new scene on program or preview, with the request that caused it: a
   `scene.switch`, a `studio.set_preview`, or a batch, undo or redo that created the
@@ -3319,10 +3333,10 @@ after 1.0:
   counts as a minor bump is part of open question 8. A `record` output's `folder`
   (0.200, ADR-0262) is an added field, so a client older than 0.200 parses the output
   and reads its folder as a file's path; it never sends `folder`, so what it creates
-  still records to one file. `model_post_antialiasing` (0.202, ADR-0265) is an added field
-  that an older client ignores, and its `PostAntialiasing` parses a value it doesn't know
-  as an unknown pass, so a later pass doesn't break a 0.202 client's `studio.get`:
-  0.203's `temporal` reads as one there, and `model_temporal_history` is an added field. 0.13 adds the `EntityKind` value
+  still records to one file. `model_post_antialiasing` and `model_temporal_history` (0.209,
+  ADR-0265, ADR-0266) are added fields that an older client ignores, and
+  `PostAntialiasing` parses a value it doesn't know as an unknown pass, so a later pass
+  doesn't break a 0.209 client's `studio.get`. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,

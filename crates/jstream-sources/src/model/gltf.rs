@@ -7,9 +7,9 @@
 //! baked in, in the scene's axes (glTF's y up becomes y down, and each triangle's winding
 //! is swapped to match). A file with skins or animations is rigged instead (ADR-0151
 //! decision 7): its meshes stay in their nodes' or skins' own space, placed by a
-//! [`Rig`]'s palette, with its animations as the rig's clips. Morph targets, cameras and
-//! lights are ignored (each kind logged once); a required extension the loader lacks is
-//! an error naming it.
+//! [`Rig`]'s palette, with its animations as the rig's clips. Morph targets take their
+//! default weights (ADR-0275), and an animation of them, cameras and lights are ignored
+//! (each kind logged once); a required extension the loader lacks is an error naming it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -166,6 +166,8 @@ struct Mesh {
     name: Option<String>,
     #[serde(default)]
     primitives: Vec<PrimitiveDef>,
+    #[serde(default)]
+    weights: Option<Vec<f64>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -177,9 +179,13 @@ struct PrimitiveDef {
     material: Option<usize>,
     #[serde(default = "triangles")]
     mode: u32,
+    /// Each morph target's attribute deltas, by attribute name.
     #[serde(default)]
-    targets: Option<Vec<serde_json::Value>>,
+    targets: Vec<BTreeMap<String, usize>>,
 }
+
+/// The most morph targets of one primitive with a weight that are blended in at load.
+const MAX_WEIGHTED_TARGETS: usize = 64;
 
 fn triangles() -> u32 {
     4
@@ -199,7 +205,45 @@ struct Accessor {
     #[serde(rename = "type")]
     kind: String,
     #[serde(default)]
-    sparse: Option<serde_json::Value>,
+    sparse: Option<Sparse>,
+}
+
+/// A sparse accessor's replaced elements: `count` indices into the accessor, each with
+/// its new value (glTF 2.0 §3.6.2.3).
+#[derive(Deserialize, Default)]
+struct Sparse {
+    count: usize,
+    indices: SparseIndices,
+    values: SparseValues,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SparseIndices {
+    buffer_view: usize,
+    #[serde(default)]
+    byte_offset: usize,
+    component_type: u32,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SparseValues {
+    buffer_view: usize,
+    #[serde(default)]
+    byte_offset: usize,
+}
+
+/// Where a run of elements lies in a buffer view, and how each is stored.
+struct Run {
+    view: usize,
+    byte_offset: usize,
+    /// The view's own stride, if it may have one (a sparse run is tightly packed).
+    strided: bool,
+    count: usize,
+    component_type: u32,
+    components: usize,
+    normalized: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -817,14 +861,12 @@ impl Builder<'_> {
             .nodes
             .get(index)
             .ok_or_else(|| LoadError::new(format!("node {index} doesn't exist")))?;
-        if node.weights.is_some() {
-            self.ignored.0.insert("morph targets");
-        }
         let world = multiply(&parent, &local(node));
         if let Some(mesh) = node.mesh {
             let placed = self.placed(index, node.skin)?;
             let name = node.name.clone();
-            self.mesh(mesh, &world, placed, name)?;
+            let weights = node.weights.clone();
+            self.mesh(mesh, &world, placed, name, weights)?;
         }
         for &child in &node.children {
             self.node(child, world, depth + 1)?;
@@ -939,10 +981,11 @@ impl Builder<'_> {
                     "translation" => Path::Translation,
                     "rotation" => Path::Rotation,
                     "scale" => Path::Scale,
-                    _ => {
-                        self.ignored.0.insert("morph targets");
+                    "weights" => {
+                        self.ignored.0.insert("morph target animations");
                         continue;
                     }
+                    _ => continue,
                 };
                 // A channel on a node outside the scene moves nothing drawn.
                 let Some(node) = c
@@ -990,13 +1033,15 @@ impl Builder<'_> {
         Rig::new(tree.nodes, tree.slots, clips).map_err(|err| LoadError::new(err.to_string()))
     }
 
-    /// Adds the primitives of mesh `index`, drawn for the node named `node`.
+    /// Adds the primitives of mesh `index`, drawn for the node named `node` with that
+    /// node's morph `weights`, if it has its own.
     fn mesh(
         &mut self,
         index: usize,
         world: &Mat4,
         placed: Placed,
         node: Option<String>,
+        weights: Option<Vec<f64>>,
     ) -> Result<()> {
         let mesh = self
             .doc
@@ -1016,9 +1061,6 @@ impl Builder<'_> {
         let mirrored = !matches!(placed, Placed::Skinned { .. }) && determinant(&linear) < 0.0;
         for p in &mesh.primitives {
             self.visit()?;
-            if p.targets.as_ref().is_some_and(|t| !t.is_empty()) {
-                self.ignored.0.insert("morph targets");
-            }
             let order: Vec<u32> = match p.mode {
                 4..=6 => {
                     let count = self.accessor_count(p.attributes.get("POSITION"))?;
@@ -1046,21 +1088,32 @@ impl Builder<'_> {
                 // Nothing to draw.
                 continue;
             }
-            let positions = self.floats(
+            let mut positions = self.floats(
                 *p.attributes.get("POSITION").ok_or_else(|| {
                     LoadError::new(format!("a primitive of mesh {index} has no POSITION"))
                 })?,
                 3,
             )?;
             let count = positions.len() / 3;
-            let normal_data = match p.attributes.get("NORMAL") {
+            let mut normal_data = match p.attributes.get("NORMAL") {
                 Some(&a) => Some(self.floats(a, 3)?),
                 None => None,
             };
-            let tangent_data = match p.attributes.get("TANGENT") {
+            let mut tangent_data = match p.attributes.get("TANGENT") {
                 Some(&a) => Some(self.floats(a, 4)?),
                 None => None,
             };
+            // The node's weights, else the mesh's; none weighs nothing.
+            let weights = weights
+                .as_deref()
+                .or(mesh.weights.as_deref())
+                .unwrap_or(&[]);
+            self.morph(
+                index,
+                &p.targets,
+                weights,
+                (&mut positions, &mut normal_data, &mut tangent_data),
+            )?;
             let uv_data = match p.attributes.get("TEXCOORD_0") {
                 Some(&a) => Some(self.floats(a, 2)?),
                 None => None,
@@ -1217,6 +1270,72 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// Blends a primitive's morph targets into its attributes, each by its weight
+    /// (glTF 2.0 §3.7.2.2): its position, normal and tangent deltas, the tangent's `w`
+    /// kept. A target with no weight, or a weight of 0, adds nothing and isn't read.
+    fn morph(
+        &self,
+        mesh: usize,
+        targets: &[BTreeMap<String, usize>],
+        weights: &[f64],
+        (positions, normals, tangents): (&mut [f32], &mut Option<Vec<f32>>, &mut Option<Vec<f32>>),
+    ) -> Result<()> {
+        let weighted: Vec<(&BTreeMap<String, usize>, f64)> = targets
+            .iter()
+            .zip(weights)
+            .filter(|(_, w)| **w != 0.0)
+            .map(|(t, &w)| (t, w))
+            .collect();
+        if weighted.is_empty() {
+            return Ok(());
+        }
+        if weighted.len() > MAX_WEIGHTED_TARGETS {
+            return Err(LoadError::new(format!(
+                "a primitive of mesh {mesh} has {} morph targets with a weight, more than the {MAX_WEIGHTED_TARGETS} a model may blend",
+                weighted.len()
+            )));
+        }
+        if weighted.iter().any(|(_, w)| !w.is_finite()) {
+            return Err(LoadError::new(format!(
+                "mesh {mesh} has a morph weight that isn't finite"
+            )));
+        }
+        let count = positions.len() / 3;
+        for (target, weight) in weighted {
+            let weight = weight as f32;
+            for (name, data, width) in [
+                ("POSITION", Some(&mut *positions), 3),
+                ("NORMAL", normals.as_deref_mut(), 3),
+                ("TANGENT", tangents.as_deref_mut(), 4),
+            ] {
+                // An attribute of another length is refused once the primitive is read.
+                let (Some(&accessor), Some(data)) =
+                    (target.get(name), data.filter(|d| d.len() == count * width))
+                else {
+                    continue;
+                };
+                // A tangent's delta has no w: it moves the direction, not the handedness.
+                let deltas = self.floats(accessor, 3)?;
+                if deltas.len() != count * 3 {
+                    return Err(LoadError::new(format!(
+                        "a morph target of mesh {mesh} has a {name} of another length than its POSITION"
+                    )));
+                }
+                for (i, delta) in deltas.chunks_exact(3).enumerate() {
+                    for c in 0..3 {
+                        data[i * width + c] += weight * delta[c];
+                    }
+                }
+            }
+        }
+        if positions.iter().any(|v| !v.is_finite()) {
+            return Err(LoadError::new(format!(
+                "mesh {mesh}'s morph targets move a vertex past what a float holds"
+            )));
+        }
+        Ok(())
+    }
+
     fn accessor_count(&self, accessor: Option<&usize>) -> Result<usize> {
         let index = accessor.ok_or_else(|| LoadError::new("a primitive has no POSITION"))?;
         self.doc
@@ -1235,11 +1354,6 @@ impl Builder<'_> {
             .accessors
             .get(index)
             .ok_or_else(|| LoadError::new(format!("accessor {index} doesn't exist")))?;
-        if accessor.sparse.is_some() {
-            return Err(LoadError::new(format!(
-                "accessor {index} is sparse, which JStream can't read"
-            )));
-        }
         let have = match accessor.kind.as_str() {
             "SCALAR" => 1,
             "VEC2" => 2,
@@ -1253,43 +1367,127 @@ impl Builder<'_> {
                 "accessor {index} has {have} components, not {components}"
             )));
         }
-        let size = match accessor.component_type {
-            5120 | 5121 => 1,
-            5122 | 5123 => 2,
-            5125 | 5126 => 4,
-            other => {
-                return Err(LoadError::new(format!(
-                    "accessor {index} has component type {other}"
-                )));
-            }
-        };
         if accessor.count > MAX_ACCESSOR_COUNT {
             return Err(LoadError::new(format!(
                 "accessor {index} has {} elements, more than a model may hold",
                 accessor.count
             )));
         }
-        let Some(view_index) = accessor.buffer_view else {
-            // No view: all zeros, as the spec says.
-            return Ok(vec![0.0; accessor.count * have]);
+        let what = format!("accessor {index}");
+        let mut out = match accessor.buffer_view {
+            Some(view) => self.run(
+                &Run {
+                    view,
+                    byte_offset: accessor.byte_offset,
+                    strided: true,
+                    count: accessor.count,
+                    component_type: accessor.component_type,
+                    components: have,
+                    normalized: accessor.normalized,
+                },
+                &what,
+            )?,
+            // No view: all zeros, as the spec says, unless sparse replaces some.
+            None => {
+                component_size(accessor.component_type)
+                    .ok_or_else(|| component_error(&what, accessor.component_type))?;
+                vec![0.0; accessor.count * have]
+            }
         };
+        if let Some(sparse) = &accessor.sparse {
+            self.apply_sparse(index, accessor, sparse, have, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    /// Replaces the elements a sparse accessor names with its values.
+    fn apply_sparse(
+        &self,
+        index: usize,
+        accessor: &Accessor,
+        sparse: &Sparse,
+        have: usize,
+        out: &mut [f64],
+    ) -> Result<()> {
+        if sparse.count == 0 || sparse.count > accessor.count {
+            return Err(LoadError::new(format!(
+                "accessor {index} is sparse with {} elements, not 1 to its count of {}",
+                sparse.count, accessor.count
+            )));
+        }
+        if !matches!(sparse.indices.component_type, 5121 | 5123 | 5125) {
+            return Err(LoadError::new(format!(
+                "accessor {index}'s sparse indices have component type {}, not an unsigned integer",
+                sparse.indices.component_type
+            )));
+        }
+        let at = self.run(
+            &Run {
+                view: sparse.indices.buffer_view,
+                byte_offset: sparse.indices.byte_offset,
+                strided: false,
+                count: sparse.count,
+                component_type: sparse.indices.component_type,
+                components: 1,
+                normalized: false,
+            },
+            &format!("accessor {index}'s sparse indices"),
+        )?;
+        let values = self.run(
+            &Run {
+                view: sparse.values.buffer_view,
+                byte_offset: sparse.values.byte_offset,
+                strided: false,
+                count: sparse.count,
+                component_type: accessor.component_type,
+                components: have,
+                normalized: accessor.normalized,
+            },
+            &format!("accessor {index}'s sparse values"),
+        )?;
+        let mut previous = None;
+        for (k, &element) in at.iter().enumerate() {
+            // Integers read exactly into f64, so this is the index as stored.
+            let element = element as usize;
+            if element >= accessor.count || previous.is_some_and(|p| element <= p) {
+                return Err(LoadError::new(format!(
+                    "accessor {index}'s sparse indices aren't increasing and below its count of {}",
+                    accessor.count
+                )));
+            }
+            previous = Some(element);
+            out[element * have..element * have + have]
+                .copy_from_slice(&values[k * have..k * have + have]);
+        }
+        Ok(())
+    }
+
+    /// The components of `run.count` elements in a buffer view, checked against the bytes
+    /// the view names.
+    fn run(&self, run: &Run, what: &str) -> Result<Vec<f64>> {
+        let size = component_size(run.component_type)
+            .ok_or_else(|| component_error(what, run.component_type))?;
         let view = self
             .doc
             .buffer_views
-            .get(view_index)
-            .ok_or_else(|| LoadError::new(format!("buffer view {view_index} doesn't exist")))?;
+            .get(run.view)
+            .ok_or_else(|| LoadError::new(format!("buffer view {} doesn't exist", run.view)))?;
         let buffer = self
             .buffers
             .get(view.buffer)
             .ok_or_else(|| LoadError::new(format!("buffer {} doesn't exist", view.buffer)))?;
+        let have = run.components;
         let element = size * have;
-        let stride = view.byte_stride.unwrap_or(element).max(element);
-        let start = view.byte_offset.saturating_add(accessor.byte_offset);
+        let stride = match (run.strided, view.byte_stride) {
+            (true, Some(stride)) => stride.max(element),
+            _ => element,
+        };
+        let start = view.byte_offset.saturating_add(run.byte_offset);
         let view_end = view
             .byte_offset
             .saturating_add(view.byte_length)
             .min(buffer.len());
-        let last = match accessor.count {
+        let last = match run.count {
             0 => start,
             n => start
                 .checked_add((n - 1).saturating_mul(stride))
@@ -1297,17 +1495,15 @@ impl Builder<'_> {
                 .unwrap_or(usize::MAX),
         };
         if last > view_end {
-            return Err(LoadError::new(format!(
-                "accessor {index} runs past its buffer view"
-            )));
+            return Err(LoadError::new(format!("{what} runs past its buffer view")));
         }
-        let mut out = Vec::with_capacity(accessor.count * have);
-        for i in 0..accessor.count {
+        let mut out = Vec::with_capacity(run.count * have);
+        for i in 0..run.count {
             let base = start + i * stride;
             for c in 0..have {
                 let at = base + c * size;
                 let b = &buffer[at..at + size];
-                let raw = match accessor.component_type {
+                let raw = match run.component_type {
                     5120 => f64::from(b[0] as i8),
                     5121 => f64::from(b[0]),
                     5122 => f64::from(i16::from_le_bytes([b[0], b[1]])),
@@ -1315,8 +1511,8 @@ impl Builder<'_> {
                     5125 => f64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
                     _ => f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
                 };
-                let value = if accessor.normalized {
-                    match accessor.component_type {
+                let value = if run.normalized {
+                    match run.component_type {
                         5120 => (raw / 127.0).max(-1.0),
                         5121 => raw / 255.0,
                         5122 => (raw / 32767.0).max(-1.0),
@@ -1500,6 +1696,20 @@ impl Builder<'_> {
         self.texture_of.insert((image, srgb), built);
         Ok(Some(TextureRef { texture: built }))
     }
+}
+
+/// The bytes of one component of glTF's `componentType`, or `None` for one it hasn't.
+fn component_size(component_type: u32) -> Option<usize> {
+    match component_type {
+        5120 | 5121 => Some(1),
+        5122 | 5123 => Some(2),
+        5125 | 5126 => Some(4),
+        _ => None,
+    }
+}
+
+fn component_error(what: &str, component_type: u32) -> LoadError {
+    LoadError::new(format!("{what} has component type {component_type}"))
 }
 
 /// Triangles from a list (mode 4), strip (5) or fan (6) of indices.

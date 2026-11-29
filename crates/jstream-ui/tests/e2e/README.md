@@ -199,7 +199,8 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   quotes the plugin's name and says its folder stays; Cancel sends nothing, and Remove
   sends one `plugin.uninstall` and the row goes. The Inspector holds neither
   plugins nor pairing; File › Settings… opens on General, a click or Up and Down move
-  between General, Video, 3D rendering, Audio, Keys & MIDI, Plugins and Devices, and the install dialog opens
+  between General, Video, 3D rendering, Audio, JTunnel, Keys & MIDI, Plugins and Devices (JTunnel, in a
+  browser, says its senders are set in the app and that the mock's receiver is off), and the install dialog opens
   centred over a moved Settings dialog and closes alone on Escape.
 - **Audio plugins** (`clap-plugins.spec.js`): the spec routes the page's WebSocket and
   answers `plugin.clap_scan`, `plugin.clap_rescan` and `kind.list` itself. Add filter
@@ -390,7 +391,13 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   newest `live.set` carries the start, and the release sends `live.cancel` and no commit
   (#1740's review). A drag on Opacity sends `item.set_opacity` live values the same
   way, before the release that commits them in one undoable batch (ADR-0213). The mock
-  engine doesn't implement `scene.set_transitions`, so choosing one isn't run.
+  engine doesn't implement `scene.set_transitions`, so choosing one isn't run. X drags
+  three times running, and its caption once more, with the focus handed back to the
+  input after each drag's blur as WebKit does (#1859): the press doesn't focus it and it
+  isn't focused after a release; a plain click on Y focuses it with its number
+  selected, and typed digits replace it; clicked into, Y still drags and loses the
+  focus, while with typed text in it a drag changes nothing and Escape puts the value
+  back.
 - **Filters** (`filters.spec.js`): with no item selected the panel shows the scene's
   chain; with the Backdrop selected, its title, note, one video chain of its source
   (above the item's effects) with its count and the two rows, Blur struck through; the eye turning Blur on as one edit, a
@@ -549,10 +556,15 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   is mapped, then listing a channel made in the Channels panel as a group with
   "+ Target…"; a search that matches nothing saying so; a click on the channel opening its
   card; "+ Target…" arming it, which the Sources tab shows beside its "No JTunnel sender"
-  hint, and Escape disarming it; and, with a live sender, naming Mod 20 in the Sources
+  hint, and Escape disarming it, then the hint's JTunnel settings… opening Settings on its
+  JTunnel page; and, with a live sender, naming Mod 20 in the Sources
   tab, which makes its channel, shown in the Mappings tab as "Camera roll (Mod 20)" with
   the Mod's live value; and the Triggers tab saying nothing runs yet and no sequence
-  starts by itself, then binding F8 to switch to Intro.
+  starts by itself, then binding F8 to switch to Intro; and the Automation tab saying
+  nothing changes by itself, then, once a motion modifier is added to Backdrop in the
+  Inspector's Motion tab, listing it tagged Motion, as the Inspector's Automation section
+  and the Backdrop row's badge do, its Bypass bypassing it, and its Edit opening the
+  Motion tab.
 - **PTZ cameras** (`ptz.spec.js`, [ADR-0209](../../../../docs/adr/0209-value-bindings-aim-ptz-cameras.md)):
   with no camera listed, the panel's empty state naming `--ptz-camera`; with two
   (`--ptz-camera`), the picker, the head answering, a typed zoom aiming it, the control
@@ -662,7 +674,14 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   times its column with 0.2 s ticks and a thumb under a third of the bar, a
   double-click on the zoomed lane at half a second adds a point at 0.5 s, a
   double-click on the bar fits the ruler to its column again, and Ctrl+wheel over the
-  lanes zooms in.
+  lanes zooms in. Lanes on channels named `Ship.Cabin.Light`, `Ship.Cabin.Door`,
+  `Ship.Engine.Glow` and `Stage power` sit under Ship (3 lanes) and Cabin (2 lanes),
+  reading Light, Door, Engine.Glow and Stage power; folding Cabin hides its lanes and keeps
+  the fold in the browser's storage, and folding Ship hides Cabin's header too. The
+  names column's grip drags it from 220 to 320 px, a lane's foot drags every row from
+  52 to 92 px and down to 20 px, where the meter line hides; the dock in the browser's
+  storage holds both, ArrowLeft and Home step and reset the column, and a reload keeps
+  the sizes.
 - **Scene transitions** (`transitions.spec.js`): a scene row's Transition in submenu
   checks "Default (Cut)", lists the Cut preset with its kind, and sends
   `scene.set_transitions`, and Manage presets… shows the Transitions tab; a double click
@@ -710,6 +729,13 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   `scrollWidth` stays within its `clientWidth` at the dialog's width and when a
   720-wide viewport clamps the dialog; the Nearest on top check sits in front of its
   text, and the Roll field keeps room for its number.
+- **3D gizmos** (`gizmos.spec.js`): in Main given the framing camera, selecting Backdrop
+  with the Move tool shows a gizmo of three arrows; dragging the x arrow right commits one
+  revision whose `item.set_geometry` moves the centre's x past 1000 and keeps y at 540
+  and the depth at 0; R swaps the arrows for three rings, and dragging the roll ring a
+  quarter round from its right to its bottom reads `Roll +8x–9x°` while it moves and
+  commits a rotation within 3° of 90 as the next revision, with the centre kept; one undo
+  is one more revision; D and K hide the gizmo and V shows it again.
 - **Fly mode** (`fly.spec.js`): in a scene given a camera, F turns on camera mode and
   fly mode and the pill reads "fly ×1.00"; W held sends live values and shows the
   "Unsaved camera" bar with no revision, and its Save (as after each step below) sends one

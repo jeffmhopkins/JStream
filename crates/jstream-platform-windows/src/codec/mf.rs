@@ -145,7 +145,7 @@ pub(crate) fn enumerate_on(
             // `luid`'s low then high half.
             unsafe {
                 MFCreateAttributes(&mut attributes, 1).os("MFCreateAttributes")?;
-                let attributes = attributes.as_ref().ok_or(PlatformError::Os {
+                let attributes = attributes.as_ref().ok_or_else(|| PlatformError::Os {
                     call: "MFCreateAttributes",
                     code: None,
                     message: "returned no attribute store".into(),

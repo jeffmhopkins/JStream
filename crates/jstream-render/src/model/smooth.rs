@@ -95,6 +95,11 @@ pub(super) struct Smoothing {
     histories: Vec<(u64, History)>,
     /// Counts the temporal passes drawn, for which history was used last.
     drawn: u64,
+    /// The tick [`Self::trim`] last gave, and the ticks the scratch target and the
+    /// temporal pass's targets were last used at, to let them go once idle.
+    now: u64,
+    scratch_used: u64,
+    temporal_used: u64,
 }
 
 impl Smoothing {
@@ -136,6 +141,9 @@ impl Smoothing {
             velocity: None,
             histories: Vec::new(),
             drawn: 0,
+            now: 0,
+            scratch_used: 0,
+            temporal_used: 0,
         }
     }
 
@@ -183,6 +191,7 @@ impl Smoothing {
 
     /// The scratch target of `size`, made when the last was another size.
     pub(super) fn scratch(&mut self, gpu: &Gpu, size: (u32, u32)) -> &wgpu::TextureView {
+        self.scratch_used = self.now;
         if self.scratch.as_ref().is_none_or(|kept| kept.size != size) {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("jstream-render-model-smooth-scratch"),
@@ -298,6 +307,7 @@ impl Smoothing {
         encoder: &mut wgpu::CommandEncoder,
         size: (u32, u32),
     ) -> wgpu::TextureView {
+        self.temporal_used = self.now;
         if self.velocity.as_ref().is_none_or(|(kept, _)| *kept != size) {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("jstream-render-model-velocity"),
@@ -486,6 +496,34 @@ impl Smoothing {
     pub(super) fn drop_temporal(&mut self) {
         self.histories.clear();
         self.velocity = None;
+    }
+
+    /// Advances the tick to `now`, and lets go of the scratch target and the temporal
+    /// pass's motion buffer and histories once no draw has used them for more than
+    /// `idle` ticks, as the model runtime's own targets go.
+    pub(super) fn trim(&mut self, now: u64, idle: u64) {
+        self.now = now;
+        if now.saturating_sub(self.scratch_used) > idle {
+            self.scratch = None;
+        }
+        if now.saturating_sub(self.temporal_used) > idle {
+            self.drop_temporal();
+        }
+    }
+
+    /// The bytes of the targets kept, for tests and the GPU memory log.
+    pub(super) fn held_bytes(&self) -> u64 {
+        let bytes = |(w, h): (u32, u32), texel: u64| u64::from(w) * u64::from(h) * texel;
+        self.scratch.as_ref().map_or(0, |kept| bytes(kept.size, 8))
+            + self
+                .velocity
+                .as_ref()
+                .map_or(0, |(size, _)| bytes(*size, 4))
+            + self
+                .histories
+                .iter()
+                .map(|(_, history)| 2 * bytes(history.size, 8))
+                .sum::<u64>()
     }
 
     /// Records the temporal pass over `layer` (ADR-0266): the layer copied into the

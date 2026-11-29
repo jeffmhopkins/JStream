@@ -63,10 +63,10 @@ fn the_drift_wraps_to_the_noise_period() {
     let at = |seconds| super::drift(&v, FilterClock { seconds, beat: 0.0 });
     assert_eq!(at(0.0), [0.0; 3]);
     assert!((at(2.0)[0] - 6.0).abs() < 1e-6);
-    // 256 features later it is where it was.
-    let later = at(2.0 + 256.0 * 10.0 / 30.0);
+    // 64 features later it is where it was.
+    let later = at(2.0 + 64.0 * 10.0 / 30.0);
     assert!((later[0] - 6.0).abs() < 1e-3, "{later:?}");
-    assert!(at(1e12)[0] < 256.0);
+    assert!(at(1e12)[0] < 64.0);
 }
 
 fn canvas() -> Canvas {
@@ -487,4 +487,43 @@ fn economy_marches_at_quality_low() {
     let saving = shot(&mut opened, "high", true);
     assert_ne!(high.rgba(), low.rgba(), "the quality shows");
     assert_eq!(saving.rgba(), low.rgba());
+}
+
+/// #1869: the noise read from the baked lattice draws what hashing it at every step does
+/// (the hash it replaced, at the lattice's period of 64 features), at every quality,
+/// within a level of rounding: over a near model and the farther fog beside it, with
+/// noise strong enough to show (it differs from no noise at all).
+#[test]
+fn baked_noise_draws_what_hashed_noise_did() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let input = solid(&opened.compositor, W, H, [40, 90, 200, 255]);
+    for quality in ["high", "medium", "low"] {
+        let noisy = |noise: f64| {
+            settings(
+                KIND,
+                json!({"color": "#ffffff", "density": 3.0, "noise": noise,
+                       "noise_scale_px": 100.0, "falloff_px": 0.0, "scattering": 0.0,
+                       "max_px": 1500.0, "quality": quality}),
+            )
+        };
+        let mut shot = |mut fog: crate::VideoFilter| {
+            fog.set_depth(Some(split_depth(&opened, 13, 300.0, 0.0)));
+            apply(&mut opened, &mut fog, &input)
+        };
+        let baked = shot(crate::VideoFilter::new(KIND, &noisy(0.9)).expect("the kind"));
+        let hashed = shot(crate::VideoFilter::of(
+            KIND,
+            Box::new(super::VolumetricFog::analytic(&noisy(0.9))),
+        ));
+        let plain = shot(crate::VideoFilter::new(KIND, &noisy(0.0)).expect("the kind"));
+        assert_ne!(plain.rgba(), hashed.rgba(), "{quality}: the noise shows");
+        for y in 0..H {
+            for x in 0..W {
+                let want = hashed.pixel(x, y).expect("inside");
+                near(&baked, x, y, want, 1);
+            }
+        }
+    }
 }

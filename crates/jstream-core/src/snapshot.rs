@@ -4554,6 +4554,129 @@ pub(crate) enum GpuKey {
 }
 
 /// A shadow map drawn for a scene in this run of the chains (ADR-0151 decision 3).
+impl GpuKey {
+    /// The names of the kinds [`Self::kind`] numbers, for the GPU memory log, and last
+    /// the slot retired images count under.
+    pub(crate) const KINDS: [&'static str; 24] = [
+        "frame",
+        "capture",
+        "layer",
+        "program",
+        "under_show",
+        "filtered",
+        "chain",
+        "composite",
+        "item_box",
+        "mixed",
+        "view_depth",
+        "shadow_map",
+        "reflection",
+        "reflection_depth",
+        "surface",
+        "model_surface",
+        "reflected_model",
+        "unlit_box",
+        "sky",
+        "sky_leaving",
+        "probe_map",
+        "probe_face",
+        "model_depth",
+        "retired",
+    ];
+
+    /// The slot of [`Self::KINDS`] that retired images count under.
+    pub(crate) const RETIRED: usize = 23;
+
+    /// Which of [`Self::KINDS`] this key is.
+    pub(crate) fn kind(&self) -> usize {
+        match self {
+            Self::Frame(_) => 0,
+            Self::Capture(_) => 1,
+            Self::Layer(..) => 2,
+            Self::Program => 3,
+            Self::UnderShow => 4,
+            Self::Filtered(_) => 5,
+            Self::Chain(..) => 6,
+            Self::Composite(_) => 7,
+            Self::ItemBox(..) => 8,
+            Self::Mixed(_) => 9,
+            Self::ViewDepth(_) => 10,
+            Self::ShadowMap(..) => 11,
+            Self::Reflection(_) => 12,
+            Self::ReflectionDepth(_) => 13,
+            Self::Surface(..) => 14,
+            Self::ModelSurface(..) => 15,
+            Self::ReflectedModel(..) => 16,
+            Self::UnlitBox(..) => 17,
+            Self::Sky(_) => 18,
+            Self::SkyLeaving(_) => 19,
+            Self::ProbeMap(..) => 20,
+            Self::ProbeFace(..) => 21,
+            Self::ModelDepth(..) => 22,
+        }
+    }
+}
+
+/// What the stage's cache and chains hold, by kind, in MiB, for the GPU memory log:
+/// written as `kind=textures+attached` for each kind that holds any.
+pub(crate) struct HeldBreakdown {
+    pub(crate) textures: [u64; GpuKey::KINDS.len()],
+    pub(crate) attached: [u64; GpuKey::KINDS.len()],
+}
+
+impl HeldBreakdown {
+    pub(crate) fn of(cache: &ResourceCache<GpuKey>) -> Self {
+        let mut held = Self {
+            textures: [0; GpuKey::KINDS.len()],
+            attached: [0; GpuKey::KINDS.len()],
+        };
+        cache.bytes_by(
+            GpuKey::kind,
+            GpuKey::RETIRED,
+            &mut held.textures,
+            &mut held.attached,
+        );
+        held
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_held_breakdown_names_only_the_kinds_that_hold_memory() {
+    let mut held = HeldBreakdown {
+        textures: [0; GpuKey::KINDS.len()],
+        attached: [0; GpuKey::KINDS.len()],
+    };
+    held.textures[GpuKey::Program.kind()] = 16 << 20;
+    held.textures[GpuKey::RETIRED] = 3 << 20;
+    held.attached[GpuKey::Sky(SceneId::new("s")).kind()] = 5 << 20;
+    assert_eq!(held.to_string(), "program=16+0 sky=0+5 retired=3+0");
+    assert_eq!(
+        GpuKey::KINDS[GpuKey::ModelDepth(SceneId::new("s"), ItemId::new("i")).kind()],
+        "model_depth"
+    );
+}
+
+impl std::fmt::Display for HeldBreakdown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut first = true;
+        for (name, (textures, attached)) in GpuKey::KINDS
+            .iter()
+            .zip(self.textures.iter().zip(&self.attached))
+        {
+            if *textures == 0 && *attached == 0 {
+                continue;
+            }
+            if !first {
+                f.write_str(" ")?;
+            }
+            first = false;
+            write!(f, "{name}={}+{}", textures >> 20, attached >> 20)?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DrawnShadow {
     /// Which of the scene's lights, as [`scene_lights`] lists them, casts it.
@@ -6047,19 +6170,33 @@ fn worker(jobs: &Receiver<Job>, shared: &SharedGpu, capture: &Mutex<Option<Previ
     let mut backoff = OpenBackoff::default();
     let mut captures = SnapshotCaptures::default();
     let mut primes: VecDeque<Job> = VecDeque::new();
+    // Whether what the last snapshot drew with was let go since.
+    let mut idle = true;
     loop {
         let Job { work, reply } = match next_job(jobs, &mut primes) {
             Some(job) => job,
             None => match jobs.recv_timeout(CAPTURE_IDLE) {
                 Ok(job) => job,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // No snapshot for a while: the captures stop until the next one.
+                    // No snapshot for a while: the captures stop until the next one,
+                    // and what the last one drew with (its layers, chains, probe
+                    // captures and the compositor's own targets) goes, so a snapshot of
+                    // a costly 3D scene holds no GPU memory once it is answered.
                     captures.stop();
+                    if !idle {
+                        idle = true;
+                        if let Some((compositor, cache, chains)) = &mut gpu {
+                            drop(cache.drain());
+                            *chains = Chains::default();
+                            compositor.let_go_of_kept();
+                        }
+                    }
                     continue;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             },
         };
+        idle = false;
         // A compositor whose device is gone draws nothing again: it reopens, on the
         // engine's context as it is now.
         if let Some((compositor, ..)) = &gpu
@@ -7416,11 +7553,10 @@ pub(crate) fn compose_metered(
                 meter.composite(took);
             }
             // Only a pass whose models share one depth needs a layer of its own to draw
-            // them into first (ADR-0259). Every other frame the size of the canvas is
+            // them into first (ADR-0263). Every other frame the size of the canvas is
             // composited straight to the output.
             None if direct
-                && drawn_pass
-                    .is_none_or(|pass| sharing_models(shot, &pass.scene, drawn_camera) < 2) =>
+                && drawn_pass.is_none_or(|pass| !scene_shares(shot, &pass.scene, drawn_camera)) =>
             {
                 let shown = scene(output, clear, &items);
                 return composite_from(compositor, meter, &shown, readback, started);
@@ -7679,6 +7815,10 @@ fn run_chains(
                     live,
                 )?;
                 let drawn = scene(size, pass.background, &items);
+                // The scene depth the pass wrote is folded into the view depth only at
+                // the canvas's size, which a 3D scene's layer always has. What is folded
+                // in is not drawn there again, so both go by this one answer.
+                let folded = shared && size == canvas;
                 profile::gpu_part(compositor, Some(profile::GpuPart::ViewDepth));
                 let view = match (&pass.view_depth, camera) {
                     (Some(depth), Some(camera)) => draw_view_depth(
@@ -7687,16 +7827,16 @@ fn run_chains(
                         (shot, pass, &drawn),
                         depth,
                         (at, canvas, camera),
-                        (live, None),
+                        (live, None, folded),
                     )?,
                     _ => None,
                 };
-                if shared
+                if folded
                     && let Some(depth) = &pass.view_depth
                     && let Some(image) = cache.get(depth)
                 {
                     // The shared pass wrote geometric depth. Fold it into the view
-                    // depth under the cards `draw_view_depth` just placed (ADR-0259).
+                    // depth under the cards `draw_view_depth` just placed (ADR-0263).
                     compositor.blend_scene_depth(image)?;
                 }
                 profile::gpu_part(compositor, None);
@@ -8103,7 +8243,7 @@ fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) 
     }
     // A model alone in its scene keeps its layer and its depth (ADR-0263 decision 1):
     // only two or more share.
-    model_shares(shot, &owner, camera) && sharing_models(shot, scene, camera) >= 2
+    model_shares(shot, &owner, camera) && scene_shares(shot, scene, camera)
 }
 
 fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) -> bool {
@@ -8132,12 +8272,14 @@ fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) ->
     !blend.is_some_and(|blend| !matches!(blend, BlendMode::Normal | BlendMode::Additive))
 }
 
-/// How many models of scene `scene` [`model_shares`]. One model keeps its own layer,
-/// which may be only the part of the canvas it covers (ADR-0251). Two or more share
-/// the scene depth (ADR-0259).
-fn sharing_models(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> usize {
+/// Whether two or more models of scene `scene` [`model_shares`], so they share the
+/// scene depth (ADR-0263). One model keeps its own layer, which may be only the part of
+/// the canvas it covers (ADR-0251). It stops at the second: every model's draw and
+/// every layer's pose asks this each frame, so counting them all would cost each frame
+/// the square of the scene's models, and their cube over a pass.
+fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bool {
     let Some(pass) = scene_pass(shot, scene) else {
-        return 0;
+        return false;
     };
     pass.layers
         .iter()
@@ -8162,7 +8304,8 @@ fn sharing_models(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> 
             }
             model_shares(shot, &owner, camera)
         })
-        .count()
+        .nth(1)
+        .is_some()
 }
 
 /// One sharing model's pose, gathered before the draws borrow the cache.
@@ -8196,7 +8339,7 @@ fn warm_shared_lights(
     let Some(camera) = camera else {
         return;
     };
-    if sharing_models(shot, &pass.scene, Some(camera)) < 2 {
+    if !scene_shares(shot, &pass.scene, Some(camera)) {
         return;
     }
     let needs = pass.layers.iter().any(|layer| {
@@ -8315,8 +8458,12 @@ fn render_models<'a>(
             owner,
         });
     }
-    // One model keeps its windowed layer (ADR-0251). Sharing starts at two.
-    if poses.len() < 2 {
+    // One model keeps its windowed layer (ADR-0251). Sharing starts at two that can
+    // (`scene_shares`), which is what `draw_model` went by when it left these models'
+    // layers undrawn: so they are drawn here even when only one of them has a pose this
+    // frame, its neighbour's upload refused. Counting the poses instead would composite
+    // the one model left from the layer nothing drew.
+    if poses.is_empty() || !scene_shares(shot, &pass.scene, Some(camera)) {
         compositor.render_into(&scene(size, background, items), layer)?;
         return Ok(false);
     }
@@ -8439,7 +8586,7 @@ fn render_models<'a>(
         .scene_model_draws
         .set(chains.scene_model_draws.get() + shared.len() as u64);
     // A scene whose chain reads its surface buffer has the pass write it as it shades
-    // (ADR-0170 decision 4, ADR-0259): each opaque item that reflects the scene, whose
+    // (ADR-0170 decision 4, ADR-0263): each opaque item that reflects the scene, whose
     // surface the buffer then holds without drawing it again.
     let surface = pass
         .surface
@@ -8491,9 +8638,53 @@ fn render_models<'a>(
     Ok(true)
 }
 
-/// Empties the layer and depth image of a model the shared pass draws instead. The
-/// images stay allocated. Their texels are transparent, and the layer names an empty
-/// content box, so a composite trims it away.
+/// The size of the layer and depth image a model keeps while the shared pass draws it
+/// instead (ADR-0259): one texel. Its item still names the layer, so there is one, but
+/// nothing draws it or reads more of it than that it is empty.
+const STUB: [u32; 2] = [1, 1];
+
+/// Whether `image` is such a stub, emptied and not written since.
+fn is_stub(image: &jstream_render::Image) -> bool {
+    [image.width(), image.height()] == STUB && image.content_is_empty()
+}
+
+/// Holds the layer `key` and the depth image of `owner`'s model, which the shared pass
+/// draws instead, at [`STUB`]'s size, placed as `extent` with no window, and empties
+/// them when they are not that already. A model that stops sharing has both made again
+/// at its own size by its draw.
+///
+/// # Errors
+/// What the compositor reports for making or emptying them.
+fn stub_skipped_model(
+    compositor: &mut Compositor,
+    cache: &mut ResourceCache<GpuKey>,
+    (key, owner): (&GpuKey, &ChainOwner),
+    extent: Option<FrameSize>,
+) -> Result<(), RenderError> {
+    let ChainOwner::Item(scene_id, item_id) = owner else {
+        return Ok(());
+    };
+    let depth_key = GpuKey::ModelDepth(scene_id.clone(), item_id.clone());
+    let held = [key, &depth_key]
+        .iter()
+        .all(|key| cache.get(key).is_some_and(is_stub));
+    cache.layer(compositor, key, STUB[0], STUB[1])?;
+    cache.depth_layer(compositor, &depth_key, STUB[0], STUB[1])?;
+    for key in [key, &depth_key] {
+        if let Some(extent) = extent {
+            cache.set_extent(key, extent);
+        }
+        cache.set_window(key, None);
+    }
+    if held {
+        return Ok(());
+    }
+    clear_skipped_model(compositor, cache, key, scene_id, owner)
+}
+
+/// Empties the layer and depth image of a model the shared pass draws instead. Their
+/// texels are transparent, and the layer names an empty content box, so a composite
+/// trims it away.
 fn clear_skipped_model(
     compositor: &mut Compositor,
     cache: &mut ResourceCache<GpuKey>,
@@ -8589,9 +8780,14 @@ fn draw_model(
     boxed: &ItemBox,
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<(), RenderError> {
-    let ChainOwner::Item(scene_id, _) = owner else {
+    let ChainOwner::Item(scene_id, item_id) = owner else {
         return Ok(());
     };
+    // Until the model is drawn below, its layer and depth hold all of the canvas: one
+    // that fails or is skipped this frame keeps no window from a frame it drew in, so
+    // the cache says what the layer holds (#1847).
+    cache.set_window(key, None);
+    cache.set_window(&GpuKey::ModelDepth(scene_id.clone(), item_id.clone()), None);
     let shown = match &boxed.source {
         SourceRef::Frame(id) => shot
             .frames
@@ -8623,7 +8819,7 @@ fn draw_model(
     // A model a transition's track draws is seen through that track's camera, which a
     // Move moves, so both sides of a glide draw it the same (ADR-0180).
     // A transition's track composites this layer, so it is drawn even when the scene
-    // pass draws the model into the shared depth instead (ADR-0259).
+    // pass draws the model into the shared depth instead (ADR-0263).
     let tracked = track_camera(shot, owner, at, chains, (live, captures));
     let camera = tracked.or_else(|| {
         moved_camera(
@@ -8643,7 +8839,7 @@ fn draw_model(
     }
     if tracked.is_none()
         && model_shares(shot, owner, camera)
-        && sharing_models(shot, scene_id, camera) >= 2
+        && scene_shares(shot, scene_id, camera)
     {
         // The shadow maps are drawn now, before a later chain replaces the pictures
         // they read, as a model that keeps its layer does. The shared pass shades
@@ -8661,14 +8857,14 @@ fn draw_model(
             chains.lights = lights;
             chains.shadowed = shadowed;
         }
-        // The pass draws this model. Its private layer and depth are allocated and
-        // not drawn. Clear them: a composite that still samples the layer, or a copy
-        // of the depth, must read transparent texels. An undefined rectangle there is
-        // what a scene bloom shows over the ship on a device that does not zero new
-        // images. A window from a frame when the model was alone would place that
-        // rectangle.
-        clear_skipped_model(compositor, cache, key, scene_id, owner)?;
-        cache.set_window(key, None);
+        // The pass draws this model. Nothing draws its private layer or depth, so
+        // they are held at one texel each, not the canvas's size. They are cleared: a
+        // composite that still samples the layer, or a copy of the depth, must read
+        // transparent texels. An undefined rectangle there is what a scene bloom
+        // shows over the ship on a device that does not zero new images. A window
+        // from a frame when the model was alone would place that rectangle, which is
+        // why the window was cleared above.
+        stub_skipped_model(compositor, cache, (key, owner), boxed.boxed.extent())?;
         return Ok(());
     }
     // A `scene`-lit model in a 3D scene is lit by the scene's lights (ADR-0143
@@ -9191,7 +9387,7 @@ fn draw_shadows(
                 (shot, pass, &seen),
                 key,
                 (at, canvas, camera),
-                (live, Some((from, true, None))),
+                (live, Some((from, true, None)), false),
             )?;
             #[cfg(test)]
             {
@@ -9445,7 +9641,7 @@ fn draw_reflection(
         (shot, pass, &seen),
         &depth_key,
         (at, canvas, camera),
-        (live, Some((mirrored, false, Some(floor)))),
+        (live, Some((mirrored, false, Some(floor))), false),
     )?;
     Ok(Some((image_key, depth_key, floor)))
 }
@@ -10344,9 +10540,12 @@ pub(crate) fn claim_layers(
                     // is kept at its own size, with its depth. Claimed at the box's
                     // size, it would be replaced by a blank layer of the whole canvas
                     // after the model was drawn, and the model would vanish (#1834).
+                    // So is the one texel of a model the shared pass draws (ADR-0259):
+                    // claimed at the box's size it would be a canvas-sized layer and
+                    // depth for every such model, which nothing draws or reads.
                     let windowed = cache
                         .get(&key)
-                        .filter(|layer| layer.window().is_some())
+                        .filter(|layer| layer.window().is_some() || is_stub(layer))
                         .map(|layer| [layer.width(), layer.height()]);
                     let [width, height] =
                         windowed.unwrap_or_else(|| boxed.boxed.pixels(chains.model_percent.get()));
@@ -10388,7 +10587,7 @@ pub(crate) fn claim_layers(
         )?;
     }
     // Program's layer: for an output of another size, or for a 3D scene whose models
-    // share one depth and are drawn into it before it is placed (ADR-0259).
+    // share one depth and are drawn into it before it is placed (ADR-0263).
     let shares = || {
         let program = shot
             .show_of(mix)
@@ -10401,7 +10600,7 @@ pub(crate) fn claim_layers(
                     .or_else(|| camera.parent.as_ref().and_then(|(_, parent)| *parent))
                     .or(camera.supplied)
             });
-            sharing_models(shot, &pass.scene, camera) >= 2
+            scene_shares(shot, &pass.scene, camera)
         })
     };
     if !staged && (output != canvas || shares()) {
@@ -11012,7 +11211,7 @@ fn layer_pose<'a>(
     })
 }
 
-/// Whether the model `image` places writes depth (ADR-0259): it has an opaque or
+/// Whether the model `image` places writes depth (ADR-0263): it has an opaque or
 /// masked material. A canopy does not stop the hull writing depth. A missing model
 /// is treated as solid. A model whose every material is blended only tests.
 fn model_occludes(shot: &Shot, image: &GpuKey) -> bool {
@@ -11074,6 +11273,11 @@ type DepthFrom = (SceneCamera, bool, Option<f32>);
 /// the depth is measured through, or `None` for a camera that can't be seen on the
 /// canvas.
 ///
+/// `folded` says the pass's shared models were just drawn into the scene depth, which
+/// the caller folds into `key` after this (ADR-0263 decision 5). The opaque and masked
+/// primitives of a fully drawn model are there already, so only its blended primitives
+/// are drawn here. A faded or additive item wrote no scene depth and is drawn whole.
+///
 /// # Errors
 /// What the compositor reports for drawing into the layer.
 fn draw_view_depth(
@@ -11082,7 +11286,7 @@ fn draw_view_depth(
     (shot, pass, drawn): (&Shot, &Pass, &Scene<'_>),
     key: &GpuKey,
     (at, canvas, camera): (MediaTime, FrameSize, SceneCamera),
-    (live, from): (&LiveParams, Option<DepthFrom>),
+    (live, from, folded): (&LiveParams, Option<DepthFrom>, bool),
 ) -> Result<Option<CameraView>, RenderError> {
     let Ok(view) = camera.view(shot.canvas) else {
         return Ok(None);
@@ -11097,6 +11301,9 @@ fn draw_view_depth(
         shown,
         geometry,
         in_layer,
+        item: (scene_id, item_id),
+        opacity,
+        blend,
         ..
     } in depth_models(
         (cache, chains),
@@ -11110,6 +11317,19 @@ fn draw_view_depth(
         if from.is_none() && in_layer {
             continue;
         }
+        // What the shared pass wrote of it into the scene depth is not drawn again.
+        let in_scene_depth = folded
+            && from.is_none()
+            && opacity >= 1.0
+            && blend == BlendMode::Normal
+            && model_shares(
+                shot,
+                &ChainOwner::Item(scene_id.clone(), item_id.clone()),
+                Some(camera),
+            );
+        if in_scene_depth && !model.has_blended() {
+            continue;
+        }
         pose(compositor, model, shown);
         #[cfg(test)]
         if from.is_none() {
@@ -11117,23 +11337,25 @@ fn draw_view_depth(
                 .scene_model_draws
                 .set(chains.scene_model_draws.get() + 1);
         }
-        compositor.draw_model_depth(
-            &jstream_render::ModelDraw {
-                model,
-                geometry,
-                camera: Some(from.map_or(camera, |(from, _, _)| from)),
-                lighting: shown.lighting,
-                lights: None,
-                shadows: &[],
-                environment: None,
-                floor: from.and_then(|(_, _, floor)| floor),
-                materials: &[],
-                textures: &[],
-                reflection: None,
-                probe: None,
-            },
-            target,
-        )?;
+        let draw = jstream_render::ModelDraw {
+            model,
+            geometry,
+            camera: Some(from.map_or(camera, |(from, _, _)| from)),
+            lighting: shown.lighting,
+            lights: None,
+            shadows: &[],
+            environment: None,
+            floor: from.and_then(|(_, _, floor)| floor),
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        };
+        if in_scene_depth {
+            compositor.draw_model_blended_depth(&draw, target)?;
+        } else {
+            compositor.draw_model_depth(&draw, target)?;
+        }
     }
     Ok(Some(view))
 }
@@ -11171,7 +11393,7 @@ fn draw_surface(
         return Ok(None);
     };
     let targets = [normal, brdf, reflected];
-    // The models the shared pass wrote into the buffer as it shaded them (ADR-0259),
+    // The models the shared pass wrote into the buffer as it shaded them (ADR-0263),
     // when it wrote it: the buffer holds them already.
     let shared = chains.shared_surface.get(&pass.scene);
     // Only a model that reflects its scene has a surface: one that doesn't, in front, is
@@ -11353,6 +11575,8 @@ fn depth_models<'a>(
             geometry,
             in_layer: item.depth.is_some(),
             source,
+            opacity: item.opacity,
+            blend: item.blend,
         });
     }
     models
@@ -11368,6 +11592,9 @@ struct DepthModel<'a> {
     geometry: ItemGeometry,
     in_layer: bool,
     source: &'a SourceId,
+    /// Its item's opacity and blend, as [`layer_pose`] gives them.
+    opacity: f32,
+    blend: BlendMode,
 }
 
 /// `base`, a pass's camera with its live camera applied, moved by its family's camera

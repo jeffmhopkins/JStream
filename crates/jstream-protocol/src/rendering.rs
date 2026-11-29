@@ -75,13 +75,13 @@ pub struct RenderFeatures {
     #[serde(default = "model_antialiasing")]
     pub model_antialiasing: u32,
     /// The post-process anti-aliasing 3D models are smoothed with after they are drawn
-    /// (ADR-0265, since 0.202), on top of `model_antialiasing` or in place of it: a
+    /// (ADR-0265, since 0.209), on top of `model_antialiasing` or in place of it: a
     /// full-screen pass that finds edges by contrast and blends across them. `off`, the
     /// default, adds no pass.
     #[serde(default)]
     pub model_post_antialiasing: PostAntialiasing,
     /// How much of each frame the `temporal` pass takes from the frames before, a
-    /// percentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.203): more is smoother
+    /// percentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.209): more is smoother
     /// and steadier, less ghosts less behind fast motion. 90, the default, is what a file
     /// or client that leaves it out reads as.
     #[serde(default = "model_temporal_history")]
@@ -95,7 +95,7 @@ fn model_temporal_history() -> u32 {
     TEMPORAL_HISTORY[2]
 }
 
-/// A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.202).
+/// A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.209).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PostAntialiasing {
@@ -105,7 +105,7 @@ pub enum PostAntialiasing {
     /// Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on
     /// a modest GPU. It softens stepped edges, and a little of fine texture with them.
     Fxaa,
-    /// Temporal anti-aliasing (ADR-0266, since 0.203): the scene's shared 3D pass drawn
+    /// Temporal anti-aliasing (ADR-0266, since 0.209): the scene's shared 3D pass drawn
     /// with one sample whose position moves a little each frame, blended along each
     /// model's motion into the frames before. The smoothest edges for the least GPU time,
     /// at the cost of a little softness, and a trace behind fast motion that
@@ -113,7 +113,7 @@ pub enum PostAntialiasing {
     /// layer keeps its samples instead.
     Temporal,
     /// A pass this version of the protocol doesn't know. Never sent; produced only when
-    /// parsing a pass from a newer server, so a client from 0.202 on can still read
+    /// parsing a pass from a newer server, so a client from 0.209 on can still read
     /// `studio.get` when a later pass is set. The engine refuses it in
     /// `studio.set_rendering` with `invalid_argument`.
     #[serde(other)]
@@ -297,11 +297,11 @@ pub struct RenderFeaturesChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_antialiasing: Option<u32>,
     /// The post-process anti-aliasing 3D models are smoothed with, or left out to keep
-    /// it (since 0.202).
+    /// it (since 0.209).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_post_antialiasing: Option<PostAntialiasing>,
     /// The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to
-    /// keep it (since 0.203). `studio.set_rendering` refuses any other.
+    /// keep it (since 0.209). `studio.set_rendering` refuses any other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_temporal_history: Option<u32>,
 }

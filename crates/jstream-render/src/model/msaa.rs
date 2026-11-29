@@ -68,27 +68,36 @@ pub(super) struct Drawn {
 /// The multisampled targets of the sizes and counts drawn last.
 #[derive(Default)]
 pub(super) struct Targets {
-    kept: Vec<((u32, u32), u32, Drawn)>,
+    kept: Vec<Set>,
+}
+
+/// One size and count's targets, with the ticks ([`Targets::trim`]) they were last
+/// drawn with, and their surface buffer's.
+struct Set {
+    size: (u32, u32),
+    samples: u32,
+    drawn: Drawn,
+    used: u64,
+    surface_used: u64,
 }
 
 impl Targets {
     /// The targets of `size` and `samples`, with a surface buffer's when `surface`: the
-    /// ones kept, else made, the latest used kept first.
+    /// ones kept, else made, the latest used kept first. `now` is the compositor's tick,
+    /// which [`Self::trim`] lets idle targets go by.
     pub(super) fn get(
         &mut self,
         gpu: &Gpu,
         (size, samples): ((u32, u32), u32),
         surface: Option<&SurfaceResolve>,
+        now: u64,
     ) -> Drawn {
         let at = self
             .kept
             .iter()
-            .position(|(s, n, _)| (*s, *n) == (size, samples));
-        let mut drawn = match at {
-            Some(at) => {
-                self.kept[..=at].rotate_right(1);
-                self.kept[0].2.clone()
-            }
+            .position(|set| (set.size, set.samples) == (size, samples));
+        match at {
+            Some(at) => self.kept[..=at].rotate_right(1),
             None => {
                 let drawn = Drawn {
                     colour: target(
@@ -108,25 +117,78 @@ impl Targets {
                     surface: None,
                 };
                 self.kept.truncate(KEPT - 1);
-                self.kept.insert(0, (size, samples, drawn.clone()));
-                drawn
+                self.kept.insert(
+                    0,
+                    Set {
+                        size,
+                        samples,
+                        drawn,
+                        used: now,
+                        surface_used: now,
+                    },
+                );
             }
-        };
-        if let (Some(resolve), None) = (surface, &drawn.surface) {
-            let views = std::array::from_fn(|_| {
-                target(
-                    gpu,
-                    "jstream-render-model-msaa-surface",
-                    size,
-                    samples,
-                    LAYER_FORMAT,
-                )
-            });
-            let bind = resolve.bind(gpu, &views);
-            drawn.surface = Some((views, bind));
-            self.kept[0].2 = drawn.clone();
         }
-        drawn
+        let set = &mut self.kept[0];
+        set.used = now;
+        if let Some(resolve) = surface {
+            set.surface_used = now;
+            if set.drawn.surface.is_none() {
+                let views = std::array::from_fn(|_| {
+                    target(
+                        gpu,
+                        "jstream-render-model-msaa-surface",
+                        size,
+                        samples,
+                        LAYER_FORMAT,
+                    )
+                });
+                let bind = resolve.bind(gpu, &views);
+                set.drawn.surface = Some((views, bind));
+            }
+        }
+        set.drawn.clone()
+    }
+
+    /// Lets go of the targets no draw has used for more than `idle` ticks before `now`,
+    /// and of a surface buffer's (a scene whose screen-space reflections were turned
+    /// off) the same way, so turning anti-aliasing down or a pass off frees its memory
+    /// within a bounded time. Targets of a count other than `samples`, the one set, go
+    /// at once: only that count draws again.
+    pub(super) fn trim(&mut self, now: u64, idle: u64, samples: u32) {
+        let fresh = |used: u64| now.saturating_sub(used) <= idle;
+        self.kept
+            .retain(|set| set.samples == samples && fresh(set.used));
+        for set in &mut self.kept {
+            if !fresh(set.surface_used) {
+                set.drawn.surface = None;
+            }
+        }
+    }
+
+    /// How many sets of targets are kept, and how many of them hold a surface
+    /// buffer's, for tests.
+    #[cfg(test)]
+    pub(super) fn held(&self) -> (usize, usize) {
+        let surfaces = self
+            .kept
+            .iter()
+            .filter(|set| set.drawn.surface.is_some())
+            .count();
+        (self.kept.len(), surfaces)
+    }
+
+    /// The bytes the kept targets hold, for tests and the GPU memory log.
+    pub(super) fn held_bytes(&self) -> u64 {
+        self.kept
+            .iter()
+            .map(|set| {
+                let texels = u64::from(set.size.0) * u64::from(set.size.1) * u64::from(set.samples);
+                let layers = if set.drawn.surface.is_some() { 4 } else { 1 };
+                texels
+                    * (layers * super::texel_bytes(LAYER_FORMAT) + super::texel_bytes(DEPTH_FORMAT))
+            })
+            .sum()
     }
 }
 

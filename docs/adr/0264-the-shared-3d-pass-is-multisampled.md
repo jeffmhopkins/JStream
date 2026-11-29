@@ -161,7 +161,11 @@ A 2D scene is unchanged.
   reflections' resolve no longer weighs in the hidden surface behind that model, which the
   buffer no longer holds: the found reflection there can be a little stronger along the
   hiding model's edge. A probe's models are one sample. A faded model that reflects is still shaded a second time for the
-  buffer, and the buffer's depth is set from it in one full-screen pass first.
+  buffer, and the buffer's depth is set from it in one full-screen pass first. A probe
+  face draws every model in its shared pass, which knows only the `normal` and `additive`
+  blends and no item filters: a model kept out of the scene pass for an item filter or
+  another blend is captured without them, where its face layer used to be composited with
+  both. The floor mirror keeps such a model as its own mirrored layer.
 - **Multisampling (decision 6):** the anti-aliasing switch applies to every model the
   scene draws, shared or not, and adding or hiding a second model no longer changes how
   edges look. A scene of N sharing models pays for one multisampled colour and depth and

@@ -98,7 +98,7 @@ JStream/
 ├── design/                 # UI design references (prototype source); not normative
 ├── fuzz/                   # cargo-fuzz targets (own workspace and lockfile)
 ├── scripts/                # hardware-pass and release-pass scripts, Linux and macOS install scripts
-├── xtask/                  # docs, lint-deps, governance, dist (the portable zip), dist-linux (the Linux .deb and AppImage), browser-linux (the Linux browser helper's folder), e2e-stream, perf (the perf suite and its scenes), gen-schema, golden
+├── xtask/                  # docs, lint-deps, governance, dist (the portable zip), dist-linux (the Linux .deb and AppImage), browser-linux (the Linux browser helper's folder), e2e-stream, perf (the perf suite and its scenes), perf3d (the 3D benchmark), gen-schema, golden
 ├── docs/
 │   ├── ARCHITECTURE.md  RULES.md  DOCS.md  GETTING-STARTED.md  UI-FEATURES.md  UI-DESIGN.md
 │   ├── external.toml       # external resources we rely on (URL + what we rely on)
@@ -868,10 +868,10 @@ The wire format, versioning, error codes and compatibility policy are designed i
   ([ADR-0200](adr/0200-the-size-3d-models-are-drawn-at-is-a-rendering-switch.md)), and
   since 0.194 the smallest size the engine may lower them to, and since 0.196 the
   samples their edges are anti-aliased with
-  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), since 0.202 a
+  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.209 a
   post-process pass over them
-  ([ADR-0265](adr/0265-post-process-anti-aliasing-of-3d-models.md)), and since 0.203
-  a temporal one with its history
+  ([ADR-0265](adr/0265-post-process-anti-aliasing-of-3d-models.md)) or a temporal one
+  with its history
   ([ADR-0266](adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
@@ -2003,6 +2003,8 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
 - **Recordings:** a folder recording output with no folder of its own records into
   `JStream` in the person's Videos folder (`Movies` on macOS), which the apps name
   (`Engine::with_recordings_folder`); each start makes a new `JStream_<date>_<time>.mp4`.
+  `output.status` reports that folder for a `record` output and the file a running
+  recording writes (protocol 0.201), so clients show the real path.
 - **App settings:** `jstream.toml` in the platform config directory.
 - **Secrets** (stream keys, OAuth tokens) are kept in the OS credential store. On
   Linux, where no Secret Service is reachable, they are kept in a `0600` `secrets` file

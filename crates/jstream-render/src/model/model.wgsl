@@ -43,7 +43,7 @@ struct Light {
     cone: vec4<f32>,
 }
 
-// The item this model is drawn for (ADR-0259): x is its opacity. 1 draws the
+// The item this model is drawn for (ADR-0263): x is its opacity. 1 draws the
 // material as authored. A shared scene pass multiplies it here, because the
 // model is not composited as its own layer afterwards. y is 1 for a model in a shared
 // pass that writes a surface buffer without reflecting its scene: where it is nearest,
@@ -768,7 +768,7 @@ fn fs_velocity(in: VsOut, @builtin(front_facing) front_facing: bool) -> @locatio
 // over the fragment's along the viewing axis, where the material's alpha is at least one
 // half. The pipeline keeps the larger value, so the nearest thing wins. Only a model seen
 // with perspective (a camera) is drawn here. A model's own layer keeps this limit
-// (ADR-0259 decision 1): its depth is what cards behind faint glass are tested against.
+// (ADR-0263 decision 1): its depth is what cards behind faint glass are tested against.
 @fragment
 fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     if below_floor(in.seen) {

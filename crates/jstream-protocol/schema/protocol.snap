@@ -644,7 +644,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "The post-process anti-aliasing 3D models are smoothed with, or left out to keep\nit (since 0.202)."
+              "description": "The post-process anti-aliasing 3D models are smoothed with, or left out to keep\nit (since 0.209)."
             },
             "model_resolution": {
               "description": "How many pixels 3D models are drawn with, 0 to let the engine choose or a whole\npercentage in [`MODEL_RESOLUTION_RANGE`] (one of [`MODEL_RESOLUTIONS`] until\n0.194), or left out to keep it (since 0.178). `studio.set_rendering` refuses any\nother value.",
@@ -656,7 +656,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               ]
             },
             "model_temporal_history": {
-              "description": "The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to\nkeep it (since 0.203). `studio.set_rendering` refuses any other.",
+              "description": "The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to\nkeep it (since 0.209). `studio.set_rendering` refuses any other.",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -8244,6 +8244,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/OutputId",
               "description": "The output."
             },
+            "recording_file": {
+              "description": "With `active`, the file a recording output writes this run, as\n`output.status`'s `recording_file` names it (since 0.201): a folder output's\nstart picks a new one each time. Absent for every other state and kind, and\nfrom a server older than 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "state": {
               "$ref": "#/$defs/OutputState",
               "description": "Its new state."
@@ -13676,7 +13683,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ]
     },
     "PostAntialiasing": {
-      "description": "A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.202).",
+      "description": "A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.209).",
       "oneOf": [
         {
           "const": "off",
@@ -13690,7 +13697,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         {
           "const": "temporal",
-          "description": "Temporal anti-aliasing (ADR-0266, since 0.203): the scene's shared 3D pass drawn\nwith one sample whose position moves a little each frame, blended along each\nmodel's motion into the frames before. The smoothest edges for the least GPU time,\nat the cost of a little softness, and a trace behind fast motion that\n`model_temporal_history` trades against steadiness. A model drawn into its own\nlayer keeps its samples instead.",
+          "description": "Temporal anti-aliasing (ADR-0266, since 0.209): the scene's shared 3D pass drawn\nwith one sample whose position moves a little each frame, blended along each\nmodel's motion into the frames before. The smoothest edges for the least GPU time,\nat the cost of a little softness, and a trace behind fast motion that\n`model_temporal_history` trades against steadiness. A model drawn into its own\nlayer keeps its samples instead.",
           "type": "string"
         }
       ]
@@ -15704,6 +15711,20 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/OutputId",
               "description": "The output reported on."
             },
+            "recording_file": {
+              "description": "The file a recording output writes while it runs, by its finished name (it is\nwritten as `<name>.part` until the output stops): for a folder output, the\nnew `JStream_<date>_<time>.<ext>` its start picked (ADR-0262). An absolute\npath on the engine's machine. Absent while the output isn't recording, for\nevery other output kind, and from a server older than 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "recordings_folder": {
+              "description": "The engine's own recordings folder, which a folder recording output with an\nempty `path` records into (ADR-0262): `JStream` in the person's Videos\nfolder (`Movies` on macOS). An absolute path on the engine's machine, so a\nclient can show it rather than guess. Reported for a `record` output only.\nAbsent when the engine has no folder of its own, and from a server older\nthan 0.201.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "state": {
               "$ref": "#/$defs/OutputState",
               "description": "Its current state."
@@ -17365,7 +17386,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         "model_post_antialiasing": {
           "$ref": "#/$defs/PostAntialiasing",
           "default": "off",
-          "description": "The post-process anti-aliasing 3D models are smoothed with after they are drawn\n(ADR-0265, since 0.202), on top of `model_antialiasing` or in place of it: a\nfull-screen pass that finds edges by contrast and blends across them. `off`, the\ndefault, adds no pass."
+          "description": "The post-process anti-aliasing 3D models are smoothed with after they are drawn\n(ADR-0265, since 0.209), on top of `model_antialiasing` or in place of it: a\nfull-screen pass that finds edges by contrast and blends across them. `off`, the\ndefault, adds no pass."
         },
         "model_resolution": {
           "default": 0,
@@ -17376,7 +17397,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         "model_temporal_history": {
           "default": 90,
-          "description": "How much of each frame the `temporal` pass takes from the frames before, a\npercentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.203): more is smoother\nand steadier, less ghosts less behind fast motion. 90, the default, is what a file\nor client that leaves it out reads as.",
+          "description": "How much of each frame the `temporal` pass takes from the frames before, a\npercentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.209): more is smoother\nand steadier, less ghosts less behind fast motion. 90, the default, is what a file\nor client that leaves it out reads as.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -21121,5 +21142,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.203"
+  "title": "JStream protocol 0.209"
 }

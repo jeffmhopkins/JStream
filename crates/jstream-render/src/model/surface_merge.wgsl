@@ -50,7 +50,7 @@ fn fs(in: VsOut) -> Merged {
 }
 
 // The buffer's own depth, from what a shared scene pass wrote into it as it shaded its
-// models (ADR-0259): each texel's 1 / w, squeezed as `fs` squeezes it, so a model merged
+// models (ADR-0263): each texel's 1 / w, squeezed as `fs` squeezes it, so a model merged
 // or drawn into the buffer afterwards is kept only where it is nearer. The pass binds the
 // buffer itself and has no colour target.
 @fragment

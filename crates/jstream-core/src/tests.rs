@@ -1137,6 +1137,8 @@ fn queries_match_the_parity_fixture() {
             encoder_sessions: 0,
             hardware_sessions: 0,
             cleartext: false,
+            recording_file: None,
+            recordings_folder: None,
         })
     );
     // `cleartext` follows the output's server URL (#562): Twitch's is plain `rtmp://`,
@@ -1221,6 +1223,7 @@ fn events_reach_every_subscriber_in_order() {
     let changed = |state| Event::OutputStateChanged {
         output_id: OutputId::new("yt"),
         state,
+        recording_file: None,
     };
     let expected = vec![
         Event::StateChanged {
@@ -1433,6 +1436,7 @@ fn outputs_move_through_the_placeholder_state_machine() {
     let changed = |id: &str, state| Event::OutputStateChanged {
         output_id: OutputId::new(id),
         state,
+        recording_file: None,
     };
 
     assert_eq!(status("yt"), OutputState::Stopped);
@@ -5811,6 +5815,96 @@ mod cpu_pipeline {
                 "ftyp"
             );
         }
+    }
+
+    /// `rec`'s `output.status`: the file it records to now and the engine's own
+    /// recordings folder (0.201).
+    fn recording_status(control: &InProcessControl) -> (Option<String>, Option<String>) {
+        match query(
+            control,
+            Query::OutputStatus {
+                output_id: OutputId::new("rec"),
+            },
+        ) {
+            Ok(QueryResult::OutputStatus {
+                recording_file,
+                recordings_folder,
+                ..
+            }) => (recording_file, recordings_folder),
+            other => panic!("not an output status: {other:?}"),
+        }
+    }
+
+    /// #1854, #1855: `output.status` names the engine's own recordings folder for a
+    /// `record` output, and while a folder recording runs, the new
+    /// `JStream_<date>_<time>.mp4` its start picked, which the `active` event names too.
+    /// Two starts name two files, and a stopped output names none.
+    #[test]
+    fn output_status_names_each_new_recording_file() {
+        let dir = TempDir::new("status-file");
+        let own = dir.join("Videos").join("JStream");
+        let own_text = own.to_str().expect("a UTF-8 temp path").to_owned();
+        let fakes = fakes();
+        let (engine, control, mut events) =
+            recording_engine(&fakes, cpu_draw(), &dir.join("unused.mp4"));
+        let engine = engine.with_recordings_folder(&own);
+        record_into(&control, "");
+        drain(&mut events);
+        assert_eq!(recording_status(&control), (None, Some(own_text.clone())));
+
+        let record = |on| block_on(control.call(output_call("rec", on)));
+        let media = || {
+            pump_until(&fakes.clock, &fakes.audio, || {
+                engine
+                    .output_stats()
+                    .is_some_and(|stats| stats.video_subscriber.delivered >= 10)
+            })
+        };
+        let mut takes = Vec::new();
+        for take in 1..=2 {
+            record(true).expect("start");
+            let (file, folder) = recording_status(&control);
+            assert_eq!(folder.as_deref(), Some(own_text.as_str()));
+            let file = file.unwrap_or_else(|| panic!("take {take} names no file"));
+            let path = std::path::PathBuf::from(&file);
+            assert_eq!(path.parent(), Some(own.as_path()), "{file}");
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("a file name")
+                .to_owned();
+            assert!(
+                name.starts_with("JStream_") && name.ends_with(".mp4"),
+                "{name}"
+            );
+            // The active event names the same file.
+            let active: Vec<Option<String>> = drain(&mut events)
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::OutputStateChanged {
+                        state: OutputState::Active,
+                        recording_file,
+                        ..
+                    } => Some(recording_file),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(active, vec![Some(file.clone())]);
+            assert!(media(), "media never reached take {take}");
+            record(false).expect("stop");
+            assert_eq!(recording_status(&control).0, None, "a stopped output");
+            assert!(
+                path.exists(),
+                "take {take} is finished under the name reported"
+            );
+            takes.push(name);
+        }
+        assert_ne!(takes[0], takes[1], "each start names a new file");
+        assert_eq!(files_in(&own), {
+            let mut sorted = takes.clone();
+            sorted.sort();
+            sorted
+        });
     }
 
     /// ADR-0262: an empty folder is the engine's own recordings folder, which the host

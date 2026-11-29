@@ -8,6 +8,7 @@ use jstream_media::model::{AlphaMode, Material, Model, ModelTexture, TextureColo
 use jstream_protocol::{Canvas, Finite32, FitMode, ItemGeometry, SceneCamera, Size, Vec2, Vec3};
 
 use super::{LightKind, Lighting, MAX_SCENE_LIGHTS, ModelDraw, SceneLight, SharedModel};
+use crate::compositor::IDLE_TICKS;
 use crate::tests::open;
 use crate::{Color, Compositor, Crop, Item, Placement, Scene, Snapshot};
 
@@ -665,7 +666,7 @@ fn golden_model_a_layer_sorts_with_cards_by_the_models_depth() {
     }
 }
 
-/// ADR-0259: two models in one camera are one depth. A rod through a cube hides and is
+/// ADR-0263: two models in one camera are one depth. A rod through a cube hides and is
 /// hidden per pixel whichever centre sorts nearer. A blended rod, an additive rod, and
 /// a faint additive rod show only where they are in front of the cube.
 #[test]
@@ -773,7 +774,7 @@ fn models_in_one_scene_occlude_each_other_per_pixel() {
     }
 }
 
-/// ADR-0259: transparent primitives of two models are sorted together, far to near.
+/// ADR-0263: transparent primitives of two models are sorted together, far to near.
 /// One model has a far red plane and a near blue plane; the other has a green plane
 /// between them. Only that order leaves blue above green above red.
 #[test]
@@ -845,7 +846,7 @@ fn transparent_models_interleave_per_primitive() {
     );
 }
 
-/// ADR-0259 decision 2: a faded item, or an additive one, writes no depth even where
+/// ADR-0263 decision 2: a faded item, or an additive one, writes no depth even where
 /// its materials are opaque. Where it is in front of another model, that model still
 /// shows through it, rather than the backdrop.
 #[test]
@@ -1095,7 +1096,7 @@ fn many_models_share_one_depth_across_many_frames() {
     );
 }
 
-/// ADR-0259: a card seen through the same camera tests the depth the shared pass wrote.
+/// ADR-0263: a card seen through the same camera tests the depth the shared pass wrote.
 /// A nearer model hides it. An item with no camera is not in that space.
 #[test]
 fn a_shared_model_hides_a_farther_card() {
@@ -1249,7 +1250,7 @@ fn rod_pixel(
     (px, rgb(shot, px.0, px.1))
 }
 
-/// Draws every model into one colour and depth target (ADR-0259), then reads that
+/// Draws every model into one colour and depth target (ADR-0263), then reads that
 /// target over black. `opacity` and `blend` are the item's.
 fn composite_models(
     compositor: &mut Compositor,
@@ -2253,6 +2254,100 @@ fn golden_model_a_floor_cuts_what_is_below_it() {
     let seen = read(compositor);
     assert!(rgb(&seen, 80, 40)[0] > 0, "the upper half has depth");
     assert_eq!(rgb(&seen, 80, 60)[0], 0, "the lower half has none");
+}
+
+/// ADR-0263 decision 5: a shared pass's scene depth holds a fully drawn model's opaque
+/// primitives, so the view depth draws only its blended ones. The left half of this
+/// model is opaque and the right half blended at alpha 0.8.
+#[test]
+fn a_blended_depth_draw_leaves_out_the_opaque_primitives() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let half = |alpha_mode: AlphaMode, shift: f32, material: usize| {
+        let plane = Shape::Plane
+            .model(Material {
+                unlit: true,
+                alpha_mode,
+                ..Material::default()
+            })
+            .expect("the plane builds");
+        let mut primitive = plane.primitives()[0].clone();
+        for vertex in &mut primitive.vertices {
+            vertex.position[0] = vertex.position[0] * 0.5 + shift;
+        }
+        primitive.material = material;
+        primitive
+    };
+    let material = |alpha_mode: AlphaMode, alpha: f32| Material {
+        base_color: [1.0, 1.0, 1.0, alpha],
+        unlit: true,
+        alpha_mode,
+        ..Material::default()
+    };
+    let model = Model::new(
+        vec![
+            half(AlphaMode::Opaque, -0.25, 0),
+            half(AlphaMode::Blend, 0.25, 1),
+        ],
+        vec![
+            material(AlphaMode::Opaque, 1.0),
+            material(AlphaMode::Blend, 0.8),
+        ],
+        vec![],
+    )
+    .expect("the model builds");
+    let uploaded = compositor.upload_model(&model).expect("the model uploads");
+    assert!(uploaded.has_blended());
+    let draw = ModelDraw {
+        model: &uploaded,
+        geometry: boxed(80.0, 50.0, 60.0),
+        camera: Some(SceneCamera::framing(canvas())),
+        lighting: Lighting::Unlit,
+        lights: None,
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    };
+    let mut depth_at = |blended_only: bool| {
+        let depth = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+        let empty = Scene {
+            canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
+            background: Color::TRANSPARENT,
+            items: &[],
+        };
+        compositor
+            .render_view_depth(&empty, &depth)
+            .expect("the depth is emptied");
+        if blended_only {
+            compositor.draw_model_blended_depth(&draw, &depth)
+        } else {
+            compositor.draw_model_depth(&draw, &depth)
+        }
+        .expect("the depth draws");
+        let items = [crate::tests::item(
+            &depth,
+            Placement::IDENTITY,
+            Crop::NONE,
+            1.0,
+        )];
+        let seen = render(compositor, &items);
+        (rgb(&seen, 65, 50)[0], rgb(&seen, 95, 50)[0])
+    };
+    let (opaque, blended) = depth_at(false);
+    assert!(opaque > 0 && blended > 0, "both halves have depth");
+    let (opaque, blended) = depth_at(true);
+    assert_eq!(opaque, 0, "the opaque half is left to the scene depth");
+    assert!(blended > 0, "the blended half is drawn");
+    let whole = compositor
+        .upload_model(&unlit_shape(Shape::Cube, [1.0; 4], false))
+        .expect("the model uploads");
+    assert!(!whole.has_blended());
 }
 
 /// ADR-0151 decision 7: a rigged model is drawn where its pose places it. At rest its
@@ -4498,6 +4593,178 @@ fn warming_3d_makes_the_model_layers_pipelines_at_its_samples() {
             "drawn at {samples}x, nothing more made"
         );
     }
+}
+
+/// The scene depth is kept for the last two sizes a shared pass drew (a canvas and a
+/// probe's faces): the size drawn again is stamped whichever slot it was in, and the
+/// spare goes once no pass has drawn it for `IDLE_TICKS` ticks, as the scene depth
+/// itself does once no pass resumes over it.
+#[test]
+fn a_scene_depth_of_a_size_no_longer_drawn_is_let_go() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let sphere = compositor
+        .upload_model(&grey_sphere())
+        .expect("the model uploads");
+    let canvas_layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let face = compositor.layer(32, 32).expect("a layer");
+    let shared = |geometry| {
+        vec![SharedModel {
+            draw: ModelDraw {
+                model: &sphere,
+                geometry,
+                camera: Some(SceneCamera::framing(canvas())),
+                lighting: Lighting::Unlit,
+                lights: None,
+                shadows: &[],
+                environment: None,
+                floor: None,
+                materials: &[],
+                textures: &[],
+                reflection: None,
+                probe: None,
+            },
+            opacity: 1.0,
+            blend: crate::BlendMode::Normal,
+            reflects: false,
+        }]
+    };
+    let both = |compositor: &mut Compositor| {
+        compositor
+            .draw_shared_models(&face, &shared(boxed(16.0, 16.0, 20.0)))
+            .expect("the face draws");
+        compositor
+            .draw_shared_models(&canvas_layer, &shared(boxed(80.0, 50.0, 60.0)))
+            .expect("the canvas draws");
+        compositor.end_tick();
+    };
+    // Each tick swaps the two sizes, so both slots are stamped as they are drawn.
+    for _ in 0..IDLE_TICKS + 5 {
+        both(compositor);
+    }
+    assert_eq!(
+        compositor.held_scene_depths(),
+        [Some((WIDTH, HEIGHT)), Some((32, 32))],
+        "both sizes kept while drawn"
+    );
+    // The faces stop: the canvas's depth stays, the face's goes.
+    for _ in 0..IDLE_TICKS + 1 {
+        compositor
+            .draw_shared_models(&canvas_layer, &shared(boxed(80.0, 50.0, 60.0)))
+            .expect("the canvas draws");
+        compositor.end_tick();
+    }
+    assert_eq!(
+        compositor.held_scene_depths(),
+        [Some((WIDTH, HEIGHT)), None],
+        "the face's let go"
+    );
+}
+
+/// What the compositor keeps for itself to draw models with is let go once no draw has
+/// used it for `IDLE_TICKS` ticks: turning anti-aliasing up and down and drawing a
+/// surface buffer (a scene's screen-space reflections) and then no more returns the
+/// bytes it holds to what a plain single-sampled draw holds, rather than keeping every
+/// count's and the surface's targets for good. A set of targets drawn with every tick
+/// is kept, and the targets of a count no longer set go at once.
+#[test]
+fn turning_model_options_off_frees_their_targets() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let sphere = compositor
+        .upload_model(&grey_sphere())
+        .expect("the model uploads");
+    let lights = [ambient(1.0)];
+    // A draw of the same again leaves the layer as it is (ADR-0246) and uses no
+    // targets, so each tick moves the model a pixel.
+    let draw = |tick: u64| ModelDraw {
+        model: &sphere,
+        geometry: boxed(80.0 + (tick % 2) as f32, 50.0, 60.0),
+        camera: Some(SceneCamera::framing(canvas())),
+        lighting: Lighting::Scene,
+        lights: Some(&lights[..]),
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    };
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+    let surface = [&beside[0], &beside[1], &beside[2]];
+    let tick = std::cell::Cell::new(0);
+    let plain = |compositor: &mut Compositor| {
+        tick.set(tick.get() + 1);
+        compositor
+            .draw_model(&draw(tick.get()), &layer)
+            .expect("the model draws");
+        compositor.end_tick();
+    };
+    let reflecting = |compositor: &mut Compositor| {
+        tick.set(tick.get() + 1);
+        compositor
+            .draw_model_with_surface(&draw(tick.get()), &layer, surface)
+            .expect("the model draws");
+        compositor.clear_surface(surface).expect("it clears");
+        compositor
+            .draw_model_surface(&draw(tick.get()), surface)
+            .expect("the surface draws");
+        compositor.end_tick();
+    };
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
+    plain(compositor);
+    let baseline = compositor.held_for_models();
+    assert_eq!(compositor.held_msaa(), (0, 0), "single-sampled");
+
+    // Anti-aliasing at every count the device draws, with a surface buffer.
+    let mut counts = Vec::new();
+    for asked in [2, 4, 8] {
+        let samples = compositor.set_model_antialiasing(asked);
+        if samples > 1 && !counts.contains(&samples) {
+            counts.push(samples);
+            reflecting(compositor);
+            assert_eq!(
+                compositor.held_msaa(),
+                (1, 1),
+                "{samples}x, the one count set"
+            );
+        }
+    }
+    assert!(counts.contains(&4), "every device draws four");
+    let (bytes, held) = compositor.held_for_models();
+    assert!(
+        bytes > baseline.0,
+        "{bytes} held at {counts:?}, {} before",
+        baseline.0
+    );
+    assert!(held[0], "a surface depth");
+
+    // Drawn every tick, the targets stay.
+    for _ in 0..IDLE_TICKS + 5 {
+        reflecting(compositor);
+    }
+    assert_eq!(compositor.held_msaa(), (1, 1), "kept while drawn with");
+    // The surface buffer no longer drawn: its targets go, the layer's stay.
+    for _ in 0..IDLE_TICKS + 1 {
+        plain(compositor);
+    }
+    assert_eq!(compositor.held_msaa(), (1, 0), "the surface's let go");
+
+    // Anti-aliasing off: the multisampled targets go at once.
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
+    assert_eq!(compositor.held_msaa(), (0, 0), "no count's kept");
+    plain(compositor);
+    assert_eq!(
+        compositor.held_for_models(),
+        baseline,
+        "back to a plain draw's"
+    );
 }
 
 /// Two cubes turned about the view axis, so each shows slanted edges, and far enough

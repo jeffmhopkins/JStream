@@ -344,6 +344,23 @@ impl Image {
         chain
     }
 
+    /// About how many bytes the textures made for this image take besides its own: its
+    /// mip chains and their panoramas' blurred levels ([`texture_bytes`] each). For
+    /// the GPU memory log.
+    pub(crate) fn attached_bytes(&self) -> u64 {
+        let chains = self.mips.lock().unwrap_or_else(PoisonError::into_inner);
+        chains
+            .iter()
+            .map(|chain| {
+                texture_bytes(&chain.whole.0)
+                    + chain
+                        .blurred
+                        .get()
+                        .map_or(0, |blurred| texture_bytes(&blurred.whole.0))
+            })
+            .sum()
+    }
+
     /// How many times the image's mip chains were built in all, 0 without one.
     #[cfg(test)]
     pub(crate) fn mip_builds(&self) -> u64 {
@@ -1047,6 +1064,23 @@ fn f16_magnitude(value: f32) -> u16 {
         kept
     };
     rounded as u16
+}
+
+/// About how many bytes `texture` takes: each level and layer at its format's texel
+/// size (a block-compressed format's block size, per texel, which overstates it), times
+/// its samples.
+pub(crate) fn texture_bytes(texture: &wgpu::Texture) -> u64 {
+    let size = texture.size();
+    let texel = u64::from(texture.format().block_copy_size(None).unwrap_or(4));
+    let samples = u64::from(texture.sample_count());
+    (0..texture.mip_level_count())
+        .map(|level| {
+            let side = |n: u32| u64::from((n >> level).max(1));
+            side(size.width) * side(size.height) * u64::from(size.depth_or_array_layers)
+        })
+        .sum::<u64>()
+        * texel
+        * samples
 }
 
 #[cfg(test)]
