@@ -3443,10 +3443,15 @@ impl ModelRuntime {
     /// Sets the samples a model's layer is drawn with from now on (ADR-0242): the most
     /// no more than `samples` this device takes, 1 drawing it without anti-aliasing.
     /// Returns the count it draws with.
+    ///
+    /// The multisampled targets of the count before stay until the tick ends
+    /// ([`Self::trim`]), and go then only if the count set at its end is another: a
+    /// passing change, such as a probe's capture drawing its faces single-sampled in the
+    /// middle of a frame drawn at 4x, keeps them. Letting them go at once made every
+    /// frame with a capture make the scene pass's multisampled targets, and its surface
+    /// buffer's, again.
     pub(crate) fn set_samples(&mut self, gpu: &Gpu, samples: u32) -> u32 {
         self.samples = msaa::supported(gpu, samples);
-        // The targets of the count drawn with before are never drawn into again.
-        self.msaa.trim(self.now, u64::MAX, self.samples);
         self.samples
     }
 

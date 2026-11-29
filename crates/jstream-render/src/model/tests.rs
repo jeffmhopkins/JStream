@@ -4829,10 +4829,21 @@ fn turning_model_options_off_frees_their_targets() {
     }
     assert_eq!(compositor.held_msaa(), (1, 0), "the surface's let go");
 
-    // Anti-aliasing off: the multisampled targets go at once.
+    // Turned off and on again within a tick, as a probe's capture does: kept.
     assert_eq!(compositor.set_model_antialiasing(1), 1);
-    assert_eq!(compositor.held_msaa(), (0, 0), "no count's kept");
+    let last = *counts.last().expect("a count");
+    assert_eq!(compositor.set_model_antialiasing(last), last);
+    compositor.end_tick();
+    assert_eq!(
+        compositor.held_msaa(),
+        (1, 0),
+        "a passing change keeps them"
+    );
+
+    // Anti-aliasing off: the multisampled targets go as the tick ends.
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
     plain(compositor);
+    assert_eq!(compositor.held_msaa(), (0, 0), "no count's kept");
     assert_eq!(
         compositor.held_for_models(),
         baseline,
