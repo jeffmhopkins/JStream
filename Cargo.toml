@@ -125,6 +125,9 @@ libloading = { version = "0.9", default-features = false, features = ["std"] }
 # set before bind, which `std` can't do) and joins mDNS's group. Already in the tree under
 # tokio with the same `all` feature; no build script.
 socket2 = { version = "0.6", default-features = false, features = ["all"] }
+# The daemon's heap counters for perf runs (`heap-stats`, never in a shipped build): a
+# counting wrapper around the system allocator. MIT, no dependencies, no build script.
+stats_alloc = { version = "0.1", default-features = false }
 # WGSL parsing and validation for effect packs (`jstream-effects`). Pinned to wgpu's
 # exact version (ADR-0004), so it is the copy wgpu already brings in. `wgsl-in` is the
 # only feature: no back ends, no `std`-only extras.
