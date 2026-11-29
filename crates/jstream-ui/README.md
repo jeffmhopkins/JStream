@@ -1810,7 +1810,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   says senders show while receiving is on.
   The page's Receiving section says under the switch whether it receives, which sender is live and
   whether its audio is arriving (Receiving while its played frames grow between two
-  readings, No audio arriving once they stop, Waiting for audio before any arrive),
+  readings, No audio arriving once they stop, Waiting for audio before any arrive; a count lower than the reading before is a receiver that started again, so it reads Receiving),
   and the live sender's row shows the same. Its Statistics section, shown in a browser
   too, lists for each sender the receiver takes its sample rate, latency, lead, clock
   drift and its frames played, concealed, late and repeated and its restarts, then what

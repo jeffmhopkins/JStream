@@ -169,7 +169,7 @@ impl Nv12Converter {
             });
         }
         let params = params(color)?;
-        let bytes: Vec<u8> = params.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let bytes: &[u8] = bytemuck::cast_slice(&params);
         // Not `create_buffer_init`, which panics when the buffer can't be mapped, as on
         // a lost device: that is an error the caller recovers from.
         let size = (bytes.len() as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
@@ -185,7 +185,7 @@ impl Nv12Converter {
                 detail: format!("mapping the nv12 parameters: {err}"),
             })?
             .slice(..bytes.len())
-            .copy_from_slice(&bytes);
+            .copy_from_slice(bytes);
         buffer.unmap();
         let view = source.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {

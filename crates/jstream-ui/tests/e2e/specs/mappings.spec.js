@@ -41,6 +41,14 @@ test('the Mappings panel lists a channel and opens it', async ({ page, daemon })
   await expect(panel.getByText('No JTunnel sender is sending its state.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel.getByText('Click a Mod or another source to arm it')).toBeVisible();
+
+  // The hint's JTunnel settings… opens Settings on the JTunnel page.
+  await panel.getByRole('button', { name: 'JTunnel settings…' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings.getByRole('tab', { name: 'JTunnel', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(settings.getByRole('tabpanel')).toHaveAttribute('data-page', 'jtunnel');
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
 });
 
 test('naming a Mod makes its channel, and the Mappings tab shows it by name', async ({ page, daemon }) => {
