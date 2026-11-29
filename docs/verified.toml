@@ -1791,7 +1791,7 @@ stamp = { hash = "b3:4f0b3f117068e82b", by = "agent:claude@session_01E4Mb9bbGDC2
 stamp = { hash = "b3:cb2e88cc7f3f5138", by = "agent:mac-browser", note = "The README's macOS paragraph: the same executable in JStream.app/Contents/MacOS, the framework and its copies as helper apps in Contents/Frameworks, each process loading the framework and each subprocess entering the sandbox, built by build-browser-helper.sh and laid out by bundle-app.sh, no run path. Cargo.toml's description, summary and bin comment and main.rs's linux|macos main match it; ARCH's apps/* row and jstream-browser's purpose say the same. build.rs links libc++ on macOS for cef-dll-sys's loader and sandbox objects, which the README names. The ADR was renumbered 0156 to 0157 in this PR (number clash with #1521); every reference here says 0157." }
 
 ["CRATE-jstream-cast#purpose"."body"]
-stamp = { hash = "b3:9de4e7fc384f04f9", by = "agent:claude-cast", note = "New crate: each bullet re-read against frame.rs, session.rs, dnssd.rs and hls.rs (limits 64 KiB, 5 s ping, 15 s silence, 20 s start, 128-byte text, 128 labels, 256 records, playlist window and discontinuity tags)" }
+stamp = { hash = "b3:18bab0b751953c73", by = "agent:claude-cast", note = "Session bullet now says LOAD waits for set_media_ready; checked against session.rs load_if_ready and the_load_waits_for_the_media test" }
 
 ["CRATE-jstream-cast#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-cast"]
 stamp = { hash = "b3:5fda3f99a66e2cff", by = "agent:claude-cast", note = "New crate: each bullet re-read against frame.rs, session.rs, dnssd.rs and hls.rs (limits 64 KiB, 5 s ping, 15 s silence, 20 s start, 128-byte text, 128 labels, 256 records, playlist window and discontinuity tags)" }
@@ -1815,7 +1815,7 @@ stamp = { hash = "b3:80fa70d4a352ff49", by = "agent:claude-cast", note = "New cr
 stamp = { hash = "b3:18b8ff0b4c07fe51", by = "agent:claude-cast", note = "New crate: each bullet re-read against frame.rs, session.rs, dnssd.rs and hls.rs (limits 64 KiB, 5 s ping, 15 s silence, 20 s start, 128-byte text, 128 labels, 256 records, playlist window and discontinuity tags)" }
 
 ["CRATE-jstream-cast#purpose"."file:crates/jstream-cast/src/session.rs"]
-stamp = { hash = "b3:d691feca79882969", by = "agent:claude-cast", note = "New crate: each bullet re-read against frame.rs, session.rs, dnssd.rs and hls.rs (limits 64 KiB, 5 s ping, 15 s silence, 20 s start, 128-byte text, 128 labels, 256 records, playlist window and discontinuity tags)" }
+stamp = { hash = "b3:f7fc59301d1bdd3a", by = "agent:claude-cast", note = "Session bullet now says LOAD waits for set_media_ready; checked against session.rs load_if_ready and the_load_waits_for_the_media test" }
 
 ["CRATE-jstream-cli#design"."body"]
 stamp = { hash = "b3:6b139f7a258f08e0", by = "agent:claude-perf-suite", note = "The bench stays a protocol client; its design now names every call it uses (adding quality.probe and kind.list); scenario sources are made by its batch and cleaned up." }
@@ -3693,10 +3693,10 @@ stamp = { hash = "b3:09a7411e71101d50", by = "agent:f6b", note = "Edited for fmp
 stamp = { hash = "b3:523a9393f678362b", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["CRATE-jstream-outputs#cast"."body"]
-stamp = { hash = "b3:f96062a73a09a3ee", by = "agent:claude-cast", note = "New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
+stamp = { hash = "b3:ec511ed0b2bfa95a", by = "agent:claude-cast", note = "channel bullet now names set_media_ready, checked against CastLink::set_media_ready and the run loop's told_ready" }
 
 ["CRATE-jstream-outputs#cast"."dep:crates/jstream-cast/README.md#purpose"]
-stamp = { hash = "b3:9de4e7fc384f04f9", by = "agent:claude-cast", note = "New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
+stamp = { hash = "b3:18bab0b751953c73", by = "agent:claude-cast", note = "channel bullet now names set_media_ready, checked against CastLink::set_media_ready and the run loop's told_ready" }
 
 ["CRATE-jstream-outputs#cast"."dep:docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md"]
 stamp = { hash = "b3:2ccc3f8531437402", by = "agent:claude-cast", note = "New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
@@ -3705,7 +3705,7 @@ stamp = { hash = "b3:2ccc3f8531437402", by = "agent:claude-cast", note = "New se
 stamp = { hash = "b3:953a3f45353ce085", by = "agent:claude-cast", note = "New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
 
 ["CRATE-jstream-outputs#cast"."file:crates/jstream-outputs/src/cast/channel.rs"]
-stamp = { hash = "b3:ba2024fa17748c22", by = "agent:claude-cast", note = "New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
+stamp = { hash = "b3:3c03ec80d01164fe", by = "agent:claude-cast", note = "channel bullet now names set_media_ready, checked against CastLink::set_media_ready and the run loop's told_ready" }
 
 ["CRATE-jstream-outputs#cast"."file:crates/jstream-outputs/src/cast/discover.rs"]
 stamp = { hash = "b3:1f4cff9f76bf0892", by = "agent:claude-cast", note = "New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
@@ -3735,7 +3735,7 @@ stamp = { hash = "b3:32c488609c43c2cd", by = "agent:youtube-sign-in", note = "Re
 stamp = { hash = "b3:469e300ae477e5ef", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["CRATE-jstream-outputs#purpose"."file:crates/jstream-outputs/src/cast/channel.rs"]
-stamp = { hash = "b3:ba2024fa17748c22", by = "agent:claude-cast", note = "Purpose now names the cast module and its dependencies (jstream-cast, getrandom; dev serde_json), checked against Cargo.toml and src/cast/*; the rtmp and record text is unchanged" }
+stamp = { hash = "b3:3c03ec80d01164fe", by = "agent:claude-cast", note = "Only channel.rs changed (set_media_ready); purpose's text about the cast module still holds" }
 
 ["CRATE-jstream-outputs#purpose"."file:crates/jstream-outputs/src/cast/discover.rs"]
 stamp = { hash = "b3:1f4cff9f76bf0892", by = "agent:claude-cast", note = "Purpose now names the cast module and its dependencies (jstream-cast, getrandom; dev serde_json), checked against Cargo.toml and src/cast/*; the rtmp and record text is unchanged" }
@@ -8748,7 +8748,7 @@ stamp = { hash = "b3:878d25390985d2f5" }
 stamp = { hash = "b3:2f3fc59c1f8bf703" }
 
 ["FUZZ#targets"."file:fuzz/fuzz_targets/cast.rs"]
-stamp = { hash = "b3:fdd5e443c0550270", by = "agent:claude-cast", note = "Added the cast target's row: the control-channel stream through FrameReader into a Session, and parse_answer on the same bytes; checks encode/decode round trip, as cast.rs does" }
+stamp = { hash = "b3:37e7f401302d6d36", by = "agent:claude-cast", note = "cast target now marks the session media-ready before start so LOAD paths are reached; row still holds" }
 
 ["FUZZ#targets"."file:fuzz/fuzz_targets/collection_load.rs"]
 stamp = { hash = "b3:963074756596382b" }
@@ -9459,7 +9459,7 @@ stamp = { hash = "b3:b77a81b8a3ad4b9e", by = "agent:claude-cast", note = "New se
 stamp = { hash = "b3:2ccc3f8531437402", by = "agent:claude-cast", note = "New section: controls checked against cast/server.rs (bind, peer check, token, methods, Host, limits) and channel.rs (rustls ring, unchecked cert with signature check), and against ADR-0281's accepted points" }
 
 ["THREAT-MODEL#cast"."file:crates/jstream-outputs/src/cast/channel.rs"]
-stamp = { hash = "b3:ba2024fa17748c22", by = "agent:claude-cast", note = "New section: controls checked against cast/server.rs (bind, peer check, token, methods, Host, limits) and channel.rs (rustls ring, unchecked cert with signature check), and against ADR-0281's accepted points" }
+stamp = { hash = "b3:3c03ec80d01164fe", by = "agent:claude-cast", note = "channel.rs only gained the media-ready flag; the controls listed are unchanged" }
 
 ["THREAT-MODEL#cast"."file:crates/jstream-outputs/src/cast/discover.rs"]
 stamp = { hash = "b3:1f4cff9f76bf0892", by = "agent:claude-cast", note = "New section: controls checked against cast/server.rs (bind, peer check, token, methods, Host, limits) and channel.rs (rustls ring, unchecked cert with signature check), and against ADR-0281's accepted points" }

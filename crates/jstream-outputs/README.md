@@ -285,7 +285,8 @@ threads with blocking sockets, as the RTMP client does.
   certificate unchecked but verifies the handshake signature with it, sends the
   session's `CONNECT` and `LAUNCH`, and leaves a thread reading the channel in 250 ms
   slices, handing each message to the `Session`, ticking it, and writing what it
-  returns. The thread ends when the session ends, when the device closes or the channel
+  returns; `set_media_ready` passes on to the session that the stream has segments, so it
+  sends the `LOAD`. The thread ends when the session ends, when the device closes or the channel
   fails (`EndReason::Closed`), or on `stop`, which sends the session's `STOP` and
   `CLOSE`s and a TLS close before it joins. `state` is the session's state as last
   seen. A test runs the whole cast against a fake device: a TLS server with an `rcgen`

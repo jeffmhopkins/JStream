@@ -102,6 +102,7 @@ type Tls = StreamOwned<ClientConnection, TcpStream>;
 pub struct CastLink {
     state: Arc<Mutex<State>>,
     stop: Arc<AtomicBool>,
+    ready: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -114,16 +115,24 @@ impl CastLink {
         write_all(&mut tls, session.start(0)).map_err(|e| CastError::io("starting the cast", e))?;
         let state = Arc::new(Mutex::new(session.state().clone()));
         let stop = Arc::new(AtomicBool::new(false));
-        let (s, st) = (state.clone(), stop.clone());
+        let ready = Arc::new(AtomicBool::new(false));
+        let (s, st, r) = (state.clone(), stop.clone(), ready.clone());
         let thread = thread::Builder::new()
             .name("cast-channel".into())
-            .spawn(move || run(tls, session, epoch, &s, &st))
+            .spawn(move || run(tls, session, epoch, &s, &st, &r))
             .map_err(|e| CastError::io("starting the cast channel", e))?;
         Ok(Self {
             state,
             stop,
+            ready,
             thread: Some(thread),
         })
+    }
+
+    /// The stream has segments to play: the device is told to load it once its app is
+    /// up ([`Session::set_media_ready`]).
+    pub fn set_media_ready(&self) {
+        self.ready.store(true, Ordering::Relaxed);
     }
 
     /// Where the cast is.
@@ -184,7 +193,9 @@ fn run(
     epoch: Instant,
     state: &Mutex<State>,
     stop: &AtomicBool,
+    ready: &AtomicBool,
 ) {
+    let mut told_ready = false;
     let mut reader = FrameReader::new();
     let mut buf = [0u8; 16 * 1024];
     let now = || u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -244,7 +255,11 @@ fn run(
                 return;
             }
         }
-        let out = session.tick(now());
+        let mut out = session.tick(now());
+        if !told_ready && ready.load(Ordering::Relaxed) {
+            told_ready = true;
+            out.extend(session.set_media_ready());
+        }
         let wrote = write_all(&mut tls, out);
         publish(&session);
         if matches!(session.state(), State::Ended(_)) {
@@ -358,6 +373,7 @@ mod tests {
             },
         )
         .unwrap();
+        link.set_media_ready();
         let deadline = Instant::now() + Duration::from_secs(5);
         while link.state() != State::Playing && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));

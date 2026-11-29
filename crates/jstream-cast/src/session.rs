@@ -10,8 +10,9 @@
 //! 1. `CONNECT` to `receiver-0` (namespace `tp.connection`), then `LAUNCH` of the Default
 //!    Media Receiver (`receiver`).
 //! 2. A `RECEIVER_STATUS` that lists the app gives its `transportId` and `sessionId`. The
-//!    session sends `CONNECT` to the transport ID, then `LOAD` (`media`) with the stream's
-//!    URL as a live HLS stream of fMP4 segments.
+//!    session sends `CONNECT` to the transport ID, then, once
+//!    [`Session::set_media_ready`] says the stream has segments, `LOAD` (`media`) with the
+//!    stream's URL as a live HLS stream of fMP4 segments.
 //! 3. A `MEDIA_STATUS` that is `PLAYING` or `BUFFERING` means the device is showing it.
 //! 4. Both sides `PING` every 5 s (`tp.heartbeat`); a `PING` is answered with `PONG`. A
 //!    channel silent for [`SILENT_AFTER_MS`] has failed.
@@ -101,6 +102,7 @@ pub struct Session {
     transport: Option<String>,
     receiver_session: Option<String>,
     load_request: Option<u64>,
+    media_ready: bool,
     started_ms: u64,
     last_heard_ms: u64,
     last_ping_ms: u64,
@@ -116,6 +118,7 @@ impl Session {
             transport: None,
             receiver_session: None,
             load_request: None,
+            media_ready: false,
             started_ms: 0,
             last_heard_ms: 0,
             last_ping_ms: 0,
@@ -274,6 +277,26 @@ impl Session {
         self.transport = Some(transport.clone());
         self.receiver_session = session;
         self.state = State::Loading;
+        let mut out = vec![self.connect_to(&transport)];
+        out.extend(self.load_if_ready());
+        out
+    }
+
+    /// The stream has something to play: the `LOAD` goes out once the app is up. Until
+    /// this is called the session launches the app but holds the `LOAD`, so the device
+    /// doesn't fetch an empty playlist and give up.
+    pub fn set_media_ready(&mut self) -> Vec<CastMessage> {
+        self.media_ready = true;
+        self.load_if_ready()
+    }
+
+    fn load_if_ready(&mut self) -> Vec<CastMessage> {
+        let Some(transport) = self.transport.clone() else {
+            return Vec::new();
+        };
+        if !self.media_ready || self.load_request.is_some() || self.state != State::Loading {
+            return Vec::new();
+        }
         let request = self.request_id();
         self.load_request = Some(request);
         let load = json!({
@@ -290,10 +313,7 @@ impl Session {
                 "metadata": { "metadataType": 0, "title": self.config.title },
             },
         });
-        vec![
-            self.connect_to(&transport),
-            self.send(&transport, NS_MEDIA, &load),
-        ]
+        vec![self.send(&transport, NS_MEDIA, &load)]
     }
 
     fn on_media_status(&mut self, v: &Value) -> Vec<CastMessage> {
@@ -390,6 +410,7 @@ mod tests {
 
     fn playing() -> Session {
         let mut s = session();
+        s.set_media_ready();
         s.start(0);
         s.on_message(&status(DEFAULT_MEDIA_RECEIVER, "s-1"), 100);
         s.on_message(
@@ -406,6 +427,7 @@ mod tests {
     #[test]
     fn a_cast_connects_launches_and_loads() {
         let mut s = session();
+        assert!(s.set_media_ready().is_empty());
         let out = s.start(0);
         assert_eq!(out.len(), 2);
         assert_eq!(
@@ -447,6 +469,20 @@ mod tests {
     }
 
     #[test]
+    fn the_load_waits_for_the_media() {
+        let mut s = session();
+        s.start(0);
+        let out = s.on_message(&status(DEFAULT_MEDIA_RECEIVER, "s-1"), 100);
+        assert_eq!(out.len(), 1);
+        assert_eq!(body(&out[0])["type"], "CONNECT");
+        assert_eq!(s.state(), &State::Loading);
+        let out = s.set_media_ready();
+        assert_eq!(body(&out[0])["type"], "LOAD");
+        assert_eq!(out[0].destination, "web-5");
+        assert!(s.set_media_ready().is_empty());
+    }
+
+    #[test]
     fn pings_are_answered_and_sent() {
         let mut s = playing();
         let out = s.on_message(
@@ -470,6 +506,7 @@ mod tests {
     #[test]
     fn a_start_that_never_loads_times_out_and_stops_the_app() {
         let mut s = session();
+        s.set_media_ready();
         s.start(0);
         s.on_message(&status(DEFAULT_MEDIA_RECEIVER, "s-1"), 100);
         // Keep the channel alive so the start limit, not silence, ends it.
@@ -503,6 +540,7 @@ mod tests {
         );
 
         let mut s = session();
+        s.set_media_ready();
         s.start(0);
         s.on_message(&status(DEFAULT_MEDIA_RECEIVER, "s-1"), 10);
         // A failure for another request is not ours.

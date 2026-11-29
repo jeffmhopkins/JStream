@@ -22,6 +22,7 @@ fuzz_target!(|data: &[u8]| {
         url: "http://192.168.1.10:40000/t/live.m3u8".into(),
         title: "JStream".into(),
     });
+    session.set_media_ready();
     session.start(0);
     let mut reader = FrameReader::new();
     reader.push(data);

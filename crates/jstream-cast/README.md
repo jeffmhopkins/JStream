@@ -29,8 +29,9 @@ channel's JSON payloads.
   split anywhere and yields whole messages.
 - `session`: the sender's `Session`. `start` sends `CONNECT` and `LAUNCH` of the Default
   Media Receiver (`CC1AD845`); the `RECEIVER_STATUS` that lists the app gives its
-  transport ID, and the session sends `CONNECT` and `LOAD` of the stream URL there as a
-  `LIVE` HLS stream of fMP4 segments. `MEDIA_STATUS` `PLAYING` or `BUFFERING` is playing.
+  transport ID, and the session sends `CONNECT` there, then, once `set_media_ready` says
+  the stream has segments (so the device never fetches an empty playlist), `LOAD` of the
+  stream URL as a `LIVE` HLS stream of fMP4 segments. `MEDIA_STATUS` `PLAYING` or `BUFFERING` is playing.
   It answers `PING` with `PONG`, pings every 5 s, and fails a channel silent for 15 s, or
   a launch and load that take over 20 s. `stop` sends `STOP` for the receiver session and
   `CLOSE`. A cast also ends when the device closes the channel, when the launch or load
