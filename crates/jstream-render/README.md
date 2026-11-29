@@ -15,7 +15,7 @@ a single canvas.
 ## Purpose
 <!-- @section
 covers = ["crates/jstream-render/src/**", "crates/jstream-render/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md", "crates/jstream-platform/README.md#gpu-frames"]
+depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md", "crates/jstream-platform/README.md#gpu-frames"]
 -->
 
 One scene, composited on the GPU with wgpu
@@ -157,7 +157,9 @@ and calls this crate.
   and blended materials under half alpha discarded), and nothing without a camera.
   `draw_model_blended_depth(draw, target)` adds only the model's blended primitives, for
   a fully drawn model of a shared pass: its opaque and masked primitives are in the scene
-  depth that `blend_scene_depth` folds into the same target (ADR-0263 decision 5), less
+  depth that `blend_scene_depth` folds into the same target (ADR-0263 decision 5), and its
+  blended fragments at half alpha or more are in the view depth as a private layer's are
+  ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)), less
   the back faces of one-sided surfaces, which that pass discards
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
