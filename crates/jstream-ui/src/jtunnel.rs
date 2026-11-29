@@ -224,7 +224,8 @@ impl Arrival {
 }
 
 /// What `sender`'s stream is doing: receiving while its played frames grew since the
-/// reading before, quiet once they stop.
+/// reading before, quiet once they stop. Fewer than before means the receiver started
+/// again, so its count did too: that is a fresh start, and counts as receiving.
 pub fn arrival(readings: &Readings, sender: &str) -> Arrival {
     let Some(now) = &readings.now else {
         return Arrival::Off;
@@ -241,7 +242,8 @@ pub fn arrival(readings: &Readings, sender: &str) -> Arrival {
     };
     match readings.before.as_ref().and_then(find) {
         _ if played == 0 => Arrival::Waiting,
-        Some(earlier) if played <= earlier => Arrival::Quiet,
+        // Fewer than before: the receiver started again, and its count with it.
+        Some(earlier) if played == earlier => Arrival::Quiet,
         _ => Arrival::Receiving,
     }
 }
@@ -910,6 +912,13 @@ mod tests {
         assert_eq!(arrival(&readings, "Bitwig"), Arrival::Receiving);
         readings.push(Ok(Some(reading(vec![input("Bitwig", 100)]))));
         assert_eq!(arrival(&readings, "Bitwig"), Arrival::Quiet);
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 40)]))));
+        assert_eq!(
+            arrival(&readings, "Bitwig"),
+            Arrival::Receiving,
+            "a count that went down is a receiver that started again"
+        );
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 40)]))));
         readings.push(Err("gone".into()));
         assert_eq!(readings.problem.as_deref(), Some("gone"));
         assert_eq!(
