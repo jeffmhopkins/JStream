@@ -3450,7 +3450,7 @@ stamp = { hash = "b3:4aecbbb81dda49de", by = "agent:claude", note = "added OpusF
 stamp = { hash = "b3:7dd31a06cd2a7812", by = "agent:claude", note = "added OpusFrames to the contents and rusty-opus to what the crate depends on; checked against opus.rs (decode once in order, Skipped/Refused, new decoder on new stream/rate/frame length)" }
 
 ["CRATE-jstream-jtunnel#purpose"."file:crates/jstream-jtunnel/src/playout.rs"]
-stamp = { hash = "b3:765da9e1af00aa20", by = "agent:claude", note = "Re-read after cargo fmt and clippy fixes only (map instead of filter_map, allow reason); the section's claims still hold." }
+stamp = { hash = "b3:662ae2af3f4aea1f", by = "agent:claude", note = "Re-read against playout.rs: Playout's room (lead plus 100 ms in the stream's frames, 64 to 4096, grown at stream start or lead change, never shrunk), slew, snap and restart rules, and the jitter soak test (its sender now a struct) all hold." }
 
 ["CRATE-jstream-jtunnel#purpose"."file:crates/jstream-jtunnel/src/seq.rs"]
 stamp = { hash = "b3:3f73e066c99b1fda", by = "agent:claude", note = "New crate: re-read against src (wire v2 parse/write matching JTunnel's protocol.cpp checks, trailing bytes ignored, events/raw_events, decode_pcm24, golden-bytes test from JTunnel's C++ writer, SysexAssembler, SeqTracker 64-frame window and restart rule, dnssd query/announcements/Directory 35 s forget) and tests/no_alloc.rs" }

@@ -639,26 +639,29 @@ mod tests {
         }
     }
 
+    /// A simulated sender and the path its frames take.
+    struct Sender {
+        rate: u32,
+        frame_samples: u16,
+        drift_ppm: f64,
+        jitter_ms: f64,
+        spike_ms: f64,
+    }
+
     /// One soak: `seconds` of a sender at `rate` in frames of `frame_samples`, its clock
     /// `drift_ppm` fast, over a path of 2 ms plus up to `jitter_ms` of jitter (and one
     /// frame in a hundred up to `spike_ms` late), each frame sent twice as JTunnel's
     /// redundancy does (again with the next frame), against a lead of `lead_ms`. The
     /// receiver plays out on every arrival and at least every millisecond. Gives the
     /// stats, and the largest step between one frame's time and the next's end, in ns.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one soak's whole description, named at each call"
-    )]
-    fn soak(
-        rate: u32,
-        frame_samples: u16,
-        drift_ppm: f64,
-        jitter_ms: f64,
-        spike_ms: f64,
-        lead_ms: u64,
-        seconds: u64,
-        seed: u64,
-    ) -> (PlayoutStats, u64, usize) {
+    fn soak(sender: Sender, lead_ms: u64, seconds: u64, seed: u64) -> (PlayoutStats, u64, usize) {
+        let Sender {
+            rate,
+            frame_samples,
+            drift_ppm,
+            jitter_ms,
+            spike_ms,
+        } = sender;
         let mut rng = Lcg(seed);
         let frame_s = f64::from(frame_samples) / f64::from(rate);
         let frames = (seconds as f64 / frame_s) as u64;
@@ -748,16 +751,14 @@ mod tests {
             // the room it takes, not for more jitter.
             let jitter = 0.6 * lead.min(40) as f64;
             let spike = 0.85 * lead.min(40) as f64;
-            let (stats, step, capacity) = soak(
+            let sender = Sender {
                 rate,
-                frame,
-                drift,
-                jitter,
-                spike,
-                lead,
-                40,
-                0x5eed + i as u64,
-            );
+                frame_samples: frame,
+                drift_ppm: drift,
+                jitter_ms: jitter,
+                spike_ms: spike,
+            };
+            let (stats, step, capacity) = soak(sender, lead, 40, 0x5eed + i as u64);
             let ctx = format!("{rate} Hz, {frame} samples, {lead} ms lead: {stats:?}");
             assert_eq!(stats.concealed, 0, "{ctx}");
             assert_eq!(stats.late, 0, "{ctx}");
