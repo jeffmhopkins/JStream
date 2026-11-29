@@ -7227,7 +7227,7 @@ stamp = { hash = "b3:ca366d88e9bbe2fc", by = "agent:ui-design", note = "#1590 re
 stamp = { hash = "b3:b9ddc525356c79e5", by = "agent:automation-thread", note = "New Automation bullet: automation::drivers and what each row reaches, in_scene/of_item, the tab, DrivenBy, the Sources badge, open's jumps, Bypass and × through mapping_index, saved_fields.rs; Mappings bullet's Bypass now covers value bindings (enabled_of/set_enabled)" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/automation.rs"]
-stamp = { hash = "b3:3e46076503f3ee83", by = "agent:automation-thread", note = "New Automation bullet: automation::drivers and what each row reaches, in_scene/of_item, the tab, DrivenBy, the Sources badge, open's jumps, Bypass and × through mapping_index, saved_fields.rs; Mappings bullet's Bypass now covers value bindings (enabled_of/set_enabled)" }
+stamp = { hash = "b3:cba1aeedc1a01ab6", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/bindings.rs"]
 stamp = { hash = "b3:a1522a5c39a7a3bf", by = "agent:mappings-thread", note = "Re-read: the design choices hold; the data trigger form reuses the trigger-new layout and the When::Midi path to bindings, Learn polls notes beside controls, and no new dependency or context was added" }
@@ -7329,7 +7329,7 @@ stamp = { hash = "b3:35e11517d233dcc1", by = "agent:jtunnel-discovery", note = "
 stamp = { hash = "b3:b0fabe46ab68dffb" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/mapping_index.rs"]
-stamp = { hash = "b3:aeb5e2c63296cad3", by = "agent:automation-thread", note = "New Automation bullet: automation::drivers and what each row reaches, in_scene/of_item, the tab, DrivenBy, the Sources badge, open's jumps, Bypass and × through mapping_index, saved_fields.rs; Mappings bullet's Bypass now covers value bindings (enabled_of/set_enabled)" }
+stamp = { hash = "b3:78c33cedc3f20555", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/menu.rs"]
 stamp = { hash = "b3:dc0d2acec7063c0f", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): the workspace bullet's bands and the chrome.rs bullet hold beside the train's design text; re-read. | kept from the merged side: Re-read: a new Design bullet explains chrome.rs (window contextmenu swallow, chrome::swallow, TEXT, selectstart and the captured pointerdown clear, Menus::open leaving text fields to the browser)." }
@@ -7512,7 +7512,7 @@ stamp = { hash = "b3:6214130ac830b4e0", by = "agent:show-integrator", note = "Th
 stamp = { hash = "b3:e2c9e85a96b616ae", by = "agent:claude", note = "the Failed/Partial badge is now SourceProblemBadge, boxed, and the notes are boxed views; the design text still holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:a4b9da6492158060", by = "agent:claude", note = "the Failed/Partial badge is now SourceProblemBadge, boxed, and the notes are boxed views; the design text still holds | merge: main's #1875 added the row's automation badge next to this branch's problem badge in sources.rs, and the Automation rules in style.css; this branch's design lines, now naming OB-14 and IN-14, still hold | kept from the merged side: New Automation bullet: automation::drivers and what each row reaches, in_scene/of_item, the tab, DrivenBy, the Sources badge, open's jumps, Bypass and × through mapping_index, saved_fields.rs; Mappings bullet's Bypass now covers value bindings (enabled_of/set_enabled)" }
+stamp = { hash = "b3:fa6ae0bfc4ca6844", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/stats.rs"]
 stamp = { hash = "b3:39b2900e7da4d722", by = "agent:recordings-thread", note = "the Outputs panel now keeps each row's recording_file and recordings_folder from output.status and the active event; added that an empty folder names the reported folder (own_folder) and a running recording shows its file (describe_row)" }
@@ -7602,7 +7602,7 @@ stamp = { hash = "b3:ca366d88e9bbe2fc", by = "agent:ui-design", note = "#1590 re
 stamp = { hash = "b3:b9ddc525356c79e5", by = "agent:automation-thread", note = "Contents now name the Mappings panel's Automation tab and the Inspector's Automation section (panels/automation.rs over automation.rs) and the saved_fields.rs test; app.rs provides ShowMotion, sources is pub(crate) for page_api_grant; the rest still holds" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/automation.rs"]
-stamp = { hash = "b3:3e46076503f3ee83", by = "agent:automation-thread", note = "Contents now name the Mappings panel's Automation tab and the Inspector's Automation section (panels/automation.rs over automation.rs) and the saved_fields.rs test; app.rs provides ShowMotion, sources is pub(crate) for page_api_grant; the rest still holds" }
+stamp = { hash = "b3:cba1aeedc1a01ab6", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/bindings.rs"]
 stamp = { hash = "b3:a1522a5c39a7a3bf", by = "agent:mappings-thread", note = "Re-read against this change: the Keys and MIDI triggers bullet now names DataPreset, data_trigger, DataTriggerForm and Learn hearing notes (midi.last_notes); the Mappings bullet says readers lists an overriding keyframe's every row and rows lists each key once; map_control's key wording matches ADR-0208" }
@@ -7704,7 +7704,7 @@ stamp = { hash = "b3:35e11517d233dcc1", by = "agent:jtunnel-discovery", note = "
 stamp = { hash = "b3:b0fabe46ab68dffb" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/mapping_index.rs"]
-stamp = { hash = "b3:aeb5e2c63296cad3", by = "agent:automation-thread", note = "Contents now name the Mappings panel's Automation tab and the Inspector's Automation section (panels/automation.rs over automation.rs) and the saved_fields.rs test; app.rs provides ShowMotion, sources is pub(crate) for page_api_grant; the rest still holds" }
+stamp = { hash = "b3:78c33cedc3f20555", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/menu.rs"]
 stamp = { hash = "b3:dc0d2acec7063c0f", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): the Dock bullet combines the bands with the train's Show layout; the Workspace bullet combines the ResizeObserver with the Show panel's Run view; the Menus bullet adds chrome.rs after the train's Keys and MIDI triggers bullet. | kept from the merged side: Re-read: the Menus bullet now lists chrome.rs; app.rs installs it, lib.rs declares it, tree.rs's tool bar and dialog.rs swallow with it." }
@@ -7887,7 +7887,7 @@ stamp = { hash = "b3:6214130ac830b4e0", by = "agent:show-integrator", note = "Th
 stamp = { hash = "b3:e2c9e85a96b616ae", by = "agent:claude", note = "the problem badge became its own component and the notes are boxed; behaviour unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:a4b9da6492158060", by = "agent:claude", note = "the problem badge became its own component and the notes are boxed; behaviour unchanged | merge: main's #1875 added crate::automation and the Inspector's Automation section; the README now points this branch's badge and note at OB-14 and IN-14 | kept from the merged side: Contents now name the Mappings panel's Automation tab and the Inspector's Automation section (panels/automation.rs over automation.rs) and the saved_fields.rs test; app.rs provides ShowMotion, sources is pub(crate) for page_api_grant; the rest still holds" }
+stamp = { hash = "b3:fa6ae0bfc4ca6844", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/stats.rs"]
 stamp = { hash = "b3:39b2900e7da4d722", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
@@ -9783,10 +9783,10 @@ stamp = { hash = "b3:edde735d5c38ca89", by = "agent:claude", note = "Re-read in 
 stamp = { hash = "b3:bbeaabf5c3b4b95b", by = "agent:automation-thread", note = "New MP-04 Automation tab and what it lists; covers now include automation.rs, panels/automation.rs and saved_fields.rs; MP-01's bypass now reaches value bindings too" }
 
 ["UI-FEATURES#mappings"."file:crates/jstream-ui/src/automation.rs"]
-stamp = { hash = "b3:3e46076503f3ee83", by = "agent:automation-thread", note = "New MP-04 Automation tab and what it lists; covers now include automation.rs, panels/automation.rs and saved_fields.rs; MP-01's bypass now reaches value bindings too" }
+stamp = { hash = "b3:cba1aeedc1a01ab6", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["UI-FEATURES#mappings"."file:crates/jstream-ui/src/mapping_index.rs"]
-stamp = { hash = "b3:aeb5e2c63296cad3", by = "agent:automation-thread", note = "New MP-04 Automation tab and what it lists; covers now include automation.rs, panels/automation.rs and saved_fields.rs; MP-01's bypass now reaches value bindings too" }
+stamp = { hash = "b3:78c33cedc3f20555", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["UI-FEATURES#mappings"."file:crates/jstream-ui/src/panels/automation.rs"]
 stamp = { hash = "b3:060da727bd6ac205", by = "agent:automation-thread", note = "New MP-04 Automation tab and what it lists; covers now include automation.rs, panels/automation.rs and saved_fields.rs; MP-01's bypass now reaches value bindings too" }
@@ -9822,7 +9822,7 @@ stamp = { hash = "b3:fdff8cf70fd98907", by = "agent:claude", note = "Added OB-13
 stamp = { hash = "b3:2b7aa2fc5f25f12a", by = "agent:scene-folders", note = "Re-read: labels.rs gained a TimelineInfo literal field and store.rs plan_summary a sequence count; the objects rows describe neither; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/sources.rs"]
-stamp = { hash = "b3:a4b9da6492158060", by = "agent:claude", note = "the Sources badge is a component of its own; OB-13 unchanged | merge: main's #1875 took OB-13 for the automation badge, so this branch's Failed and Partial badge row is now OB-14; both badges sit on the row side by side in sources.rs | kept from the merged side: New OB-13: the bolt badge on a driven item's row with each driver in its tooltip, as sources.rs draws it with auto_tip" }
+stamp = { hash = "b3:fa6ae0bfc4ca6844", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["UI-FEATURES#objects"."file:crates/jstream-ui/src/panels/tree.rs"]
 stamp = { hash = "b3:c4c082d984b5bb6d", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): re-read against style.css with the train's rules plus this branch's user-select list (with a[href], .settings-error, .toast, .about-facts dd), the flush .dropdown and the .new-band strip; nothing in this section changes. | kept from the merged side: Re-read against style.css: the change turns user-select off on body and back on for text fields and readable text, stretches .top-menu to the bar's height and hangs .dropdown flush under it with square top corners; nothing in this section changes." }
