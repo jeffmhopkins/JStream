@@ -195,7 +195,7 @@ stamp = { hash = "b3:4dd2ed0785be217e" }
 stamp = { hash = "b3:97b1d6f51853aa49", by = "agent:mac1", note = "added the macOS paragraph (IOSurface wrap, release ordered by a shared event signalled after the reading submit, planar encode targets next); covers now include the macOS gpu module and ADR-0063" }
 
 ["ARCH#gpu-pipeline"."dep:docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
-stamp = { hash = "b3:9f20272c470cc8cf", by = "agent:claude-reflections", note = "3D scene pass paragraph: a screen-space reflection no longer keeps a model's layer; the shared pass writes the surface buffer (ADR-0263); rest unchanged" }
+stamp = { hash = "b3:310bee3927d06b1c", by = "agent:claude-reflections", note = "Only ADR-0263 Consequences gained a sentence (review N2): a probe face captures a model kept out of the scene pass without its item filter or non-normal blend. This section's account of the shared pass, surface buffer, mirror and probes still holds; earlier: this branch's rework plus the #1871, #1857 and #1864 merges and the spare depth's aging." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-platform-macos/src/gpu/metal.rs"]
 stamp = { hash = "b3:b676ec6be77fb1b6", by = "agent:aa-thread", note = "Edited the 3D model paragraph: drawn multisampled with the switches' samples, resolved before filters, 4 until set (ADR-0242); re-read the Windows path, model and depth parts against render's model/msaa.rs, gpu.rs and the platform device features change." }
@@ -2619,7 +2619,7 @@ stamp = { hash = "b3:e29de3cf1d63fcb3", by = "agent:claude-settings", note = "Th
 stamp = { hash = "b3:c802a93fc0f13af0", by = "agent:3d-groups", note = "Dependency jstream-protocol#geometry reworded how GroupPose writes angles back (B1); the snapshot section's 3D groups sentence holds." }
 
 ["CRATE-jstream-core#snapshots"."dep:docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
-stamp = { hash = "b3:9f20272c470cc8cf", by = "agent:claude-reflections", note = "Re-read the shared-pass, surface-buffer, floor-mirror and probe paragraphs against ADR-0263: reflecting models share and the pass writes GpuKey::Surface (shared_surface, seed_surface); the mirror's sharing models are drawn in draw_mirrored_shared; probe faces draw every model in one shared pass; ProbeModel is gone" }
+stamp = { hash = "b3:310bee3927d06b1c", by = "agent:claude-reflections", note = "Only ADR-0263 Consequences gained a sentence (review N2): a probe face captures a model kept out of the scene pass without its item filter or non-normal blend. This section's account of the shared pass, surface buffer, mirror and probes still holds; earlier: this branch's rework plus the #1871, #1857 and #1864 merges and the spare depth's aging." }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/audio_sources.rs"]
 stamp = { hash = "b3:3a4b70d1f92163a7", by = "agent:claude-audio-picker", note = "Audio sources: an audio_input with a device records Input, desktop_audio with a device records OutputLoopback, without one DefaultOutputLoopback; edited" }
@@ -5361,7 +5361,7 @@ stamp = { hash = "b3:24c0e2f735f7e770" }
 stamp = { hash = "b3:4dd2ed0785be217e" }
 
 ["CRATE-jstream-render#design"."dep:docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
-stamp = { hash = "b3:9f20272c470cc8cf", by = "agent:claude-reflections", note = "Added draw_shared_models_over_with_surface, seed_surface (fs_depth), the item.opacity.y no-surface flag, the additive-with-surface pipeline in the resource table, and the two-size scene depth cache; ADR links now ADR-0263" }
+stamp = { hash = "b3:310bee3927d06b1c", by = "agent:claude-reflections", note = "Only ADR-0263 Consequences gained a sentence (review N2): a probe face captures a model kept out of the scene pass without its item filter or non-normal blend. This section's account of the shared pass, surface buffer, mirror and probes still holds; earlier: this branch's rework plus the #1871, #1857 and #1864 merges and the spare depth's aging." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/blend.rs"]
 stamp = { hash = "b3:707dce782a77152e", by = "agent:grok", note = "Re-read the composite depth paragraph. Occluders draw first via fs_model, which tests and optionally writes the view-depth texel; blended and additive models only test. The cube/rod test is named." }
@@ -6165,7 +6165,7 @@ stamp = { hash = "b3:af178dd41ff64ab0" }
 stamp = { hash = "b3:ce2e7fda649ee5f2", by = "agent:ui-parity", note = "Re-read against #749: the extent is described (Image::extent / set_extent in image.rs, ResourceCache::set_extent in cache.rs, compositor.rs placing by it, the tests.rs pixel test); crops, a legacy scale and a fit mode's aspect count in the extent and the texture is sampled across it; depends_on names ADR-0073. The wave/m1-4 merge changed nothing in this crate." }
 
 ["CRATE-jstream-render#purpose"."dep:docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
-stamp = { hash = "b3:9f20272c470cc8cf", by = "agent:claude-reflections", note = "Model bullet still holds: sharing models skip their layers (ADR-0263 now), one that keeps its layer is tested at composite; only the ADR link changed" }
+stamp = { hash = "b3:310bee3927d06b1c", by = "agent:claude-reflections", note = "Only ADR-0263 Consequences gained a sentence (review N2): a probe face captures a model kept out of the scene pass without its item filter or non-normal blend. This section's account of the shared pass, surface buffer, mirror and probes still holds; earlier: this branch's rework plus the #1871, #1857 and #1864 merges and the spare depth's aging." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/Cargo.toml"]
 stamp = { hash = "b3:d8980baa4f07826b", by = "agent:effects-perf", note = "Re-read against three depth-aware shaders doing less work per pixel and a new [[bench]] in Cargo.toml: the scene, placement, view depth, cache and device descriptions here are about what is drawn, which is the same (the view depth is still 1/w in red, read by the same kinds). No public API changed." }
