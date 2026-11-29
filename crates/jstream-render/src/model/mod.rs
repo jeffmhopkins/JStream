@@ -506,11 +506,13 @@ fn linear_to_srgb(c: f32) -> f32 {
     }
 }
 
-/// `values` as the bytes of a uniform, on the stack.
 /// A shared scene pass's steps recorded into one command buffer, submitted together
 /// ([`ModelRuntime::begin_batch`]): one submit for the pass rather than one a step.
 struct Batch {
-    encoder: wgpu::CommandEncoder,
+    /// Made on its first step: every encoder the device makes stays in its pool, each
+    /// holding the most commands it once recorded (#1916), so a pass with no steps, or
+    /// a batch cut short by a draw of its own, makes none.
+    encoder: Option<wgpu::CommandEncoder>,
     /// The frame uniform's slots its steps took, after slot 0.
     used: u32,
     /// Each model whose materials a step wrote, by upload, with what it wrote
@@ -519,16 +521,32 @@ struct Batch {
 }
 
 impl Batch {
-    fn new(gpu: &Gpu) -> Self {
+    fn new() -> Self {
         Self {
-            encoder: gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("jstream-render-model-shared"),
-                }),
+            encoder: None,
             used: 0,
             written: Vec::new(),
         }
+    }
+
+    /// The batch's encoder, made now if no step has recorded into it yet.
+    fn encoder(&mut self, gpu: &Gpu) -> &mut wgpu::CommandEncoder {
+        self.encoder.get_or_insert_with(|| {
+            gpu.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("jstream-render-model-shared"),
+                })
+        })
+    }
+
+    /// Submits what it holds, if anything, and empties it for the steps after. The
+    /// caller holds the submit lock.
+    fn submit(&mut self, gpu: &Gpu) {
+        if let Some(encoder) = self.encoder.take() {
+            gpu.submit_work(encoder.finish());
+        }
+        self.used = 0;
+        self.written.clear();
     }
 
     /// Whether a step of the model uploaded as `model` that writes `written` would
@@ -564,6 +582,7 @@ fn written_materials(
     hasher.finish()
 }
 
+/// `values` as the bytes of a uniform, on the stack.
 fn material_bytes(values: &[f32; MATERIAL_VALUES]) -> [u8; MATERIAL_VALUES * 4] {
     bytemuck::cast(*values)
 }
@@ -2660,17 +2679,17 @@ impl ModelRuntime {
     /// rather than one submit each. Any other draw submits what the batch holds first.
     pub(crate) fn begin_batch(&mut self, gpu: &Gpu) {
         self.end_batch(gpu);
-        self.batch = Some(Batch::new(gpu));
+        self.batch = Some(Batch::new());
     }
 
     /// Submits what the open batch holds and closes it.
     pub(crate) fn end_batch(&mut self, gpu: &Gpu) {
-        if let Some(batch) = self.batch.take()
-            && batch.used > 0
+        if let Some(mut batch) = self.batch.take()
+            && batch.encoder.is_some()
         {
             let lock = gpu.submit.clone();
             let submitting = lock.lock();
-            gpu.submit_work(batch.encoder.finish());
+            batch.submit(gpu);
             drop(submitting);
         }
     }
@@ -2996,10 +3015,10 @@ impl ModelRuntime {
         // whole batch runs. Any other draw submits on its own, after the batch.
         let mut batch = self.batch.take();
         if share.is_none()
-            && let Some(open) = batch.take()
+            && let Some(mut open) = batch.take()
         {
-            gpu.submit_work(open.encoder.finish());
-            self.batch = Some(Batch::new(gpu));
+            open.submit(gpu);
+            self.batch = Some(open);
         }
         let slot = match batch.as_mut() {
             Some(open) => {
@@ -3007,8 +3026,7 @@ impl ModelRuntime {
                 if open.used + 1 >= FRAME_SLOTS as u32
                     || open.conflicts(draw.model.identity(), written)
                 {
-                    let full = std::mem::replace(open, Batch::new(gpu));
-                    gpu.submit_work(full.encoder.finish());
+                    open.submit(gpu);
                 }
                 open.used += 1;
                 open.written.push((draw.model.identity(), written));
@@ -3065,7 +3083,7 @@ impl ModelRuntime {
         }
         let mut own = None;
         let encoder = match batch.as_mut() {
-            Some(open) => &mut open.encoder,
+            Some(open) => open.encoder(gpu),
             None => own.insert(gpu.device.create_command_encoder(
                 &wgpu::CommandEncoderDescriptor {
                     label: Some("jstream-render-model"),
