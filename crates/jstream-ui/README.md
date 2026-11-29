@@ -435,7 +435,7 @@ Contents ([Design](#design) explains the choices):
   `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), and a 3D
   edge smoothing select (Off, FXAA or Temporal (TAA), `model_post_antialiasing`, sent with
   `model_post_antialiasing`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
-  [ADR-0277](../../docs/adr/0277-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)) and a Temporal history select (Least ghosting 70%, Responsive 80%, Balanced 90% or Smoothest
+  [ADR-0280](../../docs/adr/0280-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)) and a Temporal history select (Least ghosting 70%, Responsive 80%, Balanced 90% or Smoothest
   95%, `history_label`,
   disabled unless the smoothing is Temporal, sent with `model_temporal_history`), then
   a "3D model limits" group of four selects (`Limit`, since 0.207): Model memory (256 MB

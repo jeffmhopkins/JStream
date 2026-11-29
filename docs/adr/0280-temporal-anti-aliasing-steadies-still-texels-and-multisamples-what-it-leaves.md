@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0277"
+id = "ADR-0280"
 title = "Temporal anti-aliasing steadies still texels and multisamples what it leaves"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0277: Temporal anti-aliasing steadies still texels and multisamples what it leaves
+# ADR-0280: Temporal anti-aliasing steadies still texels and multisamples what it leaves
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
@@ -29,7 +29,11 @@ but showed two gaps:
   the temporal pass doesn't reach, so 1 sample with `temporal` looked like 1 sample with
   nothing.
 
-This record restates ADR-0266 in full, changing decisions 2 and 5 and adding 6, and
+Review of the merge train that carried ADR-0266 also noted that a model the shared pass
+leaves out while it is off its target would, coming back, read the history in place (no
+motion), which decision 6 below would keep most of.
+
+This record restates ADR-0266 in full, changing decisions 2, 4 and 5 and adding 6, and
 supersedes it.
 
 <a id="decision"></a>
@@ -56,8 +60,10 @@ supersedes it.
    (`Rg16Float`) from the model's clip transform this frame and the one before, both
    without the offset. The transform before is kept for each model by its place in the
    pass, the model and the target, and forgotten 600 temporal passes after it was last
-   used. A model drawn for the first time, or not on its target's pass before, has no
-   motion. A texel no model drew takes a
+   used. A model drawn for the first time, or not on its target's pass before (a model
+   the shared pass left out, off its target), keeps no history at its texels this frame:
+   its transform before is given as one far off the picture, so its texels' history lies
+   outside it. A texel no model drew takes a
    neighbour's motion, so a silhouette's edge moves with its model; one with no model
    near it keeps no history.
 5. **History and ghosting.** Each target keeps two pictures of its history, read and
@@ -85,7 +91,8 @@ supersedes it.
   join over a few frames. A still scene stays still
   (`a_still_scene_under_the_temporal_pass_does_not_shimmer`: 338 of a test scene's
   texels flickered a frame before decision 6, none after, at 90% and 70%), and a lone
-  model under `temporal` is smoothed by its samples.
+  model under `temporal` is smoothed by its samples. A model back on its target starts
+  its texels again (`a_model_back_on_its_target_starts_its_texels_again`).
 - **Harder:** a fast-moving edge is smoothed less than a still one. Something that
   changes with no motion (a card's texture on a model, an animated material) shows a
   little of its last frames, and, standing still, more of them than before: within the

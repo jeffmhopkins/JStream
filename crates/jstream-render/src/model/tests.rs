@@ -5395,7 +5395,7 @@ fn a_temporal_target_skipped_a_while_starts_again() {
     assert_eq!(compositor.temporal_models_moving(), 1, "and moves again");
 }
 
-/// ADR-0277: a still scene under the temporal pass settles and stays settled: once its
+/// ADR-0280: a still scene under the temporal pass settles and stays settled: once its
 /// history has filled, no texel changes by more than 8 levels from one frame to the
 /// next, though each frame's samples move (before the still texels' rule, 338 of the
 /// edges' texels flickered a frame).
@@ -5473,4 +5473,52 @@ fn a_still_scene_under_the_temporal_pass_does_not_shimmer() {
             "at {history}%, settled texels change by more than 8 levels"
         );
     }
+}
+
+/// ADR-0280: a model left out of its target's passes a while (off the target, as the
+/// shared pass leaves such a model out) keeps no history at its texels when it comes
+/// back, though its target's history carries on: a still texel keeps most of its
+/// history, and no motion would read it in place.
+#[test]
+fn a_model_back_on_its_target_starts_its_texels_again() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor.set_model_antialiasing(1);
+    compositor.set_model_post_antialiasing(crate::PostAntialiasing::Temporal { history: 90 });
+    let pair = turned_pair(&cube, camera);
+    let tick = |compositor: &mut Compositor, models: &[SharedModel<'_>]| {
+        compositor
+            .draw_shared_models_over(&layer, models)
+            .expect("the scene draws");
+        compositor.end_tick();
+    };
+    tick(compositor, &pair);
+    assert_eq!(compositor.temporal_models_unseen(), 2, "both are new");
+    for _ in 0..3 {
+        tick(compositor, &pair);
+    }
+    assert_eq!(compositor.temporal_models_unseen(), 0);
+    // The second cube is left out two ticks, then drawn again.
+    for _ in 0..2 {
+        tick(compositor, &pair[..1]);
+    }
+    let restarts = compositor.temporal_restarts();
+    tick(compositor, &pair);
+    assert_eq!(
+        compositor.temporal_restarts(),
+        restarts,
+        "the history carries on"
+    );
+    assert_eq!(
+        compositor.temporal_models_unseen(),
+        1,
+        "the cube back starts its texels again"
+    );
+    tick(compositor, &pair);
+    assert_eq!(compositor.temporal_models_unseen(), 0, "then it carries on");
 }
