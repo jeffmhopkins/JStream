@@ -1,7 +1,9 @@
 //! Holding a stream's frames until they're due, in order.
 //!
-//! Frames arrive early, late, twice (redundancy) or never. [`Playout`] keeps the next 64
-//! by sequence number, and gives them back in order once each is due: the time its last
+//! Frames arrive early, late, twice (redundancy) or never. [`Playout`] keeps the frames
+//! ahead of the next one due by sequence number, in room for the lead and
+//! [`HEADROOM_NS`] more of the stream's frames (at least [`SLOTS`]), and gives them back
+//! in order once each is due: the time its last
 //! sample arrives with no jitter (from [`SenderClock`]) plus the stream's lead, the
 //! buffer that covers jitter. A frame not here when it is due is given back concealed
 //! (silent) and counted lost, and one that arrives after its turn is dropped and counted
@@ -15,8 +17,18 @@ use crate::wire::{
     MAX_FRAME_SAMPLES,
 };
 
-/// Frames the playout holds ahead of the next one due.
+/// The fewest frames the playout holds ahead of the next one due.
 pub const SLOTS: usize = 64;
+/// The most: room for the longest lead a source takes (500 ms) and the headroom in the
+/// shortest frames a sender may send (96 PCM samples at 384 kHz, a quarter of a
+/// millisecond).
+pub const MAX_SLOTS: usize = 4096;
+/// How much more than the lead the playout has room for: what a frame may arrive ahead
+/// of the clock estimate's floor while that estimate settles, and a sender's bursts. A
+/// frame beyond the room is taken as the stream outrunning the playout, and the frames
+/// it skips are concealed, so the room must cover the lead in the stream's own frames:
+/// 64 frames are 64 ms of PCM at 96 kHz, less than a 40 ms lead with jitter on top.
+pub const HEADROOM_NS: u64 = 100_000_000;
 const MAX_SAMPLES: usize = MAX_FRAME_SAMPLES as usize * CHANNELS as usize;
 
 #[derive(Clone, Copy, Debug)]
@@ -170,9 +182,50 @@ impl Playout {
         }
     }
 
-    /// Changes the lead, as an automatic buffer does after a dropout.
+    /// Changes the lead, as an automatic buffer does after a dropout, making room for it
+    /// in the stream's frames.
     pub fn set_lead_ns(&mut self, lead_ns: u64) {
         self.lead_ns = lead_ns;
+        self.make_room();
+    }
+
+    /// How many frames the playout holds ahead of the next one due.
+    #[must_use]
+    pub fn capacity(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// The frames the lead and [`HEADROOM_NS`] take in this stream's frames, within
+    /// [`SLOTS`] and [`MAX_SLOTS`].
+    fn room(&self) -> usize {
+        let frame_ns = self.frame_samples as f64 / f64::from(self.sample_rate.max(1)) * 1e9;
+        let span = (self.lead_ns + HEADROOM_NS) as f64;
+        let frames = (span / frame_ns.max(1.0)).ceil() as usize + 2;
+        frames.clamp(SLOTS, MAX_SLOTS)
+    }
+
+    /// Grows the slots to [`room`](Self::room), keeping what they hold, so a longer lead
+    /// or shorter frames never leave a held frame without a slot. They never shrink, so
+    /// a stream at the size it had before allocates nothing. Only a stream's first frame
+    /// or a new lead grows them, never a frame of a running stream.
+    fn make_room(&mut self) {
+        let room = self.room();
+        let old = self.slots.len();
+        if room <= old {
+            return;
+        }
+        let mut slots = vec![Slot::empty(); room].into_boxed_slice();
+        for slot in self.slots.iter_mut() {
+            if let Some(index) = slot.index {
+                slots[(index % room as u64) as usize] = slot.clone();
+            }
+        }
+        self.slots = slots;
+    }
+
+    /// The slot frame `index` is held in.
+    fn slot_of(&self, index: u64) -> usize {
+        (index % self.slots.len() as u64) as usize
     }
 
     /// The lead.
@@ -242,18 +295,20 @@ impl Playout {
             self.stats.late += 1;
             return Pushed::Late;
         }
-        if index >= next + SLOTS as u64 {
+        let held = self.slots.len() as u64;
+        if index >= next + held {
             // Far ahead of what's due: the stream outran the playout. Skip what can't
             // be held, concealing it.
-            let skip = index + 1 - SLOTS as u64;
-            if skip - next >= SLOTS as u64 {
+            let skip = index + 1 - held;
+            if skip - next >= held {
                 // Every slot is skipped: clear them in one step.
                 for slot in self.slots.iter_mut() {
                     slot.index = None;
                 }
             } else {
                 for i in next..skip {
-                    let slot = &mut self.slots[(i % SLOTS as u64) as usize];
+                    let at = self.slot_of(i);
+                    let slot = &mut self.slots[at];
                     if slot.index == Some(i) {
                         slot.index = None;
                     }
@@ -262,7 +317,8 @@ impl Playout {
             self.stats.concealed += skip - next;
             self.next = Some(skip);
         }
-        let slot = &mut self.slots[(index % SLOTS as u64) as usize];
+        let at = self.slot_of(index);
+        let slot = &mut self.slots[at];
         if slot.index == Some(index) {
             self.stats.repeats += 1;
             return Pushed::Repeat;
@@ -291,7 +347,7 @@ impl Playout {
     fn max_jump(&self) -> u64 {
         let frames =
             MAX_JUMP_NS * u64::from(self.sample_rate.max(1)) / 1_000_000_000 / self.frame_samples;
-        frames.max(SLOTS as u64)
+        frames.max(self.slots.len() as u64)
     }
 
     fn restart(&mut self, header: &AudioHeader, seq: u32) {
@@ -312,6 +368,7 @@ impl Playout {
         self.next = None;
         self.timeline = None;
         self.discontinuity = true;
+        self.make_room();
     }
 
     /// One frame's length on the media clock, ns, with the drift once it's known.
@@ -364,11 +421,12 @@ impl Playout {
         }
         let discontinuity = std::mem::take(&mut self.discontinuity);
         let len = (self.frame_samples as usize * usize::from(CHANNELS)).min(MAX_SAMPLES);
-        let slot = &mut self.slots[(index % SLOTS as u64) as usize];
+        let at = self.slot_of(index);
+        let slot = &mut self.slots[at];
         if slot.index == Some(index) {
             slot.index = None;
             self.stats.played += 1;
-            let slot = &self.slots[(index % SLOTS as u64) as usize];
+            let slot = &self.slots[at];
             Some(Due {
                 position,
                 time_ns,
@@ -492,9 +550,11 @@ mod tests {
         let mut p = Playout::new(0);
         push(&mut p, 0, 1, MS);
         assert_eq!(push(&mut p, 200, 1, 202 * MS), Pushed::Stored);
-        // Frames 0..=136 can't be held beside 200 in 64 slots.
-        assert_eq!(p.stats().concealed, 137);
-        assert_eq!(p.pop(u64::MAX / 2).map(|d| d.position), Some(137 * 48));
+        // With no lead, 1 ms frames have room for the 100 ms headroom and two more:
+        // frames 0..=98 can't be held beside 200.
+        assert_eq!(p.capacity(), 102);
+        assert_eq!(p.stats().concealed, 99);
+        assert_eq!(p.pop(u64::MAX / 2).map(|d| d.position), Some(99 * 48));
     }
 
     /// A sequence number billions of frames ahead (a corrupt or hostile datagram) is a
@@ -521,7 +581,7 @@ mod tests {
         let mut p = Playout::new(0);
         push(&mut p, 0, 1, MS);
         assert_eq!(push(&mut p, 1_999, 1, 2 * MS), Pushed::Stored);
-        assert_eq!(p.stats().concealed, 1_999 + 1 - SLOTS as u64);
+        assert_eq!(p.stats().concealed, 1_999 + 1 - p.capacity() as u64);
     }
 
     /// A reordered datagram of the stream a restart replaced is late; it doesn't restart
@@ -534,5 +594,204 @@ mod tests {
         assert_eq!(push(&mut p, 6, 1, 3 * MS), Pushed::Late);
         assert_eq!(push(&mut p, 901, 2, 4 * MS), Pushed::Stored);
         assert_eq!(p.stats().restarts, 1);
+    }
+
+    /// Pushes a MIDI-only frame `seq` of `frame_samples` at `rate`, arrived at `t`.
+    fn push_sized(p: &mut Playout, seq: u32, frame_samples: u16, rate: u32, t: u64) -> Pushed {
+        let mut buf = [0; 64];
+        let h = AudioHeader {
+            stream_id: 7,
+            seq,
+            sample_rate: rate,
+            codec: Codec::None,
+            frame_samples,
+        };
+        let n = write_audio(
+            &mut buf,
+            &h,
+            &[FrameOut {
+                events: &[],
+                audio: &[],
+            }],
+        )
+        .unwrap_or(0);
+        let Ok(Packet::Audio {
+            header,
+            frames: [Some(f), _],
+        }) = wire::parse(&buf[..n])
+        else {
+            panic!("bad packet");
+        };
+        p.push(&header, &f, &[], t)
+    }
+
+    /// A small deterministic generator, so a soak's jitter is the same on every run.
+    struct Lcg(u64);
+
+    impl Lcg {
+        /// A number in `0.0..1.0`.
+        fn next(&mut self) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+        }
+    }
+
+    /// One soak: `seconds` of a sender at `rate` in frames of `frame_samples`, its clock
+    /// `drift_ppm` fast, over a path of 2 ms plus up to `jitter_ms` of jitter (and one
+    /// frame in a hundred up to `spike_ms` late), each frame sent twice as JTunnel's
+    /// redundancy does (again with the next frame), against a lead of `lead_ms`. The
+    /// receiver plays out on every arrival and at least every millisecond. Gives the
+    /// stats, and the largest step between one frame's time and the next's end, in ns.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one soak's whole description, named at each call"
+    )]
+    fn soak(
+        rate: u32,
+        frame_samples: u16,
+        drift_ppm: f64,
+        jitter_ms: f64,
+        spike_ms: f64,
+        lead_ms: u64,
+        seconds: u64,
+        seed: u64,
+    ) -> (PlayoutStats, u64, usize) {
+        let mut rng = Lcg(seed);
+        let frame_s = f64::from(frame_samples) / f64::from(rate);
+        let frames = (seconds as f64 / frame_s) as u64;
+        // Each copy of each frame, as (arrival ns, seq).
+        let mut arrivals: Vec<(u64, u32)> = Vec::with_capacity(frames as usize * 2);
+        for k in 0..frames {
+            let sent = (k + 1) as f64 * frame_s * (1.0 + drift_ppm / 1e6);
+            for copy in 0..2 {
+                let spike = rng.next() < 0.01;
+                let late = if spike { spike_ms } else { jitter_ms } * rng.next();
+                // The redundant copy goes with the next frame.
+                let at = sent + copy as f64 * frame_s + 0.002 + late / 1e3;
+                arrivals.push(((at * 1e9) as u64 + 1_000_000_000, k as u32));
+            }
+        }
+        arrivals.sort_unstable();
+        let mut p = Playout::new(lead_ms * MS);
+        let mut last_end: Option<u64> = None;
+        let mut worst_step = 0_u64;
+        let mut first = true;
+        let mut check = |p: &mut Playout, now: u64| {
+            while let Some(d) = p.pop(now) {
+                assert!(
+                    first || !d.discontinuity,
+                    "a discontinuity at {} after the first frame",
+                    d.position
+                );
+                first = false;
+                if let Some(end) = last_end {
+                    worst_step = worst_step.max(d.time_ns.abs_diff(end));
+                }
+                last_end = Some(d.time_ns + (frame_s * 1e9) as u64);
+            }
+        };
+        let mut now = 0;
+        let mut settled: Option<PlayoutStats> = None;
+        for (at, seq) in arrivals {
+            // A frame reordered past the stream's first is late before anything plays;
+            // what counts is what happens once it plays.
+            if settled.is_none() && at > 2_000_000_000 {
+                settled = Some(p.stats());
+            }
+            while now + MS < at {
+                now += MS;
+                check(&mut p, now);
+            }
+            now = at;
+            push_sized(&mut p, seq, frame_samples, rate, at);
+            check(&mut p, now);
+        }
+        let end = p.stats();
+        let start = settled.unwrap_or_default();
+        let stats = PlayoutStats {
+            played: end.played - start.played,
+            concealed: end.concealed - start.concealed,
+            late: end.late - start.late,
+            repeats: end.repeats - start.repeats,
+            restarts: end.restarts - start.restarts,
+        };
+        assert_eq!(
+            start.concealed, 0,
+            "a frame concealed as the stream started"
+        );
+        (stats, worst_step, p.capacity())
+    }
+
+    /// Jitter that stays inside the lead never conceals a frame or breaks the timeline,
+    /// at every rate and frame size a sender sends, with its clock drifting: what a
+    /// listener hears as no dropout at all. 64 slots used to hold only 64 frames, which
+    /// at 96 kHz PCM (1 ms frames) is less than a 40 ms lead plus its jitter, and at
+    /// 192 kHz less than the lead alone, so such a sender dropped out all the time.
+    #[test]
+    fn jitter_inside_the_lead_never_drops_out() {
+        let cases: [(u32, u16, f64, u64); 6] = [
+            // Opus: 48 kHz in 5 ms frames.
+            (48_000, 240, 80.0, 40),
+            // PCM at the DAW's rate in 96-sample frames.
+            (44_100, 96, -120.0, 40),
+            (48_000, 96, 50.0, 40),
+            (96_000, 96, -60.0, 40),
+            (192_000, 96, 100.0, 40),
+            // A long lead the source's setting allows.
+            (96_000, 96, 30.0, 300),
+        ];
+        for (i, (rate, frame, drift, lead)) in cases.into_iter().enumerate() {
+            // A LAN's jitter, as much as fits in the lead: a long lead is there for
+            // the room it takes, not for more jitter.
+            let jitter = 0.6 * lead.min(40) as f64;
+            let spike = 0.85 * lead.min(40) as f64;
+            let (stats, step, capacity) = soak(
+                rate,
+                frame,
+                drift,
+                jitter,
+                spike,
+                lead,
+                40,
+                0x5eed + i as u64,
+            );
+            let ctx = format!("{rate} Hz, {frame} samples, {lead} ms lead: {stats:?}");
+            assert_eq!(stats.concealed, 0, "{ctx}");
+            assert_eq!(stats.late, 0, "{ctx}");
+            assert_eq!(stats.restarts, 0, "{ctx}");
+            assert!(stats.played > 0, "{ctx}");
+            // The times run on from each other: each frame starts where the one before
+            // ends, give or take the slew (0.5% of a frame) and the drift estimate
+            // (well under 0.1%), which the mixer input's timing loop takes in its stride.
+            let frame_ns = f64::from(frame) / f64::from(rate) * 1e9;
+            assert!(
+                step as f64 <= frame_ns * (SLEW + 1e-3),
+                "{ctx}: a {step} ns step between frames"
+            );
+            assert!((SLOTS..=MAX_SLOTS).contains(&capacity), "{ctx}");
+        }
+    }
+
+    /// The room follows the stream: a lead the frames can't hold grows it, for the
+    /// stream's own frame length, and it never shrinks.
+    #[test]
+    fn the_room_covers_the_lead_in_the_streams_frames() {
+        let mut p = Playout::new(40 * MS);
+        assert_eq!(p.capacity(), SLOTS);
+        // 96 samples at 96 kHz: 1 ms frames, 140 ms of them and two more.
+        push_sized(&mut p, 0, 96, 96_000, MS);
+        assert_eq!(p.capacity(), 142);
+        p.set_lead_ns(500 * MS);
+        assert_eq!(p.capacity(), 602);
+        p.set_lead_ns(5 * MS);
+        assert_eq!(p.capacity(), 602);
+        // The shortest frames at the longest lead stay within the most.
+        let mut p = Playout::new(500 * MS);
+        push_sized(&mut p, 0, 96, 384_000, MS);
+        assert!(p.capacity() <= MAX_SLOTS);
+        assert!(p.capacity() >= 2_400);
     }
 }

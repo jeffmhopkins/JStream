@@ -4747,6 +4747,15 @@ mod cpu_pipeline {
         }
     }
 
+    /// Adds a microphone source, so a started output opens an input stream: a
+    /// collection records only the devices its sources name (ADR-0276).
+    fn with_microphone(control: &InProcessControl) {
+        block_on(control.call(jstream_protocol::Call::Batch(
+            jstream_protocol::Batch::single(super::audio::audio_source("mic", "audio_input", None)),
+        )))
+        .expect("a microphone");
+    }
+
     /// A start that fails after `launch` returned a pipeline emits `failed` and then
     /// joins that pipeline. A second start in that window waits for the join instead
     /// of opening devices over the teardown.
@@ -4769,6 +4778,7 @@ mod cpu_pipeline {
         });
         let engine = engine(share(&fakes.backends), cpu_draw(), Box::new(FailFirstTag));
         let status = connected(&engine);
+        with_microphone(&status);
         let mut events = status.events();
         let first = connected(&engine);
         let first = thread::spawn(move || block_on(first.call(output_call("yt", true))));
@@ -4896,8 +4906,13 @@ mod cpu_pipeline {
             Box::new(RecordingPublish::new()),
         );
         let control = connected(&engine);
+        with_microphone(&control);
         let mut events = control.events();
         start(&control, &mut events);
+        assert!(
+            wait_until(|| !fakes.audio.input_targets().is_empty()),
+            "the microphone never opened"
+        );
         armed.store(true, Ordering::Release);
 
         let stopped = panic::catch_unwind(AssertUnwindSafe(|| {
