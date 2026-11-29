@@ -22,6 +22,10 @@ const ABORTED: i32 = -3;
 /// The outcome of a main document load that ended with CEF error `error` (0 for none)
 /// and HTTP `status` (0 for a page without one, such as a file, or the error page a
 /// failed load shows).
+///
+/// A load with no status says nothing, so a page without HTTP (a local `file:` page)
+/// that failed once keeps that failure until a load with a status succeeds. A source
+/// pointed elsewhere opens a new page, which starts with none.
 #[must_use]
 pub fn load_outcome(error: i32, status: u32) -> LoadOutcome {
     match (error, status) {

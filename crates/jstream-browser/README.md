@@ -94,6 +94,8 @@ the page API, which paints one colour without `window.jstream`, another with it 
 no data, a third once an update has arrived (and a fourth if a member it wasn't
 granted exists), and checks the update survives a reload. A third plays a tone and
 checks its audio arrives within 5 s of the page opening and then in real time (#1845).
+Another opens a page its server answers 404 and one whose connection is refused, and
+checks each reports why in `load_failure` and keeps it after CEF's error page loads.
 CI's `browser-linux` job runs them all, sandboxed, headless and without a GPU. On macOS the same file opens pages
 through the helper in a bundled `JStream.app` (ADR-0157): the after-review `macos-app`
 job runs its two page-load tests (`a_page_`) against the app it bundles.
