@@ -17,7 +17,7 @@ folder and re-applying the change, or removing the patch once upstream has it.
 ## `wgpu-core` 30.0.1
 <!-- @section
 covers = []
-depends_on = ["docs/adr/0278-a-vendored-wgpu-core-lets-go-of-idle-command-encoders.md"]
+depends_on = ["docs/adr/0280-a-vendored-wgpu-core-lets-go-of-idle-command-encoders.md"]
 -->
 
 Only `src/command/allocator.rs` and one line of `Cargo.toml`'s `[lints.rust]` (allowing
@@ -35,4 +35,4 @@ The trim runs when an encoder is handed back, so a device that stops submitting 
 pool until it submits again; the compositor submits every frame. The crate has no test of
 it (its harness is upstream's): it was checked with `cargo xtask perf3d` on the 780M,
 reading resident memory and CPU time a frame (#1928).
-Why JStream carries the copy, and when it goes: [ADR-0278](../docs/adr/0278-a-vendored-wgpu-core-lets-go-of-idle-command-encoders.md).
+Why JStream carries the copy, and when it goes: [ADR-0280](../docs/adr/0280-a-vendored-wgpu-core-lets-go-of-idle-command-encoders.md).

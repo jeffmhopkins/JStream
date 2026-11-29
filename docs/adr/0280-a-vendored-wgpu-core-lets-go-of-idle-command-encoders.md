@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0278"
+id = "ADR-0280"
 title = "A vendored wgpu-core lets go of old and idle command encoders"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0278: A vendored wgpu-core lets go of old and idle command encoders
+# ADR-0280: A vendored wgpu-core lets go of old and idle command encoders
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
