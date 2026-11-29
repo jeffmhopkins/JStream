@@ -62,8 +62,8 @@ uses what is built), then:
 5. Prints a table, one row a scene, and writes every row with its full profile to
    `target/perf/report.json` (`--out` for elsewhere). The columns: the program's frames
    a second over the window, its mean and worst frame time, frames over budget and
-   skipped, plans, process CPU, and from `/proc` (Linux only) the daemon's resident MB,
-   threads, open handles and child processes.
+   skipped, plans, process CPU, and the daemon's resident MB, threads, open handles and
+   child processes (from `/proc` on Linux, from PowerShell on Windows, blank elsewhere).
 
 `--browser` adds the scenes that need the browser helper, which must then be where the
 daemon finds it ([ADR-0095](../../docs/adr/0095-browser-helper-on-linux.md)); without
@@ -224,5 +224,5 @@ An unknown key or state fails, so a typo can't turn a check off. `--write-baseli
 keeps its `[tolerance]` and `[leak]`; rewrite it from a run on the runner the job uses
 (the job's `report.json` artifact holds the numbers) when a change moves them on
 purpose. The `perf-3d` job in `.github/workflows/perf3d.yml` runs `--check` on `main`,
-on demand, and on a ready PR into `main` that touches what draws 3D, and puts the
-summary in the job summary.
+on demand, and on a ready PR into `main` that touches what draws 3D and carries the
+`bench` label, and puts the summary in the job summary.

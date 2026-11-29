@@ -189,7 +189,7 @@ pub trait Source: Send {
     }
 
     /// What of its file the source loaded but doesn't show, said for a person to read
-    /// ("morph targets and cameras are not drawn"), so a partial load isn't silent.
+    /// ("cameras and lights are not drawn"), so a partial load isn't silent.
     /// `None` (the default) when it shows the whole file, and for every kind without one.
     fn warning(&self) -> Option<String> {
         None

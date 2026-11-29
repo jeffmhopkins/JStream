@@ -668,7 +668,7 @@ fn texture_side(settings: &Settings) -> Result<u32, SourceError> {
     }
 }
 
-/// With what of the file isn't drawn, each a short phrase ("morph targets").
+/// With what of the file isn't drawn, each a short phrase ("cameras").
 fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String>), SourceError> {
     let shape = setting(settings, "shape")?
         .as_str()

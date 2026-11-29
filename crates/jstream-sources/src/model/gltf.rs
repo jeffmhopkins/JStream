@@ -7,9 +7,9 @@
 //! baked in, in the scene's axes (glTF's y up becomes y down, and each triangle's winding
 //! is swapped to match). A file with skins or animations is rigged instead (ADR-0151
 //! decision 7): its meshes stay in their nodes' or skins' own space, placed by a
-//! [`Rig`]'s palette, with its animations as the rig's clips. Morph targets, cameras and
-//! lights are ignored (each kind logged once); a required extension the loader lacks is
-//! an error naming it.
+//! [`Rig`]'s palette, with its animations as the rig's clips. Morph targets take their
+//! default weights (ADR-0275), and an animation of them, cameras and lights are ignored
+//! (each kind logged once); a required extension the loader lacks is an error naming it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -283,6 +283,8 @@ struct Mesh {
     name: Option<String>,
     #[serde(default)]
     primitives: Vec<PrimitiveDef>,
+    #[serde(default)]
+    weights: Option<Vec<f64>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -294,9 +296,13 @@ struct PrimitiveDef {
     material: Option<usize>,
     #[serde(default = "triangles")]
     mode: u32,
+    /// Each morph target's attribute deltas, by attribute name.
     #[serde(default)]
-    targets: Option<Vec<serde_json::Value>>,
+    targets: Vec<BTreeMap<String, usize>>,
 }
+
+/// The most morph targets of one primitive with a weight that are blended in at load.
+const MAX_WEIGHTED_TARGETS: usize = 64;
 
 fn triangles() -> u32 {
     4
@@ -1034,14 +1040,12 @@ impl Builder<'_> {
             .nodes
             .get(index)
             .ok_or_else(|| LoadError::new(format!("node {index} doesn't exist")))?;
-        if node.weights.is_some() {
-            self.ignored.0.insert("morph targets");
-        }
         let world = multiply(&parent, &local(node));
         if let Some(mesh) = node.mesh {
             let placed = self.placed(index, node.skin)?;
             let name = node.name.clone();
-            self.mesh(mesh, &world, placed, name)?;
+            let weights = node.weights.clone();
+            self.mesh(mesh, &world, placed, name, weights)?;
         }
         for &child in &node.children {
             self.node(child, world, depth + 1)?;
@@ -1156,10 +1160,11 @@ impl Builder<'_> {
                     "translation" => Path::Translation,
                     "rotation" => Path::Rotation,
                     "scale" => Path::Scale,
-                    _ => {
-                        self.ignored.0.insert("morph targets");
+                    "weights" => {
+                        self.ignored.0.insert("morph target animations");
                         continue;
                     }
+                    _ => continue,
                 };
                 // A channel on a node outside the scene moves nothing drawn.
                 let Some(node) = c
@@ -1207,13 +1212,15 @@ impl Builder<'_> {
         Rig::new(tree.nodes, tree.slots, clips).map_err(|err| LoadError::new(err.to_string()))
     }
 
-    /// Adds the primitives of mesh `index`, drawn for the node named `node`.
+    /// Adds the primitives of mesh `index`, drawn for the node named `node` with that
+    /// node's morph `weights`, if it has its own.
     fn mesh(
         &mut self,
         index: usize,
         world: &Mat4,
         placed: Placed,
         node: Option<String>,
+        weights: Option<Vec<f64>>,
     ) -> Result<()> {
         let mesh = self
             .doc
@@ -1233,9 +1240,6 @@ impl Builder<'_> {
         let mirrored = !matches!(placed, Placed::Skinned { .. }) && determinant(&linear) < 0.0;
         for p in &mesh.primitives {
             self.visit()?;
-            if p.targets.as_ref().is_some_and(|t| !t.is_empty()) {
-                self.ignored.0.insert("morph targets");
-            }
             let order: Vec<u32> = match p.mode {
                 4..=6 => {
                     let count = self.accessor_count(p.attributes.get("POSITION"))?;
@@ -1270,21 +1274,32 @@ impl Builder<'_> {
                 // Nothing to draw.
                 continue;
             }
-            let positions = self.floats(
+            let mut positions = self.floats(
                 *p.attributes.get("POSITION").ok_or_else(|| {
                     LoadError::new(format!("a primitive of mesh {index} has no POSITION"))
                 })?,
                 3,
             )?;
             let count = positions.len() / 3;
-            let normal_data = match p.attributes.get("NORMAL") {
+            let mut normal_data = match p.attributes.get("NORMAL") {
                 Some(&a) => Some(self.floats(a, 3)?),
                 None => None,
             };
-            let tangent_data = match p.attributes.get("TANGENT") {
+            let mut tangent_data = match p.attributes.get("TANGENT") {
                 Some(&a) => Some(self.floats(a, 4)?),
                 None => None,
             };
+            // The node's weights, else the mesh's; none weighs nothing.
+            let weights = weights
+                .as_deref()
+                .or(mesh.weights.as_deref())
+                .unwrap_or(&[]);
+            self.morph(
+                index,
+                &p.targets,
+                weights,
+                (&mut positions, &mut normal_data, &mut tangent_data),
+            )?;
             let uv_data = match p.attributes.get("TEXCOORD_0") {
                 Some(&a) => Some(self.floats(a, 2)?),
                 None => None,
@@ -1440,6 +1455,72 @@ impl Builder<'_> {
                 compute_tangents(&mut primitive);
             }
             self.primitives.push(primitive);
+        }
+        Ok(())
+    }
+
+    /// Blends a primitive's morph targets into its attributes, each by its weight
+    /// (glTF 2.0 §3.7.2.2): its position, normal and tangent deltas, the tangent's `w`
+    /// kept. A target with no weight, or a weight of 0, adds nothing and isn't read.
+    fn morph(
+        &self,
+        mesh: usize,
+        targets: &[BTreeMap<String, usize>],
+        weights: &[f64],
+        (positions, normals, tangents): (&mut [f32], &mut Option<Vec<f32>>, &mut Option<Vec<f32>>),
+    ) -> Result<()> {
+        let weighted: Vec<(&BTreeMap<String, usize>, f64)> = targets
+            .iter()
+            .zip(weights)
+            .filter(|(_, w)| **w != 0.0)
+            .map(|(t, &w)| (t, w))
+            .collect();
+        if weighted.is_empty() {
+            return Ok(());
+        }
+        if weighted.len() > MAX_WEIGHTED_TARGETS {
+            return Err(LoadError::new(format!(
+                "a primitive of mesh {mesh} has {} morph targets with a weight, more than the {MAX_WEIGHTED_TARGETS} a model may blend",
+                weighted.len()
+            )));
+        }
+        if weighted.iter().any(|(_, w)| !w.is_finite()) {
+            return Err(LoadError::new(format!(
+                "mesh {mesh} has a morph weight that isn't finite"
+            )));
+        }
+        let count = positions.len() / 3;
+        for (target, weight) in weighted {
+            let weight = weight as f32;
+            for (name, data, width) in [
+                ("POSITION", Some(&mut *positions), 3),
+                ("NORMAL", normals.as_deref_mut(), 3),
+                ("TANGENT", tangents.as_deref_mut(), 4),
+            ] {
+                // An attribute of another length is refused once the primitive is read.
+                let (Some(&accessor), Some(data)) =
+                    (target.get(name), data.filter(|d| d.len() == count * width))
+                else {
+                    continue;
+                };
+                // A tangent's delta has no w: it moves the direction, not the handedness.
+                let deltas = self.floats(accessor, 3)?;
+                if deltas.len() != count * 3 {
+                    return Err(LoadError::new(format!(
+                        "a morph target of mesh {mesh} has a {name} of another length than its POSITION"
+                    )));
+                }
+                for (i, delta) in deltas.chunks_exact(3).enumerate() {
+                    for c in 0..3 {
+                        data[i * width + c] += weight * delta[c];
+                    }
+                }
+            }
+        }
+        if positions.iter().any(|v| !v.is_finite()) {
+            return Err(LoadError::new(format!(
+                "mesh {mesh}'s morph targets move a vertex past what a float holds"
+            )));
         }
         Ok(())
     }

@@ -434,9 +434,13 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   sum to 1; a skin's inverse bind matrices are a MAT4 accessor). The file's animations
   are the rig's clips, by their names (`animation <n>` for an unnamed one). A joint
   outside the scene, more than 256 joints, or more than 4096 slots is an error; a scene
-  that isn't a tree is drawn as before, its skins and animations ignored. Morph targets,
-  cameras, lights and the rest it doesn't read are left out with a `warn` log and
-  `Source::warning` ("The file's morph targets are not drawn: …"), which `source.sizes`
+  that isn't a tree is drawn as before, its skins and animations ignored. Morph targets
+  are blended in at load by the node's weights, else the mesh's (position, normal and
+  tangent deltas; at most 64 weighted a primitive;
+  [ADR-0275](../../docs/adr/0275-a-model-takes-its-morph-targets-default-weights.md),
+  `morph_targets_take_their_default_weights`). An animation of morph weights, cameras,
+  lights and the rest it doesn't read are left out with a `warn` log and
+  `Source::warning` ("The file's cameras are not drawn: …"), which `source.sizes`
   reports, so a partial load is never silent. Every failure is `SourceError::Model`
   naming the file, said for a person to read: what is wrong and what to do. A file in
   another format is named by its first bytes (FBX, OBJ, Blender, USD, STL, PLY,
