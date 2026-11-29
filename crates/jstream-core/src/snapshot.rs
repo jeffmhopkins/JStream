@@ -4556,6 +4556,131 @@ pub(crate) enum GpuKey {
 }
 
 /// A shadow map drawn for a scene in this run of the chains (ADR-0151 decision 3).
+impl GpuKey {
+    /// The names of the kinds [`Self::kind`] numbers, for the GPU memory log, and last
+    /// the slot retired images count under.
+    pub(crate) const KINDS: [&'static str; 25] = [
+        "frame",
+        "capture",
+        "layer",
+        "program",
+        "under_show",
+        "filtered",
+        "chain",
+        "composite",
+        "item_box",
+        "mixed",
+        "view_depth",
+        "shadow_map",
+        "reflection",
+        "reflection_depth",
+        "surface",
+        "model_surface",
+        "reflected_model",
+        "unlit_box",
+        "sky",
+        "sky_leaving",
+        "probe_map",
+        "probe_face",
+        "probe_model",
+        "model_depth",
+        "retired",
+    ];
+
+    /// The slot of [`Self::KINDS`] that retired images count under.
+    pub(crate) const RETIRED: usize = 24;
+
+    /// Which of [`Self::KINDS`] this key is.
+    pub(crate) fn kind(&self) -> usize {
+        match self {
+            Self::Frame(_) => 0,
+            Self::Capture(_) => 1,
+            Self::Layer(..) => 2,
+            Self::Program => 3,
+            Self::UnderShow => 4,
+            Self::Filtered(_) => 5,
+            Self::Chain(..) => 6,
+            Self::Composite(_) => 7,
+            Self::ItemBox(..) => 8,
+            Self::Mixed(_) => 9,
+            Self::ViewDepth(_) => 10,
+            Self::ShadowMap(..) => 11,
+            Self::Reflection(_) => 12,
+            Self::ReflectionDepth(_) => 13,
+            Self::Surface(..) => 14,
+            Self::ModelSurface(..) => 15,
+            Self::ReflectedModel(..) => 16,
+            Self::UnlitBox(..) => 17,
+            Self::Sky(_) => 18,
+            Self::SkyLeaving(_) => 19,
+            Self::ProbeMap(..) => 20,
+            Self::ProbeFace(..) => 21,
+            Self::ProbeModel(..) => 22,
+            Self::ModelDepth(..) => 23,
+        }
+    }
+}
+
+/// What the stage's cache and chains hold, by kind, in MiB, for the GPU memory log:
+/// written as `kind=textures+attached` for each kind that holds any.
+pub(crate) struct HeldBreakdown {
+    pub(crate) textures: [u64; GpuKey::KINDS.len()],
+    pub(crate) attached: [u64; GpuKey::KINDS.len()],
+}
+
+impl HeldBreakdown {
+    pub(crate) fn of(cache: &ResourceCache<GpuKey>) -> Self {
+        let mut held = Self {
+            textures: [0; GpuKey::KINDS.len()],
+            attached: [0; GpuKey::KINDS.len()],
+        };
+        cache.bytes_by(
+            GpuKey::kind,
+            GpuKey::RETIRED,
+            &mut held.textures,
+            &mut held.attached,
+        );
+        held
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_held_breakdown_names_only_the_kinds_that_hold_memory() {
+    let mut held = HeldBreakdown {
+        textures: [0; GpuKey::KINDS.len()],
+        attached: [0; GpuKey::KINDS.len()],
+    };
+    held.textures[GpuKey::Program.kind()] = 16 << 20;
+    held.textures[GpuKey::RETIRED] = 3 << 20;
+    held.attached[GpuKey::Sky(SceneId::new("s")).kind()] = 5 << 20;
+    assert_eq!(held.to_string(), "program=16+0 sky=0+5 retired=3+0");
+    assert_eq!(
+        GpuKey::KINDS[GpuKey::ModelDepth(SceneId::new("s"), ItemId::new("i")).kind()],
+        "model_depth"
+    );
+}
+
+impl std::fmt::Display for HeldBreakdown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut first = true;
+        for (name, (textures, attached)) in GpuKey::KINDS
+            .iter()
+            .zip(self.textures.iter().zip(&self.attached))
+        {
+            if *textures == 0 && *attached == 0 {
+                continue;
+            }
+            if !first {
+                f.write_str(" ")?;
+            }
+            first = false;
+            write!(f, "{name}={}+{}", textures >> 20, attached >> 20)?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DrawnShadow {
     /// Which of the scene's lights, as [`scene_lights`] lists them, casts it.
