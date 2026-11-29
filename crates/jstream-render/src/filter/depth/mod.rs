@@ -178,6 +178,13 @@ pub fn reflection_floor(kind_id: &str, settings: &Settings) -> Option<f32> {
     (kind_id == reflection::KIND).then(|| reflection::floor(settings))
 }
 
+/// What part of the canvas's width and height the engine draws the mirrored scene at
+/// for a filter of `kind_id` with `settings` ([`reflection_floor`]); `None` for every
+/// kind but the floor reflection.
+pub fn reflection_scale(kind_id: &str, settings: &Settings) -> Option<f32> {
+    (kind_id == reflection::KIND).then(|| reflection::scale(settings))
+}
+
 /// Whether a filter of `kind_id` also reads its scene's shadow maps, so the engine draws
 /// them for a scene chain that holds one even when no model receives them (ADR-0151
 /// decision 6: a spot light's beam through fog is cut by what stands in it).
@@ -219,6 +226,22 @@ mod tests {
         assert_eq!(floor, Some(super::reflection::DEFAULT_FLOOR));
         assert_eq!(
             super::reflection_floor("depth_fog", &Settings::default()),
+            None
+        );
+        // The mirror is drawn at half size unless asked for in full.
+        let scale = |resolution: &str| {
+            let settings: Settings = [(String::from("resolution"), serde_json::json!(resolution))]
+                .into_iter()
+                .collect();
+            super::reflection_scale("floor_reflection", &settings)
+        };
+        assert_eq!(
+            super::reflection_scale("floor_reflection", &Settings::default()),
+            Some(0.5)
+        );
+        assert_eq!((scale("half"), scale("full")), (Some(0.5), Some(1.0)));
+        assert_eq!(
+            super::reflection_scale("depth_fog", &Settings::default()),
             None
         );
     }

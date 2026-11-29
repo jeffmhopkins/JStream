@@ -161,3 +161,47 @@ fn without_a_reflection_it_passes_through() {
     let shot = apply(&mut opened, &mut mirror, &input);
     near(&shot, W / 2, H - 1, BLACK, 0);
 }
+
+/// A mirror drawn at half the canvas's width and height, with its depth at that size,
+/// reflects as the full one does: each of the picture's pixels finds its place in it.
+/// One larger than the picture, or whose depth is another size, isn't used.
+#[test]
+fn a_half_size_mirror_reflects_as_the_full_one() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let input = solid(&opened.compositor, W, H, BLACK);
+    let view = view();
+    let f = view.focal_px();
+    let floor_y = view.position()[1] + 40.0;
+    let floor = floor_depth(&opened, floor_y);
+    // The mirror at a size and its depth at a size, both reading far past the floor.
+    let mirror_of = |opened: &Opened, (w, h): (u32, u32), (dw, dh): (u32, u32)| {
+        let texels = vec![[f / 1e5, 0.0, 0.0, 1.0]; (dw * dh) as usize];
+        let depth = image::upload_unit_f16(&opened.compositor.maker(), dw, dh, &texels)
+            .expect("the depth uploads");
+        ViewDepth {
+            view: Some(view),
+            reflection: Some(DepthReflection {
+                image: solid(&opened.compositor, w, h, WHITE),
+                depth,
+                floor_y: floor_y as f32,
+            }),
+            ..ViewDepth::new(Arc::new(floor.clone()), f)
+        }
+    };
+    let half = mirror_of(&opened, (W / 2, H / 2), (W / 2, H / 2));
+    let unequal = mirror_of(&opened, (W / 2, H / 2), (W, H));
+    let larger = mirror_of(&opened, (W * 2, H * 2), (W * 2, H * 2));
+    let mut mirror = filter(KIND, json!({"strength": 1.0}));
+    mirror.set_depth(Some(half));
+    let shot = apply(&mut opened, &mut mirror, &input);
+    near(&shot, W / 2, H - 1, WHITE, 2);
+    near(&shot, 1, H - 1, WHITE, 2);
+    near(&shot, W / 2, 0, BLACK, 1);
+    for depth in [unequal, larger] {
+        mirror.set_depth(Some(depth));
+        let shot = apply(&mut opened, &mut mirror, &input);
+        near(&shot, W / 2, H - 1, BLACK, 0);
+    }
+}
