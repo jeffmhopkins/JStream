@@ -98,7 +98,7 @@ JStream/
 ├── design/                 # UI design references (prototype source); not normative
 ├── fuzz/                   # cargo-fuzz targets (own workspace and lockfile)
 ├── scripts/                # hardware-pass and release-pass scripts, Linux and macOS install scripts
-├── xtask/                  # docs, lint-deps, governance, dist (the portable zip), dist-linux (the Linux .deb and AppImage), browser-linux (the Linux browser helper's folder), e2e-stream, perf (the perf suite and its scenes), gen-schema, golden
+├── xtask/                  # docs, lint-deps, governance, dist (the portable zip), dist-linux (the Linux .deb and AppImage), browser-linux (the Linux browser helper's folder), e2e-stream, perf (the perf suite and its scenes), perf3d (the 3D benchmark), gen-schema, golden
 ├── docs/
 │   ├── ARCHITECTURE.md  RULES.md  DOCS.md  GETTING-STARTED.md  UI-FEATURES.md  UI-DESIGN.md
 │   ├── external.toml       # external resources we rely on (URL + what we rely on)
@@ -1283,6 +1283,11 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   no read has returned yet, while only `live.changed` events for other parameters follow
   it, so an unread drag holds one buffered event and `seq` has no gaps. `youtube.*`
   and `plugin.*` events are not returned to agents (ADR-0058 §3, ADR-0069 G1).
+- **A file that fails to load is in the call's result.** A source reads its file after
+  its edit applies, so a call that creates a source with a file or changes its file
+  waits a few seconds for it and lists in `source_loads` each that failed, with the
+  engine's reason, loaded in part or is still loading
+  ([jstream-mcp › Design](../crates/jstream-mcp/README.md#design)).
 - **Schema size:** the goal is progressive discovery. Tools list only their op names, and
   `describe_api` returns detailed schemas on demand, so the agent's context stays small.
   Part of this is built: each group tool carries its own ops' full schemas, but where an
@@ -1374,7 +1379,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 ## GPU pipeline
 <!-- @section
 covers = ["crates/jstream-render/**", "crates/jstream-platform-windows/src/gpu/**", "crates/jstream-platform-macos/src/gpu/**"]
-depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md"]
+depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
 -->
 
 The Windows path is validated by **spike S1 in M0** before M1 builds on it:
@@ -1456,15 +1461,17 @@ keeps a stinger's items over the scenes under them), far to near by the depth of
 centre, stacking order breaking ties; cards have no depth buffer of their own. A 3D
 scene pass has a reversed `Depth32Float` target. When two or more models can share it,
 they are drawn into it together
-([ADR-0259](adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)): opaque primitives of every
+([ADR-0263](adr/0263-reflections-draw-models-in-one-shared-pass.md)): opaque primitives of every
 such model at full opacity with the `normal` blend, depth tested and written, then
 transparent primitives far to near (blended materials, and all of a faded or additive
 model), tested and not written, each fragment at the depth the rasterizer gives it. One
-model, and a model that keeps a layer (filters, depth of field, a screen-space
-reflection, a blend that reads the picture under it), still
+model, and a model that keeps a layer (filters, depth of field, a blend that reads the
+picture under it), still
 carries its view depth
 ([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
-half-opacity limit [ADR-0259](adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md) records. A card is tested against the same depth, so one that sorts in front of a model but
+half-opacity limit [ADR-0263](adr/0263-reflections-draw-models-in-one-shared-pass.md) records.
+A model that reflects its scene shares as well: when the scene's screen-space reflections
+read a surface buffer, the shared pass writes it as it shades. A card is tested against the same depth, so one that sorts in front of a model but
 passes behind it is hidden where the model is nearer. A scene with no model has no depth
 target. In a Fade between
 two scenes each side's items keep their own camera, a Move between two 3D scenes

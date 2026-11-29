@@ -208,7 +208,13 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   (ADR-0172). The sources, the engine's state and MIDI read it. See *Live sources*.
 - **Live sources** (`live.rs`): a running `jstream-sources` source for every source
   in the collection, built when it is created, rebuilt when its settings change and
-  dropped when it is deleted, on the engine's `jstream-sources` thread. Sources are
+  dropped when it is deleted, on the engine's `jstream-sources` thread. A build that
+  fails keeps its error's text on the source (`Problem`), with a `warn` log, and a
+  running one hands up `Source::warning`: `source.sizes` and `source.size_changed`
+  report them as `error` and `warning` (protocol 0.202), so a file that fails to load
+  is never only a log line. A settings change clears it as it queues the rebuild, so a
+  fix in progress doesn't read as failed; a kind described with no builder here
+  (`NotBuilt`, `UnknownKind`) isn't a failure. Sources are
   built with the program's base rate (`Context.frame_rate`), and a `browser` page with
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
   it (#1405), as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for
@@ -670,7 +676,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   (another scene on an open stream) and `preview.request_keyframe`, the program
   mix, one scene, one of the collection's sources alone (`snapshot::plan_source`) or a
   draft source the collection doesn't hold as small pictures sent to the session that asked as binary frames
-  (`Control::binary`), in H.264 on a `jstream-encode` session (software, or for one stream the program stage draws the hardware encoder) when the
+  (`Control::binary`), in H.264 on a `jstream-encode` session (software, or for up to four pictures the program stage draws the hardware encoder, fed the stage's encode targets on the GPU where it takes them, #1831) when the
   platform has an encoder and in JPEG otherwise (`preview/jpeg.rs`, a baseline
   encoder of its own), or in PNG for a client that asks for it to take a screenshot
   (`video.snapshot`'s encoder, [ADR-0096](../../docs/adr/0096-item-lock-and-png-preview-frames.md)), drawn on the engine's `jstream-preview` thread with its own
@@ -1017,8 +1023,10 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   readback, getting no more of them while the GPU has not finished two earlier ticks'
   and those ticks counted as dropped, riding out 20 composite errors in a row with no
   fallback, and failing at
-  once when the context's device is lost, on a software device that stands in for the
-  platform's (`src/tests/gpu_capture.rs`; the last four skip without
+  once when the context's device is lost, and a staged H.264 preview whose hardware
+  encoder takes GPU frames encoding from the stage's encode targets, named in
+  `profile.get` (#1831), on a software device that stands in for the
+  platform's (`src/tests/gpu_capture.rs`; the last five skip without
   `TEXTURE_FORMAT_NV12`), the same output getting two-plane encode targets
   (`GpuFrame::planar`, an `R8Unorm` and an `Rg8Unorm` texture as on Metal) whose planes
   then hold the program's colour (the same file), an effect-pack filter that runs too long on the GPU being
@@ -1258,7 +1266,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   before or just after the switch that shows the file, also on a file held at its start
   on the upcoming scene, and is `not_found` for a missing source
   (`a_seek_holds_through_the_switch_that_shows_the_file`), and a show's jump into a
-  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`). The upcoming scene stays warm
+  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
   past a budget of 0 and the GPU limit until cleared or deleted
   (`src/tests/warm_scenes.rs`,
   `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`). Effect packs over the
@@ -1558,7 +1566,9 @@ audit entry and errors.
   **`privacy.get`** always reads off (see *No privacy screen* below).
 - **`source.sizes`** reads each source's size, and every plan sends a
   `source.size_changed` for each one that changed, under the collection lock (see
-  *Source sizes* in *Snapshots*).
+  *Source sizes* in *Snapshots*). A source's `error` (its last build failed) and
+  `warning` (what of its file it doesn't show) are kept beside the sizes
+  (`State::problems`) and a change of either is a change too (protocol 0.202).
 - **`capture.targets`** lists the platform capture backend's displays, then its
   windows, then the video-device backend's devices, each with the formats the engine
   reads of it (uncompressed RGBA, BGRA, NV12 or YUY2, and MJPEG), with no engine lock
@@ -2238,7 +2248,7 @@ The engine keeps the keyframe each placed scene is switched to
 ## Snapshots
 <!-- @section
 covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md"]
+depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"]
 -->
 
 `video.snapshot` returns the program mix as a PNG
@@ -2742,18 +2752,20 @@ it, it draws a surface, its camera has depth of field or its box can't be told
 `claim_layers`, which runs after the models are drawn, keeps such a layer and its depth
 at the size they have. Claimed at the box's size, they would be replaced by blank layers
 of the whole canvas and the model would not show
-(`a_small_model_draws_live_as_a_snapshot_does_from_every_side`).
+(`a_small_model_draws_live_as_a_snapshot_does_from_every_side`). A model whose draw
+fails or is skipped in a frame leaves no window on its layer or depth
+(`a_model_that_fails_keeps_no_window_on_its_layer`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
-([ADR-0259](../../docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)); a model alone keeps
+([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)); a model alone keeps
 its window. That draw stays in linear light even when the canvas blends in sRGB. An sRGB
 pass decodes its target when it finishes, and decoding the models' linear texels would
 darken the scene under a bloom
 (`a_depth_bloom_does_not_darken_a_rectangle_over_shared_models`). A faded or additive
 model in that draw writes no depth, and a model whose blend reads the picture under it
 keeps its layer. Program's own layer is used for that draw only when its scene shares. A model that shares does not carry `Item::depth`, so the view depth is not a
-copy of its private depth image. `Compositor::blend_scene_depth` max-blends the scene
-depth into the view depth, which holds the opaque and masked primitives of every fully
+copy of its private depth image. When the view depth is the canvas's size (one of another size has every model drawn into it instead), `Compositor::blend_scene_depth` max-blends the scene
+depth into it, which holds the opaque and masked primitives of every fully
 drawn model that shared, so `draw_view_depth` does not draw those again: such a model
 with no blended material is skipped, and one with some has only those drawn
 (`draw_model_blended_depth`), as its own layer's view depth holds them at half alpha or
@@ -2762,8 +2774,15 @@ it whole at half opacity or more
 (`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
 every model's draw and every layer's pose, so `scene_shares` stops at the second model
 that can rather than counting them all. The private
-layer and depth are cleared to transparent, the layer names an empty box so a composite
-draws none of it, and any window they had is dropped. The box
+layer and depth, which the item still names and nothing draws, are held at one texel
+each (`stub_skipped_model`) rather than at the canvas's size, placed as the canvas with
+any window they had dropped, and cleared to transparent once: the layer names an empty
+box so a composite draws none of it. `claim_layers` keeps that size as it keeps a
+windowed layer's, and the model's own draw makes both again at its size when it stops
+sharing (`a_shared_model_holds_one_texel_of_layer_and_depth`). The pass runs whenever
+the scene shares and any of those models has a pose this frame, even one alone: a model
+beside one whose upload was refused is drawn by the pass, since its own layer was left
+undrawn for it (`a_model_shows_beside_one_whose_upload_is_refused`). The box
 step draws the shadow maps then, before a later chain replaces the pictures they read.
 After the shared pass the composite names no content box, so a scene filter reads the
 whole picture
@@ -2793,16 +2812,24 @@ A chain with a `floor_reflection` (`Chain::reflection_floor`, its first one's fl
 ADR-0151 decision 4) gives its pass that floor (`Pass::reflection`): after the view
 depth, `draw_reflection` draws the scene through the camera mirrored in the floor
 (`mirrored_camera`: position and target mirrored, rolled so its down is the mirrored
-down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer, each model it
-shows drawn again through that camera into its `GpuKey::ReflectedModel`, lit as it is
-but unshadowed, in place of its layer, and items without a camera left out; then that
+down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer. The models that
+share the scene pass are drawn through that camera in one shared pass into it
+(`draw_mirrored_shared`, `Compositor::draw_shared_models`, in linear light, with their
+items' opacity and blend,
+[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision
+10), placed as `pass_models` poses them whether or not they have a layer, and the cards
+are composited over them tested against its depth (`Compositor::render_over`,
+`a_floor_mirrors_shared_models_in_one_pass`); each other model it shows is drawn again
+through that camera into its `GpuKey::ReflectedModel` in place of its layer. All are lit
+as they are but unshadowed, and items without a camera are left out; then that
 picture's view depth into the depth layer `GpuKey::ReflectionDepth` (`draw_view_depth` through the
 mirrored camera, every model included). The pass is cut at the floor, since the mirrored
 camera looks up at it from below and the floor would hide everything on it: each model
 is drawn with `ModelDraw::floor`, so nothing of it at or below the plane is drawn or
 written to the depth, and a card whose four corners (`ItemGeometry::corners_in_scene`)
-are all within half a pixel of the floor or below it is left out. Each kept model costs
-a canvas-sized layer (about 16 MB at 1080p) while a reflection is on. `drew_depth` hands
+are all within half a pixel of the floor or below it is left out. Each model that keeps
+its layer costs a canvas-sized mirrored layer (about 16 MB at 1080p) while a reflection is
+on; the sharing models cost none. `drew_depth` hands
 both and the floor to the filter in `ViewDepth::reflection`
 (`a_floor_reflection_gets_its_scene_mirrored_in_its_floor`,
 `a_floor_card_reflects_what_stands_on_it`).
@@ -3034,12 +3061,18 @@ size and refresh, and starts again otherwise), so a refresh costs a sixth of a c
 each frame for six frames rather than all of it in one; each face is the scene's pass drawn from the probe's box's centre (its item's centre in the
 scene's space, `centre_of`) through six 90° cameras along ±x, ±y and ±z
 (`face_cameras`), into square `GpuKey::ProbeFace` layers at the probe's `resolution`
-capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Each model it shows is
-drawn again through each face camera into its `GpuKey::ProbeModel`, lit by the scene's
+capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Every model it shows is
+drawn again through each face camera, all of them in one shared pass into the face with one
+depth (`Compositor::draw_shared_models`,
+[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)), so a nearer
+model hides a farther one, with its item's opacity and blend, lit by the scene's
 lights as that face sees them and its environment, unshadowed, with one sample
-(ADR-0242 decision 4) and with no probe, so a capture never reads itself, and with no depth layer, since a model's `Item::depth` is
-seen from the scene's camera rather than a face's; cards keep their lit layers, and the compositor sorts them
-again for each face. The faces are kept between the frames of a capture, and in the frame
+(ADR-0242 decision 4) and with no probe, so a capture never reads itself. Each model is
+placed as its layer would be whether or not the scene pass drew that layer
+(`pass_models`): a model that shares the scene pass has none. The cards are then
+composited over the models through the face camera, tested against that depth
+(`Compositor::render_over`), keeping their lit layers, and sorted again for each face
+(`probe_faces_draw_every_model_in_one_pass`). The faces are kept between the frames of a capture, and in the frame
 that draws the sixth `Compositor::resample_probe` turns the six into the probe's
 `GpuKey::ProbeMap`, which every frame keeps while the scene is drawn; until then surfaces
 read its previous capture. A probe is due
@@ -3061,7 +3094,17 @@ switch is on, a 3D scene whose `reflections` is on starts its video chain with t
 `screen_space_reflections` pass at `screen_space_steps` (`Chain::with_screen_reflections`,
 before the scene's own filters, and the whole chain when it has none), so its composite
 draws a view depth. Such a chain reads the scene's surface buffer too
-(`Chain::reads_surface`, `Pass::surface`). Each model item in such a scene that
+(`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
+scene pass, that pass writes the scene's three `GpuKey::Surface` layers as it shades
+them (`Compositor::draw_shared_models_over_with_surface`,
+[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision 9):
+each opaque item that reflects the scene writes its surface where it is nearest, one that
+doesn't writes none there, and the items it wrote are noted in `Chains::shared_surface`
+for the frame. `draw_surface` then neither clears the buffer nor draws those again; a
+reflecting model the pass did not write (faded or additive there, or one with its own
+layer) is merged or drawn after `Compositor::seed_surface` sets the buffer's depth from
+what the pass wrote (`shared_models_write_the_surface_buffer_and_reflect_a_card`).
+Otherwise, each model item in such a scene that
 reflects it (`scene`-lit, its source's `reflections` on) draws its surface with its layer, into three `GpuKey::ModelSurface` layers of its layer's size
 (`Compositor::draw_model_with_surface`, noted in `Chains::surfaced` for the frame), so
 it is shaded once. After the view depth, `draw_surface` hands the pass those layers
@@ -3073,8 +3116,9 @@ buffer's size, since a merge would only copy them
 drawn into them again through the scene's camera with the scene's lights, sky and probe
 as its layer was lit, and with its live texture and its materials' drives. A model that
 doesn't reflect writes no surface: in front of one that does, it is nearer in the view
-depth, where the pass leaves the picture as it is. Each reflecting model's surface costs three
-canvas-sized half-float layers (about 48 MB at 1080p) while the pass runs.
+depth, where the pass leaves the picture as it is. Each reflecting model with a layer of its
+own costs three canvas-sized half-float layers for its surface (about 48 MB at 1080p) while
+the pass runs; one in the shared pass costs none.
 `Chains::drew_depth` hands the scene's layers to the pass as `ViewDepth::surface`
 (`a_metal_floor_reflects_a_card_on_screen`, which checks the surface was merged). Since the scene then
 has a chain, a transition shows it as one picture.
@@ -3280,8 +3324,10 @@ one keeps, so a later style edit can't undo a restart, and a `timer` started aga
 moves that anchor with its running instance's zero, `Entry::rezero`), the thread paints the new
 instance for it as soon as it is created, off the lock, so its first plan already shows
 the count, and `install` gives it that start. A build that fails is logged at `warn` with the source ID
-and an error that never names a host path, and the source draws nothing; a kind that
-is only described (`NotBuilt`) draws nothing silently. Audio-only kinds
+and its error, which names the file by the path its setting holds, the source draws
+nothing, and the error is kept on it (`Entry::failed`) for `source.sizes` to report
+until a later build succeeds; a kind that is only described (`NotBuilt`) draws nothing
+and reports no error. Audio-only kinds
 (`audio_input`, `desktop_audio`, `app_audio`, whose descriptors have no video) get no
 `Source`: the program stage records them (*Audio sources*). A source with sound of
 its own that plays while shown (`Source::sound`, a `media` file's `MediaAudio`) keeps
@@ -3375,7 +3421,10 @@ source on program shows its capture any more, which stops that capture, or the s
 closes. A `display` or `window` source's capture is its own, so it runs only while that
 source is on program; a webcam's runs while any source showing that device is, so a
 webcam source off program can have the shared device's size. A source that failed to
-build has no size, nor does an audio-only one or a deleted one. A source of a video kind with nothing to show (an `image` or `media` source
+build has no size, nor does an audio-only one or a deleted one; one that failed has its
+`error` instead, and a running one whose file it shows only in part its `warning`
+(`LiveSources::problem`, kept in `problems` and sent with the size, protocol 0.202), so
+a failure, a recovery or a new warning is a size change too. A source of a video kind with nothing to show (an `image` or `media` source
 with no file, or a `media` file with no video stream) shows one transparent pixel, and so
 reports 1×1. A `media` file whose length is known also has a duration
 (`LiveSources::duration_ms`, from `Source::duration`: its container's length, else one
@@ -3645,7 +3694,12 @@ opened again. It can't read the program stage's captures, and a snapshot is take
 stage running too. The first job that shows one starts them; a job waits until each it
 shows has a frame or has failed to start (`RenderCaptures::settled`), for at most 1.5 s,
 and one still starting after that draws as nothing (logged at `info`). The captures keep
-running between jobs and stop after 10 s without one. A frame sheet's pictures all draw
+running between jobs and stop after 10 s without one. Then too the snapshot thread lets
+go of what its last job drew with: its cache's layers (probe captures among them), its
+chains and the compositor's own model targets (`ResourceCache::drain`,
+`Compositor::let_go_of_kept`), so a snapshot of a costly 3D scene, at 8x anti-aliasing
+with reflections, holds no GPU memory once it is answered; the next job makes them
+again. A frame sheet's pictures all draw
 each capture's frame at the time the sheet is drawn, not at each sample's time. No adapter is `action_failed` (#1073), as for
 `output.start`, and the reason starts with `no wgpu adapter` and, on Linux, ends naming
 the software Vulkan driver to install (`mesa-vulkan-drivers`). On Linux the daemon asks
@@ -3868,7 +3922,22 @@ input at an even picture size, `staged_format`, so the render thread converts th
 picture on the GPU and reads back the planes, as it does for an output's session, and
 the encoder converts nothing; RGBA8 at an odd one,
 `a_staged_preview_encodes_nv12_at_an_even_size`) and hands its
-input to the stage (`Program::attach_preview`). The stage's render thread then draws
+input to the stage (`Program::attach_preview`). A hardware open at an even size is made
+on the stage's GPU context, as an output's session is (`VideoSession::open_on`, with a
+claim on the context from `Program::claim_context` so the render thread can't leave it
+between the open and the attach): where the platform's encoder takes GPU frames there
+(AMF direct on an AMD GPU, [ADR-0217](../../docs/adr/0217-direct-nvenc-and-amf-encoders-on-the-gpu-path.md)),
+the stream's tap is a GPU one with its encode targets allocated ahead, so the render
+thread converts the picture into them and reads nothing back for it, and the
+encoder copies nothing from the CPU (#1831: on a Radeon 780M the Media Foundation
+encoder fed CPU frames cost about 16% of a core at 1080p60, against about 2% for AMF
+direct). A software encoder, an odd size, a stage without a context, or a platform
+whose encoder takes no GPU frames stays on CPU frames, as before; a session moved by
+`preview.show` claims the context again for its new tap
+(`a_staged_preview_encodes_from_gpu_encode_targets`). While such a tap is fed, the
+render thread stays on the context as it does for an output's GPU session
+(`Frames::feeds_gpu`), so a run of composite errors fails the stage rather than moving
+it to a device of its own. The stage's render thread then draws
 the program at the stream's picture size, on every `base / fps`th base tick (at least
 every tick), on the stage's compositor, with the stage's captures. The encoder is opened
 at the rate that gives, never above the base rate, so a 60 fps ask of a 30 fps stage
@@ -3878,8 +3947,9 @@ program's frame itself, drawn once for every consumer. At a smaller size of the 
 shape, beside a larger picture of the program the stage draws anyway (an output's, or a
 camera's), the scene is not drawn again: the stream's picture is that frame scaled down
 on the GPU (`Downscaler`, each texel the box average of the texels it covers, in linear
-light), due only on that frame's ticks (`MixFrame::scaled_from`, *Runtime*). The render thread reads it back
-without waiting and pushes it to the session. A `jstream-preview-send` thread per stream
+light), due only on that frame's ticks (`MixFrame::scaled_from`, *Runtime*). On CPU frames the render thread
+reads it back without waiting and pushes it to the session; on GPU frames it pushes the
+encode target it converted the picture into. A `jstream-preview-send` thread per stream
 sends each packet as it comes, timed from the stream's first one, with the collection's
 `rev` at that moment. The hub only opens the session again when the picture size
 changes (logging at info each stream the stage starts drawing, with its channel, scene,
@@ -5135,7 +5205,10 @@ shared values refuse is a `debug`, and a `jstream-tempo` thread that can't start
 answers; only its event is missing). A `jstream-values` thread that can't start is a
 `warn`; the value bindings, channels, MIDI action bindings and data triggers then wait for the next
 batch or channel action to start it. An action a MIDI binding or a data trigger runs logs as any call
-does, its failure at `debug` with the error code (ADR-0207).
+does, its failure at `debug` with the error code (ADR-0207). A source that can't be
+started logs a `warn` with its ID, kind and error, which names the file by the path its
+setting holds, as `source.sizes` reports it; a model that leaves part of its file out
+logs a `warn` with its path and what it leaves out (`jstream-sources`).
 
 <a id="audit-log"></a>
 ## Audit log
@@ -5375,7 +5448,9 @@ platform's context when there is one and the render thread hasn't left it (`Vide
 `Program::encoders`, through `GpuGate`): it takes GPU frames when
 the codecs can encode the context's encode targets (`Codecs::on_context`), and CPU
 frames otherwise, which is logged. The render thread learns which with the session's
-input. For each mix with a session on the GPU path it allocates a ring of
+input. A staged H.264 preview's session opens the same way, with a claim from
+`Program::claim_context`, and its tap is then a GPU one too (`Program::attach_preview`,
+#1831; *Preview streams*). For each mix with a session on the GPU path it allocates a ring of
 `encode_target`s at the mix's size once, and converts each of the mix's composites
 into the next one the ring alone holds (besides the last frame converted, kept to
 repeat it): a target is written again only once every frame queued from it has been
@@ -5525,7 +5600,7 @@ the next grid tick after it and the ticks it ran over are not counted as skipped
 owed them; a running preview just misses them (`Frames::only_primed`,
 `a_mixes_first_draw_is_not_read_back`, `a_first_draw_beside_a_preview_alone_counts_no_skip`).
 A session on the GPU path has its ring of encode targets allocated by the thread that
-opens it (`encode_targets`), not on the render thread's first tick for it, where a
+opens it (`encode_targets`; a preview's in `Program::attach_preview`), not on the render thread's first tick for it, where a
 platform's shared textures would lengthen that tick; the tap hands them over and they
 become the mix's ring when it has none yet, and are otherwise freed by the collector
 (`Frames::add`, `targets_allocated_ahead_become_the_new_mixs_ring`). A refusal leaves
@@ -5536,7 +5611,16 @@ two frames are a whole period apart like the rest (#1851), where the live source
 the next is due, at most 4 ms at a time, rather than waking every millisecond; it and
 the mixer thread take the host's `ThreadPriority` as they start. A mix that stops being drawn hands
 its ring to the collector; the rest drop before the compositor and the context. A
-target the platform refuses is fatal: the session could not be fed.
+target the platform refuses is fatal: the session could not be fed. After a tick's last
+submit the draw ends the compositor's tick (`Compositor::end_tick`), which lets go of the
+targets it keeps for drawing models that no draw has used for a few seconds
+([jstream-render › Resources kept across frames](../jstream-render/README.md#design)),
+then ends the cache's frame. On a tick whose end may log the GPU memory line it first
+hands the compositor the cache's bytes (`note_cache_bytes`), which the line reports,
+and when that line is logged it logs `gpu memory held by the stage` beside it: the
+cache's bytes by kind of key (`snapshot::HeldBreakdown`, `kind=textures+attached` in
+MiB, retired images apart), and the running filters' count and scratch bytes
+(`Chains::filter_bytes`).
 
 **Capture path** (ARCH › GPU pipeline, step 6). Opening the program stage asks the
 platform's `GpuInterop` for its device. With one, the render thread's compositor opens on that

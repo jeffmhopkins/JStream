@@ -7,9 +7,9 @@
 //! baked in, in the scene's axes (glTF's y up becomes y down, and each triangle's winding
 //! is swapped to match). A file with skins or animations is rigged instead (ADR-0151
 //! decision 7): its meshes stay in their nodes' or skins' own space, placed by a
-//! [`Rig`]'s palette, with its animations as the rig's clips. Morph targets, cameras and
-//! lights are ignored (each kind logged once); a required extension the loader lacks is
-//! an error naming it.
+//! [`Rig`]'s palette, with its animations as the rig's clips. Morph targets take their
+//! default weights (ADR-0275), and an animation of them, cameras and lights are ignored
+//! (each kind logged once); a required extension the loader lacks is an error naming it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -40,6 +40,118 @@ impl LoadError {
     fn new(reason: impl Into<String>) -> Self {
         Self(reason.into())
     }
+
+    /// `what` is `actual`, past `limit`: the cap and the value both named, and what to
+    /// do about it.
+    fn over_cap(what: &str, actual: impl std::fmt::Display, limit: impl std::fmt::Display) -> Self {
+        Self(format!(
+            "{what} is {actual}; the limit is {limit}. {}",
+            cap_hint()
+        ))
+    }
+
+    /// The same error, saying which part of the file it was about.
+    fn about(self, part: impl std::fmt::Display) -> Self {
+        Self(format!("{part}: {}", self.0))
+    }
+}
+
+/// What to do when a model's textures take more memory than the limit, at
+/// `max_side`, the longest side its source's Texture size setting lets them keep: set
+/// a smaller one or raise the engine's Model memory, else shrink the textures in the
+/// file.
+fn texture_hint(max_side: u32) -> String {
+    let smaller = [2048, 1024, 512].into_iter().find(|&side| side < max_side);
+    match smaller {
+        Some(side) => format!(
+            "A texture pushed it over: set the source's Texture size to \"At most {side} px\" \
+             (or smaller), or raise Settings > 3D rendering > 3D model limits > Model memory, \
+             or shrink the textures in the file."
+        ),
+        None => "A texture pushed it over, even at 512 px: raise Settings > 3D rendering > \
+                 3D model limits > Model memory, or shrink or remove textures in the file, or \
+                 simplify the model."
+            .to_owned(),
+    }
+}
+
+/// What a cap error tells the reader to do: where the engine's limits are set, else
+/// make the model smaller.
+pub(crate) fn cap_hint() -> &'static str {
+    "Raise the limit in Settings > 3D rendering > 3D model limits, or simplify the model or \
+     shrink its textures to bring it under the limit."
+}
+
+/// `bytes` in MiB, to one decimal.
+fn mib(bytes: u64) -> String {
+    crate::source::mib_text(bytes)
+}
+
+/// What the formats the loader reads are, for an error about a file that isn't one.
+pub(crate) const READS: &str = "The model source reads glTF 2.0 only: a .glb file, or a \
+     .gltf file with its .bin and image files beside it. Export or convert the model to \
+     .glb (most 3D tools, Blender among them, export glTF 2.0).";
+
+/// What another kind of file is, read from its first bytes, so a model in a format the
+/// loader doesn't read says which it is rather than failing as broken glTF.
+pub(crate) fn other_format(bytes: &[u8]) -> Option<&'static str> {
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let starts = |magic: &[u8]| bytes.starts_with(magic);
+    if starts(b"Kaydara FBX Binary") || text.starts_with("; FBX") {
+        return Some("an FBX file");
+    }
+    if starts(b"BLENDER") {
+        return Some("a Blender (.blend) file");
+    }
+    if starts(b"PXR-USDC") || text.starts_with("#usda") {
+        return Some("a USD file");
+    }
+    if starts(b"PK\x03\x04") {
+        return Some("a ZIP archive (a .usdz, .3mf or zipped model)");
+    }
+    if starts(b"\x89PNG") || starts(b"\xFF\xD8\xFF") || starts(b"GIF8") {
+        return Some("an image, not a model (an image source shows it)");
+    }
+    if starts(b"glTF") {
+        return None;
+    }
+    if text.starts_with("ply") {
+        return Some("a PLY file");
+    }
+    if text.starts_with("solid ") || text.starts_with("solid\n") {
+        return Some("an STL file");
+    }
+    if text.starts_with("<?xml") || text.starts_with("<COLLADA") {
+        return Some(if text.contains("COLLADA") {
+            "a COLLADA (.dae) file"
+        } else {
+            "an XML file"
+        });
+    }
+    // A 3DS file's main chunk (`MM`) starts with its version chunk (0x0002) or its
+    // editor chunk (0x3D3D).
+    if starts(b"MM") && bytes.len() > 6 && matches!(bytes[6], 0x02 | 0x3D) {
+        return Some("a 3DS file");
+    }
+    // OBJ is lines of `v`, `vn`, `vt`, `f`, `o`, `g`, `mtllib` and `#` comments.
+    if !text.starts_with('{') && !text.starts_with('[') {
+        let obj = text
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.starts_with('#'))
+            .is_some_and(|line| {
+                [
+                    "v ", "vn ", "vt ", "f ", "o ", "g ", "mtllib ", "usemtl ", "s ",
+                ]
+                .iter()
+                .any(|word| line.starts_with(word))
+            });
+        if obj {
+            return Some("a Wavefront OBJ file");
+        }
+    }
+    None
 }
 
 type Result<T> = std::result::Result<T, LoadError>;
@@ -64,6 +176,8 @@ pub(crate) struct Ignored(
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Document {
+    #[serde(default)]
+    asset: Option<AssetDef>,
     #[serde(default)]
     extensions_used: Vec<String>,
     #[serde(default)]
@@ -94,6 +208,13 @@ struct Document {
     animations: Vec<AnimationDef>,
     #[serde(default)]
     cameras: Vec<serde_json::Value>,
+}
+
+/// The file's `asset` block: only its glTF version is read.
+#[derive(Deserialize, Default)]
+struct AssetDef {
+    #[serde(default)]
+    version: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -170,6 +291,8 @@ struct Mesh {
     name: Option<String>,
     #[serde(default)]
     primitives: Vec<PrimitiveDef>,
+    #[serde(default)]
+    weights: Option<Vec<f64>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -181,9 +304,13 @@ struct PrimitiveDef {
     material: Option<usize>,
     #[serde(default = "triangles")]
     mode: u32,
+    /// Each morph target's attribute deltas, by attribute name.
     #[serde(default)]
-    targets: Option<Vec<serde_json::Value>>,
+    targets: Vec<BTreeMap<String, usize>>,
 }
+
+/// The most morph targets of one primitive with a weight that are blended in at load.
+const MAX_WEIGHTED_TARGETS: usize = 64;
 
 fn triangles() -> u32 {
     4
@@ -203,7 +330,45 @@ struct Accessor {
     #[serde(rename = "type")]
     kind: String,
     #[serde(default)]
-    sparse: Option<serde_json::Value>,
+    sparse: Option<Sparse>,
+}
+
+/// A sparse accessor's replaced elements: `count` indices into the accessor, each with
+/// its new value (glTF 2.0 §3.6.2.3).
+#[derive(Deserialize, Default)]
+struct Sparse {
+    count: usize,
+    indices: SparseIndices,
+    values: SparseValues,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SparseIndices {
+    buffer_view: usize,
+    #[serde(default)]
+    byte_offset: usize,
+    component_type: u32,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SparseValues {
+    buffer_view: usize,
+    #[serde(default)]
+    byte_offset: usize,
+}
+
+/// Where a run of elements lies in a buffer view, and how each is stored.
+struct Run {
+    view: usize,
+    byte_offset: usize,
+    /// The view's own stride, if it may have one (a sparse run is tightly packed).
+    strided: bool,
+    count: usize,
+    component_type: u32,
+    components: usize,
+    normalized: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -328,10 +493,21 @@ fn split_glb(bytes: &[u8]) -> Result<Option<Chunks<'_>>> {
     if word(0) != Some(GLB_MAGIC) {
         return Ok(None);
     }
-    if word(4) != Some(2) {
-        return Err(LoadError::new("only glTF 2.0 binary files are read"));
+    if let Some(version) = word(4).filter(|&v| v != 2) {
+        return Err(LoadError::new(format!(
+            "it is a glTF {version}.0 binary file, and only glTF 2.0 is read. Re-export it \
+             as glTF 2.0 (.glb)"
+        )));
     }
-    let total = (word(8).unwrap_or(0) as usize).min(bytes.len());
+    let declared = word(8).unwrap_or(0) as usize;
+    if bytes.len() < 12 || declared > bytes.len() {
+        return Err(LoadError::new(format!(
+            "the file is cut short: its header says {declared} bytes, but it has {}. It \
+             may not have finished copying or downloading",
+            bytes.len()
+        )));
+    }
+    let total = declared;
     let mut at = 12;
     let (mut json, mut bin) = (None, None);
     while at + 8 <= total {
@@ -342,7 +518,9 @@ fn split_glb(bytes: &[u8]) -> Result<Option<Chunks<'_>>> {
         let end = start
             .checked_add(length as usize)
             .filter(|&end| end <= total)
-            .ok_or_else(|| LoadError::new("a chunk runs past the end of the file"))?;
+            .ok_or_else(|| {
+                LoadError::new("a chunk runs past the end of the file: it is cut short or corrupt")
+            })?;
         match kind {
             CHUNK_JSON if json.is_none() => json = Some(&bytes[start..end]),
             CHUNK_BIN if bin.is_none() => bin = Some(&bytes[start..end]),
@@ -350,7 +528,7 @@ fn split_glb(bytes: &[u8]) -> Result<Option<Chunks<'_>>> {
         }
         at = end;
     }
-    let json = json.ok_or_else(|| LoadError::new("the file has no JSON chunk"))?;
+    let json = json.ok_or_else(|| LoadError::new("the .glb has no JSON chunk: it is corrupt"))?;
     Ok(Some((json, bin)))
 }
 
@@ -369,19 +547,54 @@ pub(crate) fn load_within(
     limits: ModelLimits,
 ) -> Result<(Model, Ignored)> {
     let limits = limits.capped();
+    if bytes.is_empty() {
+        return Err(LoadError::new("the file is empty"));
+    }
+    if let Some(format) = other_format(bytes) {
+        return Err(LoadError::new(format!("it is {format}, not glTF. {READS}")));
+    }
     let (json, bin) = match split_glb(bytes)? {
         Some((json, bin)) => (json, bin),
         None => (bytes, None),
     };
-    let doc: Document = serde_json::from_slice(json)
-        .map_err(|err| LoadError::new(format!("the glTF JSON is not valid: {err}")))?;
-    if let Some(missing) = doc
-        .extensions_required
-        .iter()
-        .find(|ext| !SUPPORTED.contains(&ext.as_str()))
+    let doc: Document = serde_json::from_slice(json).map_err(|err| {
+        if json.trim_ascii_start().first() == Some(&b'{') {
+            LoadError::new(format!(
+                "its glTF JSON is broken ({err}): the file is corrupt or cut short"
+            ))
+        } else {
+            LoadError::new(format!(
+                "it is neither a .glb nor .gltf JSON, so it is another kind of file or \
+                 corrupt. {READS}"
+            ))
+        }
+    })?;
+    if let Some(version) = doc.asset.as_ref().map(|a| a.version.as_str())
+        && !version.is_empty()
+        && !version.starts_with("2.")
     {
         return Err(LoadError::new(format!(
-            "the file requires the {missing} extension, which JStream can't read"
+            "it is glTF {version}, and only glTF 2.0 is read. Re-export it as glTF 2.0 (.glb)"
+        )));
+    }
+    let missing: Vec<&str> = doc
+        .extensions_required
+        .iter()
+        .map(String::as_str)
+        .filter(|ext| !SUPPORTED.contains(ext))
+        .collect();
+    if !missing.is_empty() {
+        return Err(LoadError::new(format!(
+            "it requires the glTF {} {}, which JStream can't read (it reads {}). \
+             Export it again without {}",
+            if missing.len() == 1 {
+                "extension"
+            } else {
+                "extensions"
+            },
+            missing.join(", "),
+            SUPPORTED.join(" and "),
+            if missing.len() == 1 { "it" } else { "them" },
         )));
     }
     let mut ignored = Ignored::default();
@@ -393,7 +606,7 @@ pub(crate) fn load_within(
         .iter()
         .any(|ext| !SUPPORTED.contains(&ext.as_str()))
     {
-        ignored.0.insert("extensions");
+        ignored.0.insert("optional extensions");
     }
     let buffers = load_buffers(&doc, bin, resources, limits.bytes)?;
     let roots = roots(&doc)?;
@@ -446,8 +659,16 @@ pub(crate) fn load_within(
         limits.bytes.saturating_sub(bytes),
         limits.bytes,
     )?;
-    let model = Model::rigged(primitives, material_list, textures, rig)
-        .map_err(|err| LoadError::new(err.to_string()))?;
+    let model =
+        Model::rigged(primitives, material_list, textures, rig).map_err(|err| match err {
+            jstream_media::model::ModelError::Empty => LoadError::new(
+                "it has no triangles to draw: its scene has no meshes, or only points and lines",
+            ),
+            jstream_media::model::ModelError::TooLarge { what, got, limit } => {
+                LoadError::over_cap(&format!("its count of {what}"), got, limit)
+            }
+            other => LoadError::new(format!("it is not a valid model: {other}")),
+        })?;
     Ok((model, ignored))
 }
 
@@ -553,10 +774,11 @@ fn load_buffers(
     let mut count = |bytes: &[u8]| {
         total = total.saturating_add(bytes.len() as u64);
         if total > max_bytes {
-            return Err(LoadError::new(format!(
-                "the model's buffers hold more than {} MiB",
-                max_bytes >> 20
-            )));
+            return Err(LoadError::over_cap(
+                "the size of the model's buffers",
+                format!("at least {}", mib(total)),
+                mib(max_bytes),
+            ));
         }
         Ok(())
     };
@@ -571,7 +793,9 @@ fn load_buffers(
                 match read.get(&key) {
                     Some(bytes) => Rc::clone(bytes),
                     None => {
-                        let bytes: Rc<[u8]> = read_uri(uri, resources)?.into();
+                        let bytes: Rc<[u8]> = read_uri(uri, resources)
+                            .map_err(|err| err.about(format_args!("buffer {index} (`{uri}`)")))?
+                            .into();
                         count(&bytes)?;
                         read.insert(key, Rc::clone(&bytes));
                         bytes
@@ -581,7 +805,9 @@ fn load_buffers(
             None if index == 0 => {
                 let bytes: Rc<[u8]> = bin
                     .ok_or_else(|| {
-                        LoadError::new("buffer 0 has no URI and the file no binary chunk")
+                        LoadError::new(
+                            "buffer 0 has no URI and the file no binary chunk: it is corrupt",
+                        )
                     })?
                     .into();
                 // The `.glb`'s own binary chunk counts toward the total too.
@@ -592,7 +818,8 @@ fn load_buffers(
         };
         if bytes.len() < buffer.byte_length {
             return Err(LoadError::new(format!(
-                "buffer {index} has {} bytes, fewer than its byteLength of {}",
+                "buffer {index} has {} bytes, fewer than its byteLength of {}: it is cut \
+                 short, or not the file this model was saved with",
                 bytes.len(),
                 buffer.byte_length
             )));
@@ -828,10 +1055,11 @@ impl Builder<'_> {
     /// Refuses a model past its memory limit.
     fn check_bytes(&self) -> Result<()> {
         if self.bytes > self.limits.bytes {
-            return Err(LoadError::new(format!(
-                "the model takes more than {} MiB",
-                self.limits.bytes >> 20
-            )));
+            return Err(LoadError::over_cap(
+                "the memory the model takes",
+                format!("at least {}", mib(self.bytes)),
+                mib(self.limits.bytes),
+            ));
         }
         Ok(())
     }
@@ -848,14 +1076,12 @@ impl Builder<'_> {
             .nodes
             .get(index)
             .ok_or_else(|| LoadError::new(format!("node {index} doesn't exist")))?;
-        if node.weights.is_some() {
-            self.ignored.0.insert("morph targets");
-        }
         let world = multiply(&parent, &local(node));
         if let Some(mesh) = node.mesh {
             let placed = self.placed(index, node.skin)?;
             let name = node.name.clone();
-            self.mesh(mesh, &world, placed, name)?;
+            let weights = node.weights.clone();
+            self.mesh(mesh, &world, placed, name, weights)?;
         }
         for &child in &node.children {
             self.node(child, world, depth + 1)?;
@@ -970,10 +1196,11 @@ impl Builder<'_> {
                     "translation" => Path::Translation,
                     "rotation" => Path::Rotation,
                     "scale" => Path::Scale,
-                    _ => {
-                        self.ignored.0.insert("morph targets");
+                    "weights" => {
+                        self.ignored.0.insert("morph target animations");
                         continue;
                     }
+                    _ => continue,
                 };
                 // A channel on a node outside the scene moves nothing drawn.
                 let Some(node) = c
@@ -1021,13 +1248,15 @@ impl Builder<'_> {
         Rig::new(tree.nodes, tree.slots, clips).map_err(|err| LoadError::new(err.to_string()))
     }
 
-    /// Adds the primitives of mesh `index`, drawn for the node named `node`.
+    /// Adds the primitives of mesh `index`, drawn for the node named `node` with that
+    /// node's morph `weights`, if it has its own.
     fn mesh(
         &mut self,
         index: usize,
         world: &Mat4,
         placed: Placed,
         node: Option<String>,
+        weights: Option<Vec<f64>>,
     ) -> Result<()> {
         let mesh = self
             .doc
@@ -1047,20 +1276,24 @@ impl Builder<'_> {
         let mirrored = !matches!(placed, Placed::Skinned { .. }) && determinant(&linear) < 0.0;
         for p in &mesh.primitives {
             self.visit()?;
-            if p.targets.as_ref().is_some_and(|t| !t.is_empty()) {
-                self.ignored.0.insert("morph targets");
-            }
             let order: Vec<u32> = match p.mode {
                 4..=6 => {
                     let count = self.accessor_count(p.attributes.get("POSITION"))?;
                     // Refuse a vertex count past the caps before anything is built from it.
                     let bytes = (count as u64).saturating_mul(VERTEX_BYTES);
-                    if count > MAX_ACCESSOR_COUNT
-                        || self.bytes.saturating_add(bytes) > self.limits.bytes
-                    {
-                        return Err(LoadError::new(format!(
-                            "a primitive of mesh {index} has {count} vertices, more than a model may hold"
-                        )));
+                    if count > MAX_ACCESSOR_COUNT {
+                        return Err(LoadError::over_cap(
+                            &format!("the vertex count of a primitive of mesh {index}"),
+                            count,
+                            MAX_ACCESSOR_COUNT,
+                        ));
+                    }
+                    if self.bytes.saturating_add(bytes) > self.limits.bytes {
+                        return Err(LoadError::over_cap(
+                            "the memory the model takes",
+                            format!("at least {}", mib(self.bytes.saturating_add(bytes))),
+                            mib(self.limits.bytes),
+                        ));
                     }
                     let raw = match p.indices {
                         Some(i) => self.indices(i)?,
@@ -1077,21 +1310,32 @@ impl Builder<'_> {
                 // Nothing to draw.
                 continue;
             }
-            let positions = self.floats(
+            let mut positions = self.floats(
                 *p.attributes.get("POSITION").ok_or_else(|| {
                     LoadError::new(format!("a primitive of mesh {index} has no POSITION"))
                 })?,
                 3,
             )?;
             let count = positions.len() / 3;
-            let normal_data = match p.attributes.get("NORMAL") {
+            let mut normal_data = match p.attributes.get("NORMAL") {
                 Some(&a) => Some(self.floats(a, 3)?),
                 None => None,
             };
-            let tangent_data = match p.attributes.get("TANGENT") {
+            let mut tangent_data = match p.attributes.get("TANGENT") {
                 Some(&a) => Some(self.floats(a, 4)?),
                 None => None,
             };
+            // The node's weights, else the mesh's; none weighs nothing.
+            let weights = weights
+                .as_deref()
+                .or(mesh.weights.as_deref())
+                .unwrap_or(&[]);
+            self.morph(
+                index,
+                &p.targets,
+                weights,
+                (&mut positions, &mut normal_data, &mut tangent_data),
+            )?;
             let uv_data = match p.attributes.get("TEXCOORD_0") {
                 Some(&a) => Some(self.floats(a, 2)?),
                 None => None,
@@ -1145,10 +1389,11 @@ impl Builder<'_> {
             self.triangles = self.triangles.saturating_add(triangles);
             self.bytes = self.bytes.saturating_add(bytes);
             if self.triangles > self.limits.triangles {
-                return Err(LoadError::new(format!(
-                    "the model has more than {} triangles",
-                    self.limits.triangles
-                )));
+                return Err(LoadError::over_cap(
+                    "the model's triangle count",
+                    format!("at least {}", self.triangles),
+                    self.limits.triangles,
+                ));
             }
             self.check_bytes()?;
             if order.iter().any(|&i| i as usize >= count) {
@@ -1244,6 +1489,72 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// Blends a primitive's morph targets into its attributes, each by its weight
+    /// (glTF 2.0 §3.7.2.2): its position, normal and tangent deltas, the tangent's `w`
+    /// kept. A target with no weight, or a weight of 0, adds nothing and isn't read.
+    fn morph(
+        &self,
+        mesh: usize,
+        targets: &[BTreeMap<String, usize>],
+        weights: &[f64],
+        (positions, normals, tangents): (&mut [f32], &mut Option<Vec<f32>>, &mut Option<Vec<f32>>),
+    ) -> Result<()> {
+        let weighted: Vec<(&BTreeMap<String, usize>, f64)> = targets
+            .iter()
+            .zip(weights)
+            .filter(|(_, w)| **w != 0.0)
+            .map(|(t, &w)| (t, w))
+            .collect();
+        if weighted.is_empty() {
+            return Ok(());
+        }
+        if weighted.len() > MAX_WEIGHTED_TARGETS {
+            return Err(LoadError::new(format!(
+                "a primitive of mesh {mesh} has {} morph targets with a weight, more than the {MAX_WEIGHTED_TARGETS} a model may blend",
+                weighted.len()
+            )));
+        }
+        if weighted.iter().any(|(_, w)| !w.is_finite()) {
+            return Err(LoadError::new(format!(
+                "mesh {mesh} has a morph weight that isn't finite"
+            )));
+        }
+        let count = positions.len() / 3;
+        for (target, weight) in weighted {
+            let weight = weight as f32;
+            for (name, data, width) in [
+                ("POSITION", Some(&mut *positions), 3),
+                ("NORMAL", normals.as_deref_mut(), 3),
+                ("TANGENT", tangents.as_deref_mut(), 4),
+            ] {
+                // An attribute of another length is refused once the primitive is read.
+                let (Some(&accessor), Some(data)) =
+                    (target.get(name), data.filter(|d| d.len() == count * width))
+                else {
+                    continue;
+                };
+                // A tangent's delta has no w: it moves the direction, not the handedness.
+                let deltas = self.floats(accessor, 3)?;
+                if deltas.len() != count * 3 {
+                    return Err(LoadError::new(format!(
+                        "a morph target of mesh {mesh} has a {name} of another length than its POSITION"
+                    )));
+                }
+                for (i, delta) in deltas.chunks_exact(3).enumerate() {
+                    for c in 0..3 {
+                        data[i * width + c] += weight * delta[c];
+                    }
+                }
+            }
+        }
+        if positions.iter().any(|v| !v.is_finite()) {
+            return Err(LoadError::new(format!(
+                "mesh {mesh}'s morph targets move a vertex past what a float holds"
+            )));
+        }
+        Ok(())
+    }
+
     fn accessor_count(&self, accessor: Option<&usize>) -> Result<usize> {
         let index = accessor.ok_or_else(|| LoadError::new("a primitive has no POSITION"))?;
         self.doc
@@ -1262,11 +1573,6 @@ impl Builder<'_> {
             .accessors
             .get(index)
             .ok_or_else(|| LoadError::new(format!("accessor {index} doesn't exist")))?;
-        if accessor.sparse.is_some() {
-            return Err(LoadError::new(format!(
-                "accessor {index} is sparse, which JStream can't read"
-            )));
-        }
         let have = match accessor.kind.as_str() {
             "SCALAR" => 1,
             "VEC2" => 2,
@@ -1280,43 +1586,127 @@ impl Builder<'_> {
                 "accessor {index} has {have} components, not {components}"
             )));
         }
-        let size = match accessor.component_type {
-            5120 | 5121 => 1,
-            5122 | 5123 => 2,
-            5125 | 5126 => 4,
-            other => {
-                return Err(LoadError::new(format!(
-                    "accessor {index} has component type {other}"
-                )));
-            }
-        };
         if accessor.count > MAX_ACCESSOR_COUNT {
             return Err(LoadError::new(format!(
                 "accessor {index} has {} elements, more than a model may hold",
                 accessor.count
             )));
         }
-        let Some(view_index) = accessor.buffer_view else {
-            // No view: all zeros, as the spec says.
-            return Ok(vec![0.0; accessor.count * have]);
+        let what = format!("accessor {index}");
+        let mut out = match accessor.buffer_view {
+            Some(view) => self.run(
+                &Run {
+                    view,
+                    byte_offset: accessor.byte_offset,
+                    strided: true,
+                    count: accessor.count,
+                    component_type: accessor.component_type,
+                    components: have,
+                    normalized: accessor.normalized,
+                },
+                &what,
+            )?,
+            // No view: all zeros, as the spec says, unless sparse replaces some.
+            None => {
+                component_size(accessor.component_type)
+                    .ok_or_else(|| component_error(&what, accessor.component_type))?;
+                vec![0.0; accessor.count * have]
+            }
         };
+        if let Some(sparse) = &accessor.sparse {
+            self.apply_sparse(index, accessor, sparse, have, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    /// Replaces the elements a sparse accessor names with its values.
+    fn apply_sparse(
+        &self,
+        index: usize,
+        accessor: &Accessor,
+        sparse: &Sparse,
+        have: usize,
+        out: &mut [f64],
+    ) -> Result<()> {
+        if sparse.count == 0 || sparse.count > accessor.count {
+            return Err(LoadError::new(format!(
+                "accessor {index} is sparse with {} elements, not 1 to its count of {}",
+                sparse.count, accessor.count
+            )));
+        }
+        if !matches!(sparse.indices.component_type, 5121 | 5123 | 5125) {
+            return Err(LoadError::new(format!(
+                "accessor {index}'s sparse indices have component type {}, not an unsigned integer",
+                sparse.indices.component_type
+            )));
+        }
+        let at = self.run(
+            &Run {
+                view: sparse.indices.buffer_view,
+                byte_offset: sparse.indices.byte_offset,
+                strided: false,
+                count: sparse.count,
+                component_type: sparse.indices.component_type,
+                components: 1,
+                normalized: false,
+            },
+            &format!("accessor {index}'s sparse indices"),
+        )?;
+        let values = self.run(
+            &Run {
+                view: sparse.values.buffer_view,
+                byte_offset: sparse.values.byte_offset,
+                strided: false,
+                count: sparse.count,
+                component_type: accessor.component_type,
+                components: have,
+                normalized: accessor.normalized,
+            },
+            &format!("accessor {index}'s sparse values"),
+        )?;
+        let mut previous = None;
+        for (k, &element) in at.iter().enumerate() {
+            // Integers read exactly into f64, so this is the index as stored.
+            let element = element as usize;
+            if element >= accessor.count || previous.is_some_and(|p| element <= p) {
+                return Err(LoadError::new(format!(
+                    "accessor {index}'s sparse indices aren't increasing and below its count of {}",
+                    accessor.count
+                )));
+            }
+            previous = Some(element);
+            out[element * have..element * have + have]
+                .copy_from_slice(&values[k * have..k * have + have]);
+        }
+        Ok(())
+    }
+
+    /// The components of `run.count` elements in a buffer view, checked against the bytes
+    /// the view names.
+    fn run(&self, run: &Run, what: &str) -> Result<Vec<f64>> {
+        let size = component_size(run.component_type)
+            .ok_or_else(|| component_error(what, run.component_type))?;
         let view = self
             .doc
             .buffer_views
-            .get(view_index)
-            .ok_or_else(|| LoadError::new(format!("buffer view {view_index} doesn't exist")))?;
+            .get(run.view)
+            .ok_or_else(|| LoadError::new(format!("buffer view {} doesn't exist", run.view)))?;
         let buffer = self
             .buffers
             .get(view.buffer)
             .ok_or_else(|| LoadError::new(format!("buffer {} doesn't exist", view.buffer)))?;
+        let have = run.components;
         let element = size * have;
-        let stride = view.byte_stride.unwrap_or(element).max(element);
-        let start = view.byte_offset.saturating_add(accessor.byte_offset);
+        let stride = match (run.strided, view.byte_stride) {
+            (true, Some(stride)) => stride.max(element),
+            _ => element,
+        };
+        let start = view.byte_offset.saturating_add(run.byte_offset);
         let view_end = view
             .byte_offset
             .saturating_add(view.byte_length)
             .min(buffer.len());
-        let last = match accessor.count {
+        let last = match run.count {
             0 => start,
             n => start
                 .checked_add((n - 1).saturating_mul(stride))
@@ -1324,17 +1714,15 @@ impl Builder<'_> {
                 .unwrap_or(usize::MAX),
         };
         if last > view_end {
-            return Err(LoadError::new(format!(
-                "accessor {index} runs past its buffer view"
-            )));
+            return Err(LoadError::new(format!("{what} runs past its buffer view")));
         }
-        let mut out = Vec::with_capacity(accessor.count * have);
-        for i in 0..accessor.count {
+        let mut out = Vec::with_capacity(run.count * have);
+        for i in 0..run.count {
             let base = start + i * stride;
             for c in 0..have {
                 let at = base + c * size;
                 let b = &buffer[at..at + size];
-                let raw = match accessor.component_type {
+                let raw = match run.component_type {
                     5120 => f64::from(b[0] as i8),
                     5121 => f64::from(b[0]),
                     5122 => f64::from(i16::from_le_bytes([b[0], b[1]])),
@@ -1342,8 +1730,8 @@ impl Builder<'_> {
                     5125 => f64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
                     _ => f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
                 };
-                let value = if accessor.normalized {
-                    match accessor.component_type {
+                let value = if run.normalized {
+                    match run.component_type {
                         5120 => (raw / 127.0).max(-1.0),
                         5121 => raw / 255.0,
                         5122 => (raw / 32767.0).max(-1.0),
@@ -1478,18 +1866,27 @@ impl Builder<'_> {
             return Ok(Some(TextureRef { texture: built }));
         }
         if self.textures.len() >= self.limits.textures {
-            return Err(LoadError::new(format!(
-                "the model has more than {} textures",
-                self.limits.textures
-            )));
+            return Err(LoadError::over_cap(
+                "the model's texture count",
+                format!(
+                    "over {} (its file holds {} images)",
+                    self.limits.textures,
+                    self.doc.images.len()
+                ),
+                self.limits.textures,
+            ));
         }
         let def = self
             .doc
             .images
             .get(image)
             .ok_or_else(|| LoadError::new(format!("image {image} doesn't exist")))?;
+        let part = match &def.uri {
+            Some(uri) if !uri.starts_with("data:") => format!("image {image} (`{uri}`)"),
+            _ => format!("image {image}"),
+        };
         let bytes = match (&def.uri, def.buffer_view) {
-            (Some(uri), _) => read_uri(uri, self.resources)?,
+            (Some(uri), _) => read_uri(uri, self.resources).map_err(|err| err.about(&part))?,
             (None, Some(view)) => {
                 let v =
                     self.doc.buffer_views.get(view).ok_or_else(|| {
@@ -1506,7 +1903,7 @@ impl Builder<'_> {
             }
             (None, None) => return Err(LoadError::new(format!("image {image} has no data"))),
         };
-        let (width, height, rgba) = self.resources.decode(&bytes, &format!("image {image}"))?;
+        let (width, height, rgba) = self.resources.decode(&bytes, &part)?;
         let (width, height, rgba) = shrink(width, height, rgba, self.limits.texture_side);
         let color = if srgb {
             TextureColor::Srgb
@@ -1516,12 +1913,15 @@ impl Builder<'_> {
         let texture = ModelTexture::new(width, height, rgba, color)
             .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
         self.texture_bytes = self.texture_bytes.saturating_add(texture.bytes());
-        if self.texture_bytes > self.limits.bytes.saturating_mul(TEXTURE_SLACK) {
-            return Err(LoadError::new(format!(
-                "the model's textures take more than {} MiB before they are shrunk to fit \
-                 its {} MiB",
-                self.limits.bytes.saturating_mul(TEXTURE_SLACK) >> 20,
-                self.limits.bytes >> 20
+        let room = self.limits.bytes.saturating_mul(TEXTURE_SLACK);
+        if self.texture_bytes > room {
+            return Err(LoadError(format!(
+                "the model's textures take at least {} before they are shrunk to fit its {}; \
+                 the most they may take is {}. {}",
+                mib(self.texture_bytes),
+                mib(self.limits.bytes),
+                mib(room),
+                texture_hint(self.limits.texture_side)
             )));
         }
         let built = self.textures.len();
@@ -1529,6 +1929,20 @@ impl Builder<'_> {
         self.texture_of.insert((image, srgb), built);
         Ok(Some(TextureRef { texture: built }))
     }
+}
+
+/// The bytes of one component of glTF's `componentType`, or `None` for one it hasn't.
+fn component_size(component_type: u32) -> Option<usize> {
+    match component_type {
+        5120 | 5121 => Some(1),
+        5122 | 5123 => Some(2),
+        5125 | 5126 => Some(4),
+        _ => None,
+    }
+}
+
+fn component_error(what: &str, component_type: u32) -> LoadError {
+    LoadError::new(format!("{what} has component type {component_type}"))
 }
 
 /// Triangles from a list (mode 4), strip (5) or fan (6) of indices.
@@ -1582,10 +1996,11 @@ const TEXTURE_SLACK: u64 = 4;
 /// whose vertices and indices alone are past the limit, is refused.
 fn fit_textures(textures: &mut [ModelTexture], room: u64, limit: u64) -> Result<u32> {
     let refused = || {
-        LoadError::new(format!(
-            "the model takes more than {} MiB, even with its textures shrunk",
-            limit >> 20
-        ))
+        LoadError::over_cap(
+            "the memory the model takes, even with its textures shrunk,",
+            format!("over {}", mib(limit)),
+            mib(limit),
+        )
     };
     let mut total: u64 = textures.iter().map(ModelTexture::bytes).sum();
     let mut halvings = 0;

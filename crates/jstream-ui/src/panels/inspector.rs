@@ -551,6 +551,15 @@ pub fn Inspector() -> impl IntoView {
     let linked = RwSignal::new(true);
     // The tab shown: the one last picked, here or in an earlier session.
     let tab = RwSignal::new(Tab::restore());
+    // An Automation row's Edit on a motion modifier asks for the Motion tab.
+    if let Some(motion) = use_context::<super::automation::ShowMotion>() {
+        Effect::new(move |seen: Option<()>| {
+            motion.0.track();
+            if seen.is_some() {
+                tab.set(Tab::Motion);
+            }
+        });
+    }
 
     // The Show panel's selection, when it names something in the open show: its page
     // comes first. Selecting a scene or an item elsewhere clears it.
@@ -592,8 +601,10 @@ pub fn Inspector() -> impl IntoView {
                 <div class="inspector">
                     <div class="inspector-top">
                         <ItemHeader item=item.clone() />
+                        {view! { <ItemSourceProblem item=item.clone() /> }.into_any()}
                         <TabStrip tab=tab scene=scene.clone() item=item.clone() />
                     </div>
+                    <super::automation::DrivenBy scene=scene.clone() item=item.clone() />
                     <Placement scene=scene.clone() item=item.clone() linked=linked tab=tab />
                     <div class="tab-panel" role="tabpanel" aria-label="Motion"
                         hidden=move || tab.get() != Tab::Motion>
@@ -604,7 +615,8 @@ pub fn Inspector() -> impl IntoView {
             .into_any(),
             Shown::Scene(scene) => view! {
                 <div class="inspector">
-                    <SceneSections scene=scene />
+                    <SceneSections scene=scene.clone() />
+                    <super::automation::DrivenBy scene=scene />
                 </div>
             }
             .into_any(),
@@ -898,6 +910,54 @@ struct Head {
 /// The selected item's header (I1): its type icon, its name (in italics when its source
 /// is placed in other scenes too), its kind, "+N" for the others selected, its labels'
 /// chips, the tag button whose popover opens under the header, and the favourite star.
+/// Why the selected item's source shows nothing, or what of its file it leaves out, as
+/// the engine reports it (protocol 0.202): the file, what is wrong and what to do.
+#[component]
+fn ItemSourceProblem(item: ItemId) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    let source_id = Memo::new(move |_| {
+        studio
+            .collection
+            .with(|c| Some(c.as_ref()?.item(&item)?.1.source_id.clone()))
+    });
+    move || {
+        source_id
+            .get()
+            .map(|id| view! { <SourceProblemNote source_id=id /> })
+    }
+}
+
+/// A source's problem, as a note: a failure in the error colour, a partial load as a
+/// warning. Nothing while it has none.
+#[component]
+pub fn SourceProblemNote(
+    /// The source whose problem it shows.
+    source_id: SourceId,
+) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    move || {
+        studio
+            .problems
+            .with(|p| p.get(&source_id).cloned())
+            .map(|problem| match problem {
+                crate::store::SourceProblem::Failed(text) => view! {
+                    <p class="callout warn source-problem" role="alert">
+                        <Icon name="info" size=14 />
+                        <span><strong>"This source failed to load. "</strong>{text}</span>
+                    </p>
+                }
+                .into_any(),
+                crate::store::SourceProblem::Partial(text) => view! {
+                    <p class="callout source-problem" role="status">
+                        <Icon name="info" size=14 />
+                        <span>{text}</span>
+                    </p>
+                }
+                .into_any(),
+            })
+    }
+}
+
 #[component]
 fn ItemHeader(item: ItemId) -> impl IntoView {
     let studio = expect_context::<Studio>();

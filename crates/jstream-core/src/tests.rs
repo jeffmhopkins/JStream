@@ -2221,8 +2221,20 @@ fn the_engine_answers_like_the_mock() {
         }
     }
     assert_eq!(engine.rev(), mock_engine.rev());
-    let real_events: Vec<Event> = drain(&mut real_events).into_iter().map(normalize).collect();
-    let mock_events: Vec<Event> = drain(&mut mock_events).into_iter().map(normalize).collect();
+    // Sizes and build failures are what building a source gives (protocol 0.202), which
+    // the mock doesn't do: the parity script's capture sources fail to build here for
+    // want of a `resolution`. `tests/source_sizes.rs` holds the engine to them.
+    let built = |event: &Event| !matches!(event, Event::SourceSizeChanged { .. });
+    let real_events: Vec<Event> = drain(&mut real_events)
+        .into_iter()
+        .filter(built)
+        .map(normalize)
+        .collect();
+    let mock_events: Vec<Event> = drain(&mut mock_events)
+        .into_iter()
+        .filter(built)
+        .map(normalize)
+        .collect();
     assert_eq!(real_events, mock_events);
     assert!(real_events.len() >= 5);
     let programs: Vec<_> = real_events
@@ -3187,6 +3199,8 @@ fn video_snapshot_reads_the_program_mix_back_as_png() {
             depth: None,
             duration_ms: None,
             objects: Vec::new(),
+            error: None,
+            warning: None,
         }]
     );
 

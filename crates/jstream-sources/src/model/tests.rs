@@ -431,3 +431,74 @@ fn a_texture_size_must_be_one_of_its_choices() {
     let err = super::texture_side(&ok).expect_err("refused");
     assert!(err.to_string().contains("`512`"), "{err}");
 }
+
+#[test]
+fn a_gltf_whose_buffer_file_is_missing_says_which_and_where_it_must_be() {
+    let temp = folder("missing");
+    write_triangle(&temp.0, "gone.bin");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let Err(err) = create(json!({ "file": file("set/tri.gltf") }), &ctx) else {
+        panic!("refused")
+    };
+    assert_eq!(
+        err.to_string(),
+        "asset `set/tri.gltf` is not a model JStream can draw: buffer 0 (`gone.bin`): asset \
+         `set/gone.bin` could not be read: no file is there (it may have been moved, renamed \
+         or deleted). A .gltf's .bin and image files must be beside it, at the paths it \
+         names; or export a .glb, which holds them inside it."
+    );
+}
+
+#[test]
+fn a_model_in_another_format_names_the_file_and_the_format() {
+    let temp = folder("fbx");
+    std::fs::write(temp.0.join("set/ship.glb"), b"Kaydara FBX Binary  \0").expect("written");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let Err(err) = create(json!({ "file": file("set/ship.glb") }), &ctx) else {
+        panic!("refused")
+    };
+    let text = err.to_string();
+    assert!(
+        text.starts_with(
+            "asset `set/ship.glb` is not a model JStream can draw: it is an FBX file, not glTF."
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_model_with_parts_it_doesnt_draw_warns() {
+    let temp = folder("warns");
+    write_triangle(&temp.0, "tri.bin");
+    let path = temp.0.join("set/tri.gltf");
+    let mut doc: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
+    doc["cameras"] = json!([{}]);
+    std::fs::write(&path, serde_json::to_vec(&doc).expect("json")).expect("written");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let source = create(json!({ "file": file("set/tri.gltf") }), &ctx).expect("loads");
+    assert_eq!(
+        source.warning().as_deref(),
+        Some("The file's cameras are not drawn: JStream doesn't read them.")
+    );
+    let shape = create(json!({ "shape": "cube" }), &Context::default()).expect("a cube");
+    assert_eq!(shape.warning(), None);
+}

@@ -80,6 +80,14 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   picture covers, `texture_region` and `texture_region_N`, `ShownTexture`, ADR-0250) and
   `reflection` name
   (decision 5). Only the `model` kind has one.
+  `warning()` (default `None`) says, for a person, what of its file a running source
+  doesn't show (a model's morph targets or cameras), which `source.sizes` reports as
+  `warning` so a partial load isn't silent. Only the `model` kind has one. A
+  `SourceError`'s text is what `source.sizes` reports as `error` when a start fails, so
+  each names the file by the path its setting holds and says what to do: a missing file
+  reads "no file is there (it may have been moved, renamed or deleted)", an unsaved
+  collection's `collection` root says to save it or pick the file by its full path, and
+  a file over the size limit gives the limit in MiB.
   `light()` (default `None`) is a `ShownLight` for the `light` kind: its `LightType`,
   colour, intensity, range, cone and softness, and whether it casts shadows and how
   softly, which the engine places where an item
@@ -429,9 +437,28 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   sum to 1; a skin's inverse bind matrices are a MAT4 accessor). The file's animations
   are the rig's clips, by their names (`animation <n>` for an unnamed one). A joint
   outside the scene, more than 256 joints, or more than 4096 slots is an error; a scene
-  that isn't a tree is drawn as before, its skins and animations ignored. Morph targets,
-  cameras and lights are ignored with an `info` log; a required extension it doesn't
-  know, sparse accessors and a URL are errors, `SourceError::Model` naming the file. A
+  that isn't a tree is drawn as before, its skins and animations ignored. Morph targets
+  are blended in at load by the node's weights, else the mesh's (position, normal and
+  tangent deltas; at most 64 weighted a primitive;
+  [ADR-0275](../../docs/adr/0275-a-model-takes-its-morph-targets-default-weights.md),
+  `morph_targets_take_their_default_weights`). An animation of morph weights, cameras,
+  lights and the rest it doesn't read are left out with a `warn` log and
+  `Source::warning` ("The file's cameras are not drawn: …"), which `source.sizes`
+  reports, so a partial load is never silent. Every failure is `SourceError::Model`
+  naming the file, said for a person to read: what is wrong and what to do. A file in
+  another format is named by its first bytes (FBX, OBJ, Blender, USD, STL, PLY,
+  COLLADA, 3DS, a ZIP or an image) with the formats it reads (`gltf::READS`), rather
+  than failing as broken glTF; an empty file, a `.glb` cut short (its header's length
+  and the bytes it has), broken JSON, glTF 1.0 and a model with no triangles each say
+  so; a required extension it doesn't know names every one missing and those it reads;
+  a buffer or image file that isn't there names the part, the file and where it must
+  be. A cap error gives the value, the limit and `gltf::cap_hint()`, one place for what
+  to do about it; a texture that pushes the model over its memory says instead to set
+  the source's Texture size a step lower than it keeps now (`texture_hint`), or, at
+  512 px already, to shrink the file's textures. A URL is an error too.
+  Sparse accessors are read, over their base view or zeros, their indices strictly
+  increasing and below the accessor's count
+  (`a_sparse_accessor_replaces_the_elements_it_names`). A
   file the model names must pass `check_asset_path` as a relative path (no `..`, no
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,
@@ -982,8 +1009,8 @@ features off.
 **Tests.** Unit tests cover colour parsing, animation timing, the text outline's
 distance transform, the glTF loader (`model/gltf/tests.rs`: GLB and `.gltf` files built
 by the test, node transforms and mirroring, materials and textures, refused extensions,
-URLs and overflowing accessors, attributes of another length and VEC3 tangents, a fanning hierarchy with full or empty primitives, an accessor or unindexed primitive past the caps, the texture cap before decoding, one read for a file many buffers name or spell differently, and the cap on all buffers together with a `.glb`'s chunk, and file URIs that would leave the model's folder) and the `model` kind (`model/tests.rs`: shapes, live
-looks, the stand-in's size, buffers read beside a file and not outside its root), the
+URLs and overflowing accessors, attributes of another length and VEC3 tangents, a fanning hierarchy with full or empty primitives, an accessor or unindexed primitive past the caps, the texture cap before decoding, one read for a file many buffers name or spell differently, and the cap on all buffers together with a `.glb`'s chunk, and file URIs that would leave the model's folder, and each failure's message: another format named, an empty, cut-short or corrupt file, glTF 1.0, the missing extensions, a missing buffer or image file, nothing to draw and a cap's value and limit) and the `model` kind (`model/tests.rs`: shapes, live
+looks, the stand-in's size, buffers read beside a file and not outside its root, a missing buffer file's whole message with where it must be, an FBX file named as one, and the warning for parts not drawn), the
 `light` kind (`light/tests.rs`: its defaults, every setting changed live, bad values
 refused), the `reflection_probe` kind (`probe/tests.rs`: the same), reading an audio target from settings and taking a YouTube video
 ID from an ID or link (`youtube_chat.rs`), and in `source.rs` the

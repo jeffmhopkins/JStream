@@ -1,14 +1,16 @@
-//! "Receive from JTunnel senders" ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
-//! decisions 1 and 3), on the Settings dialog's Devices page (`settings.rs`), in the
-//! desktop app only.
+//! Settings › JTunnel (`settings.rs`): everything about receiving from JTunnel senders
+//! on one page. "Receive from JTunnel senders" and the accepted senders
+//! ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md) decisions 1 and
+//! 3) are the desktop app's, so a browser shows only what the receiver is doing.
 //!
-//! - **The switch** turns the JTunnel receiver on for this machine. Off until the person
-//!   turns it on.
+//! - **Receiving** is the switch, which turns the JTunnel receiver on for this machine.
+//!   Off until the person turns it on. Under it, the connection: whether the receiver
+//!   runs, the live sender, and whether its audio is arriving ([`arrival`]).
 //! - **One live sender.** Any number of senders may be accepted, but JStream receives
 //!   from one at a time, so what reads it names no sender ([`bound_input`]). The live one is marked **Live**; each other one stands by with
 //!   **Make live**, which switches to it. A sender added or accepted becomes the live
 //!   one, replacing the one before, which stays accepted.
-//! - **The accepted senders** are listed by tunnel name and the address and port they
+//! - **Accepted senders** are listed by tunnel name and the address and port they
 //!   send from, each with **Use this sender's state** (ADR-0171 decision 1, on once
 //!   the sender is accepted, until the person unticks it: the DAW's transport, tracks and clips become live data that
 //!   bindings and sources may read), **Use this sender's MIDI** (ADR-0123 decision 3,
@@ -25,6 +27,14 @@
 //!   DAW restarted on another port) asks the same way, and confirming moves it there.
 //!   An accepted one standing by has Make live. A name is the sender's own text, shown
 //!   as text. Listing a sender trusts it with nothing.
+//! - **Statistics** (shown in a browser too): the receiver's `network` block of
+//!   `profile.get` (0.113), read every two seconds while the page is open. For each
+//!   sender it receives from, its sample rate, latency, lead and drift, and its frames
+//!   played, concealed, late and repeated and its restarts ([`input_rows`]); then what
+//!   the receiver turned away: from outside the LAN, unaccepted, malformed, unsupported,
+//!   and the MIDI and state it took or refused ([`receiver_rows`]). The counts run from
+//!   when the receiver started. The receive port is one the system picks, so there is
+//!   no port to set.
 //! - **Saving.** Each change asks the app to save the whole setting
 //!   (`host::set_jtunnel`, the app's own command, which no engine client reaches). A
 //!   refused change is undone on the page. The app applies a saved change at once,
@@ -36,9 +46,15 @@ use crate::app::SessionContext;
 use crate::host::{JtunnelSender, JtunnelSetting};
 use crate::store::Studio;
 use jstream_control::Control;
-use jstream_control::protocol::{Call, CallResult, JtunnelSenderInfo, Query, QueryResult};
+use jstream_control::protocol::{
+    Call, CallResult, JtunnelSenderInfo, NetworkInputProfile, NetworkProfile, Query, QueryResult,
+};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use std::time::Duration;
+
+/// How often the page reads the receiver's counts while it is open.
+const POLL: Duration = Duration::from_secs(2);
 
 /// The input a reader learned from `input` names: none when `input` is a JTunnel sender
 /// this app accepts, since the app receives from one sender at a time and a reader
@@ -139,9 +155,298 @@ pub fn with_live(setting: &JtunnelSetting, name: &str) -> JtunnelSetting {
     next
 }
 
+/// The receiver's last two readings of `profile.get`'s `network` block, so the page can
+/// tell whether a sender's audio is still arriving.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Readings {
+    /// Whether the engine has answered once.
+    pub read: bool,
+    /// The reading before the last.
+    pub before: Option<NetworkProfile>,
+    /// The last reading: `None` while the receiver is off.
+    pub now: Option<NetworkProfile>,
+    /// Why the last reading failed.
+    pub problem: Option<String>,
+}
+
+impl Readings {
+    /// The readings with `next` the newest.
+    pub fn push(&mut self, next: Result<Option<NetworkProfile>, String>) {
+        match next {
+            Ok(network) => {
+                self.before = self.now.take();
+                self.now = network;
+                self.problem = None;
+            }
+            Err(why) => self.problem = Some(why),
+        }
+        self.read = true;
+    }
+}
+
+/// What a sender's stream is doing, from the receiver's last two readings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrival {
+    /// The receiver is off.
+    Off,
+    /// The receiver doesn't receive from this sender: it stands by.
+    StandingBy,
+    /// Nothing has arrived from it since the receiver started.
+    Waiting,
+    /// Its audio is arriving.
+    Receiving,
+    /// Audio came from it before, but none since the last reading.
+    Quiet,
+}
+
+impl Arrival {
+    /// The words the page shows for it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Arrival::Off => "Receiver off",
+            Arrival::StandingBy => "Standing by",
+            Arrival::Waiting => "Waiting for audio",
+            Arrival::Receiving => "Receiving",
+            Arrival::Quiet => "No audio arriving",
+        }
+    }
+
+    /// A stable key for styles and tests.
+    pub fn key(self) -> &'static str {
+        match self {
+            Arrival::Off => "off",
+            Arrival::StandingBy => "standing-by",
+            Arrival::Waiting => "waiting",
+            Arrival::Receiving => "receiving",
+            Arrival::Quiet => "quiet",
+        }
+    }
+}
+
+/// What `sender`'s stream is doing: receiving while its played frames grew since the
+/// reading before, quiet once they stop. Fewer than before means the receiver started
+/// again, so its count did too: that is a fresh start, and counts as receiving.
+pub fn arrival(readings: &Readings, sender: &str) -> Arrival {
+    let Some(now) = &readings.now else {
+        return Arrival::Off;
+    };
+    let find = |network: &NetworkProfile| {
+        network
+            .inputs
+            .iter()
+            .find(|input| input.sender == sender)
+            .map(|input| input.played)
+    };
+    let Some(played) = find(now) else {
+        return Arrival::StandingBy;
+    };
+    match readings.before.as_ref().and_then(find) {
+        _ if played == 0 => Arrival::Waiting,
+        // Fewer than before: the receiver started again, and its count with it.
+        Some(earlier) if played == earlier => Arrival::Quiet,
+        _ => Arrival::Receiving,
+    }
+}
+
+/// One sender's numbers as the page lists them, each a label and its value.
+pub fn input_rows(input: &NetworkInputProfile) -> Vec<(&'static str, String)> {
+    let ms = |value: jstream_control::protocol::Finite32| format!("{:.1} ms", f32::from(value));
+    vec![
+        (
+            "Sample rate",
+            if input.sample_rate == 0 {
+                "—".to_owned()
+            } else {
+                format!("{} Hz", input.sample_rate)
+            },
+        ),
+        ("Latency", ms(input.latency_ms)),
+        ("Lead", ms(input.lead_ms)),
+        (
+            "Clock drift",
+            input.drift_ppm.map_or_else(
+                || "—".to_owned(),
+                |ppm| format!("{:+.1} ppm", f32::from(ppm)),
+            ),
+        ),
+        ("Played", input.played.to_string()),
+        ("Concealed", input.concealed.to_string()),
+        ("Late", input.late.to_string()),
+        ("Repeats", input.repeats.to_string()),
+        ("Restarts", input.restarts.to_string()),
+        (
+            "Recorded by a source",
+            if input.recording { "Yes" } else { "No" }.to_owned(),
+        ),
+    ]
+}
+
+/// What the receiver took and turned away, each a label and its count.
+pub fn receiver_rows(network: &NetworkProfile) -> Vec<(&'static str, u64)> {
+    vec![
+        ("MIDI messages", network.midi),
+        ("State messages", network.state),
+        ("State with its use off", network.state_off),
+        ("State dropped", network.state_dropped),
+        ("From outside the LAN", network.outside_lan),
+        ("From an unaccepted address", network.unaccepted),
+        ("Malformed", network.malformed),
+        ("Unsupported audio", network.unsupported),
+    ]
+}
+
+/// `profile.get`'s `network` block: `None` while the receiver is off.
+///
+/// # Errors
+/// The call failed, or the engine answered with something else.
+pub async fn network(control: &dyn Control) -> Result<Option<NetworkProfile>, String> {
+    let call = Call::Query {
+        query: Query::ProfileGet {
+            seconds: Some(1),
+            top: Some(1),
+        },
+    };
+    match control.call(call).await {
+        Ok(response) => match response.result {
+            CallResult::Query {
+                result: QueryResult::ProfileGet { profile },
+            } => Ok(profile.network),
+            _ => Err("the engine answered `profile.get` with something else".into()),
+        },
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Settings › JTunnel: the setting where the desktop app has it, then the receiver's
+/// connection and counts, read every two seconds while the page is open.
+#[component]
+pub fn JtunnelPage() -> impl IntoView {
+    let readings = RwSignal::new(Readings::default());
+    if let Some(session) = use_context::<SessionContext>() {
+        let read = move || {
+            let Some(current) = session.get() else {
+                return;
+            };
+            spawn_local(async move {
+                let next = network(&*current.control).await;
+                readings.try_update(|now| now.push(next));
+            });
+        };
+        read();
+        if let Ok(timer) = set_interval_with_handle(read, POLL) {
+            on_cleanup(move || timer.clear());
+        }
+    }
+    let desktop = crate::host::desktop_jtunnel().is_some();
+    view! {
+        {(!desktop).then(|| view! {
+            <p class="settings-check-note jtunnel-elsewhere">
+                "Which JTunnel senders JStream receives from is set in the JStream app, on the machine the engine runs on. What the receiver is doing shows below."
+            </p>
+        })}
+        <JtunnelSettingView readings=readings />
+        <JtunnelStats readings=readings />
+    }
+}
+
+/// A row on another page that opens Settings › JTunnel, where JTunnel's settings were
+/// before they had a page of their own. Shows nothing outside the desktop app.
+#[component]
+pub fn JtunnelLink() -> impl IntoView {
+    let (Some(_), Some(dialog)) = (
+        crate::host::desktop_jtunnel(),
+        use_context::<crate::settings::SettingsDialog>(),
+    ) else {
+        return ().into_any();
+    };
+    view! {
+        <section class="prop-section jtunnel-link">
+            <h4 class="eyebrow">"JTunnel"</h4>
+            <p class="settings-check-note">
+                "The JTunnel senders JStream receives from, and what each is sending, are on the JTunnel page."
+            </p>
+            <button type="button" on:click=move |_| dialog.open(crate::settings::SettingsPage::Jtunnel)>
+                "JTunnel settings…"
+            </button>
+        </section>
+    }
+    .into_any()
+}
+
+/// The receiver's counts: each sender it receives from, then what it turned away.
+#[component]
+fn JtunnelStats(readings: RwSignal<Readings>) -> impl IntoView {
+    let body = move || {
+        readings.with(|r| {
+            if !r.read {
+                return view! { <p class="placeholder">"Reading the receiver…"</p> }.into_any();
+            }
+            let problem = r
+                .problem
+                .clone()
+                .map(|why| view! { <p class="problem" role="alert">{why}</p> });
+            let Some(network) = r.now.clone() else {
+                return view! {
+                    {problem}
+                    <p class="placeholder">"The receiver is off, so there is nothing to count."</p>
+                }
+                .into_any();
+            };
+            let inputs = if network.inputs.is_empty() {
+                view! { <p class="placeholder">"The receiver has no live sender."</p> }.into_any()
+            } else {
+                network
+                    .inputs
+                    .iter()
+                    .map(|input| {
+                        let state = arrival(r, &input.sender);
+                        view! {
+                            <div class="jtunnel-input" data-sender=input.sender.clone()>
+                                <div class="jtunnel-input-head">
+                                    <span class="device-name">{input.sender.clone()}</span>
+                                    <span class="jtunnel-arrival" data-arrival=state.key()>{state.label()}</span>
+                                </div>
+                                <dl class="jtunnel-stats">
+                                    {input_rows(input).into_iter().map(|(label, value)| view! {
+                                        <dt>{label}</dt>
+                                        <dd>{value}</dd>
+                                    }).collect_view()}
+                                </dl>
+                            </div>
+                        }
+                    })
+                    .collect_view()
+                    .into_any()
+            };
+            view! {
+                {problem}
+                {inputs}
+                <h4 class="jtunnel-heard-title">"Receiver"</h4>
+                <dl class="jtunnel-stats jtunnel-receiver">
+                    {receiver_rows(&network).into_iter().map(|(label, value)| view! {
+                        <dt>{label}</dt>
+                        <dd>{value}</dd>
+                    }).collect_view()}
+                </dl>
+                <p class="settings-check-note">"Counted since the receiver started."</p>
+            }
+            .into_any()
+        })
+    };
+    view! {
+        <section class="prop-section jtunnel-statistics">
+            <h4 class="eyebrow">"Statistics"</h4>
+            {body}
+        </section>
+    }
+}
+
 /// The switch and the accepted senders. Shows nothing outside the desktop app.
 #[component]
-pub fn JtunnelSettingView() -> impl IntoView {
+pub fn JtunnelSettingView(
+    /// The receiver's readings, for the connection line and each sender's state.
+    readings: RwSignal<Readings>,
+) -> impl IntoView {
     let Some(started) = crate::host::desktop_jtunnel() else {
         return ().into_any();
     };
@@ -261,7 +566,6 @@ pub fn JtunnelSettingView() -> impl IntoView {
         }
         Some(
             view! {
-                <h4 class="jtunnel-heard-title">"Senders on this network"</h4>
                 <ul class="device-list">
                     {senders.into_iter().map(|sender| {
                         let name = sender.remote_name.clone();
@@ -339,8 +643,26 @@ pub fn JtunnelSettingView() -> impl IntoView {
             </div>
         })
     };
+    // The connection, as the page's first lines read it.
+    let connection = move || {
+        let (on, live) = setting.with(|now| (now.on, now.live_name().map(str::to_owned)));
+        let state = readings.with(|r| r.read.then(|| live.as_deref().map(|name| arrival(r, name))));
+        let text = match (on, live.as_deref(), state) {
+            (false, _, _) => "Not receiving: the switch is off.".to_owned(),
+            (true, None, _) => {
+                "Receiving is on, with no sender accepted. Accept one below.".to_owned()
+            }
+            (true, Some(name), Some(Some(state))) => {
+                format!("Live sender: {name}. {}.", state.label())
+            }
+            (true, Some(name), _) => format!("Live sender: {name}."),
+        };
+        let key = state.flatten().map_or("off", Arrival::key);
+        view! { <p class="jtunnel-connection" data-arrival=key role="status">{text}</p> }
+    };
     view! {
-        <section class="jtunnel-setting">
+        <section class="prop-section jtunnel-setting">
+            <h4 class="eyebrow">"Receiving"</h4>
             <label class="settings-check">
                 <input
                     type="checkbox"
@@ -355,6 +677,10 @@ pub fn JtunnelSettingView() -> impl IntoView {
                     </span>
                 </span>
             </label>
+            {connection}
+        </section>
+        <section class="prop-section jtunnel-setting" id="jtunnel-accepted">
+            <h4 class="eyebrow">"Accepted senders"</h4>
             {move || {
                 let list = setting.with(|now| now.accepted.clone());
                 if list.is_empty() {
@@ -368,8 +694,18 @@ pub fn JtunnelSettingView() -> impl IntoView {
                             let midi_named = sender.name.clone();
                             let midi_label = format!("Use the MIDI of {}", sender.name);
                             let picked = sender.name.clone();
+                            let watched = sender.name.clone();
                             let label = format!("Use the state of {}", sender.name);
                             let live = setting.with(|now| now.live_name() == Some(sender.name.as_str()));
+                            let state = move || {
+                                let on = setting.with(|now| now.on);
+                                readings.with(|r| {
+                                    (live && on && r.read).then(|| {
+                                        let state = arrival(r, &watched);
+                                        view! { <span class="jtunnel-arrival" data-arrival=state.key()>{state.label()}</span> }
+                                    })
+                                })
+                            };
                             view! {
                                 <li class="device" class:jtunnel-is-live=live>
                                     <span class="device-name">{sender.name}</span>
@@ -384,6 +720,7 @@ pub fn JtunnelSettingView() -> impl IntoView {
                                         }
                                         .into_any()
                                     }}
+                                    {state}
                                     <label class="jtunnel-state" title="Take the DAW's state from this sender (its transport, tracks and clips), for bindings and sources to read. On once the sender is accepted.">
                                         <input
                                             type="checkbox"
@@ -410,8 +747,6 @@ pub fn JtunnelSettingView() -> impl IntoView {
                 }
                 .into_any()
             }}
-            {heard_view}
-            {confirm_view}
             <form class="jtunnel-add" on:submit=move |event| { event.prevent_default(); add(); }>
                 <input
                     type="text"
@@ -430,6 +765,11 @@ pub fn JtunnelSettingView() -> impl IntoView {
                 <button type="submit">"Add sender"</button>
             </form>
             {move || problem.get().map(|why| view! { <p class="problem" role="alert">{why}</p> })}
+        </section>
+        <section class="prop-section jtunnel-setting">
+            <h4 class="eyebrow">"Senders on this network"</h4>
+            {heard_view}
+            {confirm_view}
         </section>
     }
     .into_any()
@@ -536,5 +876,87 @@ mod tests {
             Some("Pads".to_owned())
         );
         assert_eq!(super::bound_input_of("", false), None);
+    }
+
+    fn input(sender: &str, played: u64) -> jstream_control::protocol::NetworkInputProfile {
+        jstream_control::protocol::NetworkInputProfile {
+            sender: sender.to_owned(),
+            sample_rate: if played == 0 { 0 } else { 48_000 },
+            played,
+            ..Default::default()
+        }
+    }
+
+    fn reading(
+        inputs: Vec<jstream_control::protocol::NetworkInputProfile>,
+    ) -> jstream_control::protocol::NetworkProfile {
+        jstream_control::protocol::NetworkProfile {
+            inputs,
+            ..Default::default()
+        }
+    }
+
+    /// A sender is receiving while its played frames grow, quiet once they stop, waiting
+    /// before any arrive, standing by when the receiver doesn't take it, and every
+    /// sender is off while the receiver is.
+    #[test]
+    fn a_senders_arrival_follows_its_played_frames() {
+        use super::{Arrival, Readings, arrival};
+        let mut readings = Readings::default();
+        readings.push(Ok(None));
+        assert_eq!(arrival(&readings, "Bitwig"), Arrival::Off);
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 0)]))));
+        assert_eq!(arrival(&readings, "Bitwig"), Arrival::Waiting);
+        assert_eq!(arrival(&readings, "Live"), Arrival::StandingBy);
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 100)]))));
+        assert_eq!(arrival(&readings, "Bitwig"), Arrival::Receiving);
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 100)]))));
+        assert_eq!(arrival(&readings, "Bitwig"), Arrival::Quiet);
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 40)]))));
+        assert_eq!(
+            arrival(&readings, "Bitwig"),
+            Arrival::Receiving,
+            "a count that went down is a receiver that started again"
+        );
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 40)]))));
+        readings.push(Err("gone".into()));
+        assert_eq!(readings.problem.as_deref(), Some("gone"));
+        assert_eq!(
+            arrival(&readings, "Bitwig"),
+            Arrival::Quiet,
+            "a failed reading keeps the last one"
+        );
+    }
+
+    #[test]
+    fn the_counts_are_listed_with_their_labels() {
+        let mut one = input("Bitwig", 10);
+        one.concealed = 2;
+        one.late = 3;
+        one.restarts = 1;
+        let rows = super::input_rows(&one);
+        let value = |label: &str| {
+            rows.iter()
+                .find(|(l, _)| *l == label)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(value("Sample rate"), "48000 Hz");
+        assert_eq!(value("Concealed"), "2");
+        assert_eq!(value("Late"), "3");
+        assert_eq!(value("Restarts"), "1");
+        assert_eq!(
+            value("Clock drift"),
+            "—",
+            "no drift before enough has arrived"
+        );
+        let network = jstream_control::protocol::NetworkProfile {
+            malformed: 4,
+            unsupported: 5,
+            ..Default::default()
+        };
+        let rows = super::receiver_rows(&network);
+        assert!(rows.contains(&("Malformed", 4)));
+        assert!(rows.contains(&("Unsupported audio", 5)));
     }
 }
