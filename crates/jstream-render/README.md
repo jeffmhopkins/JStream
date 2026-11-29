@@ -590,7 +590,13 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    target clears the depth to 0. One that resumes over models already drawn into it
    (`Compositor::render_over`) loads the colour and the depth. Models that share the scene
    were drawn into both by `Compositor::draw_shared_models` before that resume (ADR-0263):
-   opaque primitives of every one, then transparent primitives far to near. The layer
+   opaque primitives of every one, then transparent primitives far to near. A model the
+   target can't show is left out of every step (`model::off_target`): the box of its
+   bounds' corners, projected as its draw projects them, lies wholly off the target, or
+   every corner is at or behind the viewer. A 2D placement or a rigged model is always
+   drawn, and with every model left out one empty step still clears what the first step
+   would have (`a_model_off_the_target_is_told`,
+   `the_shared_pass_leaves_out_a_model_off_its_target`). The layer
    then names no content box (`Image::mark_everywhere`): the models can cover any texel,
    so a filter reads the whole picture rather than the cards drawn over them. A model that
    kept its layer is drawn by `fs_model`, which loads its view depth texel for texel and
