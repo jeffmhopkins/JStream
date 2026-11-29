@@ -6047,19 +6047,33 @@ fn worker(jobs: &Receiver<Job>, shared: &SharedGpu, capture: &Mutex<Option<Previ
     let mut backoff = OpenBackoff::default();
     let mut captures = SnapshotCaptures::default();
     let mut primes: VecDeque<Job> = VecDeque::new();
+    // Whether what the last snapshot drew with was let go since.
+    let mut idle = true;
     loop {
         let Job { work, reply } = match next_job(jobs, &mut primes) {
             Some(job) => job,
             None => match jobs.recv_timeout(CAPTURE_IDLE) {
                 Ok(job) => job,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // No snapshot for a while: the captures stop until the next one.
+                    // No snapshot for a while: the captures stop until the next one,
+                    // and what the last one drew with (its layers, chains, probe
+                    // captures and the compositor's own targets) goes, so a snapshot of
+                    // a costly 3D scene holds no GPU memory once it is answered.
                     captures.stop();
+                    if !idle {
+                        idle = true;
+                        if let Some((compositor, cache, chains)) = &mut gpu {
+                            drop(cache.drain());
+                            *chains = Chains::default();
+                            compositor.let_go_of_kept();
+                        }
+                    }
                     continue;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             },
         };
+        idle = false;
         // A compositor whose device is gone draws nothing again: it reopens, on the
         // engine's context as it is now.
         if let Some((compositor, ..)) = &gpu
