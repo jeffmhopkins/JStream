@@ -2459,6 +2459,120 @@ fn the_cache_counts_the_bytes_its_textures_take() {
     assert_eq!(cache.bytes(), 0);
 }
 
+/// A backdrop grown for a large canvas shrinks back once no draw has needed its size for
+/// `IDLE_TICKS` ticks, and is let go once no draw reads one at all (#1888). Before, it
+/// only grew, so one large draw that read it held its texels for good.
+#[test]
+fn a_backdrop_grown_for_a_large_draw_shrinks_once_idle() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let red = solid(compositor, 2, 2, [255, 0, 0, 255]);
+    let mut darken = item(&red, Placement::IDENTITY, Crop::NONE, 1.0);
+    darken.blend = crate::BlendMode::Darken;
+    let reads = [darken];
+    let plain = [item(&red, Placement::IDENTITY, Crop::NONE, 1.0)];
+    let idle = crate::compositor::IDLE_TICKS;
+
+    draw(compositor, 64, 32, Color::WHITE, &reads);
+    compositor.end_tick();
+    assert_eq!(compositor.backdrop_size(), Some((64, 32)));
+    // A smaller canvas reads it every tick: it stays while the large draw is recent,
+    // then shrinks to what those draws need.
+    for _ in 0..2 * idle {
+        let snapshot = draw(compositor, 16, 8, Color::WHITE, &reads);
+        near(&snapshot, 1, 1, [255, 0, 0, 255], 0);
+        compositor.end_tick();
+    }
+    assert_eq!(compositor.backdrop_size(), Some((16, 8)));
+    // Darken over white still shows the red after the backdrop was made again.
+    let snapshot = draw(compositor, 16, 8, Color::WHITE, &reads);
+    near(&snapshot, 1, 1, [255, 0, 0, 255], 0);
+    near(&snapshot, 5, 3, [255, 255, 255, 255], 0);
+    // Nothing reads it: it goes.
+    for _ in 0..2 * idle {
+        draw(compositor, 16, 8, Color::WHITE, &plain);
+        compositor.end_tick();
+    }
+    assert_eq!(compositor.backdrop_size(), None);
+}
+
+/// The device takes the engine's allocator hint (`jstream_platform::memory_hints`,
+/// ADR-0272): textures share blocks of at most 64 MiB, and one larger than that gets
+/// memory of its own, given back when it is dropped, so it never leaves a block behind
+/// that smaller live textures pin. wgpu's default shares blocks of 256 MiB.
+#[test]
+fn the_device_suballocates_from_bounded_blocks() {
+    const MIB: u64 = 1 << 20;
+    let Some(opened) = open() else {
+        return;
+    };
+    let device = opened.compositor.device();
+    let Some(before) = device.generate_allocator_report() else {
+        // A backend without a suballocator (Metal, GL) has nothing to check.
+        return;
+    };
+    // `MemoryUsage` holds a GPU's own memory to blocks of 64 MiB (memory the CPU can see,
+    // all of lavapipe's, to 32 MiB); wgpu's default to 256 MiB (64 MiB for CPU-visible),
+    // so on lavapipe this bound can't tell the two apart, but on WARP and GPUs it does.
+    let limit = 64 * MIB;
+    let make = |side: u32| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("jstream-render-test-block"),
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+    };
+    // A hundred of 1 MiB, so the blocks grow to their largest, and one of 128 MiB.
+    let small: Vec<_> = (0..100).map(|_| make(512)).collect();
+    let large = make(8192);
+    let report = device.generate_allocator_report().expect("a report");
+    let largest_shared = report
+        .blocks
+        .iter()
+        .filter(|block| block.allocations.len() > 1)
+        .map(|block| block.size)
+        .max()
+        .unwrap_or(0);
+    assert!(
+        largest_shared <= limit,
+        "a shared block of {largest_shared} bytes"
+    );
+    let own = report
+        .blocks
+        .iter()
+        .filter(|block| {
+            report.allocations[block.allocations.clone()]
+                .iter()
+                .any(|a| a.size >= 128 * MIB)
+        })
+        .map(|block| block.allocations.len())
+        .collect::<Vec<_>>();
+    assert_eq!(own, [1], "the large texture has a block of its own");
+    drop(large);
+    drop(small);
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("polled");
+    let after = device.generate_allocator_report().expect("a report");
+    assert!(
+        after.total_reserved_bytes <= before.total_reserved_bytes + 64 * MIB,
+        "reserve {} after, {} before",
+        after.total_reserved_bytes,
+        before.total_reserved_bytes
+    );
+}
+
 #[test]
 fn allocations_sum_by_label_largest_first_with_the_rest_as_other() {
     let a = |name: &str, mib: u64| wgpu::wgt::AllocationReport {

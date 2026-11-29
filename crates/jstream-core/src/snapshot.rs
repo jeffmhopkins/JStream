@@ -9620,9 +9620,8 @@ fn draw_reflection(
         return Ok(None);
     };
     let seen = scene(canvas, Color::TRANSPARENT, &mirror);
-    if sharing.is_empty() {
-        compositor.render_into(&seen, target)?;
-    } else {
+    let folded = !sharing.is_empty();
+    if folded {
         draw_mirrored_shared(
             compositor,
             (&*cache, chains),
@@ -9632,15 +9631,23 @@ fn draw_reflection(
             (mirrored, floor, lights),
             (live, &seen),
         )?;
+    } else {
+        compositor.render_into(&seen, target)?;
     }
+    // The mirrored shared pass left its depth in the scene depth, cut at the floor as
+    // the depth draws cut it, so its models aren't drawn again for the mirror's view
+    // depth: it is folded in under the cards, as the scene's own is (ADR-0263).
     draw_view_depth(
         compositor,
         (&*cache, chains),
         (shot, pass, &seen),
         &depth_key,
         (at, canvas, camera),
-        (live, Some((mirrored, false, Some(floor))), false),
+        (live, Some((mirrored, false, Some(floor))), folded),
     )?;
+    if folded && let Some(depth) = cache.get(&depth_key) {
+        compositor.blend_scene_depth(depth)?;
+    }
     Ok(Some((image_key, depth_key, floor)))
 }
 
@@ -11317,7 +11324,6 @@ fn draw_view_depth(
         }
         // What the shared pass wrote of it into the scene depth is not drawn again.
         let in_scene_depth = folded
-            && from.is_none()
             && opacity >= 1.0
             && blend == BlendMode::Normal
             && model_shares(
@@ -11330,10 +11336,14 @@ fn draw_view_depth(
         }
         pose(compositor, model, shown);
         #[cfg(test)]
-        if from.is_none() {
-            chains
+        match from {
+            None => chains
                 .scene_model_draws
-                .set(chains.scene_model_draws.get() + 1);
+                .set(chains.scene_model_draws.get() + 1),
+            Some((_, false, Some(_))) => chains
+                .mirror_depth_draws
+                .set(chains.mirror_depth_draws.get() + 1),
+            Some(_) => {}
         }
         let draw = jstream_render::ModelDraw {
             model,
