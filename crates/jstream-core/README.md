@@ -212,9 +212,12 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   in the collection, built when it is created, rebuilt when its settings change and
   dropped when it is deleted, on the engine's `jstream-sources` thread. A build that
   fails keeps its error's text on the source (`Problem`), with a `warn` log, and a
-  running one hands up `Source::warning`: `source.sizes` and `source.size_changed`
-  report them as `error` and `warning` (protocol 0.202), so a file that fails to load
-  is never only a log line. A settings change clears it as it queues the rebuild, so a
+  running one hands up `Source::failure` (a page that didn't load, a video that stopped
+  decoding) as its error and otherwise `Source::warning`: `source.sizes` and
+  `source.size_changed` report them as `error` and `warning` (protocol 0.202), so a file
+  or page that fails to load is never only a log line. The stats tick, once a second,
+  brings `source.sizes` up to date, so one that fails or recovers while it runs is
+  reported without a settings change. A settings change clears it as it queues the rebuild, so a
   fix in progress doesn't read as failed; a kind described with no builder here
   (`NotBuilt`, `UnknownKind`) isn't a failure. Sources are
   built with the program's base rate (`Context.frame_rate`), and a `browser` page with
@@ -1278,7 +1281,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   before or just after the switch that shows the file, also on a file held at its start
   on the upcoming scene, and is `not_found` for a missing source
   (`a_seek_holds_through_the_switch_that_shows_the_file`), and a show's jump into a
-  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
+  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a browser page that didn't load reporting why on the next stats tick, and the error clearing once it loads (`a_page_that_does_not_load_reports_why_until_it_loads`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
   past a budget of 0 and the GPU limit until cleared or deleted
   (`src/tests/warm_scenes.rs`,
   `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`). Effect packs over the
@@ -1578,9 +1581,10 @@ audit entry and errors.
   shared values.
 - **`studio.get`** reads the program and preview scenes under the collection lock, and
   **`privacy.get`** always reads off (see *No privacy screen* below).
-- **`source.sizes`** reads each source's size, and every plan sends a
+- **`source.sizes`** reads each source's size, and every plan and stats tick sends a
   `source.size_changed` for each one that changed, under the collection lock (see
-  *Source sizes* in *Snapshots*). A source's `error` (its last build failed) and
+  *Source sizes* in *Snapshots*). A source's `error` (its last build failed, or the
+  running source's `failure`: a page that didn't load, a file that stopped decoding) and
   `warning` (what of its file it doesn't show) are kept beside the sizes
   (`State::problems`) and a change of either is a change too (protocol 0.202).
 - **`capture.targets`** lists the platform capture backend's displays, then its
@@ -2264,7 +2268,7 @@ The engine keeps the keyframe each placed scene is switched to
 ## Snapshots
 <!-- @section
 covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
+depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md"]
 -->
 
 `video.snapshot` returns the program mix as a PNG
@@ -2788,7 +2792,8 @@ depth into it, which holds the opaque and masked primitives of every fully
 drawn model that shared, so `draw_view_depth` does not draw those again: such a model
 with no blended material is skipped, and one with some has only those drawn
 (`draw_model_blended_depth`), as its own layer's view depth holds them at half alpha or
-more. A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
+more, so fog and the other filters see such a fragment
+([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
 (`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
 every model's draw and every layer's pose, so `scene_shares` stops at the second model
@@ -3425,8 +3430,10 @@ all, keeps its density.
 which `source.sizes` reports, under the collection lock, and brings it up to date after
 every plan (`sync_sizes`): after a batch, undo or redo (following its `state.changed`, so
 a deleted source's unknown size comes after its deletion), a switch, a
-`set_source_frame`, a live source's install, a video filter asset's install and every
-re-plan an animation asks for. Each change is one
+`set_source_frame`, a live source's install, a video filter asset's install, every
+re-plan an animation asks for, and each stats tick (`emit_stats_tick`, about once a
+second), so a running source whose `failure` comes or goes, such as a page that didn't
+load, is reported though nothing was planned. Each change is one
 `source.size_changed`; a plan that changes no size sends none. A source's size is its
 stored frame's when `set_source_frame` gave one, as that frame is what it shows, else its
 live source's: the first frame's, which the `jstream-sources` thread reads when it
@@ -5154,7 +5161,10 @@ holds it only for the moment it reads (the sources' thread under its queue lock)
 thread builds sources and paints the painted ones (*Live sources*) holding no engine
 lock, then takes the collection lock only to install a build or re-plan, which asks
 each live source for a frame it already has, apart from one catch-up paint of a painter
-a plan reaches after the thread skipped it (*Live sources*). A painter's frame slot has
+a plan reaches after the thread skipped it (*Live sources*). Bringing `source.sizes` up
+to date, after a plan and on each stats tick, asks each running source for its
+`failure` under the collection lock too; that takes only the source's own leaf locks
+(a media file's playhead and player state, a page's load failure), never an engine lock. A painter's frame slot has
 a leaf mutex its writers take, the plan under the collection lock and that thread alone;
 no draw takes it, and the render thread reads the slot with no lock at all. The snapshot compositor belongs to the snapshot
 thread, which takes no engine lock; the queue to it is taken only after the
@@ -5256,7 +5266,10 @@ batch or channel action to start it. An action a MIDI binding or a data trigger 
 does, its failure at `debug` with the error code (ADR-0207). A source that can't be
 started logs a `warn` with its ID, kind and error, which names the file by the path its
 setting holds, as `source.sizes` reports it; a model that leaves part of its file out
-logs a `warn` with its path and what it leaves out (`jstream-sources`). A video filter's file that
+logs a `warn` with its path and what it leaves out (`jstream-sources`), and a browser page
+that didn't load a `warn` with CEF's error code, the HTTP status and the sentence
+`source.sizes` reports, once each time the reason changes and never with its URL
+(`jstream-browser`). A video filter's file that
 fails to load logs a `warn` with its root, path and reason, the sentence `filter.assets`
 reports.
 

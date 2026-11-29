@@ -405,6 +405,8 @@ wrap_load_handler! {
                 && error_code != Errorcode::ABORTED
             {
                 self.page.0.load_finished();
+                // The code only, never the text or URL, which may name a local path.
+                self.page.0.load_ended(error_code.get_raw(), 0);
             }
         }
 
@@ -412,12 +414,14 @@ wrap_load_handler! {
             &self,
             _browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
-            _http_status_code: c_int,
+            http_status_code: c_int,
         ) {
             if let Some(frame) = frame
                 && frame.is_main() == 1
             {
                 self.page.0.loaded(frame);
+                self.page.0
+                    .load_ended(0, u32::try_from(http_status_code).unwrap_or(0));
             }
         }
     }

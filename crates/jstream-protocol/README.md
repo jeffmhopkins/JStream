@@ -2478,7 +2478,10 @@ Queries read and never change `rev`. Those that read the collection state carry 
   format its kind doesn't read (a 3D model in FBX, OBJ or Blender's format names that
   format and the glTF 2.0 the model source reads), corrupt or cut short, or past a limit
   (the value and the limit both given). It shows nothing until a change of its settings
-  starts it again. A source that shows its file only in part (a model whose morph
+  starts it again. A running source that shows nothing now reports why as `error` the
+  same way: a web page that didn't load (its host not found, the connection refused, a
+  certificate not trusted, an HTTP status of 400 or more), until it loads, or a video
+  that stopped decoding partway. A source that shows its file only in part (a model whose morph
   targets or cameras JStream doesn't read) reports what it leaves out as `warning`. Both
   are omitted when there is nothing to say, and `warning` while `error` is given.
 - `filter.assets` (since 0.205): every file the collection's video filters read (an
