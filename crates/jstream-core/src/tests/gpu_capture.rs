@@ -1832,6 +1832,193 @@ fn a_gpu_encoder_gets_nv12_encode_targets_and_no_readback() {
     assert!(engine.output_stats().is_none());
 }
 
+/// The fake codecs, whose encoders on any context take GPU frames and say they are
+/// hardware ones, as AMF and NVENC are (ADR-0217); off a context they are the fake
+/// software encoder.
+struct HardwareGpuCodecs;
+
+/// The fake encoder, named as a hardware one.
+struct HardwareEncoder {
+    inner: Box<dyn VideoEncoder>,
+    info: CodecInfo,
+}
+
+impl VideoEncoder for HardwareEncoder {
+    fn info(&self) -> &CodecInfo {
+        &self.info
+    }
+
+    fn can_accept(&self) -> bool {
+        self.inner.can_accept()
+    }
+
+    fn encode(&mut self, frame: VideoSurface) -> Result<(), PlatformError> {
+        self.inner.encode(frame)
+    }
+
+    fn poll(&mut self, out: &mut Vec<jstream_media::Packet>) -> Result<(), PlatformError> {
+        self.inner.poll(out)
+    }
+
+    fn request_keyframe(&mut self) -> Result<(), PlatformError> {
+        self.inner.request_keyframe()
+    }
+
+    fn finish(&mut self, out: &mut Vec<jstream_media::Packet>) -> Result<(), PlatformError> {
+        self.inner.finish(out)
+    }
+}
+
+/// [`HardwareGpuCodecs`] on a context.
+struct OnContextCodecs;
+
+impl Codecs for OnContextCodecs {
+    fn list(&self) -> Result<Vec<CodecInfo>, PlatformError> {
+        FakeCodecs.list()
+    }
+
+    fn video_encoder(
+        &self,
+        config: &VideoEncoderConfig,
+    ) -> Result<Box<dyn VideoEncoder>, PlatformError> {
+        let inner = FakeCodecs.video_encoder(config)?;
+        let info = CodecInfo {
+            name: "Fake hardware H.264 encoder (direct)".into(),
+            hardware: true,
+            ..inner.info().clone()
+        };
+        Ok(Box::new(HardwareEncoder { inner, info }))
+    }
+
+    fn audio_encoder(
+        &self,
+        config: &AudioEncoderConfig,
+    ) -> Result<Box<dyn AudioEncoder>, PlatformError> {
+        FakeCodecs.audio_encoder(config)
+    }
+
+    fn video_decoder(
+        &self,
+        config: &VideoDecoderConfig,
+    ) -> Result<Box<dyn VideoDecoder>, PlatformError> {
+        FakeCodecs.video_decoder(config)
+    }
+}
+
+impl Codecs for HardwareGpuCodecs {
+    fn list(&self) -> Result<Vec<CodecInfo>, PlatformError> {
+        FakeCodecs.list()
+    }
+
+    fn video_encoder(
+        &self,
+        config: &VideoEncoderConfig,
+    ) -> Result<Box<dyn VideoEncoder>, PlatformError> {
+        FakeCodecs.video_encoder(config)
+    }
+
+    fn audio_encoder(
+        &self,
+        config: &AudioEncoderConfig,
+    ) -> Result<Box<dyn AudioEncoder>, PlatformError> {
+        FakeCodecs.audio_encoder(config)
+    }
+
+    fn video_decoder(
+        &self,
+        config: &VideoDecoderConfig,
+    ) -> Result<Box<dyn VideoDecoder>, PlatformError> {
+        FakeCodecs.video_decoder(config)
+    }
+
+    fn on_context(&self, _context: &GpuContext) -> Result<Option<Arc<dyn Codecs>>, PlatformError> {
+        Ok(Some(Arc::new(OnContextCodecs)))
+    }
+}
+
+/// A canvas preview of the program, which the program stage draws, encodes from the
+/// stage's encode targets when a hardware encoder takes GPU frames on its context, as an
+/// output's does: each picture is converted into a target and staged for the encoder,
+/// with no readback and no CPU copy (#1831). `profile.get` names that encoder.
+#[test]
+fn a_staged_preview_encodes_from_gpu_encode_targets() {
+    use jstream_protocol::{PreviewCodec, ProfileStream, Query, QueryResult};
+
+    let _gpu = one_gpu_test_at_a_time();
+    if !have_software_gpu() {
+        return;
+    }
+    if let Err(err) = Nv12Gpu::open_context() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "jstream-core: skipping the preview encode-target test: {err}"
+        );
+        return;
+    }
+    let clock = FakeClock::new(Timebase::MICROS);
+    let stages = Arc::new(AtomicU64::new(0));
+    let gpu = Arc::new(Nv12Gpu {
+        stages: Arc::clone(&stages),
+    });
+    let mut backends = backends(&clock, gpu, GpuMode::Deliver);
+    backends.codecs = Arc::new(HardwareGpuCodecs);
+    let engine = Engine::new()
+        .with_backends(backends)
+        .with_open_timeout(GPU_OPEN_TIMEOUT)
+        .with_draw(gpu_draw())
+        // A preview thread that drew would fail the stream.
+        .with_preview_draw(Arc::new(|| Err("the preview thread drew".to_owned())));
+    let control = connected(&engine);
+    let mut frames = control.binary();
+    block_on(control.call(super::preview::subscribe(
+        1,
+        Some(30),
+        vec![PreviewCodec::H264],
+    )))
+    .expect("preview.subscribe");
+    let ticking = Arc::new(());
+    let pump = {
+        let alive = Arc::downgrade(&ticking);
+        let clock = clock.clone();
+        thread::spawn(move || {
+            while alive.upgrade().is_some() {
+                clock.advance(33_333);
+                thread::sleep(Duration::from_millis(10));
+            }
+        })
+    };
+    for _ in 0..3 {
+        let picture = super::preview::frame(&mut frames);
+        assert!(!picture.header.end, "the stream ended: {picture:?}");
+        assert_eq!(picture.header.codec, Some(PreviewCodec::H264));
+    }
+    assert!(
+        stages.load(Ordering::Relaxed) >= 3,
+        "the preview's pictures were not staged as encode targets"
+    );
+    let profile = match super::query(
+        &control,
+        Query::ProfileGet {
+            seconds: Some(60),
+            top: None,
+        },
+    )
+    .expect("profile.get")
+    {
+        QueryResult::ProfileGet { profile } => profile,
+        other => panic!("not a profile: {other:?}"),
+    };
+    let stream = profile
+        .streams
+        .iter()
+        .find(|stream| matches!(stream.stream, ProfileStream::Preview { .. }))
+        .unwrap_or_else(|| panic!("no preview stream: {:?}", profile.streams));
+    assert!(stream.hardware, "not on hardware: {stream:?}");
+    assert_eq!(stream.encoder, "Fake hardware H.264 encoder (direct)");
+    drop(ticking);
+    pump.join().expect("pump");
+}
+
 /// GPU interop on the software device whose encode targets are two-plane frames
 /// (`GpuFrame::planar`): an `R8Unorm` Y texture and a half-size `Rg8Unorm` CbCr texture
 /// with one hold, as on a backend with no NV12 texture format (wgpu's Metal backend).
