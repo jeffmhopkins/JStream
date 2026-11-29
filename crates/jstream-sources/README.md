@@ -448,7 +448,10 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   be. A cap error gives the value, the limit and `gltf::cap_hint()`, one place for what
   to do about it; a texture that pushes the model over its memory says instead to set
   the source's Texture size a step lower than it keeps now (`texture_hint`), or, at
-  512 px already, to shrink the file's textures. Sparse accessors and a URL are errors too. A
+  512 px already, to shrink the file's textures. A URL is an error too.
+  Sparse accessors are read, over their base view or zeros, their indices strictly
+  increasing and below the accessor's count
+  (`a_sparse_accessor_replaces_the_elements_it_names`). A
   file the model names must pass `check_asset_path` as a relative path (no `..`, no
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,
