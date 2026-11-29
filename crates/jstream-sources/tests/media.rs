@@ -411,7 +411,8 @@ fn a_file_that_stops_decoding_says_why() {
         &settings(Some("clip.mp4"), false, 1.0, true),
     )
     .expect("it opens: the damage is further in");
-    assert_eq!(source.failure(), None, "nothing has failed yet");
+    // The decode thread runs ahead of the clock, so it may already have reached the
+    // damage: only that it says why once it has is checked.
     let deadline = Instant::now() + Duration::from_secs(5);
     let shown_err = loop {
         if let Err(e) = source.frame(ms(200)) {
