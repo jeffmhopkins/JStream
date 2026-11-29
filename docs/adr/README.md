@@ -267,5 +267,6 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0262](0262-a-recording-output-records-into-a-folder.md) | A recording output records into a folder | accepted | agent |  |
 | [ADR-0263](0263-reflections-draw-models-in-one-shared-pass.md) | Reflections draw a scene's models in one shared pass | accepted | agent |  |
 | [ADR-0268](0268-a-models-objects-move-and-turn-on-their-own.md) | A model's objects move and turn on their own | accepted | agent |  |
+| [ADR-0274](0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md) | A model reads its second texture coordinates and texture transforms | accepted | agent |  |
 | [ADR-0275](0275-a-model-takes-its-morph-targets-default-weights.md) | A model takes its morph targets' default weights | accepted | agent |  |
 <!-- @generated end adr-index -->

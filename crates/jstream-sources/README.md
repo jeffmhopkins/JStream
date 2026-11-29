@@ -424,8 +424,12 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   same asset root, or embedded as `data:` URIs) or a built-in `shape` (`plane`, `cube`,
   `sphere`, `cylinder`, `cone`, one unit across). The loader is the crate's own, on
   `serde_json`: the default scene's node transforms baked into one mesh, triangles,
-  strips and fans, the metallic-roughness material with its five textures (only
-  `TEXCOORD_0`), `KHR_materials_unlit` and `KHR_materials_emissive_strength`, with
+  strips and fans, the metallic-roughness material with its five textures, each read
+  with `TEXCOORD_0` or `TEXCOORD_1` through its `KHR_texture_transform`
+  ([ADR-0274](../../docs/adr/0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md);
+  a later set is drawn with the first and listed as ignored;
+  `a_texture_reads_its_set_through_its_transform`), `KHR_materials_unlit` and
+  `KHR_materials_emissive_strength`, with
   normals and tangents made where the file has none. A file with skins or animations
   is rigged ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md) decision 7)
   when its scene is a tree of at most 4096 nodes: each mesh's vertices stay in their

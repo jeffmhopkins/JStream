@@ -56,8 +56,11 @@ Contents:
   to its normal. `Lighting` (`studio`, `unlit` or `scene`, by
   the lights of its 3D scene, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)) is how a model
   is lit, which the `model` source sets and the renderer draws. A vertex also names up
-  to four palette slots with weights (`joints`, `weights`; 88 bytes on the GPU,
-  `VERTEX_BYTES`), all zero for a model without a rig.
+  to four palette slots with weights (`joints`, `weights`), all zero for a model without
+  a rig, and a second texture coordinate `uv1` (`uv` again for a mesh without one); 96
+  bytes on the GPU, `VERTEX_BYTES`. A `TextureRef` names the set it reads (`set`, 0 or
+  1) and a 2 × 3 `transform` of its coordinates (`UV_IDENTITY` moves nothing;
+  [ADR-0274](../../docs/adr/0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md)).
 - **Rigs** (`model::rig`, [ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md)
   decision 7): a `Rig` is a node tree (parents first, each node's rest translation,
   rotation and scale or a fixed matrix), palette `Slot`s (a node, times an inverse bind
