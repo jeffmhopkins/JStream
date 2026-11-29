@@ -688,7 +688,7 @@ impl GpuModel {
     }
 
     /// Whether any primitive is opaque or masked. Those write the shared depth even
-    /// when the model also has a blended material (ADR-0259).
+    /// when the model also has a blended material (ADR-0263).
     pub(crate) fn has_opaque(&self) -> bool {
         self.inner.primitives.iter().any(|primitive| {
             !self
@@ -699,7 +699,7 @@ impl GpuModel {
         })
     }
 
-    /// Whether any primitive is blended. Those write no shared depth (ADR-0259), so a
+    /// Whether any primitive is blended. Those write no shared depth (ADR-0263), so a
     /// view depth takes them from [`crate::Compositor::draw_model_blended_depth`].
     pub fn has_blended(&self) -> bool {
         self.inner.primitives.iter().any(|primitive| {
@@ -769,7 +769,7 @@ impl std::fmt::Debug for GpuModel {
     }
 }
 
-/// One model in a 3D scene's shared colour and depth pass (ADR-0259).
+/// One model in a 3D scene's shared colour and depth pass (ADR-0263).
 #[derive(Clone, Copy, Debug)]
 pub struct SharedModel<'a> {
     /// The model, its pose and its lighting, as [`crate::Compositor::draw_model`] takes them.
@@ -780,6 +780,11 @@ pub struct SharedModel<'a> {
     /// The item's blend. [`BlendMode::Additive`] adds the fragment, and every primitive
     /// is then transparent; other modes composite it source-over.
     pub blend: BlendMode,
+    /// Whether the model reflects its scene (lit by it, reflections not turned off), so
+    /// a pass that writes its scene's surface buffer writes this model's surface there
+    /// (ADR-0170 decision 4, ADR-0263). One that doesn't leaves no surface where it is
+    /// nearest.
+    pub reflects: bool,
 }
 
 impl SharedModel<'_> {
@@ -1192,9 +1197,8 @@ impl ModelRuntime {
             immediate_size: 0,
         });
         let first = layer_pipelines(gpu, (&shader, &layout), 1);
-        let with_surface = WithSurface {
-            merge: merge_pipeline(gpu),
-        };
+        let (merge, seed) = merge_pipeline(gpu);
+        let with_surface = WithSurface { merge, seed };
         let largest = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
@@ -1834,6 +1838,61 @@ impl ModelRuntime {
         Ok(())
     }
 
+    /// Sets the depth a surface buffer's models test against from `targets` themselves,
+    /// after a shared scene pass wrote them (ADR-0263): each texel's 1 / w, nothing
+    /// where they hold no surface. [`Self::merge_surface`] and [`Self::draw_surface_of`]
+    /// then keep a model only where it is nearer than what the pass wrote.
+    pub(crate) fn seed_surface(
+        &mut self,
+        gpu: &Gpu,
+        owner: &Owner,
+        targets: [&Image; 3],
+    ) -> Result<(), RenderError> {
+        let views = surface_views(owner, targets)?;
+        let (width, height) = (targets[0].width(), targets[0].height());
+        let depth = self.surface_depth_view(gpu, width, height);
+        let (layout, _) = &self.with_surface.merge;
+        let read = |n: usize| wgpu::BindGroupEntry {
+            binding: n as u32,
+            resource: wgpu::BindingResource::TextureView(views[n]),
+        };
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("jstream-render-model-surface-seed"),
+            layout,
+            entries: &[read(0), read(1), read(2)],
+        });
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("jstream-render-model-surface-seed"),
+            });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("jstream-render-model-surface-seed"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.with_surface.seed);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        gpu.submit_work(encoder.finish());
+        drop(submitting);
+        Ok(())
+    }
+
     /// The material bind groups `draw` binds with its live textures `textures`, their
     /// pictures `live` by slot (the clear stand-in for `None`), from those kept on its
     /// model when they match, else made and kept. Each is a material's own, its base
@@ -2160,7 +2219,7 @@ impl ModelRuntime {
     }
 
     /// Max-blends the scene depth `depth` into `target`, a depth layer of the same size,
-    /// as `1 / w` (ADR-0259). What `target` already holds that is nearer stays.
+    /// as `1 / w` (ADR-0263). What `target` already holds that is nearer stays.
     pub(crate) fn blend_scene_depth(
         &self,
         gpu: &Gpu,
@@ -2403,7 +2462,12 @@ impl ModelRuntime {
                 floor_cut(draw.floor, camera.as_ref()),
                 probe.as_ref(),
             ),
-            share.map_or(1.0, |share| share.opacity),
+            share.map_or((1.0, false), |share| {
+                (
+                    share.opacity,
+                    share.surface.is_some() && !share.writes_surface,
+                )
+            }),
         );
         // A layer that still holds this very draw is left as it is (ADR-0246).
         let keeps = share.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
@@ -2451,11 +2515,14 @@ impl ModelRuntime {
             self.msaa
                 .get(gpu, ((width, height), samples), resolve, self.now)
         });
-        let own_depth = match &multi {
-            Some(multi) => multi.depth.clone(),
-            None => self.depth_view(gpu, width, height),
+        // A shared pass draws into its scene depth: no depth of the target's size is
+        // made or kept for it (a probe's face, a mirror).
+        let own_depth = match (&multi, share) {
+            (_, Some(share)) => share.depth.clone(),
+            (Some(multi), None) => multi.depth.clone(),
+            (None, None) => self.depth_view(gpu, width, height),
         };
-        let depth = share.map(|share| share.depth).unwrap_or(&own_depth);
+        let depth = &own_depth;
         let at = self.pipelines_at(gpu, samples);
         // Blended primitives far to near by their centres. A shared pass that draws the
         // whole item as transparent (its opacity or its blend) sorts every primitive.
@@ -2562,26 +2629,52 @@ impl ModelRuntime {
                 (_, Some((_, views))) => Some(*views),
                 _ => None,
             };
-            let attachments = match surface_views {
-                Some(views) => [
+            // A shared scene pass's surface buffer (ADR-0263), cleared with its depth
+            // and kept across the models' steps.
+            let shared_surface = share.and_then(|share| share.surface);
+            let surface_clear = share.is_none_or(|share| share.clear_depth);
+            let kept = |view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if surface_clear {
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            };
+            let attachments = match (surface_views, shared_surface) {
+                (Some(views), _) => [
                     colour,
                     cleared(views[0]),
                     cleared(views[1]),
                     cleared(views[2]),
                 ],
-                None => [colour, None, None, None],
+                (None, Some(views)) => [colour, kept(views[0]), kept(views[1]), kept(views[2])],
+                (None, None) => [colour, None, None, None],
             };
-            let attachments = if beside.is_some() {
+            let with_surface = beside.is_some() || shared_surface.is_some();
+            let attachments = if with_surface {
                 &attachments[..]
             } else {
                 &attachments[..1]
             };
             let pipelines = &self.layer[at].1;
-            let [prepass, opaque, blended] = match beside {
-                Some(_) => &pipelines.surface,
-                None => &pipelines.plain,
+            let [prepass, opaque, blended] = if with_surface {
+                &pipelines.surface
+            } else {
+                &pipelines.plain
             };
-            let additive = &pipelines.additive;
+            let additive = if with_surface {
+                &pipelines.additive_surface
+            } else {
+                &pipelines.additive
+            };
             let phase = share.map(|share| share.phase);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model"),
@@ -2630,7 +2723,7 @@ impl ModelRuntime {
             // Depth first, then shading only where it is the nearest: a pixel several
             // surfaces cover is shaded once, not once a surface. A shared scene pass
             // draws every model's prepass before any model's shading, so the equal
-            // test keeps the nearest of all of them (ADR-0259).
+            // test keeps the nearest of all of them (ADR-0263).
             let is_opaque =
                 |p: &&GpuPrimitive| !model.materials.get(p.material).is_some_and(|m| m.blended);
             let draw_opaque = !matches!(phase, Some(SharePhase::Transparent));
@@ -2648,7 +2741,7 @@ impl ModelRuntime {
             // of its own triangles in one plane the later now shows.
             if draw_opaque && !matches!(phase, Some(SharePhase::Prepass)) {
                 // An additive item never reaches here in a shared pass: all of it is
-                // transparent (ADR-0259).
+                // transparent (ADR-0263).
                 pass.set_pipeline(opaque);
                 for p in model.primitives.iter().rev().filter(is_opaque) {
                     draw_one(&mut pass, p);
@@ -2812,7 +2905,7 @@ impl ModelRuntime {
     /// Adds `draw`'s view depth to `target` (ADR-0143 decision 4), keeping what is there
     /// where it is nearer. Nothing without a camera. With `blended_only`, only its
     /// blended primitives: its opaque ones are in a scene depth that
-    /// [`Self::blend_scene_depth`] folds into `target` (ADR-0259 decision 5).
+    /// [`Self::blend_scene_depth`] folds into `target` (ADR-0263 decision 5).
     pub(crate) fn draw_depth(
         &mut self,
         gpu: &Gpu,
@@ -2851,7 +2944,7 @@ impl ModelRuntime {
             Lighting::Unlit,
             None,
             (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-            1.0,
+            (1.0, false),
         );
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
@@ -3260,6 +3353,9 @@ pub(crate) fn canvas_of(target: &Image) -> Canvas {
 /// surface into its scene's surface buffer (ADR-0170 decision 4).
 struct WithSurface {
     merge: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+    /// The buffer's depth from its own normals, after a shared scene pass wrote it
+    /// (`fs_depth`, ADR-0263).
+    seed: wgpu::RenderPipeline,
 }
 
 /// The layer's pipelines at one sample count: the opaque primitives' depth, drawn
@@ -3269,8 +3365,11 @@ struct LayerPipelines {
     plain: [wgpu::RenderPipeline; 3],
     surface: [wgpu::RenderPipeline; 3],
     /// Transparent primitives composited additively, depth tested and not written
-    /// (ADR-0259). The plain blended pipeline is source-over.
+    /// (ADR-0263). The plain blended pipeline is source-over.
     additive: wgpu::RenderPipeline,
+    /// [`Self::additive`] in a shared pass that writes a surface buffer, whose three
+    /// targets it leaves as they are.
+    additive_surface: wgpu::RenderPipeline,
 }
 
 /// The layer's pipelines drawn with `samples` (ADR-0242), of the model shader and its
@@ -3346,7 +3445,8 @@ fn layer_pipelines(
                 (Kind::Prepass, false) => "jstream-render-model-prepass",
                 (Kind::Opaque, false) => "jstream-render-model-opaque",
                 (Kind::Blended, false) => "jstream-render-model-blended",
-                (Kind::Additive, _) => "jstream-render-model-additive",
+                (Kind::Additive, false) => "jstream-render-model-additive",
+                (Kind::Additive, true) => "jstream-render-model-additive-surface",
                 (Kind::Prepass, true) => "jstream-render-model-prepass-surface",
                 (Kind::Opaque, true) => "jstream-render-model-opaque-surface",
                 (Kind::Blended, true) => "jstream-render-model-blended-surface",
@@ -3424,11 +3524,18 @@ fn layer_pipelines(
             pipeline(Kind::Blended, true),
         ],
         additive: pipeline(Kind::Additive, false),
+        additive_surface: pipeline(Kind::Additive, true),
     }
 }
 
-/// The pipeline of `surface_merge.wgsl` and the layout of its three layers.
-fn merge_pipeline(gpu: &Gpu) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
+/// The pipeline of `surface_merge.wgsl` and the layout of its three layers, and its
+/// depth-only seed (`fs_depth`).
+fn merge_pipeline(
+    gpu: &Gpu,
+) -> (
+    (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+    wgpu::RenderPipeline,
+) {
     const SOURCE: &str = include_str!("surface_merge.wgsl");
     let device = &gpu.device;
     let entry = |binding: u32| wgpu::BindGroupLayoutEntry {
@@ -3487,13 +3594,24 @@ fn merge_pipeline(gpu: &Gpu) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
         cache: None,
     };
     let pipeline = gpu.built.render(device, SOURCE, &(), &desc);
-    (layout, pipeline)
+    let seed = wgpu::RenderPipelineDescriptor {
+        label: Some("jstream-render-model-surface-seed"),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_depth"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[],
+        }),
+        ..desc
+    };
+    let seed = gpu.built.render(device, SOURCE, &(), &seed);
+    ((layout, pipeline), seed)
 }
 
 /// A live texture's whole picture as a model reads it: its texture and its view.
 pub(crate) type LiveView<'a> = Option<(&'a wgpu::Texture, &'a wgpu::TextureView)>;
 
-/// Which part of a model a shared scene pass draws (ADR-0259).
+/// Which part of a model a shared scene pass draws (ADR-0263).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SharePhase {
     /// Opaque depth only, before any model is shaded.
@@ -3504,7 +3622,7 @@ pub(crate) enum SharePhase {
     Transparent,
 }
 
-/// One model drawn into a scene's shared colour and depth (ADR-0259), rather than into
+/// One model drawn into a scene's shared colour and depth (ADR-0263), rather than into
 /// a layer of its own.
 #[derive(Clone, Copy)]
 pub(crate) struct Share<'a> {
@@ -3524,6 +3642,13 @@ pub(crate) struct Share<'a> {
     /// Primitive indices for this transparent draw, in far-to-near order. `None`
     /// draws [`ModelRuntime`]'s own order.
     pub(crate) prims: Option<&'a [usize]>,
+    /// The scene's surface buffer, which the pass writes as it shades the opaque
+    /// primitives (ADR-0170 decision 4, ADR-0263): cleared with the depth.
+    pub(crate) surface: Option<[&'a wgpu::TextureView; 3]>,
+    /// Whether this model's surface goes into [`Self::surface`]: it reflects its
+    /// scene. One that doesn't writes no surface there, so the buffer holds none where
+    /// it is nearest.
+    pub(crate) writes_surface: bool,
 }
 
 /// What [`ModelRuntime::draw_as`] draws, and the shared-pass step when this draw is one.
@@ -3871,7 +3996,7 @@ fn frame_bytes(
     lighting: Lighting,
     lights: Option<&SceneLighting>,
     (shadows, environment, cut, probe): FrameTail<'_>,
-    opacity: f32,
+    (opacity, no_surface): (f32, bool),
 ) -> Vec<f32> {
     let mut values = Vec::with_capacity((FRAME_BYTES / 4) as usize);
     values.extend(clip.iter().flatten());
@@ -3918,8 +4043,9 @@ fn frame_bytes(
     values.extend(cut);
     values.extend(probe.copied().unwrap_or([0.0; 20]));
     // The item's opacity. Existing draws pass 1, so a layer is unchanged; a shared
-    // scene pass passes the item's own.
-    values.extend([opacity, 0.0, 0.0, 0.0]);
+    // scene pass passes the item's own. Then whether its surface is left out of the
+    // shared pass's surface buffer.
+    values.extend([opacity, if no_surface { 1.0 } else { 0.0 }, 0.0, 0.0]);
     values.resize((FRAME_BYTES / 4) as usize, 0.0);
     values
 }

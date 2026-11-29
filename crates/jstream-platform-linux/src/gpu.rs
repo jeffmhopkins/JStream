@@ -196,7 +196,7 @@ impl GpuInterop for LinuxGpu {
             })
             .min_by_key(|(r, _)| *r)
             .map(|(_, a)| a)
-            .ok_or(PlatformError::Unsupported {
+            .ok_or_else(|| PlatformError::Unsupported {
                 what: "GPU interop: no Vulkan hardware adapter".into(),
             })?;
         let imports = dma_buf(&adapter);
@@ -234,7 +234,7 @@ impl GpuInterop for LinuxGpu {
         } else {
             (Vec::new(), Vec::new())
         };
-        let raw_queue = raw_queue(&queue).ok_or(PlatformError::Os {
+        let raw_queue = raw_queue(&queue).ok_or_else(|| PlatformError::Os {
             call: "wgpu::Queue::as_hal",
             code: None,
             message: "the queue is not Vulkan".into(),
