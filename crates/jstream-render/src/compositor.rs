@@ -726,7 +726,8 @@ impl Compositor {
     /// Sets the post-process anti-aliasing 3D models are smoothed with after they are
     /// drawn, multisampled or not (ADR-0265): the shared scene pass once its models are
     /// resolved, before the cards are drawn over them, and a model's own layer before its
-    /// filters run. [`PostAntialiasing::Off`], what a new compositor has, adds no pass.
+    /// filters run. [`PostAntialiasing::Off`](crate::PostAntialiasing::Off), what a new
+    /// compositor has, adds no pass.
     pub fn set_model_post_antialiasing(&mut self, post: crate::PostAntialiasing) {
         self.models.set_post_antialiasing(post);
     }
