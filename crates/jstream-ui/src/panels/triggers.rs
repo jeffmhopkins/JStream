@@ -30,11 +30,11 @@ const TRIES: u32 = 100;
 
 /// The note under the MIDI form about JTunnel senders, whose MIDI runs triggers only
 /// where the person allowed it (ADR-0123 §3).
-pub const JTUNNEL_MIDI_NOTE: &str = "A JTunnel sender's MIDI runs triggers only when \"Use this sender's MIDI\" is on for it in Settings › Devices.";
+pub const JTUNNEL_MIDI_NOTE: &str = "A JTunnel sender's MIDI runs triggers only when \"Use this sender's MIDI\" is on for it in Settings › JTunnel.";
 
 /// The note under the data trigger form: a sender's data fires triggers only where its
 /// state is used (ADR-0202 decision 3).
-pub const JTUNNEL_DATA_NOTE: &str = "A JTunnel sender's data fires triggers only when \"Use this sender's state\" is on for it in Settings › Devices. What a field holds when JStream starts listening fires nothing.";
+pub const JTUNNEL_DATA_NOTE: &str = "A JTunnel sender's data fires triggers only when \"Use this sender's state\" is on for it in Settings › JTunnel. What a field holds when JStream starts listening fires nothing.";
 
 /// Settings › Keys & MIDI: every key and MIDI trigger in the project, with what each
 /// runs, a filter, and "+ Key" and "+ MIDI trigger" to add one.
