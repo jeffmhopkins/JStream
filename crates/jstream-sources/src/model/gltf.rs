@@ -19,9 +19,8 @@ use jstream_media::model::rig::{
     self, Channel, Clip, Interpolation, Path, Rest, Rig, RigNode, Slot,
 };
 use jstream_media::model::{
-    AlphaMode, MAX_MODEL_BYTES, MAX_TEXTURE_SIDE, MAX_TEXTURES, MAX_TRIANGLES, Material, Model,
-    ModelLimits, ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef, UV_IDENTITY,
-    VERTEX_BYTES, compute_tangents,
+    AlphaMode, MAX_TRIANGLES, Material, Model, ModelLimits, ModelTexture, ModelVertex, Primitive,
+    TextureColor, TextureRef, UV_IDENTITY, VERTEX_BYTES, compute_tangents,
 };
 use jstream_protocol::{AssetRoot, check_asset_path};
 use serde::Deserialize;

@@ -8642,7 +8642,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "object"
               },
               {
-                "description": "Shows the scene one of this session's open preview streams of a 3D scene shows\nthrough `view`, an editor's view of it (since 0.204, ADR-0267), in place of the\nscene's camera, and with nothing moving it: no camera motion, follow camera, live\naim, 3D group, Move or autofocus. Only that stream's pictures change: the program,\nevery output, every other stream of the scene and `scene.drawn_camera` still show\nthe scene's own camera, and nothing is stored or undone. A scene nested in it is\ndrawn through its own camera. Omitted `view` shows the scene through its own\ncamera again. The view lasts until `preview.show` moves the stream to another\npicture, which shows that one through its own camera, and while the scene is 2D it\nis kept but the scene is drawn as it is. Setting the view it has already succeeds\nand changes nothing. Fails with `invalid_argument` on `channel` for a channel this\nsession doesn't have open, or a stream of the program or of a source, and on\n`view` for a camera `scene.set_camera` would refuse.",
+                "description": "Shows the scene one of this session's open preview streams of a 3D scene shows\nthrough `view`, an editor's view of it (since 0.208, ADR-0267), in place of the\nscene's camera, and with nothing moving it: no camera motion, follow camera, live\naim, 3D group, Move or autofocus. Only that stream's pictures change: the program,\nevery output, every other stream of the scene and `scene.drawn_camera` still show\nthe scene's own camera, and nothing is stored or undone. A scene nested in it is\ndrawn through its own camera. Omitted `view` shows the scene through its own\ncamera again. The view lasts until `preview.show` moves the stream to another\npicture, which shows that one through its own camera, and while the scene is 2D it\nis kept but the scene is drawn as it is. Setting the view it has already succeeds\nand changes nothing. Fails with `invalid_argument` on `channel` for a channel this\nsession doesn't have open, or a stream of the program or of a source, and on\n`view` for a camera `scene.set_camera` would refuse.",
                 "properties": {
                   "channel": {
                     "description": "The channel the stream was opened on.",
@@ -12481,6 +12481,26 @@ source: crates/jstream-mcp/src/tests.rs
       "description": "Runs one `studio` operation: set `op.type` to one of `studio.set_preview` (action), `studio.set_warm` (action), `studio.set_rendering` (action), `studio.get` (query). An action has side effects and is never undone; the answer only says it was accepted. A query only reads. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
         "$defs": {
+          "PostAntialiasing": {
+            "description": "A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.209).",
+            "oneOf": [
+              {
+                "const": "off",
+                "description": "No pass: the models' edges are as their samples leave them.",
+                "type": "string"
+              },
+              {
+                "const": "fxaa",
+                "description": "Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on\na modest GPU. It softens stepped edges, and a little of fine texture with them.",
+                "type": "string"
+              },
+              {
+                "const": "temporal",
+                "description": "Temporal anti-aliasing (ADR-0266, since 0.209): the scene's shared 3D pass drawn\nwith one sample whose position moves a little each frame, blended along each\nmodel's motion into the frames before. The smoothest edges for the least GPU time,\nat the cost of a little softness, and a trace behind fast motion that\n`model_temporal_history` trades against steadiness. A model drawn into its own\nlayer keeps its samples instead.",
+                "type": "string"
+              }
+            ]
+          },
           "SceneId": {
             "description": "A scene in the collection.",
             "type": "string"
@@ -12583,7 +12603,7 @@ source: crates/jstream-mcp/src/tests.rs
                     ]
                   },
                   "model_max_mib": {
-                    "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.203).",
+                    "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.207).",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [
@@ -12592,7 +12612,7 @@ source: crates/jstream-mcp/src/tests.rs
                     ]
                   },
                   "model_max_texture_side": {
-                    "description": "The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to\nkeep it (since 0.203).",
+                    "description": "The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to\nkeep it (since 0.207).",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [
@@ -12601,7 +12621,7 @@ source: crates/jstream-mcp/src/tests.rs
                     ]
                   },
                   "model_max_textures": {
-                    "description": "The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left\nout to keep it (since 0.203).",
+                    "description": "The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left\nout to keep it (since 0.207).",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [
@@ -12610,7 +12630,7 @@ source: crates/jstream-mcp/src/tests.rs
                     ]
                   },
                   "model_max_triangles": {
-                    "description": "The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out\nto keep it (since 0.203).",
+                    "description": "The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out\nto keep it (since 0.207).",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [
@@ -12618,8 +12638,28 @@ source: crates/jstream-mcp/src/tests.rs
                       "null"
                     ]
                   },
+                  "model_post_antialiasing": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PostAntialiasing"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The post-process anti-aliasing 3D models are smoothed with, or left out to keep\nit (since 0.209)."
+                  },
                   "model_resolution": {
                     "description": "How many pixels 3D models are drawn with, 0 to let the engine choose or a whole\npercentage in [`MODEL_RESOLUTION_RANGE`] (one of [`MODEL_RESOLUTIONS`] until\n0.194), or left out to keep it (since 0.178). `studio.set_rendering` refuses any\nother value.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "model_temporal_history": {
+                    "description": "The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to\nkeep it (since 0.209). `studio.set_rendering` refuses any other.",
                     "format": "uint32",
                     "minimum": 0,
                     "type": [

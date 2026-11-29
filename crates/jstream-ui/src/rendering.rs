@@ -21,8 +21,8 @@ use jstream_control::Control;
 use jstream_protocol::{
     Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE,
     MODEL_TEXTURE_COUNTS, MODEL_TEXTURE_SIDES, MODEL_TRIANGLES, PROBE_RESOLUTIONS,
-    PostAntialiasing, Query, QueryResult, RenderFeatures, RenderFeaturesChange,
-    SCREEN_SPACE_STEPS, TEMPORAL_HISTORY,
+    PostAntialiasing, Query, QueryResult, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS,
+    TEMPORAL_HISTORY,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
