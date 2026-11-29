@@ -384,6 +384,3 @@ strip = "symbols"
 # real time in a debug app, and its round-trip tests encode seconds of audio.
 [profile.dev.package.jstream-aac]
 opt-level = 3
-
-[patch.crates-io]
-gpu-allocator = { path = "diag-1905/gpu-allocator" }

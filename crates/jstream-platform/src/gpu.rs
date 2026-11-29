@@ -25,11 +25,6 @@ use crate::PlatformError;
 /// scene against 1.4 GB with these. But they cost 10 to 15 ms more CPU a frame with the
 /// extras on, so they stay off until that is understood (#1905).
 pub fn memory_hints() -> wgpu::MemoryHints {
-    if let Ok(v) = std::env::var("XX_BLOCKS") {
-        let (a, b) = v.split_once('-').unwrap();
-        let mb = 1024 * 1024;
-        return wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: a.parse::<u64>().unwrap() * mb..b.parse::<u64>().unwrap() * mb };
-    }
     wgpu::MemoryHints::MemoryUsage
 }
 
