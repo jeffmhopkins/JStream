@@ -32,40 +32,71 @@ fn joins(before: Option<char>, after: Option<char>) -> bool {
     plain(b) && plain(a) && !(b.is_ascii_digit() && a.is_ascii_digit())
 }
 
-/// `name`'s parts, trimmed, empty ones left out. A name with no join is one part.
+/// Whether `text` reads as a file or domain name, `intro.mp4`, `example.com`: what
+/// follows its last `.` is 2 to 4 lower-case ASCII letters and digits, a letter among
+/// them, as an extension or a top-level domain is. Its dots then join no parts.
+fn file_like(text: &str) -> bool {
+    let text = text.trim();
+    let Some((head, tail)) = text.rsplit_once('.') else {
+        return false;
+    };
+    !head.is_empty()
+        && (2..=4).contains(&tail.len())
+        && tail
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && tail.chars().any(|c| c.is_ascii_lowercase())
+}
+
+/// `name`'s parts, trimmed, empty ones left out. A name with no join is one part. A `›`
+/// always joins; a `.` joins as `joins` says, except in a stretch between `›`s that
+/// reads as a file or domain name (`file_like`).
 pub fn parts(name: &str) -> Vec<String> {
-    let chars: Vec<char> = name.chars().collect();
     let mut out = Vec::new();
-    let mut part = String::new();
-    for (n, &c) in chars.iter().enumerate() {
-        let split = match c {
-            '›' => true,
-            '.' => joins(
-                n.checked_sub(1).and_then(|p| chars.get(p)).copied(),
-                chars.get(n + 1).copied(),
-            ),
-            _ => false,
-        };
-        if split {
-            out.push(std::mem::take(&mut part));
-        } else {
-            part.push(c);
+    for stretch in name.split('›') {
+        if file_like(stretch) {
+            out.push(stretch.to_owned());
+            continue;
         }
+        let chars: Vec<char> = stretch.chars().collect();
+        let mut part = String::new();
+        for (n, &c) in chars.iter().enumerate() {
+            let split = c == '.'
+                && joins(
+                    n.checked_sub(1).and_then(|p| chars.get(p)).copied(),
+                    chars.get(n + 1).copied(),
+                );
+            if split {
+                out.push(std::mem::take(&mut part));
+            } else {
+                part.push(c);
+            }
+        }
+        out.push(part);
     }
-    out.push(part);
     out.into_iter()
         .map(|p| p.trim().to_owned())
         .filter(|p| !p.is_empty())
         .collect()
 }
 
-/// `parts` as a name: joined by `.`, each part's own joining dots made `·` so it reads
-/// back as one part.
+/// `parts` as a name, which [`parts`] reads back: joined by `.`, each part's own joining
+/// dots made `·`; or, when a part is a file or domain name (`file_like`, `intro.mp4`)
+/// or the dotted name would read as one (`Logo.v2`), joined by ` › `, so it still reads
+/// back as its parts: `intro.mp4 › Volume`, `Logo › v2`.
 pub fn join<S: AsRef<str>>(parts: &[S]) -> String {
-    parts
+    let parts: Vec<&str> = parts
+        .iter()
+        .map(|p| p.as_ref().trim())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let files = parts.iter().any(|p| file_like(p));
+    let shown: Vec<String> = parts
         .iter()
         .map(|p| {
-            let p = p.as_ref().trim();
+            if file_like(p) {
+                return p.replace('›', "·");
+            }
             let chars: Vec<char> = p.chars().collect();
             chars
                 .iter()
@@ -81,9 +112,15 @@ pub fn join<S: AsRef<str>>(parts: &[S]) -> String {
                 .collect::<String>()
                 .replace('›', "·")
         })
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join(".")
+        .collect();
+    // Dots would read back as one part when a part is a file or domain name, or when
+    // the whole name reads as one (`Logo.v2`, `Cam.zoom`): ` › ` then.
+    let dotted = shown.join(".");
+    if files || (shown.len() > 1 && file_like(&dotted)) {
+        shown.join(" › ")
+    } else {
+        dotted
+    }
 }
 
 /// A name for a new channel that a setting follows: the path from what owns the setting
@@ -420,6 +457,15 @@ mod tests {
         assert_eq!(parts("Wait..."), ["Wait..."]);
         assert_eq!(parts(".Logo..Opacity."), [".Logo..Opacity."]);
         assert_eq!(parts("  "), Vec::<String>::new());
+        // A file or a domain stays whole, alone or as a part.
+        assert_eq!(parts("intro.mp4"), ["intro.mp4"]);
+        assert_eq!(parts("www.example.com"), ["www.example.com"]);
+        assert_eq!(parts("Video › intro.mp4"), ["Video", "intro.mp4"]);
+        assert_eq!(parts("Logo.Opacity"), ["Logo", "Opacity"]);
+        assert_eq!(parts("Logo.X"), ["Logo", "X"], "upper case is no extension");
+        assert_eq!(parts("Ship.Engine.Thrust"), ["Ship", "Engine", "Thrust"]);
+        // The rule's cost: a short lower-case last part reads as an extension too.
+        assert_eq!(parts("Logo.v2"), ["Logo.v2"]);
     }
 
     #[test]
@@ -427,6 +473,16 @@ mod tests {
         let name = join(&["Mr.X", "Vol. 2", "Blur › Radius", " Size "]);
         assert_eq!(name, "Mr·X.Vol. 2.Blur · Radius.Size");
         assert_eq!(parts(&name), ["Mr·X", "Vol. 2", "Blur · Radius", "Size"]);
+        let name = join(&["intro.mp4", "Volume"]);
+        assert_eq!(name, "intro.mp4 › Volume");
+        assert_eq!(parts(&name), ["intro.mp4", "Volume"]);
+        // Parts whose dotted join would read as a file name join with `›` instead.
+        for path in [["Logo", "v2"], ["Cam", "zoom"], ["clip", "mp4"]] {
+            let name = join(&path);
+            assert_eq!(name, format!("{} › {}", path[0], path[1]));
+            assert_eq!(parts(&name), path, "{name} reads back");
+        }
+        assert_eq!(join(&["Logo", "Opacity"]), "Logo.Opacity");
     }
 
     #[test]
