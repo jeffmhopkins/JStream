@@ -2,14 +2,15 @@
 id = "ADR-0259"
 title = "Faded and additive models in the shared pass are transparent"
 kind = "adr"
-status = "accepted"
+status = "superseded"
 tier = "agent"
+superseded_by = "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md"
 -->
 
 # ADR-0259: Faded and additive models in the shared pass are transparent
 
 <!-- @generated begin adr-status -->
-> **Status:** accepted
+> **Superseded** by [ADR-0263: Reflections draw a scene's models in one shared pass](0263-reflections-draw-models-in-one-shared-pass.md). This decision no longer applies.
 <!-- @generated end adr-status -->
 
 <a id="context"></a>

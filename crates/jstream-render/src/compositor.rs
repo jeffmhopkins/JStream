@@ -265,6 +265,10 @@ pub struct Compositor {
     /// ([`crate::Item::depth`]); `None` for a scene that doesn't. Kept between scenes of
     /// one size.
     scene_depth: Option<SceneDepth>,
+    /// The scene depth of the size drawn before the current one, kept so a frame that
+    /// draws two sizes of 3D pass (its canvas and a reflection probe's faces) doesn't make
+    /// one again for each.
+    spare_scene_depth: Option<SceneDepth>,
     /// Whether the scene [`Self::load`] prepared draws with `scene_depth`.
     depth_on: bool,
     /// The next composite loads the target's colour and depth instead of clearing
@@ -753,6 +757,15 @@ impl Compositor {
         {
             self.scene_depth = None;
         }
+        // The other size kept (a probe face's, or the canvas's while faces draw) is
+        // never the one a resumed pass draws with, so it goes once idle regardless.
+        if self
+            .spare_scene_depth
+            .as_ref()
+            .is_some_and(|depth| idle(depth.used))
+        {
+            self.spare_scene_depth = None;
+        }
         now.is_multiple_of(IDLE_TICKS) && self.log_gpu_memory()
     }
 
@@ -820,9 +833,15 @@ impl Compositor {
                 surface_depth,
                 frame_bind,
                 self.model_focus.layers.is_some(),
-                self.scene_depth.is_some(),
+                self.scene_depth.is_some() || self.spare_scene_depth.is_some(),
             ],
         )
+    }
+
+    /// The sizes of the scene depth and of the spare one kept, for tests.
+    #[cfg(test)]
+    pub(crate) fn held_scene_depths(&self) -> [Option<(u32, u32)>; 2] {
+        [&self.scene_depth, &self.spare_scene_depth].map(|depth| depth.as_ref().map(|d| d.size))
     }
 
     /// How many sets of multisampled model targets are kept, and how many hold a
@@ -1159,7 +1178,7 @@ impl Compositor {
     /// [`Self::draw_model_depth`] of only the model's blended primitives, for a model
     /// [`Self::draw_shared_models_over`] drew with its item fully drawn: its opaque and
     /// masked primitives wrote the scene depth, which [`Self::blend_scene_depth`] folds
-    /// into `target`, so drawing them here again would add nothing (ADR-0259 decision
+    /// into `target`, so drawing them here again would add nothing (ADR-0263 decision
     /// 5). The one difference from drawing them: a back face of a surface drawn
     /// one-sided, which shows nothing in the scene, is not in the scene depth either.
     ///
@@ -1349,7 +1368,7 @@ impl Compositor {
         self.draw_model_beside(draw, target, (None, None))
     }
 
-    /// Draws every model in `models` into `target` with one depth (ADR-0259). Opaque
+    /// Draws every model in `models` into `target` with one depth (ADR-0263). Opaque
     /// materials of a fully opaque `normal` item are drawn first, depth tested and
     /// written, across all of them. Transparent fragments — blended materials, and every
     /// primitive of an item under full opacity or with the `additive` blend — follow,
@@ -1365,7 +1384,7 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
     ) -> Result<(), RenderError> {
-        self.paint_shared(target, models, false)
+        self.paint_shared(target, models, false, None)
     }
 
     /// [`Self::draw_shared_models`] over what `target` already holds. The depth is
@@ -1378,11 +1397,45 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
     ) -> Result<(), RenderError> {
-        self.paint_shared(target, models, true)
+        self.paint_shared(target, models, true, None)
+    }
+
+    /// [`Self::draw_shared_models_over`], writing what a screen-space reflection reads
+    /// into `surface` too (ADR-0170 decision 4, ADR-0263), three layers of `target`'s
+    /// size, cleared first. The opaque shading writes it, as
+    /// [`Self::draw_model_with_surface`] does a layer's: a model that
+    /// [`SharedModel::reflects`] writes its surface where it is the nearest of them,
+    /// and one that doesn't writes none there. A transparent fragment writes nothing, so
+    /// a faded or additive item is not in the buffer: [`Self::seed_surface`] then lets a
+    /// caller draw such a model into it with [`Self::draw_model_surface`].
+    ///
+    /// # Errors
+    /// As for [`Self::draw_shared_models`], and when a `surface` layer isn't a layer this
+    /// compositor made of `target`'s size.
+    pub fn draw_shared_models_over_with_surface(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        surface: [&Image; 3],
+    ) -> Result<(), RenderError> {
+        self.paint_shared(target, models, true, Some(surface))
+    }
+
+    /// Sets the depth [`Self::merge_model_surface`] and [`Self::draw_model_surface`]
+    /// keep the nearest by from `targets`, a surface buffer that
+    /// [`Self::draw_shared_models_over_with_surface`] wrote, in place of
+    /// [`Self::clear_surface`]: what the shared pass wrote stays where it is nearer
+    /// than what is merged or drawn after it.
+    ///
+    /// # Errors
+    /// As for [`Self::clear_surface`].
+    pub fn seed_surface(&mut self, targets: [&Image; 3]) -> Result<(), RenderError> {
+        let errors = self.errors();
+        errors.close(self.models.seed_surface(&self.gpu, &self.owner, targets))
     }
 
     /// Folds the scene depth into `target`, a depth layer of the same size, keeping
-    /// whichever is nearer at each texel (ADR-0259). Nothing happens when this
+    /// whichever is nearer at each texel (ADR-0263). Nothing happens when this
     /// compositor has no scene depth, or it is a different size.
     ///
     /// # Errors
@@ -1407,7 +1460,7 @@ impl Compositor {
         Ok(())
     }
 
-    /// Composites `scene` over `target` without clearing it or its depth (ADR-0259).
+    /// Composites `scene` over `target` without clearing it or its depth (ADR-0263).
     /// Cards test the depth [`Self::draw_shared_models`] left. Items with no camera are
     /// not tested, as in [`Self::render_into`].
     ///
@@ -1425,12 +1478,19 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
         keep_color: bool,
+        surface: Option<[&Image; 3]>,
     ) -> Result<(), RenderError> {
-        if models.is_empty() {
-            return Ok(());
-        }
         let errors = self.errors();
-        let drawn = self.paint_shared_models(target, models, keep_color);
+        if models.is_empty() {
+            // The buffer still holds no surface this frame.
+            return match surface {
+                Some(targets) => {
+                    errors.close(self.models.clear_surface(&self.gpu, &self.owner, targets))
+                }
+                None => Ok(()),
+            };
+        }
+        let drawn = self.paint_shared_models(target, models, keep_color, surface);
         errors.close(drawn)
     }
 
@@ -1440,7 +1500,30 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
         keep_color: bool,
+        surface: Option<[&Image; 3]>,
     ) -> Result<(), RenderError> {
+        let surface_views = match surface {
+            Some(layers) => {
+                let views =
+                    layers.map(|layer| layer.target().filter(|_| layer.owner().is(&self.owner)));
+                let [Some(a), Some(b), Some(c)] = views else {
+                    return Err(RenderError::Invalid {
+                        what: "layer",
+                        detail: "a surface target is not a layer this compositor made".into(),
+                    });
+                };
+                if layers.iter().any(|layer| {
+                    (layer.width(), layer.height()) != (target.width(), target.height())
+                }) {
+                    return Err(RenderError::Invalid {
+                        what: "layer",
+                        detail: "the surface buffer is not the shared pass's size".into(),
+                    });
+                }
+                Some([a.clone(), b.clone(), c.clone()])
+            }
+            None => None,
+        };
         self.ensure_scene_depth(target.width(), target.height());
         self.depth_on = true;
         let depth = self
@@ -1467,6 +1550,10 @@ impl Compositor {
                 blend: model.blend,
                 force_transparent: model.is_transparent(),
                 prims,
+                surface: surface_views
+                    .as_ref()
+                    .map(|views| [&views[0], &views[1], &views[2]]),
+                writes_surface: model.reflects,
             };
             let chains: Vec<Option<Arc<Mips>>> = model
                 .draw
@@ -1512,7 +1599,7 @@ impl Compositor {
             )
         };
         // A faded or additive item writes no depth, even where its materials are
-        // opaque: a model behind it must still be shaded there (ADR-0259).
+        // opaque: a model behind it must still be shaded there (ADR-0263).
         let occludes =
             |model: &&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
         for model in models.iter().filter(occludes) {
@@ -1584,6 +1671,16 @@ impl Compositor {
             color_cleared = true;
             depth_cleared = true;
             run_at = run_end;
+        }
+        if let Some(layers) = surface {
+            // No step drew, so none cleared the buffer: it holds no surface.
+            if !depth_cleared {
+                self.models.clear_surface(&self.gpu, &self.owner, layers)?;
+            }
+            for layer in layers {
+                layer.mark_changed();
+                layer.set_content(None);
+            }
         }
         Ok(())
     }
@@ -2491,6 +2588,7 @@ impl Compositor {
             composite_shader: composite_shader_kept,
             depth_pipelines: None,
             scene_depth: None,
+            spare_scene_depth: None,
             depth_on: false,
             resume: false,
             blending: Blending::Linear,
@@ -3204,6 +3302,13 @@ impl Compositor {
     fn ensure_scene_depth(&mut self, width: u32, height: u32) {
         self.ensure_depth_pipelines();
         let now = self.ticks;
+        if let Some(depth) = &mut self.scene_depth
+            && depth.size == (width, height)
+        {
+            depth.used = now;
+            return;
+        }
+        std::mem::swap(&mut self.scene_depth, &mut self.spare_scene_depth);
         if let Some(depth) = &mut self.scene_depth
             && depth.size == (width, height)
         {
@@ -4078,7 +4183,7 @@ enum Start {
     Clear(wgpu::Color),
     /// Loaded, transparent outside the region, and made transparent over it.
     Wipe(Region),
-    /// Colour and depth loaded: a pass continuing one that already drew (ADR-0259).
+    /// Colour and depth loaded: a pass continuing one that already drew (ADR-0263).
     Load,
 }
 
