@@ -61,6 +61,10 @@ file's parts by the names of their nodes and meshes.
   any other.
 - **One source, one pose.** Two items of one model source show its objects at the same
   pose, since the pose is the source's. A second pose of the same file is a second source.
+- **An object is its own parts only.** A part belongs to the object its own node or mesh
+  is named for, as `source.sizes` groups the boxes, so posing a parent node leaves its
+  named children where they were: a door's handle that is a node of its own moves with it
+  only when it is posed too.
 - **Moved objects can leave the model's box.** The item's outline and hit test keep the
   file's box, so an object moved far from it is drawn outside the outline.
 - **A move re-uploads the model.** Each live value rebuilds the posed vertices, which is
