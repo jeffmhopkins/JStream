@@ -2882,7 +2882,13 @@ undrawn for it (`a_model_shows_beside_one_whose_upload_is_refused`). The box
 step draws the shadow maps then, before a later chain replaces the pictures they read.
 After the shared pass the composite names no content box, so a scene filter reads the
 whole picture
-(`a_scene_filter_ignores_an_additive_plumes_undrawn_depth`). A model that keeps a layer
+(`a_scene_filter_ignores_an_additive_plumes_undrawn_depth`). A model that keeps a layer,
+seen through its scene's camera, is drawn behind the scene's other models that write the
+scene depth (`nearer_models`: a shared one at full opacity with the `normal` blend, one
+with its own layer that occludes, `normal`, at half opacity or more), posed as the pass
+places them, through `Compositor::draw_model_and_depth_behind`
+([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md));
+one a track draws is not. It
 carries its `GpuKey::ModelDepth` there
 (`Item::depth`), and `Compositor::render_view_depth` writes that layer into the view depth
 only at half opacity or more, so that model's

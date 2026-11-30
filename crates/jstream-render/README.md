@@ -216,6 +216,12 @@ and calls this crate.
   there (`a_view_depth_read_from_the_layer_is_the_one_drawn_again`). A
   scene with no camera leaves the target all 0. Depth-aware filters read it
   (**Filters › Depth-aware kinds**).
+  `draw_model_and_depth_behind(draw, target, (surface, depth), nearer)` does the same
+  behind `nearer`, the other models of its 3D scene: their opaque and masked view depth,
+  drawn at the layer's size and part of the canvas, seeds the layer's depth, so the layer
+  and its view depth hold only what is in front of them
+  ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md),
+  *Design*).
 - Each item places one image with one of
   [ADR-0022](../../docs/adr/0022-item-transform-and-canvas.md)'s two placement forms:
   - a **geometry** (decisions 2 and 3): a box on the canvas. The image is cropped in
@@ -673,10 +679,12 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    `the_shared_pass_leaves_out_a_model_off_its_target`). The layer
    then names no content box (`Image::mark_everywhere`): the models can cover any texel,
    so a filter reads the whole picture rather than the cards drawn over them. A model that
-   kept its layer is drawn by `fs_model`, which loads its view depth texel for texel and
-   writes `NEAR_W` times that `1 / w` (0, the far plane, where the texel is empty, including
-   a blended fragment under half opacity) as `frag_depth`. An occluder writes it; a blended
-   or additive layer only tests. Every other item seen through a camera (an item with no
+   kept its layer was drawn behind its scene's other models
+   (`Compositor::draw_model_and_depth_behind`, below), so the composite draws it untested,
+   then, where it occludes with the `normal` blend at half opacity or more, writes its view
+   depth into the scene depth (the `writer` pipeline, `fs_write_depth`) for the cards after
+   it ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)).
+   Every other item seen through a camera (an item with no
    camera is on the screen, outside the models' space, and draws untested) tests its own
    `NEAR_W / w` (the vertex shader's clip z, `min(NEAR_W, w)`) against the scene depth
    without writing
@@ -786,7 +794,8 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    layer, its view depth and its surface layers once drawn. A `draw_model`,
    `draw_model_with_surface` or `draw_model_and_depth` that matches records and submits
    nothing and marks none of them changed
-   (`a_layer_still_holding_the_same_model_draw_is_kept`); a lit card, a surface drawn
+   (`a_layer_still_holding_the_same_model_draw_is_kept`); a layer drawn behind other
+   models (ADR-0291), a lit card, a surface drawn
    on its own, a depth-only draw and a shadow map are always drawn. A scene placing the layer as a 2D item
    in `normal`, `additive` or `screen`, at a size that needs no chain, draws only the
    part of its quad whose UVs are inside those bounds (`Shape::trim_to`, the same
@@ -1178,8 +1187,18 @@ model's, not the step's: a step that would write them differently from an earlie
 of the batch (two items of one model with different drives) submits the batch first, and
 so does a full batch and any draw that isn't a step of it
 (`a_shared_pass_submits_its_steps_together`).
-A model that keeps a layer of its own still has this depth to itself, and the scene
-tests the layer afterwards, as ADR-0264 records for that path. There
+A model that keeps a layer of its own still has this depth to itself. In a 3D scene with
+other models it is drawn behind them
+([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)):
+`draw_model_and_depth_behind` draws their opaque and masked primitives' view depth
+(`draw_depth` with `DepthOf::Opaque`, through the layer's window) into a depth layer the
+compositor keeps at the layer's size, `depth_resolve.wgsl`'s `fs_seed` writes it into every
+sample of the model's depth in place of the clear, and the model is drawn against it, so a
+fragment they hide fails the nearer-wins test whatever its alpha. Its view depth is then
+resolved by `fs_single_behind` or `fs_multi_behind`, which leave out every sample still at
+the seed. Such a layer is drawn again every frame, never kept (ADR-0246)
+(`a_model_layer_drawn_behind_the_other_models_hides_per_pixel_at_any_alpha`, whole at one
+sample and windowed at half its pixels at four). There
 is no cull: a mirrored map (`Solid::mirrored`) swaps which face is the front, so the
 shader discards back faces itself unless the material is double-sided. A back face of a
 double-sided material turns its normal and tangent over together, so a normal map tilts

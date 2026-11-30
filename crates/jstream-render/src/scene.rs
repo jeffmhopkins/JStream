@@ -202,15 +202,18 @@ pub struct Item<'a> {
     /// When a scene has one, its pass gets a depth target: this item writes the model's
     /// depth there after drawing, and every item seen through a camera that draws after
     /// it is hidden where the model is nearer. An item with no camera (drawn on the
-    /// screen itself) isn't tested either. Models in one 3D scene test this per pixel
-    /// against one depth (ADR-0256), so two that pass through each other hide each
-    /// other where each is nearer. `None` for every other item, and in a scene with
-    /// none of them nothing changes.
+    /// screen itself) isn't tested either. The item itself is placed untested: a model
+    /// in a 3D scene was drawn behind its scene's other models
+    /// ([`crate::Compositor::draw_model_and_depth_behind`], ADR-0291), so its layer
+    /// holds only what is in front of them. `None` for every other item, and in a scene
+    /// with none of them nothing changes.
     pub depth: Option<&'a Image>,
     /// Whether a model with [`Self::depth`] writes that depth: a `normal` item whose
     /// model has an opaque or masked material, even when it also has a blended one
-    /// (ADR-0263). The compositor also skips the write for an item under half opacity.
-    /// Ignored when `depth` is `None`.
+    /// (ADR-0263). Seen through a camera, the compositor also skips the write for an
+    /// item under half opacity or with another blend, and draws one that writes before
+    /// the other items of its depth run (ADR-0256 decision 1). Ignored when `depth` is
+    /// `None`.
     pub occludes: bool,
 }
 

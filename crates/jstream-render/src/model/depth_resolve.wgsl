@@ -62,3 +62,55 @@ fn fs_scene(@builtin(position) at: vec4<f32>) -> @builtin(frag_depth) f32 {
     }
     return far;
 }
+
+// ADR-0291: the view depth of the other models of a 3D scene that a model drawn into a
+// layer of its own goes behind, `1 / w`, made at the layer's size, part and pixels. 0
+// where none of them is.
+@group(0) @binding(2) var behind: texture_2d<f32>;
+
+// The depth `behind` puts at `texel`, as the model's pass tests it: `NEAR_W / w`. The
+// seed and the resolve below take it from this one expression, so a texel the model
+// left as seeded holds exactly what the resolve compares it with.
+fn behind_at(texel: vec2<i32>) -> f32 {
+    return min(textureLoad(behind, texel, 0).r * NEAR_W, 1.0);
+}
+
+// The other models' depth written into every sample of the model's depth before the model
+// is drawn: a fragment of it they hide fails the pass's nearer-wins test.
+@fragment
+fn fs_seed(@builtin(position) at: vec4<f32>) -> @builtin(frag_depth) f32 {
+    return behind_at(vec2<i32>(at.xy));
+}
+
+// `fs_single` of a depth seeded from `behind`: a texel still at the seed holds no depth of
+// the model's own.
+@fragment
+fn fs_single_behind(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let texel = vec2<i32>(at.xy);
+    let depth = textureLoad(single, texel, 0);
+    if depth <= behind_at(texel) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(depth / NEAR_W, 0.0, 0.0, 1.0);
+}
+
+// `fs_multi` of a depth seeded from `behind`: a sample still at the seed is not covered.
+@fragment
+fn fs_multi_behind(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let texel = vec2<i32>(at.xy);
+    let seed = behind_at(texel);
+    let count = textureNumSamples(multi);
+    var sum = 0.0;
+    var covered = 0u;
+    for (var s = 0u; s < count; s++) {
+        let d = textureLoad(multi, texel, i32(s));
+        if d > seed {
+            sum += d;
+            covered += 1u;
+        }
+    }
+    if covered * 4u < count * 3u {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(sum / f32(covered) / NEAR_W, 0.0, 0.0, 1.0);
+}

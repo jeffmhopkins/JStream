@@ -13,7 +13,7 @@ use crate::gpu::{Faults, Gpu, OpenOptions};
 use crate::image::{self, Alpha, Image, Maker, Owner};
 use crate::ingest::Ingest;
 use crate::mips::{MAX_SKIP, MipFormat, MipPipelines, Mips, Region};
-use crate::model::{CardDraw, GpuModel, ModelDraw, ModelRuntime, Panoramas, SharedModel};
+use crate::model::{CardDraw, DepthOf, GpuModel, ModelDraw, ModelRuntime, Panoramas, SharedModel};
 use crate::panorama_blur::{BlurPipeline, Blurred};
 use crate::place::{self, MAX_VERTICES, Shape};
 use crate::scene::{Output, Placement, Scene, Snapshot};
@@ -214,11 +214,6 @@ struct Backdrop {
 struct DepthPipelines {
     tested: [BlendPipelines; 2],
     untested: [BlendPipelines; 2],
-    /// Model layers that share the scene depth and write it (ADR-0256): opaque models.
-    share_write: [BlendPipelines; 2],
-    /// Model layers that share the scene depth and only test it: blended, additive,
-    /// or under full opacity.
-    share_test: [BlendPipelines; 2],
     writer: wgpu::RenderPipeline,
 }
 
@@ -353,6 +348,9 @@ pub struct Compositor {
     /// Depth of field on models (ADR-0165): its passes and the layers a model with depth
     /// of field is drawn into first, made on first use.
     model_focus: ModelFocusRun,
+    /// The depth a model's own layer goes behind (ADR-0291), the view depth of its
+    /// scene's other models, kept with the tick it was last used at while its size holds.
+    model_behind: Option<(Image, u64)>,
     /// The sky backdrop's pipeline (ADR-0167), built the first time one draws.
     sky: Option<crate::sky::SkyRuntime>,
     /// The reflection probes' resampling pipeline (ADR-0170 decision 3), built the first
@@ -812,6 +810,13 @@ impl Compositor {
         let now = self.ticks;
         let idle = |used: u64| now.saturating_sub(used) > IDLE_TICKS;
         self.models.trim(now, IDLE_TICKS);
+        if self
+            .model_behind
+            .as_ref()
+            .is_some_and(|(_, used)| idle(*used))
+        {
+            self.model_behind = None;
+        }
         if self.model_focus.used.is_some_and(idle) {
             self.model_focus.layers = None;
             self.model_focus.shared = None;
@@ -1285,7 +1290,7 @@ impl Compositor {
         let errors = self.errors();
         errors.close(
             self.models
-                .draw_depth(&self.gpu, &self.owner, draw, target, false),
+                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::All),
         )
     }
 
@@ -1306,7 +1311,7 @@ impl Compositor {
         let errors = self.errors();
         errors.close(
             self.models
-                .draw_depth(&self.gpu, &self.owner, draw, target, true),
+                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::Blended),
         )
     }
 
@@ -1496,7 +1501,7 @@ impl Compositor {
     /// of their own, made the same way, so a rough surface blurs them smoothly
     /// (ADR-0170 decision 3).
     pub fn draw_model(&mut self, draw: &ModelDraw<'_>, target: &Image) -> Result<(), RenderError> {
-        self.draw_model_beside(draw, target, (None, None))
+        self.draw_model_beside(draw, target, (None, None), &[])
     }
 
     /// Draws every model in `models` into `target` with one depth (ADR-0263). Opaque
@@ -1679,12 +1684,22 @@ impl Compositor {
             let in_scene_depth = model.opacity >= 1.0 && model.blend == BlendMode::Normal;
             if in_scene_depth {
                 if model.draw.model.has_blended() {
-                    self.models
-                        .draw_depth(&self.gpu, &self.owner, &model.draw, &depth, true)?;
+                    self.models.draw_depth(
+                        &self.gpu,
+                        &self.owner,
+                        &model.draw,
+                        &depth,
+                        DepthOf::Blended,
+                    )?;
                 }
             } else if model.opacity >= 0.5 {
-                self.models
-                    .draw_depth(&self.gpu, &self.owner, &model.draw, &depth, false)?;
+                self.models.draw_depth(
+                    &self.gpu,
+                    &self.owner,
+                    &model.draw,
+                    &depth,
+                    DepthOf::All,
+                )?;
             }
         }
         let slot = self
@@ -2073,7 +2088,75 @@ impl Compositor {
         surface: Option<[&Image; 3]>,
         depth: &Image,
     ) -> Result<(), RenderError> {
-        self.draw_model_beside(draw, target, (surface, Some(depth)))
+        self.draw_model_beside(draw, target, (surface, Some(depth)), &[])
+    }
+
+    /// [`Self::draw_model_and_depth`] of a model drawn into a layer of its own in a 3D
+    /// scene whose other models are `nearer` (ADR-0291): every fragment of it one of their
+    /// opaque or masked surfaces hides is left out of `target` and `depth`, per sample,
+    /// at `target`'s size and part of the canvas. Their depth is drawn first, as
+    /// [`Self::draw_model_depth`] draws it, at `target`'s size, part and pixels; only
+    /// their camera, geometry and model are read. Its layer then holds only what is in
+    /// front of them, whatever its alpha, so it needs no depth test where it is placed.
+    /// With no `nearer`, this is [`Self::draw_model_and_depth`]. A layer drawn behind
+    /// models is drawn again every time, as what hides it moves with them (ADR-0246).
+    ///
+    /// # Errors
+    /// As for [`Self::draw_model_and_depth`] and [`Self::draw_model_depth`].
+    pub fn draw_model_and_depth_behind(
+        &mut self,
+        draw: &ModelDraw<'_>,
+        target: &Image,
+        (surface, depth): (Option<[&Image; 3]>, &Image),
+        nearer: &[ModelDraw<'_>],
+    ) -> Result<(), RenderError> {
+        self.draw_model_beside(draw, target, (surface, Some(depth)), nearer)
+    }
+
+    /// The depth layer of `target`'s size, extent and part of the canvas that a model's
+    /// layer goes behind (ADR-0291): emptied, then `nearer`'s opaque depth drawn in.
+    fn behind_depth(
+        &mut self,
+        target: &Image,
+        nearer: &[ModelDraw<'_>],
+    ) -> Result<Image, RenderError> {
+        let (width, height) = (target.width(), target.height());
+        let now = self.ticks;
+        let kept = self
+            .model_behind
+            .as_ref()
+            .filter(|(image, _)| (image.width(), image.height()) == (width, height))
+            .map(|(image, _)| image.clone());
+        let image = match kept {
+            Some(image) => image,
+            None => self.depth_layer(width, height)?,
+        };
+        self.model_behind = Some((image.clone(), now));
+        let mut behind = image;
+        let (w, h) = target.extent();
+        if let Ok(extent) = jstream_media::FrameSize::new(w, h) {
+            behind.set_extent(extent);
+        }
+        behind.set_window(target.window());
+        let empty = Scene {
+            canvas: jstream_media::FrameSize::new(width, height).map_err(|_| {
+                RenderError::Invalid {
+                    what: "layer",
+                    detail: "an empty target".into(),
+                }
+            })?,
+            background: crate::Color::TRANSPARENT,
+            items: &[],
+        };
+        self.draw_view_depth(&empty, &behind)?;
+        // Each depth draw writes the frame uniform's first slot, which an open batch's
+        // steps may still read.
+        self.models.flush_batch(&self.gpu);
+        for model in nearer {
+            self.models
+                .draw_depth(&self.gpu, &self.owner, model, &behind, DepthOf::Opaque)?;
+        }
+        Ok(behind)
     }
 
     /// Draws `draw` into `target` as [`Self::draw_model`] does, and what a screen-space
@@ -2095,7 +2178,7 @@ impl Compositor {
         target: &Image,
         surface: [&Image; 3],
     ) -> Result<(), RenderError> {
-        self.draw_model_beside(draw, target, (Some(surface), None))
+        self.draw_model_beside(draw, target, (Some(surface), None), &[])
     }
 
     /// Merges a model's surface that [`Self::draw_model_with_surface`] drew into
@@ -2126,8 +2209,17 @@ impl Compositor {
         draw: &ModelDraw<'_>,
         target: &Image,
         beside: (Option<[&Image; 3]>, Option<&Image>),
+        nearer: &[ModelDraw<'_>],
     ) -> Result<(), RenderError> {
         let errors = self.errors();
+        let behind = if nearer.is_empty() || draw.camera.is_none() {
+            None
+        } else {
+            match self.behind_depth(target, nearer) {
+                Ok(behind) => Some(behind),
+                Err(err) => return errors.close(Err(err)),
+            }
+        };
         let chains: Vec<Option<Arc<Mips>>> = draw
             .textures
             .iter()
@@ -2160,7 +2252,8 @@ impl Compositor {
             sky: sky.as_ref().map(|(image, mips)| (*image, &**mips)),
             probe: probe.as_ref().map(|(image, mips)| (*image, &**mips)),
         };
-        let drawn = self.draw_model_focused(draw, target, (live, panoramas), beside);
+        let drawn =
+            self.draw_model_focused(draw, target, (live, panoramas), beside, behind.as_ref());
         errors.close(drawn)
     }
 
@@ -2218,6 +2311,7 @@ impl Compositor {
         target: &Image,
         live: (&[crate::model::LiveView<'_>], Panoramas<'_>),
         (surface, view_depth): (Option<[&Image; 3]>, Option<&Image>),
+        behind: Option<&Image>,
     ) -> Result<(), RenderError> {
         // The canvas the model is placed on, which the target may hold with fewer
         // pixels (ADR-0197): the layers the passes read are the target's size, and stand
@@ -2234,7 +2328,7 @@ impl Compositor {
                 draw,
                 target,
                 live,
-                (surface, view_depth),
+                (surface, view_depth, behind),
             );
         };
         let (width, height) = (target.width(), target.height());
@@ -2253,7 +2347,7 @@ impl Compositor {
             draw,
             &colour,
             live,
-            (surface, Some(&depth)),
+            (surface, Some(&depth), behind),
         )?;
         let slot = self
             .model_focus
@@ -2999,6 +3093,7 @@ impl Compositor {
             panorama_blur: std::sync::OnceLock::new(),
             models,
             model_focus: ModelFocusRun::default(),
+            model_behind: None,
             sky: None,
             probe: None,
             readback_wait: std::time::Duration::ZERO,
@@ -3223,8 +3318,8 @@ impl Compositor {
                 reach,
             });
         }
-        // Opaque models first, so a blended or additive model drawn after them is
-        // tested against every occluder, whichever centre sorts nearer (ADR-0256).
+        // Opaque models first, so the cards of their run are tested against every
+        // occluder's depth, whichever centre sorts nearer (ADR-0256, ADR-0291).
         self.pull_occluders_forward(scene);
         let limit = self.gpu.max_texture_dimension_2d;
         let width = scene.canvas.width();
@@ -3715,13 +3810,9 @@ impl Compositor {
                 [false, true]
                     .map(|encoded| BlendPipelines::new(device, &layouts(encoded), Some(compare)))
             };
-            let share =
-                |encoded, write| BlendPipelines::sharing_depth(device, &layouts(encoded), write);
             self.depth_pipelines = Some(DepthPipelines {
                 tested: set(wgpu::CompareFunction::GreaterEqual),
                 untested: set(wgpu::CompareFunction::Always),
-                share_write: [false, true].map(|encoded| share(encoded, true)),
-                share_test: [false, true].map(|encoded| share(encoded, false)),
                 writer: blend::depth_writer(device, &layouts(false)),
             });
         }
@@ -3965,25 +4056,23 @@ impl Compositor {
             let encoded = self.blending == Blending::Srgb;
             let item = &scene.items[draw.index];
             let model_depth = item.depth;
-            // A model seen through the camera shares the scene depth (ADR-0256): its
-            // colour is tested per texel against the models drawn before it. One not
-            // seen through a camera, and an item on the screen itself, is not in that
-            // space. A card is tested against the occluders already drawn (ADR-0107
-            // decision 7) and does not write.
-            let share = model_depth.filter(|_| item.camera.is_some());
-            let writes = share.is_some()
-                && item.occludes
-                && item.blend == BlendMode::Normal
-                && item.opacity >= 0.5;
-            let untested = share.is_none() && (model_depth.is_some() || item.camera.is_none());
+            // A model's own layer holds only what is in front of its scene's other
+            // models, drawn behind their depth (ADR-0291), so it is placed untested. It
+            // then writes its depth where it hides what comes after it: always without
+            // a camera (ADR-0107 decision 7), and through one where it is solid, `normal`
+            // and at least half opaque, so a card drawn after it is hidden behind it. An
+            // item on the screen itself is untested; a card is tested against what the
+            // models wrote (ADR-0107 decision 7) and does not write.
+            let writes = model_depth.is_some()
+                && (item.camera.is_none()
+                    || (item.occludes && item.blend == BlendMode::Normal && item.opacity >= 0.5));
+            let untested = model_depth.is_some() || item.camera.is_none();
             let depths = self.depth_pipelines.as_ref().filter(|_| self.depth_on);
-            let blends = match (depths, share.is_some(), writes) {
-                (Some(depths), true, true) => &depths.share_write[usize::from(encoded)],
-                (Some(depths), true, false) => &depths.share_test[usize::from(encoded)],
-                (Some(depths), false, _) if untested => &depths.untested[usize::from(encoded)],
-                (Some(depths), false, _) => &depths.tested[usize::from(encoded)],
-                (None, _, _) if encoded => &self.encoded_blends,
-                (None, _, _) => &self.blends,
+            let blends = match depths {
+                Some(depths) if untested => &depths.untested[usize::from(encoded)],
+                Some(depths) => &depths.tested[usize::from(encoded)],
+                None if encoded => &self.encoded_blends,
+                None => &self.blends,
             };
             let Ok(steps) = blends.steps(draw.blend) else {
                 continue;
@@ -3993,11 +4082,6 @@ impl Compositor {
                     for pipeline in pipelines {
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(0, bind_group, &[]);
-                        if let Some(depth) = share {
-                            // Group 1 is unused colour, so group 2 can be the depth.
-                            pass.set_bind_group(1, bind_group, &[]);
-                            pass.set_bind_group(2, depth.bind_group(), &[]);
-                        }
                         pass.draw(vertices.clone(), 0..1);
                     }
                 }
@@ -4008,18 +4092,10 @@ impl Compositor {
                     pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, bind_group, &[]);
                     pass.set_bind_group(1, &backdrop.bind, &[]);
-                    if let Some(depth) = share {
-                        pass.set_bind_group(2, depth.bind_group(), &[]);
-                    }
                     pass.draw(vertices.clone(), 0..1);
                 }
             }
-            // A model that shares the depth already wrote it with its colour, where it
-            // occludes. One that does not (no camera) still writes afterwards, so a card
-            // drawn later can test it (ADR-0107 decision 7).
-            if share.is_none()
-                && let (Some(depths), Some(model_depth)) = (depths, model_depth)
-            {
+            if writes && let (Some(depths), Some(model_depth)) = (depths, model_depth) {
                 pass.set_pipeline(&depths.writer);
                 pass.set_bind_group(0, model_depth.bind_group(), &[]);
                 pass.draw(vertices, 0..1);

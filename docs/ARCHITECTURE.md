@@ -1499,8 +1499,11 @@ model), tested and not written, each fragment at the depth the rasterizer gives 
 model, and a model that keeps a layer (filters, a blend that reads the picture under
 it), still
 carries its view depth
-([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
-half-opacity limit [ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md) records.
+([ADR-0107](adr/0107-3d-models.md) decision 7) for the cards after it to test. Its layer is
+drawn behind the opaque depth of its scene's other models, per sample, at the layer's part
+of the canvas and pixels, so it holds only what is in front of them at any alpha, and the
+composite places it untested
+([ADR-0291](adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)).
 A model that reflects its scene shares as well: when the scene's screen-space reflections
 read a surface buffer, the shared pass writes it as it shades when it draws one sample;
 drawn at more, it leaves the buffer to the reflecting models' surfaces, drawn after it,

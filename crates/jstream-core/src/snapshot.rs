@@ -8504,6 +8504,96 @@ fn item_shares(shot: &Shot, scene: &SceneId, item: &ItemId, camera: Option<Scene
             .is_some_and(|models| models.shares() && models.sharing(item).is_some())
 }
 
+/// The other models of `scene` that the model of item `own` is drawn behind (ADR-0291):
+/// each model of the scene's pass but that item's (which the pass may place through its
+/// effects' output rather than its layer) that writes the scene depth
+/// where it is drawn, seen through `camera` and placed as the pass places it at `at`. A
+/// model the shared pass draws writes it at full opacity with the `normal` blend
+/// (ADR-0259 decision 2); one with a layer of its own where it occludes, with the
+/// `normal` blend at half opacity or more (ADR-0256 decision 2). Only their opaque and
+/// masked surfaces are drawn behind. A model a transition's track draws, one that failed
+/// and one not uploaded yet are left out. A rigged model is posed for it as it is shown.
+fn nearer_models<'c>(
+    compositor: &Compositor,
+    (cache, chains): (&'c ResourceCache<GpuKey>, &'c Chains),
+    (shot, at): (&Shot, MediaTime),
+    (scene, own): (&SceneId, &ItemId),
+    (live, camera): (&LiveParams, SceneCamera),
+) -> Vec<jstream_render::ModelDraw<'c>> {
+    let Some(pass) = scene_pass(shot, scene) else {
+        return Vec::new();
+    };
+    let size = [shot.canvas.width as f32, shot.canvas.height as f32];
+    let mut nearer = Vec::new();
+    for layer in &pass.layers {
+        if layer.moving.is_some() || !layer.boxed.as_ref().is_some_and(|boxed| boxed.model) {
+            continue;
+        }
+        let Some((layer_scene, item)) = layer.image.boxed_item() else {
+            continue;
+        };
+        if layer_scene != scene || item == own {
+            continue;
+        }
+        let shown = shot
+            .boxes
+            .get(&ChainOwner::Item(layer_scene.clone(), item.clone()))
+            .and_then(|boxed| match &boxed.source {
+                SourceRef::Frame(id) => shot
+                    .frames
+                    .get(id)
+                    .and_then(|frame| frame.model.as_ref())
+                    .map(|shown| (id, shown)),
+                _ => None,
+            });
+        let Some((source, shown)) = shown else {
+            continue;
+        };
+        let Some(model) = chains.model(source) else {
+            continue;
+        };
+        let Some(posed) = layer_pose(
+            layer,
+            (cache, chains),
+            shot,
+            (at, size),
+            (live, None),
+            Some(camera),
+        ) else {
+            continue;
+        };
+        let Placement::Layer(geometry) = posed.placement else {
+            continue;
+        };
+        let writes = if item_shares(shot, scene, item, Some(camera)) {
+            posed.opacity >= 1.0 && posed.blend == BlendMode::Normal
+        } else {
+            posed.opacity >= 0.5
+                && posed.blend == BlendMode::Normal
+                && model_occludes(shot, &layer.image)
+        };
+        if !writes {
+            continue;
+        }
+        pose(compositor, model, shown);
+        nearer.push(jstream_render::ModelDraw {
+            model,
+            geometry,
+            camera: Some(camera),
+            lighting: shown.lighting,
+            lights: None,
+            shadows: &[],
+            environment: None,
+            floor: None,
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        });
+    }
+    nearer
+}
+
 /// Whether the models of scene `scene` share the scene depth (ADR-0263): two or more of
 /// its [`SceneModels`], through a camera that lets them.
 fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bool {
@@ -9235,6 +9325,19 @@ fn draw_model(
             // Its view depth comes from the depth its layer's pass tests, so the model is
             // drawn once for both, and timed as the model's part.
             let depth = depth_key.as_ref().and_then(|key| cache.get(key));
+            // Seen through its scene's camera, it is drawn behind the scene's other
+            // models (ADR-0291), so its layer holds only what is in front of them. One a
+            // track draws is seen through the track's camera, not the scene's.
+            let nearer = match (camera, &depth, tracked) {
+                (Some(camera), Some(_), None) => nearer_models(
+                    compositor,
+                    (&*cache, &*chains),
+                    (shot, at),
+                    (scene_id, item_id),
+                    (live, camera),
+                ),
+                _ => Vec::new(),
+            };
             #[cfg(test)]
             chains
                 .scene_model_draws
@@ -9242,7 +9345,7 @@ fn draw_model(
             profile::gpu_part(compositor, Some(profile::GpuPart::Model));
             let drawn = match (surface, depth) {
                 (surface, Some(depth)) => {
-                    compositor.draw_model_and_depth(&draw, layer, surface, depth)
+                    compositor.draw_model_and_depth_behind(&draw, layer, (surface, depth), &nearer)
                 }
                 (Some(surface), None) => compositor.draw_model_with_surface(&draw, layer, surface),
                 (None, None) => compositor.draw_model(&draw, layer),
@@ -11385,9 +11488,10 @@ fn layer_pose<'a>(
     let (item, modifiers) = &layer.motion.to;
     let by = shot.motion_at(item, modifiers, at);
     let (placement, crop, opacity) = motion::apply(&by, placement, crop, layer.opacity);
-    // A model's own depth, in a 3D scene (ADR-0107 decision 7, ADR-0256). Carried at
-    // any opacity so a faded plume is still tested against the hull; the view depth
-    // and a scene-depth write still require half opacity, where those passes check.
+    // A model's own depth, in a 3D scene (ADR-0107 decision 7), for the cards after it
+    // to test and the view depth. Its layer is placed untested: it was drawn behind the
+    // scene's other models (ADR-0291). The view depth and a scene-depth write still
+    // require half opacity, where those passes check.
     // A model the shared pass draws has its depth in the scene target. Its private
     // depth image is never drawn, so carrying it would copy an undefined rectangle
     // the size of the item over the view depth a bloom filter reads.
