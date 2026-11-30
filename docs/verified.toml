@@ -3162,7 +3162,7 @@ stamp = { hash = "b3:800a596fc9da412b", by = "agent:triage-n0lh12", note = "comm
 stamp = { hash = "b3:dc97333e69b7ee81", by = "agent:claude", note = "watcher keeps each folder's latest load error relative to the packs folder; added to Hot reload" }
 
 ["CRATE-jstream-effects#purpose"."dep:crates/jstream-render/README.md#filters"]
-stamp = { hash = "b3:aed51425797e76c0", by = "agent:claude", note = "Re-read after the ARCH gpu-pipeline timing sentence changed: effects' purpose names naga and wgpu versions only, not span timing; holds | kept from the merged side: Filters section change is only how pack passes write their timestamps (bare write vs empty compute pass); this crate's loader and harness use are unchanged" }
+stamp = { hash = "b3:7e9b63a3362c24ca", by = "agent:claude-warp-glitch-thread", note = "Effect packs still use the render filter harness as described; the filters change only alters the built-in bloom bright passes, not the harness." }
 
 ["CRATE-jstream-effects#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-effects"]
 stamp = { hash = "b3:f31c0c24cd5ef737", by = "agent:claude@session_01GC9edrfYrhXX46Dk9jVGNX", note = "X1 render hookup onto wave/m1-2: re-read; dependency paragraph names jstream-render, the Drawing paragraph matches pack.rs (ExternalFilter, video_filter, FILTER_PRELUDE) and the GPU draw/reload test; the fixture prelude is gone and covers is src/** only" }
