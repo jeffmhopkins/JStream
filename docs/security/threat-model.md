@@ -287,7 +287,9 @@ more guesses at a code than ADR-0044's five;
 256-bit device tokens kept as digests, revocable, dropped after 30 days unused; the
 browser's copy only as a `__Host-` cookie that is `Secure`, `HttpOnly` and
 `SameSite=Strict`, set and read only on a TLS listener, refused when a request carries
-it twice or without `Sec-Fetch-Site: same-origin` or `none`. A paired browser holds only
+it twice or without `Sec-Fetch-Site: same-origin` or `none` (on a WebSocket handshake
+without `Sec-Fetch-Site`, without an `Origin` exactly the listener's own,
+[ADR-0285](../adr/0285-a-websocket-handshake-uses-the-device-cookie-by-its-origin.md)). A paired browser holds only
 its device token, and the cookie is never compared with the control token.
 
 **Accepted:** a device token has the control token's full power ("no tiers"). A paired

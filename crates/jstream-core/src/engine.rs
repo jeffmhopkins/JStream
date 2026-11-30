@@ -145,6 +145,13 @@ struct Shared {
     /// The 3D rendering switches' file (ADR-0170 decision 1), once the host names it.
     /// Taken before the collection lock, as the warm budget's file is.
     rendering_file: Mutex<Option<PathBuf>>,
+    /// The switches the `studio.set_rendering` changes held for a prime and not yet
+    /// applied will leave ([`Engine::held_rendering`]), and how many there are: a later
+    /// call is compared with them and queued behind them, so the calls apply in their
+    /// order. The lock is taken before the collection lock, and never by a change
+    /// applying.
+    rendering_held: Mutex<jstream_protocol::RenderFeatures>,
+    rendering_held_count: AtomicUsize,
     /// Folder recordings (ADR-0262): the engine's own recordings folder and the last
     /// recording's encoding, with its file. A leaf lock, taken alone or last.
     recordings: Mutex<crate::recordings::Recordings>,
@@ -275,6 +282,8 @@ impl Default for Engine {
                     recent: Mutex::new(None),
                     warm_file: Mutex::new(None),
                     rendering_file: Mutex::new(None),
+                    rendering_held: Mutex::default(),
+                    rendering_held_count: AtomicUsize::new(0),
                     recordings: Mutex::new(crate::recordings::Recordings::default()),
                     key_scope: Mutex::new(None),
                     audio_scopes,
@@ -475,7 +484,9 @@ impl Engine {
     }
 
     /// `studio.set_rendering` (0.147, ADR-0170 decision 1), or `None` for any other
-    /// call.
+    /// call: applied at once, as it is without a GPU context to share. With one, the
+    /// call holds the change until the program scene is primed with it
+    /// ([`Self::held_rendering`]).
     fn rendering_call(&self, call: &Call) -> Option<Result<CallResult, ProtocolError>> {
         let Call::Action {
             action: Action::StudioSetRendering { change },
@@ -483,82 +494,85 @@ impl Engine {
         else {
             return None;
         };
-        if let Some(steps) = change.screen_space_steps
-            && !jstream_protocol::SCREEN_SPACE_STEPS.contains(&steps)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "screen_space_steps",
-                format!(
-                    "a screen-space reflection takes {:?} steps, not {steps}",
-                    jstream_protocol::SCREEN_SPACE_STEPS
-                ),
-            )));
+        if let Some(refusal) = rendering_refusal(change) {
+            return Some(Err(refusal));
         }
-        if let Some(percent) = change.model_resolution
-            && percent != 0
-            && !jstream_protocol::MODEL_RESOLUTION_RANGE.contains(&percent)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "model_resolution",
-                format!(
-                    "3D models are drawn at 0 (the engine chooses) or {:?} percent, not {percent}",
-                    jstream_protocol::MODEL_RESOLUTION_RANGE
-                ),
-            )));
+        self.apply_rendering(change);
+        Some(Ok(CallResult::action()))
+    }
+
+    /// The `studio.set_rendering` with a GPU context to share: the program scene is
+    /// planned alone with the switches the change makes and primed on the snapshot
+    /// thread, and only then does the change apply and the call answer. The program
+    /// stage then finds the pipelines a switch turned on draws with made, and its frame
+    /// with them waits for no compile; the change shows a moment later instead (the
+    /// time its shaders take). One that changes nothing, or a collection with no
+    /// program scene, applies at once, unless another is still held: each is compared
+    /// with the switches the held ones leave and queued behind them, so the calls apply
+    /// in their order. A held change waits for every prime queued before it, so one made
+    /// soon after another can take seconds to answer. The call is audited when it
+    /// answers.
+    fn held_rendering(
+        &self,
+        change: jstream_protocol::RenderFeaturesChange,
+        audit: audit::Pending,
+        client_id: &ClientId,
+        request_id: &RequestId,
+    ) -> SnapshotReply {
+        let (reply, waiting) = snapshot::reply_pair();
+        let shared = Arc::clone(&self.shared);
+        let engine = self.clone();
+        let (client_id, request_id) = (client_id.clone(), request_id.clone());
+        let finish = move || {
+            engine.apply_rendering(&change);
+            // Counted down once applied: a call that finds none held compares with the
+            // switches in force, this change among them.
+            engine
+                .shared
+                .rendering_held_count
+                .fetch_sub(1, Ordering::SeqCst);
+            let result = Ok(CallResult::action());
+            engine.record(audit.finish(&client_id, &request_id, &result));
+            reply.send(result);
+        };
+        // Compared and queued under this lock, so the calls queue in the order they are
+        // compared in. A change counts itself down without it, so a job the queue drops
+        // at once (its thread gone) can run here.
+        let mut held = lock(&shared.rendering_held);
+        let waiting_ahead = shared.rendering_held_count.load(Ordering::SeqCst) > 0;
+        let primed = {
+            let mut state = lock(&shared.state);
+            let now = state.live.filter_assets().features();
+            let before = if waiting_ahead { *held } else { now };
+            let features = before.with(&change);
+            *held = features;
+            let program = state.studio.program().cloned();
+            match program {
+                Some(scene_id) if features != before => state
+                    .plan_scene_alone_with(&scene_id, Some(features))
+                    .map(|shot| Some((shot, state.live.now()))),
+                // Nothing to prime, but behind a change still held: it waits its turn.
+                _ if waiting_ahead => Some(None),
+                _ => None,
+            }
+        };
+        // Counted before it can run, so its own count down balances.
+        shared.rendering_held_count.fetch_add(1, Ordering::SeqCst);
+        match primed {
+            Some(Some((shot, at))) => shared.snapshots.prime_then(shot, at, Box::new(finish)),
+            Some(None) => shared.snapshots.then_in_turn(Box::new(finish)),
+            None => {
+                drop(held);
+                finish();
+            }
         }
-        if let Some(percent) = change.min_model_resolution
-            && !jstream_protocol::MODEL_RESOLUTION_RANGE.contains(&percent)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "min_model_resolution",
-                format!(
-                    "the engine lowers 3D models to no less than {:?} percent, not {percent}",
-                    jstream_protocol::MODEL_RESOLUTION_RANGE
-                ),
-            )));
-        }
-        if change.model_post_antialiasing == Some(jstream_protocol::PostAntialiasing::Unknown) {
-            return Some(Err(ProtocolError::invalid_argument(
-                "model_post_antialiasing",
-                "3D models are smoothed with off, fxaa or temporal".to_owned(),
-            )));
-        }
-        if let Some(percent) = change.model_temporal_history
-            && !jstream_protocol::TEMPORAL_HISTORY.contains(&percent)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "model_temporal_history",
-                format!(
-                    "the temporal pass keeps {:?} percent of its history, not {percent}",
-                    jstream_protocol::TEMPORAL_HISTORY
-                ),
-            )));
-        }
-        if let Some(samples) = change.model_antialiasing
-            && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "model_antialiasing",
-                format!(
-                    "a 3D model's pixel is drawn with {:?} samples, not {samples}",
-                    jstream_protocol::MODEL_ANTIALIASING
-                ),
-            )));
-        }
-        if let Some(size) = change.max_probe_resolution
-            && !jstream_protocol::PROBE_RESOLUTIONS.contains(&size)
-        {
-            return Some(Err(ProtocolError::invalid_argument(
-                "max_probe_resolution",
-                format!(
-                    "a probe's faces are {:?} pixels a side, not {size}",
-                    jstream_protocol::PROBE_RESOLUTIONS
-                ),
-            )));
-        }
-        if let Some((field, why)) = change.model_limit_refusal() {
-            return Some(Err(ProtocolError::invalid_argument(field, why)));
-        }
+        waiting
+    }
+
+    /// Applies a checked `studio.set_rendering` change: the switches it names take its
+    /// values, the engine re-plans and saves them when one changed, and every scene is
+    /// primed with them.
+    fn apply_rendering(&self, change: &jstream_protocol::RenderFeaturesChange) {
         let file = lock(&self.shared.rendering_file);
         let saved = {
             let mut state = lock(&self.shared.state);
@@ -574,7 +588,12 @@ impl Engine {
         {
             crate::rendering_file::save(path, features);
         }
-        Some(Ok(CallResult::action()))
+        drop(file);
+        // A switch turned on draws with pipelines no scene needed before (a shadow
+        // map's, a screen-space reflection's): the other scenes are compiled now too.
+        if saved.is_some() {
+            self.prime_scenes();
+        }
     }
 
     /// `studio.set_warm` (0.115, ADR-0117 §7; `gpu_mib` since 0.117, ADR-0150), or
@@ -2608,6 +2627,19 @@ impl Engine {
             drop(_entered);
             return Executed::Pending(self.video_snapshot(), span);
         }
+        if let Call::Action {
+            action: Action::StudioSetRendering { change },
+        } = &call
+            && self.shared.gpu.lends()
+            && rendering_refusal(change).is_none()
+        {
+            let audit = self.audit_context(client_id, &call);
+            drop(_entered);
+            return Executed::Pending(
+                self.held_rendering(*change, audit, client_id, request_id),
+                span,
+            );
+        }
         if matches!(
             call,
             Call::Action {
@@ -2829,10 +2861,19 @@ impl Engine {
             self.run_media_action(call)
         } else {
             let mut wake = Vec::new();
-            let (result, stale, ended, rev, client_name, save) = {
+            let lends = self.shared.gpu.lends();
+            let (result, stale, ended, rev, client_name, save, primes) = {
                 let mut state = lock(&self.shared.state);
                 let (result, stale) =
                     state.execute_and_unbind_keys(client_id, request_id, call, &mut wake);
+                // A scene made or given new items is compiled now, on the snapshot
+                // thread, so a switch to it waits for no shader.
+                // Without a context to share they wait, for the first call that has one.
+                let primes = if lends {
+                    state.take_primes()
+                } else {
+                    (Vec::new(), MediaTime::zero(jstream_media::Timebase::MILLIS))
+                };
                 let ended = std::mem::take(&mut state.ended);
                 let name = if ended.is_empty() {
                     String::new()
@@ -2844,10 +2885,14 @@ impl Engine {
                         .unwrap_or_default()
                 };
                 let save = std::mem::take(&mut state.save_pending);
-                (result, stale, ended, state.graph.rev(), name, save)
+                (result, stale, ended, state.graph.rev(), name, save, primes)
             };
             for waker in wake {
                 waker.wake();
+            }
+            let (primes, at) = primes;
+            for (scene_id, shot) in primes {
+                self.shared.snapshots.prime_scene(shot, at, Some(scene_id));
             }
             self.remove_stale_keys(stale);
             self.audit_gestures(ended, rev, &client_name);
@@ -4542,6 +4587,44 @@ impl Engine {
     pub(crate) fn replan(&self) {
         self.shared.replan_and_sync();
     }
+
+    /// A `studio.set_rendering` as it is with a GPU context to share
+    /// ([`Self::held_rendering`]), whether or not this engine has one.
+    #[cfg(test)]
+    pub(crate) fn set_rendering_held(
+        &self,
+        change: jstream_protocol::RenderFeaturesChange,
+    ) -> SnapshotReply {
+        let client_id = ClientId::new("test");
+        let call = Call::Action {
+            action: Action::StudioSetRendering { change },
+        };
+        let audit = self.audit_context(&client_id, &call);
+        self.held_rendering(change, audit, &client_id, &RequestId::new("held"))
+    }
+
+    /// The 3D rendering switches in force.
+    #[cfg(test)]
+    pub(crate) fn rendering_features(&self) -> jstream_protocol::RenderFeatures {
+        lock(&self.shared.state).live.filter_assets().features()
+    }
+
+    /// Holds the snapshot thread's primes until the returned sender is dropped or sent to.
+    #[cfg(test)]
+    pub(crate) fn hold_primes(&self) -> mpsc::Sender<()> {
+        let (go, wait) = mpsc::channel::<()>();
+        self.shared.snapshots.then_in_turn(Box::new(move || {
+            let _ = wait.recv();
+        }));
+        go
+    }
+
+    /// The scenes a call would prime now ([`State::take_primes`]), taken.
+    #[cfg(test)]
+    pub(crate) fn take_primes(&self) -> Vec<SceneId> {
+        let (shots, _) = lock(&self.shared.state).take_primes();
+        shots.into_iter().map(|(scene_id, _)| scene_id).collect()
+    }
 }
 
 /// A frame sheet's samples, each read when it is due (`begin` plus its offset). Stops
@@ -4552,6 +4635,87 @@ impl Engine {
 #[cfg(test)]
 pub(crate) static SHEET_STALL_MS: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
+
+/// Why a `studio.set_rendering` change is refused (`invalid_argument`), if it is.
+fn rendering_refusal(change: &jstream_protocol::RenderFeaturesChange) -> Option<ProtocolError> {
+    if let Some(steps) = change.screen_space_steps
+        && !jstream_protocol::SCREEN_SPACE_STEPS.contains(&steps)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "screen_space_steps",
+            format!(
+                "a screen-space reflection takes {:?} steps, not {steps}",
+                jstream_protocol::SCREEN_SPACE_STEPS
+            ),
+        ));
+    }
+    if let Some(percent) = change.model_resolution
+        && percent != 0
+        && !jstream_protocol::MODEL_RESOLUTION_RANGE.contains(&percent)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "model_resolution",
+            format!(
+                "3D models are drawn at 0 (the engine chooses) or {:?} percent, not {percent}",
+                jstream_protocol::MODEL_RESOLUTION_RANGE
+            ),
+        ));
+    }
+    if let Some(percent) = change.min_model_resolution
+        && !jstream_protocol::MODEL_RESOLUTION_RANGE.contains(&percent)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "min_model_resolution",
+            format!(
+                "the engine lowers 3D models to no less than {:?} percent, not {percent}",
+                jstream_protocol::MODEL_RESOLUTION_RANGE
+            ),
+        ));
+    }
+    if change.model_post_antialiasing == Some(jstream_protocol::PostAntialiasing::Unknown) {
+        return Some(ProtocolError::invalid_argument(
+            "model_post_antialiasing",
+            "3D models are smoothed with off, fxaa or temporal".to_owned(),
+        ));
+    }
+    if let Some(percent) = change.model_temporal_history
+        && !jstream_protocol::TEMPORAL_HISTORY.contains(&percent)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "model_temporal_history",
+            format!(
+                "the temporal pass keeps {:?} percent of its history, not {percent}",
+                jstream_protocol::TEMPORAL_HISTORY
+            ),
+        ));
+    }
+    if let Some(samples) = change.model_antialiasing
+        && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "model_antialiasing",
+            format!(
+                "a 3D model's pixel is drawn with {:?} samples, not {samples}",
+                jstream_protocol::MODEL_ANTIALIASING
+            ),
+        ));
+    }
+    if let Some(size) = change.max_probe_resolution
+        && !jstream_protocol::PROBE_RESOLUTIONS.contains(&size)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "max_probe_resolution",
+            format!(
+                "a probe's faces are {:?} pixels a side, not {size}",
+                jstream_protocol::PROBE_RESOLUTIONS
+            ),
+        ));
+    }
+    if let Some((field, why)) = change.model_limit_refusal() {
+        return Some(ProtocolError::invalid_argument(field, why));
+    }
+    None
+}
 
 fn take_samples(
     shared: &Weak<Shared>,
@@ -5612,6 +5776,9 @@ struct State {
     /// Whether the engine changed the collection itself outside a batch (the show
     /// scene and its overlay items), so the call or tick that did it saves it.
     save_pending: bool,
+    /// Scenes a batch, undo or redo made or gave new items or effects, which the call
+    /// primes once this lock is released ([`State::take_primes`]).
+    to_prime: BTreeSet<SceneId>,
     /// While a timeline's cue runs, its exact time on the animation clock, which a
     /// transition, a fire or a `source.restart` it starts takes as its start
     /// (ADR-0099 decision 4).
@@ -6022,6 +6189,17 @@ impl State {
             });
             for event in &events {
                 self.subscribers.emit(event, wake);
+            }
+        }
+        for edit in edits {
+            match edit {
+                Edit::SceneCreate { scene_id, .. }
+                | Edit::SceneCreateVariant { scene_id, .. }
+                | Edit::ItemAdd { scene_id, .. }
+                | Edit::ItemSetEffects { scene_id, .. } => {
+                    self.to_prime.insert(scene_id.clone());
+                }
+                _ => {}
             }
         }
         for edit in edits {
@@ -7892,6 +8070,16 @@ impl State {
     /// source, so it never makes one shown or heard (ADR-0028). `None` for a scene not
     /// in the collection.
     fn plan_scene_alone(&mut self, scene_id: &SceneId) -> Option<snapshot::Shot> {
+        self.plan_scene_alone_with(scene_id, None)
+    }
+
+    /// [`Self::plan_scene_alone`] with `features` in place of the rendering switches in
+    /// force, when given: what the scene will draw once a change to them applies.
+    fn plan_scene_alone_with(
+        &mut self,
+        scene_id: &SceneId,
+        features: Option<jstream_protocol::RenderFeatures>,
+    ) -> Option<snapshot::Shot> {
         let Self {
             graph,
             shown,
@@ -7903,7 +8091,10 @@ impl State {
         let graph: &Graph = shown.as_ref().unwrap_or(graph);
         graph.state().scene(scene_id)?;
         let now = live.now();
-        let assets = live.filter_assets();
+        let mut assets = live.filter_assets();
+        if let Some(features) = features {
+            assets = Arc::new((*assets).clone().with_features(features));
+        }
         let planning = snapshot::plan_scene(
             graph,
             scene_id,
@@ -7914,6 +8105,23 @@ impl State {
             &assets,
         );
         Some(planning.shot)
+    }
+
+    /// The scenes [`Self::to_prime`] holds, each planned alone as
+    /// [`Self::plan_every_scene`] plans them, with the scene each is, and the time:
+    /// none the program shows, since the stage draws it now anyway, and none that is gone.
+    fn take_primes(&mut self) -> (Vec<(SceneId, snapshot::Shot)>, MediaTime) {
+        let wanted = std::mem::take(&mut self.to_prime);
+        let program = self.studio.program().cloned();
+        let shots = wanted
+            .into_iter()
+            .filter(|scene_id| Some(scene_id) != program.as_ref())
+            .filter_map(|scene_id| {
+                let shot = self.plan_scene_alone(&scene_id)?;
+                Some((scene_id, shot))
+            })
+            .collect();
+        (shots, self.live.now())
     }
 
     /// Every scene of the collection planned alone now, as [`Self::plan_scene_alone`]

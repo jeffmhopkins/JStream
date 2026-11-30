@@ -265,6 +265,73 @@ pub(crate) fn check_stale_expected_rev_is_rejected() {
     assert_eq!(engine.rev(), Rev(2));
 }
 
+/// A batch that makes a scene or gives one new items or effects marks it to be primed
+/// once the call's lock is released, so a switch to it compiles nothing; the program
+/// scene isn't (the stage draws it anyway), nor one an item only moved within.
+#[test]
+fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
+    let engine = Engine::new();
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            create("b"),
+            webcam(),
+            add("a", "cam", "webcam"),
+        ]),
+    )
+    .expect("applies");
+    block_on(control.call(switch_call("b"))).expect("switches");
+    assert_eq!(engine.take_primes(), [SceneId::new("a")]);
+    assert!(engine.take_primes().is_empty(), "taken once");
+    batch(
+        &control,
+        Batch::single(Edit::ItemSetVisible {
+            item_id: ItemId::new("cam"),
+            scene_id: None,
+            visible: false,
+        }),
+    )
+    .expect("applies");
+    assert!(engine.take_primes().is_empty(), "nothing new to compile");
+    batch(&control, edits(vec![add("b", "cam_b", "webcam")])).expect("applies");
+    assert!(engine.take_primes().is_empty(), "b is on program");
+}
+
+/// A rendering change held for its program scene's prime, and a later one that undoes it,
+/// apply in the order they were called: the last call's switches are the ones left,
+/// though the later change alone would change nothing in force when it is called.
+#[test]
+fn a_rendering_change_held_for_its_prime_keeps_call_order() {
+    use jstream_protocol::RenderFeaturesChange;
+    let engine = Engine::new();
+    let control = connected(&engine);
+    batch(&control, edits(vec![create("a")])).expect("applies");
+    block_on(control.call(switch_call("a"))).expect("switches");
+    let before = engine.rendering_features().shadows;
+    // Nothing is drawn until both calls are queued.
+    let go = engine.hold_primes();
+    let first = engine.set_rendering_held(RenderFeaturesChange {
+        shadows: Some(!before),
+        ..RenderFeaturesChange::default()
+    });
+    let second = engine.set_rendering_held(RenderFeaturesChange {
+        shadows: Some(before),
+        ..RenderFeaturesChange::default()
+    });
+    drop(go);
+    block_on(first).expect("applied");
+    block_on(second).expect("applied");
+    assert_eq!(
+        engine.rendering_features().shadows,
+        before,
+        "the last call wins"
+    );
+    // With none held, a change that changes nothing applies at once.
+    block_on(engine.set_rendering_held(RenderFeaturesChange::default())).expect("applied");
+}
+
 #[test]
 fn sessions_are_thread_safe_and_dyn_compatible() {
     fn send_sync<T: Send + Sync>() {}

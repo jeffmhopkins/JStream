@@ -14,7 +14,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use jstream_media::model::rig::{
     self, Channel, Clip, Interpolation, MorphWeights, Path, Rest, Rig, RigNode, Slot,
@@ -163,12 +164,13 @@ pub(crate) fn other_format(bytes: &[u8]) -> Option<&'static str> {
 type Result<T> = std::result::Result<T, LoadError>;
 
 /// How the loader gets the files a `.gltf` names: a relative URI, resolved against the
-/// file's own folder, read through the asset roots by the caller.
-pub(crate) trait Resources {
+/// file's own folder, read through the asset roots by the caller. Images are decoded on
+/// several threads at once, so it is `Sync`.
+pub(crate) trait Resources: Sync {
     /// The bytes of the file at `uri`, relative to the model file.
     fn read(&mut self, uri: &str) -> Result<Vec<u8>>;
     /// Decodes a PNG or JPEG into straight RGBA8: width, height and pixels.
-    fn decode(&mut self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>)>;
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>)>;
 }
 
 /// What the loader ignored, so the caller can log each once: each phrase names what the
@@ -709,7 +711,6 @@ pub(crate) fn load_within(
         ignored: &mut ignored,
         triangles: 0,
         bytes: 0,
-        texture_bytes: 0,
         visits: 0,
         rig,
     };
@@ -721,12 +722,14 @@ pub(crate) fn load_within(
         None => None,
     };
     let Builder {
-        mut textures,
+        textures,
         material_list,
         primitives,
         bytes,
+        resources,
         ..
     } = builder;
+    let mut textures = build_textures(textures, &buffers, &*resources, &limits)?;
     ignored.1 = fit_textures(
         &mut textures,
         limits.bytes.saturating_sub(bytes),
@@ -1094,8 +1097,10 @@ struct Builder<'a> {
     doc: &'a Document,
     buffers: &'a [Rc<[u8]>],
     resources: &'a mut dyn Resources,
-    textures: Vec<ModelTexture>,
-    /// Each image already decoded, by its index and how it is read.
+    /// The textures the materials read, built once every material is read
+    /// ([`build_textures`]).
+    textures: Vec<Pending>,
+    /// Each image already named, by its index and how it is read.
     texture_of: BTreeMap<(usize, Role), usize>,
     /// How large a model it builds; the longest side a texture keeps: one longer is
     /// halved until it fits.
@@ -1110,10 +1115,6 @@ struct Builder<'a> {
     triangles: usize,
     /// The bytes of its vertices and indices so far, which must fit the memory limit.
     bytes: u64,
-    /// The bytes of its textures so far, which are halved at the end until the model
-    /// fits the memory limit ([`fit_textures`]), and may take at most
-    /// [`TEXTURE_SLACK`] times it before that.
-    texture_bytes: u64,
     /// Node instances visited: a hierarchy that names the same children many times fans
     /// out, and every instance of every mesh costs time even when it adds nothing.
     visits: usize,
@@ -2115,54 +2116,35 @@ impl Builder<'_> {
             Some(uri) if !uri.starts_with("data:") => format!("image {image} (`{uri}`)"),
             _ => format!("image {image}"),
         };
-        let bytes = match (&def.uri, def.buffer_view) {
-            (Some(uri), _) => read_uri(uri, self.resources).map_err(|err| err.about(&part))?,
-            (None, Some(view)) => {
-                let v =
-                    self.doc.buffer_views.get(view).ok_or_else(|| {
+        let bytes =
+            match (&def.uri, def.buffer_view) {
+                (Some(uri), _) => {
+                    Bytes::Read(read_uri(uri, self.resources).map_err(|err| err.about(&part))?)
+                }
+                (None, Some(view)) => {
+                    let v = self.doc.buffer_views.get(view).ok_or_else(|| {
                         LoadError::new(format!("buffer view {view} doesn't exist"))
                     })?;
-                let buffer = self
-                    .buffers
-                    .get(v.buffer)
-                    .ok_or_else(|| LoadError::new(format!("buffer {} doesn't exist", v.buffer)))?;
-                buffer
-                    .get(v.byte_offset..v.byte_offset.saturating_add(v.byte_length))
-                    .ok_or_else(|| LoadError::new(format!("image {image} runs past its buffer")))?
-                    .to_vec()
-            }
-            (None, None) => return Err(LoadError::new(format!("image {image} has no data"))),
-        };
-        let (width, height, rgba) = self.resources.decode(&bytes, &part)?;
-        let (width, height, rgba) = shrink(width, height, rgba, self.limits.texture_side);
-        let color = match role {
-            Role::Color => TextureColor::Srgb,
-            Role::Data | Role::Normal => TextureColor::Linear,
-        };
-        let mut texture = ModelTexture::new(width, height, rgba, color)
-            .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
-        // Compressed here, once and off the render thread, so the model holds (and its
-        // memory limit counts) what the GPU will (ADR-0269).
-        if self.limits.compress_textures {
-            texture.compress(match role {
-                Role::Normal => TextureUse::Normal,
-                Role::Color | Role::Data => TextureUse::Color,
-            });
-        }
-        self.texture_bytes = self.texture_bytes.saturating_add(texture.bytes());
-        let room = self.limits.bytes.saturating_mul(TEXTURE_SLACK);
-        if self.texture_bytes > room {
-            return Err(LoadError(format!(
-                "the model's textures take at least {} before they are shrunk to fit its {}; \
-                 the most they may take is {}. {}",
-                mib(self.texture_bytes),
-                mib(self.limits.bytes),
-                mib(room),
-                texture_hint(self.limits.texture_side)
-            )));
-        }
+                    let buffer = self.buffers.get(v.buffer).ok_or_else(|| {
+                        LoadError::new(format!("buffer {} doesn't exist", v.buffer))
+                    })?;
+                    let range = v.byte_offset..v.byte_offset.saturating_add(v.byte_length);
+                    if buffer.get(range.clone()).is_none() {
+                        return Err(LoadError::new(format!(
+                            "image {image} runs past its buffer"
+                        )));
+                    }
+                    Bytes::View(v.buffer, range)
+                }
+                (None, None) => return Err(LoadError::new(format!("image {image} has no data"))),
+            };
         let built = self.textures.len();
-        self.textures.push(texture);
+        self.textures.push(Pending {
+            image,
+            part,
+            role,
+            bytes,
+        });
         self.texture_of.insert((image, role), built);
         Ok(Some(reference(built)))
     }
@@ -2227,10 +2209,125 @@ fn flat(vertices: Vec<ModelVertex>, indices: &[u32]) -> (Vec<ModelVertex>, Vec<u
 /// [`fit_textures`] shrinks them: past it the file is refused rather than decoded on.
 const TEXTURE_SLACK: u64 = 4;
 
-/// Halves the largest of `textures` (by bytes, the first of equals) until together they
-/// take at most `room`, what the model's vertices and indices leave of its `limit`.
-/// Returns how many halvings it took; a model whose textures can't shrink enough, or
-/// whose vertices and indices alone are past the limit, is refused.
+/// A texture a material reads, named while the materials are read and built after.
+struct Pending {
+    image: usize,
+    /// What an error calls it: the image, and the file it was read from.
+    part: String,
+    role: Role,
+    bytes: Bytes,
+}
+
+/// Where an image's file is: read from beside the model, or a range of a buffer.
+enum Bytes {
+    Read(Vec<u8>),
+    View(usize, std::ops::Range<usize>),
+}
+
+/// Decodes `pending`'s images and builds each texture (its mips, then its compression
+/// when `limits` asks for it, ADR-0269), on as many threads as the machine has cores and
+/// there are textures. Each is the same as built one after another, and so is an error:
+/// the first texture's, in order, that fails or takes the textures past
+/// [`TEXTURE_SLACK`] times the memory limit. Once one does, no thread starts another.
+fn build_textures(
+    pending: Vec<Pending>,
+    buffers: &[Rc<[u8]>],
+    resources: &dyn Resources,
+    limits: &ModelLimits,
+) -> Result<Vec<ModelTexture>> {
+    let slack = limits.bytes.saturating_mul(TEXTURE_SLACK);
+    // Each image's file, as a slice the threads share: a buffer's `Rc` stays here.
+    let files: Vec<&[u8]> = pending
+        .iter()
+        .map(|p| match &p.bytes {
+            Bytes::Read(bytes) => bytes.as_slice(),
+            // Checked in range when it was named.
+            Bytes::View(buffer, range) => &buffers[*buffer][range.clone()],
+        })
+        .collect();
+    let build = |at: usize| -> Result<ModelTexture> {
+        let Pending {
+            image,
+            ref part,
+            role,
+            ..
+        } = pending[at];
+        let (width, height, rgba) = resources.decode(files[at], part)?;
+        let (width, height, rgba) = shrink(width, height, rgba, limits.texture_side);
+        let color = match role {
+            Role::Color => TextureColor::Srgb,
+            Role::Data | Role::Normal => TextureColor::Linear,
+        };
+        let mut texture = ModelTexture::new(width, height, rgba, color)
+            .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
+        // Compressed here, once and off the render thread, so the model holds (and its
+        // memory limit counts) what the GPU will (ADR-0269).
+        if limits.compress_textures {
+            texture.compress(match role {
+                Role::Normal => TextureUse::Normal,
+                Role::Color | Role::Data => TextureUse::Color,
+            });
+        }
+        Ok(texture)
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(pending.len());
+    let slots: Vec<Mutex<Option<Result<ModelTexture>>>> =
+        pending.iter().map(|_| Mutex::new(None)).collect();
+    if threads > 1 {
+        let (next, total, stop) = (
+            AtomicUsize::new(0),
+            AtomicU64::new(0),
+            AtomicBool::new(false),
+        );
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        let at = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(slot) = slots.get(at) else { break };
+                        let built = build(at);
+                        let past = match &built {
+                            Ok(texture) => {
+                                total.fetch_add(texture.bytes(), Ordering::Relaxed)
+                                    + texture.bytes()
+                                    > slack
+                            }
+                            Err(_) => true,
+                        };
+                        if past {
+                            stop.store(true, Ordering::Relaxed);
+                        }
+                        *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
+                    }
+                });
+            }
+        });
+    }
+    // In order: a texture no thread got to (none did, or they stopped early) is built
+    // here, so the first error is the one built one after another would meet.
+    let mut textures = Vec::with_capacity(pending.len());
+    let mut total = 0u64;
+    for (at, slot) in slots.into_iter().enumerate() {
+        let built = slot.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let texture = built.unwrap_or_else(|| build(at))?;
+        total = total.saturating_add(texture.bytes());
+        if total > slack {
+            return Err(LoadError(format!(
+                "the model's textures take at least {} before they are shrunk to fit its {}; \
+                 the most they may take is {}. {}",
+                mib(total),
+                mib(limits.bytes),
+                mib(slack),
+                texture_hint(limits.texture_side)
+            )));
+        }
+        textures.push(texture);
+    }
+    Ok(textures)
+}
+
 /// What a material reads a texture as: its colour space and how it is compressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Role {
@@ -2242,6 +2339,10 @@ enum Role {
     Normal,
 }
 
+/// Halves the largest of `textures` (by bytes, the first of equals) until together they
+/// take at most `room`, what the model's vertices and indices leave of its `limit`.
+/// Returns how many halvings it took; a model whose textures can't shrink enough, or
+/// whose vertices and indices alone are past the limit, is refused.
 fn fit_textures(textures: &mut [ModelTexture], room: u64, limit: u64) -> Result<u32> {
     let refused = || {
         LoadError::over_cap(

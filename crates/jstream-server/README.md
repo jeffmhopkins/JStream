@@ -451,9 +451,12 @@ fingerprint matches the one the host shows
   request the cookie admits must also carry `Sec-Fetch-Site: same-origin` or `none`,
   besides the `Host` check and the `Origin` check when `Origin` is present: a page on
   another port of the host or a sibling subdomain is same-site, so the browser sends it
-  the cookie, but is refused even on a `GET` without `Origin`. A browser that sends no
-  `Sec-Fetch-Site` falls back to the `Basic` prompt. Each refusal is a 401 like a wrong
-  token.
+  the cookie, but is refused even on a `GET` without `Origin`. A WebSocket handshake
+  with no `Sec-Fetch-Site`, which is how Chromium sends one, passes instead when its one
+  `Origin` is exactly the listener's own (never a configured extra origin,
+  [ADR-0285](../../docs/adr/0285-a-websocket-handshake-uses-the-device-cookie-by-its-origin.md)).
+  Any other request from a browser that sends no `Sec-Fetch-Site` falls back to the
+  `Basic` prompt. Each refusal is a 401 like a wrong token.
 - **Renewal.** A use the cookie admits that renews the device's 30-day lapse (recorded
   at most hourly, see *Pairing*) re-sets the cookie with a fresh `Max-Age` on that
   answer, a UI file or the WebSocket upgrade, at most once a day. When it was last set is
