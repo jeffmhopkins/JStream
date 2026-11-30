@@ -1585,6 +1585,10 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .pairing-network { display: grid; gap: 0.25rem; margin-top: 0.4rem; }
 .pairing-urls { margin: 0; padding-left: 1.2rem; }
 .pairing-fingerprint { margin: 0; overflow-wrap: anywhere; font-size: 0.8rem; }
+.phone-camera { display: grid; gap: 0.4rem; justify-items: start; margin: 8px 0; }
+.phone-camera .pairing-urls code { overflow-wrap: anywhere; }
+.phone-qr { width: 220px; max-width: 100%; height: auto; shape-rendering: crispEdges; border-radius: 4px; }
+.phone-code { font-family: ui-monospace, monospace; letter-spacing: 0.1em; }
 .device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; width: 100%; }
 .device { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .device:last-child { border-bottom: 0; }

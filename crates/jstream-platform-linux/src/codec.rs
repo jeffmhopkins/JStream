@@ -307,6 +307,23 @@ mod backend {
             }
         }
 
+        /// Never Cisco's OpenH264, which decodes only the engine's own streams, nor
+        /// FFmpeg, which decodes only media files (ADR-0140, ADR-0072). VA-API decoding of
+        /// a received stream is still to come, so a received stream doesn't decode on
+        /// Linux yet (ADR-0283).
+        fn received_video_decoder(
+            &self,
+            config: &VideoDecoderConfig,
+        ) -> Result<Box<dyn VideoDecoder>, PlatformError> {
+            Err(PlatformError::Unsupported {
+                what: format!(
+                    "decoding {:?} received from another device on Linux (VA-API decoding of \
+                     a received stream is not built yet, ADR-0283)",
+                    config.codec
+                ),
+            })
+        }
+
         /// Cisco's OpenH264, when there is a data folder to keep it in (ADR-0140).
         fn downloads(&self) -> Vec<CodecDownload> {
             self.openh264

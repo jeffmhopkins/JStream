@@ -250,6 +250,15 @@ pub enum ActionResult {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         network: Option<NetworkAccess>,
     },
+    /// The answer to `camera.attach` (0.213, ADR-0283): the channel to send the
+    /// device's frames on, and what the source asks the device to send.
+    #[serde(rename = "camera.attach")]
+    CameraAttach {
+        /// The channel, for the binary frames' header.
+        channel: u32,
+        /// What to capture and encode.
+        format: crate::CameraFormat,
+    },
     /// The answer to `youtube.sign_in`.
     #[serde(rename = "youtube.sign_in")]
     YoutubeSignIn {

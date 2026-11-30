@@ -2110,6 +2110,17 @@ pub(crate) struct Parts {
     canvas: (u32, u32),
     /// The collection's base frame rate when the stage opens (ADR-0119).
     base_fps: u32,
+    /// The device cameras `remote_camera` sources show (ADR-0283).
+    cameras: Arc<crate::cameras::Cameras>,
+}
+
+impl Parts {
+    /// These parts with the engine's device cameras, which `remote_camera` sources show
+    /// (ADR-0283). Without them, [`parts_from`] gives a set no device feeds.
+    pub(crate) fn with_cameras(mut self, cameras: Arc<crate::cameras::Cameras>) -> Parts {
+        self.cameras = cameras;
+        self
+    }
 }
 
 pub(crate) fn parts_from(
@@ -2124,6 +2135,7 @@ pub(crate) fn parts_from(
     Parts {
         canvas,
         base_fps,
+        cameras: Arc::new(crate::cameras::Cameras::new(Arc::clone(&backends.clock))),
         clock: Arc::clone(&backends.clock),
         capture: Arc::clone(&backends.capture),
         video_devices: Arc::clone(&backends.video_devices),
@@ -3554,6 +3566,7 @@ pub(crate) fn open_capture(parts: &Parts) -> Result<OpenedCapture, String> {
             devices: Arc::clone(&parts.video_devices),
             gpu_devices,
             codecs: Arc::clone(&parts.codecs),
+            cameras: Arc::clone(&parts.cameras),
         },
         context,
     })
@@ -4725,6 +4738,7 @@ fn render_loop(job: RenderJob) {
             }
         } else if drawn > 0 {
             let started = Instant::now();
+            let waits_before = jstream_render::pipeline_waits_on_this_thread();
             let tick = panic::catch_unwind(AssertUnwindSafe(|| {
                 reader.adopt();
                 let (snapshot, live) = reader.held();
@@ -4769,6 +4783,17 @@ fn render_loop(job: RenderJob) {
                 Ok(Ok(freed)) => {
                     // The totals it replaces go to the collector (R-RT-003).
                     meter.submitted(jstream_render::submits_on_this_thread());
+                    let waits = jstream_render::pipeline_waits_on_this_thread().since(waits_before);
+                    if waits.made + waits.waited > 0 {
+                        // A pipeline no prime made ahead: what the frame stalled on.
+                        tracing::info!(
+                            made = waits.made,
+                            waited = waits.waited,
+                            wait_ms = waits.time.as_millis() as u64,
+                            frame_ms = started.elapsed().as_millis() as u64,
+                            "a program frame stalled on pipeline compiles"
+                        );
+                    }
                     meter.end_frame(started.elapsed(), Instant::now(), |old| {
                         collector.free(Garbage::Profile(old));
                     });

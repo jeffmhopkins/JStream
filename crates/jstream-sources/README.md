@@ -103,8 +103,9 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   item places the source
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 3).
-  `capture()` is `Some` for a `display`, `window` or `webcam` source: what the platform
-  captures for it (a `CaptureSpec`), and `show_cursor()` whether the pointer shows in it
+  `capture()` is `Some` for a `display`, `window`, `webcam` or `remote_camera` source:
+  what the platform captures for it, or for a `remote_camera` that a device sends it
+  (a `CaptureSpec`), and `show_cursor()` whether the pointer shows in it
   (`true`, the default, for a webcam and every other source). Its frames come from the
   platform's capture or video-device backend on the engine's render thread, so its
   `frame` is `SourceError::Captured`.
@@ -482,9 +483,10 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,
   and a `TANGENT` must be a VEC4. The `Context`'s `ModelLimits` (ADR-0107's caps, settable since protocol 0.207)
-  are checked while the model is built, not after, and a refusal names the limit: triangles and bytes as each primitive is added, textures before each image
+  are checked while the model is built, not after, and a refusal names the limit: triangles and bytes as each primitive is added, the texture count before any image
   is decoded (the memory limit holds the vertices and indices as they are built; the
-  textures may take up to four times it while the file is read, and are then fitted:
+  textures may take up to four times it while they are built, the first past it in the
+  file's order refused, `textures_past_the_slack_are_refused_in_order`, and are then fitted:
   the largest, by bytes, is halved, dropping its top mip level, until the model fits,
   logged at `warn` with the number of halvings,
   `textures_past_the_memory_limit_are_halved_until_the_model_fits`; a model whose
@@ -500,10 +502,16 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`a_texture_past_the_side_asked_is_halved_until_it_fits`,
   `a_model_past_the_limits_set_is_refused`). With `compress_textures` on (the default,
   [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)) each
-  texture is then block compressed, once, on the loading thread: a normal map as BC5,
+  texture is then block compressed, once, while it loads: a normal map as BC5,
   a base colour, emissive, metallic-roughness or occlusion texture as BC1, or BC3 with
   alpha. The memory limit counts the compressed bytes, so a model is halved to fit only
-  when its compressed textures don't (`compressed_textures_count_as_their_blocks`). One
+  when its compressed textures don't (`compressed_textures_count_as_their_blocks`).
+  Images are decoded, mipped and compressed once every material is read, on a thread
+  for each core (or each texture, when fewer), and come out in the file's order, each
+  as built alone, the first error in that order the one reported
+  (`textures_built_at_once_keep_their_order_and_the_first_error`). A model of 21
+  textures 2048 px a side loads in about 1.2 s on 4 cores, compressed
+  (`textured_model_load_time`, ignored: a measurement). One
   image a material reads as two kinds (a normal map and colour) is two textures. `color` (multiplying a file's own), `metallic`, `roughness`,
   `double_sided` (the last three for a shape only), `lighting` (`studio`, `unlit`,
   or `scene`, lit by the `light` sources of its 3D scene), and `casts_shadows` and
@@ -950,6 +958,20 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`webcam_device(kind, settings)` says whose pair: `Some(Some(id))` for the `device`
   named, `Some(None)` for the first device listed, and `None` for any other kind). So a new webcam gets audio settings that follow `when_shown` and a
   master send, as ADR-0028 gives a source with video and audio.
+- `remote_camera` (`remote_camera.rs`, Phone camera,
+  [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+  a phone's or tablet's camera and microphone, sent over the network listener from its
+  camera page. Its picture is `CaptureSpec::Remote`: the engine shows the newest picture
+  the device's H.264 decodes to, and keeps the last one when the device stops; before a
+  device first sends there is none. Its settings (the Camera group, all live) are what
+  the page asks the phone for: `resolution` (`480p`, `720p` by default, `1080p`), `fps`
+  (15, 24, 30 by default, 60), `bitrate_kbps` (300 to 20000, 4000 by default), `camera`
+  (`back` by default, or `front`) and `microphone` (on by default).
+  `remote_camera_format(kind, settings)` reads them as the `CameraFormat` that
+  `camera.attach` answers, and is `None` for any other kind. A new value reaches the
+  page the next time it attaches. Its sound is the device's microphone, which the engine
+  pushes into a `CameraSound` (`push_s16le`: 48 kHz 16-bit PCM, mono or stereo, stamped
+  as it arrives) and mixes as the source's own audio, the way a browser page's sound is.
 
 Every frame is packed `Rgba8` with straight alpha, sRGB, full range.
 

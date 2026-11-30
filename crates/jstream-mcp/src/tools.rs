@@ -214,8 +214,12 @@ pub(crate) const REMOTE_PREFIX: &str = "remote_";
 /// connect (ADR-0131), so the person, not an agent, lets a new agent in. The protocol
 /// keeps them for the UI. `events.rs` hides these nouns' events from agents too, so an
 /// `effect.*` event would never reach one; a loss is reported as `gpu.device_lost`, and
-/// a pass that ran too long as `gpu.effect_slow`, which do (ADR-0087 §5).
-pub(crate) const PEOPLE_ONLY: [&str; 5] = ["youtube", "plugin", "effect", "codec", "agent"];
+/// a pass that ran too long as `gpu.effect_slow`, which do (ADR-0087 §5). And a person's
+/// phone sending its camera to a `remote_camera` source (ADR-0283): only the phone's own
+/// connection carries its frames, MCP has no binary channel to send them on, and an
+/// agent's `camera.attach` would only cut the phone off.
+pub(crate) const PEOPLE_ONLY: [&str; 6] =
+    ["youtube", "plugin", "effect", "codec", "agent", "camera"];
 
 /// The nouns whose ops are deprecated, so no tool carries them either: an agent is
 /// never offered a call the engine always refuses. `privacy` (ADR-0080 §4): JStream has

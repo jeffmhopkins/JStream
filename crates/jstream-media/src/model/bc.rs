@@ -156,6 +156,18 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|i| (a[i] - b[i]) * (a[i] - b[i])).sum()
 }
 
+/// The index of the least of `distances`, the first of equal ones. Each distance is
+/// finite and not negative.
+fn nearest<const N: usize>(distances: [f32; N]) -> u32 {
+    let mut best = 0;
+    for (at, d) in distances.iter().enumerate().skip(1) {
+        if *d < distances[best] {
+            best = at;
+        }
+    }
+    best as u32
+}
+
 /// A block's colour, in BC1's four-colour mode.
 fn colour_block(block: &[[u8; 4]; 16]) -> [u8; 8] {
     let texels = block.map(|t| [f32::from(t[0]), f32::from(t[1]), f32::from(t[2])]);
@@ -216,10 +228,7 @@ fn colour_block(block: &[[u8; 4]; 16]) -> [u8; 8] {
     let palette = [e0, e1, mix(2.0, 1.0), mix(1.0, 2.0)];
     let mut indices = 0u32;
     for (i, t) in texels.iter().enumerate() {
-        let best = (0..4)
-            .min_by(|&a, &b| distance(*t, palette[a]).total_cmp(&distance(*t, palette[b])))
-            .unwrap_or(0);
-        indices |= (best as u32) << (i * 2);
+        indices |= nearest(palette.map(|p| distance(*t, p))) << (i * 2);
     }
     out[4..8].copy_from_slice(&indices.to_le_bytes());
     out
@@ -239,18 +248,15 @@ fn channel_block(block: &[[u8; 4]; 16], channel: usize) -> [u8; 8] {
     }
     let (a0, a1) = (f32::from(hi), f32::from(lo));
     // Index 0 and 1 are the ends, 2 to 7 the steps between them from a0 toward a1.
-    let step = |k: u32| match k {
+    let steps: [f32; 8] = std::array::from_fn(|k| match k as u32 {
         0 => a0,
         1 => a1,
-        _ => (a0 * (8 - k) as f32 + a1 * (k - 1) as f32) / 7.0,
-    };
+        k => (a0 * (8 - k) as f32 + a1 * (k - 1) as f32) / 7.0,
+    });
     let mut bits = 0u64;
     for (i, t) in block.iter().enumerate() {
         let a = f32::from(t[channel]);
-        let best = (0..8u32)
-            .min_by(|&x, &y| (a - step(x)).abs().total_cmp(&(a - step(y)).abs()))
-            .unwrap_or(0);
-        bits |= u64::from(best) << (i * 3);
+        bits |= u64::from(nearest(steps.map(|s| (a - s).abs()))) << (i * 3);
     }
     out[2..8].copy_from_slice(&bits.to_le_bytes()[..6]);
     out

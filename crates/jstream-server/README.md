@@ -70,6 +70,11 @@ Contents (a first cut; [Design](#design) explains the choices):
 - **Pairing page** (`pair_page.rs`, `pair.html`): `GET /pair` (`PAIR_PAGE_PATH`), the
   token-free page a browser pairs on, on a TLS listener only
   ([ADR-0047](../../docs/adr/0047-browser-pairing-page-and-device-cookie.md)).
+- **Camera page** (`camera_page.rs`, `camera.html`, `camera-worklet.js`):
+  `GET /camera/<source id>`, the page a paired phone sends its camera from into a
+  `remote_camera` source, and its microphone worklet
+  ([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+  `camera_link(base, source_id)` builds a source's link.
 - **Admitted session** (`admitted.rs`): the `Control` wrapper every connection and MCP
   session gets, which answers `pairing.start`, `device.list` and `device.revoke` itself
   unless `ServerConfig::pairing` is off, `pairing.answer`, and the agent approval calls,
@@ -237,8 +242,8 @@ against a misbehaving client on the network.
 
 With `ServerConfig::ui_dir` set (`ServerConfig::new` leaves it unset; `Server::bind`
 refuses a path that isn't a directory with `ServerError::UiDir`), every path the API
-doesn't use (anything but `/api/v1/ws`, `/mcp`, `/pair` and other paths under `/api`,
-`/mcp` or `/pair`)
+doesn't use (anything but `/api/v1/ws`, `/mcp`, `/pair`, `/camera/<id>`,
+`/camera-worklet.js` and other paths under `/api`, `/mcp` or `/pair`)
 serves a file from that directory: the UI's built bundle, `trunk build`'s `dist`
 (`Server::ui_url` gives the address). Each request passes the gate above first,
 so the bundle is served only to holders of the token
@@ -452,9 +457,43 @@ fingerprint matches the one the host shows
   answer, a UI file or the WebSocket upgrade, at most once a day. When it was last set is
   kept in memory only; after a restart it is taken to be the device's last use. Revoking the
   device, or its lapse, makes the cookie worthless; the server never clears it.
+- **Where to go next.** A `next` query parameter that is a camera page's path,
+  `/camera/<id>`, is where the page goes after pairing instead of `/`, and the name field
+  starts as "Phone camera"; any other `next` is ignored, so the page never sends a
+  browser off its own origin. A fragment that looks like a code (`/pair#ABCD-EFGH`, what
+  a source's QR code carries) fills the code field and is dropped from the address bar.
+  The browser never sends a fragment, so the code never reaches the server's logs.
 - **Secrets.** Like every header the cookie is never logged
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)); the test
   `tests::a_browser_pairs_into_a_cookie_that_admits_it_until_revoked` checks this.
+
+### The camera page
+
+[ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md):
+a `remote_camera` source's link is `https://<address>:<port>/camera/<source id>` on the
+network listener, the same in every session for as long as the source exists.
+
+- **For paired devices only.** `GET /camera/<id>` (`HEAD` too, any other method 405)
+  passes the gate as a UI file does: a device token, usually the device cookie, with the
+  `Host`, `Origin` and `Sec-Fetch-Site` checks. A request with no credential gets a
+  `401`: on a TLS listener that pairs, a static page under the policy that loads and
+  runs nothing, linking to `/pair?next=/camera/<id>`, with no `Basic` challenge (a phone
+  has no control token, and the network listener refuses one); else the UI's `401`.
+  Nothing else answers before the token check. An ID that isn't 1 to 128 letters, digits, `_` or `-` is 404; whether the
+  source exists is the engine's answer to the page's `camera.attach`. The answer renews
+  the device cookie as a UI file's does.
+- **The page** is fixed and built into the crate (`camera.html`), under the UI's nonce
+  policy and headers, with the protocol version this server speaks filled in. It opens
+  `/api/v1/ws` with the cookie, sends `hello` and `camera.attach`, and once the person
+  taps Start camera captures with `getUserMedia` in the format the source asks for, encodes
+  H.264 with WebCodecs (`latencyMode: "realtime"`) and sends `camera_video` frames, and
+  the microphone as `camera_audio` frames from `GET /camera-worklet.js`, an
+  `AudioWorklet` module behind the same gate. It skips a picture while the socket holds
+  more than about 100 ms of unsent data and sends a keyframe next, sends one when the
+  engine asks (`camera.keyframe`), stops on `camera.detached`, and reconnects 2 s after
+  its connection drops. It encodes nothing until the picture is at least 16 by 16, and
+  starts a new encoder a second after one fails. A browser without the H.264 encoder is
+  told so.
 
 ### The network listener
 
@@ -555,8 +594,11 @@ task speaks the envelope
   carrying the client's request ID. A request
   before `hello` is answered by the session itself (`handshake_required`).
 - A message that doesn't parse gets a `malformed` error, with the request ID when one is
-  readable. A binary message from the client gets `malformed` too: binary frames only
-  go to the client.
+  readable. A binary message from the client is a camera frame
+  ([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+  one that isn't a `BinaryFrame`, or one before `hello`, gets `malformed`; otherwise it
+  goes to `Control::send_binary`, and a refusal comes back as an `error` with no request
+  ID. It is bounded by the request limit below like a text message.
 - **Message size** ([ADR-0074](../../docs/adr/0074-too-large-requests.md)). A client
   message of up to 4 MiB (the request limit, `REQUEST_LIMIT`, which `welcome` advertises
   as `max_request_bytes`) is handled as above. One over it and up to 16 MiB (the frame

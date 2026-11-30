@@ -117,7 +117,9 @@ covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/events.r
   the values of committed gestures the render thread has not caught up with (see *Live
   values* in [Design](#design)).
 - **Session** (`session.rs`): `InProcessControl`, one client session. Its undo history
-  ends with it, and its open gestures expire.
+  ends with it, its open gestures expire, and the cameras it feeds detach
+  ([Device cameras](#device-cameras)). Its `send_binary` takes a device's camera
+  frames, after `hello`.
 - **Events** (`events.rs`): the per-subscription queues behind `Control::events`.
 
 <a id="contents-records"></a>
@@ -399,7 +401,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   thread draws them, and the program mix as the preview thread and `video.snapshot`
   draw it (`plan`, `compose`, each with the live values), and `video.snapshot`, the program mix
   read back as a PNG on the engine's own snapshot thread, which owns the snapshot
-  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, to compile what it draws with (*Snapshots*, Priming). A keyframe scene draws its parent's items at their effective values
+  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made or gave new items, to compile what it draws with (*Snapshots*, Priming). A keyframe scene draws its parent's items at their effective values
   (`State::shown_items`), effects included where it overrides them
   ([ADR-0088](../../docs/adr/0088-keyframe-scenes-override-item-effects.md)), so it
   follows every edit to the parent; so does what the
@@ -698,8 +700,9 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   *Preview streams* in [Design](#design)).
 - **Runtime** (`runtime/`): the `output.start` pipeline. Every running output shares
   one program stage: the render thread reads the platform capture mailbox of each
-  display, window and webcam the program mix, a video mix or a warm scene shows
-  (`runtime/captures.rs`, which starts and stops them on a `jstream-capture` thread),
+  display, window, webcam and phone camera the program mix, a video mix or a warm scene
+  shows (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
+  thread),
   composites each video
   mix the running outputs show, on its own ticks, then each monitored scene a preview
   stream shows, from the render snapshot the control
@@ -932,7 +935,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
 - **Tests** (`tests.rs`, `src/tests/history.rs`, `src/tests/live_values.rs`,
   `src/tests/audio.rs`, `src/tests/audio_routing.rs`, `src/tests/sources.rs`,
   `src/tests/transitions.rs`, `src/tests/fonts.rs`, `src/tests/cameras.rs`,
-  `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`, `src/tests/warm_scenes.rs`,
+  `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`,
+  `src/tests/remote_camera.rs`, `src/tests/warm_scenes.rs`,
   `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/clock.rs`,
   `src/tests/value_bindings.rs`, `src/tests/channels.rs`, `src/tests/mute.rs`,
   `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`, `tests/mcp.rs`,
@@ -1311,6 +1315,13 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   a pack that fails to load listed by `pack.list` with why, an unreadable manifest's
   folder by its name (`pack_list_says_why_a_pack_failed_to_load`). The parity
   tests add the fixture's `mic` kind, which no built-in kind matches.
+- **Device cameras** (`src/cameras.rs`, `src/tests/remote_camera.rs`): `camera.attach`
+  answers a channel and the source's format for a `remote_camera` source only, and
+  refuses another kind, a missing source and more than two audio channels; a second
+  session attaching takes the camera over and the first hears `camera.detached`; a
+  camera frame of another kind, codec or over the size limit is refused, and one before
+  a keyframe or on a channel the session doesn't feed is dropped; a feed's decoder
+  shows its newest picture and asks for a keyframe when it can't decode.
 - **PTZ** (`src/ptz/tests.rs`, `src/tests/ptz.rs`): a VISCA head emulator on loopback
   (`FakeHead`, VISCA over IP, raw UDP or raw TCP) that takes each command as a head
   does and answers inquiries with its pose; each transport aiming the head and its
@@ -1371,6 +1382,8 @@ WebSocket API does, minus serialization:
   (`client_1`, `client_2`, …, unique per engine). A second `hello` returns the same
   identity with the current `rev`, and its `client_name` replaces the first in the audit
   log. A refused `hello` opens nothing.
+- `send_binary` takes a device's camera frames (ADR-0283, [Device cameras](#device-cameras));
+  before `hello` it fails with `handshake_required`.
 - Every call before `hello` fails with `handshake_required`. `events()` does not need
   the handshake, as with the mock; `jstream-server` subscribes only after `welcome`.
 - Request IDs are `req_1`, `req_2`, … per session, as `WsControl` numbers them, and
@@ -1489,6 +1502,9 @@ path, before the queries the graph answers: it takes the collection lock only to
 the MIDI inputs, and reads each one's latest control change under `MidiInputs`' leaf
 lock. `midi.last_notes` (ADR-0202) is answered the same way, reading each input's
 latest note-on.
+`camera.attach` and `camera.detach` (0.213, ADR-0283) are answered on the session, which
+holds its own camera channels: an attach reads the source under the collection lock,
+then attaches outside it ([Device cameras](#device-cameras)).
 `scene.drawn_camera` (0.192) takes the collection lock only to check that the scene
 exists, then reads the drawers' published cameras with no lock (see *Profile* under
 [Contents: media](#contents-media)).
@@ -1537,7 +1553,8 @@ audit entry and errors.
 - **Actions**: `output.start` and `output.stop` (see *Outputs* below),
   `output.set_key` and `output.clear_key` (see *Stream keys* below), `scene.switch`
   and `studio.set_preview` (see *Program scene* below), `studio.set_warm` and
-  `studio.set_rendering`, answered before the collection lock (see *Program scene*), `audio.reset_loudness` (see *Audio routing*), which succeeds whether
+  `studio.set_rendering`, answered before the collection lock (a held rendering change
+  once the program scene is primed with it; see *Program scene*), `audio.reset_loudness` (see *Audio routing*), which succeeds whether
   or not the mixer runs, `live.set` and `live.cancel` (see *Live values* below), and
   `values.set` (see [Shared values](#shared-values)), `channel.set_value`,
   `channel.nudge` and `channel.switch` (ADR-0183: no `rev` and no undo step; checked
@@ -1883,8 +1900,8 @@ its start with its first frame decoded.
 
 The **3D rendering switches** (`studio.set_rendering`,
 [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
-decision 1) are an application setting too, answered before the collection lock
-(`Engine::rendering_call`): a `screen_space_steps` that isn't one of
+decision 1) are an application setting too, checked before the collection lock
+(`rendering_refusal`) and applied by `Engine::apply_rendering`: a `screen_space_steps` that isn't one of
 `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
 `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
 `MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, a
@@ -1901,7 +1918,20 @@ sky bakes compact as `compact_textures` says (`Compositor::set_compact_textures`
 and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
-for the desktop app and the daemon), which the next start reads back. A file that can't
+for the desktop app and the daemon), which the next start reads back. A change then
+primes every scene, with the file's lock released (*Priming*, under *Snapshots*). With a
+GPU context to share, a valid change that alters the switches and finds a scene on
+program is held first (`Engine::held_rendering`): the program scene is planned with the
+new switches and primed (`SnapshotWorker::prime_then`), and the change is applied,
+audited and answered on the snapshot thread once that prime is drawn or skipped, so the
+output keeps drawing the old way meanwhile rather than freezing on a frame that compiles.
+While one is held, a later change is compared with the switches the held ones leave and
+queued behind them, primed if it changes them and otherwise queued to apply in its turn
+(`SnapshotWorker::then_in_turn`), so the changes apply in the order they were called
+(`a_rendering_change_held_for_its_prime_keeps_call_order`). A held change waits for every
+prime queued before it, a previous change's other scenes among them, so one made soon
+after another can take seconds to answer.
+Any other change is applied and answered at once. A file that can't
 be read is logged and read as none, and a switch it leaves out takes its default (on, but screen-space reflections off, and
 models drawn with 4 samples, ADR-0242). `studio.get`
 reports them as `rendering`. Every plan reads them (see *Snapshots*).
@@ -2243,7 +2273,10 @@ paired microphone opens only while its audio is on and the source has at least o
 while the program stage runs, and the stage runs while an H.264 preview stream of the
 program is open as well as while an output runs
 ([ADR-0117](../../docs/adr/0117-real-time-video-thread-model.md) §6), so a microphone
-the collection hears is open while the app shows the program, as in OBS.
+the collection hears is open while the app shows the program, as in OBS. A phone
+camera's microphone (ADR-0283) is the phone's, not the host's: the phone's page opens
+it while the person has the camera started there, unless the source's `microphone`
+setting is off, and the phone's browser shows that it records.
 
 <a id="keyframe-tracks"></a>
 ## Keyframe tracks
@@ -2307,7 +2340,9 @@ transition's track takes its endpoint's, and a pair whose ends differ switches h
 A nested scene's items blend with its own layer, so a transition flattens a nested
 scene into its items only when it and they are all `normal`.
 
-**Priming.** When a collection is opened, and when the engine gets its backends, every
+**Priming.** When a collection is opened, when the engine gets its backends, and when
+`studio.set_rendering` changes a switch (one turned on draws with pipelines no scene
+needed before: a shadow map's, a screen-space reflection's), every
 scene of it is planned alone, as a frame sheet of that scene plans it (reaching no
 source), and queued to the snapshot thread (`SnapshotWorker::prime`), which draws each
 once, at most 256 pixels on its longer side, with no captures and no readback, and
@@ -2325,9 +2360,22 @@ images and filters of its own, dropped after it, so it leaves the snapshots' cac
 GPU memory as they were. It runs only with a GPU context to share (`SharedGpu::lends`,
 and the snapshot thread skips the job when the context won't open, so nothing is drawn
 on a software device of its own);
-a scene that fails to draw is logged at `debug`. Not primed: a scene made or changed
-after the collection opened, which is compiled where it is first drawn (its preview,
-while it is edited); a source's filters while the source has no frame; and each
+a scene that fails to draw is logged at `debug`. A rendering change reaches the program
+stage only after the program scene was primed with it (see *Program scene*), so its
+next frame finds that scene's new pipelines made; the other scenes are primed after. A program frame that waited for a pipeline
+is logged at `info` ("a program frame stalled on pipeline compiles", with how many it
+made and waited for, the time that took and the frame's), from
+`jstream_render::pipeline_waits_on_this_thread`, which is how a stall the priming
+missed shows. A batch, undo or redo that makes a scene or gives one new items or
+effects (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`)
+primes that scene once the call's lock is released (`State::take_primes`), unless it
+is on program, whose stage draws it anyway
+(`a_scene_given_new_items_is_primed_and_the_program_is_not`). Such a prime takes the place of
+one of the same scene still queued, so a scene built up over many batches is drawn
+about once (`a_scenes_newer_prime_replaces_the_one_waiting`). Without a context to
+share they wait for the first call that has one. Not primed: a scene changed in other
+ways after the collection opened (a source's settings, a filter added to a source),
+which is compiled where it is first drawn (its preview, while it is edited); a source's filters while the source has no frame; and each
 compositor's own uploads and bakes (a still's texture, a sky seed's cube maps, a model's
 buffers), which the stage still makes when it first draws the scene, a model's on its
 `jstream-models` thread unless a warm scene already keeps it uploaded (below).
@@ -4205,6 +4253,47 @@ hardware one (`encoder`, `hardware`, protocol 0.185; `streams::encoder_of` reads
 `StatsHandle::codec`, which follows a first-frame fallback), an output's too.
 JPEG and PNG streams are not metered.
 
+<a id="device-cameras"></a>
+## Device cameras
+<!-- @section
+covers = ["crates/jstream-core/src/cameras.rs"]
+depends_on = ["crates/jstream-protocol/README.md#binary-streams"]
+-->
+
+A `remote_camera` source shows a phone's or tablet's camera
+([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+`Cameras` (`cameras.rs`, one per engine, on `Shared`) holds a feed for each such source a
+device has sent to: its newest picture, its sound and which session feeds it.
+
+- **Attach.** `camera.attach { source_id, audio_channels }` checks the source is a
+  `remote_camera` and answers a fresh channel number and the `CameraFormat` its
+  settings ask for (`jstream_sources::remote_camera_format`); with its `microphone` off,
+  the feed takes no sound. One session feeds a source at a time: another session's
+  attach takes it over, and the one it displaced gets `camera.detached` with the reason.
+  `camera.detach`, the session's end, and the source's deletion (`Cameras::forget`)
+  detach it.
+- **Frames.** The session's binary frames (`Control::send_binary`, which the server
+  calls for each binary WebSocket message) go to `Cameras::ingest`, which refuses any
+  kind but `camera_video` and `camera_audio`, any picture codec but H.264, and a payload
+  over `MAX_CAMERA_FRAME_BYTES`, and drops, without an error, a frame on a channel the
+  session doesn't feed now (one taken over, say). A picture goes to the feed's
+  `jstream-camera` decoder thread through a queue of 8; before the first keyframe, and
+  after the queue fills, pictures are dropped until a keyframe, and a full queue emits
+  `camera.keyframe` so the page sends one.
+- **Decode.** The thread opens `Codecs::received_video_decoder` on the first keyframe
+  and decodes each picture to NV12, stamped with the media clock's time when it
+  decoded, and keeps the newest. A decode error drops the decoder and asks for a
+  keyframe. A platform with no such decoder (Linux, for now) fails the source's capture
+  with that problem, which `source.sizes` reports.
+- **Picture.** The render thread opens the source's `CaptureSpec::Remote` on the capture
+  path (`runtime/captures.rs`), which reads the feed's newest picture as a capture
+  stream: nothing until a device first sends, then the last picture, kept when the
+  device stops.
+- **Sound.** Each `camera_audio` frame is 10 ms of 48 kHz 16-bit PCM pushed to the
+  feed's `CameraSound`, stamped on the media clock as it arrives. The engine adds each
+  `remote_camera` source's sound to the live sources' audio (`State::own_audio`), so it
+  mixes as the source's own, with a strip in the mixer.
+
 <a id="events"></a>
 ## Events
 <!-- @section
@@ -5190,6 +5279,14 @@ the `jstream-cast-scan` thread takes the scan state alone to store what it found
 after releasing it, the collection lock alone to emit `cast.devices_changed`. A cast's
 start clones the opener under the collection lock and opens it after the locks are
 released, as any start's open step.
+The device cameras (`Shared::cameras`, ADR-0283) come after the collection lock: their
+feed map's mutex, then a feed's attachment's, then a session's channel map's, each a
+leaf below the one before. `camera.attach` reads the source under the collection lock and
+attaches after releasing it, a source's deletion forgets its feed under it, and the
+mixer's audio sync reads each feed's sound under it. A camera frame from a session
+takes only the camera locks, and the `jstream-camera` decoder thread only its feed's
+picture lock; each releases them before it emits `camera.detached` or
+`camera.keyframe`, which takes the collection lock to send.
 The collection file's lock comes before the collection lock: a save holds it, takes the
 collection lock only to serialize, and writes with it released. An effect-pack update
 that moved filters through their renames (#1353) saves once the collection lock is
@@ -5200,7 +5297,11 @@ The warm budget's file lock (`Shared::warm_file`) comes before the collection lo
 republish the warm scenes, and writes `warm-scenes.json` with it released, so two sets
 land on disk in order; nothing takes it under another engine lock. The 3D rendering
 switches' file lock (`Shared::rendering_file`) is taken the same way by
-`studio.set_rendering`, never with the warm budget's.
+`studio.set_rendering`, never with the warm budget's. A held rendering change
+(`Shared::rendering_held`, the switches the held changes leave) is compared and queued
+under a lock taken before the collection lock and the queue's; a change applying never
+takes it, and counts itself down with an atomic, so a job the queue drops at once can
+apply under it.
 The sampler and `output.start` take it only to read or register sources, and they
 release it before taking the collection lock. A source must not call back into the
 engine while that mutex is held. An output's two encoder subscriptions each sit
@@ -5330,7 +5431,10 @@ that didn't load a `warn` with CEF's error code, the HTTP status and the sentenc
 `source.sizes` reports, once each time the reason changes and never with its URL
 (`jstream-browser`). A video filter's file that
 fails to load logs a `warn` with its root, path and reason, the sentence `filter.assets`
-reports.
+reports. A device starting or stopping to feed a phone camera is an `info` with the
+source's ID (and the channel when it starts); a `jstream-camera` decoder thread that
+can't start is a `warn`, as is a decoder that won't open for its pictures, and a
+picture that doesn't decode is a `debug`. Frames are never logged.
 
 <a id="audit-log"></a>
 ## Audit log
@@ -5927,7 +6031,11 @@ it, else the fastest below it. A device faster than the canvas only captures fra
 program never shows: a 120 fps capture card on a 30 fps canvas cost about a third more
 CPU than at 30. Then NV12, which needs no conversion, over RGBA or BGRA, then YUY2, then
 MJPEG. An empty `device` is the first device
-listed, looked up when it starts. MJPEG is a candidate when the device offers it and the
+listed, looked up when it starts. A `remote_camera` source's capture
+(`CaptureSpec::Remote`, ADR-0283) is the stream of its device camera's newest decoded
+NV12 picture (`Cameras::capture`, [Device cameras](#device-cameras)), on the CPU path,
+started once however many sources show it, like a display or a window; it fails to
+start where the platform can't decode received video. MJPEG is a candidate when the device offers it and the
 platform's codecs make a decoder (`Codecs::capture_decoder`, Media Foundation's on
 Windows): one decoder per stream, passed to `VideoDevices::open`. Without a decoder (the default, and Linux and macOS
 for now), only uncompressed formats are chosen, so a device that offers only MJPEG

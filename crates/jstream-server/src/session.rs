@@ -71,8 +71,8 @@ use futures_util::stream::{FuturesOrdered, FuturesUnordered, SplitSink};
 use futures_util::{SinkExt, StreamExt};
 use jstream_control::{BinaryStream, BoxFuture, Control, ControlError, EventStream};
 use jstream_protocol::{
-    ClientId, ClientMessage, ErrorResponse, Event, EventMessage, ProtocolError, RequestId,
-    Response, ServerMessage, Welcome, WireError,
+    BinaryFrame, ClientId, ClientMessage, ErrorResponse, Event, EventMessage, ProtocolError,
+    RequestId, Response, ServerMessage, Welcome, WireError,
 };
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -218,8 +218,27 @@ pub(crate) async fn run(
                         continue;
                     }
                     Some(Ok(Message::Text(text))) => text,
-                    Some(Ok(Message::Binary(_))) => {
-                        outbox.push(malformed(None, "the server reads no binary messages"));
+                    // A device camera's picture or sound (ADR-0283): handed to the engine,
+                    // which never answers it. Only a frame it refuses gets an error.
+                    Some(Ok(Message::Binary(bytes))) => {
+                        if ids.client_id.is_none() {
+                            outbox.push(malformed(None, "a binary frame before the handshake"));
+                            continue;
+                        }
+                        let sent = match BinaryFrame::parse(&bytes) {
+                            Ok(frame) => control.send_binary(frame),
+                            Err(error) => {
+                                outbox.push(malformed(None, &error.to_string()));
+                                continue;
+                            }
+                        };
+                        match sent {
+                            Ok(()) => {}
+                            Err(ControlError::Protocol(error)) => {
+                                outbox.push(ServerMessage::Error(ErrorResponse { id: None, error }));
+                            }
+                            Err(error) => break Ok(Some(engine_gone(&error))),
+                        }
                         continue;
                     }
                     // Pings are answered by the WebSocket layer; a pong has done its job

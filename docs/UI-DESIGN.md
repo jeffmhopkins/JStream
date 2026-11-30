@@ -40,6 +40,9 @@ one job, and a screen uses only these tokens from `style.css`.
 
 Don't use the on-air red for errors or warnings that aren't live.
 
+A QR code (a Phone camera's Connect a phone) is black modules on a white quiet zone in
+either theme, the one place colours aren't tokens: a phone's camera reads it only so.
+
 The one exception is a series: the Sequence panel's lanes take `--accent`, `--ok`,
 `--warn` and `--code-keyword` in turn (`.seq-lane.lane-N`), only to tell the lanes
 apart. A sequence's own mark is teal, `--code-type`: its icon in the Scenes panel and the
@@ -214,6 +217,9 @@ covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/dialog.rs"]
 - **A code to read out** (Pair a device): 28 px mono, letter-spaced, on an inset card
   (`--app` with a `--line` border) with the time it has left under it, then the steps
   as a numbered list.
+- **A code to scan** (a Phone camera's Connect a phone): the QR code, 220 px at most,
+  then the same code in mono inside a sentence for a phone that can't scan, the time it
+  has left, and the links it leads to as a list; inline in the dialog, not over it.
 
 <a id="forms"></a>
 ## Forms

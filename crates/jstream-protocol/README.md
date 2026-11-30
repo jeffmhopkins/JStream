@@ -27,7 +27,8 @@ Contents (a deliberately small first cut; [Design](#design) describes the whole 
 - **Envelope** (`envelope.rs`): `ClientMessage` (`hello`, `request`) and `ServerMessage`
   (`welcome`, `response`, `error`, `event`), `Request`/`Call` and `Response`/`CallResult`,
   and `ActionResult`, the data an action may answer with (`pairing.start`'s code and
-  network listener, `youtube.sign_in`'s consent URL, a YouTube broadcast).
+  network listener, `youtube.sign_in`'s consent URL, a YouTube broadcast,
+  `camera.attach`'s channel and format).
   `ClientMessage::parse` maps every parse failure to `malformed`.
 - **History** (`history.rs`, [ADR-0032](../../docs/adr/0032-live-edits-and-undo.md)):
   `HistoryCall` with its `HistoryOp` (`history.undo`, `history.redo`), the fourth call
@@ -43,6 +44,12 @@ Contents (a deliberately small first cut; [Design](#design) describes the whole 
   value it refuses (all but `gain_db`,
   [ADR-0213](../../docs/adr/0213-number-drags-follow-live.md)), so every
   implementation agrees.
+- **Device cameras** (`camera.rs`,
+  [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+  `CameraFormat`, what a `remote_camera` source asks the sending device for
+  (`camera.attach`'s answer), `CameraFacing` (`back`, `front`), and the limits
+  `CAMERA_AUDIO_RATE` (48 kHz) and `MAX_CAMERA_FRAME_BYTES` (2 MiB)
+  ([Binary streams](#binary-streams)).
 
 <a id="contents-commands"></a>
 ## Contents: commands
@@ -100,8 +107,10 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `plugin.clap_rescan`, `effect.enable`, `codec.download`, `codec.delete`, `pack.write`, `pack.delete`, `values.set`, `channel.set_value`, `channel.switch`, `channel.nudge`, `show.play`, `show.stop`, `show.pause`, `show.continue`, `show.back`, `show.skip`, `show.go_to`, `show.go_to_number`, `show.seek`, `show.arm`, `overlay.show`, `overlay.hide`, `overlay.toggle`,
   `item.trigger_motion`, `timeline.play`, `timeline.stop`, `timeline.seek`,
   `source.restart`, `source.seek`, `scene.set_keyframe`, `collection.open`, `collection.new`,
-  `collection.save_as`, `clock.hold`, `clock.step`, `clock.release`, and since 0.187
-  `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`), with
+  `collection.save_as`, `clock.hold`, `clock.step`, `clock.release`, since 0.187
+  `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`, and since 0.213
+  `camera.attach` and `camera.detach`, which only the sending device's own session may
+  send, so no hotkey, cue or plugin carries them), with
   `Action::named_objects`, `Action::bind_problem` and `Action::takes_steps` (whether a
   wheel chord may run it, 0.104), `Action::on_release` (what a held key or note runs
   when let go, 0.187, [ADR-0207](../../docs/adr/0207-mute-actions-and-held-triggers.md)),
@@ -316,7 +325,9 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `collection.file_changed` (with `CollectionCause`, 0.94), `kinds.changed` (with
   `KindsCause`, 0.107), `agent.approval_requested` and `agent.approval_resolved`
   (0.108), `jtunnel.senders_changed` (0.114), `cast.devices_changed` (0.210), and `pairing.asked` (with `PairingAsk`) and
-  `pairing.ask_ended` (with `PairingAskOutcome`, 0.193, `pairing_ask.rs`).
+  `pairing.ask_ended` (with `PairingAskOutcome`, 0.193, `pairing_ask.rs`), and
+  `camera.keyframe` and `camera.detached` (0.213), which every session hears and the
+  sending device acts on by its channel.
 - **Plugins** (`plugin.rs`, [ADR-0069](../../docs/adr/0069-wasm-plugin-limits-and-capabilities.md)): `PluginClass` (`read`,
   `edit`, `live`, `outputs`), `PLUGIN_SCOPES`, the table that places every command in
   one class or under "never", with `plugin_scope` and `plugin_classes` (a call's
@@ -332,7 +343,8 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `PreviewCodec` (`h264`, `jpeg`, `png`), `PreviewSettings` (`preview.subscribe`'s fields with
   their defaults and range checks, which the engine applies), `PreviewDraft` (its
   `source`, a draft source the collection doesn't hold), and the binary
-  frame: `BinaryFrame`, its fixed `BinaryHeader` with `StreamKind`, the byte layout's
+  frame: `BinaryFrame`, its fixed `BinaryHeader` with `StreamKind` (`preview`, and
+  since 0.213 the client's `camera_video` and `camera_audio`), the byte layout's
   `to_bytes`/`parse` and `BinaryError`, and `KeyframeGate`, the drop rule every hop that
   queues frames applies ([Binary streams](#binary-streams)); and `ViewCounts`, what a
   client's view did with its pictures, with `check_view_label`, `MAX_VIEW_LABEL_CHARS`
@@ -417,7 +429,9 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.212 because the 3D rendering settings carry whether the engine holds
+`PROTOCOL_VERSION` is 0.213 because a phone or tablet can feed a `remote_camera` source over its
+protocol connection (`camera.attach`, `camera.detach`, the `camera_video` and `camera_audio`
+binary stream kinds, and `camera.keyframe` and `camera.detached`, ADR-0283); 0.212 because the 3D rendering settings carry whether the engine holds
 the textures it makes from frames compact (`compact_textures`, on by default,
 [ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md)); 0.211 because the 3D rendering settings carry whether a 3D model's
 textures are block compressed as its file loads (`model_compress_textures`, on by default,
@@ -1026,7 +1040,8 @@ of two classes ([R-ARCH-006](../../docs/RULES.md#R-ARCH-006)):
   batchable. The response says the action was accepted, and carries an
   `ActionResult` only for an action that answers with data (`pairing.start`'s code,
   0.21; `youtube.sign_in`'s consent URL and the broadcast a YouTube broadcast action
-  made or changed, 0.23; every other action omits `result`); progress arrives as events
+  made or changed, 0.23; `camera.attach`'s channel and format, 0.213; every other
+  action omits `result`); progress arrives as events
   (`output.state_changed`).
 
 The classification rule: **if the command's whole effect is a change to the collection
@@ -2933,6 +2948,12 @@ After `welcome`, the server pushes every event to every client.
 - `filter.assets_changed {assets}` (since 0.205) says a file a video filter reads
   started or finished loading, failed, or is no longer read by any filter: every such
   file, as `filter.assets` would answer now. Runtime state, so no `rev`.
+- `camera.keyframe {source_id, channel}` and `camera.detached {source_id, channel,
+  reason}` (since 0.213, [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md))
+  tell the device sending a `remote_camera` source on `channel` to send a keyframe next,
+  or that its channel ended (another device took the source over, or it was deleted)
+  and to stop sending. Every session hears them; only the one with that channel acts.
+  Runtime state, so no `rev` ([Binary streams](#binary-streams)).
 - `events.dropped {count}` says that `count` of this connection's events were dropped
   because the client read too slowly. A WebSocket server keeps a bounded event buffer
   per connection; when it overflows, it drops the queued events and sends this one
@@ -3147,7 +3168,8 @@ the engine. This crate holds the wire half; the host is `jstream-plugin-wasm`.
   (`folder.*`, `label.*`), which ADR-0069 names in no class, the deprecated
   `privacy.set`, `youtube.*`, pairing and devices, `plugin.*` itself, and the
   `timeline.*` edits and actions, whose cues run actions the `edit` class can't
-  (ADR-0115), and the `show.*` edits and actions, for the same reason (ADR-0210).
+  (ADR-0115), and the `show.*` edits and actions, for the same reason (ADR-0210), and
+  `camera.attach` and `camera.detach` (ADR-0283: a phone's camera is its own session's).
   `PLUGIN_SCOPES` places every command; a command it doesn't name is "never".
   `every_command_has_a_plugin_scope` fails until a new command is placed, so a new
   command can't reach plugins unreviewed.
@@ -3520,6 +3542,9 @@ after 1.0:
   JSON, so they break no older client's reads.
   0.199 adds the `ValueTarget` type `filter_enabled` on the same terms: a client older
   than 0.199 can't parse `state.get` once a value binding switches a filter.
+  0.213's `CameraFacing` (`back`, `front`) has no `Unknown` either, but it travels only
+  in `camera.attach`'s answer, which only a 0.213 client asks for; its new binary
+  stream kinds go only from a client to the engine, so an older client never reads one.
 - **Major (breaking):** removing or renaming anything, changing a field's type or
   meaning, or making an optional field required. It needs an ADR and one minor release
   that deprecates the old form first.
@@ -4151,11 +4176,11 @@ the JSON text messages of the same connection (0.20,
   | Offset | Size | Field |
   |---|---|---|
   | 0 | 1 | version, 1 |
-  | 1 | 1 | kind: 1 = preview |
+  | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.213) |
   | 2 | 1 | codec: 0 = none (an end frame), 1 = H.264, 2 = JPEG, 3 = PNG (0.71) |
   | 3 | 1 | flags: bit 0 keyframe, bit 1 end of stream |
   | 4 | 4 | channel |
-  | 8 | 2 | width |
+  | 8 | 2 | width (camera audio: the channel count) |
   | 10 | 2 | height |
   | 12 | 4 | reserved, 0 |
   | 16 | 8 | presentation time in µs since the stream opened (signed) |
@@ -4168,6 +4193,24 @@ the JSON text messages of the same connection (0.20,
   1, codec 0) says the engine ended the stream; its payload is the reason as UTF-8, and
   the channel is free again. A client ignores a frame whose version, kind or codec it
   doesn't know, and the reserved bytes and spare flag bits.
+- **Camera frames** (0.213,
+  [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+  The one stream that goes the other way: a client sends a `remote_camera` source its
+  picture and sound. `camera.attach {source_id, audio_channels?}` (0, 1 or 2, default 0)
+  answers a `channel` and the `CameraFormat` the source's settings ask for: `width`,
+  `height`, `fps`, `bitrate_kbps`, `keyframe_ms` (2000), `facing` (`back` or `front`)
+  and `microphone`. The client then sends `camera_video` frames (codec H.264, Annex B as
+  above, keyframe flag set at each IDR, the picture's size, its own `pts`, `rev` 0) and,
+  unless `microphone` is off, `camera_audio` frames (codec 0; the payload 48 kHz signed
+  16-bit little-endian PCM, interleaved, `CAMERA_AUDIO_RATE`; width is the channel
+  count). A frame is at most `MAX_CAMERA_FRAME_BYTES` (2 MiB) of payload. The engine
+  refuses any other kind or codec from a client with an `error` (no `id`); a frame on a
+  channel the session doesn't feed is dropped. `camera.keyframe {source_id, channel}`
+  asks the client for a keyframe next; `camera.detached {source_id, channel, reason}`
+  says the channel ended (another device took the source over, or it was deleted), and
+  the client stops sending on it. `camera.detach {source_id}` ends it from the client,
+  and so does the session's end. One session feeds a source at a time. Only the
+  session's own connection carries them: MCP has no binary channel.
 - **Overload.** Frames are never buffered without bound. Each hop that queues them (the
   engine, the server, the WebSocket client) drops a frame that finds its queue full,
   and every later frame of that channel until a keyframe finds room (`KeyframeGate`),
