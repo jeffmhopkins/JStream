@@ -440,6 +440,69 @@ fn the_pairing_page_is_served_while_the_listener_is_open_with_pairing_off() {
     assert!(reply.body.contains("fingerprint"), "{}", reply.body);
 }
 
+/// ADR-0283 decision 4: a source's camera page is served only to a paired device. A
+/// browser without a device token gets a `401` that links to pairing, with the camera
+/// link as where to go next; a link no source ID could make is 404.
+#[test]
+fn the_camera_page_is_for_paired_devices_and_sends_others_to_pair() {
+    let (harness, identity) = start_network(|_| {});
+    let pin = identity.fingerprint();
+    let get = |path: &str, headers: &[(&str, &str)]| {
+        harness
+            .tls_request(pin, "GET", path, headers, "")
+            .expect("tls")
+    };
+
+    // An unpaired browser gets a 401 like the UI's, linking to pair and then come back.
+    let unpaired = get("/camera/src_phone", &[]);
+    assert_eq!(unpaired.status, 401, "{}", unpaired.body);
+    assert!(
+        unpaired
+            .body
+            .contains("href=\"/pair?next=/camera/src_phone\""),
+        "{}",
+        unpaired.body
+    );
+    assert_eq!(unpaired.header("www-authenticate"), None);
+    assert!(
+        unpaired
+            .header("content-security-policy")
+            .is_some_and(|csp| csp.starts_with("default-src 'none'"))
+    );
+
+    let authorization = harness.pair_over_network(pin);
+    let auth = [("Authorization", authorization.as_str())];
+    let page = get("/camera/src_phone", &auth);
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(
+        page.header("content-security-policy")
+            .is_some_and(|csp| csp.contains("'nonce-")),
+        "{:?}",
+        page.headers
+    );
+    let minor = jstream_protocol::PROTOCOL_VERSION.minor.to_string();
+    assert!(
+        page.body.contains(&format!("minor: Number(\"{minor}\")")),
+        "the page's hello"
+    );
+    assert!(!page.body.contains("{{"), "every placeholder is filled");
+
+    let worklet = get(crate::camera_page::WORKLET_PATH, &auth);
+    assert_eq!(worklet.status, 200);
+    assert!(
+        worklet
+            .header("content-type")
+            .is_some_and(|t| t.starts_with("text/javascript"))
+    );
+    assert_eq!(get(crate::camera_page::WORKLET_PATH, &[]).status, 401);
+
+    assert_eq!(get("/camera/a.b", &auth).status, 404);
+    let post = harness
+        .tls_request(pin, "POST", "/camera/src_phone", &auth, "")
+        .expect("tls");
+    assert_eq!(post.status, 405);
+}
+
 /// 0.97: `pairing.start` names where a device on the network reaches the listener, and
 /// the certificate's fingerprint, so the host can show them beside the code; without the
 /// network listener it names nothing.

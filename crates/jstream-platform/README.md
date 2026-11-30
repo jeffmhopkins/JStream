@@ -155,7 +155,12 @@ Contents:
   when the backend has no GPU path. `Codecs::capture_decoder` makes a `CaptureDecoder`
   for a capture device's compressed frames (MJPEG), since the codec path decodes them,
   not the device backend; its default is `Unsupported`, and the engine then opens the
-  device in an uncompressed format. `Codecs::downloads` lists the codec libraries the
+  device in an uncompressed format. `Codecs::received_video_decoder` opens a decoder
+  for video the engine didn't encode, received from another device (a phone's camera,
+  [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+  its default is `video_decoder`, the OS decoder on Windows and macOS, and the Linux
+  backend refuses it (`Unsupported`) until VA-API decodes such a stream, since neither
+  OpenH264 nor the FFmpeg fallback may. `Codecs::downloads` lists the codec libraries the
   backend downloads on a person's request (`CodecDownload`: its ID, name, codec, pinned
   version, the notice, licence link and licence text to show with the offer, and whether it is
   installed), and `Codecs::download` and `Codecs::delete_download` fetch or delete one.

@@ -10,7 +10,7 @@
 
 use crate::error::ControlError;
 use futures_core::Stream;
-use jstream_protocol::{BinaryFrame, Call, Event, Hello, Response, Welcome};
+use jstream_protocol::{BinaryFrame, Call, Event, Hello, ProtocolError, Response, Welcome};
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -115,6 +115,22 @@ pub trait Control: MaybeSendSync {
     /// (the mock).
     fn binary(&self) -> BinaryStream {
         Box::pin(NoFrames)
+    }
+
+    /// Sends one binary frame to the engine: a device camera's picture or sound, on the
+    /// channel `camera.attach` gave this session (ADR-0283). It doesn't wait for the
+    /// engine to use it, and the engine never answers it; a frame for a feed that ended
+    /// is dropped.
+    ///
+    /// Fails with `invalid_argument` for a frame the engine never takes (another stream
+    /// kind, or too large). The default fails with `unsupported`: the session takes no
+    /// frames (the mock, and a remote client until its transport sends them).
+    fn send_binary(&self, frame: BinaryFrame) -> Result<(), ControlError> {
+        let _ = frame;
+        Err(ProtocolError::Unsupported {
+            call: "binary frames".into(),
+        }
+        .into())
     }
 }
 

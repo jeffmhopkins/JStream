@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Camera - JStream</title>
+<style nonce="{{__TRUNK NONCE__}}">
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #000; color: #f2f2f2; }
+  body { display: flex; flex-direction: column; }
+  video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }
+  .bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;
+         padding: 0.75rem max(0.75rem, env(safe-area-inset-right))
+                  max(0.75rem, env(safe-area-inset-bottom))
+                  max(0.75rem, env(safe-area-inset-left)); }
+  button { font: inherit; padding: 0.65rem 1.1rem; border-radius: 0.5rem;
+           border: 1px solid #555; background: #222; color: inherit; }
+  button.go { background: #c62828; border-color: #c62828; }
+  button:disabled { opacity: 0.5; }
+  #status { flex: 1 1 12rem; font-size: 0.95rem; }
+  #status.live::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem;
+                         border-radius: 50%; background: #e53935; margin-right: 0.4rem; }
+</style>
+</head>
+<body>
+<video id="view" autoplay playsinline muted></video>
+<div class="bar">
+  <button id="start" class="go" type="button">Start camera</button>
+  <button id="flip" type="button" disabled>Flip</button>
+  <button id="mic" type="button" disabled>Mute mic</button>
+  <span id="status" role="status">Tap Start camera to send this camera to JStream.</span>
+</div>
+<script nonce="{{__TRUNK NONCE__}}">
+"use strict";
+(function () {
+  // Filled in by the server: the protocol version it speaks.
+  var PROTOCOL = { major: 0, minor: Number("{{PROTOCOL_MINOR}}") };
+  var SOURCE = decodeURIComponent(location.pathname.split("/").pop() || "");
+  var KIND_VIDEO = 2, KIND_AUDIO = 3, CODEC_H264 = 1, FLAG_KEY = 1;
+  var RATE = 48000, BLOCK = 480; // 10 ms of sound per frame
+
+  var view = document.getElementById("view");
+  var startButton = document.getElementById("start");
+  var flipButton = document.getElementById("flip");
+  var micButton = document.getElementById("mic");
+  var status = document.getElementById("status");
+
+  var ws = null, channel = 0, format = null, stream = null, facing = "back";
+  var encoder = null, encoded = { w: 0, h: 0 }, forceKey = true, lastKey = 0;
+  var audio = null, micMuted = false, running = false, wakeLock = null;
+  var nextId = 1, pending = {}, retry = null;
+
+  function say(text, live) {
+    status.textContent = text;
+    status.className = live ? "live" : "";
+  }
+
+  function header(kind, codec, key, width, height, ptsUs, length) {
+    var buffer = new ArrayBuffer(32 + length);
+    var d = new DataView(buffer);
+    d.setUint8(0, 1);
+    d.setUint8(1, kind);
+    d.setUint8(2, codec);
+    d.setUint8(3, key ? FLAG_KEY : 0);
+    d.setUint32(4, channel, true);
+    d.setUint16(8, width, true);
+    d.setUint16(10, height, true);
+    d.setBigInt64(16, BigInt(Math.round(ptsUs)), true);
+    d.setBigUint64(24, 0n, true);
+    return buffer;
+  }
+
+  function call(action) {
+    return new Promise(function (resolve, reject) {
+      var id = "c" + nextId++;
+      pending[id] = { resolve: resolve, reject: reject };
+      ws.send(JSON.stringify({ type: "request", id: id,
+                               call: { kind: "action", action: action } }));
+    });
+  }
+
+  function connect() {
+    return new Promise(function (resolve, reject) {
+      var scheme = location.protocol === "https:" ? "wss://" : "ws://";
+      ws = new WebSocket(scheme + location.host + "/api/v1/ws", ["jstream"]);
+      ws.binaryType = "arraybuffer";
+      var welcomed = false;
+      ws.onopen = function () {
+        ws.send(JSON.stringify({ type: "hello", protocol: PROTOCOL,
+                                 client_name: "Phone camera" }));
+      };
+      ws.onmessage = function (message) {
+        if (typeof message.data !== "string") return;
+        var m = JSON.parse(message.data);
+        if (m.type === "welcome") { welcomed = true; resolve(); return; }
+        if (m.type === "response" && pending[m.id]) {
+          pending[m.id].resolve(m.result); delete pending[m.id]; return;
+        }
+        if (m.type === "error") {
+          var error = m.error || {};
+          if (m.id && pending[m.id]) { pending[m.id].reject(error); delete pending[m.id]; }
+          else if (!welcomed) reject(error);
+          return;
+        }
+        if (m.type === "event" && m.event) onEvent(m.event);
+      };
+      ws.onerror = function () { if (!welcomed) reject({ message: "JStream can't be reached." }); };
+      ws.onclose = function () {
+        if (!welcomed) { reject({ message: "JStream closed the connection." }); return; }
+        if (running) {
+          say("Connection lost. Reconnecting…");
+          stopSending();
+          retry = setTimeout(function () { begin(true); }, 2000);
+        }
+      };
+    });
+  }
+
+  function onEvent(event) {
+    if (event.channel !== channel) return;
+    if (event.type === "camera.keyframe") forceKey = true;
+    if (event.type === "camera.detached") {
+      running = false;
+      stopSending();
+      stopCamera();
+      say("Stopped: " + event.reason + ".");
+      startButton.textContent = "Start camera";
+      startButton.disabled = false;
+    }
+  }
+
+  function constraints() {
+    var video = {
+      facingMode: facing === "front" ? "user" : "environment",
+      width: { ideal: format.width }, height: { ideal: format.height },
+      frameRate: { ideal: format.fps }
+    };
+    var mic = format.microphone ? { channelCount: 1, sampleRate: RATE,
+                                    echoCancellation: false, noiseSuppression: false,
+                                    autoGainControl: false } : false;
+    return { video: video, audio: mic };
+  }
+
+  function codecFor(width, height) {
+    var rate = width * height * format.fps;
+    if (rate > 1920 * 1080 * 30) return "avc1.42E02A"; // level 4.2
+    if (rate > 1280 * 720 * 30) return "avc1.42E028";  // level 4.0
+    return "avc1.42E01F";                              // level 3.1
+  }
+
+  function configure(width, height) {
+    var config = { codec: codecFor(width, height), width: width, height: height,
+                   bitrate: format.bitrate_kbps * 1000, framerate: format.fps,
+                   latencyMode: "realtime", avc: { format: "annexb" } };
+    encoder.configure(config);
+    encoded = { w: width, h: height };
+    forceKey = true;
+  }
+
+  function startEncoder() {
+    encoder = new VideoEncoder({
+      output: function (chunk) {
+        if (!ws || ws.readyState !== 1) return;
+        var buffer = header(KIND_VIDEO, CODEC_H264, chunk.type === "key",
+                            encoded.w, encoded.h, chunk.timestamp, chunk.byteLength);
+        chunk.copyTo(new Uint8Array(buffer, 32));
+        ws.send(buffer);
+      },
+      error: function (error) { say("The encoder stopped: " + error.message); }
+    });
+    var tick = function () {
+      if (!running || !encoder) return;
+      if (view.readyState >= 2 && view.videoWidth > 0) {
+        var width = view.videoWidth & ~1, height = view.videoHeight & ~1;
+        if (width !== encoded.w || height !== encoded.h) configure(width, height);
+        // Over about 100 ms of unsent data, or a busy encoder: skip this picture and
+        // send a keyframe once there is room again.
+        var backlog = format.bitrate_kbps * 1000 / 8 / 10;
+        if (ws.bufferedAmount > backlog || encoder.encodeQueueSize > 2) {
+          forceKey = true;
+        } else {
+          var now = performance.now();
+          var key = forceKey || now - lastKey >= format.keyframe_ms;
+          var frame = new VideoFrame(view, { timestamp: now * 1000 });
+          encoder.encode(frame, { keyFrame: key });
+          frame.close();
+          if (key) { lastKey = now; forceKey = false; }
+        }
+      }
+      if (view.requestVideoFrameCallback) view.requestVideoFrameCallback(tick);
+      else setTimeout(tick, 1000 / format.fps);
+    };
+    tick();
+  }
+
+  function startAudio() {
+    var tracks = stream.getAudioTracks();
+    if (!tracks.length) return Promise.resolve();
+    var context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+    return context.audioWorklet.addModule("/camera-worklet.js").then(function () {
+      var input = context.createMediaStreamSource(new MediaStream([tracks[0]]));
+      var node = new AudioWorkletNode(context, "jstream-capture", { numberOfOutputs: 0 });
+      var block = new Int16Array(BLOCK), filled = 0;
+      var step = context.sampleRate / RATE, at = 0;
+      node.port.onmessage = function (message) {
+        var samples = message.data;
+        for (; at < samples.length; at += step) {
+          var s = micMuted ? 0 : samples[Math.floor(at)];
+          block[filled++] = Math.max(-32768, Math.min(32767, Math.round(s * 32767)));
+          if (filled === BLOCK) {
+            if (ws && ws.readyState === 1 && ws.bufferedAmount < 1 << 20) {
+              var buffer = header(KIND_AUDIO, 0, false, 1, 0,
+                                  context.currentTime * 1e6, BLOCK * 2);
+              new Int16Array(buffer, 32).set(block);
+              ws.send(buffer);
+            }
+            filled = 0;
+          }
+        }
+        at -= samples.length;
+      };
+      input.connect(node);
+      audio = context;
+      micButton.disabled = false;
+    });
+  }
+
+  function stopSending() {
+    if (encoder) { try { encoder.close(); } catch (e) { /* already closed */ } encoder = null; }
+    if (audio) { audio.close(); audio = null; }
+    encoded = { w: 0, h: 0 };
+  }
+
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null;
+    view.srcObject = null;
+    flipButton.disabled = true;
+    micButton.disabled = true;
+    if (wakeLock) { wakeLock.release(); wakeLock = null; }
+  }
+
+  function openCamera() {
+    return navigator.mediaDevices.getUserMedia(constraints()).then(function (s) {
+      stream = s;
+      view.srcObject = s;
+      flipButton.disabled = false;
+      return view.play().catch(function () {});
+    });
+  }
+
+  function begin(again) {
+    clearTimeout(retry);
+    say(again ? "Reconnecting…" : "Connecting to JStream…");
+    return connect().then(function () {
+      return call({ type: "camera.attach", source_id: SOURCE, audio_channels: 1 });
+    }).then(function (result) {
+      var answer = result && result.result;
+      channel = answer.channel;
+      format = answer.format;
+      if (!again) facing = format.facing;
+      running = true;
+      return stream ? null : openCamera();
+    }).then(function () {
+      startEncoder();
+      if (navigator.wakeLock && !wakeLock) {
+        navigator.wakeLock.request("screen").then(function (l) { wakeLock = l; }, function () {});
+      }
+      startButton.textContent = "Stop";
+      startButton.disabled = false;
+      say("Live: sending to JStream.", true);
+      return startAudio();
+    }).catch(function (error) {
+      var text = (error && (error.message || error.name)) || String(error);
+      if (running) { running = false; stopSending(); stopCamera(); }
+      if (ws) { ws.onclose = null; ws.close(); }
+      startButton.textContent = "Start camera";
+      startButton.disabled = false;
+      say("Couldn't start: " + text);
+    });
+  }
+
+  function end() {
+    running = false;
+    clearTimeout(retry);
+    if (ws && ws.readyState === 1) {
+      call({ type: "camera.detach", source_id: SOURCE }).catch(function () {});
+    }
+    stopSending();
+    stopCamera();
+    if (ws) { ws.onclose = null; ws.close(); ws = null; }
+    startButton.textContent = "Start camera";
+    say("Stopped.");
+  }
+
+  startButton.addEventListener("click", function () {
+    if (running) { end(); return; }
+    if (!window.isSecureContext || !navigator.mediaDevices) {
+      say("This page needs a secure (https) connection to use the camera.");
+      return;
+    }
+    if (!window.VideoEncoder) {
+      say("This browser can't encode video for JStream. Try a current Chrome or Safari.");
+      return;
+    }
+    startButton.disabled = true;
+    begin(false);
+  });
+
+  flipButton.addEventListener("click", function () {
+    facing = facing === "front" ? "back" : "front";
+    var old = stream;
+    stream = null;
+    if (old) old.getTracks().forEach(function (t) { t.stop(); });
+    openCamera().then(function () {
+      if (audio) { audio.close(); audio = null; startAudio(); }
+      forceKey = true;
+    }, function (error) { say("Couldn't switch cameras: " + error.message); });
+  });
+
+  micButton.addEventListener("click", function () {
+    micMuted = !micMuted;
+    micButton.textContent = micMuted ? "Unmute mic" : "Mute mic";
+  });
+
+  if (!SOURCE) say("This link names no camera source.");
+})();
+</script>
+</body>
+</html>

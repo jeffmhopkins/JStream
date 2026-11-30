@@ -5017,6 +5017,107 @@ source: crates/jstream-core/src/kinds.rs
     ]
   },
   {
+    "kind_id": "remote_camera",
+    "category": "source",
+    "name": "Phone camera",
+    "version": 1,
+    "video": true,
+    "audio": true,
+    "params": [
+      {
+        "id": "resolution",
+        "type": "enum",
+        "options": [
+          {
+            "value": "480p",
+            "label": "854 × 480"
+          },
+          {
+            "value": "720p",
+            "label": "1280 × 720"
+          },
+          {
+            "value": "1080p",
+            "label": "1920 × 1080"
+          }
+        ],
+        "default": "720p",
+        "label": "Resolution",
+        "description": "The picture size the device is asked to send, for the device held sideways; held upright it sends the picture turned. A device that can't capture it sends the nearest size it can. Applies the next time a device connects.",
+        "group": "Camera",
+        "live": true
+      },
+      {
+        "id": "fps",
+        "type": "enum",
+        "options": [
+          {
+            "value": "15",
+            "label": "15 fps"
+          },
+          {
+            "value": "24",
+            "label": "24 fps"
+          },
+          {
+            "value": "30",
+            "label": "30 fps"
+          },
+          {
+            "value": "60",
+            "label": "60 fps"
+          }
+        ],
+        "default": "30",
+        "label": "Frame rate",
+        "description": "The frames per second the device is asked to send. Applies the next time a device connects.",
+        "group": "Camera",
+        "live": true
+      },
+      {
+        "id": "bitrate_kbps",
+        "type": "int",
+        "min": 300,
+        "max": 20000,
+        "step": 100,
+        "unit": "kbit/s",
+        "default": 4000,
+        "label": "Bit rate",
+        "description": "The video bit rate the device encodes at. Higher looks better and needs a steadier Wi-Fi connection. Applies the next time a device connects.",
+        "group": "Camera",
+        "live": true
+      },
+      {
+        "id": "camera",
+        "type": "enum",
+        "options": [
+          {
+            "value": "back",
+            "label": "Back"
+          },
+          {
+            "value": "front",
+            "label": "Front"
+          }
+        ],
+        "default": "back",
+        "label": "Camera",
+        "description": "Which of the device's cameras the page starts with. The page can switch cameras while it sends.",
+        "group": "Camera",
+        "live": true
+      },
+      {
+        "id": "microphone",
+        "type": "bool",
+        "default": true,
+        "label": "Send microphone",
+        "description": "Whether the device sends its microphone's sound. Off, the device never asks for the microphone.",
+        "group": "Camera",
+        "live": true
+      }
+    ]
+  },
+  {
     "kind_id": "rounded_corners",
     "category": "video_filter",
     "name": "Rounded corners",

@@ -1210,6 +1210,12 @@ The wire format, versioning, error codes and compatibility policy are designed i
   (LUFS). Loudness is computed only for the master bus and for subscribed buses and
   sources. Integrated loudness is reset by the action `audio.reset_loudness`. A
   snapshot is the `video.snapshot` query's PNG, in the JSON result, not a binary frame.
+  The one stream the other way is a phone's camera (0.206,
+  [ADR-0283](adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+  after `camera.attach` gives it a channel, a paired device sends a `remote_camera`
+  source its H.264 pictures and 48 kHz PCM sound as `camera_video` and `camera_audio`
+  frames of the same layout (`Control::send_binary`), which the engine decodes with the
+  OS decoder; `camera.keyframe` asks it for a keyframe and `camera.detached` ends it.
 - **Schema:** the JSON Schema is generated from the Rust types, and its snapshot is
   the API review ([R-TEST-002](RULES.md#R-TEST-002)).
 - **Transport:** the `Control` trait is implemented in-process by core
@@ -1267,7 +1273,11 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   Cisco's OpenH264 downloads only when a person asks, after seeing Cisco's licence
   ([ADR-0140](adr/0140-source-types-and-decoding-scope-v3.md)). And for the `agent.*`
   ops and events: the person, not another agent, lets a new agent in
-  ([ADR-0131](adr/0131-ask-before-a-new-agent-connects.md)). The `pack.*` ops are not
+  ([ADR-0131](adr/0131-ask-before-a-new-agent-connects.md)). And for the `camera.*`
+  ops and events: a person's phone feeds a `remote_camera` source over its own
+  connection, which MCP's binary-less sessions can't
+  ([ADR-0283](adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+  The `pack.*` ops are not
   held back: an agent may write, read and delete an effect pack's WGSL
   ([ADR-0097](adr/0097-agents-write-effect-packs.md)), and `pack.list` shows a person
   which client last wrote each.

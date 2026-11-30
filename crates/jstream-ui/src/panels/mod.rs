@@ -43,6 +43,7 @@ pub mod motion;
 pub mod mute_keys;
 pub mod number;
 pub mod outputs;
+pub mod phone_camera;
 pub mod properties;
 pub mod ptz;
 pub mod scene_properties;

@@ -27,6 +27,7 @@ mod page_api;
 mod preview;
 mod projects;
 mod ptz;
+mod remote_camera;
 mod rendering;
 mod sequences;
 mod show_scene;

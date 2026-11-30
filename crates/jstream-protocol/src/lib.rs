@@ -11,6 +11,7 @@ mod activity;
 mod agent;
 mod audio;
 mod binding;
+mod camera;
 mod camera_aim;
 mod camera_motion;
 mod channel;
@@ -68,6 +69,7 @@ pub use binding::{
     Binding, DataOn, MAX_DATA_VALUE_LEN, MAX_INPUT_NAME_LEN, MAX_VALUE_BINDINGS, MidiControlInfo,
     MidiNoteInfo, PtzAxis, Trigger, ValueBinding, ValueTarget,
 };
+pub use camera::{CAMERA_AUDIO_RATE, CameraFacing, CameraFormat, MAX_CAMERA_FRAME_BYTES};
 pub use camera_aim::{
     CameraAim, CameraAimInfo, MAX_AIM_PAN_DEG, MAX_AIM_TILT_DEG, MAX_AIM_ZOOM, camera_aim_check,
     camera_aim_scene,

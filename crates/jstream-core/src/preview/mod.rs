@@ -361,6 +361,9 @@ pub(crate) struct Opening {
 pub(crate) struct SessionPreviews {
     binary: Mutex<Option<Sink>>,
     streams: Mutex<BTreeMap<u32, Arc<PreviewStream>>>,
+    /// The device cameras this session feeds (ADR-0283): the other way along the
+    /// binary channel.
+    pub(crate) cameras: crate::cameras::SessionCameras,
 }
 
 impl SessionPreviews {
@@ -861,6 +864,8 @@ pub(crate) struct PreviewCapture {
     pub(crate) stage: Option<StageOpener>,
     /// The engine's GPU context, which the hub's compositor opens on.
     pub(crate) gpu: Arc<SharedGpu>,
+    /// The device cameras `remote_camera` sources show (ADR-0283).
+    pub(crate) cameras: Arc<crate::cameras::Cameras>,
 }
 
 /// Gives the hub the program stage to draw the program on (ADR-0117 §6): the running one,
@@ -1700,6 +1705,7 @@ impl PreviewCapture {
                 devices: Arc::clone(&self.devices),
                 gpu_devices: None,
                 codecs: Arc::clone(&self.codecs),
+                cameras: Arc::clone(&self.cameras),
             },
             self.clock,
             sizes,

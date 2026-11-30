@@ -476,6 +476,29 @@ pub enum Event {
     /// so no `rev`. A client that shows them reads `jtunnel.senders` again.
     #[serde(rename = "jtunnel.senders_changed")]
     JtunnelSendersChanged {},
+    /// A `remote_camera` source's feed should send a keyframe next (0.206, ADR-0283):
+    /// the engine couldn't decode what it got, or its first picture is still to come.
+    /// The device that feeds `channel` encodes its next picture as a keyframe; every
+    /// other client ignores it. Runtime state, so no `rev`.
+    #[serde(rename = "camera.keyframe")]
+    CameraKeyframe {
+        /// The source.
+        source_id: crate::SourceId,
+        /// The feed's channel, as `camera.attach` gave it.
+        channel: u32,
+    },
+    /// A `remote_camera` source's feed ended (0.206, ADR-0283): another session took
+    /// it over, the session detached, or the source was deleted. The device that fed
+    /// `channel` stops sending and says why. Runtime state, so no `rev`.
+    #[serde(rename = "camera.detached")]
+    CameraDetached {
+        /// The source.
+        source_id: crate::SourceId,
+        /// The feed's channel, as `camera.attach` gave it.
+        channel: u32,
+        /// Why it ended, for a person to read.
+        reason: String,
+    },
     /// An event this version of the protocol doesn't know. Never sent; produced only when
     /// parsing an event from a newer server.
     #[serde(other)]
@@ -517,6 +540,8 @@ impl Event {
             Event::PairingAsked { .. } => Some("pairing.asked"),
             Event::PairingAskEnded { .. } => Some("pairing.ask_ended"),
             Event::JtunnelSendersChanged {} => Some("jtunnel.senders_changed"),
+            Event::CameraKeyframe { .. } => Some("camera.keyframe"),
+            Event::CameraDetached { .. } => Some("camera.detached"),
             Event::Unknown => None,
         }
     }

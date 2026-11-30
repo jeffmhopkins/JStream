@@ -1777,6 +1777,31 @@ pub enum Action {
         /// The channel the stream was opened on.
         channel: u32,
     },
+    /// Feeds a `remote_camera` source from this session (ADR-0283): the engine answers
+    /// with a channel (a `result` of type `camera.attach`), and the session then sends
+    /// the device's pictures and sound as binary frames on it, of the `camera_video` and
+    /// `camera_audio` stream kinds. One session feeds a source at a time: a later
+    /// attach takes over, and the engine ends the earlier one's feed with a
+    /// `camera.detached` event. The feed ends when the session closes, with
+    /// `camera.detach`, or when the source is deleted. Serves only the session that
+    /// sends it, and can't be bound to a hotkey. Fails with `not_found` for a source
+    /// the collection doesn't have, and `invalid_argument` on `source_id` for one of
+    /// another kind, or on `audio_channels` past 2.
+    #[serde(rename = "camera.attach")]
+    CameraAttach {
+        /// The `remote_camera` source to feed.
+        source_id: SourceId,
+        /// How many channels the sound it sends has: 0 (no sound), 1 or 2.
+        #[serde(default)]
+        audio_channels: u8,
+    },
+    /// Ends this session's feed of a `remote_camera` source (ADR-0283). Succeeds when
+    /// the session doesn't feed it.
+    #[serde(rename = "camera.detach")]
+    CameraDetach {
+        /// The source the session feeds.
+        source_id: SourceId,
+    },
     /// Reports what one of this session's views of preview streams has done since it
     /// opened (0.103, ADR-0132): a client that shows preview pictures (a canvas, a
     /// projector) sends it about once a second while its counts change, so
@@ -2714,6 +2739,8 @@ impl Action {
             Action::PreviewUnsubscribe { .. } => "preview.unsubscribe",
             Action::PreviewShow { .. } => "preview.show",
             Action::PreviewRequestKeyframe { .. } => "preview.request_keyframe",
+            Action::CameraAttach { .. } => "camera.attach",
+            Action::CameraDetach { .. } => "camera.detach",
             Action::PreviewReport { .. } => "preview.report",
             Action::SceneSwitch { .. } => "scene.switch",
             Action::SceneSwitchAndWatch { .. } => "scene.switch_and_watch",
@@ -2857,6 +2884,8 @@ impl Action {
                 vec![(EntityKind::Channel, channel_id.as_str())]
             }
             Action::SourceRestart { source_id }
+            | Action::CameraAttach { source_id, .. }
+            | Action::CameraDetach { source_id }
             | Action::SourceSeek { source_id, .. }
             | Action::SourceMute { source_id, .. } => {
                 vec![(EntityKind::Source, source_id.as_str())]
@@ -2947,6 +2976,11 @@ impl Action {
             | Action::PreviewReport { .. } => Some((
                 "type",
                 "a preview action can't be bound: it serves only the session that sends it",
+            )),
+            Action::CameraAttach { .. } | Action::CameraDetach { .. } => Some((
+                "type",
+                "a camera feed can't be bound: it serves only the session that sends it \
+                 (ADR-0283)",
             )),
             Action::SceneSwitchAndWatch { .. } => Some((
                 "type",
@@ -3116,7 +3150,9 @@ impl Action {
     pub fn takes_steps(&self) -> bool {
         match self {
             Action::SceneZoomCamera { .. } => true,
-            Action::ClockHold
+            Action::CameraAttach { .. }
+            | Action::CameraDetach { .. }
+            | Action::ClockHold
             | Action::ClockStep { .. }
             | Action::ClockRelease
             | Action::ShowPlay { .. }

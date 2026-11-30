@@ -18,7 +18,8 @@ depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-mcp"]
 The MCP server: it gives AI agents full control of JStream through the Model Context
 Protocol ([ADR-0006](../../docs/adr/0006-mcp-full-access.md)), except YouTube's account
 features, which are for people, through the UI (ADR-0058 §3), installing and
-granting plugins (ADR-0069 G1), and downloading codecs (ADR-0140). It is written against
+granting plugins (ADR-0069 G1), downloading codecs (ADR-0140), and a phone's camera
+(ADR-0283), which only the phone's own connection feeds. It is written against
 `dyn Control` and `jstream-protocol` only, never the engine
 ([R-ARCH-003](../../docs/RULES.md#R-ARCH-003)): the host hands it a session, in process
 or over the WebSocket API. Layer 3: it builds on `jstream-control` (layer 2) and needs no
@@ -34,7 +35,8 @@ Contents (a first cut; [Design](#design) explains the choices):
   live), then the design guidance in `design.rs`. A `video.snapshot`, `video.frames` or `scene.switch_and_watch` result leads with
   an image content block, the only place its PNG appears (`IMAGE_RESULTS`).
 - **Tools** (`tools.rs`): the tool table, generated from `jstream_protocol::json_schema()`,
-  less the people-only `youtube.*`, `plugin.*`, `effect.*`, `codec.*` and `agent.*` ops
+  less the people-only `youtube.*`, `plugin.*`, `effect.*`, `codec.*`, `agent.*` and
+  `camera.*` ops
   (`PEOPLE_ONLY`) and the deprecated
   `privacy.*` ops (`DEPRECATED`), each with its MCP annotations
   (`OPEN_WORLD` names the group tools that reach outside JStream, `output`, `ptz` and `source`;
@@ -90,6 +92,12 @@ not another agent, lets a new agent in
 ([ADR-0131](../../docs/adr/0131-ask-before-a-new-agent-connects.md)). While the person
 is being asked, a tool call's `hello` times out as any slow one does, and its error says
 the person may be being asked; the next call waits on the same request.
+So are the `camera.*` ops and events (`camera.attach`, `camera.detach`,
+`camera.keyframe`, `camera.detached`): a person's phone sends its camera to a
+`remote_camera` source over its own connection
+([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)),
+MCP has no binary channel to send frames on, and an agent attaching would only cut the
+phone off.
 The `pack` tool, by contrast, reaches agents (`pack.write`, `pack.delete`, `pack.list`, `pack.read`,
 [ADR-0097](../../docs/adr/0097-agents-write-effect-packs.md)): an agent may write the
 WGSL of an effect pack, which loads at once, and `pack.list` names the client that
@@ -501,8 +509,9 @@ event's, in place, when no read has returned that event yet, only `live.changed`
 follow it, and none of those sets a parameter the newer one sets. The merged event keeps
 its `seq`, so the numbers stay contiguous, `dropped` stays exact, nothing a reader has
 seen changes, and every value keeps its order. An unread drag holds one buffered event.
-`youtube.*` and `plugin.*` events are dropped as they arrive and take no `seq`: YouTube
-and plugins are for people (ADR-0058 §3, ADR-0069). A read drains
+The events of the people-only nouns (`youtube.*`, `plugin.*`, `camera.*` and the
+others in `PEOPLE_ONLY`) are dropped as they arrive and take no `seq`: YouTube, plugins
+and a phone's camera are for people (ADR-0058 §3, ADR-0069, ADR-0283). A read drains
 the subscription first, under the same lock, so it sees every event already delivered,
 then returns at most `PAGE_SIZE` events after `after`:
 

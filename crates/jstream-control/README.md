@@ -24,8 +24,8 @@ needs no async runtime from its callers (the native WebSocket client runs its ow
 the browser one runs on the page's event loop).
 
 Contents (a first cut; [Design](#design) explains the choices):
-- **The trait** (`control.rs`): `Control` with `hello`, `call`, `events` and
-  `binary`, and the `BoxFuture`, `EventStream`, `BinaryStream` and `MaybeSendSync`
+- **The trait** (`control.rs`): `Control` with `hello`, `call`, `events`, `binary`
+  and `send_binary`, and the `BoxFuture`, `EventStream`, `BinaryStream` and `MaybeSendSync`
   types that keep it dyn-compatible.
 - **Errors** (`error.rs`): `ControlError`, a `thiserror` enum: the engine's `WireError`,
   or a lost connection.
@@ -76,6 +76,14 @@ envelope ([jstream-protocol › Design](../jstream-protocol/README.md#design)):
   that falls behind loses frames up to the next keyframe (`KeyframeGate`), so what it
   reads decodes. The default implementation is a stream that ends at once, for an
   implementation with no binary channel (the mock, MCP).
+- `send_binary(frame)`: one binary frame from the client to the engine, a phone's camera
+  picture or sound for a `remote_camera` source (protocol 0.206,
+  [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+  It answers at once and never waits on a decoder: a refused frame (an unknown kind, a
+  codec or size the engine refuses) is an error, and one on a channel the session
+  doesn't feed is dropped. The default is `unsupported`, for an implementation with no
+  binary channel; the mock and `WsControl` keep it (the phone's page sends its frames
+  from its own script, not through this crate).
 
 Every method takes `&self`, so a session can be shared as `Arc<dyn Control>` with
 several calls in flight.
