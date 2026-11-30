@@ -1179,7 +1179,7 @@ stamp = { hash = "b3:7e1c40f2bf347e19", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:25d0fee674784732", by = "agent:claude-settings", note = "Re-read after #1229 build A: agent approval (ADR-0131), placeholder protocol 0.107: agent.* events/actions/query, not_allowed, EntityKind::Approval; jstream-server Approvals holds a control-token hello per session, ui_token credential, approvals file, non-blocking hello in session.rs, agent.* people-only in MCP; holds (edited where it lists commands, events, errors, versions, server parts or gate credentials) | merge: Merged wave/alpha5 (#1288 CLAP scan 0.106, #1332 kinds.changed 0.107, #1396 camera controls, #1343/#1399/#1402 wheel chords, #1336 views, #1313 slow-effect quarantine, #1298 blend modes, network listener). Agent approval is protocol 0.108 in the bullet; the wave's 0.100 to 0.107 entries unchanged. | kept from the merged side: #1129: transport bullet now says the host listener is plain ws:// and the opt-in network listener is TLS-only, fingerprint-trusted, device tokens only; no protocol message or version changed" }
 
 ["ARCH#protocol"."file:crates/jstream-server/src/gate.rs"]
-stamp = { hash = "b3:f88ac19478dd3d80", by = "agent:claude", note = "Re-read the pairing and network listener paragraphs: pairing over the TLS listener and the five-attempt sharing are unchanged by the runtime switch; nothing says it applies at start." }
+stamp = { hash = "b3:916d1b834ab0f799", by = "agent:claude", note = "Re-read after gate.rs's WebSocket Origin rule; the protocol section's gate text names Host, Origin and the token and still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-server/src/identity.rs"]
 stamp = { hash = "b3:ac0ebfc741a0c75a", by = "agent:claude", note = "#1129: transport bullet now says the host listener is plain ws:// and the opt-in network listener is TLS-only, fingerprint-trusted, device tokens only; no protocol message or version changed" }
@@ -1218,7 +1218,7 @@ stamp = { hash = "b3:cb9a2100e34d5ac8", by = "agent:claude", note = "Added the p
 stamp = { hash = "b3:5f87a0e875b31b74", by = "agent:claude", note = "switch.rs internal change only; protocol bullet unaffected" }
 
 ["ARCH#protocol"."file:crates/jstream-server/src/tests.rs"]
-stamp = { hash = "b3:3d7d1d9e2d0dc8cc", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:90e4157a88e9e0b8", by = "agent:claude", note = "Re-read after gate.rs's WebSocket Origin rule; the protocol section's gate text names Host, Origin and the token and still holds" }
 
 ["ARCH#protocol"."file:crates/jstream-server/src/tests/network.rs"]
 stamp = { hash = "b3:2ab686624ecd524c", by = "agent:claude", note = "Added the phone camera's client-to-engine binary stream (camera.attach, camera_video and camera_audio frames via Control::send_binary, camera.keyframe and camera.detached, 0.206); envelope, limits and transport text still hold." }
@@ -2853,7 +2853,7 @@ stamp = { hash = "b3:013007569713b06c", by = "agent:claude", note = "re-read: th
 stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in full after the train merge. Its stale inputs were core's audit-log and logging sections (mute sentences, MIDI binding debug log), which change nothing it says; its option list names --jtunnel-midi and --ptz-camera, both parsed in args.rs." }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-server/README.md#design"]
-stamp = { hash = "b3:a7afb1d1d435f77a", by = "agent:claude", note = "Re-read after the server design's camera page gained its 16x16 and encoder-restart sentence; the daemon's design doesn't describe the camera page and holds" }
+stamp = { hash = "b3:2f5969e44a8c16dc", by = "agent:claude", note = "Re-read after the server design's cookie paragraph gained ADR-0285's WebSocket rule; the daemon's design doesn't restate the cookie rules" }
 
 ["CRATE-jstream-daemon#design"."dep:docs/ARCHITECTURE.md#persistence"]
 stamp = { hash = "b3:fa9a41e32d4e3947", by = "agent:merge-train", note = "Train (#1879, #1876, #1878, #1912): re-read; core snapshots and ARCH persistence changed only by the model limits, the post pass defaults and ADR-0264 links; the daemon's rendering.json and priming design holds. | merge: main's #1920 changed core Snapshots and ARCH Persistence only by the default audio sources and collection version 25; the daemon's rendering.json, priming and wiring are unaffected. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds | kept from the merged side: Core README snapshots change only drops the implicit-default-input wording; the daemon's design text does not describe default audio inputs." }
@@ -6873,7 +6873,7 @@ stamp = { hash = "b3:e2b28a2df72d9e17" }
 stamp = { hash = "b3:9e59993b97678055", by = "agent:claude", note = "Re-read after merging main into #1895: the compact goldens' measured means and p99s and the allocator-report memory test (allocated in tests.rs) still describe tests/minified.rs and tests.rs; render tests pass locally (511 before this merge)." }
 
 ["CRATE-jstream-server#design"."body"]
-stamp = { hash = "b3:a7afb1d1d435f77a", by = "agent:claude", note = "Re-read: The camera page now says it encodes nothing under 16 by 16 and restarts a failed encoder; the gate text is unchanged" }
+stamp = { hash = "b3:2f5969e44a8c16dc", by = "agent:claude", note = "Edited the device cookie paragraph: a WebSocket handshake without Sec-Fetch-Site passes on an Origin exactly the listener's own, never an extra (ADR-0285); other requests unchanged" }
 
 ["CRATE-jstream-server#design"."dep:crates/jstream-control/README.md#design"]
 stamp = { hash = "b3:78965e1a312c150a", by = "agent:claude", note = "Added the camera page subsection (token-gated, the 401 linking to /pair?next for an unpaired browser, the ID rule, the page and worklet), binary messages as camera frames, the pair page's next and fragment code, and the UI fallback's excluded paths; checked against camera_page.rs, session.rs, pair.html and the network test. | merge: Main's merge train #1919 (protocol 0.209: object_poses, model load limits, preview.set_view, post-process AA) merged in; re-read: server camera ingest unaffected by main's changes; holds | merge: Main's #1936 (Cast output: OutputKind::Cast, cast.devices, cast.devices_changed, protocol 0.210) merged in; the camera moved to 0.211; re-read: server camera text holds | merge: Main's #1886 (model_compress_textures, ADR-0269, protocol 0.211) merged in; the camera moved to 0.212; re-read: server camera text holds | merge: Main's #1895 (compact_textures, ADR-0270, protocol 0.212) and #1938 (ADR-0286) merged in; the camera moved to 0.213; re-read: server camera text holds | kept from the merged side: Train (#1879, #1876, #1878, #1912): re-read; ARCH#protocol and jstream-control's design changed only by new fields, preview.set_view and the mock's refusals; the server's transport and auth design holds. | kept from the merged side: This PR: control#design adds the mock's rendering refusals and ARCH#protocol names 0.209; the server's design is unaffected. | merge: control#design gains #1877's with_load_error note; the server's design is unaffected. | kept from the merged side: re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds | kept from the merged side: The server's MCP transport and sessions are unchanged; the control mock's new builder doesn't change what the server relies on. | merge: re-read with main's #1861 lines (CLI prints recording to <file>, recordings folder and output.state_changed's file; the mock reports no recording_file): beside this PR's source sizes command and with_load_error | kept from the merged side: Re-read against the control and protocol changes: the server forwards cast.devices and its event like any query and event; nothing to change. | merge: Merged main: the control and protocol inputs changed by additions only; the server's forwarding is unchanged." }
@@ -6924,7 +6924,7 @@ stamp = { hash = "b3:7e1c40f2bf347e19", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:25d0fee674784732", by = "agent:claude-settings", note = "This branch adds agent approval (ADR-0131) at 0.108. After merging wave/alpha5's network listener, the gate refuses the host UI's token there like the control token (README updated, new network test); the approval, configuration and token-file entries sit beside the wave's network listener and certificate entries. | kept from the merged side: #1129: new 'The network listener' subsection matches network.rs, identity.rs, gate.rs network side and lib.rs accessors; pairing code limits (5 per peer IPv4 or IPv6 /64, 64 network-wide, 429) match devices.rs and pair.rs; pairing page text matches pair.html (ADR-0130)" }
 
 ["CRATE-jstream-server#design"."file:crates/jstream-server/src/gate.rs"]
-stamp = { hash = "b3:f88ac19478dd3d80", by = "agent:claude", note = "Added 'Opened and closed while it runs' (NetworkSwitch open/close/set_announce, per-request NetworkState, sessions ending with 1001, router dropped at end), pairing while the listener is open, NetworkInfo, and announce through the served listener." }
+stamp = { hash = "b3:916d1b834ab0f799", by = "agent:claude", note = "Edited the device cookie paragraph: a WebSocket handshake without Sec-Fetch-Site passes on an Origin exactly the listener's own, never an extra (ADR-0285); other requests unchanged" }
 
 ["CRATE-jstream-server#design"."file:crates/jstream-server/src/identity.rs"]
 stamp = { hash = "b3:ac0ebfc741a0c75a", by = "agent:claude", note = "#1129: new 'The network listener' subsection matches network.rs, identity.rs, gate.rs network side and lib.rs accessors; pairing code limits (5 per peer IPv4 or IPv6 /64, 64 network-wide, 429) match devices.rs and pair.rs; pairing page text matches pair.html (ADR-0130)" }
@@ -6963,7 +6963,7 @@ stamp = { hash = "b3:cb9a2100e34d5ac8", by = "agent:claude", note = "Added the c
 stamp = { hash = "b3:5f87a0e875b31b74", by = "agent:claude", note = "switch behaviour as described still holds; info() no longer reads None spuriously (CI flake in tests::network on #1803)" }
 
 ["CRATE-jstream-server#design"."file:crates/jstream-server/src/tests.rs"]
-stamp = { hash = "b3:3d7d1d9e2d0dc8cc", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:90e4157a88e9e0b8", by = "agent:claude", note = "Edited the device cookie paragraph: a WebSocket handshake without Sec-Fetch-Site passes on an Origin exactly the listener's own, never an extra (ADR-0285); other requests unchanged" }
 
 ["CRATE-jstream-server#design"."file:crates/jstream-server/src/tests/network.rs"]
 stamp = { hash = "b3:2ab686624ecd524c", by = "agent:claude", note = "Added the camera page subsection (token-gated, the 401 linking to /pair?next for an unpaired browser, the ID rule, the page and worklet), binary messages as camera frames, the pair page's next and fragment code, and the UI fallback's excluded paths; checked against camera_page.rs, session.rs, pair.html and the network test." }
@@ -7017,7 +7017,7 @@ stamp = { hash = "b3:7e1c40f2bf347e19", by = "agent:claude@session_01K4N6DrL8C1K
 stamp = { hash = "b3:25d0fee674784732", by = "agent:claude-settings", note = "This branch adds agent approval (ADR-0131: approvals.rs, the UI token, held hello, agent.* answered in Admitted) at protocol 0.108. Merging wave/alpha5 brought the network listener (ADR-0104); Served now carries its network access, and the gate refuses the host UI's token on the network listener as it does the control token, which the README now says and the_network_listener_refuses_the_host_uis_token tests. | kept from the merged side: #1129: contents list adds network.rs and identity.rs under the tls feature and the network field of ServerConfig; ServerConfig::tls now described as the host listener's test switch, the network listener always TLS" }
 
 ["CRATE-jstream-server#purpose"."file:crates/jstream-server/src/gate.rs"]
-stamp = { hash = "b3:f88ac19478dd3d80", by = "agent:claude", note = "Added the network switch module (switch.rs, network_state.rs, ADR-0234); announce.rs now stops on a future, the rest holds." }
+stamp = { hash = "b3:916d1b834ab0f799", by = "agent:claude", note = "Re-read after the gate's WebSocket Origin rule (ADR-0285) and its tests; the purpose names the gate generally and holds" }
 
 ["CRATE-jstream-server#purpose"."file:crates/jstream-server/src/identity.rs"]
 stamp = { hash = "b3:ac0ebfc741a0c75a", by = "agent:claude", note = "#1129: contents list adds network.rs and identity.rs under the tls feature and the network field of ServerConfig; ServerConfig::tls now described as the host listener's test switch, the network listener always TLS" }
@@ -7056,7 +7056,7 @@ stamp = { hash = "b3:cb9a2100e34d5ac8", by = "agent:claude", note = "Contents li
 stamp = { hash = "b3:5f87a0e875b31b74", by = "agent:claude", note = "switch.rs: NetworkSwitch::info now reads a separately kept snapshot instead of try_lock on the open mutex, so it never reports closed while a switch or serving's start holds the lock; contents unchanged" }
 
 ["CRATE-jstream-server#purpose"."file:crates/jstream-server/src/tests.rs"]
-stamp = { hash = "b3:3d7d1d9e2d0dc8cc", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:90e4157a88e9e0b8", by = "agent:claude", note = "Re-read after the gate's WebSocket Origin rule (ADR-0285) and its tests; the purpose names the gate generally and holds" }
 
 ["CRATE-jstream-server#purpose"."file:crates/jstream-server/src/tests/network.rs"]
 stamp = { hash = "b3:2ab686624ecd524c", by = "agent:claude", note = "Contents list the camera page module (camera_page.rs, camera.html, camera-worklet.js) and camera_link." }
@@ -9327,7 +9327,7 @@ stamp = { hash = "b3:5589512627cd6206", by = "agent:claude", note = "Its depende
 stamp = { hash = "b3:857e4bbed1d60fe8", by = "agent:claude", note = "Daemon usage only gained the heap-stats build's JSTREAM_HEAP_STATS note; no option or startup line these steps use changed" }
 
 ["RUNBOOK-GO-LIVE#steps"."dep:crates/jstream-server/README.md#design"]
-stamp = { hash = "b3:a7afb1d1d435f77a", by = "agent:claude", note = "Re-read after the server design's camera page encoder sentence; the go-live steps don't involve the camera page and hold" }
+stamp = { hash = "b3:2f5969e44a8c16dc", by = "agent:claude", note = "Re-read after the server design's cookie paragraph change; the go-live steps don't depend on Sec-Fetch-Site" }
 
 ["RUNBOOK-LINUX-TESTING#script"."body"]
 stamp = { hash = "b3:956a50f6752c97f7", by = "agent:claude-ci-load", note = "linux-install.yml's jobs now run only on main and on ready PRs into main (ADR-0231); the paths list and the lint/ubuntu/fedora steps are unchanged, and the paragraph on when the workflow runs now says so" }
@@ -9612,7 +9612,7 @@ stamp = { hash = "b3:d9c7698aeaa621e4", by = "agent:claude", note = "ADR-0098 co
 stamp = { hash = "b3:750a8fe4bc845cdf", by = "agent:claude-settings", note = "Re-read after #1229 build A: agent approval (ADR-0131), placeholder protocol 0.107: agent.* events/actions/query, not_allowed, EntityKind::Approval; jstream-server Approvals holds a control-token hello per session, ui_token credential, approvals file, non-blocking hello in session.rs, agent.* people-only in MCP; holds (edited where it lists commands, events, errors, versions, people-only MCP nouns, server parts or gate credentials) | merge: Merged wave/alpha5 (#1335 sync: main's #1280, #1283, #1289, #1304, #1314, #1315, plus #1284, #1329): ADR-0131 (#1304) now exists in the branch; re-read it, and the section's notice-not-a-control, two-minute timeout and approved-list file match the ADR" }
 
 ["THREAT-MODEL#pairing"."body"]
-stamp = { hash = "b3:abd6c95a791724c2", by = "agent:claude", note = "Added the accepted phone-camera paragraph (ADR-0283): full device power, the code in the QR fragment, next limited to /camera/<id>, the 401 for unpaired requests, bounded camera frames, OS decoders only, no MCP tool; the rest of the section holds." }
+stamp = { hash = "b3:5bb3cde935d65579", by = "agent:claude", note = "Edited: the cookie's refusal now names ADR-0285's WebSocket case (no Sec-Fetch-Site, Origin exactly the listener's own)" }
 
 ["THREAT-MODEL#pairing"."dep:docs/adr/0044-pairing-remote-browsers.md"]
 stamp = { hash = "b3:5670e6a5758601b2" }
@@ -9639,7 +9639,7 @@ stamp = { hash = "b3:a353630c6740e211", by = "agent:claude", note = "asks.rs bac
 stamp = { hash = "b3:09820a94bf06514c", by = "agent:claude", note = "new Accepted paragraph for ADR-0235: who can ask, limits (4, one per address, 2 min), TOFU, name as data, logging; asks.rs covered" }
 
 ["THREAT-MODEL#pairing"."file:crates/jstream-server/src/gate.rs"]
-stamp = { hash = "b3:f88ac19478dd3d80", by = "agent:claude", note = "Re-read against the gate and admitted changes: device tokens are accepted while the network listener is open or pairing is on, still only on loopback or TLS; the code's attempts and the mDNS paragraph hold." }
+stamp = { hash = "b3:916d1b834ab0f799", by = "agent:claude", note = "Edited: the cookie's refusal now names ADR-0285's WebSocket case (no Sec-Fetch-Site, Origin exactly the listener's own)" }
 
 ["THREAT-MODEL#pairing"."file:crates/jstream-server/src/pair.rs"]
 stamp = { hash = "b3:572ddd32091df276", by = "agent:claude", note = "asks.rs back in covers (governance note in the PR); ask ends on listener close so nothing pairs after access is turned off; per-address limit canonical" }
@@ -9696,7 +9696,7 @@ stamp = { hash = "b3:e0d04721d92d9a3a", by = "agent:claude", note = "Adds the de
 stamp = { hash = "b3:7ebacb8e5168f3cc", by = "agent:claude", note = "config.rs pairing doc now says it pairs while the listener is open (ADR-0234), matching the section" }
 
 ["THREAT-MODEL#server"."file:crates/jstream-server/src/gate.rs"]
-stamp = { hash = "b3:f88ac19478dd3d80", by = "agent:claude", note = "Network access: turning it off now closes the listener at once and ends the sessions admitted on it (ADR-0234); paired devices aren't revoked; the TLS/certificate/gate bullets are unchanged." }
+stamp = { hash = "b3:916d1b834ab0f799", by = "agent:claude", note = "Re-read after gate.rs admits a cookie WebSocket handshake by its own Origin (ADR-0285); the control server section's Host/Origin/token text holds" }
 
 ["THREAT-MODEL#server"."file:crates/jstream-server/src/identity.rs"]
 stamp = { hash = "b3:ac0ebfc741a0c75a", by = "agent:claude", note = "#1129: network listener controls (TLS only, self-signed cert trusted by fingerprint, control token refused, own TCP pool, Host/Origin on the network side, every-interface default and --lan-bind, ADR-0130 warning sentence) match network.rs, identity.rs, gate.rs and args.rs; adversary row updated" }
