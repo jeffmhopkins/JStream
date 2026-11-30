@@ -161,6 +161,9 @@ fn capture_targets_name_what_wgc_captures() {
         devices: Arc::new(FakeVideoDevices::new(FakeClock::new(Timebase::MILLIS))),
         gpu_devices: None,
         codecs: Arc::new(FakeCodecs),
+        cameras: Arc::new(crate::cameras::Cameras::new(Arc::new(FakeClock::new(
+            Timebase::MILLIS,
+        )))),
     };
     for spec in [
         CaptureSpec::Display(Some(display.target.clone())),
