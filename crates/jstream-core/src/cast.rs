@@ -34,8 +34,10 @@ pub(crate) const RESCAN_AFTER: Duration = Duration::from_secs(10);
 pub(crate) const FIND_FOR: Duration = Duration::from_secs(3);
 /// How many segments the playlist lists (ADR-0282 §2).
 pub(crate) const LISTED_SEGMENTS: usize = 4;
-/// The segments the stream holds before the device is told to load it.
-pub(crate) const READY_SEGMENTS: usize = 2;
+/// The segments the stream holds before the device is told to load it: a full playlist,
+/// so the receiver starts with a few seconds in hand and a stall on the network early on
+/// doesn't empty its buffer at once.
+pub(crate) const READY_SEGMENTS: usize = LISTED_SEGMENTS;
 /// The encoding of a cast output with no encoder profile (ADR-0282 §3): the default
 /// H.264, with a keyframe, and so a segment, every second, so the device buffers little.
 pub(crate) const DEFAULT_PROFILE: jstream_protocol::EncoderProfile =

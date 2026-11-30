@@ -100,7 +100,7 @@ fn cast_engine(
 }
 
 #[test]
-fn a_cast_output_streams_segments_and_loads_once_two_are_there() {
+fn a_cast_output_streams_segments_and_loads_once_the_playlist_is_full() {
     let fakes = fakes();
     let (engine, control, mut events, windows, seen) = cast_engine(&fakes, None);
     drain(&mut events);
@@ -120,7 +120,7 @@ fn a_cast_output_streams_segments_and_loads_once_two_are_there() {
         assert!(w.get("init.mp4").is_some(), "no init segment");
         let playlist = w.playlist();
         assert!(
-            playlist.contains("seg0.m4s") && playlist.contains("seg1.m4s"),
+            (0..4).all(|n| playlist.contains(&format!("seg{n}.m4s"))),
             "{playlist}"
         );
     }

@@ -4945,7 +4945,7 @@ within 3 s, starts the media server on the local address toward it and opens the
 control channel (`jstream_outputs::cast`); a device that doesn't answer, or a channel
 that doesn't open, fails the start with `action_failed`. The output thread muxes into
 the shared live HLS window (`CastSink`, `runtime/sink.rs`): a segment per video keyframe,
-and once it holds two the device is told to load the stream. A cast that ends on the
+and once it holds a full playlist (four) the device is told to load the stream. A cast that ends on the
 device's side (`jstream_cast::session::EndReason`) fails the output with the reason
 `cast::end_reason` words, as a failed publish does; a stop ends the playlist, stops the
 receiver app and closes the server. `output.status` reports a cast as `cleartext`, since
