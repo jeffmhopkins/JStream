@@ -86,7 +86,8 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, the 3D model limits
   since 0.207, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
   `MODEL_TEXTURE_SIDES`, and `model_post_antialiasing` since 0.209, with
-  `PostAntialiasing`, and `model_temporal_history` since 0.209, with `TEMPORAL_HISTORY`),
+  `PostAntialiasing`, `model_temporal_history` since 0.209, with `TEMPORAL_HISTORY`, and
+  `model_compress_textures` since 0.211),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store`, `ptz.focus`, `item.show`,
@@ -416,7 +417,9 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.210 because an output can play the program on a Google Cast
+`PROTOCOL_VERSION` is 0.211 because the 3D rendering settings carry whether a 3D model's
+textures are block compressed as its file loads (`model_compress_textures`, on by default,
+[ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)); 0.210 because an output can play the program on a Google Cast
 device on the LAN (`OutputKind::Cast`, the `cast.devices` query with `CastDeviceInfo`,
 the `cast.devices_changed` event, and `output.status`'s `cleartext` for it;
 [Outputs](#outputs), [ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md));
@@ -2077,7 +2080,8 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   screen_space_reflections?, screen_space_steps?, model_resolution?,
   min_model_resolution?, model_antialiasing?, model_max_mib?, model_max_triangles?,
   model_max_textures?, model_max_texture_side?, model_post_antialiasing?,
-  model_temporal_history?}` (0.147, the four `model_max_` since 0.207,
+  model_temporal_history?, model_compress_textures?}` (0.147, the four `model_max_` since
+  0.207, `model_compress_textures` since 0.211,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
   `model_antialiasing` since 0.196, `model_post_antialiasing` and `model_temporal_history` since 0.209, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
@@ -2123,8 +2127,13 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   model whose textures take it past `model_max_mib` loads with its largest textures
   halved until it fits, with a warning in the log (unless they take four times it); one
   past it with its shape alone, or past the triangle or texture count, doesn't load and
-  its source's error names the limit;
-  a change loads every model source's file again under the new limits. Any other value is
+  its source's error names the limit. `model_compress_textures` (on by default) block
+  compresses a model's textures as its file loads
+  ([ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)): colour
+  and data as BC1, or BC3 with alpha, and normal maps as BC5, a quarter to an eighth of the
+  memory, which is what `model_max_mib` then counts; off keeps them as straight RGBA8. A
+  GPU that samples no BC texture is given them decoded either way.
+  A change to any of them loads every model source's file again under the new limits. Any other value is
   `invalid_argument` on its field (`RenderFeaturesChange::model_limit_refusal`).
   `model_post_antialiasing` is a full-screen pass that smooths 3D models after they are
   drawn, on top of their samples or in place of them: `off` (the default), `fxaa`
@@ -2147,8 +2156,9 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   reads as on (`screen_space_reflections` as off), a cap it leaves out as 512, steps it
   leaves out as 16, a `model_resolution` it leaves out as 0, a
   `min_model_resolution` it leaves out as 50, a `model_antialiasing` it leaves out
-  as 4, a `model_max_` limit it leaves out as its default, a `model_post_antialiasing`
-  it leaves out as `off`, and a `model_temporal_history` it leaves out as 90.
+  as 4, a `model_max_` limit it leaves out as its default, a `model_compress_textures` it
+  leaves out as on, a `model_post_antialiasing` it leaves out as `off`, and a
+  `model_temporal_history` it leaves out as 90.
 
 An `Easing` is `ease_in_out`, `ease_out`, `linear` or `spring`, and since 0.99
 ([ADR-0129](../../docs/adr/0129-keyframe-timing-and-more-easings.md)) `ease_in` (cubic),
@@ -3442,7 +3452,8 @@ after 1.0:
   still records to one file. `model_post_antialiasing` and `model_temporal_history` (0.209,
   ADR-0265, ADR-0266) are added fields that an older client ignores, and
   `PostAntialiasing` parses a value it doesn't know as an unknown pass, so a later pass
-  doesn't break a 0.209 client's `studio.get`. 0.13 adds the `EntityKind` value
+  doesn't break a 0.209 client's `studio.get`. `model_compress_textures` (0.211, ADR-0269)
+  is one more, which a file or client that leaves it out reads as on. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,

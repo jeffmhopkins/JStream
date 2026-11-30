@@ -438,7 +438,10 @@ Contents ([Design](#design) explains the choices):
   [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)) and a Temporal history select (Least ghosting 70%, Responsive 80%, Balanced 90% or Smoothest
   95%, `history_label`,
   disabled unless the smoothing is Temporal, sent with `model_temporal_history`), then
-  a "3D model limits" group of four selects (`Limit`, since 0.207): Model memory (256 MB
+  a "3D model limits" group: a Compress model textures toggle (since 0.211,
+  `model_compress_textures`, sent with `compress_textures`,
+  [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md),
+  `compressing_model_textures_turns_off_and_on`), then four selects (`Limit`, since 0.207): Model memory (256 MB
   to 8 GB, `model_max_mib`), Model triangles (500 thousand to 20 million,
   `model_max_triangles`), Model textures (32 to 512, `model_max_textures`) and Model
   texture size (2048 to 16384 px, `model_max_texture_side`), each sent with

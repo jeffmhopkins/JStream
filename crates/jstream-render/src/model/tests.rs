@@ -4,7 +4,9 @@
 
 use jstream_media::FrameSize;
 use jstream_media::model::shapes::Shape;
-use jstream_media::model::{AlphaMode, Material, Model, ModelTexture, TextureColor, TextureRef};
+use jstream_media::model::{
+    AlphaMode, Material, Model, ModelTexture, TextureColor, TextureRef, TextureUse,
+};
 use jstream_protocol::{Canvas, Finite32, FitMode, ItemGeometry, SceneCamera, Size, Vec2, Vec3};
 
 use super::{LightKind, Lighting, MAX_SCENE_LIGHTS, ModelDraw, SceneLight, SharedModel};
@@ -1552,7 +1554,8 @@ fn a_model_from_another_compositor_is_refused() {
 
 /// ADR-0107 decisions 2 and 3: a normal map's green channel tilts the surface up its
 /// texture, toward the key light above, whether or not the placement mirrors the model;
-/// a double-sided surface seen from behind is turned over whole, its tilt with it.
+/// a double-sided surface seen from behind is turned over whole, its tilt with it. Held as
+/// BC5 (ADR-0269), its blue made from its red and green, it lights as it does as RGBA8.
 #[test]
 fn golden_model_a_normal_map_tilts_the_same_way_mirrored_and_from_behind() {
     let Some(mut opened) = open() else {
@@ -1567,9 +1570,12 @@ fn golden_model_a_normal_map_tilts_the_same_way_mirrored_and_from_behind() {
         })
         .expect("the plane builds");
     // A plane whose every texel has one tangent-space normal, `green` its y.
-    let mapped = |green: u8| {
+    let mapped_as = |green: u8, compress: bool| {
         let rgba: Vec<u8> = (0..16).flat_map(|_| [128u8, green, 184, 255]).collect();
-        let normals = ModelTexture::new(4, 4, rgba, TextureColor::Linear).expect("a texture");
+        let mut normals = ModelTexture::new(4, 4, rgba, TextureColor::Linear).expect("a texture");
+        if compress {
+            assert!(normals.compress(TextureUse::Normal));
+        }
         Model::new(
             plane.primitives().to_vec(),
             vec![Material {
@@ -1580,6 +1586,7 @@ fn golden_model_a_normal_map_tilts_the_same_way_mirrored_and_from_behind() {
         )
         .expect("the plane builds")
     };
+    let mapped = |green: u8| mapped_as(green, false);
     // (0, 0.9, 0.44) tilts up the texture, toward the key light; (0, -0.9, 0.44) down.
     let (up, down) = (mapped(242), mapped(13));
     let luma = |shot: &Snapshot| {
@@ -1594,6 +1601,17 @@ fn golden_model_a_normal_map_tilts_the_same_way_mirrored_and_from_behind() {
     let away = luma(&draw(compositor, &down, geometry, None, Lighting::Studio));
     let flipped = luma(&draw(compositor, &up, mirrored, None, Lighting::Studio));
     assert!(plain > away + 150, "tilted up {plain} against down {away}");
+    let bc5 = luma(&draw(
+        compositor,
+        &mapped_as(242, true),
+        geometry,
+        None,
+        Lighting::Studio,
+    ));
+    assert!(
+        plain.abs_diff(bc5) <= 6,
+        "{plain} as RGBA8 against {bc5} as BC5"
+    );
     assert!(
         plain.abs_diff(flipped) <= 6,
         "{plain} against {flipped} mirrored"
@@ -4578,14 +4596,14 @@ fn a_view_depth_read_from_the_layer_is_the_one_drawn_again() {
     }
 }
 
-/// A model's textures are block compressed on upload where the device samples BC
-/// textures: an opaque colour texture as BC1, one with alpha as BC3, a linear one too;
-/// a normal map, whose normals four colours a block would bend into steps, and a texture
-/// whose sides aren't whole blocks of 4 stay RGBA8. A device without BC keeps them all
-/// RGBA8. A compressed texture draws as its texels: a plane of one colour per quadrant
-/// reads each.
+/// A model's textures go up as the loader holds them where the device samples BC
+/// textures (ADR-0269): an opaque colour texture as BC1, one with alpha as BC3, a linear
+/// one too, a normal map as BC5, and one left uncompressed (whose sides aren't whole
+/// blocks of 4, or that compression was off for) as RGBA8. A device without BC is given
+/// them all decoded to RGBA8. A compressed texture draws as its texels: a plane of one
+/// colour per quadrant reads each.
 #[test]
-fn golden_model_textures_are_block_compressed_but_normal_maps() {
+fn golden_model_textures_go_up_as_the_loader_compressed_them() {
     let Some(mut opened) = open() else {
         return;
     };
@@ -4601,18 +4619,38 @@ fn golden_model_textures_are_block_compressed_but_normal_maps() {
             })
             .collect()
     };
+    let compressed = |mut texture: ModelTexture, usage: TextureUse| {
+        texture.compress(usage);
+        texture
+    };
     let textures = vec![
+        compressed(
+            ModelTexture::new(16, 16, quadrants(16, 255), TextureColor::Srgb).expect("a texture"),
+            TextureUse::Color,
+        ),
+        compressed(
+            ModelTexture::new(16, 16, quadrants(16, 128), TextureColor::Srgb).expect("a texture"),
+            TextureUse::Color,
+        ),
+        compressed(
+            ModelTexture::new(16, 16, quadrants(16, 255), TextureColor::Linear).expect("a texture"),
+            TextureUse::Color,
+        ),
+        compressed(
+            ModelTexture::new(
+                16,
+                16,
+                [128, 128, 255, 255].repeat(256),
+                TextureColor::Linear,
+            )
+            .expect("a texture"),
+            TextureUse::Normal,
+        ),
+        compressed(
+            ModelTexture::new(6, 6, quadrants(6, 255), TextureColor::Srgb).expect("a texture"),
+            TextureUse::Color,
+        ),
         ModelTexture::new(16, 16, quadrants(16, 255), TextureColor::Srgb).expect("a texture"),
-        ModelTexture::new(16, 16, quadrants(16, 128), TextureColor::Srgb).expect("a texture"),
-        ModelTexture::new(16, 16, quadrants(16, 255), TextureColor::Linear).expect("a texture"),
-        ModelTexture::new(
-            16,
-            16,
-            [128, 128, 255, 255].repeat(256),
-            TextureColor::Linear,
-        )
-        .expect("a texture"),
-        ModelTexture::new(6, 6, quadrants(6, 255), TextureColor::Srgb).expect("a texture"),
     ];
     let plane = Shape::Plane
         .model(Material::default())
@@ -4630,6 +4668,7 @@ fn golden_model_textures_are_block_compressed_but_normal_maps() {
         },
         textured(1),
         textured(4),
+        textured(5),
     ];
     let model =
         Model::new(plane.primitives().to_vec(), materials, textures).expect("the plane builds");
@@ -4648,7 +4687,8 @@ fn golden_model_textures_are_block_compressed_but_normal_maps() {
             F::Bc1RgbaUnormSrgb,
             F::Bc3RgbaUnormSrgb,
             F::Bc1RgbaUnorm,
-            F::Rgba8Unorm,
+            F::Bc5RgUnorm,
+            F::Rgba8UnormSrgb,
             F::Rgba8UnormSrgb,
         ]
     } else {
@@ -4658,13 +4698,17 @@ fn golden_model_textures_are_block_compressed_but_normal_maps() {
             F::Rgba8Unorm,
             F::Rgba8Unorm,
             F::Rgba8UnormSrgb,
+            F::Rgba8UnormSrgb,
         ]
     };
     assert_eq!(uploaded.texture_formats(), expected, "BC sampled: {bc}");
     let single = Model::new(
         plane.primitives().to_vec(),
         vec![textured(0)],
-        vec![ModelTexture::new(16, 16, quadrants(16, 255), TextureColor::Srgb).expect("a texture")],
+        vec![compressed(
+            ModelTexture::new(16, 16, quadrants(16, 255), TextureColor::Srgb).expect("a texture"),
+            TextureUse::Color,
+        )],
     )
     .expect("the plane builds");
     let shot = draw(
