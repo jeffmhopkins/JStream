@@ -879,7 +879,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   with its history
   ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)),
   and since 0.211 whether a model's textures are block compressed as it loads
-  ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)).
+  ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)), and since 0.212
+  whether the textures the engine makes from frames are held compact
+  ([ADR-0270](adr/0270-frame-textures-are-held-compact.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store` and `ptz.focus` move the physical heads the host lists by name, and the
@@ -1467,7 +1469,11 @@ analytic edge coverage, sampled from a mip chain of its cropped source (rebuilt 
 GPU once per change to the source, so at most once per source and frame) with 16×
 anisotropic filtering. The engine accepts any 3D it can draw from protocol 0.34. A 2D
 item drawn small (a canvas pixel spanning more than 1.15 texels) samples such a chain
-too, so an inset source keeps its detail at its drawn size (#1217).
+too, so an inset source keeps its detail at its drawn size (#1217). With the
+`compact_textures` rendering switch on (the default), uploads and these chains are held
+in 8-bit sRGB rather than half floats, and a sky's baked nebulae packed, each in half the
+memory; a reflected panorama's chain stays whole
+([ADR-0270](adr/0270-frame-textures-are-held-compact.md)).
 An item in a 3D scene ([ADR-0094](adr/0094-scene-cameras.md)) carries its scene's
 camera and always takes that path: the same polygon, built through the camera's view
 (`w = D / f`), so a set shares one vanishing point. The compositor sorts each run of

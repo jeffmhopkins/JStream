@@ -6680,6 +6680,7 @@ fn prime(shot: &Shot, at: MediaTime, compositor: &mut Compositor) {
         // made too though no model has loaded yet.
         compositor.set_model_antialiasing(model_samples(shot.features, false));
         compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
+        compositor.set_compact_textures(shot.features.compact_textures);
         compositor.warm_3d();
     }
     let Ok(canvas) = shot.canvas() else { return };
@@ -7239,6 +7240,8 @@ pub(crate) fn compose_metered(
     // one while the GPU is short of time (`Chains::economy`).
     compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
     compositor.set_model_antialiasing(model_samples(shot.features, chains.economy));
+    // Its uploads, chains and sky bakes are held compact as the switch asks (ADR-0270).
+    compositor.set_compact_textures(shot.features.compact_textures);
     // A follow camera no frame has drawn for a while starts again at rest.
     chains.cameras().sweep(at);
     let uploads = Instant::now();
