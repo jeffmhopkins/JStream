@@ -2439,7 +2439,7 @@ stamp = { hash = "b3:7bd71026afc70549", by = "agent:wave-owner", note = "New sec
 stamp = { hash = "b3:9903537f9c987a26", by = "agent:claude", note = "tests now expect a webcam's auto spec to carry canvas_fps 30; the tests list notes the canvas-rate and NV12 choice" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/windows_gpu.rs"]
-stamp = { hash = "b3:ce8c055c7c5a5a81", by = "agent:claude-1555", note = "#1555: scenarios.rs passes a drop count to capture_drops; windows_gpu.rs only rewords a log line; listed tests unchanged" }
+stamp = { hash = "b3:d1fc796fc3928066", by = "agent:claude", note = "Re-read after windows_gpu.rs's CaptureBackends gained the cameras field (Windows hw-tests build); the tests list is unchanged and holds" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/youtube.rs"]
 stamp = { hash = "b3:f9eaf42ad6f5fc05", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
