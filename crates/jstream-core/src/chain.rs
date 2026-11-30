@@ -6468,7 +6468,9 @@ mod tests {
     /// camera. With the
     /// scene's reflections on, the floor under the card shows it, which only the screen
     /// shows: no probe sees it. With the switch off, or the scene's reflections off, the
-    /// floor reflects its environment only.
+    /// floor reflects its environment only. The block carries an item filter that
+    /// changes nothing, so it keeps a layer of its own as a filtered model does: alone,
+    /// it would share the scene pass (ADR-0290).
     #[test]
     fn a_metal_floor_reflects_a_card_on_screen() {
         use jstream_sources::SourceKind as _;
@@ -6509,6 +6511,17 @@ mod tests {
                     camera: Some(jstream_protocol::SceneCamera::framing(canvas)),
                 },
                 reflective(true),
+                Edit::FilterAdd {
+                    owner: FilterOwner::Item {
+                        item_id: ItemId::new("cam"),
+                    },
+                    chain: FilterChain::Video,
+                    filter_id: FilterId::new("own_layer"),
+                    kind: "color_correction".into(),
+                    settings: Settings::new(),
+                    enabled: Some(true),
+                    index: None,
+                },
             ],
         );
         let kind = jstream_sources::ModelKind::new();
@@ -8164,6 +8177,69 @@ mod tests {
             after[2],
             before[2]
         );
+    }
+
+    /// ADR-0290: a model alone in its scene keeps a layer of its own, but under depth of
+    /// field, where that layer would hold the whole canvas, it shares the scene pass
+    /// and its own layer and depth are held at one texel.
+    #[test]
+    fn a_lone_model_shares_under_depth_of_field() {
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else {
+            return;
+        };
+        let main = SceneId::new("main");
+        let hide_logo = || Edit::ItemSetVisible {
+            item_id: ItemId::new("logo"),
+            scene_id: None,
+            visible: false,
+        };
+        let (alone, f) = two_shared_planes(vec![hide_logo()]);
+        let canvas = jstream_protocol::Canvas {
+            width: CANVAS.0,
+            height: CANVAS.1,
+        };
+        let mut camera = jstream_protocol::SceneCamera::framing(canvas);
+        camera.focus_px = Some(jstream_protocol::Finite32::new(2.0 * f).expect("finite"));
+        camera.blur_px = jstream_protocol::Finite32::new(12.0).expect("finite");
+        let (focused, _) = two_shared_planes(vec![
+            hide_logo(),
+            Edit::SceneSetCamera {
+                scene_id: main.clone(),
+                camera: Some(camera),
+            },
+        ]);
+        let size = |cache: &ResourceCache<GpuKey>, key: &GpuKey| {
+            cache.get(key).map(|image| (image.width(), image.height()))
+        };
+        let layer = GpuKey::ItemBox(main.clone(), ItemId::new("cam"));
+        let depth = GpuKey::ModelDepth(main.clone(), ItemId::new("cam"));
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        draw_points(
+            &mut compositor,
+            (&mut cache, &mut chains),
+            (&alone, &LiveParams::default()),
+            &[(19, 18)],
+        );
+        assert!(
+            chains.model_drawn,
+            "alone and in focus, it draws its own layer"
+        );
+        assert_ne!(size(&cache, &layer), Some((1, 1)));
+        let mut chains = Chains::default();
+        draw_points(
+            &mut compositor,
+            (&mut cache, &mut chains),
+            (&focused, &LiveParams::default()),
+            &[(19, 18)],
+        );
+        assert!(
+            !chains.model_drawn,
+            "under depth of field the shared pass draws it"
+        );
+        assert_eq!(size(&cache, &layer), Some((1, 1)));
+        assert_eq!(size(&cache, &depth), Some((1, 1)));
     }
 
     /// Two models share their scene's pass and the upload of one is refused. The other

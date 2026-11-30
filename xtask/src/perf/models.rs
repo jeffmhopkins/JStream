@@ -414,7 +414,8 @@ fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool, lone: bool) -> Ve
     ];
     if lone {
         // No floor: the one model is the scene's only model.
-        edits.retain(|e| !e.to_string().contains(&format!("{SCENE}_floor")));
+        let floor = format!("{SCENE}_floor");
+        edits.retain(|e| e["source_id"] != floor.as_str());
     }
     const SHAPES: [&str; 4] = ["cube", "sphere", "cylinder", "cone"];
     const COLOURS: [&str; 9] = [
@@ -575,7 +576,11 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
     for state in states {
         eprintln!("xtask perf3d: {}", state.name);
         if state.few != few {
-            run.mcp.batch(&visibility(o.models, state.few))?;
+            // With no more than [`FEW`] models (`--lone`) there is nothing to hide.
+            let edits = visibility(o.models, state.few);
+            if !edits.is_empty() {
+                run.mcp.batch(&edits)?;
+            }
             few = state.few;
         }
         run.mcp
