@@ -665,6 +665,35 @@ pub(crate) fn off_target(draw: &ModelDraw<'_>, target: &Image) -> bool {
         .is_some_and(|region| region.width == 0 || region.height == 0)
 }
 
+/// The texels of `target` that `draw`, drawn through its camera, can reach: the box of
+/// its bounds' eight corners as [`ModelRuntime::draw_as`] projects them, a texel of
+/// margin, clipped to the target (empty when it is off it). `None` when that can't be
+/// told: no camera, a rigged model, a corner at or behind the viewer, or a placement
+/// that can't be drawn.
+pub(crate) fn seen_region(draw: &ModelDraw<'_>, target: &Image) -> Option<Region> {
+    let model = &draw.model.inner;
+    let camera = draw.camera?;
+    if model.pose.is_some() {
+        return None;
+    }
+    let window = target.window();
+    let canvas = match window {
+        Some(window) => Canvas {
+            width: window.canvas.0,
+            height: window.canvas.1,
+        },
+        None => canvas_of(target),
+    };
+    let view = camera.view(canvas).ok()?;
+    let solid = draw.geometry.solid(model.bounds, Some(&view)).ok()?;
+    let clip = solid.clip_matrix(canvas, 0.45);
+    let clip = match window {
+        Some(window) => windowed(clip, window, target.extent()),
+        None => clip,
+    };
+    drawn_box(&clip, model.bounds, (target.width(), target.height()))
+}
+
 /// The nearest and farthest `w` (distance along the viewing axis) of the eight corners
 /// of `draw`'s bounds, seen through its camera as on `target`. `None` when that can't be
 /// told: no camera, a rigged model (its pose can take it past its bounds), or a
@@ -3162,9 +3191,16 @@ impl ModelRuntime {
         };
         // Behind other models, its depth starts as theirs (ADR-0291): each sample holds
         // the nearest of them there, so a fragment they hide fails the test below.
+        // Only where the model can reach: elsewhere its depth stays cleared, which the
+        // resolve reads as no depth of its own either.
         if let Some(behind) = behind {
+            let reach = model
+                .pose
+                .is_none()
+                .then(|| drawn_box(&clip, model.bounds, (width, height)))
+                .flatten();
             self.depth_resolve
-                .record_seed(gpu, encoder, behind, (depth, samples));
+                .record_seed(gpu, encoder, behind, (depth, samples), reach);
         }
         {
             let color_load = if share.is_some_and(|share| !share.clear_color) {

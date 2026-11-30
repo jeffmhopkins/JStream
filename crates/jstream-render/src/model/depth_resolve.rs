@@ -277,13 +277,16 @@ impl DepthResolve {
 
     /// Records the pass that writes `behind`, the view depth of the models a model's
     /// layer goes behind (ADR-0291), into every sample of `depth`, that layer's depth of
-    /// `samples` samples and `behind`'s size, before the model is drawn into it.
+    /// `samples` samples and `behind`'s size, before the model is drawn into it: only
+    /// over `reach`, the texels the model can reach, when that is known; the rest is
+    /// cleared.
     pub(super) fn record_seed(
         &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         behind: &wgpu::TextureView,
         (depth, samples): (&wgpu::TextureView, u32),
+        reach: Option<super::Region>,
     ) {
         let at = match self.seeds.iter().position(|(n, _)| *n == samples) {
             Some(at) => at,
@@ -362,6 +365,12 @@ impl DepthResolve {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        if let Some(reach) = reach {
+            if reach.width == 0 || reach.height == 0 {
+                return;
+            }
+            pass.set_scissor_rect(reach.x, reach.y, reach.width, reach.height);
+        }
         if let Some((_, pipeline)) = self.seeds.get(at) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind, &[]);

@@ -2096,8 +2096,8 @@ impl Compositor {
     /// opaque or masked surfaces hides is left out of `target` and `depth`, per sample,
     /// at `target`'s size and part of the canvas. Their depth is drawn first, in one pass,
     /// at `target`'s size, part and pixels; only their camera, geometry and model are
-    /// read. One off that part of the canvas, or wholly farther than the model, can't
-    /// hide it and is left out. Its layer then holds only what is in front of them,
+    /// read. One whose box on the layer misses the model's, or wholly farther than the
+    /// model, can't hide it and is left out. Its layer then holds only what is in front of them,
     /// whatever its alpha, so it needs no depth test where it is placed. With no `nearer`
     /// left, this is [`Self::draw_model_and_depth`]. A layer drawn behind models is drawn
     /// again every time, as what hides it moves with them (ADR-0246).
@@ -2116,8 +2116,8 @@ impl Compositor {
 
     /// The depth layer of `target`'s size, extent and part of the canvas that `draw`'s
     /// layer goes behind (ADR-0291): the opaque depth of those of `nearer` that can hide
-    /// some of it, in one pass. `None` when none can: each is off that part of the
-    /// canvas, or wholly farther than `draw` is, and the layer is then drawn as any
+    /// some of it, in one pass. `None` when none can: each one's box misses `draw`'s on
+    /// the layer, or it is wholly farther than `draw` is, and the layer is then drawn as any
     /// other, and kept while its draw holds (ADR-0246).
     fn behind_depth(
         &mut self,
@@ -2144,9 +2144,24 @@ impl Compositor {
         }
         behind.set_window(target.window());
         let reach = crate::model::view_reach(draw, &behind);
+        let seen = crate::model::seen_region(draw, &behind);
+        if seen.is_some_and(|seen| seen.width == 0 || seen.height == 0) {
+            return Ok(None);
+        }
         let hiding: Vec<ModelDraw<'_>> = nearer
             .iter()
-            .filter(|other| !crate::model::off_target(other, &behind))
+            .filter(|other| {
+                // One whose box doesn't meet the model's on the layer hides none of it.
+                match (seen, crate::model::seen_region(other, &behind)) {
+                    (Some(a), Some(b)) => {
+                        a.x < b.x + b.width
+                            && b.x < a.x + a.width
+                            && a.y < b.y + b.height
+                            && b.y < a.y + a.height
+                    }
+                    _ => !crate::model::off_target(other, &behind),
+                }
+            })
             .filter(|other| {
                 // One whose nearest point is farther than `draw`'s farthest hides none
                 // of it.
