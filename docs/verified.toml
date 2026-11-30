@@ -7647,7 +7647,7 @@ stamp = { hash = "b3:3e35d148593c0cf0", by = "agent:ptz-builder", note = """ADR-
 stamp = { hash = "b3:b6f22462c34bd6be", by = "agent:aa-thread", note = "Re-read the parts on Settings › 3D rendering and the scene dialog's rendering rows: nothing describes the new select (it is in purpose); control's design change is the matching mock refusal." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/saved_fields.rs"]
-stamp = { hash = "b3:2e70e671af768877", by = "agent:automation-thread", note = "New Automation bullet: automation::drivers and what each row reaches, in_scene/of_item, the tab, DrivenBy, the Sources badge, open's jumps, Bypass and × through mapping_index, saved_fields.rs; Mappings bullet's Bypass now covers value bindings (enabled_of/set_enabled)" }
+stamp = { hash = "b3:90a241d1b1586fd6", by = "agent:claude-cast", note = "Re-read against saved_fields.rs: the cast output kind's fields are now listed under the Outputs panel, where the cast dialog shows them; the test's rule is unchanged." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/screenshot.rs"]
 stamp = { hash = "b3:cb07004e872fb0bf", by = "agent:claude", note = "Re-read after renumbering this PR's ADR from 0162 to 0163 (0162 is taken by #1571): only the ADR number and link in this section's inputs changed; what the earlier note checked still holds." }
@@ -8022,7 +8022,7 @@ stamp = { hash = "b3:3e35d148593c0cf0", by = "agent:ptz-builder", note = "ADR-01
 stamp = { hash = "b3:b6f22462c34bd6be", by = "agent:aa-thread", note = "Edited: the 3D rendering page gains a 3D anti-aliasing select (Off, 2x, 4x, 8x multisampling, model_antialiasing, sent with model_antialiasing, ADR-0242); matches rendering.rs and its test." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/saved_fields.rs"]
-stamp = { hash = "b3:2e70e671af768877", by = "agent:automation-thread", note = "Contents now name the Mappings panel's Automation tab and the Inspector's Automation section (panels/automation.rs over automation.rs) and the saved_fields.rs test; app.rs provides ShowMotion, sources is pub(crate) for page_api_grant; the rest still holds" }
+stamp = { hash = "b3:90a241d1b1586fd6", by = "agent:claude-cast", note = "Re-read against saved_fields.rs: the cast output kind's fields are now listed under the Outputs panel, where the cast dialog shows them; the test's rule is unchanged." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/screenshot.rs"]
 stamp = { hash = "b3:cb07004e872fb0bf", by = "agent:claude", note = "Re-read after renumbering this PR's ADR from 0162 to 0163 (0162 is taken by #1571): only the ADR number and link in this section's inputs changed; what the earlier note checked still holds." }
@@ -9921,7 +9921,7 @@ stamp = { hash = "b3:060da727bd6ac205", by = "agent:automation-thread", note = "
 stamp = { hash = "b3:9febd574991215bb", by = "agent:claude", note = "New MP-04 Automation tab and what it lists; covers now include automation.rs, panels/automation.rs and saved_fields.rs; MP-01's bypass now reaches value bindings too | merge: main (#1882) points the Sources tab's empty hint at Settings › JTunnel with a JTunnel settings… button; MP-04 and the covers list still hold | kept from the merged side: mappings.rs: the Sources tab's no-sender hint now says Settings › JTunnel and adds a JTunnel settings… button; MP rows don't describe that hint, still hold" }
 
 ["UI-FEATURES#mappings"."file:crates/jstream-ui/src/saved_fields.rs"]
-stamp = { hash = "b3:2e70e671af768877", by = "agent:claude", note = "New MP-04 Automation tab and what it lists; covers now include automation.rs, panels/automation.rs and saved_fields.rs; MP-01's bypass now reaches value bindings too | merge: main (#1882) points the Sources tab's empty hint at Settings › JTunnel with a JTunnel settings… button; MP-04 and the covers list still hold" }
+stamp = { hash = "b3:90a241d1b1586fd6", by = "agent:claude-cast", note = "Re-read against saved_fields.rs: the cast output kind's fields are now listed under the Outputs panel, where the cast dialog shows them; the test's rule is unchanged." }
 
 ["UI-FEATURES#menus"."body"]
 stamp = { hash = "b3:c4b1df27b03af988", by = "agent:preview-toggle", note = "CM-02 now lists Disable/Enable live preview on the empty canvas and margin menus, matching on_context's two entry lists." }
