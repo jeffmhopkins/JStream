@@ -305,7 +305,8 @@ fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
 }
 
 /// A source whose settings or filters change has every scene that shows it primed, and
-/// a filter on an item, its scene; the program's scene and a master filter prime none.
+/// a filter on an item, its scene; the program's scene, a warm one (left to its own
+/// prime) and a master filter prime none.
 #[test]
 fn a_scene_whose_source_or_filters_change_is_primed() {
     use jstream_protocol::{FilterChain, FilterId, FilterOwner, Settings};
@@ -320,6 +321,7 @@ fn a_scene_whose_source_or_filters_change_is_primed() {
             webcam(),
             add("a", "cam", "webcam"),
             add("b", "cam_b", "webcam"),
+            add("c", "cam_c", "webcam"),
         ]),
     )
     .expect("applies");
@@ -338,7 +340,8 @@ fn a_scene_whose_source_or_filters_change_is_primed() {
         source_id: SourceId::new("webcam"),
     };
     batch(&control, Batch::single(filter(source(), "sharp"))).expect("applies");
-    assert_eq!(engine.take_primes(), [SceneId::new("a")], "b is on program");
+    // b is on program, and a is Preview, so warm: its own prime follows it.
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
     batch(
         &control,
         Batch::single(Edit::SourceSetSettings {
@@ -347,18 +350,18 @@ fn a_scene_whose_source_or_filters_change_is_primed() {
         }),
     )
     .expect("applies");
-    assert_eq!(engine.take_primes(), [SceneId::new("a")]);
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
     batch(
         &control,
         Batch::single(filter(
             FilterOwner::Item {
-                item_id: ItemId::new("cam"),
+                item_id: ItemId::new("cam_c"),
             },
             "item_sharp",
         )),
     )
     .expect("applies");
-    assert_eq!(engine.take_primes(), [SceneId::new("a")]);
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
     batch(
         &control,
         Batch::single(filter(FilterOwner::Master, "master_sharp")),

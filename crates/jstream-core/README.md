@@ -2419,7 +2419,8 @@ changing (`source.set_settings`, or a `filter.*` edit on a source's chain) marks
 scene with an item of that source, and a filter edit on a scene's, item's or keyframe's
 chain marks that scene (`State::prime_scenes_showing`,
 `a_scene_whose_source_or_filters_change_is_primed`); the master's and an output's chains
-mark none, as no scene draws them. Not primed: a scene that only nests a scene showing
+mark none, as no scene draws them; as for a batch's new items, the program scene and a
+warm one are left out. Not primed: a scene that only nests a scene showing
 such a source, which is compiled where it is first drawn (its preview, while it is
 edited); a source's filters while the source has no frame; and each
 compositor's own uploads and bakes (a still's texture, a sky seed's cube maps, a model's
