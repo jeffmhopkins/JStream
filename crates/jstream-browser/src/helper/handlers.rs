@@ -760,3 +760,44 @@ wrap_permission_handler! {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `resource_kind` pairs `TYPES` with `REQUEST_KINDS` by position, so the arrays'
+    /// shared length catches a missing entry but not two swapped ones. Every pair is
+    /// written out here, so a swap on either side fails (#1883).
+    #[test]
+    fn each_resource_type_is_named_its_own_kind() {
+        let pairs = [
+            (ResourceType::MAIN_FRAME, "main frame"),
+            (ResourceType::SUB_FRAME, "frame"),
+            (ResourceType::STYLESHEET, "stylesheet"),
+            (ResourceType::SCRIPT, "script"),
+            (ResourceType::IMAGE, "image"),
+            (ResourceType::FONT_RESOURCE, "font"),
+            (ResourceType::SUB_RESOURCE, "subresource"),
+            (ResourceType::OBJECT, "object"),
+            (ResourceType::MEDIA, "media"),
+            (ResourceType::WORKER, "worker"),
+            (ResourceType::SHARED_WORKER, "shared worker"),
+            (ResourceType::PREFETCH, "prefetch"),
+            (ResourceType::FAVICON, "favicon"),
+            (ResourceType::XHR, "fetch"),
+            (ResourceType::PING, "ping"),
+            (ResourceType::SERVICE_WORKER, "service worker"),
+            (ResourceType::CSP_REPORT, "CSP report"),
+            (ResourceType::PLUGIN_RESOURCE, "plugin resource"),
+            (
+                ResourceType::NAVIGATION_PRELOAD_MAIN_FRAME,
+                "main frame preload",
+            ),
+            (ResourceType::NAVIGATION_PRELOAD_SUB_FRAME, "frame preload"),
+        ];
+        assert_eq!(pairs.len(), crate::request::REQUEST_KINDS.len());
+        for (kind, name) in pairs {
+            assert_eq!(resource_kind(kind), name);
+        }
+    }
+}

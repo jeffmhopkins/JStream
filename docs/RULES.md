@@ -585,7 +585,10 @@ listeners: each is opt-in, LAN only and limited to accepted peers, and runs only
 bindings or camera actions, never the protocol
 ([ADR-0123](adr/0123-lan-inputs-jtunnel-and-visca.md)). Nor is the mDNS responder that
 announces the network listener: it answers queries for that one service and runs nothing
-([ADR-0233](adr/0233-announce-the-network-listener-on-mdns.md)).
+([ADR-0233](adr/0233-announce-the-network-listener-on-mdns.md)). Nor is the cast output's media server:
+it is open only while a cast output is live, admits only the device being cast to, serves
+only that stream under a per-start random path, and checks `Host` but not `Origin`
+([ADR-0281](adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
 
 <a id="R-SEC-003"></a>
 ### R-SEC-003: WASM plugins are sandboxed by default

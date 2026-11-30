@@ -1728,93 +1728,102 @@ impl Compositor {
                 share,
             )
         };
-        // A faded or additive item writes no depth, even where its materials are
-        // opaque: a model behind it must still be shaded there (ADR-0263).
-        let occludes =
-            |model: &&&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
-        for model in seen.iter().filter(occludes) {
-            step(
-                self,
-                model,
-                crate::model::SharePhase::Prepass,
-                None,
-                !keep_color && !color_cleared,
-                !depth_cleared,
-            )?;
-            color_cleared = true;
-            depth_cleared = true;
-        }
-        for model in seen.iter().filter(occludes) {
-            step(
-                self,
-                model,
-                crate::model::SharePhase::Shade,
-                None,
-                false,
-                false,
-            )?;
-        }
-        // Every transparent primitive, across models, far to near.
-        let mut order: Vec<(f64, usize, usize)> = Vec::new();
-        for (index, model) in seen.iter().enumerate() {
-            let Some(camera) = model.draw.camera else {
-                continue;
+        // The steps go to the GPU in one submit (one more for a pass of many steps), not
+        // one each, after what the pass draws over is seeded and before it is resolved.
+        self.models.begin_batch(&self.gpu);
+        let stepped = (|| -> Result<(), RenderError> {
+            // A faded or additive item writes no depth, even where its materials are
+            // opaque: a model behind it must still be shaded there (ADR-0263).
+            let occludes = |model: &&&SharedModel<'_>| {
+                !model.is_transparent() && model.draw.model.has_opaque()
             };
-            let canvas = crate::model::canvas_of(target);
-            let view = camera.view(canvas).map_err(|err| RenderError::Invalid {
-                what: "placement",
-                detail: err.to_string(),
-            })?;
-            let solid = model
-                .draw
-                .geometry
-                .solid(model.draw.model.bounds(), Some(&view))
-                .map_err(|err| RenderError::Invalid {
+            for model in seen.iter().filter(occludes) {
+                step(
+                    self,
+                    model,
+                    crate::model::SharePhase::Prepass,
+                    None,
+                    !keep_color && !color_cleared,
+                    !depth_cleared,
+                )?;
+                color_cleared = true;
+                depth_cleared = true;
+            }
+            for model in seen.iter().filter(occludes) {
+                step(
+                    self,
+                    model,
+                    crate::model::SharePhase::Shade,
+                    None,
+                    false,
+                    false,
+                )?;
+            }
+            // Every transparent primitive, across models, far to near.
+            let mut order: Vec<(f64, usize, usize)> = Vec::new();
+            for (index, model) in seen.iter().enumerate() {
+                let Some(camera) = model.draw.camera else {
+                    continue;
+                };
+                let canvas = crate::model::canvas_of(target);
+                let view = camera.view(canvas).map_err(|err| RenderError::Invalid {
                     what: "placement",
                     detail: err.to_string(),
                 })?;
-            for (depth, prim) in model
-                .draw
-                .model
-                .transparent_order(&solid, model.is_transparent())
-            {
-                order.push((depth, index, prim));
+                let solid = model
+                    .draw
+                    .geometry
+                    .solid(model.draw.model.bounds(), Some(&view))
+                    .map_err(|err| RenderError::Invalid {
+                        what: "placement",
+                        detail: err.to_string(),
+                    })?;
+                for (depth, prim) in model
+                    .draw
+                    .model
+                    .transparent_order(&solid, model.is_transparent())
+                {
+                    order.push((depth, index, prim));
+                }
             }
-        }
-        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        let mut run_at = 0;
-        while run_at < order.len() {
-            let model_index = order[run_at].1;
-            let mut run_end = run_at + 1;
-            while run_end < order.len() && order[run_end].1 == model_index {
-                run_end += 1;
+            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+            let mut run_at = 0;
+            while run_at < order.len() {
+                let model_index = order[run_at].1;
+                let mut run_end = run_at + 1;
+                while run_end < order.len() && order[run_end].1 == model_index {
+                    run_end += 1;
+                }
+                let prims: Vec<usize> = order[run_at..run_end].iter().map(|bit| bit.2).collect();
+                step(
+                    self,
+                    seen[model_index],
+                    crate::model::SharePhase::Transparent,
+                    Some(&prims),
+                    !keep_color && !color_cleared,
+                    !depth_cleared,
+                )?;
+                color_cleared = true;
+                depth_cleared = true;
+                run_at = run_end;
             }
-            let prims: Vec<usize> = order[run_at..run_end].iter().map(|bit| bit.2).collect();
-            step(
-                self,
-                seen[model_index],
-                crate::model::SharePhase::Transparent,
-                Some(&prims),
-                !keep_color && !color_cleared,
-                !depth_cleared,
-            )?;
-            color_cleared = true;
-            depth_cleared = true;
-            run_at = run_end;
-        }
-        // Every model was off the target: one step that draws nothing still clears
-        // what the first step would have, so no earlier frame's models stay there.
-        if !depth_cleared && seen.len() < models.len() {
-            step(
-                self,
-                &models[0],
-                crate::model::SharePhase::Transparent,
-                Some(&[]),
-                !keep_color,
-                true,
-            )?;
-            depth_cleared = true;
-        }
+            // Every model was off the target: one step that draws nothing still clears
+            // what the first step would have, so no earlier frame's models stay there.
+            if !depth_cleared && seen.len() < models.len() {
+                step(
+                    self,
+                    &models[0],
+                    crate::model::SharePhase::Transparent,
+                    Some(&[]),
+                    !keep_color,
+                    true,
+                )?;
+                depth_cleared = true;
+            }
+            Ok(())
+        })();
+        self.models.end_batch(&self.gpu);
+        stepped?;
         if let (Some(multi), true) = (&multi, depth_cleared) {
             self.models.end_shared_multi(
                 &self.gpu,
