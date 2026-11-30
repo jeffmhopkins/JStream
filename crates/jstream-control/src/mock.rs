@@ -1531,6 +1531,28 @@ impl State {
                         ),
                     ));
                 }
+                if let Some((field, why)) = change.model_limit_refusal() {
+                    return Err(ProtocolError::invalid_argument(field, why));
+                }
+                if change.model_post_antialiasing
+                    == Some(jstream_protocol::PostAntialiasing::Unknown)
+                {
+                    return Err(ProtocolError::invalid_argument(
+                        "model_post_antialiasing",
+                        "3D models are smoothed with off, fxaa or temporal".to_owned(),
+                    ));
+                }
+                if let Some(percent) = change.model_temporal_history
+                    && !jstream_protocol::TEMPORAL_HISTORY.contains(&percent)
+                {
+                    return Err(ProtocolError::invalid_argument(
+                        "model_temporal_history",
+                        format!(
+                            "the temporal pass keeps {:?} percent of its history, not {percent}",
+                            jstream_protocol::TEMPORAL_HISTORY
+                        ),
+                    ));
+                }
                 if let Some(samples) = change.model_antialiasing
                     && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
                 {

@@ -502,3 +502,52 @@ fn a_model_with_parts_it_doesnt_draw_warns() {
     let shape = create(json!({ "shape": "cube" }), &Context::default()).expect("a cube");
     assert_eq!(shape.warning(), None);
 }
+
+/// ADR-0268: `object_poses` moves a named object live, its offset in the pixels the
+/// stand-in reports the model in.
+#[test]
+fn an_object_pose_moves_a_named_object_live_in_the_models_pixels() {
+    let temp = folder("poses");
+    write_triangle(&temp.0, "tri.bin");
+    // Name the node, so the triangle is an object.
+    let path = temp.0.join("set/tri.gltf");
+    let mut doc: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
+    doc["nodes"][0]["name"] = json!("Tri");
+    std::fs::write(&path, serde_json::to_vec(&doc).expect("json")).expect("written");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let mut source = create(json!({ "file": file("set/tri.gltf") }), &ctx).expect("loads");
+    let rest = source.model().expect("a model");
+    assert_eq!(rest.model.objects()[0].name, "Tri");
+    let xs = |shown: &crate::ShownModel| -> Vec<f32> {
+        shown.model.primitives()[0]
+            .vertices
+            .iter()
+            .map(|v| v.position[0])
+            .collect()
+    };
+    // Two units wide is 512 px, so 256 px is one unit.
+    let moved = settings(json!({
+        "file": file("set/tri.gltf"),
+        "object_poses": { "Tri": { "offset": [256.0, 0.0, 0.0] } },
+    }));
+    source.update(&moved).expect("live");
+    let posed = source.model().expect("a model");
+    for (a, b) in xs(&rest).iter().zip(xs(&posed)) {
+        assert!((b - a - 1.0).abs() < 1e-5, "{a} -> {b}");
+    }
+    assert_eq!(posed.model.bounds(), rest.model.bounds());
+    // An unknown name moves nothing.
+    let other = settings(json!({
+        "file": file("set/tri.gltf"),
+        "object_poses": { "Nope": { "offset": [256.0, 0.0, 0.0] } },
+    }));
+    source.update(&other).expect("live");
+    assert_eq!(xs(&source.model().expect("a model")), xs(&rest));
+}

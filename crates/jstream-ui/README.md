@@ -263,12 +263,14 @@ Contents ([Design](#design) explains the choices):
   label's Actions view (ADR-0133: its keyframes with a one-batch preset change, and every
   hotkey and timeline with a check for the label),
   with the edits they send to a scene, a source, a hotkey or a timeline tested natively), the Inspector (`inspector.rs`: the selected item's box, fit, 3D, crop,
-  blending, scene switches and hotkeys in the tabs `Tab` lists, with the stored tab and the
+  blending, scene switches and hotkeys in the tabs `Tab` lists, and above its Transform
+  tab the object of a 3D model picked in the Sources panel (`ObjectSection`, ADR-0268), with the stored tab and the
   arrow keys' steps tested natively, or the selected scene's objects, uses and transitions, in
   sections whose folds `Folds` remembers by title, and ahead of either the Show page
   while the Show panel's selection names something in the open show), the
   properties form the Properties dialog and a filter's settings draw (`properties.rs`, with a
-  `looks` table in `looks.rs`), the control button beside a live setting, a fader, a send,
+  `looks` table in `looks.rs`, and a model's `object_poses` as the objects moved and a
+  Reset all), the control button beside a live setting, a fader, a send,
   a mute or an item's visibility (the Inspector's hotkeys tab's Control row) (`learn.rs`, ADR-0178 and ADR-0183, whose control matching, learned binding and channel
   binding are tested natively), the Map control dialog and the Learn popover its menu
   opens (`map_control.rs`, with a mapping's ends, the sources it compares and a key's
@@ -430,7 +432,17 @@ Contents ([Design](#design) explains the choices):
   and a Lowest automatic resolution field (50 to 100 in steps of 1, disabled while the
   size is fixed, `min_model_resolution`, sent with `min_model_resolution`), and a 3D
   anti-aliasing select (Off, 2x, 4x or 8x multisampling, `model_antialiasing`, sent with
-  `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). A typed
+  `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), and a 3D
+  edge smoothing select (Off, FXAA or Temporal (TAA), `model_post_antialiasing`, sent with
+  `model_post_antialiasing`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
+  [ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)) and a Temporal history select (Least ghosting 70%, Responsive 80%, Balanced 90% or Smoothest
+  95%, `history_label`,
+  disabled unless the smoothing is Temporal, sent with `model_temporal_history`), then
+  a "3D model limits" group of four selects (`Limit`, since 0.207): Model memory (256 MB
+  to 8 GB, `model_max_mib`), Model triangles (500 thousand to 20 million,
+  `model_max_triangles`), Model textures (32 to 512, `model_max_textures`) and Model
+  texture size (2048 to 16384 px, `model_max_texture_side`), each sent with
+  `Limit::change` (`a_model_limit_is_set_to_one_of_its_choices`). A typed
   percentage is rounded and held to `MODEL_RESOLUTION_RANGE` (`typed_percent`). It reads the switches with
   `studio.get` each time the page opens and sends `studio.set_rendering` naming only the
   switch changed, putting back only that switch with an error if the engine refuses; an
@@ -509,6 +521,13 @@ Contents ([Design](#design) explains the choices):
   and no grant while a list is on its way), `suggested_id`, `not_granted` and the row
   texts, tested natively, the section's re-reads (on `plugin.uninstalled` too), grants
   and remove dialog against a fake engine that notes each list, or fails one.
+- **Object poses** (`object_poses.rs`, [ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)):
+  a `model` source's `object_poses` setting as the Inspector and the canvas's gizmo edit
+  one object of it: `Pose` (an offset in the model's pixels and degrees about the
+  object's centre, `Pose::with` keeping a field within the protocol's bounds and an
+  angle within ±180°, `Pose::place` drawing a point of the object as the engine does),
+  `pose_of`, `with_pose`, which drops an object at rest, and `edit`, the
+  `source.set_settings` that sets one object, all tested natively.
 - **Canvas** (`canvas/`): the canvas editor. It draws the selected scene's item boxes
   over that scene's live picture (the program mix while it is on program), edits their geometry with the pointer and the keyboard, and undoes and
   redoes ([Canvas](#canvas)); `Monitor` (`monitor.rs`), a monitor of the program mix
@@ -645,7 +664,10 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   it), selecting the nesting row.
   A 3D model whose file has two or more named objects (`source.sizes`'s `objects`,
   `SourceObjects`) has a caret that lists them under its row; hovering one draws its
-  3D bounding box on the canvas, and a click selects the model's item (OB-12).
+  3D bounding box on the canvas, and a click picks it (`Studio::select_object`, held in
+  `selected_object` and read by `picked_object` while the model's item is the only one
+  selected): its row is highlighted, the Inspector shows its pose, and the canvas its
+  posed box and gizmo (OB-12, ADR-0268). Selecting items drops the pick.
   A source whose file failed to load has a "Failed" badge on its row, and one that
   loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the
   Inspector, under its header, and the Properties dialog, above the form, show the same
@@ -999,7 +1021,10 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   brightness and its blink rate, a remove button, "Add a state" and "Clip launcher
   looks" (`clip_launcher`, the states a JTunnel clip slot sends). Each change sends the
   whole object, refused in the form while a state is empty or over 63 bytes, two rows
-  share a state, or the table is over 32 rows (the preset replaces the whole table); `rows` and `value` turn the object into rows and back, tested natively. A font setting (an `asset` that takes
+  share a state, or the table is over 32 rows (the preset replaces the whole table); `rows` and `value` turn the object into rows and back, tested natively. A model's
+  `object_poses` (protocol 0.206) reads the names of the objects moved, or "None moved",
+  with Reset all, which sends `{}`; the Inspector and the canvas edit one object
+  (`object_poses.rs`). A font setting (an `asset` that takes
   `ttf` or `otf` and only font types, `takes_fonts`) is a list from `font.list`
   ([ADR-0092](../../docs/adr/0092-installed-fonts-query.md)): "Bundled font" (none), each installed font by family and style
   (stored as an `absolute` asset of its path), and "Other file…", which shows the
@@ -2345,6 +2370,17 @@ each time its scene changes.
   or dragged is drawn yellow, and during a drag a pill under the gizmo reads the axis and
   amount (`gizmo::readout`: `Move X +120 px`, `Roll +45.0°`). It is shown live and
   committed as a move drag is: one undo step, on a keyframe scene as its overrides.
+  The handles are drawn on a `gizmo::Frame`: `Frame::item` for an item, and for the
+  object of a model picked in the Sources panel (ADR-0268) `camera::object_frame`, whose
+  centre is the object's posed box's and whose arrows are the model's x, y and z as the
+  item places it (`gizmo::Frame::object`, which also carries its rings, the gimbal axes
+  of the object's own angles, into the scene and flips their sense for a mirrored
+  placement). A drag on it is an `Action::ObjectGizmo`: `gizmo::apply_pose` adds the
+  amount to the object's offset, in the model's pixels, or to one of its angles; each
+  move shows the model's `object_poses` live (`Live::show_edits`) and the drop commits
+  it as one `source.set_settings` that ends the gesture (`model::commit_edits`), one
+  undo step. The object's posed box is drawn yellow (`camera::posed_object_edges`, with
+  `object_poses::Pose::place`), and the pose shown until the collection has it.
 - **Fly mode** (`fly.rs`), camera mode's look-around mode, on F or its button. The stage
   takes the fly keys (`fly::Move::of_code`, by `KeyboardEvent.code`) before any tool's,
   holds them in `fly::Keys` until keyup or blur, and while one moves the camera runs a

@@ -2,14 +2,15 @@
 id = "ADR-0263"
 title = "Reflections draw a scene's models in one shared pass"
 kind = "adr"
-status = "accepted"
+status = "superseded"
 tier = "agent"
+superseded_by = "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"
 -->
 
 # ADR-0263: Reflections draw a scene's models in one shared pass
 
 <!-- @generated begin adr-status -->
-> **Status:** accepted
+> **Superseded** by [ADR-0264: The shared 3D pass is multisampled](0264-the-shared-3d-pass-is-multisampled.md). This decision no longer applies.
 <!-- @generated end adr-status -->
 
 <a id="context"></a>

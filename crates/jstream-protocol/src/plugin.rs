@@ -271,6 +271,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("preview.report", N),
     ("preview.show", N),
     ("preview.request_keyframe", N),
+    ("preview.set_view", N),
     ("audio.reset_loudness", N),
     // A studio edit (ADR-0069 S2): it puts a scene on preview, not on air.
     ("studio.set_preview", Class(E)),

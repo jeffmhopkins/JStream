@@ -10,12 +10,19 @@
 //! and `rotation_deg` about the item's own normal. A ring's drag adds to that one angle,
 //! so it is exactly a turn about the drawn ring for the item it is drawn on.
 //!
-//! Everything here is pure and tested natively; `mod.rs` draws it, hit-tests it and
-//! sends the moved geometry as any other drag (live values, one commit on release).
+//! An object of a model picked in the Sources panel (ADR-0268) has the same gizmo on its
+//! own [`Frame`]: arrows along the model's axes as the item places them, which slide its
+//! offset, and rings about the gimbal axes of its own tilt, turn and roll, carried into
+//! the scene the same way.
 //!
-//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0094-scene-cameras.md
+//! Everything here is pure and tested natively; `mod.rs` draws it, hit-tests it and
+//! sends the moved geometry, or the object's pose, as any other drag (live values, one
+//! commit on release).
+//!
+//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0094-scene-cameras.md, docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md
 
 use crate::canvas::transform::Point;
+use crate::object_poses::Pose;
 use jstream_control::protocol::{CameraView, Finite32, ItemGeometry, Placed, Vec2, Vec3};
 
 /// Which gizmo the selected item shows.
@@ -153,10 +160,11 @@ fn ray(view: &CameraView, at: Point) -> Option<(V3, V3)> {
     Some((view.position(), unit(direction)?))
 }
 
-/// The axis a ring turns the item about: the gimbal axis of that angle.
-fn ring_axis(geometry: &ItemGeometry, axis: Axis) -> V3 {
-    let (sin_t, cos_t) = f64::from(geometry.tilt_deg.get()).to_radians().sin_cos();
-    let (sin_u, cos_u) = f64::from(geometry.turn_deg.get()).to_radians().sin_cos();
+/// The axis a ring turns about, for angles applied about z, then y, then x: the gimbal
+/// axis of that angle, given the tilt (about x) and turn (about y).
+fn gimbal(tilt_deg: f64, turn_deg: f64, axis: Axis) -> V3 {
+    let (sin_t, cos_t) = tilt_deg.to_radians().sin_cos();
+    let (sin_u, cos_u) = turn_deg.to_radians().sin_cos();
     match axis {
         Axis::X => [1.0, 0.0, 0.0],
         // y turned about x by the tilt (CSS rotateX).
@@ -186,45 +194,119 @@ fn plane_basis(axis: V3) -> (V3, V3) {
     (u, cross(axis, u))
 }
 
-/// The scene length an arm of `arm` canvas pixels has at the item's distance, or `None`
-/// when the item isn't in front of the camera.
-fn arm_length(geometry: &ItemGeometry, view: &CameraView, arm: f32) -> Option<f64> {
-    let depth = dot(
-        add(origin_of(geometry), view.position(), -1.0),
-        view.axes()[2],
-    );
+const AXES: [Axis; 3] = [Axis::X, Axis::Y, Axis::Z];
+
+fn index(axis: Axis) -> usize {
+    match axis {
+        Axis::X => 0,
+        Axis::Y => 1,
+        Axis::Z => 2,
+    }
+}
+
+/// What a gizmo is drawn on: a centre in the scene, the unit axes its arrows slide along
+/// and its rings turn about, and how many scene pixels one unit of an arrow's value is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    origin: V3,
+    arrows: [V3; 3],
+    /// Scene pixels per unit of each arrow's value: 1 for an item, which moves in scene
+    /// pixels, and the model's scale along that axis for an object, which moves in the
+    /// model's pixels.
+    per_unit: [f64; 3],
+    rings: [V3; 3],
+    /// Only the roll ring: a billboard faces the camera whatever its turn and tilt.
+    roll_only: bool,
+}
+
+impl Frame {
+    /// The frame of an item at `geometry` through `view`: arrows along the scene's axes,
+    /// rings about its angles' gimbal axes, on the angles that face a billboard to the
+    /// camera.
+    pub fn item(geometry: &ItemGeometry, view: &CameraView) -> Frame {
+        let seen = geometry.facing(view);
+        let (tilt, turn) = (
+            f64::from(seen.tilt_deg.get()),
+            f64::from(seen.turn_deg.get()),
+        );
+        Frame {
+            origin: origin_of(&seen),
+            arrows: AXES.map(scene_axis),
+            per_unit: [1.0; 3],
+            rings: AXES.map(|axis| gimbal(tilt, turn, axis)),
+            roll_only: seen.billboard,
+        }
+    }
+
+    /// The frame of a model's object (ADR-0268) whose centre is at `origin` in the
+    /// scene: `axes` are the model's x, y and z as the item places them, each the scene
+    /// vector of one of the model's pixels, and `rotation_deg` the object's own tilt, turn
+    /// and roll. Its arrows are along those axes and its rings about the gimbal axes of
+    /// its angles, carried into the scene by them; a mirrored placement turns the other
+    /// way, so a ring's sense is flipped with it. `None` when the axes are degenerate.
+    pub fn object(origin: [f64; 3], axes: [[f64; 3]; 3], rotation_deg: [f32; 3]) -> Option<Frame> {
+        let arrows = [unit(axes[0])?, unit(axes[1])?, unit(axes[2])?];
+        let per_unit = axes.map(|a| dot(a, a).sqrt());
+        let mirrored = dot(axes[0], cross(axes[1], axes[2])) < 0.0;
+        let sense = if mirrored { -1.0 } else { 1.0 };
+        let [tilt, turn, _] = rotation_deg.map(f64::from);
+        let carried = |g: V3| [0, 1, 2].map(|r| (0..3).map(|c| axes[c][r] * g[c]).sum::<f64>());
+        let ring =
+            |axis: Axis| unit(carried(gimbal(tilt, turn, axis))).map(|a| a.map(|v| v * sense));
+        Some(Frame {
+            origin,
+            arrows,
+            per_unit,
+            rings: [ring(Axis::X)?, ring(Axis::Y)?, ring(Axis::Z)?],
+            roll_only: false,
+        })
+    }
+
+    fn arrow(&self, axis: Axis) -> V3 {
+        self.arrows[index(axis)]
+    }
+
+    fn ring(&self, axis: Axis) -> V3 {
+        self.rings[index(axis)]
+    }
+
+    /// How far an arrow's drag of `amount` scene pixels moves its value.
+    pub fn value_of(&self, handle: Handle, amount: f64) -> f64 {
+        match handle {
+            Handle::Arrow(axis) => amount / self.per_unit[index(axis)],
+            Handle::Ring(_) => amount,
+        }
+    }
+}
+
+/// The scene length an arm of `arm` canvas pixels has at the frame's distance, or `None`
+/// when it isn't in front of the camera.
+fn arm_length(frame: &Frame, view: &CameraView, arm: f32) -> Option<f64> {
+    let depth = dot(add(frame.origin, view.position(), -1.0), view.axes()[2]);
     let focal = f64::from(view.focal_px());
     (depth > 1.0 && focal > 0.0).then(|| f64::from(arm) * depth / focal)
 }
 
-/// The geometry the handles are drawn on: a billboard's angles are the ones that face
-/// it to the camera.
-fn seen(geometry: &ItemGeometry, view: &CameraView) -> ItemGeometry {
-    geometry.facing(view)
-}
-
-/// The handles a `kind` gizmo has on `geometry`: a billboard faces the camera whatever
-/// its turn and tilt, so it has only the roll ring.
-fn handles(kind: Kind, geometry: &ItemGeometry) -> Vec<Handle> {
+/// The handles a `kind` gizmo has on `frame`.
+fn handles(kind: Kind, frame: &Frame) -> Vec<Handle> {
     match kind {
-        Kind::Move => [Axis::X, Axis::Y, Axis::Z].map(Handle::Arrow).to_vec(),
-        Kind::Rotate if geometry.billboard => vec![Handle::Ring(Axis::Z)],
-        Kind::Rotate => [Axis::X, Axis::Y, Axis::Z].map(Handle::Ring).to_vec(),
+        Kind::Move => AXES.map(Handle::Arrow).to_vec(),
+        Kind::Rotate if frame.roll_only => vec![Handle::Ring(Axis::Z)],
+        Kind::Rotate => AXES.map(Handle::Ring).to_vec(),
     }
 }
 
-/// The `kind` gizmo of an item at `geometry` through `view`, its arms `arm` canvas pixels
-/// long on screen, or `None` when its centre isn't in front of the camera.
-pub fn gizmo(kind: Kind, geometry: &ItemGeometry, view: &CameraView, arm: f32) -> Option<Gizmo> {
-    let geometry = seen(geometry, view);
-    let length = arm_length(&geometry, view, arm)?;
-    let centre = origin_of(&geometry);
+/// The `kind` gizmo on `frame` through `view`, its arms `arm` canvas pixels long on
+/// screen, or `None` when its centre isn't in front of the camera.
+pub fn gizmo(kind: Kind, frame: &Frame, view: &CameraView, arm: f32) -> Option<Gizmo> {
+    let length = arm_length(frame, view, arm)?;
+    let centre = frame.origin;
     let origin = project(view, centre)?;
-    let parts = handles(kind, &geometry)
+    let parts = handles(kind, frame)
         .into_iter()
         .map(|handle| match handle {
             Handle::Arrow(axis) => {
-                let tip = project(view, add(centre, scene_axis(axis), length));
+                let tip = project(view, add(centre, frame.arrow(axis), length));
                 Part {
                     handle,
                     lines: tip.map(|tip| vec![vec![origin, tip]]).unwrap_or_default(),
@@ -232,7 +314,7 @@ pub fn gizmo(kind: Kind, geometry: &ItemGeometry, view: &CameraView, arm: f32) -
                 }
             }
             Handle::Ring(axis) => {
-                let (u, v) = plane_basis(ring_axis(&geometry, axis));
+                let (u, v) = plane_basis(frame.ring(axis));
                 let mut lines = Vec::new();
                 let mut line = Vec::new();
                 for step in 0..=RING_STEPS {
@@ -368,21 +450,14 @@ fn along_at(view: &CameraView, at: Point, origin: V3, axis: V3) -> Option<f64> {
     t.is_finite().then_some(t)
 }
 
-/// Grabs `handle` of the gizmo on `geometry` with a press at canvas point `at`, its arms
+/// Grabs `handle` of the gizmo on `frame` with a press at canvas point `at`, its arms
 /// `arm` canvas pixels long.
-pub fn grab(
-    handle: Handle,
-    geometry: &ItemGeometry,
-    view: &CameraView,
-    at: Point,
-    arm: f32,
-) -> Option<Grab> {
-    let geometry = seen(geometry, view);
-    let origin = origin_of(&geometry);
+pub fn grab(handle: Handle, frame: &Frame, view: &CameraView, at: Point, arm: f32) -> Option<Grab> {
+    let origin = frame.origin;
     let (_, sight) = ray(view, at)?;
     match handle {
         Handle::Arrow(axis) => {
-            let axis = scene_axis(axis);
+            let axis = frame.arrow(axis);
             let b = dot(axis, sight);
             if 1.0 - b * b > EDGE_ON * EDGE_ON
                 && let Some(from) = along_at(view, at, origin, axis)
@@ -391,11 +466,11 @@ pub fn grab(
             }
             // Toward the camera is along the axis's side facing it.
             let toward = -dot(axis, view.axes()[2]).signum();
-            let per_px = arm_length(&geometry, view, 1.0)? * toward;
+            let per_px = arm_length(frame, view, 1.0)? * toward;
             Some(Grab::AlongScreen { per_px, from: at })
         }
         Handle::Ring(axis) => {
-            let axis = ring_axis(&geometry, axis);
+            let axis = frame.ring(axis);
             let (u, v) = plane_basis(axis);
             if dot(axis, sight).abs() > EDGE_ON
                 && let Some(last) = angle_at(view, at, (origin, axis, u, v))
@@ -411,7 +486,7 @@ pub fn grab(
             }
             // Edge-on, the ring is a line on screen. Its rim nearest the camera moves along
             // `axis × toward the camera` as the angle grows, so a drag that way turns it.
-            let length = arm_length(&geometry, view, arm)?;
+            let length = arm_length(frame, view, arm)?;
             let rim = cross(axis, sight.map(|c| -c));
             let (a, b) = (
                 project(view, origin)?,
@@ -490,6 +565,19 @@ pub fn apply(handle: Handle, start: ItemGeometry, amount: f64) -> Option<ItemGeo
     Some(moved)
 }
 
+/// `start`, an object's pose (ADR-0268), moved by `amount` of `handle` on `frame`: its
+/// offset slid along an arrow's axis by that many scene pixels, in the model's pixels, or
+/// its angle turned that many degrees (kept within ±180°).
+pub fn apply_pose(handle: Handle, start: Pose, amount: f64, frame: &Frame) -> Pose {
+    use crate::object_poses::Field;
+    let value = frame.value_of(handle, amount);
+    let field = match handle {
+        Handle::Arrow(axis) => Field::Offset(index(axis)),
+        Handle::Ring(axis) => Field::Rotation(index(axis)),
+    };
+    start.with(field, (f64::from(start.get(field)) + value) as f32)
+}
+
 /// The readout of a gizmo drag: the axis and how far, or how many degrees.
 pub fn readout(handle: Handle, amount: f64) -> String {
     match handle {
@@ -552,7 +640,7 @@ mod tests {
     fn the_move_gizmo_points_along_the_scenes_axes() {
         let view = framing();
         let g = item(960.0, 540.0, 0.0);
-        let gizmo = gizmo(Kind::Move, &g, &view, ARM_PX).expect("in front");
+        let gizmo = gizmo(Kind::Move, &Frame::item(&g, &view), &view, ARM_PX).expect("in front");
         assert!((gizmo.origin.x - 960.0).abs() < 0.05 && (gizmo.origin.y - 540.0).abs() < 0.05);
         let x = part(&gizmo, Handle::Arrow(Axis::X)).tip.expect("tip");
         let y = part(&gizmo, Handle::Arrow(Axis::Y)).tip.expect("tip");
@@ -571,7 +659,8 @@ mod tests {
             (z.x - 960.0).abs() < 0.5 && (z.y - 540.0).abs() < 0.5,
             "{z:?}"
         );
-        let rotate = super::gizmo(Kind::Rotate, &g, &view, ARM_PX).expect("in front");
+        let rotate =
+            super::gizmo(Kind::Rotate, &Frame::item(&g, &view), &view, ARM_PX).expect("in front");
         assert_eq!(rotate.parts.len(), 3);
     }
 
@@ -579,7 +668,7 @@ mod tests {
     fn a_press_grabs_the_nearest_handle() {
         let view = framing();
         let g = item(960.0, 540.0, 0.0);
-        let gizmo = gizmo(Kind::Move, &g, &view, ARM_PX).expect("in front");
+        let gizmo = gizmo(Kind::Move, &Frame::item(&g, &view), &view, ARM_PX).expect("in front");
         let on_x = Point {
             x: 1020.0,
             y: 543.0,
@@ -608,7 +697,14 @@ mod tests {
         let g = item(900.0, 500.0, -200.0);
         // Pressed on the arrow 30 scene pixels out, dropped where 180 out is drawn.
         let on_arrow = project(&view, [930.0, 500.0, -200.0]).expect("in front");
-        let mut grabbed = grab(Handle::Arrow(Axis::X), &g, &view, on_arrow, ARM_PX).expect("grabs");
+        let mut grabbed = grab(
+            Handle::Arrow(Axis::X),
+            &Frame::item(&g, &view),
+            &view,
+            on_arrow,
+            ARM_PX,
+        )
+        .expect("grabs");
         assert!(matches!(grabbed, Grab::Along { .. }));
         let offset = project(&view, [1080.0, 500.0, -200.0]).expect("in front");
         let moved = amount(&mut grabbed, &view, offset, 1.0).expect("moves");
@@ -624,7 +720,14 @@ mod tests {
         let view = framing();
         let g = item(960.0, 540.0, 0.0);
         let at = Point { x: 960.0, y: 540.0 };
-        let mut grabbed = grab(Handle::Arrow(Axis::Z), &g, &view, at, ARM_PX).expect("grabs");
+        let mut grabbed = grab(
+            Handle::Arrow(Axis::Z),
+            &Frame::item(&g, &view),
+            &view,
+            at,
+            ARM_PX,
+        )
+        .expect("grabs");
         assert!(matches!(grabbed, Grab::AlongScreen { .. }));
         // Down brings it toward the camera, as the Depth tool does.
         let down = amount(&mut grabbed, &view, Point { x: 960.0, y: 640.0 }, 1.0).expect("moves");
@@ -642,7 +745,14 @@ mod tests {
             x: 1050.0,
             y: 540.0,
         };
-        let mut grabbed = grab(Handle::Ring(Axis::Z), &g, &view, right, ARM_PX).expect("grabs");
+        let mut grabbed = grab(
+            Handle::Ring(Axis::Z),
+            &Frame::item(&g, &view),
+            &view,
+            right,
+            ARM_PX,
+        )
+        .expect("grabs");
         assert!(matches!(grabbed, Grab::Around { .. }));
         // A quarter round, from the right to the bottom: clockwise on a y-down canvas,
         // which is positive rotation_deg.
@@ -691,7 +801,7 @@ mod tests {
         g.tilt_deg = Finite32::new(-25.0).expect("finite");
         for axis in [Axis::X, Axis::Y, Axis::Z] {
             let placed = apply(Handle::Ring(axis), g, 30.0).expect("valid");
-            let about = ring_axis(&g, axis);
+            let about = Frame::item(&g, &framing()).ring(axis);
             for (before, after) in g.corners_in_scene().iter().zip(placed.corners_in_scene()) {
                 let expected = turned(*before, origin_of(&g), about, 30.0);
                 for c in 0..3 {
@@ -704,6 +814,58 @@ mod tests {
         }
     }
 
+    /// `p` turned about z, then y, then x by `deg`, as an object's pose turns it.
+    fn posed(p: V3, deg: [f32; 3]) -> V3 {
+        let [x, y, z] = deg.map(|d| f64::from(d).to_radians());
+        let (sz, cz) = z.sin_cos();
+        let p = [p[0] * cz - p[1] * sz, p[0] * sz + p[1] * cz, p[2]];
+        let (sy, cy) = y.sin_cos();
+        let p = [p[0] * cy + p[2] * sy, p[1], -p[0] * sy + p[2] * cy];
+        let (sx, cx) = x.sin_cos();
+        [p[0], p[1] * cx - p[2] * sx, p[1] * sx + p[2] * cx]
+    }
+
+    #[test]
+    fn an_objects_rings_turn_it_about_the_axes_they_are_drawn_about() {
+        // A model flipped across x, scaled 1.5 and turned: its axes in the scene.
+        let turn = |v: V3| posed(v, [10.0, -40.0, 15.0]);
+        let axes = [
+            turn([-1.5, 0.0, 0.0]),
+            turn([0.0, 1.5, 0.0]),
+            turn([0.0, 0.0, 1.5]),
+        ];
+        let carry = |q: V3| [0, 1, 2].map(|r| (0..3).map(|c| axes[c][r] * q[c]).sum::<f64>());
+        let start = Pose {
+            offset: [0.0; 3],
+            rotation: [-25.0, 35.0, 20.0],
+        };
+        let frame = Frame::object([0.0; 3], axes, start.rotation).expect("a frame");
+        let corner = [12.0, -7.0, 5.0];
+        for axis in AXES {
+            let moved = apply_pose(Handle::Ring(axis), start, 30.0, &frame);
+            let before = carry(posed(corner, start.rotation));
+            let after = carry(posed(corner, moved.rotation));
+            let expected = turned(before, [0.0; 3], frame.ring(axis), 30.0);
+            for c in 0..3 {
+                assert!(
+                    near(after[c], expected[c], 1e-3),
+                    "{axis:?}: {after:?} vs {expected:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_objects_arrow_moves_its_offset_in_the_models_pixels() {
+        let axes = [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]];
+        let frame = Frame::object([960.0, 540.0, 0.0], axes, [0.0; 3]).expect("a frame");
+        let moved = apply_pose(Handle::Arrow(Axis::Y), Pose::default(), 100.0, &frame);
+        assert_eq!(moved.offset, [0.0, 50.0, 0.0]);
+        let gizmo = gizmo(Kind::Move, &frame, &framing(), ARM_PX).expect("in front");
+        let y = part(&gizmo, Handle::Arrow(Axis::Y)).tip.expect("tip");
+        assert!((y.y - 630.0).abs() < 0.5, "{y:?}");
+    }
+
     #[test]
     fn a_ring_seen_edge_on_turns_along_the_screen() {
         // The tilt ring's axis is the scene's x: from straight ahead its plane is seen
@@ -711,7 +873,14 @@ mod tests {
         let view = framing();
         let g = item(960.0, 540.0, 0.0);
         let top = Point { x: 960.0, y: 450.0 };
-        let mut grabbed = grab(Handle::Ring(Axis::X), &g, &view, top, ARM_PX).expect("grabs");
+        let mut grabbed = grab(
+            Handle::Ring(Axis::X),
+            &Frame::item(&g, &view),
+            &view,
+            top,
+            ARM_PX,
+        )
+        .expect("grabs");
         let Grab::AroundScreen { tangent, .. } = grabbed else {
             panic!("edge-on: {grabbed:?}");
         };
@@ -731,7 +900,7 @@ mod tests {
         let view = side_view();
         let mut g = item(900.0, 500.0, 0.0);
         g.billboard = true;
-        let gizmo = gizmo(Kind::Rotate, &g, &view, ARM_PX).expect("in front");
+        let gizmo = gizmo(Kind::Rotate, &Frame::item(&g, &view), &view, ARM_PX).expect("in front");
         let handles: Vec<Handle> = gizmo.parts.iter().map(|p| p.handle).collect();
         assert_eq!(handles, vec![Handle::Ring(Axis::Z)]);
         assert_eq!(apply(Handle::Ring(Axis::Y), g, 10.0), None);
@@ -742,7 +911,10 @@ mod tests {
         let view = framing();
         let camera_z = SceneCamera::framing(CANVAS).position.z.get();
         let g = item(960.0, 540.0, camera_z + 100.0);
-        assert_eq!(gizmo(Kind::Move, &g, &view, ARM_PX), None);
+        assert_eq!(
+            gizmo(Kind::Move, &Frame::item(&g, &view), &view, ARM_PX),
+            None
+        );
     }
 
     #[test]

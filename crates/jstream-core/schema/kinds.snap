@@ -4676,6 +4676,16 @@ source: crates/jstream-core/src/kinds.rs
         "label": "Loop the animation",
         "description": "Whether it plays again from its start; if not, it holds its last frame.",
         "live": true
+      },
+      {
+        "id": "object_poses",
+        "type": "object_poses",
+        "default": {},
+        "label": "Object poses",
+        "description": "Where each of a file's named objects stands within the model: moved in the model's pixels and turned about its own centre, by its name. An object not named stays where the file puts it. A rigged model's objects aren't moved.",
+        "group": "Objects",
+        "advanced": true,
+        "live": true
       }
     ]
   },
