@@ -8183,26 +8183,6 @@ impl State {
     /// [`Self::plan_every_scene`] plans them, with the scene each is, and the time:
     /// none the program shows, since the stage draws it now anyway, and none that is gone.
     fn take_primes(&mut self) -> (Vec<(SceneId, snapshot::Shot)>, MediaTime) {
-        let wanted = std::mem::take(&mut self.to_prime);
-        let program = self.studio.program().cloned();
-        let shots = wanted
-            .into_iter()
-            .filter(|scene_id| Some(scene_id) != program.as_ref())
-            .filter_map(|scene_id| {
-                let shot = self.plan_scene_alone(&scene_id)?;
-                Some((scene_id, shot))
-            })
-            .collect();
-        (shots, self.live.now())
-    }
-
-    /// Every scene of the collection planned alone now, as [`Self::plan_scene_alone`]
-    /// plans it, with the time they were planned at: what [`Engine::prime_scenes`] has
-    /// drawn.
-    /// The scenes [`Self::to_prime`] holds, each planned alone as
-    /// [`Self::plan_every_scene`] plans them, with the scene each is, and the time:
-    /// none the program shows, since the stage draws it now anyway, and none that is gone.
-    fn take_primes(&mut self) -> (Vec<(SceneId, snapshot::Shot)>, MediaTime) {
         let mut wanted = std::mem::take(&mut self.to_prime);
         // A warm scene waits for its own prime, which says when it is ready (ADR-0288):
         // touched, it asks for one at its next sync.
@@ -8225,6 +8205,9 @@ impl State {
         (shots, self.live.now())
     }
 
+    /// Every scene of the collection planned alone now, as [`Self::plan_scene_alone`]
+    /// plans it, with the time they were planned at: what [`Engine::prime_scenes`] has
+    /// drawn.
     fn plan_every_scene(&mut self) -> (Vec<snapshot::Shot>, MediaTime) {
         let graph: &Graph = self.shown.as_ref().unwrap_or(&self.graph);
         let scenes: Vec<SceneId> = graph
