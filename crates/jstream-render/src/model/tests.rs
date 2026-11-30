@@ -5647,3 +5647,81 @@ fn a_temporal_target_skipped_a_while_starts_again() {
     );
     assert_eq!(compositor.temporal_models_moving(), 1, "and moves again");
 }
+
+/// A shared pass's steps go to the GPU together, in one submit rather than two for each
+/// model, and draw as they did one submit each: two items of one model with different
+/// colour drives each show their own, since a batch is submitted before a step would
+/// change what an earlier one drew the model's materials with (such a pair still takes
+/// a submit a step); and a pass with more steps than a batch holds draws every model.
+#[test]
+fn a_shared_pass_submits_its_steps_together() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    if compositor.set_model_antialiasing(1) != 1 {
+        return;
+    }
+    let camera = SceneCamera::framing(canvas());
+    // White and unlit, so a drive's colour shows as it is.
+    let white = Shape::Cube
+        .model(Material {
+            unlit: true,
+            ..Material::default()
+        })
+        .expect("the cube builds");
+    let cube = compositor.upload_model(&white).expect("uploads");
+    let blue = [super::MaterialDrive {
+        set_color: Some([0.0, 0.0, 1.0]),
+        ..super::MaterialDrive::default()
+    }];
+    let mut shared = turned_pair(&cube, camera);
+    shared[1].draw.materials = &blue;
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        let items = [crate::tests::item(
+            layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .draw_shared_models(&layer, &shared)
+        .expect("the models draw");
+    let shot = shown(compositor, &layer);
+    let [left, right] = [rgb(&shot, 40, 50), rgb(&shot, 120, 50)];
+    assert!(
+        left.iter().all(|&c| c > 150),
+        "the undriven cube is white: {left:?}"
+    );
+    assert!(
+        right[2] > 150 && right[0] < 60,
+        "the driven cube is blue: {right:?}"
+    );
+    // Undriven, the pair is one submit.
+    let plain = turned_pair(&cube, camera);
+    let before = crate::submits_on_this_thread();
+    compositor
+        .draw_shared_models(&layer, &plain)
+        .expect("the models draw");
+    assert_eq!(crate::submits_on_this_thread() - before, 1, "one submit");
+    // Many small cubes, two steps each, past what one batch holds: every one is drawn.
+    let grid: Vec<SharedModel<'_>> = (0..80)
+        .map(|i| {
+            let (col, row) = (i % 16, i / 16);
+            let mut model = turned_pair(&cube, camera)[0];
+            model.draw.geometry = boxed(5.0 + 10.0 * col as f32, 10.0 + 20.0 * row as f32, 6.0);
+            model
+        })
+        .collect();
+    compositor
+        .draw_shared_models(&layer, &grid)
+        .expect("the models draw");
+    let shot = shown(compositor, &layer);
+    for i in 0..80u32 {
+        let (x, y) = (5 + 10 * (i % 16), 10 + 20 * (i / 16));
+        assert!(rgb(&shot, x, y)[0] > 100, "cube {i} at ({x}, {y}) is drawn");
+    }
+}
