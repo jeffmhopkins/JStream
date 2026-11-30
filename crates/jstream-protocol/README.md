@@ -1551,8 +1551,9 @@ refuses Cast's Default Media Receiver, or when the output's encoder profile isn'
 The engine serves the device the program as live HLS over plain HTTP, which it fetches
 itself, and the picture shows a few seconds late
 ([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
-A cast output with no encoder profile encodes H.264 with a 1 s keyframe interval, so the
-device's buffer stays short. It has no stream key and no target, so `output.set_target`
+A cast output with no encoder profile encodes H.264 at a constant 8 Mbps with a 2 s
+keyframe interval, so the device holds a few segments in hand
+([ADR-0292](../../docs/adr/0292-a-cast-buffers-two-second-segments-at-full-rate.md)). It has no stream key and no target, so `output.set_target`
 refuses it; casting to another device is another `cast` output. A client older than 0.210
 reads it as `Unknown`. The
 stream key is not collection state: it is a secret held in the OS credential store,
