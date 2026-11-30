@@ -61,8 +61,16 @@ fn rgb(c: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
 }
 
+// `c`, or nothing where a channel isn't a finite number, so one bad texel can't turn its
+// neighbourhood's clip, and from there the history, to NaN. Tested on the bits, since
+// WGSL lets a compiler fold `c != c` away.
+fn finite_or_none(c: vec4<f32>) -> vec4<f32> {
+    let e = bitcast<vec4<u32>>(c) & vec4<u32>(0x7f800000u);
+    return select(c, vec4<f32>(0.0), any(e == vec4<u32>(0x7f800000u)));
+}
+
 fn load(at: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
-    return textureLoad(current, clamp(at, vec2<i32>(0), size - 1), 0);
+    return finite_or_none(textureLoad(current, clamp(at, vec2<i32>(0), size - 1), 0));
 }
 
 @fragment
@@ -119,7 +127,7 @@ fn fs(@builtin(position) position: vec4<f32>) -> Out {
     let still = clamp(1.0 - pixels, 0.0, 1.0);
     let lo = mix(max(low, mean - spread), low, still);
     let hi = mix(min(high, mean + spread), high, still);
-    let kept = textureSampleLevel(history, linear, before, 0.0);
+    let kept = finite_or_none(textureSampleLevel(history, linear, before, 0.0));
     var h = vec4<f32>(ycocg(kept.rgb), kept.a);
     // Clip towards the mean rather than clamp each channel, so the colour's hue holds.
     let centre = 0.5 * (hi + lo);

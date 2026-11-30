@@ -5983,3 +5983,85 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
     let only = read_layer(compositor, batched[2]);
     assert_eq!(only.pixel(80, 50).expect("inside")[3], 0, "the nearer wins");
 }
+
+/// A metal sphere of `roughness` lit by a sun aimed along `aim`, drawn through `camera`
+/// into a layer and read back as linear light.
+fn sunlit_sphere(
+    compositor: &mut Compositor,
+    camera: Option<SceneCamera>,
+    aim: [f64; 3],
+    intensity: f32,
+    roughness: f32,
+) -> Vec<[f32; 4]> {
+    let sphere = Shape::Sphere
+        .model(Material {
+            base_color: [1.0, 1.0, 1.0, 1.0],
+            metallic: 1.0,
+            roughness,
+            ..Material::default()
+        })
+        .expect("the sphere builds");
+    let uploaded = compositor.upload_model(&sphere).expect("the model uploads");
+    let sun = SceneLight {
+        kind: LightKind::Directional,
+        aim,
+        ..point_light([0.0; 3], Color::WHITE, intensity)
+    };
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .draw_model(
+            &ModelDraw {
+                model: &uploaded,
+                geometry: boxed(80.0, 50.0, 90.0),
+                camera,
+                lighting: Lighting::Studio,
+                lights: Some(&[sun]),
+                shadows: &[],
+                environment: None,
+                floor: None,
+                materials: &[],
+                textures: &[],
+                reflection: None,
+                probe: None,
+            },
+            &layer,
+        )
+        .expect("the model draws");
+    crate::tests::read_linear(compositor, &layer)
+}
+
+/// How many texels of `texels` hold a channel that isn't a finite number.
+fn non_finite(texels: &[[f32; 4]]) -> usize {
+    texels
+        .iter()
+        .filter(|t| t.iter().any(|c| !c.is_finite()))
+        .count()
+}
+
+/// With the sun straight behind the camera, the light and view directions meet at the
+/// point opposite the sun, where `dot(v, h)` can round to just above 1. Fresnel's
+/// `pow(1 - v·h, 5)` of a negative base is NaN, which depth bloom's blur spread into a
+/// black square over a model. No texel is NaN, at any of the sun's slight tilts. (A
+/// software adapter may expand `pow` by multiplying, so this guards the shape of the
+/// sum more than it reproduces the GPU's NaN.)
+#[test]
+fn a_sun_straight_behind_the_camera_shades_no_nan() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let camera = SceneCamera::framing(canvas());
+    let mut bad = 0;
+    for tilt in [0.0, 1e-4, -3e-4, 7e-4, 2e-3] {
+        for roughness in [0.035, 0.3, 0.6] {
+            let texels = sunlit_sphere(
+                &mut opened.compositor,
+                Some(camera),
+                [tilt, -tilt * 0.5, -1.0],
+                3.0,
+                roughness,
+            );
+            bad += non_finite(&texels);
+        }
+    }
+    assert_eq!(bad, 0, "texels that aren't finite");
+}
