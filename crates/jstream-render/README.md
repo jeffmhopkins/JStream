@@ -1190,13 +1190,16 @@ so does a full batch and any draw that isn't a step of it
 A model that keeps a layer of its own still has this depth to itself. In a 3D scene with
 other models it is drawn behind them
 ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)):
-`draw_model_and_depth_behind` draws their opaque and masked primitives' view depth
-(`draw_depth` with `DepthOf::Opaque`, through the layer's window) into a depth layer the
-compositor keeps at the layer's size, `depth_resolve.wgsl`'s `fs_seed` writes it into every
+`draw_model_and_depth_behind` leaves out each that is off the layer's part of the canvas
+(`off_target`) or wholly farther than the model (`view_reach`), and draws the rest's opaque
+and masked primitives' view depth (`ModelRuntime::draw_behind`: one pass, one submit, each
+model at its own slot of the frame uniform, through the layer's window) into a depth layer
+the compositor keeps at the layer's size. With none left the layer is drawn and kept as any
+other. `depth_resolve.wgsl`'s `fs_seed` writes it into every
 sample of the model's depth in place of the clear, and the model is drawn against it, so a
 fragment they hide fails the nearer-wins test whatever its alpha. Its view depth is then
 resolved by `fs_single_behind` or `fs_multi_behind`, which leave out every sample still at
-the seed. Such a layer is drawn again every frame, never kept (ADR-0246)
+the seed. A layer drawn behind models is drawn again every frame, never kept (ADR-0246)
 (`a_model_layer_drawn_behind_the_other_models_hides_per_pixel_at_any_alpha`, whole at one
 sample and windowed at half its pixels at four). There
 is no cull: a mirrored map (`Solid::mirrored`) swaps which face is the front, so the

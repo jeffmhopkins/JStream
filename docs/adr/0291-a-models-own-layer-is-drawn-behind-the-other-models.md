@@ -58,11 +58,14 @@ without a depth test.** There is no new option.
    depth where it is drawn: a model the shared pass draws, at full opacity with the
    `normal` blend (ADR-0264 decision 2), and a model with a layer of its own that occludes,
    with the `normal` blend at half opacity or more (ADR-0256 decision 2). Only their opaque
-   and masked primitives count, placed and posed as the pass places them this frame. A
-   model a transition's track draws is seen through the track's camera and is not drawn
+   and masked primitives count, placed and posed as the pass places them this frame. One
+   whose box is off the layer's part of the canvas, or that is wholly farther than the
+   model, can't hide any of it and is left out; with none left, the layer is drawn and
+   kept as before. A model a transition's track draws is seen through the track's camera and is not drawn
    behind anything; nor is any model in a 2D scene. A model alone in its scene has nothing
    to go behind and is drawn as before.
-2. **How.** Their view depth (`1 / w`) is drawn into a depth layer the compositor keeps,
+2. **How.** Their view depth (`1 / w`) is drawn, in one pass and one submit, into a
+   depth layer the compositor keeps,
    of the model's layer's size, through the whole canvas's camera cut to the layer's part
    of the canvas, as the layer itself is (ADR-0251 decision 2). Before the model is drawn,
    that depth is written into every sample of the model's own depth buffer instead of
@@ -81,8 +84,8 @@ without a depth test.** There is no new option.
    first in their depth run (ADR-0256 decision 1), so the cards of the run are tested
    against them. The composite's `share_test` and `share_write` pipelines and their
    shader path are removed.
-4. **Kept layers.** A layer drawn behind other models is drawn again every frame: what
-   hides it moves with them, which [ADR-0246](0246-a-models-layer-is-drawn-again-only-when-its-draw-has-changed.md)'s comparison of the draw doesn't see.
+4. **Kept layers.** A layer drawn behind other models that can hide it is drawn again
+   every frame: what hides it moves with them, which [ADR-0246](0246-a-models-layer-is-drawn-again-only-when-its-draw-has-changed.md)'s comparison of the draw doesn't see.
 5. **Spreading filters.** A filter that spreads the model's colour spreads what is in
    front of the other models, and the spread colour is placed untested, so a glow can
    reach over the edge of a nearer surface, as a lens's bloom would. Under ADR-0256 the
@@ -100,9 +103,12 @@ and are drawn behind the other models instead.
   layer's own anti-aliasing gives it. Two such models hide each other per sample too,
   each drawn behind the other's depth, whatever order their layers are placed in.
 - **Harder:** each model with a layer of its own, in a scene with other models that write
-  depth, draws their opaque primitives once more (a depth-only pass at its layer's size
-  and part), and is no longer kept from frame to frame. Layers of their own are now the
-  exception, so that is rarely more than one or two depth-only draws a frame. The depth it
+  depth and can hide it, draws those models' opaque primitives once more (one depth-only
+  pass at its layer's size and part), and is no longer kept from frame to frame. Drawing
+  every other model of the scene, one submit each, cost about 4 ms of GPU and 8 ms of CPU
+  a frame on a 780M with 6 such layers among 24 models; leaving out the models that can't
+  hide a layer, and drawing the rest in one pass, keeps the cost to the models actually
+  over it. The depth it
   goes behind is a depth layer's half float, so where two models meet, the line between
   them is as exact as that depth, as it was under ADR-0256. A depth-only draw takes both
   faces of every triangle, so the back face of a one-sided surface hides what is behind it

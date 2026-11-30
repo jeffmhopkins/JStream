@@ -2094,12 +2094,13 @@ impl Compositor {
     /// [`Self::draw_model_and_depth`] of a model drawn into a layer of its own in a 3D
     /// scene whose other models are `nearer` (ADR-0291): every fragment of it one of their
     /// opaque or masked surfaces hides is left out of `target` and `depth`, per sample,
-    /// at `target`'s size and part of the canvas. Their depth is drawn first, as
-    /// [`Self::draw_model_depth`] draws it, at `target`'s size, part and pixels; only
-    /// their camera, geometry and model are read. Its layer then holds only what is in
-    /// front of them, whatever its alpha, so it needs no depth test where it is placed.
-    /// With no `nearer`, this is [`Self::draw_model_and_depth`]. A layer drawn behind
-    /// models is drawn again every time, as what hides it moves with them (ADR-0246).
+    /// at `target`'s size and part of the canvas. Their depth is drawn first, in one pass,
+    /// at `target`'s size, part and pixels; only their camera, geometry and model are
+    /// read. One off that part of the canvas, or wholly farther than the model, can't
+    /// hide it and is left out. Its layer then holds only what is in front of them,
+    /// whatever its alpha, so it needs no depth test where it is placed. With no `nearer`
+    /// left, this is [`Self::draw_model_and_depth`]. A layer drawn behind models is drawn
+    /// again every time, as what hides it moves with them (ADR-0246).
     ///
     /// # Errors
     /// As for [`Self::draw_model_and_depth`] and [`Self::draw_model_depth`].
@@ -2113,50 +2114,57 @@ impl Compositor {
         self.draw_model_beside(draw, target, (surface, Some(depth)), nearer)
     }
 
-    /// The depth layer of `target`'s size, extent and part of the canvas that a model's
-    /// layer goes behind (ADR-0291): emptied, then `nearer`'s opaque depth drawn in.
+    /// The depth layer of `target`'s size, extent and part of the canvas that `draw`'s
+    /// layer goes behind (ADR-0291): the opaque depth of those of `nearer` that can hide
+    /// some of it, in one pass. `None` when none can: each is off that part of the
+    /// canvas, or wholly farther than `draw` is, and the layer is then drawn as any
+    /// other, and kept while its draw holds (ADR-0246).
     fn behind_depth(
         &mut self,
+        draw: &ModelDraw<'_>,
         target: &Image,
         nearer: &[ModelDraw<'_>],
-    ) -> Result<Image, RenderError> {
+    ) -> Result<Option<Image>, RenderError> {
         let (width, height) = (target.width(), target.height());
+        let (w, h) = target.extent();
+        let extent = jstream_media::FrameSize::new(w, h).ok();
         let now = self.ticks;
         let kept = self
             .model_behind
             .as_ref()
             .filter(|(image, _)| (image.width(), image.height()) == (width, height))
             .map(|(image, _)| image.clone());
-        let image = match kept {
+        let mut behind = match kept {
             Some(image) => image,
             None => self.depth_layer(width, height)?,
         };
-        self.model_behind = Some((image.clone(), now));
-        let mut behind = image;
-        let (w, h) = target.extent();
-        if let Ok(extent) = jstream_media::FrameSize::new(w, h) {
+        self.model_behind = Some((behind.clone(), now));
+        if let Some(extent) = extent {
             behind.set_extent(extent);
         }
         behind.set_window(target.window());
-        let empty = Scene {
-            canvas: jstream_media::FrameSize::new(width, height).map_err(|_| {
-                RenderError::Invalid {
-                    what: "layer",
-                    detail: "an empty target".into(),
+        let reach = crate::model::view_reach(draw, &behind);
+        let hiding: Vec<ModelDraw<'_>> = nearer
+            .iter()
+            .filter(|other| !crate::model::off_target(other, &behind))
+            .filter(|other| {
+                // One whose nearest point is farther than `draw`'s farthest hides none
+                // of it.
+                match (reach, crate::model::view_reach(other, &behind)) {
+                    (Some((_, farthest)), Some((nearest, _))) => nearest <= farthest,
+                    _ => true,
                 }
-            })?,
-            background: crate::Color::TRANSPARENT,
-            items: &[],
-        };
-        self.draw_view_depth(&empty, &behind)?;
-        // Each depth draw writes the frame uniform's first slot, which an open batch's
-        // steps may still read.
-        self.models.flush_batch(&self.gpu);
-        for model in nearer {
-            self.models
-                .draw_depth(&self.gpu, &self.owner, model, &behind, DepthOf::Opaque)?;
+            })
+            .copied()
+            .collect();
+        if hiding.is_empty() {
+            return Ok(None);
         }
-        Ok(behind)
+        // An open batch's steps may still read the frame uniform's slots this writes.
+        self.models.flush_batch(&self.gpu);
+        self.models
+            .draw_behind(&self.gpu, &self.owner, &hiding, &behind)?;
+        Ok(Some(behind))
     }
 
     /// Draws `draw` into `target` as [`Self::draw_model`] does, and what a screen-space
@@ -2215,8 +2223,8 @@ impl Compositor {
         let behind = if nearer.is_empty() || draw.camera.is_none() {
             None
         } else {
-            match self.behind_depth(target, nearer) {
-                Ok(behind) => Some(behind),
+            match self.behind_depth(draw, target, nearer) {
+                Ok(behind) => behind,
                 Err(err) => return errors.close(Err(err)),
             }
         };
