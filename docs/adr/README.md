@@ -268,7 +268,7 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0263](0263-reflections-draw-models-in-one-shared-pass.md) | Reflections draw a scene's models in one shared pass | superseded | agent | [ADR-0264](0264-the-shared-3d-pass-is-multisampled.md) |
 | [ADR-0264](0264-the-shared-3d-pass-is-multisampled.md) | The shared 3D pass is multisampled | accepted | agent |  |
 | [ADR-0265](0265-post-process-anti-aliasing-of-3d-models.md) | Post-process anti-aliasing of 3D models | accepted | agent |  |
-| [ADR-0266](0266-temporal-anti-aliasing-of-the-shared-3d-pass.md) | Temporal anti-aliasing of the shared 3D pass | accepted | agent |  |
+| [ADR-0266](0266-temporal-anti-aliasing-of-the-shared-3d-pass.md) | Temporal anti-aliasing of the shared 3D pass | superseded | agent | [ADR-0284](0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md) |
 | [ADR-0267](0267-an-editor-views-a-3d-scene-apart-from-its-camera.md) | An editor views a 3D scene apart from its camera | accepted | agent |  |
 | [ADR-0268](0268-a-models-objects-move-and-turn-on-their-own.md) | A model's objects move and turn on their own | accepted | agent |  |
 | [ADR-0272](0272-gpu-memory-goes-back-once-a-large-draw-is-over.md) | GPU memory goes back once a large draw is over: the backdrop shrinks, and every device takes one allocator hint | accepted | agent |  |
@@ -282,4 +282,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0281](0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md) | Cast outputs serve the program over plain HTTP to the one device they cast to | accepted | maintainer |  |
 | [ADR-0282](0282-cast-output-plays-live-hls-on-the-default-media-receiver.md) | The cast output plays live HLS on the Default Media Receiver | accepted | agent |  |
 | [ADR-0283](0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md) | A phone's camera reaches a scene over the paired network listener | accepted | agent |  |
+| [ADR-0284](0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md) | Temporal anti-aliasing steadies still texels and multisamples what it leaves | accepted | agent |  |
 <!-- @generated end adr-index -->
