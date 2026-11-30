@@ -29,6 +29,7 @@ mod audio_sources;
 mod audit;
 mod camera_controls;
 mod cameras;
+mod cast;
 mod chain;
 mod channels;
 mod clock;

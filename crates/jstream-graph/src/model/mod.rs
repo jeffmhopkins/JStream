@@ -1286,7 +1286,7 @@ impl Output {
     pub fn has_audio(&self) -> bool {
         matches!(
             self.kind,
-            OutputKind::Rtmp { .. } | OutputKind::Record { .. }
+            OutputKind::Rtmp { .. } | OutputKind::Record { .. } | OutputKind::Cast { .. }
         )
     }
 

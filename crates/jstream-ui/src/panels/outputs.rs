@@ -30,10 +30,10 @@ use crate::session::Session;
 use crate::workspace::DockState;
 use futures_util::StreamExt;
 use jstream_control::protocol::{
-    Action, Batch, BusId, BusInfo, Call, CallResult, DropCounts, Edit, EncoderProfileId,
-    EncoderProfileInfo, Event, FilterChain, FilterChains, FilterOwner, OutputId, OutputInfo,
-    OutputKind, OutputState, OutputStatsInfo, Query, QueryResult, RecordContainer, Rev, RtmpTarget,
-    SceneId, SceneRole, SecretString, VideoMixId, VideoMixInfo,
+    Action, Batch, BusId, BusInfo, Call, CallResult, CastDeviceInfo, DropCounts, Edit,
+    EncoderProfileId, EncoderProfileInfo, Event, FilterChain, FilterChains, FilterOwner, OutputId,
+    OutputInfo, OutputKind, OutputState, OutputStatsInfo, Query, QueryResult, RecordContainer, Rev,
+    RtmpTarget, SceneId, SceneRole, SecretString, VideoMixId, VideoMixInfo,
 };
 use jstream_control::{Control, ControlError};
 use leptos::html;
@@ -286,6 +286,9 @@ pub enum NewKind {
     /// The virtual camera: the program as a webcam other apps on the engine's machine
     /// see.
     VirtualCam,
+    /// A cast to a Google Cast device on the local network (ADR-0282): the target is
+    /// the device's ID, picked from `cast.devices`.
+    Cast,
 }
 
 impl NewKind {
@@ -297,7 +300,7 @@ impl NewKind {
     /// Whether the form needs a target typed for this kind: a folder recording may
     /// leave its folder empty for the engine's own.
     pub fn needs_target(self) -> bool {
-        matches!(self, NewKind::Rtmp | NewKind::RecordFile)
+        matches!(self, NewKind::Rtmp | NewKind::RecordFile | NewKind::Cast)
     }
 
     /// Whether this kind is a recording.
@@ -308,8 +311,20 @@ impl NewKind {
 
 /// The `output.create` edit for a new output. `target` is the RTMP server URL, the
 /// recording's folder or its file's path, as the form took it; the engine validates it.
-/// A virtual camera takes none, so `target` is ignored.
+/// A virtual camera takes none, so `target` is ignored. A cast's `target` is its
+/// device's ID, and it keeps no name: [`cast_create_edit`] gives it one.
 pub fn create_edit(output_id: OutputId, kind: NewKind, target: &str) -> Edit {
+    cast_create_edit(output_id, kind, target, "")
+}
+
+/// [`create_edit`], with the name of the cast's device as `cast.devices` listed it
+/// (ADR-0282 §4), which other kinds ignore.
+pub fn cast_create_edit(
+    output_id: OutputId,
+    kind: NewKind,
+    target: &str,
+    device_name: &str,
+) -> Edit {
     let target = target.trim().to_owned();
     let kind = match kind {
         NewKind::Rtmp => OutputKind::Rtmp {
@@ -321,6 +336,10 @@ pub fn create_edit(output_id: OutputId, kind: NewKind, target: &str) -> Edit {
             folder: kind == NewKind::Record,
         },
         NewKind::VirtualCam => OutputKind::VirtualCam,
+        NewKind::Cast => OutputKind::Cast {
+            device_id: target,
+            remote_device_name: device_name.trim().to_owned(),
+        },
     };
     Edit::OutputCreate { output_id, kind }
 }
@@ -441,7 +460,7 @@ pub fn start_blocker(row: &OutputRow, vcam: Vcam) -> Option<&'static str> {
     }
     match &row.info.kind {
         OutputKind::Rtmp { .. } if !row.key_set => Some("Set a stream key first."),
-        OutputKind::Rtmp { .. } | OutputKind::Record { .. } => None,
+        OutputKind::Rtmp { .. } | OutputKind::Record { .. } | OutputKind::Cast { .. } => None,
         OutputKind::VirtualCam => match vcam {
             Vcam::NotRegistered => Some("Register the virtual camera first."),
             Vcam::Off => Some("The virtual camera is off in this app."),
@@ -605,6 +624,13 @@ pub fn describe_kind(kind: &OutputKind, own_folder: Option<&str>) -> String {
         } => format!("Record into {path}"),
         OutputKind::Record { path, .. } => format!("Record to {path}"),
         OutputKind::VirtualCam => "Virtual camera: the program as a webcam".into(),
+        OutputKind::Cast {
+            device_id,
+            remote_device_name,
+        } => format!(
+            "Cast to {}",
+            cast_device_label(device_id, remote_device_name)
+        ),
         _ => "An output kind this page doesn't know".into(),
     }
 }
@@ -615,9 +641,36 @@ pub fn describe_kind(kind: &OutputKind, own_folder: Option<&str>) -> String {
 /// (`OutputKind::sends_key_in_cleartext`), so `rtmps://` and a loopback relay get none.
 pub const CLEARTEXT_WARNING: &str = "This server is plain rtmp://, so the stream key is sent unencrypted. Use rtmps:// if the service offers it.";
 
-/// [`CLEARTEXT_WARNING`] for an output that needs it, else `None`.
+/// The warning a cast output shows, which the engine always reports as `cleartext`:
+/// the device fetches the stream over plain HTTP on the local network (ADR-0281 §4).
+pub const CAST_CLEARTEXT_WARNING: &str = "The picture and sound go to the device unencrypted over your local network, so others on it could watch.";
+
+/// The cleartext warning for an output that needs it ([`CLEARTEXT_WARNING`], or
+/// [`CAST_CLEARTEXT_WARNING`] for a cast), else `None`.
 pub fn cleartext_warning(row: &OutputRow) -> Option<&'static str> {
-    row.cleartext.then_some(CLEARTEXT_WARNING)
+    row.cleartext.then_some(match row.info.kind {
+        OutputKind::Cast { .. } => CAST_CLEARTEXT_WARNING,
+        _ => CLEARTEXT_WARNING,
+    })
+}
+
+/// A cast device as a person reads it: its name, or with none its ID. The name is
+/// third-party text from the LAN (ADR-0059), which Leptos escapes like any text.
+pub fn cast_device_label(device_id: &str, name: &str) -> String {
+    if name.trim().is_empty() {
+        device_id.to_owned()
+    } else {
+        name.trim().to_owned()
+    }
+}
+
+/// The devices a cast can pick (`cast.devices`), and whether a scan still runs. The
+/// query starts a scan when none ran lately, and `cast.devices_changed` follows it.
+pub async fn cast_devices(control: &dyn Control) -> Result<(bool, Vec<CastDeviceInfo>), String> {
+    match query(control, Query::CastDevices).await? {
+        QueryResult::CastDevices { scanning, devices } => Ok((scanning, devices)),
+        other => Err(unexpected("cast.devices", other.name())),
+    }
 }
 
 /// An output state, for its badge.
@@ -810,6 +863,7 @@ pub fn new_kind(kind: &OutputKind) -> Option<NewKind> {
         OutputKind::Record { folder: true, .. } => Some(NewKind::Record),
         OutputKind::Record { .. } => Some(NewKind::RecordFile),
         OutputKind::VirtualCam => Some(NewKind::VirtualCam),
+        OutputKind::Cast { .. } => Some(NewKind::Cast),
         _ => None,
     }
 }
@@ -822,6 +876,7 @@ pub fn target_of(kind: &OutputKind) -> String {
             target: RtmpTarget::Generic { url },
         } => url.clone(),
         OutputKind::Record { path, .. } => path.clone(),
+        OutputKind::Cast { device_id, .. } => device_id.clone(),
         _ => String::new(),
     }
 }
@@ -849,6 +904,10 @@ pub fn target_summary(kind: &OutputKind, own_folder: Option<&str>) -> String {
         } if path.is_empty() => own_folder.map_or_else(|| "Recordings".into(), last_name),
         OutputKind::Record { path, .. } => last_name(path),
         OutputKind::VirtualCam => "Webcam".into(),
+        OutputKind::Cast {
+            device_id,
+            remote_device_name,
+        } => cast_device_label(device_id, remote_device_name),
         _ => "Unknown kind".into(),
     }
 }
@@ -912,8 +971,10 @@ pub fn encoder_name(
 pub struct OutputDraft {
     /// What it is. Only a new output picks it.
     pub kind: NewKind,
-    /// The server URL or the recording's path, as typed.
+    /// The server URL or the recording's path, as typed, or a cast's device ID.
     pub target: String,
+    /// The name of a cast's device, as `cast.devices` listed it: empty for other kinds.
+    pub device_name: String,
     /// The encoder profile, or the engine's default.
     pub encoder: Option<EncoderProfileId>,
     /// The video mix, or the program at the canvas size.
@@ -929,6 +990,7 @@ impl OutputDraft {
         OutputDraft {
             kind,
             target: String::new(),
+            device_name: String::new(),
             encoder: None,
             mix: None,
             bus: BusId::master(),
@@ -940,6 +1002,12 @@ impl OutputDraft {
         Some(OutputDraft {
             kind: new_kind(&info.kind)?,
             target: target_of(&info.kind),
+            device_name: match &info.kind {
+                OutputKind::Cast {
+                    remote_device_name, ..
+                } => remote_device_name.clone(),
+                _ => String::new(),
+            },
             encoder: info.encoder_profile.clone(),
             mix: info.video_mix.clone(),
             bus: info
@@ -970,6 +1038,7 @@ impl OutputDraft {
         OutputDraft {
             kind: pick(&self.kind, &before.kind, &now.kind),
             target: pick(&self.target, &before.target, &now.target),
+            device_name: pick(&self.device_name, &before.device_name, &now.device_name),
             encoder: pick(&self.encoder, &before.encoder, &now.encoder),
             mix: pick(&self.mix, &before.mix, &now.mix),
             bus: pick(&self.bus, &before.bus, &now.bus),
@@ -988,18 +1057,27 @@ pub fn draft_edits(
     let mut edits = Vec::new();
     let (encoder, mix, bus) = match before {
         None => {
-            edits.push(create_edit(output_id.clone(), draft.kind, &draft.target));
+            edits.push(cast_create_edit(
+                output_id.clone(),
+                draft.kind,
+                &draft.target,
+                &draft.device_name,
+            ));
             (None, None, Some(BusId::master()))
         }
         Some(info) => {
             let target = draft.target.trim();
-            if draft.kind.has_target() && target != target_of(&info.kind) {
+            // A cast's device is set when it is made: another device is another output.
+            if draft.kind.has_target()
+                && draft.kind != NewKind::Cast
+                && target != target_of(&info.kind)
+            {
                 edits.push(match draft.kind {
                     NewKind::Record | NewKind::RecordFile => Edit::OutputSetPath {
                         output_id: output_id.clone(),
                         path: target.to_owned(),
                     },
-                    NewKind::Rtmp | NewKind::VirtualCam => Edit::OutputSetTarget {
+                    NewKind::Rtmp | NewKind::VirtualCam | NewKind::Cast => Edit::OutputSetTarget {
                         output_id: output_id.clone(),
                         target: RtmpTarget::Generic {
                             url: target.to_owned(),
@@ -1186,6 +1264,8 @@ struct Panel {
     pick: RwSignal<Option<LibraryPick>>,
     /// Each running output's latest stats, from the last `stats.tick`.
     stats: RwSignal<BTreeMap<OutputId, OutputStatsInfo>>,
+    /// Bumped by each `cast.devices_changed`, so an open dialog's device list re-reads.
+    cast_scans: RwSignal<u64>,
 }
 
 /// How many reads [`Panel::refresh`] makes while state changes keep arriving, before it
@@ -1464,6 +1544,7 @@ pub fn Outputs() -> impl IntoView {
         libraries: RwSignal::new(false),
         pick: RwSignal::new(None),
         stats: RwSignal::new(BTreeMap::new()),
+        cast_scans: RwSignal::new(0),
     };
     let health = RwSignal::new(Health::default());
 
@@ -1501,6 +1582,9 @@ pub fn Outputs() -> impl IntoView {
                         if known == Some(false) {
                             panel.reload();
                         }
+                    }
+                    Event::CastDevicesChanged {} => {
+                        panel.cast_scans.try_update(|n| *n += 1);
                     }
                     Event::StatsTick {
                         seq,
@@ -1928,6 +2012,153 @@ fn from_button(event: &leptos::ev::MouseEvent) -> bool {
         .is_some()
 }
 
+/// What a cast scan says under the device list: whether it still looks, what it found,
+/// or why it couldn't ask.
+pub fn cast_scan_help(scanning: bool, found: usize, problem: Option<&str>) -> String {
+    match (problem, scanning, found) {
+        (Some(why), _, _) => format!("Couldn't list the devices: {why}"),
+        (None, true, _) => "Looking for Cast devices on the engine's network…".to_owned(),
+        (None, false, 0) => "No Cast device answered. It has to be on, and on the same network as the engine's machine.".to_owned(),
+        (None, false, _) => "The devices on the engine's network. The picture reaches the device a few seconds late.".to_owned(),
+    }
+}
+
+/// The cast device row of the output dialog (ADR-0282 §4). A new cast picks its device
+/// from `cast.devices`, which scans when the dialog opens and again on Scan again, and
+/// re-reads on each `cast.devices_changed`. An existing cast shows its device: another
+/// device is another output.
+#[component]
+fn CastDevicePicker(panel: Panel, draft: RwSignal<OutputDraft>, is_new: bool) -> impl IntoView {
+    let devices = RwSignal::new(Vec::<CastDeviceInfo>::new());
+    let scanning = RwSignal::new(is_new);
+    let problem = RwSignal::new(None::<String>);
+    let read = move || {
+        let Some(session) = panel.session.get() else {
+            return;
+        };
+        spawn_local(async move {
+            match cast_devices(&*session.control).await {
+                Ok((still, found)) => {
+                    scanning.try_set(still);
+                    devices.try_set(found);
+                    problem.try_set(None);
+                }
+                Err(why) => {
+                    scanning.try_set(false);
+                    problem.try_set(Some(why));
+                }
+            }
+        });
+    };
+    if is_new {
+        // Reads now, and after each scan ends.
+        Effect::new(move |_| {
+            panel.cast_scans.track();
+            read();
+        });
+    }
+    let picked = move || draft.with(|d| d.target.clone());
+    let label = move || draft.with(|d| cast_device_label(&d.target, &d.device_name));
+    view! {
+        <div class="prop-row">
+            <label class="prop-label" for="output-cast-device">"Device"</label>
+            <div class="prop-control">
+                <Show
+                    when=move || is_new
+                    fallback=move || view! { <span class="prop-value grow">{label}</span> }
+                >
+                    <span class="path-row grow">
+                        <select
+                            id="output-cast-device"
+                            class="grow"
+                            on:change=move |event| {
+                                let chosen = event_target_value(&event);
+                                let name = devices.with_untracked(|all| {
+                                    all.iter()
+                                        .find(|d| d.id == chosen)
+                                        .map(|d| d.remote_name.clone())
+                                        .unwrap_or_default()
+                                });
+                                draft.update(|d| {
+                                    d.target = chosen;
+                                    d.device_name = name;
+                                });
+                            }
+                        >
+                            <option value="" disabled=true prop:selected=move || picked().is_empty()>
+                                "Pick a device"
+                            </option>
+                            // The picked device stays listed after a scan that missed it.
+                            {move || {
+                                let id = picked();
+                                let listed = devices.with(|all| all.iter().any(|d| d.id == id));
+                                (!id.is_empty() && !listed).then(|| view! {
+                                    <option value=id.clone() selected=true>{label()}</option>
+                                })
+                            }}
+                            <For
+                                each=move || devices.get()
+                                key=|device| device.id.clone()
+                                let:device
+                            >
+                                {
+                                    let id = device.id.clone();
+                                    let text = if device.remote_model.trim().is_empty() {
+                                        cast_device_label(&device.id, &device.remote_name)
+                                    } else {
+                                        format!(
+                                            "{} ({})",
+                                            cast_device_label(&device.id, &device.remote_name),
+                                            device.remote_model.trim()
+                                        )
+                                    };
+                                    view! {
+                                        <option
+                                            value=device.id.clone()
+                                            prop:selected=move || picked() == id
+                                        >
+                                            {text}
+                                        </option>
+                                    }
+                                }
+                            </For>
+                        </select>
+                        <button
+                            type="button"
+                            class="secondary"
+                            disabled=move || scanning.get()
+                            on:click=move |_| {
+                                scanning.set(true);
+                                read();
+                            }
+                        >
+                            "Scan again"
+                        </button>
+                    </span>
+                </Show>
+                <p class="help">
+                    {move || {
+                        if is_new {
+                            cast_scan_help(
+                                scanning.get(),
+                                devices.with(Vec::len),
+                                problem.get().as_deref(),
+                            )
+                        } else {
+                            "To cast to another device, add another cast output.".to_owned()
+                        }
+                    }}
+                </p>
+                <Show when=move || is_new>
+                    <p class="callout warn output-warning" role="note">
+                        <Icon name="info" size=14 />{CAST_CLEARTEXT_WARNING}
+                    </p>
+                </Show>
+            </div>
+        </div>
+    }
+}
+
 /// The settings dialog of one output, or of a new one (OBS's Settings › Output): its
 /// target and stream key, then the video it shows, its encoder and the bus it carries.
 /// Nothing applies until OK or Apply, which send what changed in one batch, then the
@@ -2091,7 +2322,7 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
         if let Some(made) = created.get() {
             format!("{made} was added; Add again retries only what failed")
         } else if is_new {
-            "Stream, record or a virtual camera".to_owned()
+            "Stream, record, a virtual camera or a cast".to_owned()
         } else {
             row.with(|row| {
                 row.as_ref().map_or_else(
@@ -2113,7 +2344,14 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
     };
 
     let pick_kind = move |picked: NewKind| {
-        draft.update(|d| d.kind = picked);
+        draft.update(|d| {
+            // A device ID isn't a URL or a path, nor the other way round.
+            if (d.kind == NewKind::Cast) != (picked == NewKind::Cast) {
+                d.target.clear();
+                d.device_name.clear();
+            }
+            d.kind = picked;
+        });
         // A key typed for a stream doesn't follow it to another kind.
         if let Some(field) = key_field.get_untracked() {
             field.set_value("");
@@ -2173,6 +2411,7 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
                                         {kind_button(NewKind::Rtmp, "Stream")}
                                         {kind_button(NewKind::Record, "Record")}
                                         {kind_button(NewKind::VirtualCam, "Virtual camera")}
+                                        {kind_button(NewKind::Cast, "Cast")}
                                     </div>
                                 </div>
                             </div>
@@ -2196,12 +2435,16 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
                     <section class="prop-section">
                         <h4 class="eyebrow">"Destination"</h4>
                         <div class="prop-grid">
+                            <Show when=move || kind() == NewKind::Cast>
+                                <CastDevicePicker panel draft is_new />
+                            </Show>
+                            <Show when=move || kind() != NewKind::Cast>
                             <div class="prop-row">
                                 <label class="prop-label" for="output-target">
                                     {move || match kind() {
                                         NewKind::Record => "Folder",
                                         NewKind::RecordFile => "File path",
-                                        NewKind::Rtmp | NewKind::VirtualCam => "Server URL",
+                                        NewKind::Rtmp | NewKind::VirtualCam | NewKind::Cast => "Server URL",
                                     }}
                                 </label>
                                 <div class="prop-control">
@@ -2215,7 +2458,7 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
                                             placeholder=move || match kind() {
                                                 NewKind::Record => own().unwrap_or_else(|| "The engine's own recordings folder".into()),
                                                 NewKind::RecordFile => "/home/me/Videos/show.mp4".into(),
-                                                NewKind::Rtmp | NewKind::VirtualCam => "rtmps://live.example.com/app".into(),
+                                                NewKind::Rtmp | NewKind::VirtualCam | NewKind::Cast => "rtmps://live.example.com/app".into(),
                                             }
                                         />
                                         <Show when=move || kind() == NewKind::Record && !running()>
@@ -2255,6 +2498,7 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
                                     </p>
                                 </div>
                             </div>
+                            </Show>
                             <Show when=move || kind() == NewKind::Rtmp>
                                 <div class="prop-row stream-key">
                                     <label class="prop-label" for="output-key">"Stream key"</label>
@@ -3646,6 +3890,7 @@ mod tests {
         let before = OutputDraft {
             kind: NewKind::Rtmp,
             target: "rtmps://a.example.com/app".into(),
+            device_name: String::new(),
             encoder: None,
             mix: None,
             bus: BusId::master(),
@@ -3663,5 +3908,83 @@ mod tests {
         assert_eq!(reseeded.encoder, now.encoder);
         assert_eq!(reseeded.mix, now.mix);
         assert_eq!(before.reseed(&before, &now), now, "untouched, it follows");
+    }
+
+    /// A cast is made with its device's ID and name, reads back as a cast, and names its
+    /// device in its row; its device isn't changed by an edit (ADR-0282 §4).
+    #[test]
+    fn a_cast_output_is_made_for_its_device_and_keeps_it() {
+        use super::{OutputDraft, draft_edits, new_kind, target_summary};
+        let id = OutputId::new("output-9");
+        let mut draft = OutputDraft::new(NewKind::Cast);
+        assert!(!draft.ready(), "a cast needs a device");
+        draft.target = "abc123".into();
+        draft.device_name = " Living Room TV ".into();
+        assert!(draft.ready());
+        let edits = draft_edits(&id, None, &draft);
+        let kind = OutputKind::Cast {
+            device_id: "abc123".into(),
+            remote_device_name: "Living Room TV".into(),
+        };
+        assert_eq!(
+            edits[0],
+            Edit::OutputCreate {
+                output_id: id.clone(),
+                kind: kind.clone()
+            }
+        );
+        assert_eq!(new_kind(&kind), Some(NewKind::Cast));
+        assert_eq!(target_summary(&kind, None), "Living Room TV");
+        assert_eq!(describe_kind(&kind, None), "Cast to Living Room TV");
+        let nameless = OutputKind::Cast {
+            device_id: "abc123".into(),
+            remote_device_name: String::new(),
+        };
+        assert_eq!(target_summary(&nameless, None), "abc123");
+
+        let info = OutputInfo {
+            kind,
+            ..rtmp("output-9", OutputState::Stopped, false).info
+        };
+        let mut again = OutputDraft::of(&info).unwrap();
+        assert_eq!(again.device_name, "Living Room TV");
+        again.target = "another".into();
+        assert!(
+            draft_edits(&id, Some(&info), &again).is_empty(),
+            "another device is another output"
+        );
+    }
+
+    /// A cast's warning says the media, not a key, crosses the network in the clear, and
+    /// a cast can start with no key.
+    #[test]
+    fn a_cast_warns_about_its_media_and_needs_no_key() {
+        use super::CAST_CLEARTEXT_WARNING;
+        let mut row = rtmp("output-9", OutputState::Stopped, false);
+        row.info.kind = OutputKind::Cast {
+            device_id: "abc123".into(),
+            remote_device_name: "TV".into(),
+        };
+        assert_eq!(cleartext_warning(&row), Some(CAST_CLEARTEXT_WARNING));
+        assert_eq!(start_blocker(&row, Vcam::Unknown), None);
+    }
+
+    /// The device list reads `cast.devices`, and its help follows the scan.
+    #[test]
+    fn the_cast_devices_are_listed_from_the_engine() {
+        use super::{cast_devices, cast_scan_help};
+        let engine = MockEngine::new();
+        let control = engine.connect();
+        let hello = jstream_control::protocol::Hello {
+            protocol: jstream_control::protocol::PROTOCOL_VERSION,
+            client_name: "test".into(),
+        };
+        now(control.hello(hello)).expect("hello");
+        let (_, devices) = now(cast_devices(&control)).unwrap();
+        assert!(!devices.is_empty(), "the mock answers with a device");
+        assert!(cast_scan_help(true, 0, None).starts_with("Looking"));
+        assert!(cast_scan_help(false, 0, None).starts_with("No Cast device"));
+        assert!(cast_scan_help(false, 1, None).starts_with("The devices"));
+        assert!(cast_scan_help(false, 1, Some("boom")).ends_with("boom"));
     }
 }

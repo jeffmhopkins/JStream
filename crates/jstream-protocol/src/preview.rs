@@ -307,7 +307,7 @@ const FLAG_END: u8 = 2;
 /// | Offset | Size | Field |
 /// |---|---|---|
 /// | 0 | 1 | version, [`BINARY_VERSION`] |
-/// | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.210, ADR-0283) |
+/// | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.211, ADR-0283) |
 /// | 2 | 1 | codec: 0 = none (an end frame, or camera audio's PCM), 1 = H.264, 2 = JPEG, 3 = PNG (0.71) |
 /// | 3 | 1 | flags: bit 0 keyframe, bit 1 end of stream; the rest are 0 |
 /// | 4 | 4 | channel, as the client named it in `preview.subscribe`, or as `camera.attach` gave it |

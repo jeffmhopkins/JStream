@@ -3672,6 +3672,7 @@ fn deleting_a_source_drops_its_frame() {
 
 mod cpu_pipeline {
     mod captures;
+    mod cast;
     mod hardware_sessions;
 
     use super::{

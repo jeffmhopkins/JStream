@@ -107,7 +107,7 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `item.trigger_motion`, `timeline.play`, `timeline.stop`, `timeline.seek`,
   `source.restart`, `source.seek`, `scene.set_keyframe`, `collection.open`, `collection.new`,
   `collection.save_as`, `clock.hold`, `clock.step`, `clock.release`, since 0.187
-  `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`, and since 0.210
+  `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`, and since 0.211
   `camera.attach` and `camera.detach`, which only the sending device's own session may
   send, so no hotkey, cue or plugin carries them), with
   `Action::named_objects`, `Action::bind_problem` and `Action::takes_steps` (whether a
@@ -134,7 +134,7 @@ covers = ["crates/jstream-protocol/src/filter.rs", "crates/jstream-protocol/src/
   chain), and `MAX_CHAIN_FILTERS` (8). `MasterInfo` (`query.rs`) is the
   master stage as `state.get` reports it
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)).
-- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, and `virtual_cam` so far), `RtmpTarget`
+- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, `virtual_cam` and `cast` so far), `CastDeviceInfo` and `MAX_CAST_TEXT` (128), `RtmpTarget`
   (a generic `url`, or a `youtube` broadcast), `RecordContainer` (only `mp4`), `OutputInfo` (with the `video_mix` it shows), and `SecretString`, the write-only stream key, which
   never prints and never comes back from the engine
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)). `OutputKind::key_server` names the
@@ -208,7 +208,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `kind.describe`, `delete.plan` (with its `DeleteTarget`: a scene, a source, a bus, a
   folder or a label),
   `studio.get`, `privacy.get` (deprecated), `device.list`, `agent.approved`, `live.list`, `capture.targets`,
-  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `filter.assets` (since 0.205, with `FilterAsset` and `AssetLoad`), `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
+  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `cast.devices` (since 0.210, with `CastDeviceInfo` in `output.rs`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `filter.assets` (since 0.205, with `FilterAsset` and `AssetLoad`), `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
   `pack.read`, `values.list`, `channel.values` (since 0.169, with `ChannelValueInfo` in `channel.rs`), `label.members` (since 0.100,
   [ADR-0133](../../docs/adr/0133-labels-on-hotkeys-and-timelines.md)) and `profile.get` (`profile.rs`, with `ProfileInfo` and the shapes it
   holds, `StreamProfile`, `ProfileStream`, `MixerProfile`, `ViewProfile` and, since
@@ -323,9 +323,9 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   and `timeline.cue_fired` (0.87), `scene.keyframe_changed` (0.88), and
   `collection.file_changed` (with `CollectionCause`, 0.94), `kinds.changed` (with
   `KindsCause`, 0.107), `agent.approval_requested` and `agent.approval_resolved`
-  (0.108), `jtunnel.senders_changed` (0.114), and `pairing.asked` (with `PairingAsk`) and
+  (0.108), `jtunnel.senders_changed` (0.114), `cast.devices_changed` (0.210), and `pairing.asked` (with `PairingAsk`) and
   `pairing.ask_ended` (with `PairingAskOutcome`, 0.193, `pairing_ask.rs`), and
-  `camera.keyframe` and `camera.detached` (0.210), which every session hears and the
+  `camera.keyframe` and `camera.detached` (0.211), which every session hears and the
   sending device acts on by its channel.
 - **Plugins** (`plugin.rs`, [ADR-0069](../../docs/adr/0069-wasm-plugin-limits-and-capabilities.md)): `PluginClass` (`read`,
   `edit`, `live`, `outputs`), `PLUGIN_SCOPES`, the table that places every command in
@@ -343,7 +343,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   their defaults and range checks, which the engine applies), `PreviewDraft` (its
   `source`, a draft source the collection doesn't hold), and the binary
   frame: `BinaryFrame`, its fixed `BinaryHeader` with `StreamKind` (`preview`, and
-  since 0.210 the client's `camera_video` and `camera_audio`), the byte layout's
+  since 0.211 the client's `camera_video` and `camera_audio`), the byte layout's
   `to_bytes`/`parse` and `BinaryError`, and `KeyframeGate`, the drop rule every hop that
   queues frames applies ([Binary streams](#binary-streams)); and `ViewCounts`, what a
   client's view did with its pictures, with `check_view_label`, `MAX_VIEW_LABEL_CHARS`
@@ -428,9 +428,13 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.210 because a phone or tablet can feed a `remote_camera` source over its
+`PROTOCOL_VERSION` is 0.211 because a phone or tablet can feed a `remote_camera` source over its
 protocol connection (`camera.attach`, `camera.detach`, the `camera_video` and `camera_audio`
-binary stream kinds, and `camera.keyframe` and `camera.detached`, ADR-0283); 0.209 because the rendering switches gain `model_post_antialiasing`,
+binary stream kinds, and `camera.keyframe` and `camera.detached`, ADR-0283); 0.210 because an output can play the program on a Google Cast
+device on the LAN (`OutputKind::Cast`, the `cast.devices` query with `CastDeviceInfo`,
+the `cast.devices_changed` event, and `output.status`'s `cleartext` for it;
+[Outputs](#outputs), [ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md));
+0.209 because the rendering switches gain `model_post_antialiasing`,
 a post-process anti-aliasing pass over 3D models (`off`, `fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
 or `temporal`, temporal anti-aliasing of the shared 3D pass), and `model_temporal_history`,
 how much of the frames before the temporal pass keeps (`TEMPORAL_HISTORY`,
@@ -1031,7 +1035,7 @@ of two classes ([R-ARCH-006](../../docs/RULES.md#R-ARCH-006)):
   batchable. The response says the action was accepted, and carries an
   `ActionResult` only for an action that answers with data (`pairing.start`'s code,
   0.21; `youtube.sign_in`'s consent URL and the broadcast a YouTube broadcast action
-  made or changed, 0.23; `camera.attach`'s channel and format, 0.210; every other
+  made or changed, 0.23; `camera.attach`'s channel and format, 0.211; every other
   action omits `result`); progress arrives as events
   (`output.state_changed`).
 
@@ -1512,7 +1516,22 @@ size it has when it starts and 30 fps. `output.start` fails with `action_failed`
 the engine has no virtual camera, the camera isn't registered on the machine, or it
 can't offer that size. It has no target either, so `output.set_target` refuses it too,
 and it encodes nothing, so its encoder profile is stored but unused. A 0.9 to 0.17
-client reads it as `Unknown`. The
+client reads it as `Unknown`. A `cast` output (0.210,
+[ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md))
+plays the program on a Google Cast device on the LAN. It names the device by
+`device_id`, the ID `cast.devices` lists, which survives a change of the device's
+address or name, and keeps `remote_device_name`, the name the device had when it was
+picked (text from the LAN); both are at most 128 bytes (`MAX_CAST_TEXT`), and the ID
+can't be empty. Each `output.start` finds the device on mDNS again and fails with
+`action_failed` when none with that ID answers within 3 s, when it can't be reached or
+refuses Cast's Default Media Receiver, or when the output's encoder profile isn't H.264.
+The engine serves the device the program as live HLS over plain HTTP, which it fetches
+itself, and the picture shows a few seconds late
+([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
+A cast output with no encoder profile encodes H.264 with a 1 s keyframe interval, so the
+device's buffer stays short. It has no stream key and no target, so `output.set_target`
+refuses it; casting to another device is another `cast` output. A client older than 0.210
+reads it as `Unknown`. The
 stream key is not collection state: it is a secret held in the OS credential store,
 so it is set with the `output.set_key` action and removed with `output.clear_key`. A
 `youtube` target (0.23) names a broadcast instead of a URL: its ingest and key come
@@ -2251,7 +2270,9 @@ Queries read and never change `rev`. Those that read the collection state carry 
   stream's session too while it is a hardware one. `cleartext` says whether
   publishing sends the stream key across the network unencrypted: a generic RTMP
   target whose URL is plain `rtmp://` to a host other than `localhost` or a loopback
-  address (`OutputKind::sends_key_in_cleartext`; 0.37, missing it parses as `false`).
+  address (`OutputKind::sends_key_in_cleartext`; 0.37, missing it parses as `false`),
+  and since 0.210 a `cast` output, which sends the program to its device unencrypted
+  (`OutputKind::sends_media_in_cleartext`).
   The engine still publishes; a client shows it as a warning. While a recording
   output runs, `recording_file` is the absolute path of the file it writes, by its
   finished name (a folder output's start picks a new `JStream_<date>_<time>.<ext>`
@@ -2318,6 +2339,16 @@ Queries read and never change `rev`. Those that read the collection state carry 
   address). Listing a sender trusts it with nothing. `on` false and no senders while
   the receiver is off, the default. Runtime state, so no `rev`. A plugin can't read it
   (the person's LAN addresses).
+- `cast.devices` (0.210, [ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)):
+  the Google Cast devices that answered the engine's latest mDNS scan for
+  `_googlecast._tcp.local`, ordered by name, then ID, each a `CastDeviceInfo`: its
+  `id` (what a `cast` output's `device_id` names), `remote_name` and `remote_model`
+  (text from the LAN, so `remote_`) and the `address` it answered from. Reading it
+  starts a 3 s scan when none ran in the last 10 s and answers at once, with
+  `scanning` true while one runs; `cast.devices_changed` follows when it ends. Nothing
+  is announced ([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
+  Listing a device trusts it with nothing. Runtime state, so no `rev`. A plugin can't
+  read it (the person's LAN, and it sends a query).
 - `channel.values` (0.169,
   [ADR-0183](../../docs/adr/0183-virtual-control-channels.md) decision 6): each channel's
   live level, ordered by ID, as `ChannelValueInfo {channel_id, value, on, driver?}`:
@@ -2898,7 +2929,7 @@ After `welcome`, the server pushes every event to every client.
   started or finished loading, failed, or is no longer read by any filter: every such
   file, as `filter.assets` would answer now. Runtime state, so no `rev`.
 - `camera.keyframe {source_id, channel}` and `camera.detached {source_id, channel,
-  reason}` (since 0.210, [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md))
+  reason}` (since 0.211, [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md))
   tell the device sending a `remote_camera` source on `channel` to send a keyframe next,
   or that its channel ended (another device took the source over, or it was deleted)
   and to stop sending. Every session hears them; only the one with that channel acts.
@@ -3025,6 +3056,9 @@ After `welcome`, the server pushes every event to every client.
   35 s, or the host turned receiving on, off or started it again with other senders.
   A sender answering again sends nothing. Runtime state, so no `rev`: a client
   that shows them reads `jtunnel.senders` again.
+- `cast.devices_changed {}` (0.210, ADR-0282) says a scan for Cast devices ended, so
+  `cast.devices` lists what it found. Runtime state, so no `rev`: a client that shows
+  them reads `cast.devices` again.
 
 <a id="youtube"></a>
 ## YouTube
@@ -3108,7 +3142,7 @@ the engine. This crate holds the wire half; the host is `jstream-plugin-wasm`.
   `overlay.toggle`, ADR-0210) and `outputs` (`output.start`, `output.stop`, `output.toggle`). Everything else is
   never granted: the `ptz.*` actions and `ptz.list` (ADR-0146: a plugin moves no
   physical camera), the `clock.*` actions (ADR-0172: holding the clock stops every
-  client's animation), `jtunnel.senders` (the LAN's addresses), `data.list` and `data.get` (a DAW's state from the person's network), `midi.last_controls` (what the person plays, ADR-0178), `midi.last_notes` (what the person plays, ADR-0202), `channel.values` (what the person plays, ADR-0183), `scene.drawn_camera` (its camera motion follows what the person plays), creating, deleting and retargeting outputs, their encoders and stream
+  client's animation), `jtunnel.senders` and `cast.devices` (the LAN's addresses), `data.list` and `data.get` (a DAW's state from the person's network), `midi.last_controls` (what the person plays, ADR-0178), `midi.last_notes` (what the person plays, ADR-0202), `channel.values` (what the person plays, ADR-0183), `scene.drawn_camera` (its camera motion follows what the person plays), creating, deleting and retargeting outputs, their encoders and stream
   keys, video mixes, `video.snapshot`, `video.frames`, `scene.switch_and_watch` and
   previews (a capture's pixels could leave through a granted host), `audio.reset_loudness`, `studio.set_warm` and `studio.set_rendering` (application settings), folders and labels themselves
   (`folder.*`, `label.*`), which ADR-0069 names in no class, the deprecated
@@ -3486,8 +3520,8 @@ after 1.0:
   JSON, so they break no older client's reads.
   0.199 adds the `ValueTarget` type `filter_enabled` on the same terms: a client older
   than 0.199 can't parse `state.get` once a value binding switches a filter.
-  0.210's `CameraFacing` (`back`, `front`) has no `Unknown` either, but it travels only
-  in `camera.attach`'s answer, which only a 0.210 client asks for; its new binary
+  0.211's `CameraFacing` (`back`, `front`) has no `Unknown` either, but it travels only
+  in `camera.attach`'s answer, which only a 0.211 client asks for; its new binary
   stream kinds go only from a client to the engine, so an older client never reads one.
 - **Major (breaking):** removing or renaming anything, changing a field's type or
   meaning, or making an optional field required. It needs an ADR and one minor release
@@ -4120,7 +4154,7 @@ the JSON text messages of the same connection (0.20,
   | Offset | Size | Field |
   |---|---|---|
   | 0 | 1 | version, 1 |
-  | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.210) |
+  | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.211) |
   | 2 | 1 | codec: 0 = none (an end frame), 1 = H.264, 2 = JPEG, 3 = PNG (0.71) |
   | 3 | 1 | flags: bit 0 keyframe, bit 1 end of stream |
   | 4 | 4 | channel |
@@ -4137,7 +4171,7 @@ the JSON text messages of the same connection (0.20,
   1, codec 0) says the engine ended the stream; its payload is the reason as UTF-8, and
   the channel is free again. A client ignores a frame whose version, kind or codec it
   doesn't know, and the reserved bytes and spare flag bits.
-- **Camera frames** (0.210,
+- **Camera frames** (0.211,
   [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
   The one stream that goes the other way: a client sends a `remote_camera` source its
   picture and sound. `camera.attach {source_id, audio_channels?}` (0, 1 or 2, default 0)

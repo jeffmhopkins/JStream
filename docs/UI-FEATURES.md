@@ -444,11 +444,11 @@ for its state (grey stopped, amber starting or stopping, red live, pink failed),
 and a sub line with a one-line summary (the server's host, the recording's folder name,
 the name of the engine's own folder for an empty one, as `output.status` reports it
 (protocol 0.201; "Recordings" from an older engine), the file name a running recording
-writes, or "Webcam", then the encoder profile's name, or
+writes, "Webcam", or a cast's device name, then the encoder profile's name, or
 "Last recording's" for a recording with none, which records with the last recording's
 encoding, [ADR-0262](adr/0262-a-recording-output-records-into-a-folder.md)) and the state in words ("Stopped", "Live", red
-while live), a ⚠ when the engine says the key would cross the network unencrypted (the
-full warning on hover), Start (▶, off with the reason under the name, such as "Set a
+while live), a ⚠ when the engine says the key would cross the network unencrypted, or for
+a cast that the picture and sound do (the full warning on hover), Start (▶, off with the reason under the name, such as "Set a
 stream key first.") or a red Stop (■), its FX button (a funnel) and a ⋯ menu (Settings…,
 Duplicate, Delete…, the same on a right-click). A live row is tinted red, and a running one gets a second line from
 `stats.tick`'s `outputs`: its bitrate, what it dropped this run (frames and packets) and
@@ -465,16 +465,21 @@ gives its full folder, the engine's own one for an empty folder, and while it re
 An output's settings dialog (Settings…, or a double-click on its row), titled "Output settings" over the output's ID, kind and state, is a property grid (C16) with General (its Name, the output's ID), Destination (the
 server URL, or the recording's Folder, with Browse… in the desktop app, each with one help line, and the stream key;
 a recording's help says each recording is a new file named for when it starts, and that an empty
-folder is the engine's own folder, with its path when a recording output's status has reported it; a one-file recording shows its File path and a save dialog instead),
+folder is the engine's own folder, with its path when a recording output's status has reported it; a one-file recording shows its File path and a save dialog instead;
+a cast shows its Device, which a new cast picks from a list of the Cast devices on the engine's network
+(`cast.devices`, re-read on `cast.devices_changed`, with Scan again and a line saying whether it still looks
+or found none) and an existing one shows by name, with "To cast to another device, add another cast output.",
+[ADR-0282](adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)),
 Video (Shows: the mix, or "Program (canvas size)", with an Edit… link while a mix is picked), Encoder (the profile, with
 an Edit… link while one is picked, and New…, which open the Encoders & mixes
 dialog on that profile or on a new one) and Audio (Bus). Nothing applies until Save, which sends what changed
 as one batch (`output.set_target`, `output.set_path` (#1072), `output.set_encoder`,
 `output.set_video_mix`, `output.set_audio_buses`), then the key. A set key reads
 "Saved", with a green dot in a field frame, beside Replace… and Remove; the key is write-only, so there is no Show.
-A cleartext target's warning is a callout under Destination. While the
+A cleartext target's warning is a callout under Destination, and a cast's says the picture and sound
+go to the device unencrypted over the local network (a new cast shows it before it is added). While the
 output runs, its target and bus are off, with a note. Delete… (bottom left) and the row's
-Delete… ask first: "Delete output-1?", saying its settings (and saved stream key, when it has one) are removed for good, with a solid red Delete. There is no Apply. "+ Add output" opens the same dialog, titled "Add output", with a Name field starting at the first free ID (blank, or another output's, is named under it and turns Add off) and a "Stream | Record | Virtual camera" segmented control for the kind; Save becomes Add and sends `output.create` under that name with the other fields
+Delete… ask first: "Delete output-1?", saying its settings (and saved stream key, when it has one) are removed for good, with a solid red Delete. There is no Apply. "+ Add output" opens the same dialog, titled "Add output", with a Name field starting at the first free ID (blank, or another output's, is named under it and turns Add off) and a "Stream | Record | Virtual camera | Cast" segmented control for the kind; Save becomes Add and sends `output.create` under that name with the other fields
 in one batch, then the key. If the key is refused after the output was created, the dialog stays open on that output, and Add again sets only its key rather than adding a second one; a virtual camera sends no encoder, mix or bus. While the
 dialog is open, another client's change to the output reaches each field still as the
 dialog started it, and a field the person changed keeps theirs. The Encoders & mixes

@@ -271,6 +271,10 @@ fn reason(status: u16) -> &'static str {
 }
 
 fn serve(mut stream: TcpStream, ctx: &Ctx) -> io::Result<()> {
+    // The listener is non-blocking so the accept loop can see `stop`; on Windows an
+    // accepted socket inherits that, and a read with nothing yet would fail at once
+    // (WSAEWOULDBLOCK) and drop the device's request. Its timeouts bound it instead.
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
     stream.set_nodelay(true)?;

@@ -96,6 +96,9 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("scene.drawn_camera", N),
     // LAN addresses of the senders on the person's network (ADR-0123).
     ("jtunnel.senders", N),
+    // The Cast devices on the person's network, with their addresses and names, and
+    // reading it sends an mDNS query (ADR-0281).
+    ("cast.devices", N),
     // A DAW's state from the person's network (ADR-0171) is theirs: a page reads it only
     // once they grant it (decision 10), and a plugin never does.
     ("data.list", N),
