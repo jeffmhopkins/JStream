@@ -28,7 +28,8 @@ sheets (`video.frames`, `scene.switch_and_watch`).
 `output.start` runs the media pipeline when the host calls
 `with_backends` and gives it a publish target (`with_publish` or
 `with_publish_opener`); a recording output needs no publish target, nor does a
-virtual camera, which publishes to the backends' `VcamSink`. Without backends, an output action stays the placeholder
+virtual camera, which publishes to the backends' `VcamSink`, nor a cast, which finds
+its device on the network itself. Without backends, an output action stays the placeholder
 state machine.
 
 Its modules are listed by area, each area a section of its own that covers its files, so
@@ -116,7 +117,9 @@ covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/events.r
   the values of committed gestures the render thread has not caught up with (see *Live
   values* in [Design](#design)).
 - **Session** (`session.rs`): `InProcessControl`, one client session. Its undo history
-  ends with it, and its open gestures expire.
+  ends with it, its open gestures expire, and the cameras it feeds detach
+  ([Device cameras](#device-cameras)). Its `send_binary` takes a device's camera
+  frames, after `hello`.
 - **Events** (`events.rs`): the per-subscription queues behind `Control::events`.
 
 <a id="contents-records"></a>
@@ -151,7 +154,8 @@ covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/au
   slows and then stops the audience reads as it runs low. A refresh token Google
   refuses signs the engine out.
 - **Audit log** (`audit.rs`): one `AuditEntry` per executed batch, undo, redo and action
-  (but `live.set`, `live.cancel`, `values.set`, `preview.report` and `preview.request_keyframe`),
+  (but `live.set`, `live.cancel`, `values.set`, `preview.report`, `preview.request_keyframe`
+  and `preview.set_view`),
   and one per gesture that ends without a commit, sent to
   the `AuditSink` the host injects with `with_audit` (none by default). `AuditMemory`
   keeps entries in memory; `AuditFile` writes them as JSON lines to a size-capped
@@ -162,7 +166,8 @@ covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/au
   in [Design](#design)).
 - **Collection file** (`collection.rs`): loads the collection from the file the host
   names with `with_collection_file` (or creates it, with the four sample labels,
-  `Graph::with_sample_labels`, at the same `rev`), and saves it atomically after every
+  `Graph::with_sample_labels`, the default recording output and the default microphone
+  and desktop audio sources, `Graph::with_default_audio`, at the same `rev`), and saves it atomically after every
   change (see *Collection file* in [Design](#design)).
 
 <a id="contents-plugins"></a>
@@ -208,7 +213,16 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   (ADR-0172). The sources, the engine's state and MIDI read it. See *Live sources*.
 - **Live sources** (`live.rs`): a running `jstream-sources` source for every source
   in the collection, built when it is created, rebuilt when its settings change and
-  dropped when it is deleted, on the engine's `jstream-sources` thread. `build_of`
+  dropped when it is deleted, on the engine's `jstream-sources` thread. A build that
+  fails keeps its error's text on the source (`Problem`), with a `warn` log, and a
+  running one hands up `Source::failure` (a page that didn't load, a video that stopped
+  decoding) as its error and otherwise `Source::warning`: `source.sizes` and
+  `source.size_changed` report them as `error` and `warning` (protocol 0.202), so a file
+  or page that fails to load is never only a log line. The stats tick, once a second,
+  brings `source.sizes` up to date, so one that fails or recovers while it runs is
+  reported without a settings change. A settings change clears it as it queues the rebuild, so a
+  fix in progress doesn't read as failed; a kind described with no builder here
+  (`NotBuilt`, `UnknownKind`) isn't a failure. `build_of`
   names a source's latest build and whether it has settled, for warm readiness. Sources are
   built with the program's base rate (`Context.frame_rate`), and a `browser` page with
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
@@ -247,8 +261,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   sound of its own whose audio is on, a `media` file's, fed while the program shows it.
   Each runs the source's enabled
   audio filters and is listed for the audio routing, which sets its fader, mute and
-  sends. While there is no audio-only source, the default microphone and desktop audio
-  are recorded too, sent to master at unity (see *Audio sources* in
+  sends. Nothing else is recorded: the default microphone and desktop audio are sources
+  of their own, which a new collection starts with (see *Audio sources* in
   [Design](#design)). A `network_audio` source records a JTunnel sender through the
   JTunnel receiver, below, rather than the platform's audio I/O: its input opens once
   the sender has been heard, at the stream's rate, and is unavailable while the
@@ -264,7 +278,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   taken as itself; at most `MAX_SENDERS`, 32, no two at one address and port). It binds one UDP socket, with a
   receive buffer of 4 MiB asked of the system so a heavy sender's bursts wait in it
   rather than being dropped, and runs a
-  `jstream-jtunnel` thread that subscribes to each sender by name every half second and
+  `jstream-jtunnel` thread, raised to the platform's audio priority as a device's
+  capture thread is (ADR-0276), that subscribes to each sender by name every half second and
   says bye when it stops (once a datagram comes, it reads up to 64 more that are waiting
   before playing out what is due); it never announces itself or sends audio or MIDI. A
   `network_audio` source with an empty `sender` records the first accepted sender, the
@@ -387,8 +402,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   thread draws them, and the program mix as the preview thread and `video.snapshot`
   draw it (`plan`, `compose`, each with the live values), and `video.snapshot`, the program mix
   read back as a PNG on the engine's own snapshot thread, which owns the snapshot
-  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made or gave new items, to compile what it draws with (*Snapshots*, Priming), and a warm scene ahead of its switch (`prime_scene_then`, whose answer marks it ready, ADR-0270).
-- **Warm readiness** (`warm_ready.rs`, ADR-0270): `WarmReady`, whether each warm scene
+  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made or gave new items, to compile what it draws with (*Snapshots*, Priming), and a warm scene ahead of its switch (`prime_scene_then`, whose answer marks it ready, ADR-0288).
+- **Warm readiness** (`warm_ready.rs`, ADR-0288): `WarmReady`, whether each warm scene
   is ready (its sources settled and, on a shared GPU context, drawn ahead with what it
   draws now), for `studio.get`'s `warm` and `studio.warm_changed` (see
   [Program scene](#program-scene)). A keyframe scene draws its parent's items at their effective values
@@ -449,7 +464,10 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   starts. A family with a follow camera ignores its anchor. Each colour pass a frame
   draws through a camera (a nested scene's, the root's, the show scene's and a chain
   phase's) notes that camera in the frame's meter by the pass's scene
-  (`DrawMeter::drew_camera`), which `scene.drawn_camera` reads.
+  (`DrawMeter::drew_camera`), which `scene.drawn_camera` reads, unless it draws through
+  an editor's view (`LiveParams::with_view`, ADR-0267): `moved_camera` then gives the
+  view itself, for the pass of the scene the view names (`PassCamera::scene`), with no
+  glide, motion, aim, group or autofocus applied.
   `Shot::chain_cost` is what its
   scene chains, item effects and, for the running outputs, output stage add to each
   frame, for `stats.tick`'s `chains`.
@@ -635,7 +653,7 @@ Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
   scenes beside the program (ADR-0117 §7, see [Program scene](#program-scene)), the
   scene a show runs to next (`Studio::upcoming`, set through `State::set_upcoming`),
   warm right after Preview, the scenes `scene.warm` warmed (`Studio::request`,
-  `Studio::cool`, ADR-0270), and the show scene's items fading in or out over program on
+  `Studio::cool`, ADR-0288), and the show scene's items fading in or out over program on
   their own, apart from the transition onto program (`Studio::fades`).
 - **Timelines** (`timelines.rs`,
   [ADR-0115](../../docs/adr/0115-timelines-on-the-wire.md)): the timelines playing,
@@ -670,11 +688,12 @@ Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
 <a id="contents-media"></a>
 ## Contents: the pipeline, outputs and stats
 <!-- @section
-covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.rs", "crates/jstream-core/src/camera_controls.rs", "crates/jstream-core/src/codec_downloads.rs", "crates/jstream-core/src/drops.rs", "crates/jstream-core/src/lan.rs", "crates/jstream-core/src/load.rs", "crates/jstream-core/src/output_stats.rs", "crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/preview/**", "crates/jstream-core/src/profile/**", "crates/jstream-core/src/ptz/controller.rs", "crates/jstream-core/src/ptz/mod.rs", "crates/jstream-core/src/quality.rs", "crates/jstream-core/src/runtime/**"]
+covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.rs", "crates/jstream-core/src/cast.rs", "crates/jstream-core/src/camera_controls.rs", "crates/jstream-core/src/codec_downloads.rs", "crates/jstream-core/src/drops.rs", "crates/jstream-core/src/lan.rs", "crates/jstream-core/src/load.rs", "crates/jstream-core/src/output_stats.rs", "crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/preview/**", "crates/jstream-core/src/profile/**", "crates/jstream-core/src/ptz/controller.rs", "crates/jstream-core/src/ptz/mod.rs", "crates/jstream-core/src/quality.rs", "crates/jstream-core/src/runtime/**"]
 -->
 
 - **Preview** (`preview/`): `preview.subscribe`, `preview.unsubscribe`, `preview.show`
-  (another scene on an open stream) and `preview.request_keyframe`, the program
+  (another scene on an open stream), `preview.set_view` (a 3D scene's stream through an
+  editor's view, ADR-0267) and `preview.request_keyframe`, the program
   mix, one scene, one of the collection's sources alone (`snapshot::plan_source`) or a
   draft source the collection doesn't hold as small pictures sent to the session that asked as binary frames
   (`Control::binary`), in H.264 on a `jstream-encode` session (software, or for up to four pictures the program stage draws the hardware encoder, fed the stage's encode targets on the GPU where it takes them, #1831) when the
@@ -687,8 +706,9 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   *Preview streams* in [Design](#design)).
 - **Runtime** (`runtime/`): the `output.start` pipeline. Every running output shares
   one program stage: the render thread reads the platform capture mailbox of each
-  display, window and webcam the program mix, a video mix or a warm scene shows
-  (`runtime/captures.rs`, which starts and stops them on a `jstream-capture` thread),
+  display, window, webcam and phone camera the program mix, a video mix or a warm scene
+  shows (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
+  thread),
   composites each video
   mix the running outputs show, on its own ticks, then each monitored scene a preview
   stream shows, from the render snapshot the control
@@ -702,12 +722,16 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   outputs on that pair, one audio session of the master bus per such pair, shared by
   its outputs with no audio chain that carry the master bus, and one per output with an
   audio chain or carrying another bus. Each
-  output's own thread muxes FLV and publishes it, or muxes MP4 and records it
+  output's own thread muxes FLV and publishes it, muxes MP4 and records it, or cuts
+  fMP4 segments into a cast's live HLS window (see *Outputs*)
   ([ARCH › Threads](../../docs/ARCHITECTURE.md#threading)). A virtual camera's
   thread converts and publishes the frames the render thread sends it through a tap
   (`runtime/vcam.rs`). The render thread's GPU-time guard quarantines an effect-pack
   kind whose pass runs too long (`runtime/pass_guard.rs`, #349; see *Runtime*), and
   holds the 3D extras at their cheapest when one of theirs does (ADR-0247).
+- **Cast** (`cast.rs`, ADR-0282): `cast.devices`' scan and the opener a cast's start
+  calls, which finds the device, starts the media server and opens the control channel
+  (see *Outputs*).
 - **Camera controls** (`camera_controls.rs`, #1196): each `webcam` source's
   `camera_controls` setting set on its device. After each change the control side
   compares what the drawn collection asks, live values included, with what it last
@@ -917,10 +941,12 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
 - **Tests** (`tests.rs`, `src/tests/history.rs`, `src/tests/live_values.rs`,
   `src/tests/audio.rs`, `src/tests/audio_routing.rs`, `src/tests/sources.rs`,
   `src/tests/transitions.rs`, `src/tests/fonts.rs`, `src/tests/cameras.rs`,
-  `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`, `src/tests/warm_scenes.rs`,
+  `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`,
+  `src/tests/remote_camera.rs`, `src/tests/warm_scenes.rs`,
   `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/clock.rs`,
   `src/tests/value_bindings.rs`, `src/tests/channels.rs`, `src/tests/mute.rs`,
-  `src/tests/show_scene.rs`, `tests/mcp.rs`, `tests/scenarios.rs`):
+  `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`, `tests/mcp.rs`,
+  `tests/scenarios.rs`):
   the protocol rules through `InProcessControl`, undo and redo across two clients
   (conflicts, `expected_rev`, idempotency, the limit, a running output, a session's
   end, folders and labels), live values (no `rev` or collection change, a commit as one `rev` and one undo
@@ -1055,7 +1081,11 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   output (ADR-0262) making its folder and recording each start to a new
   `JStream_…mp4`, an empty folder recording into the engine's own folder or failing
   without one, and a recording with no profile taking the last recording's encoding
-  (so no longer sharing the stream's session) and saving it to its file, recording while
+  (so no longer sharing the stream's session) and saving it to its file, a cast output
+  with a fake device (segments into its live window, the load once two are there, the
+  output failing when the device ends the cast, a start that can't open, a codec other
+  than H.264 refused, the one-second keyframe default, and `cast.devices` scanning once
+  and saying when it is done), recording while
   streaming on one shared encoder session (and separate sessions on separate
   profiles, and on a half-rate video mix held to its rate without being starved), a
   quality probe's checks (an unknown output, too many frames, a stopped output) and,
@@ -1158,7 +1188,10 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   scene, and a hub stream to another scene, each going on with a keyframe and its times,
   and refusing a channel not open, a source's stream and a missing scene;
   `preview.request_keyframe` making the next picture a keyframe, and succeeding on a channel not
-  open), the
+  open; `preview.set_view` moving a staged scene stream to the preview thread, which draws
+  it with the view, the view going with `preview.show` and the stream back to the stage,
+  and refusing a channel not open, the program's or a source's stream and a camera
+  `scene.set_camera` would refuse), the
   collection file (`src/tests/collection.rs`: created when missing with the sample
   labels at `rev` 0, batches, an undo
   and a redo each saved, a saved collection loaded by a new engine with its `rev` and
@@ -1247,7 +1280,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   winning over the live source, a kind that
   isn't built showing the capture, a missing file showing nothing, an animated image
   advancing on the clock, on the sources thread by itself and after a clock swap, and
-  a `waveform` source painted
+  a video filter's file that fails to load reported by `filter.assets` and
+  `filter.assets_changed` with its reason, and cleared by a good file
+  (`a_filter_file_that_fails_to_load_reports_why`), a `waveform` source painted
   by the sources thread (`a_waveform_source_is_painted_by_the_sources_thread`) only
   while a mix draws it (`a_waveform_no_mix_draws_is_not_painted`), and a
   `timer` that keeps counting through a style change and a new density, showing the
@@ -1267,7 +1302,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   before or just after the switch that shows the file, also on a file held at its start
   on the upcoming scene, and is `not_found` for a missing source
   (`a_seek_holds_through_the_switch_that_shows_the_file`), and a show's jump into a
-  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`). The upcoming scene stays warm
+  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a browser page that didn't load reporting why on the next stats tick, and the error clearing once it loads (`a_page_that_does_not_load_reports_why_until_it_loads`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
   past a budget of 0 and the GPU limit until cleared or deleted
   (`src/tests/warm_scenes.rs`,
   `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`), and so does a scene
@@ -1289,8 +1324,17 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   the pack loads (`a_loaded_filter_follows_the_renames_once_its_pack_loads`); and a
   collection holding a shader source opens before its pack loads, keeps the source as
   saved, then moves its settings through the renames once the pack loads and again on a
-  reload (`a_shader_source_loads_before_its_pack_and_follows_its_renames`, #1412). The parity
+  reload (`a_shader_source_loads_before_its_pack_and_follows_its_renames`, #1412); and
+  a pack that fails to load listed by `pack.list` with why, an unreadable manifest's
+  folder by its name (`pack_list_says_why_a_pack_failed_to_load`). The parity
   tests add the fixture's `mic` kind, which no built-in kind matches.
+- **Device cameras** (`src/cameras.rs`, `src/tests/remote_camera.rs`): `camera.attach`
+  answers a channel and the source's format for a `remote_camera` source only, and
+  refuses another kind, a missing source and more than two audio channels; a second
+  session attaching takes the camera over and the first hears `camera.detached`; a
+  camera frame of another kind, codec or over the size limit is refused, and one before
+  a keyframe or on a channel the session doesn't feed is dropped; a feed's decoder
+  shows its newest picture and asks for a keyframe when it can't decode.
 - **PTZ** (`src/ptz/tests.rs`, `src/tests/ptz.rs`): a VISCA head emulator on loopback
   (`FakeHead`, VISCA over IP, raw UDP or raw TCP) that takes each command as a head
   does and answers inquiries with its pose; each transport aiming the head and its
@@ -1351,6 +1395,8 @@ WebSocket API does, minus serialization:
   (`client_1`, `client_2`, …, unique per engine). A second `hello` returns the same
   identity with the current `rev`, and its `client_name` replaces the first in the audit
   log. A refused `hello` opens nothing.
+- `send_binary` takes a device's camera frames (ADR-0283, [Device cameras](#device-cameras));
+  before `hello` it fails with `handshake_required`.
 - Every call before `hello` fails with `handshake_required`. `events()` does not need
   the handshake, as with the mock; `jstream-server` subscribes only after `welcome`.
 - Request IDs are `req_1`, `req_2`, … per session, as `WsControl` numbers them, and
@@ -1399,7 +1445,8 @@ the playout the JTunnel receiver drives, ADR-0122), `jstream-plugin-proto` (the 
 supervisor's block and control messages), `jstream-visca` (the VISCA commands, inquiries
 and replies the PTZ heads exchange, ADR-0146), `jstream-plugin-wasm` (the wasmtime host the
 WASM automation plugins run on; optional, behind the `wasm-plugins` feature, which is on
-by default, ADR-0075), `serde` (the derives of the installed plugins' file,
+by default, ADR-0075), `jstream-cast` (the cast output's HLS window and session
+states, ADR-0282), `serde` (the derives of the installed plugins' file,
 ADR-0076), `jstream-youtube` (Google sign-in and the
 Live API client behind the YouTube commands and `youtube` outputs), `serde_json` (settings
 values: the audio filter kinds' defaults, what the mixer kernels read from a filter's
@@ -1468,6 +1515,9 @@ path, before the queries the graph answers: it takes the collection lock only to
 the MIDI inputs, and reads each one's latest control change under `MidiInputs`' leaf
 lock. `midi.last_notes` (ADR-0202) is answered the same way, reading each input's
 latest note-on.
+`camera.attach` and `camera.detach` (0.213, ADR-0283) are answered on the session, which
+holds its own camera channels: an attach reads the source under the collection lock,
+then attaches outside it ([Device cameras](#device-cameras)).
 `scene.drawn_camera` (0.192) takes the collection lock only to check that the scene
 exists, then reads the drawers' published cameras with no lock (see *Profile* under
 [Contents: media](#contents-media)).
@@ -1573,9 +1623,12 @@ audit entry and errors.
   shared values.
 - **`studio.get`** reads the program and preview scenes under the collection lock, and
   **`privacy.get`** always reads off (see *No privacy screen* below).
-- **`source.sizes`** reads each source's size, and every plan sends a
+- **`source.sizes`** reads each source's size, and every plan and stats tick sends a
   `source.size_changed` for each one that changed, under the collection lock (see
-  *Source sizes* in *Snapshots*).
+  *Source sizes* in *Snapshots*). A source's `error` (its last build failed, or the
+  running source's `failure`: a page that didn't load, a file that stopped decoding) and
+  `warning` (what of its file it doesn't show) are kept beside the sizes
+  (`State::problems`) and a change of either is a change too (protocol 0.202).
 - **`capture.targets`** lists the platform capture backend's displays, then its
   windows, then the video-device backend's devices, each with the formats the engine
   reads of it (uncompressed RGBA, BGRA, NV12 or YUY2, and MJPEG), with no engine lock
@@ -1840,7 +1893,7 @@ the one under its play head, see [Shows](#shows)): unless
 it is on program or is the Preview scene, it is warm past the budget and the GPU limit
 too, so a media file on it is held at its first frame and the cut to it starts nothing.
 After it come the scenes `scene.warm` warmed
-([ADR-0270](../../docs/adr/0270-a-scene-is-warmed-on-request.md), `Studio::request`,
+([ADR-0288](../../docs/adr/0288-a-scene-is-warmed-on-request.md), `Studio::request`,
 the longest warmed first, at most `MAX_WARM_SCENES`, one more letting go of the oldest),
 warm past the budget and the GPU limit too, until each goes on program
 (`Studio::switch` ends its request), `scene.cool` lets it go (`Studio::cool`) or it is
@@ -1865,7 +1918,7 @@ beside the count (a file without it has no limit). Their captures stay running (
 page they show stays loaded and painting, and a `restart_on_show` media file waits at
 its start with its first frame decoded.
 
-Whether each warm scene is **ready** (ADR-0270) is `warm_ready.rs`'s `WarmReady`, which
+Whether each warm scene is **ready** (ADR-0288) is `warm_ready.rs`'s `WarmReady`, which
 `State::sync_warm` feeds after every plan (from `sync_sizes`), after `studio.set_preview`,
 `scene.warm` and `scene.cool`, and once more after a call's `take_primes`. A scene is
 ready once every source it draws, as `WarmCaptures` planned it, has settled
@@ -1890,14 +1943,18 @@ decision 1) are an application setting too, checked before the collection lock
 (`rendering_refusal`) and applied by `Engine::apply_rendering`: a `screen_space_steps` that isn't one of
 `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
 `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
-`MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, or a
-`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, or a 3D model limit that isn't
-one of its choices (`RenderFeaturesChange::model_limit_refusal`), is `invalid_argument` and changes nothing; otherwise each switch the
+`MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, a
+`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, a `model_post_antialiasing`
+this version doesn't know, a `model_temporal_history` that isn't one of
+`TEMPORAL_HISTORY`, or a 3D model limit that isn't one of its choices
+(`RenderFeaturesChange::model_limit_refusal`), is `invalid_argument` and changes nothing; otherwise each switch the
 call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
 (`LiveSources::set_features`), and the 3D model limits (with `model_compress_textures`, ADR-0269) become the `ModelLimits` the
 sources' `Context` loads model files under (`live::model_limits`), every `model` source
-built again when they changed, and the engine re-plans when one changed and, with the
+built again when they changed, each frame's compositor holds its uploads, mip chains and
+sky bakes compact as `compact_textures` says (`Compositor::set_compact_textures`, ADR-0270),
+and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
 for the desktop app and the daemon), which the next start reads back. A change then
@@ -1907,6 +1964,12 @@ program is held first (`Engine::held_rendering`): the program scene is planned w
 new switches and primed (`SnapshotWorker::prime_then`), and the change is applied,
 audited and answered on the snapshot thread once that prime is drawn or skipped, so the
 output keeps drawing the old way meanwhile rather than freezing on a frame that compiles.
+While one is held, a later change is compared with the switches the held ones leave and
+queued behind them, primed if it changes them and otherwise queued to apply in its turn
+(`SnapshotWorker::then_in_turn`), so the changes apply in the order they were called
+(`a_rendering_change_held_for_its_prime_keeps_call_order`). A held change waits for every
+prime queued before it, a previous change's other scenes among them, so one made soon
+after another can take seconds to answer.
 Any other change is applied and answered at once. A file that can't
 be read is logged and read as none, and a switch it leaves out takes its default (on, but screen-space reflections off, and
 models drawn with 4 samples, ADR-0242). `studio.get`
@@ -2249,7 +2312,10 @@ paired microphone opens only while its audio is on and the source has at least o
 while the program stage runs, and the stage runs while an H.264 preview stream of the
 program is open as well as while an output runs
 ([ADR-0117](../../docs/adr/0117-real-time-video-thread-model.md) §6), so a microphone
-the collection hears is open while the app shows the program, as in OBS.
+the collection hears is open while the app shows the program, as in OBS. A phone
+camera's microphone (ADR-0283) is the phone's, not the host's: the phone's page opens
+it while the person has the camera started there, unless the source's `microphone`
+setting is off, and the phone's browser shows that it records.
 
 <a id="keyframe-tracks"></a>
 ## Keyframe tracks
@@ -2288,7 +2354,7 @@ The engine keeps the keyframe each placed scene is switched to
 ## Snapshots
 <!-- @section
 covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md"]
+depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md"]
 -->
 
 `video.snapshot` returns the program mix as a PNG
@@ -2327,7 +2393,8 @@ compiles no shader on its first frame of a scene it never showed: on Direct3D 12
 scene's shaders take seconds, which was a stall at the output's start or at the switch.
 A scene with a camera also has what a 3D scene alone draws with made
 (`Compositor::warm_3d`, after setting the samples its models draw with, so their
-multisampled pipelines are made too), whether or not anything in it draws yet. A primed draw has
+multisampled pipelines are made too, and whether its textures are compact, so the sky
+bake's pipeline is the one it will use), whether or not anything in it draws yet. A primed draw has
 images and filters of its own, dropped after it, so it leaves the snapshots' cache and
 GPU memory as they were. It runs only with a GPU context to share (`SharedGpu::lends`,
 and the snapshot thread skips the job when the context won't open, so nothing is drawn
@@ -2342,7 +2409,7 @@ missed shows. A batch, undo or redo that makes a scene or gives one new items or
 effects (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`)
 primes that scene once the call's lock is released (`State::take_primes`), unless it
 is on program, whose stage draws it anyway, or warm, whose own prime draws it again
-(`SnapshotWorker::prime_scene_then`, ADR-0270, see *Program scene*)
+(`SnapshotWorker::prime_scene_then`, ADR-0288, see *Program scene*)
 (`a_scene_given_new_items_is_primed_and_the_program_is_not`). A queued job's answer
 (a `Then`) runs once the queue's lock is let go, so it may take the collection lock. Such a prime takes the place of
 one of the same scene still queued, so a scene built up over many batches is drawn
@@ -2731,7 +2798,10 @@ that still fails is undone, and when the undo fails too the answer says the pack
 air until the next start. The engine then marks the folder stale
 (`PackWatcher::mark_stale`, as new files may keep the old sizes and times) and polls at
 once, so its kinds change before the answer, which is the pack as `pack.list` shows
-it. A delete first removes a `.trash/<pack>` a rewrite left (its old version, when removing
+it. `pack.list` also gives each pack folder's latest load error (`PackWatcher::error`,
+its paths relative to the packs folder; protocol 0.205), and lists a folder whose
+`effect.toml` can't be read for its ID by its folder name, so a pack that fails to
+load is never only a log line. A delete first removes a `.trash/<pack>` a rewrite left (its old version, when removing
 it failed), so the next start can't take it for a stopped swap and bring the deleted pack
 back, then moves each folder whose manifest names the pack to `.deleted/<pack>` and
 removes it. `Packs::new` first recovers a stopped swap (`pack_store::recover`): a
@@ -2814,7 +2884,7 @@ fails or is skipped in a frame leaves no window on its layer or depth
 (`a_model_that_fails_keeps_no_window_on_its_layer`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
-([ADR-0259](../../docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)); a model alone keeps
+([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)); a model alone keeps
 its window. That draw stays in linear light even when the canvas blends in sRGB. An sRGB
 pass decodes its target when it finishes, and decoding the models' linear texels would
 darken the scene under a bloom
@@ -2826,11 +2896,17 @@ depth into it, which holds the opaque and masked primitives of every fully
 drawn model that shared, so `draw_view_depth` does not draw those again: such a model
 with no blended material is skipped, and one with some has only those drawn
 (`draw_model_blended_depth`), as its own layer's view depth holds them at half alpha or
-more. A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
+more, so fog and the other filters see such a fragment
+([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
 (`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
-every model's draw and every layer's pose, so `scene_shares` stops at the second model
-that can rather than counting them all. The private
+every model's draw, every layer's pose and the view depth, so the shot works out once
+which models of each scene's pass can share (`SceneModels`, kept on the shot the first
+time a frame asks, `a_shots_shared_models_are_planned_once_and_leave_the_governor_be`),
+and each of those asks reads that one answer with the frame's camera. A model a running
+transition's track draws through the track's camera keeps its own layer, so the pass
+leaves it out, while it still counts towards the two that make the scene share
+(`a_tracked_model_is_left_out_of_the_shared_pass_but_still_counts`). The private
 layer and depth, which the item still names and nothing draws, are held at one texel
 each (`stub_skipped_model`) rather than at the canvas's size, placed as the canvas with
 any window they had dropped, and cleared to transparent once: the layer names an empty
@@ -2869,16 +2945,27 @@ A chain with a `floor_reflection` (`Chain::reflection_floor`, its first one's fl
 ADR-0151 decision 4) gives its pass that floor (`Pass::reflection`): after the view
 depth, `draw_reflection` draws the scene through the camera mirrored in the floor
 (`mirrored_camera`: position and target mirrored, rolled so its down is the mirrored
-down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer, each model it
-shows drawn again through that camera into its `GpuKey::ReflectedModel`, lit as it is
-but unshadowed, in place of its layer, and items without a camera left out; then that
+down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer. The models that
+share the scene pass are drawn through that camera in one shared pass into it
+(`draw_mirrored_shared`, `Compositor::draw_shared_models`, in linear light, with their
+items' opacity and blend,
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision
+10), placed as `pass_models` poses them whether or not they have a layer, and the cards
+are composited over them tested against its depth (`Compositor::render_over`,
+`a_floor_mirrors_shared_models_in_one_pass`); each other model it shows is drawn again
+through that camera into its `GpuKey::ReflectedModel` in place of its layer. All are lit
+as they are but unshadowed, and items without a camera are left out; then that
 picture's view depth into the depth layer `GpuKey::ReflectionDepth` (`draw_view_depth` through the
-mirrored camera, every model included). The pass is cut at the floor, since the mirrored
+mirrored camera). The shared models' depth is the one the mirrored shared pass left in the
+scene depth, cut at the floor, folded in under the cards (`Compositor::blend_scene_depth`)
+as the scene's own view depth folds it; only the models that don't share, and the blended
+primitives of those that do, are drawn into it one by one. The pass is cut at the floor, since the mirrored
 camera looks up at it from below and the floor would hide everything on it: each model
 is drawn with `ModelDraw::floor`, so nothing of it at or below the plane is drawn or
 written to the depth, and a card whose four corners (`ItemGeometry::corners_in_scene`)
-are all within half a pixel of the floor or below it is left out. Each kept model costs
-a canvas-sized layer (about 16 MB at 1080p) while a reflection is on. `drew_depth` hands
+are all within half a pixel of the floor or below it is left out. Each model that keeps
+its layer costs a canvas-sized mirrored layer (about 16 MB at 1080p) while a reflection is
+on; the sharing models cost none. `drew_depth` hands
 both and the floor to the filter in `ViewDepth::reflection`
 (`a_floor_reflection_gets_its_scene_mirrored_in_its_floor`,
 `a_floor_card_reflects_what_stands_on_it`).
@@ -3110,12 +3197,18 @@ size and refresh, and starts again otherwise), so a refresh costs a sixth of a c
 each frame for six frames rather than all of it in one; each face is the scene's pass drawn from the probe's box's centre (its item's centre in the
 scene's space, `centre_of`) through six 90° cameras along ±x, ±y and ±z
 (`face_cameras`), into square `GpuKey::ProbeFace` layers at the probe's `resolution`
-capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Each model it shows is
-drawn again through each face camera into its `GpuKey::ProbeModel`, lit by the scene's
+capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Every model it shows is
+drawn again through each face camera, all of them in one shared pass into the face with one
+depth (`Compositor::draw_shared_models`,
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)), so a nearer
+model hides a farther one, with its item's opacity and blend, lit by the scene's
 lights as that face sees them and its environment, unshadowed, with one sample
-(ADR-0242 decision 4) and with no probe, so a capture never reads itself, and with no depth layer, since a model's `Item::depth` is
-seen from the scene's camera rather than a face's; cards keep their lit layers, and the compositor sorts them
-again for each face. The faces are kept between the frames of a capture, and in the frame
+(ADR-0242 decision 4), no post-process or temporal pass (ADR-0265, ADR-0266) and no probe, so a capture never reads itself. Each model is
+placed as its layer would be whether or not the scene pass drew that layer
+(`pass_models`): a model that shares the scene pass has none. The cards are then
+composited over the models through the face camera, tested against that depth
+(`Compositor::render_over`), keeping their lit layers, and sorted again for each face
+(`probe_faces_draw_every_model_in_one_pass`). The faces are kept between the frames of a capture, and in the frame
 that draws the sixth `Compositor::resample_probe` turns the six into the probe's
 `GpuKey::ProbeMap`, which every frame keeps while the scene is drawn; until then surfaces
 read its previous capture. A probe is due
@@ -3137,7 +3230,23 @@ switch is on, a 3D scene whose `reflections` is on starts its video chain with t
 `screen_space_reflections` pass at `screen_space_steps` (`Chain::with_screen_reflections`,
 before the scene's own filters, and the whole chain when it has none), so its composite
 draws a view depth. Such a chain reads the scene's surface buffer too
-(`Chain::reads_surface`, `Pass::surface`). Each model item in such a scene that
+(`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
+scene pass and it draws one sample (`Compositor::shared_pass_samples`,
+[ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)),
+that pass writes the scene's three `GpuKey::Surface` layers as it shades
+them (`Compositor::draw_shared_models_over_with_surface`,
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision 9):
+each opaque item that reflects the scene writes its surface where it is nearest, one that
+doesn't writes none there, and the items it wrote are noted in `Chains::shared_surface`
+for the frame. `draw_surface` then neither clears the buffer nor draws those again; a
+reflecting model the pass did not write (faded or additive there, or one with its own
+layer) is merged or drawn after `Compositor::seed_surface` sets the buffer's depth from
+what the pass wrote (`shared_models_write_the_surface_buffer_and_reflect_a_card`).
+A pass drawn at more samples writes none, and its reflecting models are drawn into the
+cleared buffer after it like any other, their draws one batch
+(`Compositor::begin_model_surfaces`, `draw_surface_models`), which costs less GPU than a
+multisampled buffer and its resolve.
+Otherwise, each model item in such a scene that
 reflects it (`scene`-lit, its source's `reflections` on) draws its surface with its layer, into three `GpuKey::ModelSurface` layers of its layer's size
 (`Compositor::draw_model_with_surface`, noted in `Chains::surfaced` for the frame), so
 it is shaded once. After the view depth, `draw_surface` hands the pass those layers
@@ -3149,8 +3258,9 @@ buffer's size, since a merge would only copy them
 drawn into them again through the scene's camera with the scene's lights, sky and probe
 as its layer was lit, and with its live texture and its materials' drives. A model that
 doesn't reflect writes no surface: in front of one that does, it is nearer in the view
-depth, where the pass leaves the picture as it is. Each reflecting model's surface costs three
-canvas-sized half-float layers (about 48 MB at 1080p) while the pass runs.
+depth, where the pass leaves the picture as it is. Each reflecting model with a layer of its
+own costs three canvas-sized half-float layers for its surface (about 48 MB at 1080p) while
+the pass runs; one in the shared pass costs none.
 `Chains::drew_depth` hands the scene's layers to the pass as `ViewDepth::surface`
 (`a_metal_floor_reflects_a_card_on_screen`, which checks the surface was merged). Since the scene then
 has a chain, a transition shows it as one picture.
@@ -3298,8 +3408,13 @@ layout (`jstream_render::lut_image`) or the mask or frame uploaded as straight s
 kind keeps no state between frames, so a new load makes the filter again with the new
 image, and the old filter, which holds the old image, is retired through the cache. A
 file that can't be read or decoded is logged and its filter passes its input through
-until the setting changes. Moving the collection file reloads every `collection`
-asset.
+until the setting changes. Its reason is kept on the asset (`LoadError::message`: the
+file, what is wrong and, for a LUT, that a LUT filter reads a 3D `.cube` text file or a
+tiled PNG table), and `LiveSources::asset_states` lists every asset as loading, loaded
+or failed: the engine answers `filter.assets` from it and sends `filter.assets_changed`
+when it changes (`State::sync_filter_assets`, run after every plan and after a failed
+load, which changes no plan; protocol 0.205). Moving the collection file reloads every
+`collection` asset.
 
 A `scene_mask` reads its `scene` as drawn this frame. Planning collects that scene
 like a nested one, and `Shot` holds the order a frame runs its chains in
@@ -3356,8 +3471,10 @@ one keeps, so a later style edit can't undo a restart, and a `timer` started aga
 moves that anchor with its running instance's zero, `Entry::rezero`), the thread paints the new
 instance for it as soon as it is created, off the lock, so its first plan already shows
 the count, and `install` gives it that start. A build that fails is logged at `warn` with the source ID
-and an error that never names a host path, and the source draws nothing; a kind that
-is only described (`NotBuilt`) draws nothing silently. Audio-only kinds
+and its error, which names the file by the path its setting holds, the source draws
+nothing, and the error is kept on it (`Entry::failed`) for `source.sizes` to report
+until a later build succeeds; a kind that is only described (`NotBuilt`) draws nothing
+and reports no error. Audio-only kinds
 (`audio_input`, `desktop_audio`, `app_audio`, whose descriptors have no video) get no
 `Source`: the program stage records them (*Audio sources*). A source with sound of
 its own that plays while shown (`Source::sound`, a `media` file's `MediaAudio`) keeps
@@ -3428,8 +3545,10 @@ all, keeps its density.
 which `source.sizes` reports, under the collection lock, and brings it up to date after
 every plan (`sync_sizes`): after a batch, undo or redo (following its `state.changed`, so
 a deleted source's unknown size comes after its deletion), a switch, a
-`set_source_frame`, a live source's install, a video filter asset's install and every
-re-plan an animation asks for. Each change is one
+`set_source_frame`, a live source's install, a video filter asset's install, every
+re-plan an animation asks for, and each stats tick (`emit_stats_tick`, about once a
+second), so a running source whose `failure` comes or goes, such as a page that didn't
+load, is reported though nothing was planned. Each change is one
 `source.size_changed`; a plan that changes no size sends none. A source's size is its
 stored frame's when `set_source_frame` gave one, as that frame is what it shows, else its
 live source's: the first frame's, which the `jstream-sources` thread reads when it
@@ -3440,7 +3559,10 @@ bounds front to back at the scale of its stand-in's size, kept beside the size a
 with it, so a change of depth alone is a size change too. Its named objects are kept
 there as well (`Objects`, `model_objects`, protocol 0.198): each glTF node's, else
 mesh's, box, which `source.sizes` sends as fractions of the model's whole box, so the
-size and depth beside them scale them. A
+size and depth beside them scale them. The same pass brings the video filters' files
+up to date (`sync_filter_assets`, protocol 0.205): one `filter.assets_changed` when any
+started or finished loading, failed or is no longer read, and a failed file's load,
+which changes no plan, runs it alone. A
 source drawn at a density reports its extent, the size its frames are placed at
 ([ADR-0073](../../docs/adr/0073-sources-drawn-at-their-shown-size.md)). A capture
 source's (`display`, `window`, `webcam`) is the frame size of the capture the program
@@ -3451,7 +3573,10 @@ source on program shows its capture any more, which stops that capture, or the s
 closes. A `display` or `window` source's capture is its own, so it runs only while that
 source is on program; a webcam's runs while any source showing that device is, so a
 webcam source off program can have the shared device's size. A source that failed to
-build has no size, nor does an audio-only one or a deleted one. A source of a video kind with nothing to show (an `image` or `media` source
+build has no size, nor does an audio-only one or a deleted one; one that failed has its
+`error` instead, and a running one whose file it shows only in part its `warning`
+(`LiveSources::problem`, kept in `problems` and sent with the size, protocol 0.202), so
+a failure, a recovery or a new warning is a size change too. A source of a video kind with nothing to show (an `image` or `media` source
 with no file, or a `media` file with no video stream) shows one transparent pixel, and so
 reports 1×1. A `media` file whose length is known also has a duration
 (`LiveSources::duration_ms`, from `Source::duration`: its container's length, else one
@@ -3466,8 +3591,7 @@ sources' and wakes the program stage's thread when that set changes. When the pr
 stage starts, its `AudioInputs` opens one mixer input per audio source that is on through
 `MixerControl` (D1's live API). A source's input opens muted and is listed in
 `audio_sources::Routed`, where the audio routing finds it (see *Audio routing*) and
-sets it up as the collection says; the default microphone and desktop inputs send to
-the master bus at unity, as every new input does. Each source's input runs the
+sets it up as the collection says. Each source's input runs the
 source's audio filter chain ([ADR-0026](../../docs/adr/0026-source-filter-chains.md)):
 `sync` also records each source's enabled filters of a built-in or `clap/` kind, in
 order (`filters::chain_of`; a disabled filter or a pack kind is left out, so
@@ -3585,10 +3709,12 @@ audio loads with its audio off; see `jstream-graph`'s persistence.) A new webcam
 its last send closes the input, and a send opens it again. The trade-off: a webcam
 with no send records nothing, so its channel meter reads silence.
 
-While the collection has no audio source, the
-program records the default microphone and desktop audio, as it did before audio
-sources existed, so an earlier collection is not silent; the first audio source
-replaces them, and keeps them away while its audio is off. Whether a source is recording or unavailable is not reported to
+The program records only what the collection's sources name
+([ADR-0276](../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)):
+a new collection starts with a **Microphone** (`audio_input`) and a **Desktop audio**
+(`desktop_audio`) source, each following its default device, and a collection file from
+before version 25 with no audio-only source gains the two as it loads, so it sounds as it
+did. Deleting them silences them. Whether a source is recording or unavailable is not reported to
 clients yet: that needs a protocol field (D5's lane).
 
 A live source's sound is one more input of the same set, keyed by its source ID and,
@@ -4010,6 +4136,23 @@ hub's own streams draw the new scene as a keyframe.
 keyframe flag and wakes the hub (`preview_keyframe_asks_for_a_keyframe_at_once`); the
 audit log leaves it out, as it does `preview.report`.
 
+**Editor views** (`preview.set_view`, 0.208,
+[ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
+`SessionPreviews::set_view` keeps the view on the stream with the scene it was set for
+(`PreviewStream::view`), so a view never shows another scene, and `show` clears it; a
+channel not open, or a stream of the program, a source or a draft, is `invalid_argument`
+naming `channel`, and a camera `SceneCamera::validate` refuses names `view`. A stream
+with a view isn't `stageable`: the hub draws it, with its scene's snapshot and
+`LiveParams::with_view`, a copy of the channel's live values naming the scene and the
+view, kept in its `Work` (`Work::values`) while neither changes so a still view isn't
+drawn again. `moved_camera` draws the view, for the pass of the scene it names, in place
+of the scene's camera and before its glide, camera motion, live aim, 3D group and
+autofocus, and the compositor doesn't note that pass with `DrawMeter::drew_camera`, so
+`scene.drawn_camera` keeps the scene's own. Once the view goes the stream is staged
+again (`an_editors_view_is_drawn_by_the_preview_thread`,
+`preview_set_view_is_checked`, `an_editors_view_draws_its_scene_as_it_is`); the audit
+log leaves it out, as an editor's view moves many times a second.
+
 A scene stream's session is handed over the same way, with its scene: a **monitored
 scene**. The engine publishes the scenes it plans for streams (`RenderHub::publish_scenes`,
 after the program's plan) and the render thread adopts them with the program's snapshot,
@@ -4146,6 +4289,47 @@ Each stream's profile names the video encoder encoding it now and whether it is 
 hardware one (`encoder`, `hardware`, protocol 0.185; `streams::encoder_of` reads
 `StatsHandle::codec`, which follows a first-frame fallback), an output's too.
 JPEG and PNG streams are not metered.
+
+<a id="device-cameras"></a>
+## Device cameras
+<!-- @section
+covers = ["crates/jstream-core/src/cameras.rs"]
+depends_on = ["crates/jstream-protocol/README.md#binary-streams"]
+-->
+
+A `remote_camera` source shows a phone's or tablet's camera
+([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+`Cameras` (`cameras.rs`, one per engine, on `Shared`) holds a feed for each such source a
+device has sent to: its newest picture, its sound and which session feeds it.
+
+- **Attach.** `camera.attach { source_id, audio_channels }` checks the source is a
+  `remote_camera` and answers a fresh channel number and the `CameraFormat` its
+  settings ask for (`jstream_sources::remote_camera_format`); with its `microphone` off,
+  the feed takes no sound. One session feeds a source at a time: another session's
+  attach takes it over, and the one it displaced gets `camera.detached` with the reason.
+  `camera.detach`, the session's end, and the source's deletion (`Cameras::forget`)
+  detach it.
+- **Frames.** The session's binary frames (`Control::send_binary`, which the server
+  calls for each binary WebSocket message) go to `Cameras::ingest`, which refuses any
+  kind but `camera_video` and `camera_audio`, any picture codec but H.264, and a payload
+  over `MAX_CAMERA_FRAME_BYTES`, and drops, without an error, a frame on a channel the
+  session doesn't feed now (one taken over, say). A picture goes to the feed's
+  `jstream-camera` decoder thread through a queue of 8; before the first keyframe, and
+  after the queue fills, pictures are dropped until a keyframe, and a full queue emits
+  `camera.keyframe` so the page sends one.
+- **Decode.** The thread opens `Codecs::received_video_decoder` on the first keyframe
+  and decodes each picture to NV12, stamped with the media clock's time when it
+  decoded, and keeps the newest. A decode error drops the decoder and asks for a
+  keyframe. A platform with no such decoder (Linux, for now) fails the source's capture
+  with that problem, which `source.sizes` reports.
+- **Picture.** The render thread opens the source's `CaptureSpec::Remote` on the capture
+  path (`runtime/captures.rs`), which reads the feed's newest picture as a capture
+  stream: nothing until a device first sends, then the last picture, kept when the
+  device stops.
+- **Sound.** Each `camera_audio` frame is 10 ms of 48 kHz 16-bit PCM pushed to the
+  feed's `CameraSound`, stamped on the media clock as it arrives. The engine adds each
+  `remote_camera` source's sound to the live sources' audio (`State::own_audio`), so it
+  mixes as the source's own, with a strip in the mixer.
 
 <a id="events"></a>
 ## Events
@@ -4431,7 +4615,7 @@ sees every peak.
 <a id="outputs"></a>
 ## Outputs
 <!-- @section
-covers = ["crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/youtube.rs", "crates/jstream-core/src/runtime/pipeline.rs", "crates/jstream-core/src/runtime/publish.rs", "crates/jstream-core/src/runtime/sink.rs", "crates/jstream-core/src/runtime/vcam.rs"]
+covers = ["crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/cast.rs", "crates/jstream-core/src/youtube.rs", "crates/jstream-core/src/runtime/pipeline.rs", "crates/jstream-core/src/runtime/publish.rs", "crates/jstream-core/src/runtime/sink.rs", "crates/jstream-core/src/runtime/vcam.rs"]
 depends_on = ["crates/jstream-protocol/README.md#outputs"]
 -->
 
@@ -4739,6 +4923,27 @@ and waits for that as it waits for any output thread (`STOP_DRAIN` plus the grac
 the render thread never waits on it, and the tap leaves on its next tick, to the
 collector. A canvas resize applies from the next start. The daemon's backends don't
 carry `WindowsVcam` yet; that wiring is the daemon's.
+
+**Cast.** A `cast` output ([ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md))
+plays the program on a Google Cast device on the local network (`src/cast.rs`). The
+`cast.devices` query answers what the latest scan found, and starts a scan on its own
+thread (`jstream-cast-scan`, 3 s of mDNS answers through `jstream_outputs::cast::discover`)
+when none started in the last 10 s, so the engine asks the network only while a client
+reads the list ([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)
+§6); `cast.devices_changed` goes out when the scan ends. `output.start` refuses a cast
+whose profile isn't H.264 with `action_failed` (ADR-0282 §3), and a cast with no profile
+of its own encodes with `cast::DEFAULT_PROFILE`, the default with a keyframe every
+second. The start's open step, outside the engine's locks, finds the device by its ID
+within 3 s, starts the media server on the local address toward it and opens the
+control channel (`jstream_outputs::cast`); a device that doesn't answer, or a channel
+that doesn't open, fails the start with `action_failed`. The output thread muxes into
+the shared live HLS window (`CastSink`, `runtime/sink.rs`): a segment per video keyframe,
+and once it holds two the device is told to load the stream. A cast that ends on the
+device's side (`jstream_cast::session::EndReason`) fails the output with the reason
+`cast::end_reason` words, as a failed publish does; a stop ends the playlist, stops the
+receiver app and closes the server. `output.status` reports a cast as `cleartext`, since
+the device fetches the stream over plain HTTP. The scan and the opener are functions
+the engine holds, which the tests replace with fakes (`tests/cpu_pipeline/cast.rs`).
 
 Once the pipeline is `active`, a fatal error on any pipeline thread is sent on a
 channel: a `send_tag` or `poll` failure, a recording write failure, an encoder stream that ends before the
@@ -5104,7 +5309,21 @@ while it sends or waits for a reply. A PTZ controller endpoint's thread is a cli
 each message it translates is a call on its session, which takes the collection lock
 as any call does, and it holds no lock while it waits on its socket. The engine's list
 of running endpoints (`Shared::ptz_controllers`) is a leaf mutex, taken alone to add
-them and by `profile.get` to read their counters, which are atomics.
+them and by `profile.get` to read their counters, which are atomics. The Cast devices'
+state (`Shared::casting`, ADR-0282) is leaf locks: `cast.devices` takes its scan state
+alone, outside the collection lock, and under it the scan function's slot to clone it;
+the `jstream-cast-scan` thread takes the scan state alone to store what it found, then,
+after releasing it, the collection lock alone to emit `cast.devices_changed`. A cast's
+start clones the opener under the collection lock and opens it after the locks are
+released, as any start's open step.
+The device cameras (`Shared::cameras`, ADR-0283) come after the collection lock: their
+feed map's mutex, then a feed's attachment's, then a session's channel map's, each a
+leaf below the one before. `camera.attach` reads the source under the collection lock and
+attaches after releasing it, a source's deletion forgets its feed under it, and the
+mixer's audio sync reads each feed's sound under it. A camera frame from a session
+takes only the camera locks, and the `jstream-camera` decoder thread only its feed's
+picture lock; each releases them before it emits `camera.detached` or
+`camera.keyframe`, which takes the collection lock to send.
 The collection file's lock comes before the collection lock: a save holds it, takes the
 collection lock only to serialize, and writes with it released. An effect-pack update
 that moved filters through their renames (#1353) saves once the collection lock is
@@ -5115,7 +5334,11 @@ The warm budget's file lock (`Shared::warm_file`) comes before the collection lo
 republish the warm scenes, and writes `warm-scenes.json` with it released, so two sets
 land on disk in order; nothing takes it under another engine lock. The 3D rendering
 switches' file lock (`Shared::rendering_file`) is taken the same way by
-`studio.set_rendering`, never with the warm budget's.
+`studio.set_rendering`, never with the warm budget's. A held rendering change
+(`Shared::rendering_held`, the switches the held changes leave) is compared and queued
+under a lock taken before the collection lock and the queue's; a change applying never
+takes it, and counts itself down with an atomic, so a job the queue drops at once can
+apply under it.
 The sampler and `output.start` take it only to read or register sources, and they
 release it before taking the collection lock. A source must not call back into the
 engine while that mutex is held. An output's two encoder subscriptions each sit
@@ -5133,11 +5356,14 @@ holds it only for the moment it reads (the sources' thread under its queue lock)
 thread builds sources and paints the painted ones (*Live sources*) holding no engine
 lock, then takes the collection lock only to install a build or re-plan, which asks
 each live source for a frame it already has, apart from one catch-up paint of a painter
-a plan reaches after the thread skipped it (*Live sources*). A painter's frame slot has
+a plan reaches after the thread skipped it (*Live sources*). Bringing `source.sizes` up
+to date, after a plan and on each stats tick, asks each running source for its
+`failure` under the collection lock too; that takes only the source's own leaf locks
+(a media file's playhead and player state, a page's load failure), never an engine lock. A painter's frame slot has
 a leaf mutex its writers take, the plan under the collection lock and that thread alone;
 no draw takes it, and the render thread reads the slot with no lock at all. The snapshot compositor belongs to the snapshot
 thread, which takes no engine lock; the queue to it is taken only after the
-collection lock is released, by priming too (*Snapshots*), which asks the GPU context whether it lends before it takes the collection lock to plan the scenes. A warm scene's prime (`flush_warm`, ADR-0270) is planned under the collection lock and queued after releasing it; its answer runs on the snapshot thread once the queue's lock is let go, and takes the collection lock alone to mark the scene primed and queue what that asks for. The engine's GPU context (`SharedGpu`, `runtime/gpu.rs`)
+collection lock is released, by priming too (*Snapshots*), which asks the GPU context whether it lends before it takes the collection lock to plan the scenes. A warm scene's prime (`flush_warm`, ADR-0288) is planned under the collection lock and queued after releasing it; its answer runs on the snapshot thread once the queue's lock is let go, and takes the collection lock alone to mark the scene primed and queue what that asks for. The engine's GPU context (`SharedGpu`, `runtime/gpu.rs`)
 has locks of its own, never taken under the collection lock: it opens a device holding
 only its own, and tells the engine of a replaced context after releasing them, which
 then takes the collection lock to hand it to the browser engine. The preview thread takes its own state lock, and the
@@ -5229,10 +5455,23 @@ or from `plugin.clap_rescan`, logs a `warn` for each file it couldn't read (its 
 the host's error) and an `info` with how many effects it found. A `tempo.*` value the
 shared values refuse is a `debug`, and a `jstream-tempo` thread that can't start a
 `warn`, as is a `jstream-jtunnel-events` thread that can't start (`jtunnel.senders` still
-answers; only its event is missing). A `jstream-values` thread that can't start is a
+answers; only its event is missing), a `jstream-cast-scan` thread that can't start or a
+scan whose socket fails (`cast.devices` then lists no new devices), and a cast that
+opens logs an `info` with the device's name and address. A `jstream-values` thread that can't start is a
 `warn`; the value bindings, channels, MIDI action bindings and data triggers then wait for the next
 batch or channel action to start it. An action a MIDI binding or a data trigger runs logs as any call
-does, its failure at `debug` with the error code (ADR-0207).
+does, its failure at `debug` with the error code (ADR-0207). A source that can't be
+started logs a `warn` with its ID, kind and error, which names the file by the path its
+setting holds, as `source.sizes` reports it; a model that leaves part of its file out
+logs a `warn` with its path and what it leaves out (`jstream-sources`), and a browser page
+that didn't load a `warn` with CEF's error code, the HTTP status and the sentence
+`source.sizes` reports, once each time the reason changes and never with its URL
+(`jstream-browser`). A video filter's file that
+fails to load logs a `warn` with its root, path and reason, the sentence `filter.assets`
+reports. A device starting or stopping to feed a phone camera is an `info` with the
+source's ID (and the channel when it starts); a `jstream-camera` decoder thread that
+can't start is a `warn`, as is a decoder that won't open for its pictures, and a
+picture that doesn't decode is a `debug`. Frames are never logged.
 
 <a id="audit-log"></a>
 ## Audit log
@@ -5303,7 +5542,10 @@ for pages, not a change to the studio, and may be set many times a second (ADR-0
 decision 7, [Shared values](#shared-values)). Nor does `preview.report`: it carries
 a client view's counts once a second, and only `profile.get` reads them
 ([ADR-0132](../../docs/adr/0132-bench-gates-views-and-quality-probe.md)). Nor does
-`preview.request_keyframe`, a client's decoder catching up, which changes nothing in the studio.
+`preview.request_keyframe`, a client's decoder catching up, which changes nothing in the studio,
+nor `preview.set_view`, an editor's view of a scene, which changes nothing in the studio
+either and may move many times a second
+([ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
 
 `AuditSink` is a trait because the host chooses the sink (a file in the data
 directory, memory in tests, its own view in a UI), the same kind of host-injection
@@ -5374,7 +5616,8 @@ history, idempotency keys and the program and preview scenes are not saved (see 
 `collection.save_as` switch the file the engine saves to, and `collection.info` reports
 it; without one they answer `unsupported`. Each holds the collection file's mutex for the
 whole call. An open reads and loads the file into a graph with the engine's kinds and a
-new loads an empty one with the sample labels and the default `recording` output. Then the open file is saved, and a save
+new loads an empty one with the sample labels, the default `recording` output and the
+default microphone and desktop audio sources (ADR-0276). Then the open file is saved, and a save
 that fails refuses the call. Then the new collection is written to its path before
 anything stops (a new one with `CollectionFile::create_new`, which never replaces a file),
 so a file that can't be read, loaded or written leaves everything as it was. Then pending
@@ -5424,10 +5667,6 @@ and then removed; a store failure leaves that key where it was and is logged.
   listing the devices and applications an audio source can record in
   `kind.describe`: an `Enum` of them would make a collection naming an unplugged
   device fail validation, so it needs a query, which takes a protocol queue slot.
-- Whether the default microphone and desktop audio stay as implicit inputs of a
-  collection with no audio source once gain, mute and routing reach the protocol
-  (D5): ADR-0028 models every mixer input as a source with sends, and these two have
-  none.
 - Reporting a source that failed to build to clients (it is only logged), and
   updating a source in place for a change to a `live` setting instead of rebuilding
   it.
@@ -5502,7 +5741,9 @@ Before a frame is given up that way, 3D models give up pixels
 `resolution::Governor` runs once a tick in the program's draw, after the poll: it takes
 the GPU time of the latest timed frame that came back (`DrawMeter::take_gpu_frame`, the
 units of one frame of every four added up), whether the conversions are behind and
-whether a model's layer was drawn since the last tick (`Chains::model_drawn`), and
+whether a model was drawn into a layer of its own since the last tick
+(`Chains::model_drawn`; a model the shared scene pass draws is drawn at its scene's size,
+so it gives nothing to gain), and
 sets `Chains::model_percent` to one of 100, 85, 75, 67 and 50. It steps down at once
 when the GPU is behind while the last frame timed at this size took over 88% of the
 frame's budget (so a hitch that frames with room show is not the models', and one step
@@ -5545,7 +5786,13 @@ filters (`ViewDepth::economy`), where `ambient_occlusion` takes Low's samples an
 switches' `model_antialiasing` samples otherwise (`Compositor::set_model_antialiasing`,
 set with the blending space as the frame starts), and a probe's capture draws them with
 one, setting the frame's back after it
-([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). A drawer whose meter has no budget
+([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). The switches'
+`model_post_antialiasing` is set the same way, economy or not
+(`Compositor::set_model_post_antialiasing`), `temporal` with the switches'
+`model_temporal_history`, and under `temporal` the models it doesn't smooth (a model in
+its own layer, a mirror) are drawn with 4 samples at least, economy aside
+(`model_samples`, [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)), and a probe's capture turns it off while it
+draws ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
 (not the program's) never lowers it itself. The size goes to the meter each tick
 (`DrawMeter::model_percent`), and `profile.get` reports it as the drawer's
 `model_resolution`, with the frames of the window drawn below 100 as
@@ -5640,7 +5887,11 @@ submit the draw ends the compositor's tick (`Compositor::end_tick`), which lets 
 targets it keeps for drawing models that no draw has used for a few seconds
 ([jstream-render › Resources kept across frames](../jstream-render/README.md#design)),
 then ends the cache's frame. On a tick whose end may log the GPU memory line it first
-hands the compositor the cache's bytes (`note_cache_bytes`), which the line reports.
+hands the compositor the cache's bytes (`note_cache_bytes`), which the line reports,
+and when that line is logged it logs `gpu memory held by the stage` beside it: the
+cache's bytes by kind of key (`snapshot::HeldBreakdown`, `kind=textures+attached` in
+MiB, retired images apart), and the running filters' count and scratch bytes
+(`Chains::filter_bytes`).
 
 **Capture path** (ARCH › GPU pipeline, step 6). Opening the program stage asks the
 platform's `GpuInterop` for its device. With one, the render thread's compositor opens on that
@@ -5817,7 +6068,11 @@ it, else the fastest below it. A device faster than the canvas only captures fra
 program never shows: a 120 fps capture card on a 30 fps canvas cost about a third more
 CPU than at 30. Then NV12, which needs no conversion, over RGBA or BGRA, then YUY2, then
 MJPEG. An empty `device` is the first device
-listed, looked up when it starts. MJPEG is a candidate when the device offers it and the
+listed, looked up when it starts. A `remote_camera` source's capture
+(`CaptureSpec::Remote`, ADR-0283) is the stream of its device camera's newest decoded
+NV12 picture (`Cameras::capture`, [Device cameras](#device-cameras)), on the CPU path,
+started once however many sources show it, like a display or a window; it fails to
+start where the platform can't decode received video. MJPEG is a candidate when the device offers it and the
 platform's codecs make a decoder (`Codecs::capture_decoder`, Media Foundation's on
 Windows): one decoder per stream, passed to `VideoDevices::open`. Without a decoder (the default, and Linux and macOS
 for now), only uncompressed formats are chosen, so a device that offers only MJPEG
@@ -5831,8 +6086,7 @@ beside a read that took no new frame (see [Drop counts](#drop-counts)). At the e
 
 The mixer thread builds its mixer, polls the media clock and pushes 48 kHz stereo
 blocks mixed from the audio sources' inputs, the pages' audio and the media files' sound (see *Audio
-sources* in Design; the microphone and the desktop loopback while the collection has
-no audio source), meters each master block's true peak and loudness, and also pushes
+sources* in Design), meters each master block's true peak and loudness, and also pushes
 each block into the engine's program audio scope for the `waveform` and `spectrum`
 sources, and each drawn bus's and source's block into its scope (lock-free rings: no
 lock, no allocation; the list of scopes comes through `arc-swap`, see *Audio routing*

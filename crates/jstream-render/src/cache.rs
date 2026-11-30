@@ -190,7 +190,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
         // By the frame it holds and the texture's own size: one held small by
         // `upload_drawn` is made again whole.
         let reuse = self.live.get(key).is_some_and(|entry| {
-            entry.image.is_upload()
+            compositor.holds_upload_now(&entry.image)
                 && entry.image.full() == (width, height)
                 && (entry.image.width(), entry.image.height()) == (width, height)
         });
@@ -314,7 +314,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
             return self.upload_if_needed(compositor, key, version, (width, height), rgba);
         }
         let frame = self.frame;
-        let (held, scale) = self.drawn_plan(key, (width, height), planned)?;
+        let (held, scale) = self.drawn_plan(compositor, key, (width, height), planned)?;
         if held == Some(scale) {
             let entry = self.live.get_mut(key).ok_or_else(|| missing("an upload"))?;
             entry.used = frame;
@@ -354,7 +354,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
         let size = frame.info().size;
         let at = self.frame;
         let reuse = self.live.get(key).is_some_and(|entry| {
-            entry.image.is_upload()
+            compositor.holds_upload_now(&entry.image)
                 && entry.image.full() == (size.width(), size.height())
                 && entry.image.width() == size.width()
                 && entry.image.height() == size.height()
@@ -394,7 +394,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
             return self.upload_frame(compositor, key, version, frame);
         }
         let at = self.frame;
-        let (held, scale) = self.drawn_plan(key, full, planned)?;
+        let (held, scale) = self.drawn_plan(compositor, key, full, planned)?;
         if held == Some(scale) {
             let entry = self.live.get_mut(key).ok_or_else(|| missing("an upload"))?;
             if entry.version != version {
@@ -423,13 +423,15 @@ impl<K: Ord + Clone> ResourceCache<K> {
     /// describes. Takes the need its draws recorded, once a frame.
     fn drawn_plan(
         &mut self,
+        compositor: &Compositor,
         key: &K,
         full: (u32, u32),
         planned: f32,
     ) -> Result<(Option<f32>, f32), RenderError> {
         let frame = self.frame;
         let held = self.live.get(key).and_then(|entry| {
-            (entry.image.is_upload() && entry.image.full() == full).then_some(entry.scale)
+            (compositor.holds_upload_now(&entry.image) && entry.image.full() == full)
+                .then_some(entry.scale)
         });
         let scale = match held {
             None if planned > 0.0 => drawn_scale(planned),
@@ -760,6 +762,34 @@ impl<K: Ord + Clone> ResourceCache<K> {
                 .iter()
                 .map(|retired| texture(&retired.image))
                 .sum::<u64>()
+    }
+
+    /// [`Self::bytes`] by kind of key, for the GPU memory log: each live and retired
+    /// image's own texture adds to `textures[kind(key)]` and what was made for it (its
+    /// mip chains and blurred panoramas) to `attached[kind(key)]`; a retired image counts
+    /// under `retired`, and a kind past either slice's end isn't counted. Allocates
+    /// nothing.
+    pub fn bytes_by(
+        &self,
+        kind: impl Fn(&K) -> usize,
+        retired: usize,
+        textures: &mut [u64],
+        attached: &mut [u64],
+    ) {
+        let mut add = |index: usize, image: &Image| {
+            if let Some(slot) = textures.get_mut(index) {
+                *slot += crate::image::texture_bytes(image.texture());
+            }
+            if let Some(slot) = attached.get_mut(index) {
+                *slot += image.attached_bytes();
+            }
+        };
+        for (key, entry) in &self.live {
+            add(kind(key), &entry.image);
+        }
+        for old in &self.retired {
+            add(retired, &old.image);
+        }
     }
 
     /// How many images are live (referenced by a recent frame).

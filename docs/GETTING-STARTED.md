@@ -108,7 +108,12 @@ adds, which makes soft glows and veils brighter.
    then type its name.
 2. In **Sources**, click **+** under the list (or right-click and choose **Add source…**).
    Pick a type, or type in the search box to find one: display or window capture, a
-   webcam, an audio input (your microphone), a media file, an image, a 3D model (a glTF
+   webcam, a phone camera (a phone's or tablet's camera and microphone over your
+   network: its properties' **Connect a phone…** shows a QR code to scan, once **Allow
+   devices on my network** is on), an audio input (another microphone or interface: a new project already has a
+   **Microphone** and a **Desktop audio** source on your system's default devices, which
+   you can repoint, mute or delete in the **Mixer** and **Sources**), JTunnel audio (a DAW
+   sending over JTunnel), a media file, an image, a 3D model (a glTF
    or GLB file, or a built-in shape such as a cube), a browser page,
    text (it starts bold with a soft shadow), a colour, a backdrop (a painted studio
    backdrop, generated), a fog card (a wisp of fog to place in a 3D scene), a shape
@@ -125,7 +130,12 @@ adds, which makes soft glows and veils brighter.
    desktop app a file field has a **Browse…** button; a browser page keeps the path as
    text. A display,
    window or webcam shows its live picture at the top of the dialog as you pick it,
-   before you press **OK**.
+   before you press **OK**. If a file can't be loaded (it was moved, it is in a format
+   the source doesn't read, such as an FBX model where glTF is needed, or it is damaged
+   or too large), the source's row in **Sources** shows **Failed**, and the Inspector
+   and the source's Properties say which file and why. A web page that doesn't load (a
+   wrong address, a site that's down, a page that isn't there) or a video that stops
+   playing partway shows **Failed** the same way, and a page's badge clears once it loads.
 3. Drag the source on the canvas to move it, and its handles to resize it. To crop it,
    hold Alt on a handle, or press C for crop mode (V leaves it). The **Inspector** holds
    the exact numbers, and the **Arrange** panel aligns and fits what you select.
@@ -211,6 +221,16 @@ its button. **Delete** beside it removes it again.
 
 Signing in to YouTube (choosing a broadcast, chat, viewer counts) is not in this alpha:
 create the broadcast in YouTube Studio and stream to it with its key.
+
+To show the program on a TV, add an output and pick **Cast**: the dialog lists the
+Google Cast devices (a Chromecast, or a TV with Google Cast built in) on the same network
+as the engine's machine. Pick one and press **Add**, then **Start** on its row; the TV
+shows the program a few seconds behind, which suits a second screen in the room rather
+than a monitor to run the show from. The picture and sound cross your local network
+unencrypted, as the dialog warns, so cast only on a network you trust. **Stop** returns
+the TV to its idle screen. The first cast can raise the firewall's prompt, since the TV
+fetches the picture from JStream: allow it on private networks. If the device isn't listed, check that it is on and on the
+same network, then press **Scan again**.
 
 <a id="record"></a>
 ## Recording

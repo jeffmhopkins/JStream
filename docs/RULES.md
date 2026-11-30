@@ -585,7 +585,10 @@ listeners: each is opt-in, LAN only and limited to accepted peers, and runs only
 bindings or camera actions, never the protocol
 ([ADR-0123](adr/0123-lan-inputs-jtunnel-and-visca.md)). Nor is the mDNS responder that
 announces the network listener: it answers queries for that one service and runs nothing
-([ADR-0233](adr/0233-announce-the-network-listener-on-mdns.md)).
+([ADR-0233](adr/0233-announce-the-network-listener-on-mdns.md)). Nor is the cast output's media server:
+it is open only while a cast output is live, admits only the device being cast to, serves
+only that stream under a per-start random path, and checks `Host` but not `Origin`
+([ADR-0281](adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
 
 <a id="R-SEC-003"></a>
 ### R-SEC-003: WASM plugins are sandboxed by default
@@ -682,9 +685,9 @@ That branch's PR into `main` runs every check ([ADR-0055](adr/0055-wave-branches
 | `e2e-stream-macos` | `cargo xtask e2e-stream` on macOS: the same harness on VideoToolbox and AudioToolbox, streaming to a local `ffmpeg` RTMP server and recording to MP4 ([jstream-daemon › Real-receiver end to end](../apps/jstream-daemon/README.md#receiver-e2e)) | no | now |
 | `ui-e2e` | Playwright end-to-end tests of the web UI against the mock daemon ([jstream-ui end-to-end tests](../crates/jstream-ui/tests/e2e/README.md)) | no | M2 |
 | `macos` | clippy on `jstream-platform-macos`, then build and unit tests on macOS | yes, from M3 ([ADR-0063](adr/0063-macos-platform-support.md)) | M0 |
-| `bench` | criterion benchmarks in `jstream-render`, `jstream-audio` and `jstream-encode`: each run once on a PR into `main` that touches them; in full on `main`, recorded as an artifact and a job summary ([R-RT-005](#R-RT-005)) | no | now |
-| `perf-linux` | `cargo xtask perf --check` on lavapipe with Cisco's pinned OpenH264, then `jstream bench` judged by `xtask/perf/bench/gates-lavapipe.json` ([PERF-SUITE › The runner](../xtask/perf/README.md#runner)): on `main`, on demand, and on a PR into `main` that touches the perf suite, with its report uploaded as an artifact | no | now |
-| `perf-3d` | `cargo xtask perf3d --check` on lavapipe with Cisco's pinned OpenH264: a generated scene of 24 models through the 3D rendering switches and anti-aliasing counts, judged by `xtask/perf/models/baseline-lavapipe.toml` for CPU and GPU frame time, heap allocations a frame and memory not given back ([PERF-SUITE › The 3D benchmark](../xtask/perf/README.md#models)): on `main`, on demand, and on a PR into `main` that touches what draws 3D, with its report uploaded as an artifact | no | now |
+| `bench` | criterion benchmarks in `jstream-render`, `jstream-audio` and `jstream-encode`: each run once on a PR into `main` that touches them and carries the `bench` label; in full on `main`, recorded as an artifact and a job summary ([R-RT-005](#R-RT-005)) | no | now |
+| `perf-linux` | `cargo xtask perf --check` on lavapipe with Cisco's pinned OpenH264, then `jstream bench` judged by `xtask/perf/bench/gates-lavapipe.json` ([PERF-SUITE › The runner](../xtask/perf/README.md#runner)): on `main`, on demand, and on a PR into `main` that touches the perf suite and carries the `bench` label, with its report uploaded as an artifact | no | now |
+| `perf-3d` | `cargo xtask perf3d --check` on lavapipe with Cisco's pinned OpenH264: a generated scene of 24 models through the 3D rendering switches and anti-aliasing counts, judged by `xtask/perf/models/baseline-lavapipe.toml` for CPU and GPU frame time, heap allocations a frame and memory not given back ([PERF-SUITE › The 3D benchmark](../xtask/perf/README.md#models)): on `main`, on demand, and on a PR into `main` that touches what draws 3D and carries the `bench` label, with its report uploaded as an artifact | no | now |
 | `sweep` | weekly scheduled sweep into one issue: `cargo deny`, docs due for review, `cargo update --dry-run`, override audit list; link and fact checks later ([DOCS › Time-based review](DOCS.md#ttl)) | n/a | M1 |
 | `fuzz` | nightly scheduled run of every fuzz target for a few minutes; a crashing input opens or updates an issue for its target ([Fuzz targets › In CI](../fuzz/README.md#ci)) | n/a | now |
 

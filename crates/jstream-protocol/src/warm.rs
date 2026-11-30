@@ -1,11 +1,11 @@
-//! The warm scenes as `studio.get` and `studio.warm_changed` report them (ADR-0270).
+//! The warm scenes as `studio.get` and `studio.warm_changed` report them (ADR-0288).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::SceneId;
 
-/// Why the studio keeps a scene warm (ADR-0117 §7, ADR-0149, ADR-0270), in the order the
+/// Why the studio keeps a scene warm (ADR-0117 §7, ADR-0149, ADR-0288), in the order the
 /// warm scenes rank.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -24,7 +24,7 @@ pub enum WarmBy {
     Recent,
 }
 
-/// A scene the studio keeps warm beside the program (ADR-0270), in the order they rank.
+/// A scene the studio keeps warm beside the program (ADR-0288), in the order they rank.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WarmScene {
     /// The scene.

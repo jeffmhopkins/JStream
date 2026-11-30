@@ -11,6 +11,7 @@ mod activity;
 mod agent;
 mod audio;
 mod binding;
+mod camera;
 mod camera_aim;
 mod camera_motion;
 mod channel;
@@ -69,6 +70,7 @@ pub use binding::{
     Binding, DataOn, MAX_DATA_VALUE_LEN, MAX_INPUT_NAME_LEN, MAX_VALUE_BINDINGS, MidiControlInfo,
     MidiNoteInfo, PtzAxis, Trigger, ValueBinding, ValueTarget,
 };
+pub use camera::{CAMERA_AUDIO_RATE, CameraFacing, CameraFormat, MAX_CAMERA_FRAME_BYTES};
 pub use camera_aim::{
     CameraAim, CameraAimInfo, MAX_AIM_PAN_DEG, MAX_AIM_TILT_DEG, MAX_AIM_ZOOM, camera_aim_check,
     camera_aim_scene,
@@ -125,7 +127,8 @@ pub use keyframe::{DroppedOverride, ItemOverride, OverrideField, PlacedKeyframe}
 pub use kind::{
     CAMERA_CONTROL_AUTO, CaptureFormatPart, EnumOption, KindCategory, KindDescriptor, KindSummary,
     LOOK_ABSENT, LOOK_CELL_COLOR, MAX_BLINK_HZ, MAX_CAMERA_CONTROL_NAME, MAX_CAMERA_CONTROLS,
-    MAX_CAPTURE_FPS, MAX_CAPTURE_SIDE, MAX_LOOK_NAME, MAX_LOOKS, Media, PIXEL_FORMATS,
+    MAX_CAPTURE_FPS, MAX_CAPTURE_SIDE, MAX_LOOK_NAME, MAX_LOOKS, MAX_OBJECT_NAME,
+    MAX_OBJECT_OFFSET, MAX_OBJECT_POSES, MAX_OBJECT_ROTATION, Media, PIXEL_FORMATS,
     ParamDescriptor, ParamType, VisibleIf, check_asset_path, not_a_reference, parse_resolution,
 };
 pub use live::{
@@ -148,8 +151,8 @@ pub use organise::{
     SourceMeta, check_color, check_icon, parse_rgba,
 };
 pub use output::{
-    OutputInfo, OutputKind, RecordContainer, RtmpTarget, SecretString,
-    rtmp_url_sends_key_in_cleartext,
+    CastDeviceInfo, MAX_CAST_TEXT, OutputInfo, OutputKind, RecordContainer, RtmpTarget,
+    SecretString, rtmp_url_sends_key_in_cleartext,
 };
 pub use pack::{
     MAX_PACK_FILES, MAX_PACK_IMAGE_BYTES, MAX_PACK_WRITE_BYTES, PackContent, PackFile,
@@ -184,14 +187,14 @@ pub use quality::{
     QualityProbeInfo, probe_frames,
 };
 pub use query::{
-    CameraControlInfo, CaptureFormatInfo, CaptureTargetInfo, CaptureTargetKind, DeleteTarget,
-    DeviceInfo, FontInfo, ItemInfo, MasterInfo, ModelObject, PixelSize, Query, QueryResult,
-    SceneInfo, SceneOptions, SceneSummary, SourceInfo, SourceSize,
+    AssetLoad, CameraControlInfo, CaptureFormatInfo, CaptureTargetInfo, CaptureTargetKind,
+    DeleteTarget, DeviceInfo, FilterAsset, FontInfo, ItemInfo, MasterInfo, ModelObject, PixelSize,
+    Query, QueryResult, SceneInfo, SceneOptions, SceneSummary, SourceInfo, SourceSize,
 };
 pub use rendering::{
     MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE, MODEL_RESOLUTIONS,
-    MODEL_TEXTURE_COUNTS, MODEL_TEXTURE_SIDES, MODEL_TRIANGLES, PROBE_RESOLUTIONS, RenderFeatures,
-    RenderFeaturesChange, SCREEN_SPACE_STEPS,
+    MODEL_TEXTURE_COUNTS, MODEL_TEXTURE_SIDES, MODEL_TRIANGLES, PROBE_RESOLUTIONS,
+    PostAntialiasing, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS, TEMPORAL_HISTORY,
 };
 pub use schema::json_schema;
 pub use settings::{AssetRoot, Reference, Settings};

@@ -139,7 +139,7 @@ impl Node {
 /// The rows a row moves among (ADR-0222): `Some(None)` for the scene list, or
 /// `Some(Some(scene))` for what sits under `scene`: its folders, keyframes and
 /// sequences. `None` for a row naming nothing.
-/// A warmed scene's badge in the list (ADR-0270), and its tooltip: whether a switch to
+/// A warmed scene's badge in the list (ADR-0288), and its tooltip: whether a switch to
 /// it waits for nothing yet.
 fn warm_badge(ready: bool, cold: bool) -> (&'static str, &'static str) {
     if cold {
@@ -959,7 +959,7 @@ pub fn Scenes() -> impl IntoView {
             Memo::new(move |_| studio.program.with(|p| p.as_ref() == Some(&id)))
         };
         // A scene warmed on purpose, by "Warm now" or "Keep warm", and in studio mode
-        // the Preview scene, which the engine always keeps warm (ADR-0270), shows
+        // the Preview scene, which the engine always keeps warm (ADR-0288), shows
         // whether a switch to it is ready.
         let warmth = {
             let id = scene_id.clone();
@@ -1243,7 +1243,7 @@ pub fn Scenes() -> impl IntoView {
                     .checked(on)
                     .disabled_if(keyframe)
                 };
-                // "Warm now" (ADR-0270): ready it for the next switch without keeping it
+                // "Warm now" (ADR-0288): ready it for the next switch without keeping it
                 // warm for good; once warmed, "Stop warming" lets it go.
                 let warm_now = {
                     let id = id.clone();

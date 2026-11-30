@@ -436,6 +436,10 @@ fn PropertiesBody(
             </button>
         }
     });
+    // A Phone camera's link, QR code and pairing (ADR-0283).
+    let phone = (kind_id == "remote_camera").then(|| {
+        view! { <crate::panels::phone_camera::PhoneCamera source_id=source_id.clone() /> }
+    });
     let title = source.name.clone();
     let subtitle = format!("{type_name} source");
     let form = {
@@ -505,6 +509,8 @@ fn PropertiesBody(
                 </label>
                 {shader_button}
                 {restart_button}
+                {phone}
+                {view! { <crate::panels::inspector::SourceProblemNote source_id=source_id.clone() /> }.into_any()}
                 {form}
                 {move || problem.get().map(|e| view! { <p class="problem">{e}</p> })}
             </PropertiesAndFilters>

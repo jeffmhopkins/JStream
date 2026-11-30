@@ -24,8 +24,8 @@ needs no async runtime from its callers (the native WebSocket client runs its ow
 the browser one runs on the page's event loop).
 
 Contents (a first cut; [Design](#design) explains the choices):
-- **The trait** (`control.rs`): `Control` with `hello`, `call`, `events` and
-  `binary`, and the `BoxFuture`, `EventStream`, `BinaryStream` and `MaybeSendSync`
+- **The trait** (`control.rs`): `Control` with `hello`, `call`, `events`, `binary`
+  and `send_binary`, and the `BoxFuture`, `EventStream`, `BinaryStream` and `MaybeSendSync`
   types that keep it dyn-compatible.
 - **Errors** (`error.rs`): `ControlError`, a `thiserror` enum: the engine's `WireError`,
   or a lost connection.
@@ -76,6 +76,14 @@ envelope ([jstream-protocol › Design](../jstream-protocol/README.md#design)):
   that falls behind loses frames up to the next keyframe (`KeyframeGate`), so what it
   reads decodes. The default implementation is a stream that ends at once, for an
   implementation with no binary channel (the mock, MCP).
+- `send_binary(frame)`: one binary frame from the client to the engine, a phone's camera
+  picture or sound for a `remote_camera` source (protocol 0.213,
+  [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+  It answers at once and never waits on a decoder: a refused frame (an unknown kind, a
+  codec or size the engine refuses) is an error, and one on a channel the session
+  doesn't feed is dropped. The default is `unsupported`, for an implementation with no
+  binary channel; the mock and `WsControl` keep it (the phone's page sends its frames
+  from its own script, not through this crate).
 
 Every method takes `&self`, so a session can be shared as `Arc<dyn Control>` with
 several calls in flight.
@@ -143,7 +151,8 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
     separator or be a root) in `output.create` (`jstream-graph`'s platform-independent rule and
     reasons), and in `output.set_path`, by the output's own kind's rules, which refuses any output but a recording,
     `output.set_target` on a recording or virtual-camera output (the mock
-    accepts a `virtual_cam` output, as the engine does), and an `unknown` output kind,
+    accepts a `virtual_cam` output, as the engine does), a `cast` output's empty device ID, or a device ID
+    or name over `MAX_CAST_TEXT` bytes or with a control character, and an `unknown` output kind,
     RTMP target or container;
   - encoder profiles: `EncoderProfile::problem`'s ranges in `encoder.create` and
     `encoder.update`, deleting a profile an output uses, and `output.set_encoder`
@@ -300,7 +309,8 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   don't report it and `output.set_key` answers `not_found` for it. It runs no
   encoders and writes no files, so `output.status` reports no encoder session, zero
   sessions and no `recording_file` or `recordings_folder`; its
-  `cleartext` follows the output's kind by the engine's rule;
+  `cleartext` follows the output's kind by the engine's rule (a key sent in the clear,
+  or a cast's media);
 - the pairing calls (`pairing.start`, `pairing.answer`, `device.list`, `device.revoke`) answered with
   `unsupported`, as the in-process engine answers them: only a server in front of a
   session serves them
@@ -402,7 +412,7 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   and `studio.set_preview` (`not_found` for a missing scene, no `rev`), `studio.set_warm`
   (`invalid_argument` past `MAX_WARM_SCENES` or past `MAX_WARM_GPU_MIB` on `gpu_mib`; it
   only keeps the numbers for `studio.get`, since the mock runs no sources), `scene.warm`
-  and `scene.cool` (ADR-0270: `invalid_argument` for a keyframe scene, at most
+  and `scene.cool` (ADR-0288: `invalid_argument` for a keyframe scene, at most
   `MAX_WARM_SCENES` kept, the oldest let go, and a switch to it ends its warming);
   `studio.get`'s `warm` lists the Preview scene (unless it is on program) and the warmed
   ones, each ready at once, since the mock keeps no budget it reports no kept-warm, bound
@@ -410,9 +420,11 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   `studio.set_rendering` (`invalid_argument` for a `screen_space_steps` that isn't one
   of `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
   `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
-  `MODEL_RESOLUTION_RANGE`, a `min_model_resolution` outside it, or a
-  `model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, or a 3D model limit outside
-  its choices, `RenderFeaturesChange::model_limit_refusal`; it only keeps the switches for `studio.get`, since the
+  `MODEL_RESOLUTION_RANGE`, a `min_model_resolution` outside it, a
+  `model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, an unknown
+  `model_post_antialiasing`, a `model_temporal_history` that isn't one of
+  `TEMPORAL_HISTORY`, or a 3D model limit outside its choices,
+  `RenderFeaturesChange::model_limit_refusal`; it only keeps the switches for `studio.get`, since the
   mock draws nothing), `item.show`,
   `item.hide` and `item.toggle` as the engine applies them (the `item.set_visible`, a
   `rev` and `state.changed`, logged for undo conflicts but no undo step, with no effect
@@ -449,11 +461,18 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   (-11 to -2, auto on); a `camera_controls` setting is stored and sets nothing;
 - `jtunnel.senders`, answered `on: false` with no senders: the mock runs no JTunnel
   receiver, so it never sends `jtunnel.senders_changed`;
+- `cast.devices`, answered `scanning: false` with one made-up device, "Living Room TV"
+  (a `Chromecast`, ID `mock-cast-device`): the mock sends no mDNS query, so it never
+  sends `cast.devices_changed`, and a cast output's start plays nothing;
 - `font.list`, answered with `MOCK_FONTS`, two made-up fonts of one family ("Mock Sans"
   Bold and Regular) whose files don't exist;
 - `source.sizes`, answered with every source and no size, depth or `duration_ms`,
   since the mock makes no frames and plays no files, so it never sends
-  `source.size_changed`;
+  `source.size_changed`; a source `MockEngine::with_load_error` names reports that
+  `error`, so a client's handling of a failed load can be tested;
+- `filter.assets`, answered with the files `MockEngine::with_filter_asset` set (none
+  otherwise: the mock reads no files), so a client's handling of a filter's failed
+  file can be tested;
 - `activity.list`, answered with no entries and the host's clock as `now_ms`: the mock
   keeps no activity log ([ADR-0083](../../docs/adr/0083-activity-log-over-the-protocol.md));
 - the deprecated privacy calls, as from the engine

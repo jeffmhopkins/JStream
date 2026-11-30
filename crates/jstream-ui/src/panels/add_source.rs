@@ -130,6 +130,13 @@ fn known(kind: &str) -> Option<Known> {
             Capture,
             Some((1280.0, 720.0)),
         ),
+        "remote_camera" => (
+            "Phone camera",
+            "A phone's or tablet's camera and microphone, over your network.",
+            "phone",
+            Capture,
+            Some((1280.0, 720.0)),
+        ),
         "audio_input" => (
             "Audio input",
             "A microphone or line input.",
@@ -148,6 +155,13 @@ fn known(kind: &str) -> Option<Known> {
             "Application audio",
             "Sound from one application.",
             "music",
+            Audio,
+            None,
+        ),
+        "network_audio" => (
+            "JTunnel audio",
+            "A DAW's audio from a JTunnel sender on this network.",
+            "wave",
             Audio,
             None,
         ),
@@ -254,13 +268,15 @@ fn known(kind: &str) -> Option<Known> {
 }
 
 /// The prototype's order of the kinds it knows.
-const ORDER: [&str; 20] = [
+const ORDER: [&str; 22] = [
     "display",
     "window",
     "webcam",
+    "remote_camera",
     "audio_input",
     "desktop_audio",
     "app_audio",
+    "network_audio",
     "media",
     "image",
     "model",
@@ -1322,6 +1338,10 @@ mod tests {
         assert_eq!(types[1].icon, "webcam");
         assert_eq!(types[2].native, None, "audio input has no picture");
         assert!(!has_picture("audio_input"));
+        assert!(
+            !has_picture("network_audio"),
+            "JTunnel audio has no picture"
+        );
         assert!(has_picture("webcam"));
         assert!(
             has_picture("youtube_chat"),

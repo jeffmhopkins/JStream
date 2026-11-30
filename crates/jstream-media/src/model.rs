@@ -162,6 +162,13 @@ pub enum ModelError {
         /// How many slots the rig has, 0 with none.
         slots: usize,
     },
+    /// A primitive's morph targets don't match its rig's weights or its vertices
+    /// (ADR-0278).
+    #[error("primitive {primitive}'s morph targets don't match its rig's weights or its vertices")]
+    Morph {
+        /// The primitive.
+        primitive: usize,
+    },
 }
 
 /// One vertex of a mesh, in the model's own space.
@@ -176,6 +183,9 @@ pub struct ModelVertex {
     pub tangent: [f32; 4],
     /// Texture coordinate: (0, 0) the top-left of a texture, v down.
     pub uv: [f32; 2],
+    /// The second texture coordinate set (glTF's `TEXCOORD_1`), which a texture reads
+    /// with when its [`TextureRef::set`] is 1. `uv` again for a mesh that has none.
+    pub uv1: [f32; 2],
     /// Vertex colour, linear and straight, multiplying the base colour.
     pub color: [f32; 4],
     /// The rig's palette slots that place it (ADR-0151 decision 7), with `weights`.
@@ -193,6 +203,7 @@ impl ModelVertex {
             normal,
             tangent: [1.0, 0.0, 0.0, 1.0],
             uv,
+            uv1: uv,
             color: [1.0; 4],
             joints: [0; 4],
             weights: [0.0; 4],
@@ -216,10 +227,31 @@ pub enum AlphaMode {
 }
 
 /// A texture a material reads, and which texture coordinates it reads with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextureRef {
     /// The texture's index in [`Model::textures`].
     pub texture: usize,
+    /// The texture coordinate set it reads: 0 for [`ModelVertex::uv`], 1 for
+    /// [`ModelVertex::uv1`].
+    pub set: u8,
+    /// How its coordinates are moved before it is read (glTF's
+    /// `KHR_texture_transform`): a 2 × 3 matrix by rows, `u' = m[0]·u + m[1]·v + m[2]`
+    /// and `v' = m[3]·u + m[4]·v + m[5]`. [`UV_IDENTITY`] leaves them as they are.
+    pub transform: [f32; 6],
+}
+
+/// A [`TextureRef::transform`] that moves nothing.
+pub const UV_IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+impl TextureRef {
+    /// Texture `texture`, read with the first coordinate set as it is.
+    pub fn new(texture: usize) -> Self {
+        Self {
+            texture,
+            set: 0,
+            transform: UV_IDENTITY,
+        }
+    }
 }
 
 /// A metallic-roughness material (glTF 2.0's core material).
@@ -621,6 +653,53 @@ pub struct Primitive {
     /// The names, in the file, of the node and the mesh it is drawn for, when they have
     /// one: what a live texture names it by besides its material's (ADR-0250).
     pub names: Vec<String>,
+    /// Its morph targets a clip's weights blend in as it plays (ADR-0278). `None` for a
+    /// primitive whose shape only its rig's slots move: its targets, if it had any, were
+    /// blended in at their default weights when it was built.
+    pub morph: Option<Morph>,
+}
+
+/// A primitive's morph targets, blended in by one of its rig's morph weight sets
+/// (ADR-0278): a vertex stands at its own position plus each target's delta times that
+/// target's weight, before its slots place it, and its normal and tangent move the same
+/// way. The vertices hold the shape with every weight 0.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Morph {
+    /// The weight set's index in [`rig::Rig::morphs`].
+    pub set: usize,
+    /// How many targets: the set's weight count.
+    pub targets: usize,
+    /// Each target's deltas, target by target and within one vertex by vertex: the
+    /// position's, the normal's and the tangent's direction, in the model's axes.
+    pub deltas: Vec<[[f32; 3]; 3]>,
+}
+
+/// The bytes one vertex's deltas of one morph target take on the GPU: three `vec4`s.
+pub const MORPH_DELTA_BYTES: u64 = 48;
+
+impl Primitive {
+    /// Where vertex `i` stands under `palette` of `rig`: its morph targets blended in by
+    /// the palette's weights, then placed by its slots ([`rig::skin`]).
+    pub fn posed(&self, i: usize, palette: &[rig::Mat4], rig: Option<&rig::Rig>) -> [f32; 3] {
+        let v = &self.vertices[i];
+        let mut p = v.position;
+        if let Some(m) = &self.morph
+            && let Some(base) = rig.and_then(|r| r.weight_base(m.set))
+        {
+            let n = self.vertices.len();
+            for t in 0..m.targets {
+                let w = rig::weight(palette, base + t);
+                if w != 0.0
+                    && let Some(d) = m.deltas.get(t * n + i)
+                {
+                    for c in 0..3 {
+                        p[c] += w * d[0][c];
+                    }
+                }
+            }
+        }
+        rig::skin(palette, v.joints, v.weights, p)
+    }
 }
 
 /// The box around a model, in its own space.
@@ -667,6 +746,40 @@ pub struct Object {
     pub bounds: Bounds,
 }
 
+/// Where one named object of a model stands within it (ADR-0268): turned about its box
+/// centre by `rotation_deg`, about z, then y, then x as an item's `rotation_deg`,
+/// `turn_deg` and `tilt_deg` turn it, then moved by `offset` in the model's own units.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ObjectPose {
+    /// How far it moves along x, y and z, in the model's units.
+    pub offset: [f32; 3],
+    /// Degrees about x (its tilt), y (its turn) and z (its roll).
+    pub rotation_deg: [f32; 3],
+}
+
+impl ObjectPose {
+    /// Whether it leaves the object where the file puts it.
+    pub fn is_rest(&self) -> bool {
+        self.offset == [0.0; 3] && self.rotation_deg == [0.0; 3]
+    }
+
+    /// Its turn as a matrix of rows: `Rx(tilt) · Ry(turn) · Rz(roll)`, the order an item's
+    /// angles turn it in.
+    pub fn matrix(&self) -> [[f32; 3]; 3] {
+        let [x, y, z] = self.rotation_deg.map(f32::to_radians);
+        let (sx, cx) = x.sin_cos();
+        let (sy, cy) = y.sin_cos();
+        let (sz, cz) = z.sin_cos();
+        let rz = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];
+        let ry = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
+        let rx = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
+        let mul = |a: [[f32; 3]; 3], b: [[f32; 3]; 3]| {
+            [0, 1, 2].map(|r| [0, 1, 2].map(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum()))
+        };
+        mul(rx, mul(ry, rz))
+    }
+}
+
 /// A checked model: its primitives, materials and textures, its bounds, and a version
 /// that is new for every model built, so a GPU upload can be cached by it.
 #[derive(Clone, Debug, PartialEq)]
@@ -710,6 +823,7 @@ impl Model {
         rig: Option<Arc<rig::Rig>>,
     ) -> Result<Self, ModelError> {
         let rest = rig.as_ref().map(|r| r.rest()).unwrap_or_default();
+        let slots = rig.as_ref().map_or(0, |r| r.slots());
         if textures.len() > MAX_TEXTURES {
             return Err(too_large(
                 "textures",
@@ -771,14 +885,24 @@ impl Model {
                     .joints
                     .iter()
                     .zip(&v.weights)
-                    .find(|&(&j, &w)| w != 0.0 && usize::from(j) >= rest.len())
+                    .find(|&(&j, &w)| w != 0.0 && usize::from(j) >= slots)
                 {
                     return Err(ModelError::Joint {
                         primitive,
                         joint,
-                        slots: rest.len(),
+                        slots,
                     });
                 }
+            }
+            if let Some(m) = &p.morph {
+                let set = rig.as_ref().and_then(|r| r.morphs().get(m.set));
+                if set.is_none_or(|s| s.rest.len() != m.targets)
+                    || m.deltas.len() != m.targets.saturating_mul(p.vertices.len())
+                    || m.deltas.iter().flatten().flatten().any(|d| !d.is_finite())
+                {
+                    return Err(ModelError::Morph { primitive });
+                }
+                bytes += m.deltas.len() as u64 * MORPH_DELTA_BYTES;
             }
             // Only vertices that a triangle uses count toward the bounds, where the rest
             // pose places them.
@@ -787,8 +911,7 @@ impl Model {
                 max: [f32::NEG_INFINITY; 3],
             };
             for &i in &p.indices {
-                let v = &p.vertices[i as usize];
-                let at = rig::skin(&rest, v.joints, v.weights, v.position);
+                let at = p.posed(i as usize, &rest, rig.as_deref());
                 for (c, at) in at.iter().enumerate() {
                     own.min[c] = own.min[c].min(*at);
                     own.max[c] = own.max[c].max(*at);
@@ -882,6 +1005,62 @@ impl Model {
         out
     }
 
+    /// The same model with some of its named objects moved and turned, under a new
+    /// version (ADR-0268): each primitive drawn for an object `poses` names (by the first
+    /// name it is drawn for, as [`Self::objects`] groups them) is turned about that
+    /// object's box centre and then moved, its normals and tangents turned with it. The
+    /// bounds and the objects' boxes stay the file's, so the item that places the model
+    /// doesn't rescale it as an object moves. A rigged model's rig places its vertices,
+    /// so it is returned as it is. `None` when nothing moves.
+    pub fn with_object_poses(&self, poses: &[(String, ObjectPose)]) -> Option<Self> {
+        if self.rig.is_some() {
+            return None;
+        }
+        let posed: Vec<(&Object, &ObjectPose)> = self
+            .objects
+            .iter()
+            .filter_map(|object| {
+                let (_, pose) = poses
+                    .iter()
+                    .find(|(name, pose)| *name == object.name && !pose.is_rest())?;
+                Some((object, pose))
+            })
+            .collect();
+        if posed.is_empty() {
+            return None;
+        }
+        let mut out = self.clone();
+        // Posing moves vertices, so the posed model holds its own copy of the meshes.
+        let mut primitives = self.primitives.to_vec();
+        for primitive in &mut primitives {
+            let Some(name) = primitive.names.first() else {
+                continue;
+            };
+            let Some((object, pose)) = posed.iter().find(|(object, _)| object.name == *name) else {
+                continue;
+            };
+            let turn = pose.matrix();
+            let pivot = object.bounds.center();
+            let apply = |m: &[[f32; 3]; 3], v: [f32; 3]| {
+                [0, 1, 2].map(|r| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2])
+            };
+            for vertex in &mut primitive.vertices {
+                let rel = [0, 1, 2].map(|i| vertex.position[i] - pivot[i]);
+                let turned = apply(&turn, rel);
+                vertex.position = [0, 1, 2].map(|i| pivot[i] + turned[i] + pose.offset[i]);
+                vertex.normal = apply(&turn, vertex.normal);
+                let [x, y, z, w] = vertex.tangent;
+                let [x, y, z] = apply(&turn, [x, y, z]);
+                vertex.tangent = [x, y, z, w];
+            }
+        }
+        out.primitives = primitives.into();
+        out.version = NEXT_VERSION.fetch_add(1, Ordering::Relaxed);
+        // The picker's hierarchy is of the vertices as they were.
+        out.picker = pick::Picker::default();
+        Some(out)
+    }
+
     /// Triangles in all.
     pub fn triangles(&self) -> usize {
         self.primitives.iter().map(|p| p.indices.len() / 3).sum()
@@ -889,70 +1068,92 @@ impl Model {
 }
 
 /// Fills in each vertex's tangent from the texture coordinates of the triangles that use
-/// it (glTF's rule for a mesh that has none): along increasing u, made perpendicular to
-/// the normal, with the sign of the bitangent along increasing v in `w`. A vertex whose
-/// triangles have no usable texture coordinates gets any tangent perpendicular to its
+/// it, by MikkTSpace (glTF's rule for a mesh that has none, and what normal-map bakers
+/// assume): along increasing u, perpendicular to the normal, with the sign of the
+/// bitangent along increasing v in `w`. A vertex MikkTSpace gives no tangent (its
+/// triangles have no usable texture coordinates) gets any tangent perpendicular to its
 /// normal.
 pub fn compute_tangents(primitive: &mut Primitive) {
-    let n = primitive.vertices.len();
-    let mut tangents = vec![[0.0f32; 3]; n];
-    let mut bitangents = vec![[0.0f32; 3]; n];
-    for t in primitive.indices.chunks_exact(3) {
-        let [a, b, c] = [t[0], t[1], t[2]].map(|i| primitive.vertices[i as usize]);
-        let e1 = [0, 1, 2].map(|i| b.position[i] - a.position[i]);
-        let e2 = [0, 1, 2].map(|i| c.position[i] - a.position[i]);
-        let (du1, dv1) = (b.uv[0] - a.uv[0], b.uv[1] - a.uv[1]);
-        let (du2, dv2) = (c.uv[0] - a.uv[0], c.uv[1] - a.uv[1]);
-        let det = du1 * dv2 - du2 * dv1;
-        if det.abs() < 1e-12 {
-            continue;
-        }
-        let r = 1.0 / det;
-        let tangent = [0, 1, 2].map(|i| (e1[i] * dv2 - e2[i] * dv1) * r);
-        let bitangent = [0, 1, 2].map(|i| (e2[i] * du1 - e1[i] * du2) * r);
-        for &i in t {
-            for c in 0..3 {
-                tangents[i as usize][c] += tangent[c];
-                bitangents[i as usize][c] += bitangent[c];
-            }
-        }
-    }
-    for (i, vertex) in primitive.vertices.iter_mut().enumerate() {
-        let normal = vertex.normal;
-        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        let mut t = tangents[i];
-        let along = dot(t, normal);
-        t = [0, 1, 2].map(|c| t[c] - normal[c] * along);
-        let mut length = dot(t, t).sqrt();
-        if length < 1e-8 {
-            // Any direction perpendicular to the normal.
-            let other = if normal[0].abs() < 0.9 {
-                [1.0, 0.0, 0.0]
-            } else {
-                [0.0, 1.0, 0.0]
-            };
-            let along = dot(other, normal);
-            t = [0, 1, 2].map(|c| other[c] - normal[c] * along);
-            length = dot(t, t).sqrt().max(1e-8);
-        }
-        let t = t.map(|c| c / length);
-        let cross = [
-            normal[1] * t[2] - normal[2] * t[1],
-            normal[2] * t[0] - normal[0] * t[2],
-            normal[0] * t[1] - normal[1] * t[0],
-        ];
-        let sign = if dot(cross, bitangents[i]) < 0.0 {
-            -1.0
-        } else {
-            1.0
+    let mut found: Vec<Option<[f32; 4]>> = vec![None; primitive.vertices.len()];
+    let mut geometry = Tangents {
+        primitive,
+        found: &mut found,
+    };
+    // Its error type has no values: it can't fail.
+    let _ = bevy_mikktspace::generate_tangents(&mut geometry);
+    for (vertex, tangent) in primitive.vertices.iter_mut().zip(found) {
+        vertex.tangent = match tangent {
+            Some(t) if t[..3].iter().all(|c| c.is_finite()) => t,
+            _ => any_tangent(vertex.normal),
         };
-        vertex.tangent = [t[0], t[1], t[2], sign];
     }
 }
 
-/// The bytes one vertex takes on the GPU: 16 `f32`s, then its four joints as `u16`s and
-/// its four weights as `f32`s.
-pub const VERTEX_BYTES: u64 = 88;
+/// Any unit tangent perpendicular to `normal`, with a bitangent sign of 1.
+fn any_tangent(normal: [f32; 3]) -> [f32; 4] {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let other = if normal[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let along = dot(other, normal);
+    let t = [0, 1, 2].map(|c| other[c] - normal[c] * along);
+    let length = dot(t, t).sqrt().max(1e-8);
+    [t[0] / length, t[1] / length, t[2] / length, 1.0]
+}
+
+/// A primitive's triangles as MikkTSpace reads them, and the tangent it gives each vertex.
+struct Tangents<'a> {
+    primitive: &'a Primitive,
+    found: &'a mut [Option<[f32; 4]>],
+}
+
+impl Tangents<'_> {
+    fn vertex(&self, face: usize, vert: usize) -> &ModelVertex {
+        &self.primitive.vertices[self.primitive.indices[face * 3 + vert] as usize]
+    }
+}
+
+impl bevy_mikktspace::Geometry for Tangents<'_> {
+    fn num_faces(&self) -> usize {
+        self.primitive.indices.len() / 3
+    }
+
+    fn num_vertices_of_face(&self, _: usize) -> usize {
+        3
+    }
+
+    fn position(&self, face: usize, vert: usize) -> [f32; 3] {
+        self.vertex(face, vert).position
+    }
+
+    fn normal(&self, face: usize, vert: usize) -> [f32; 3] {
+        self.vertex(face, vert).normal
+    }
+
+    fn tex_coord(&self, face: usize, vert: usize) -> [f32; 2] {
+        self.vertex(face, vert).uv
+    }
+
+    fn set_tangent(
+        &mut self,
+        tangent: Option<bevy_mikktspace::TangentSpace>,
+        face: usize,
+        vert: usize,
+    ) {
+        let index = self.primitive.indices[face * 3 + vert] as usize;
+        // A vertex shared by faces MikkTSpace gives different tangents keeps the last,
+        // as every glTF importer does; files split vertices at texture seams.
+        if let Some(t) = tangent {
+            self.found[index] = Some(t.tangent_encoded());
+        }
+    }
+}
+
+/// The bytes one vertex takes on the GPU: 16 `f32`s, then its four joints as `u16`s, its
+/// four weights as `f32`s and its second texture coordinates as two `f32`s.
+pub const VERTEX_BYTES: u64 = 96;
 
 fn too_large(what: &'static str, got: u64, limit: u64) -> ModelError {
     ModelError::TooLarge { what, got, limit }
@@ -1014,6 +1215,68 @@ mod tests {
             indices: vec![0, 1, 2],
             material,
             names: Vec::new(),
+            morph: None,
+        }
+    }
+
+    /// A quad in the xy plane facing +z, as two triangles, with `uv` at its corners
+    /// (0, 0), (1, 0), (1, 1) and (0, 1).
+    fn quad(uv: impl Fn([f32; 2]) -> [f32; 2]) -> Primitive {
+        let v = |x: f32, y: f32| ModelVertex::new([x, y, 0.0], [0.0, 0.0, 1.0], uv([x, y]));
+        let mut p = Primitive {
+            vertices: vec![v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            material: 0,
+            names: Vec::new(),
+            morph: None,
+        };
+        for v in &mut p.vertices {
+            v.tangent = [0.0; 4];
+        }
+        p
+    }
+
+    /// MikkTSpace: the tangent runs along increasing u, and `w` is the sign of the
+    /// bitangent along increasing v against normal × tangent.
+    #[test]
+    fn tangents_follow_u_with_vs_side_in_w() {
+        let mut p = quad(|xy| xy);
+        compute_tangents(&mut p);
+        for v in &p.vertices {
+            assert!((v.tangent[0] - 1.0).abs() < 1e-5, "{:?}", v.tangent);
+            assert!(v.tangent[1].abs() < 1e-5 && v.tangent[2].abs() < 1e-5);
+            // v along +y, and normal (+z) × tangent (+x) is +y.
+            assert_eq!(v.tangent[3], 1.0);
+        }
+
+        // u along -y, v along +x: normal × tangent is +x, along v.
+        let mut p = quad(|[x, y]| [1.0 - y, x]);
+        compute_tangents(&mut p);
+        for v in &p.vertices {
+            assert!((v.tangent[1] + 1.0).abs() < 1e-5, "{:?}", v.tangent);
+            assert_eq!(v.tangent[3], 1.0);
+        }
+
+        // A mirrored map: v runs down y, against normal × tangent.
+        let mut p = quad(|[x, y]| [x, 1.0 - y]);
+        compute_tangents(&mut p);
+        for v in &p.vertices {
+            assert!((v.tangent[0] - 1.0).abs() < 1e-5, "{:?}", v.tangent);
+            assert_eq!(v.tangent[3], -1.0);
+        }
+    }
+
+    /// No usable texture coordinates: still a unit tangent perpendicular to the normal.
+    #[test]
+    fn a_vertex_without_texture_coordinates_gets_a_perpendicular_tangent() {
+        let mut p = quad(|_| [0.0, 0.0]);
+        compute_tangents(&mut p);
+        for v in &p.vertices {
+            let t = v.tangent;
+            let length = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
+            assert!((length - 1.0).abs() < 1e-5, "{t:?}");
+            assert!(t[2].abs() < 1e-5, "{t:?}");
+            assert!(t[3].abs() == 1.0);
         }
     }
 
@@ -1062,6 +1325,60 @@ mod tests {
         assert!(plain.objects().is_empty());
     }
 
+    /// A pose moves and turns only its object's primitives, about the object's centre,
+    /// and keeps the model's bounds, so its item doesn't rescale it.
+    #[test]
+    fn an_object_pose_moves_and_turns_only_that_object() {
+        let named = |name: &str, dx: f32| {
+            let mut p = triangle(0);
+            for v in &mut p.vertices {
+                v.position[0] += dx;
+            }
+            p.names = vec![name.to_owned()];
+            p
+        };
+        let model = Model::new(
+            vec![named("door", 0.0), named("wall", 4.0)],
+            vec![Material::default()],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(model.with_object_poses(&[]), None);
+        let rest = [("door".to_owned(), ObjectPose::default())];
+        assert_eq!(model.with_object_poses(&rest), None);
+        let pose = ObjectPose {
+            offset: [0.0, 0.0, 2.0],
+            rotation_deg: [0.0, 0.0, 90.0],
+        };
+        let posed = model
+            .with_object_poses(&[("door".to_owned(), pose)])
+            .expect("moved");
+        assert_ne!(posed.version(), model.version());
+        assert_eq!(posed.bounds(), model.bounds());
+        let centre = model.objects()[0].bounds.center();
+        for (before, after) in model.primitives()[0]
+            .vertices
+            .iter()
+            .zip(&posed.primitives()[0].vertices)
+        {
+            // A quarter turn about z (x to y, y down) about the centre, then 2 along z.
+            let rel = [0, 1, 2].map(|i| before.position[i] - centre[i]);
+            let expected = [
+                centre[0] - rel[1],
+                centre[1] + rel[0],
+                centre[2] + rel[2] + 2.0,
+            ];
+            for (got, want) in after.position.iter().zip(expected) {
+                assert!((got - want).abs() < 1e-5, "{after:?}");
+            }
+            let n = [-before.normal[1], before.normal[0], before.normal[2]];
+            for (got, want) in after.normal.iter().zip(n) {
+                assert!((got - want).abs() < 1e-5);
+            }
+        }
+        assert_eq!(posed.primitives()[1], model.primitives()[1]);
+    }
+
     #[test]
     fn out_of_range_references_are_refused() {
         let mut bad = triangle(0);
@@ -1075,7 +1392,7 @@ mod tests {
             Err(ModelError::Material { material: 1, .. })
         ));
         let textured = Material {
-            base_color_texture: Some(TextureRef { texture: 0 }),
+            base_color_texture: Some(TextureRef::new(0)),
             ..Material::default()
         };
         assert!(matches!(

@@ -64,9 +64,11 @@ impl CollectionFile {
 
     /// Loads the collection at `path` into a copy of `graph` (whose kinds check its
     /// sources), or, when there is no file there, creates it: `graph` with the sample
-    /// labels when it has none yet ([`Graph::with_sample_labels`]) and the default
+    /// labels when it has none yet ([`Graph::with_sample_labels`]), the default
     /// recording output when it has no recording output
-    /// ([`Graph::with_default_recording`], ADR-0262), saved there.
+    /// ([`Graph::with_default_recording`], ADR-0262) and the default audio sources when
+    /// it has no audio-only source ([`Graph::with_default_audio`], ADR-0276), saved
+    /// there.
     pub(crate) fn open(
         path: PathBuf,
         graph: &Graph,
@@ -83,7 +85,11 @@ impl CollectionFile {
                 Err(source) => Err(CollectionFileError::Load { path, source }),
             },
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                let graph = graph.clone().with_sample_labels().with_default_recording();
+                let graph = graph
+                    .clone()
+                    .with_sample_labels()
+                    .with_default_recording()
+                    .with_default_audio();
                 match write_atomically(&path, graph.to_collection_json().as_bytes()) {
                     Ok(()) => Ok((
                         CollectionFile {

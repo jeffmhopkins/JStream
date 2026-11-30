@@ -2767,7 +2767,7 @@ fn a_snapshot_draws_a_display_capture() {
 
 /// With a GPU context the snapshot thread shares with the program stage, a scene
 /// `scene.warm` warms is drawn ahead there, and `studio.get` reports it ready once that
-/// prime is drawn (ADR-0270); `studio.warm_changed` says so.
+/// prime is drawn (ADR-0288); `studio.warm_changed` says so.
 #[test]
 fn a_warmed_scene_is_ready_once_it_is_drawn_ahead_on_the_shared_device() {
     use jstream_protocol::{

@@ -666,7 +666,7 @@ fn the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit() {
     );
 }
 
-/// The warm scenes `studio.get` reports (ADR-0270), as (scene, why, ready).
+/// The warm scenes `studio.get` reports (ADR-0288), as (scene, why, ready).
 fn warm_report(control: &dyn Control) -> Vec<(String, jstream_protocol::WarmBy, bool)> {
     match super::query(control, Query::StudioGet) {
         Ok(QueryResult::StudioGet { warm, .. }) => warm
@@ -677,7 +677,7 @@ fn warm_report(control: &dyn Control) -> Vec<(String, jstream_protocol::WarmBy, 
     }
 }
 
-/// `scene.warm` (ADR-0270) keeps a scene warm past the count and the GPU limit until it
+/// `scene.warm` (ADR-0288) keeps a scene warm past the count and the GPU limit until it
 /// goes on program or `scene.cool` lets it go, reports it with why and once it is ready,
 /// and sends `studio.warm_changed` for each change. Without a GPU context to share
 /// there is nothing to draw ahead, so a scene is ready once its sources have settled.

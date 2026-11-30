@@ -2110,6 +2110,17 @@ pub(crate) struct Parts {
     canvas: (u32, u32),
     /// The collection's base frame rate when the stage opens (ADR-0119).
     base_fps: u32,
+    /// The device cameras `remote_camera` sources show (ADR-0283).
+    cameras: Arc<crate::cameras::Cameras>,
+}
+
+impl Parts {
+    /// These parts with the engine's device cameras, which `remote_camera` sources show
+    /// (ADR-0283). Without them, [`parts_from`] gives a set no device feeds.
+    pub(crate) fn with_cameras(mut self, cameras: Arc<crate::cameras::Cameras>) -> Parts {
+        self.cameras = cameras;
+        self
+    }
 }
 
 pub(crate) fn parts_from(
@@ -2124,6 +2135,7 @@ pub(crate) fn parts_from(
     Parts {
         canvas,
         base_fps,
+        cameras: Arc::new(crate::cameras::Cameras::new(Arc::clone(&backends.clock))),
         clock: Arc::clone(&backends.clock),
         capture: Arc::clone(&backends.capture),
         video_devices: Arc::clone(&backends.video_devices),
@@ -2478,10 +2490,23 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                 }
                 // The targets the compositor keeps for itself that no draw has used
                 // for a while (a 3D pass turned off, a model removed) go.
-                if compositor.logs_memory_next() {
+                let held = compositor.logs_memory_next().then(|| {
                     compositor.note_cache_bytes(cache.bytes());
+                    (snapshot::HeldBreakdown::of(&cache), chains.filter_bytes())
+                });
+                if compositor.end_tick()
+                    && let Some((held, (filter_bytes, filters))) = held
+                {
+                    // Where the stage's cache holds it (each kind's own textures, then
+                    // what was made for them: mip chains and blurred panoramas), and
+                    // its filters' scratch, beside the compositor's `gpu memory` line.
+                    tracing::info!(
+                        %held,
+                        filters,
+                        filter_scratch_mib = filter_bytes >> 20,
+                        "gpu memory held by the stage"
+                    );
                 }
-                compositor.end_tick();
                 // A failed frame skips this: what it retired waits for the next frame's
                 // fence, which also covers it, so nothing is freed on this thread.
                 Ok(cache.end_frame(&compositor))
@@ -3304,7 +3329,7 @@ pub(crate) fn launch(
     let publishing = matches!(destination, Destination::Publish(_));
     let recording = match &destination {
         Destination::Record(path) => Some(path.clone()),
-        Destination::Publish(_) => None,
+        Destination::Publish(_) | Destination::Cast(_) => None,
     };
     let sink = Sink::open(destination, &info, Arc::clone(&keep))?;
     let stop = Arc::new(AtomicBool::new(false));
@@ -3541,6 +3566,7 @@ pub(crate) fn open_capture(parts: &Parts) -> Result<OpenedCapture, String> {
             devices: Arc::clone(&parts.video_devices),
             gpu_devices,
             codecs: Arc::clone(&parts.codecs),
+            cameras: Arc::clone(&parts.cameras),
         },
         context,
     })

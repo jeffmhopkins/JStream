@@ -62,8 +62,8 @@ uses what is built), then:
 5. Prints a table, one row a scene, and writes every row with its full profile to
    `target/perf/report.json` (`--out` for elsewhere). The columns: the program's frames
    a second over the window, its mean and worst frame time, frames over budget and
-   skipped, plans, process CPU, and from `/proc` (Linux only) the daemon's resident MB,
-   threads, open handles and child processes.
+   skipped, plans, process CPU, and the daemon's resident MB, threads, open handles and
+   child processes (from `/proc` on Linux, from PowerShell on Windows, blank elsewhere).
 
 `--browser` adds the scenes that need the browser helper, which must then be where the
 daemon finds it ([ADR-0095](../../docs/adr/0095-browser-helper-on-linux.md)); without
@@ -152,6 +152,7 @@ covers = ["xtask/src/perf/models.rs", "xtask/perf/models/**", ".github/workflows
 ```sh
 cargo xtask perf3d --openh264 ~/libopenh264-2.6.0-linux64.8.so        # measure
 cargo xtask perf3d --check                                             # judge the run
+cargo xtask perf3d --each-extra --canvas 1920x1080                     # each extra's cost
 cargo xtask perf3d --write-baseline xtask/perf/models/baseline-lavapipe.toml
 ```
 
@@ -184,6 +185,12 @@ settle (`--settle`, 4 s) and a window (`--seconds`, 6 s). Models are always draw
 | `bare_after` | as `bare` again, after `--release-wait` (12 s) more, so what the compositor lets go once idle has gone |
 | `full_again`, `bare_again` | a second cycle: as `full`, then as `bare_after` |
 
+`--each-extra` measures other states instead, to see what each extra costs on its own:
+`aa4`, then `shadows`, `floor`, `probe` and `ssr`, each with only that extra on, then
+`full`, all at 4 samples and each extra state after the 10 s more. An extra's cost is its
+row's GPU time less `aa4`'s. No baseline has these states, so it can't be given with
+`--check` or `--write-baseline`.
+
 Each row has the program's frames a second, its CPU frame time (mean and p95), its GPU
 time a frame (each program unit's `gpu_ms` over the frames it ran in, added up) and where
 that went (`gpu_parts`), its submits a frame, the allocations and KB the daemon allocated
@@ -211,18 +218,20 @@ another file) and exits non-zero on a regression, naming each:
   on the runner;
 - `[leak]`: the live heap grown by more than `max_heap_growth_mb` (16) from `bare` to
   `bare_after` or from `bare_after` to `bare_again`; resident memory grown by more than
-  `max_rss_retained_mb` (512) from `bare` to `bare_after`, what the extras held that
+  `max_rss_retained_mb` (128) from `bare` to `bare_after`, what the extras held that
   turning them off didn't give back; or by more than `max_rss_growth_mb` (128) from
   `bare_after` to `bare_again`, what a second cycle kept on top of the first's. A leak
   grows with every cycle; memory an allocator keeps once (glibc's heap, the GPU
-  allocator's blocks) doesn't. On `main` today the first cycle keeps about 330 MB
-  resident and the second about 50 MB more, so `max_rss_retained_mb` only catches a
-  regression past that; lower it as the engine gives more back.
+  allocator's blocks) doesn't. With the allocator's 8 to 16 MiB blocks
+  ([ADR-0277](../../docs/adr/0277-gpu-allocator-blocks-of-8-to-16-mib.md)) the first cycle
+  keeps about 20 MB resident on lavapipe and the second a few MB more, against about
+  215 MB with wgpu's `MemoryUsage` blocks, so `max_rss_retained_mb` catches a return to
+  those with room for the runner.
 
 An unknown key or state fails, so a typo can't turn a check off. `--write-baseline
 <file>` writes the run's times and allocations as the file's `[state.*]` tables and
 keeps its `[tolerance]` and `[leak]`; rewrite it from a run on the runner the job uses
 (the job's `report.json` artifact holds the numbers) when a change moves them on
 purpose. The `perf-3d` job in `.github/workflows/perf3d.yml` runs `--check` on `main`,
-on demand, and on a ready PR into `main` that touches what draws 3D, and puts the
-summary in the job summary.
+on demand, and on a ready PR into `main` that touches what draws 3D and carries the
+`bench` label, and puts the summary in the job summary.

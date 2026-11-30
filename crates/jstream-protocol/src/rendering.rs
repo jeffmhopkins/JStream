@@ -75,7 +75,7 @@ pub struct RenderFeatures {
     #[serde(default = "model_antialiasing")]
     pub model_antialiasing: u32,
     /// The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex
-    /// and index data and its textures with their mips (since 0.203). One of
+    /// and index data and its textures with their mips (since 0.207). One of
     /// [`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model whose
     /// textures take it past this loads with its largest textures halved until it fits;
     /// one past it without them, or past the triangle or texture count, doesn't load, and
@@ -83,27 +83,81 @@ pub struct RenderFeatures {
     #[serde(default = "model_max_mib")]
     pub model_max_mib: u32,
     /// The most triangles a 3D model loaded from a file may have, one of
-    /// [`MODEL_TRIANGLES`] (since 0.203).
+    /// [`MODEL_TRIANGLES`] (since 0.207).
     #[serde(default = "model_max_triangles")]
     pub model_max_triangles: u32,
     /// The most textures a 3D model loaded from a file may have, one of
-    /// [`MODEL_TEXTURE_COUNTS`] (since 0.203).
+    /// [`MODEL_TEXTURE_COUNTS`] (since 0.207).
     #[serde(default = "model_max_textures")]
     pub model_max_textures: u32,
     /// The longest side, in texels, a 3D model's texture keeps, one of
-    /// [`MODEL_TEXTURE_SIDES`] (since 0.203): a longer one is halved until it fits, and a
+    /// [`MODEL_TEXTURE_SIDES`] (since 0.207): a longer one is halved until it fits, and a
     /// source's own `texture_size` may keep it smaller. A GPU that can't hold a side
     /// this long draws it smaller.
     #[serde(default = "model_max_texture_side")]
     pub model_max_texture_side: u32,
     /// Whether a 3D model's textures are block compressed as its file is loaded (since
-    /// 0.207, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as
+    /// 0.211, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as
     /// BC5, a quarter to an eighth of the memory, which is what
     /// [`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,
     /// every texel as the file has it, at up to eight times the memory. A GPU that
     /// samples no BC texture is given them decoded either way. Absent means `true`.
     #[serde(default = "model_compress_textures")]
     pub model_compress_textures: bool,
+    /// The post-process anti-aliasing 3D models are smoothed with after they are drawn
+    /// (ADR-0265, since 0.209), on top of `model_antialiasing` or in place of it: a
+    /// full-screen pass that finds edges by contrast and blends across them. `off`, the
+    /// default, adds no pass.
+    #[serde(default)]
+    pub model_post_antialiasing: PostAntialiasing,
+    /// How much of each frame the `temporal` pass takes from the frames before, a
+    /// percentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.209): more is smoother
+    /// and steadier, less ghosts less behind fast motion. 90, the default, is what a file
+    /// or client that leaves it out reads as.
+    #[serde(default = "model_temporal_history")]
+    pub model_temporal_history: u32,
+    /// Whether the engine holds the textures it makes from frames compact (since 0.212,
+    /// ADR-0270): uploaded pictures and frames and the mip chains of what is placed in
+    /// 3D, drawn small or shown on a model in 8-bit sRGB rather than half floats, and a
+    /// sky's baked nebulae packed into three small floats, each half the GPU memory.
+    /// Off keeps them as half floats, which hold light past 1 in a chain made from a
+    /// scene. A reflected panorama's chain is always kept whole. A picture already
+    /// uploaded keeps its format until it is uploaded again. Absent means `true`.
+    #[serde(default = "compact_textures")]
+    pub compact_textures: bool,
+}
+
+/// The history weights the temporal pass may take, percentages (ADR-0266).
+pub const TEMPORAL_HISTORY: [u32; 4] = [70, 80, 90, 95];
+
+fn model_temporal_history() -> u32 {
+    TEMPORAL_HISTORY[2]
+}
+
+/// A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.209).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PostAntialiasing {
+    /// No pass: the models' edges are as their samples leave them.
+    #[default]
+    Off,
+    /// Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on
+    /// a modest GPU. It softens stepped edges, and a little of fine texture with them.
+    Fxaa,
+    /// Temporal anti-aliasing (ADR-0266, since 0.209): the scene's shared 3D pass drawn
+    /// with one sample whose position moves a little each frame, blended along each
+    /// model's motion into the frames before. The smoothest edges for the least GPU time,
+    /// at the cost of a little softness, and a trace behind fast motion that
+    /// `model_temporal_history` trades against steadiness. A model drawn into its own
+    /// layer keeps its samples instead.
+    Temporal,
+    /// A pass this version of the protocol doesn't know. Never sent; produced only when
+    /// parsing a pass from a newer server, so a client from 0.209 on can still read
+    /// `studio.get` when a later pass is set. The engine refuses it in
+    /// `studio.set_rendering` with `invalid_argument`.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
 }
 
 /// The sizes a reflection probe's faces may be, in pixels a side (ADR-0170 decision 3).
@@ -147,6 +201,10 @@ pub const MODEL_TEXTURE_SIDES: [u32; 4] = [2048, 4096, 8192, 16_384];
 
 fn model_compress_textures() -> bool {
     RenderFeatures::DEFAULT.model_compress_textures
+}
+
+fn compact_textures() -> bool {
+    RenderFeatures::DEFAULT.compact_textures
 }
 
 fn model_max_mib() -> u32 {
@@ -218,6 +276,9 @@ impl RenderFeatures {
         model_max_textures: 64,
         model_max_texture_side: 4096,
         model_compress_textures: true,
+        model_post_antialiasing: PostAntialiasing::Off,
+        model_temporal_history: 90,
+        compact_textures: true,
     };
 
     /// Whether a scene filter of `kind_id` is drawn: `false` only for a filter kind a
@@ -264,6 +325,13 @@ impl RenderFeatures {
             model_compress_textures: change
                 .model_compress_textures
                 .unwrap_or(self.model_compress_textures),
+            model_post_antialiasing: change
+                .model_post_antialiasing
+                .unwrap_or(self.model_post_antialiasing),
+            model_temporal_history: change
+                .model_temporal_history
+                .unwrap_or(self.model_temporal_history),
+            compact_textures: change.compact_textures.unwrap_or(self.compact_textures),
         }
     }
 
@@ -328,25 +396,37 @@ pub struct RenderFeaturesChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_antialiasing: Option<u32>,
     /// The most GPU memory a 3D model loaded from a file may take, one of
-    /// [`MODEL_MEMORY_MIB`], or left out to keep it (since 0.203).
+    /// [`MODEL_MEMORY_MIB`], or left out to keep it (since 0.207).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_mib: Option<u32>,
     /// The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out
-    /// to keep it (since 0.203).
+    /// to keep it (since 0.207).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_triangles: Option<u32>,
     /// The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left
-    /// out to keep it (since 0.203).
+    /// out to keep it (since 0.207).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_textures: Option<u32>,
     /// The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to
-    /// keep it (since 0.203).
+    /// keep it (since 0.207).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_texture_side: Option<u32>,
     /// Whether a 3D model's textures are block compressed as it loads, or left out to
-    /// keep it (since 0.207).
+    /// keep it (since 0.211).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_compress_textures: Option<bool>,
+    /// The post-process anti-aliasing 3D models are smoothed with, or left out to keep
+    /// it (since 0.209).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_post_antialiasing: Option<PostAntialiasing>,
+    /// The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to
+    /// keep it (since 0.209). `studio.set_rendering` refuses any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_temporal_history: Option<u32>,
+    /// Whether the textures the engine makes from frames are held compact, or left out
+    /// to keep it (since 0.212).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact_textures: Option<bool>,
 }
 
 impl RenderFeaturesChange {
@@ -446,12 +526,19 @@ mod tests {
                 read.model_max_texture_side
             ),
             (512, 2_000_000, 64, 4096),
-            "the 3D model limits before 0.203"
+            "the 3D model limits before 0.207"
         );
         assert!(
             read.model_compress_textures,
-            "a model's textures compressed before 0.207"
+            "a model's textures compressed before 0.211"
         );
+        assert_eq!(
+            read.model_post_antialiasing,
+            super::PostAntialiasing::Off,
+            "no post-process pass"
+        );
+        assert_eq!(read.model_temporal_history, 90);
+        assert!(read.compact_textures, "compact frame textures before 0.212");
         assert_eq!(RenderFeatures::default(), RenderFeatures::DEFAULT);
     }
 
@@ -479,5 +566,18 @@ mod tests {
         .expect("refused");
         assert_eq!(refused.0, "model_max_triangles");
         assert!(refused.1.contains("not 3"), "{}", refused.1);
+    }
+
+    #[test]
+    fn a_post_pass_a_newer_server_names_reads_as_unknown() {
+        let read: RenderFeatures =
+            serde_json::from_str(r#"{"model_post_antialiasing":"fxaa"}"#).expect("parses");
+        assert_eq!(read.model_post_antialiasing, super::PostAntialiasing::Fxaa);
+        let read: RenderFeatures =
+            serde_json::from_str(r#"{"model_post_antialiasing":"later"}"#).expect("parses");
+        assert_eq!(
+            read.model_post_antialiasing,
+            super::PostAntialiasing::Unknown
+        );
     }
 }

@@ -1768,6 +1768,27 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scene_id: Option<SceneId>,
     },
+    /// Shows the scene one of this session's open preview streams of a 3D scene shows
+    /// through `view`, an editor's view of it (since 0.208, ADR-0267), in place of the
+    /// scene's camera, and with nothing moving it: no camera motion, follow camera, live
+    /// aim, 3D group, Move or autofocus. Only that stream's pictures change: the program,
+    /// every output, every other stream of the scene and `scene.drawn_camera` still show
+    /// the scene's own camera, and nothing is stored or undone. A scene nested in it is
+    /// drawn through its own camera. Omitted `view` shows the scene through its own
+    /// camera again. The view lasts until `preview.show` moves the stream to another
+    /// picture, which shows that one through its own camera, and while the scene is 2D it
+    /// is kept but the scene is drawn as it is. Setting the view it has already succeeds
+    /// and changes nothing. Fails with `invalid_argument` on `channel` for a channel this
+    /// session doesn't have open, or a stream of the program or of a source, and on
+    /// `view` for a camera `scene.set_camera` would refuse.
+    #[serde(rename = "preview.set_view")]
+    PreviewSetView {
+        /// The channel the stream was opened on.
+        channel: u32,
+        /// The camera to show the stream's scene through. Omitted for the scene's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view: Option<SceneCamera>,
+    },
     /// Asks one of this session's open preview streams for a keyframe as its next
     /// picture (since 0.188): a client whose decoder fell behind and dropped pictures
     /// resumes from it rather than waiting for the stream's next regular keyframe, up to
@@ -1776,6 +1797,31 @@ pub enum Action {
     PreviewRequestKeyframe {
         /// The channel the stream was opened on.
         channel: u32,
+    },
+    /// Feeds a `remote_camera` source from this session (ADR-0283): the engine answers
+    /// with a channel (a `result` of type `camera.attach`), and the session then sends
+    /// the device's pictures and sound as binary frames on it, of the `camera_video` and
+    /// `camera_audio` stream kinds. One session feeds a source at a time: a later
+    /// attach takes over, and the engine ends the earlier one's feed with a
+    /// `camera.detached` event. The feed ends when the session closes, with
+    /// `camera.detach`, or when the source is deleted. Serves only the session that
+    /// sends it, and can't be bound to a hotkey. Fails with `not_found` for a source
+    /// the collection doesn't have, and `invalid_argument` on `source_id` for one of
+    /// another kind, or on `audio_channels` past 2.
+    #[serde(rename = "camera.attach")]
+    CameraAttach {
+        /// The `remote_camera` source to feed.
+        source_id: SourceId,
+        /// How many channels the sound it sends has: 0 (no sound), 1 or 2.
+        #[serde(default)]
+        audio_channels: u8,
+    },
+    /// Ends this session's feed of a `remote_camera` source (ADR-0283). Succeeds when
+    /// the session doesn't feed it.
+    #[serde(rename = "camera.detach")]
+    CameraDetach {
+        /// The source the session feeds.
+        source_id: SourceId,
     },
     /// Reports what one of this session's views of preview streams has done since it
     /// opened (0.103, ADR-0132): a client that shows preview pictures (a canvas, a
@@ -1853,7 +1899,7 @@ pub enum Action {
         /// The scene to put on preview.
         scene_id: SceneId,
     },
-    /// Warms a scene now (ADR-0270, since 0.208), so a later `scene.switch` to it starts
+    /// Warms a scene now (ADR-0288, since 0.214), so a later `scene.switch` to it starts
     /// nothing and waits for no shader: its sources start and stay running, its models
     /// and stills stay uploaded, and it is drawn once ahead on the snapshot thread with
     /// what it draws now. It ranks right after the Preview scene and the show's upcoming
@@ -1871,7 +1917,7 @@ pub enum Action {
         /// The scene to warm.
         scene_id: SceneId,
     },
-    /// Lets go of a scene `scene.warm` warmed (ADR-0270, since 0.208). It stays warm only
+    /// Lets go of a scene `scene.warm` warmed (ADR-0288, since 0.214). It stays warm only
     /// if something else keeps it so: Preview, `keep_warm`, a binding or the warm
     /// count's recent scenes (ADR-0149). A scene `scene.warm` didn't warm succeeds and
     /// changes nothing. `not_found` for a scene not in the collection.
@@ -2740,7 +2786,10 @@ impl Action {
             Action::PreviewSubscribe { .. } => "preview.subscribe",
             Action::PreviewUnsubscribe { .. } => "preview.unsubscribe",
             Action::PreviewShow { .. } => "preview.show",
+            Action::PreviewSetView { .. } => "preview.set_view",
             Action::PreviewRequestKeyframe { .. } => "preview.request_keyframe",
+            Action::CameraAttach { .. } => "camera.attach",
+            Action::CameraDetach { .. } => "camera.detach",
             Action::PreviewReport { .. } => "preview.report",
             Action::SceneSwitch { .. } => "scene.switch",
             Action::SceneSwitchAndWatch { .. } => "scene.switch_and_watch",
@@ -2888,6 +2937,8 @@ impl Action {
                 vec![(EntityKind::Channel, channel_id.as_str())]
             }
             Action::SourceRestart { source_id }
+            | Action::CameraAttach { source_id, .. }
+            | Action::CameraDetach { source_id }
             | Action::SourceSeek { source_id, .. }
             | Action::SourceMute { source_id, .. } => {
                 vec![(EntityKind::Source, source_id.as_str())]
@@ -2913,6 +2964,7 @@ impl Action {
             | Action::PreviewSubscribe { .. }
             | Action::PreviewUnsubscribe { .. }
             | Action::PreviewShow { .. }
+            | Action::PreviewSetView { .. }
             | Action::PreviewRequestKeyframe { .. }
             | Action::PreviewReport { .. }
             | Action::PairingStart
@@ -2974,10 +3026,16 @@ impl Action {
             Action::PreviewSubscribe { .. }
             | Action::PreviewUnsubscribe { .. }
             | Action::PreviewShow { .. }
+            | Action::PreviewSetView { .. }
             | Action::PreviewRequestKeyframe { .. }
             | Action::PreviewReport { .. } => Some((
                 "type",
                 "a preview action can't be bound: it serves only the session that sends it",
+            )),
+            Action::CameraAttach { .. } | Action::CameraDetach { .. } => Some((
+                "type",
+                "a camera feed can't be bound: it serves only the session that sends it \
+                 (ADR-0283)",
             )),
             Action::SceneSwitchAndWatch { .. } => Some((
                 "type",
@@ -3149,7 +3207,9 @@ impl Action {
     pub fn takes_steps(&self) -> bool {
         match self {
             Action::SceneZoomCamera { .. } => true,
-            Action::ClockHold
+            Action::CameraAttach { .. }
+            | Action::CameraDetach { .. }
+            | Action::ClockHold
             | Action::ClockStep { .. }
             | Action::ClockRelease
             | Action::ShowPlay { .. }
@@ -3190,6 +3250,7 @@ impl Action {
             | Action::PreviewSubscribe { .. }
             | Action::PreviewUnsubscribe { .. }
             | Action::PreviewShow { .. }
+            | Action::PreviewSetView { .. }
             | Action::PreviewRequestKeyframe { .. }
             | Action::SceneSwitch { .. }
             | Action::SceneSwitchAndWatch { .. }
@@ -3245,7 +3306,7 @@ impl Action {
     /// `item.hide`, `item.toggle`, `item.trigger_motion`, `values.set`,
     /// `source.restart`, `timeline.play`, `timeline.stop` and `timeline.seek`, since
     /// 0.169 `channel.set_value`, `channel.switch` and `channel.nudge` (ADR-0183), and
-    /// since 0.208 `scene.warm` and `scene.cool` (ADR-0270). Each is an action a hotkey can run too, and none is an edit, so
+    /// since 0.214 `scene.warm` and `scene.cool` (ADR-0288). Each is an action a hotkey can run too, and none is an edit, so
     /// playing a timeline adds nothing to an undo history. The `values.set` checks are
     /// `bind_problem`'s and the channel ones `channel_problem`'s.
     pub fn cue_problem(&self) -> Option<(&'static str, &'static str)> {

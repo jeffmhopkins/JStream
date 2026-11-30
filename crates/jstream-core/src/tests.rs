@@ -27,6 +27,7 @@ mod page_api;
 mod preview;
 mod projects;
 mod ptz;
+mod remote_camera;
 mod rendering;
 mod sequences;
 mod show_scene;
@@ -268,7 +269,7 @@ pub(crate) fn check_stale_expected_rev_is_rejected() {
 /// once the call's lock is released, so a switch to it compiles nothing; the program
 /// scene isn't (the stage draws it anyway), nor one an item only moved within, nor a
 /// warm scene, which asks for a prime of its own that says when it is ready
-/// (ADR-0270).
+/// (ADR-0288).
 #[test]
 fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
     let engine = Engine::new();
@@ -301,6 +302,39 @@ fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
     assert!(engine.take_primes().is_empty(), "nothing new to compile");
     batch(&control, edits(vec![add("b", "cam_b", "webcam")])).expect("applies");
     assert!(engine.take_primes().is_empty(), "b is on program");
+}
+
+/// A rendering change held for its program scene's prime, and a later one that undoes it,
+/// apply in the order they were called: the last call's switches are the ones left,
+/// though the later change alone would change nothing in force when it is called.
+#[test]
+fn a_rendering_change_held_for_its_prime_keeps_call_order() {
+    use jstream_protocol::RenderFeaturesChange;
+    let engine = Engine::new();
+    let control = connected(&engine);
+    batch(&control, edits(vec![create("a")])).expect("applies");
+    block_on(control.call(switch_call("a"))).expect("switches");
+    let before = engine.rendering_features().shadows;
+    // Nothing is drawn until both calls are queued.
+    let go = engine.hold_primes();
+    let first = engine.set_rendering_held(RenderFeaturesChange {
+        shadows: Some(!before),
+        ..RenderFeaturesChange::default()
+    });
+    let second = engine.set_rendering_held(RenderFeaturesChange {
+        shadows: Some(before),
+        ..RenderFeaturesChange::default()
+    });
+    drop(go);
+    block_on(first).expect("applied");
+    block_on(second).expect("applied");
+    assert_eq!(
+        engine.rendering_features().shadows,
+        before,
+        "the last call wins"
+    );
+    // With none held, a change that changes nothing applies at once.
+    block_on(engine.set_rendering_held(RenderFeaturesChange::default())).expect("applied");
 }
 
 #[test]
@@ -1363,7 +1397,7 @@ fn scene_switch_changes_program_without_an_edit() {
     let switch = block_on(agent.call(switch_call("b"))).expect("switch");
     assert_eq!(switch.result, CallResult::action());
     assert_eq!(engine.rev(), Rev(1), "a switch is not an edit");
-    // The old program scene is Preview now, so it is warm (ADR-0270).
+    // The old program scene is Preview now, so it is warm (ADR-0288).
     assert_eq!(
         drain(&mut events),
         vec![
@@ -1415,7 +1449,7 @@ fn scene_switch_changes_program_without_an_edit() {
     .expect("delete");
     let seen = drain(&mut events);
     assert!(matches!(seen[0], Event::StateChanged { rev: Rev(3), .. }));
-    // `a` was warm as Preview; on program now, nothing is (ADR-0270).
+    // `a` was warm as Preview; on program now, nothing is (ADR-0288).
     assert_eq!(
         seen[1..],
         [
@@ -2103,7 +2137,7 @@ fn the_engine_answers_like_the_mock() {
             }
             // The mock keeps no warm budget, so it reports only the Preview and warmed
             // scenes; the engine's kept-warm, bound and recent ones are tested in
-            // `tests/warm_scenes.rs` (ADR-0270).
+            // `tests/warm_scenes.rs` (ADR-0288).
             CallResult::Query {
                 result: QueryResult::StudioGet { .. },
             } => {
@@ -2296,16 +2330,24 @@ fn the_engine_answers_like_the_mock() {
         }
     }
     assert_eq!(engine.rev(), mock_engine.rev());
+    // Sizes and build failures are what building a source gives (protocol 0.202), which
+    // the mock doesn't do: the parity script's capture sources fail to build here for
+    // want of a `resolution`. `tests/source_sizes.rs` holds the engine to them.
     // `studio.warm_changed` is left out for the reason `comparable` clears `warm`.
-    let warm = |event: &Event| !matches!(event, Event::StudioWarmChanged { .. });
+    let built = |event: &Event| {
+        !matches!(
+            event,
+            Event::SourceSizeChanged { .. } | Event::StudioWarmChanged { .. }
+        )
+    };
     let real_events: Vec<Event> = drain(&mut real_events)
         .into_iter()
-        .filter(warm)
+        .filter(built)
         .map(normalize)
         .collect();
     let mock_events: Vec<Event> = drain(&mut mock_events)
         .into_iter()
-        .filter(warm)
+        .filter(built)
         .map(normalize)
         .collect();
     assert_eq!(real_events, mock_events);
@@ -2794,8 +2836,9 @@ fn output_start_returns_after_a_panicking_teardown() {
     // Armed only once the first start has succeeded: without an adapter that start
     // fails, drops the streams, and the test must skip, not panic there.
     let armed = Arc::new(AtomicBool::new(false));
+    let fake_audio = FakeAudioIo::new(clock.clone(), 48_000, ChannelLayout::Stereo).expect("audio");
     let audio = PanicAudio {
-        inner: FakeAudioIo::new(clock.clone(), 48_000, ChannelLayout::Stereo).expect("audio"),
+        inner: fake_audio.clone(),
         armed: Arc::clone(&armed),
     };
     let size = FrameSize::new(320, 180).expect("size");
@@ -2818,6 +2861,14 @@ fn output_start_returns_after_a_panicking_teardown() {
             fail: Arc::clone(&fail),
         }));
     let control = connected(&engine);
+    // A microphone source, so the pipeline has an input stream to drop: a collection
+    // records only the devices its sources name (ADR-0276).
+    block_on(control.call(Call::Batch(Batch::single(audio::audio_source(
+        "mic",
+        "audio_input",
+        None,
+    )))))
+    .expect("a microphone");
     let started = block_on(control.call(output_call("yt", true)));
     if let Err(err) = &started
         && err.protocol().is_some_and(|error| {
@@ -2834,6 +2885,10 @@ fn output_start_returns_after_a_panicking_teardown() {
         return;
     }
     started.expect("output.start");
+    assert!(
+        audio::eventually(|| !fake_audio.input_targets().is_empty()),
+        "the microphone never opened"
+    );
     armed.store(true, Ordering::Release);
 
     fail.store(true, Ordering::Relaxed);
@@ -2935,6 +2990,14 @@ fn dropping_the_engine_stops_the_pipeline() {
             finished: Arc::clone(&finished),
         }));
     let control = connected(&engine);
+    // A microphone source, so the pipeline has an input stream to drop: a collection
+    // records only the devices its sources name (ADR-0276).
+    block_on(control.call(Call::Batch(Batch::single(audio::audio_source(
+        "mic",
+        "audio_input",
+        None,
+    )))))
+    .expect("a microphone");
     let started = block_on(control.call(output_call("yt", true)));
     if let Err(err) = &started
         && err.protocol().is_some_and(|error| {
@@ -3272,6 +3335,8 @@ fn video_snapshot_reads_the_program_mix_back_as_png() {
             depth: None,
             duration_ms: None,
             objects: Vec::new(),
+            error: None,
+            warning: None,
         }]
     );
 
@@ -3721,6 +3786,7 @@ fn deleting_a_source_drops_its_frame() {
 
 mod cpu_pipeline {
     mod captures;
+    mod cast;
     mod hardware_sessions;
 
     use super::{
@@ -4818,6 +4884,15 @@ mod cpu_pipeline {
         }
     }
 
+    /// Adds a microphone source, so a started output opens an input stream: a
+    /// collection records only the devices its sources name (ADR-0276).
+    fn with_microphone(control: &InProcessControl) {
+        block_on(control.call(jstream_protocol::Call::Batch(
+            jstream_protocol::Batch::single(super::audio::audio_source("mic", "audio_input", None)),
+        )))
+        .expect("a microphone");
+    }
+
     /// A start that fails after `launch` returned a pipeline emits `failed` and then
     /// joins that pipeline. A second start in that window waits for the join instead
     /// of opening devices over the teardown.
@@ -4840,6 +4915,7 @@ mod cpu_pipeline {
         });
         let engine = engine(share(&fakes.backends), cpu_draw(), Box::new(FailFirstTag));
         let status = connected(&engine);
+        with_microphone(&status);
         let mut events = status.events();
         let first = connected(&engine);
         let first = thread::spawn(move || block_on(first.call(output_call("yt", true))));
@@ -4967,8 +5043,13 @@ mod cpu_pipeline {
             Box::new(RecordingPublish::new()),
         );
         let control = connected(&engine);
+        with_microphone(&control);
         let mut events = control.events();
         start(&control, &mut events);
+        assert!(
+            wait_until(|| !fakes.audio.input_targets().is_empty()),
+            "the microphone never opened"
+        );
         armed.store(true, Ordering::Release);
 
         let stopped = panic::catch_unwind(AssertUnwindSafe(|| {

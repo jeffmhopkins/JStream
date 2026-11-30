@@ -888,8 +888,8 @@ pub fn mode_of(holder: &Holder) -> Mode {
     }
 }
 
-/// Whether the reader at `holder` applies, where it can be bypassed: a motion row's
-/// `enabled`. `None` where it can't be.
+/// Whether the reader at `holder` applies, where it can be bypassed: a motion row's or a
+/// value binding's `enabled` (ADR-0203). `None` where it can't be: a channel's input.
 pub fn enabled_of(collection: &Collection, holder: &Holder) -> Option<bool> {
     match holder {
         Holder::ItemMotion {
@@ -909,7 +909,12 @@ pub fn enabled_of(collection: &Collection, holder: &Holder) -> Option<bool> {
             .iter()
             .find(|m| &m.modifier_id == modifier_id)
             .map(|m| m.enabled),
-        Holder::ChannelInput { .. } | Holder::Binding { .. } => None,
+        Holder::Binding { binding_id } => collection
+            .value_bindings
+            .iter()
+            .find(|b| &b.binding_id == binding_id)
+            .map(|b| b.enabled),
+        Holder::ChannelInput { .. } => None,
     }
 }
 
@@ -939,7 +944,13 @@ pub fn set_enabled(collection: &Collection, holder: &Holder, enabled: bool) -> O
                 .find(|m| &m.modifier_id == modifier_id)?
                 .enabled = enabled;
         }
-        Holder::ChannelInput { .. } | Holder::Binding { .. } => return None,
+        Holder::Binding { binding_id } => {
+            work.value_bindings
+                .iter_mut()
+                .find(|b| &b.binding_id == binding_id)?
+                .enabled = enabled;
+        }
+        Holder::ChannelInput { .. } => return None,
     }
     container_edit(&work, holder)
 }
@@ -1317,6 +1328,25 @@ mod tests {
     use jstream_control::protocol::{
         ChannelInfo, Finite32, HotkeyBinding, MotionCurve, SourceId, ValueBinding,
     };
+
+    #[test]
+    fn a_value_binding_is_bypassed_where_it_is_held() {
+        let c = studio();
+        let holder = Holder::Binding {
+            binding_id: "b".into(),
+        };
+        assert_eq!(enabled_of(&c, &holder), Some(true));
+        let Some(Edit::BindingSetValue { binding }) = set_enabled(&c, &holder, false) else {
+            panic!("a binding edit");
+        };
+        assert!(!binding.enabled);
+        let input = Holder::ChannelInput {
+            channel_id: "key".into(),
+            index: 0,
+        };
+        assert_eq!(enabled_of(&c, &input), None);
+        assert_eq!(set_enabled(&c, &input, false), None);
+    }
 
     fn cc(n: u8, input: Option<&str>) -> MotionKind {
         MotionKind::Midi {

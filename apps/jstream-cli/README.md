@@ -85,7 +85,7 @@ Global options come before the command: `--json`, `--url <url>`, `--token-file <
 | `state get` | query `state.get` |
 | `scene list` | query `scene.list` |
 | `scene switch <scene-id> [--preset <preset-id>]` | action `scene.switch` (to that scene, with the preset's transition, else the one the engine resolves) |
-| `scene warm <scene-id> [--wait]` | action `scene.warm` ([ADR-0270](../../docs/adr/0270-a-scene-is-warmed-on-request.md)): warm a scene ahead of a switch; with `--wait` it follows the events from before the call and returns once `studio.get` or a `studio.warm_changed` reports the scene `ready` (`<id> is warm and ready`, or `{"scene_id","ready":true}` with `--json`), and exits 6 if the scene stops being warm first. It waits as long as that takes: a script that wants a limit runs it under one |
+| `scene warm <scene-id> [--wait]` | action `scene.warm` ([ADR-0288](../../docs/adr/0288-a-scene-is-warmed-on-request.md)): warm a scene ahead of a switch; with `--wait` it follows the events from before the call and returns once `studio.get` or a `studio.warm_changed` reports the scene `ready` (`<id> is warm and ready`, or `{"scene_id","ready":true}` with `--json`), and exits 6 if the scene stops being warm first. It waits as long as that takes: a script that wants a limit runs it under one |
 | `scene cool <scene-id>` | action `scene.cool`: let go of a scene `scene warm` warmed |
 | `studio get` | query `studio.get` (the scenes on program and preview, then one `warm: <id> (<by>, ready\|warming\|cold)` line per warm scene) |
 | `studio set-preview <scene-id>` | action `studio.set_preview` |
@@ -94,6 +94,8 @@ Global options come before the command: `--json`, `--url <url>`, `--token-file <
 | `profile get [<seconds>]` | query `profile.get` (where the engine's time went over the last 5, or up to 60, seconds: per drawing thread, unit of drawing work, source and thread, printed as JSON, [ADR-0103](../../docs/adr/0103-per-item-performance-profile.md)) |
 | `quality probe <output-id> [<frames>]` | query `quality.probe` (PSNR and SSIM of a running output's next 3, or up to 10, encoded frames against the frames its encoder was given, printed as JSON, [ADR-0145](../../docs/adr/0145-the-quality-probe-reads-back-the-compositor.md)) |
 | `source list` | query `source.list` |
+| `source sizes` | query `source.sizes`: each source's size, and `FAILED:` with the reason for a source whose file didn't load |
+| `filter assets` | query `filter.assets` (protocol 0.205): each file a video filter reads (a LUT, a mask) as `loaded`, `loading` or `FAILED`, with the reason under a failed one |
 | `item list <scene-id>` | query `item.list` |
 | `item show\|hide\|toggle <item-id> [--scene <scene-id>]` | action `item.show`, `item.hide` or `item.toggle` (the item's own placement, or the one a keyframe `--scene` overrides, [ADR-0101](../../docs/adr/0101-item-show-hide-actions.md)) |
 | `output list` | query `output.list` |
@@ -263,7 +265,7 @@ Every command except `version`, `help` and `mcp` sends `hello` first, as client
   `output.state_changed <id> <state>`, then the file when a recording goes active
   (protocol 0.201). A pipeline drop sample prints
   `stats.tick seq <n> capture_frames <n> audio_frames <n> render_ticks <n> encode_frames <n> encode_blocks <n> output_packets <n>`, then `elapsed_ms <n> program_frames <n> cpus <n>` and `cpu_ms <n>` when the tick carries the engine's load (protocol 0.48) and the host reads CPU time, then for each running output (protocol 0.57) `output <id> uptime_ms <n> kbps <n> bytes <n> frames <n> dropped_frames <n> dropped_packets <n> health <waiting|good|fair|poor>`.
-  A change to the warm scenes (protocol 0.208) prints `studio.warm_changed`, then
+  A change to the warm scenes (protocol 0.214) prints `studio.warm_changed`, then
   `[<id> (<by>, ready|warming|cold)]` for each warm scene in order, or `none`.
   Any other event, `meters.tick` among them, prints as its JSON.
 

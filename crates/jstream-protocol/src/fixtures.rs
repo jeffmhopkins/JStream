@@ -28,6 +28,7 @@ use crate::{
     IssueSeverity, RateControl, StreamHealth, StreamInfo, StreamStatus, VideoCodec, VideoEncoding,
     YoutubeAuth,
 };
+use crate::{AssetLoad, AssetRoot, FilterAsset};
 use crate::{AudienceStatsInfo, QuotaInfo, StatsPolling};
 use crate::{GpuPart, GpuPartProfile};
 
@@ -316,6 +317,13 @@ pub(crate) fn edits() -> Vec<Edit> {
         Edit::OutputCreate {
             output_id: OutputId::new("out_cam"),
             kind: OutputKind::VirtualCam,
+        },
+        Edit::OutputCreate {
+            output_id: OutputId::new("out_tv"),
+            kind: OutputKind::Cast {
+                device_id: "4f1e9c2a7b3d".into(),
+                remote_device_name: "Living Room TV".into(),
+            },
         },
         Edit::EncoderCreate {
             profile_id: EncoderProfileId::new("enc_rec"),
@@ -2054,6 +2062,21 @@ pub(crate) fn actions() -> Vec<Action> {
             scene_id: None,
         },
         Action::PreviewRequestKeyframe { channel: 1 },
+        Action::PreviewSetView {
+            channel: 1,
+            view: Some(SceneCamera::framing(CameraCanvas::DEFAULT)),
+        },
+        Action::PreviewSetView {
+            channel: 1,
+            view: None,
+        },
+        Action::CameraAttach {
+            source_id: SourceId::new("src_phone"),
+            audio_channels: 1,
+        },
+        Action::CameraDetach {
+            source_id: SourceId::new("src_phone"),
+        },
         Action::PreviewReport {
             view: "projector:program".into(),
             counts: crate::ViewCounts {
@@ -2083,7 +2106,7 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::StudioSetPreview {
             scene_id: SceneId::new("scn_1"),
         },
-        // Warming a scene ahead of a switch, and letting it go (ADR-0270).
+        // Warming a scene ahead of a switch, and letting it go (ADR-0288).
         Action::SceneWarm {
             scene_id: SceneId::new("scn_2"),
         },
@@ -2103,6 +2126,8 @@ pub(crate) fn actions() -> Vec<Action> {
             change: crate::RenderFeaturesChange {
                 shadows: Some(false),
                 volumetric_fog: Some(true),
+                model_post_antialiasing: Some(crate::PostAntialiasing::Fxaa),
+                model_temporal_history: Some(80),
                 ..crate::RenderFeaturesChange::default()
             },
         },
@@ -2829,6 +2854,7 @@ pub(crate) fn queries() -> Vec<Query> {
             scene_id: SceneId::new("scn_1"),
         },
         Query::JtunnelSenders,
+        Query::CastDevices,
         Query::FontList,
         Query::ValuesList { prefix: None },
         Query::ValuesList {
@@ -2933,6 +2959,7 @@ pub(crate) fn queries() -> Vec<Query> {
         Query::CollectionInfo,
         Query::YoutubeStats,
         Query::SourceSizes,
+        Query::FilterAssets,
         Query::VideoFrames {
             strip: FrameStrip {
                 count: 4,
@@ -3470,6 +3497,11 @@ fn color_kind() -> KindDescriptor {
                     "play": {"color": "cell", "blink_hz": 4.0},
                 }),
             ),
+            param(
+                "object_poses",
+                ParamType::ObjectPoses,
+                json!({"Door": {"offset": [0.0, 0.0, 40.0], "rotation": [0.0, 75.0, 0.0]}}),
+            ),
         ],
     }
 }
@@ -3944,6 +3976,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             ],
             rendering: Some(crate::RenderFeatures {
                 shadows: false,
+                model_post_antialiasing: crate::PostAntialiasing::Temporal,
                 ..crate::RenderFeatures::ALL
             }),
             show: Some(Box::new(crate::RunningShow {
@@ -4030,6 +4063,9 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             rev: Rev(12),
             video_mixes: mix_infos(),
         },
+        QueryResult::FilterAssets {
+            assets: filter_assets(),
+        },
         QueryResult::SourceSizes {
             sources: vec![
                 SourceSize {
@@ -4041,6 +4077,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    error: None,
+                    warning: None,
                 },
                 SourceSize {
                     source_id: SourceId::new("mic"),
@@ -4048,6 +4086,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    error: None,
+                    warning: None,
                 },
                 SourceSize {
                     source_id: SourceId::new("teapot"),
@@ -4069,6 +4109,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                             max: [0.55, 0.25, 0.7],
                         },
                     ],
+                    error: None,
+                    warning: None,
                 },
                 SourceSize {
                     source_id: SourceId::new("intro"),
@@ -4079,6 +4121,39 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: Some(12_480),
                     objects: Vec::new(),
+                    error: None,
+                    warning: None,
+                },
+                SourceSize {
+                    source_id: SourceId::new("ship"),
+                    size: None,
+                    depth: None,
+                    duration_ms: None,
+                    objects: Vec::new(),
+                    error: Some(
+                        "asset `models/ship.fbx` is not a model JStream can draw: it is an \
+                         FBX file, not glTF. The model source reads glTF 2.0 only: a .glb \
+                         file, or a .gltf file with its .bin and image files beside it. \
+                         Export or convert the model to .glb (most 3D tools, Blender among \
+                         them, export glTF 2.0)."
+                            .into(),
+                    ),
+                    warning: None,
+                },
+                SourceSize {
+                    source_id: SourceId::new("rig"),
+                    size: Some(PixelSize {
+                        width: 512,
+                        height: 512,
+                    }),
+                    depth: Some(512),
+                    duration_ms: None,
+                    objects: Vec::new(),
+                    error: None,
+                    warning: Some(
+                        "The file's morph targets are not drawn: JStream doesn't read them."
+                            .into(),
+                    ),
                 },
             ],
         },
@@ -4112,6 +4187,19 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
         QueryResult::JtunnelSenders {
             on: false,
             senders: Vec::new(),
+        },
+        QueryResult::CastDevices {
+            scanning: false,
+            devices: vec![crate::CastDeviceInfo {
+                id: "4f1e9c2a7b3d".into(),
+                remote_name: "Living Room TV".into(),
+                remote_model: "Chromecast".into(),
+                address: "192.168.1.40:8009".into(),
+            }],
+        },
+        QueryResult::CastDevices {
+            scanning: true,
+            devices: Vec::new(),
         },
         QueryResult::PtzList {
             cameras: vec![
@@ -4224,7 +4312,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             ],
         },
         QueryResult::PackList {
-            packs: vec![pack_info()],
+            packs: vec![pack_info(), broken_pack_info()],
         },
         QueryResult::ValuesList {
             values: vec![
@@ -4810,6 +4898,16 @@ pub(crate) fn events() -> Vec<Event> {
         });
     }
     events.push(Event::JtunnelSendersChanged {});
+    events.push(Event::CastDevicesChanged {});
+    events.push(Event::CameraKeyframe {
+        source_id: SourceId::new("src_phone"),
+        channel: 1,
+    });
+    events.push(Event::CameraDetached {
+        source_id: SourceId::new("src_phone"),
+        channel: 1,
+        reason: "another device took over this camera".into(),
+    });
     events.push(Event::EventsDropped { count: 1500 });
     events.push(Event::PluginStateChanged {
         plugin_id: PluginId::new("plg_1"),
@@ -4965,6 +5063,9 @@ pub(crate) fn events() -> Vec<Event> {
         })
         .collect(),
     });
+    events.push(Event::FilterAssetsChanged {
+        assets: filter_assets(),
+    });
     events.push(Event::YoutubeStats {
         stats: audience_stats(),
     });
@@ -4977,6 +5078,8 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        error: None,
+        warning: None,
     });
     events.push(Event::SourceSizeChanged {
         source_id: SourceId::new("window"),
@@ -4984,6 +5087,17 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        error: None,
+        warning: None,
+    });
+    events.push(Event::SourceSizeChanged {
+        source_id: SourceId::new("ship"),
+        size: None,
+        depth: None,
+        duration_ms: None,
+        objects: Vec::new(),
+        error: Some("asset `models/ship.glb` could not be read: no file is there (it may have been moved, renamed or deleted)".into()),
+        warning: None,
     });
     events.push(Event::SourceSizeChanged {
         source_id: SourceId::new("theme"),
@@ -4994,6 +5108,8 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: Some(184_000),
         objects: Vec::new(),
+        error: None,
+        warning: None,
     });
     events.push(Event::SourceSizeChanged {
         source_id: SourceId::new("teapot"),
@@ -5008,6 +5124,8 @@ pub(crate) fn events() -> Vec<Event> {
             min: [0.0, 0.0, 0.0],
             max: [1.0, 1.0, 1.0],
         }],
+        error: None,
+        warning: None,
     });
     events.push(Event::YoutubeStats {
         stats: AudienceStatsInfo {
@@ -5264,6 +5382,25 @@ pub(crate) fn server_messages() -> Vec<ServerMessage> {
             },
         }),
         ServerMessage::Response(Response {
+            id: RequestId::new("r17"),
+            result: CallResult::Action {
+                result: Some(ActionResult::CameraAttach {
+                    channel: 1,
+                    format: crate::CameraFormat::new(1280, 720, 30, 4000)
+                        .facing(crate::CameraFacing::Front),
+                }),
+            },
+        }),
+        ServerMessage::Response(Response {
+            id: RequestId::new("r18"),
+            result: CallResult::Action {
+                result: Some(ActionResult::CameraAttach {
+                    channel: 2,
+                    format: crate::CameraFormat::new(1920, 1080, 60, 8000).microphone(false),
+                }),
+            },
+        }),
+        ServerMessage::Response(Response {
             id: RequestId::new("r16"),
             result: CallResult::Action {
                 result: Some(ActionResult::SceneSwitchAndWatch {
@@ -5333,6 +5470,49 @@ fn pack_info() -> PackInfo {
         kinds: vec!["glow/ramp".into()],
         loaded: true,
         written_by: Some("claude-desktop".into()),
+        error: None,
+    }
+}
+
+/// The files the video filters read, as `filter.assets` reports them (protocol 0.205):
+/// one loaded, one loading and one that failed.
+fn filter_assets() -> Vec<FilterAsset> {
+    vec![
+        FilterAsset {
+            root: AssetRoot::Collection,
+            path: "luts/teal.cube".into(),
+            state: AssetLoad::Loaded,
+            error: None,
+        },
+        FilterAsset {
+            root: AssetRoot::Collection,
+            path: "luts/warm.png".into(),
+            state: AssetLoad::Loading,
+            error: None,
+        },
+        FilterAsset {
+            root: AssetRoot::Collection,
+            path: "masks/vignette.psd".into(),
+            state: AssetLoad::Failed,
+            error: Some(
+                "asset `masks/vignette.psd` could not be decoded as an image: unsupported format"
+                    .into(),
+            ),
+        },
+    ]
+}
+
+/// A pack folder whose latest load failed, as `pack.list` reports it (protocol 0.205).
+fn broken_pack_info() -> PackInfo {
+    PackInfo {
+        id: "warp".into(),
+        folder: "warp".into(),
+        kinds: Vec::new(),
+        loaded: false,
+        written_by: None,
+        error: Some(
+            "warp/effect.toml: line 3: expected a string for `name`, found a number".into(),
+        ),
     }
 }
 

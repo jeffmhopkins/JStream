@@ -19,6 +19,7 @@
 pub mod about;
 pub mod agents;
 pub mod app;
+pub mod automation;
 pub mod bindings;
 pub mod browse;
 pub mod canvas;
@@ -37,6 +38,7 @@ pub mod jtunnel;
 pub mod live_sources;
 pub mod mapping_index;
 pub mod menu;
+pub mod object_poses;
 pub mod pairing;
 pub mod panels;
 pub mod plugins;
@@ -45,6 +47,8 @@ pub mod projector;
 pub mod ptz_cameras;
 pub mod ptz_controllers;
 pub mod rendering;
+#[cfg(test)]
+mod saved_fields;
 pub mod screenshot;
 pub mod session;
 pub mod settings;

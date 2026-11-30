@@ -72,7 +72,11 @@ Contents:
   fits a line through the last 32: the slope is the clocks' drift, reported once 15 s of
   stream have arrived, and the line, lifted onto the lowest offset, is when a sample
   arrives with no jitter. Before then it uses the lowest offset seen.
-- `Playout`: one stream's jitter buffer, 64 frames preallocated. `push` takes a frame
+- `Playout`: one stream's jitter buffer, with room for its lead and 100 ms more in the
+  stream's own frames (at least 64, at most 4096), made when a stream starts or the lead
+  changes and never shrunk, so a running stream's frames allocate nothing (ADR-0276); a
+  deterministic soak checks that jitter inside the lead conceals nothing at every rate
+  and frame a sender sends. `push` takes a frame
   with its decoded samples and arrival time, telling a new stream, a repeat and a frame
   too late to play; `pop` gives back each frame when it is due (its jitter-free arrival
   plus the lead), in order, with its position, media-clock time, samples and events, a

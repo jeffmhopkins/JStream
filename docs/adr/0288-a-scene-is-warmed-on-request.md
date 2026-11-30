@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0270"
+id = "ADR-0288"
 title = "A scene is warmed on request, and says when it is ready"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0270: A scene is warmed on request, and says when it is ready
+# ADR-0288: A scene is warmed on request, and says when it is ready
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
@@ -36,7 +36,7 @@ script that runs a show by hand:
 
 <a id="decision"></a>
 ## Decision
-1. **`scene.warm` and `scene.cool`** (protocol 0.208) are actions, studio state like
+1. **`scene.warm` and `scene.cool`** (protocol 0.214) are actions, studio state like
    `studio.set_preview`: no `rev`, never undone, not saved. `scene.warm` keeps a scene
    warm past the count and the GPU-byte limit, as the upcoming scene is, until it goes on
    program, `scene.cool` lets it go, or it is deleted. In the warm order it comes after

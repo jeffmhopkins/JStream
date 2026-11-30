@@ -551,6 +551,15 @@ pub fn Inspector() -> impl IntoView {
     let linked = RwSignal::new(true);
     // The tab shown: the one last picked, here or in an earlier session.
     let tab = RwSignal::new(Tab::restore());
+    // An Automation row's Edit on a motion modifier asks for the Motion tab.
+    if let Some(motion) = use_context::<super::automation::ShowMotion>() {
+        Effect::new(move |seen: Option<()>| {
+            motion.0.track();
+            if seen.is_some() {
+                tab.set(Tab::Motion);
+            }
+        });
+    }
 
     // The Show panel's selection, when it names something in the open show: its page
     // comes first. Selecting a scene or an item elsewhere clears it.
@@ -592,8 +601,11 @@ pub fn Inspector() -> impl IntoView {
                 <div class="inspector">
                     <div class="inspector-top">
                         <ItemHeader item=item.clone() />
+                        {view! { <ItemSourceProblem item=item.clone() /> }.into_any()}
                         <TabStrip tab=tab scene=scene.clone() item=item.clone() />
                     </div>
+                    <super::automation::DrivenBy scene=scene.clone() item=item.clone() />
+                    <ObjectSection scene=scene.clone() item=item.clone() tab=tab />
                     <Placement scene=scene.clone() item=item.clone() linked=linked tab=tab />
                     <div class="tab-panel" role="tabpanel" aria-label="Motion"
                         hidden=move || tab.get() != Tab::Motion>
@@ -604,7 +616,8 @@ pub fn Inspector() -> impl IntoView {
             .into_any(),
             Shown::Scene(scene) => view! {
                 <div class="inspector">
-                    <SceneSections scene=scene />
+                    <SceneSections scene=scene.clone() />
+                    <super::automation::DrivenBy scene=scene />
                 </div>
             }
             .into_any(),
@@ -898,6 +911,54 @@ struct Head {
 /// The selected item's header (I1): its type icon, its name (in italics when its source
 /// is placed in other scenes too), its kind, "+N" for the others selected, its labels'
 /// chips, the tag button whose popover opens under the header, and the favourite star.
+/// Why the selected item's source shows nothing, or what of its file it leaves out, as
+/// the engine reports it (protocol 0.202): the file, what is wrong and what to do.
+#[component]
+fn ItemSourceProblem(item: ItemId) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    let source_id = Memo::new(move |_| {
+        studio
+            .collection
+            .with(|c| Some(c.as_ref()?.item(&item)?.1.source_id.clone()))
+    });
+    move || {
+        source_id
+            .get()
+            .map(|id| view! { <SourceProblemNote source_id=id /> })
+    }
+}
+
+/// A source's problem, as a note: a failure in the error colour, a partial load as a
+/// warning. Nothing while it has none.
+#[component]
+pub fn SourceProblemNote(
+    /// The source whose problem it shows.
+    source_id: SourceId,
+) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    move || {
+        studio
+            .problems
+            .with(|p| p.get(&source_id).cloned())
+            .map(|problem| match problem {
+                crate::store::SourceProblem::Failed(text) => view! {
+                    <p class="callout warn source-problem" role="alert">
+                        <Icon name="info" size=14 />
+                        <span><strong>"This source failed to load. "</strong>{text}</span>
+                    </p>
+                }
+                .into_any(),
+                crate::store::SourceProblem::Partial(text) => view! {
+                    <p class="callout source-problem" role="status">
+                        <Icon name="info" size=14 />
+                        <span>{text}</span>
+                    </p>
+                }
+                .into_any(),
+            })
+    }
+}
+
 #[component]
 fn ItemHeader(item: ItemId) -> impl IntoView {
     let studio = expect_context::<Studio>();
@@ -1017,6 +1078,118 @@ fn ItemHeader(item: ItemId) -> impl IntoView {
     }
 }
 
+/// The object of a model item picked in the Sources panel (ADR-0268), on the Transform
+/// tab above the item's own fields: its name, its position (an offset in the model's
+/// pixels) and its tilt, turn and roll about its centre, each a field that follows a drag
+/// live and commits one `source.set_settings` of the model's `object_poses`, Reset,
+/// which puts it back where the file has it, and Whole model, which goes back to the
+/// item.
+#[component]
+fn ObjectSection(scene: SceneId, item: ItemId, tab: RwSignal<Tab>) -> impl IntoView {
+    use crate::object_poses::{Field, Pose, edit, pose_of};
+    let studio = expect_context::<Studio>();
+    let session = expect_context::<SessionContext>();
+    let drag = FieldDrag::new(scene, studio, session);
+    let picked = {
+        let item = item.clone();
+        Memo::new(move |_| {
+            studio
+                .picked_object()
+                .filter(|(picked, _)| *picked == item)
+                .map(|(_, name)| name)
+        })
+    };
+    // The model's source and its settings, as the collection has them now.
+    let source = Memo::new(move |_| {
+        studio.collection.with(|c| {
+            let c = c.as_ref()?;
+            let (_, placed) = c.item(&item)?;
+            let source = c.source(&placed.source_id)?;
+            Some((source.source_id.clone(), source.settings.clone()))
+        })
+    });
+    let pose = Memo::new(move |_| {
+        let name = picked.get()?;
+        source.with(|s| s.as_ref().map(|(_, settings)| pose_of(settings, &name)))
+    });
+    let edit_for = move |pose: Pose| {
+        let name = picked.get_untracked()?;
+        let (source_id, settings) = source.get_untracked()?;
+        Some(edit(source_id, &settings, &name, pose))
+    };
+    let field = move |which: Field, label: &'static str| {
+        let value = Signal::derive(move || pose.get().map(|p| f64::from(p.get(which))));
+        let next = move |v: f64, live: bool| {
+            let now = pose.get_untracked()?;
+            let moved = now.with(which, to_f32(v));
+            (live || moved != now).then_some(moved)
+        };
+        let commit = move |v: f64| {
+            next(v, false)
+                .and_then(edit_for)
+                .map(|edit| drag.send(edit))
+                .is_some()
+        };
+        let live =
+            move |scrubbing| drag.follow(scrubbing, move |v| next(v, true).and_then(edit_for));
+        let (unit, step, decimals, limit) = match which {
+            Field::Offset(_) => ("px", 1.0, 1, jstream_protocol::MAX_OBJECT_OFFSET),
+            Field::Rotation(_) => ("°", 0.5, 1, 360.0),
+        };
+        view! {
+            <NumberField label inline=true unit value step decimals min=-limit max=limit
+                send=commit live=live />
+        }
+    };
+    let reset = move |_| {
+        if let Some(edit) = edit_for(Pose::default())
+            && let Some(s) = session.get()
+        {
+            studio.apply(&s, vec![edit]);
+        }
+    };
+    let whole = move |_| studio.selected_object.set(None);
+    view! {
+        <Show when=move || picked.with(Option::is_some) && tab.get() == Tab::Transform>
+            <Fold title="Object" open=true>
+                <div class="note-field">
+                    <span>"Name"</span>
+                    <span>{move || picked.get().unwrap_or_default()}</span>
+                </div>
+                <AxisRow label="Position">
+                    {field(Field::Offset(0), "X")}
+                    {field(Field::Offset(1), "Y")}
+                    {field(Field::Offset(2), "Z")}
+                </AxisRow>
+                <AxisRow label="Rotation">
+                    {field(Field::Rotation(0), "Tilt")}
+                    {field(Field::Rotation(1), "Turn")}
+                    {field(Field::Rotation(2), "Roll")}
+                </AxisRow>
+                <div class="show-actions">
+                    <button
+                        type="button"
+                        class="sm"
+                        title="Put the object back where the model's file has it"
+                        disabled=move || pose.get().is_none_or(|p| p.is_rest())
+                        on:click=reset
+                    >
+                        "Reset"
+                    </button>
+                    <button
+                        type="button"
+                        class="sm"
+                        title="Select the whole model again"
+                        on:click=whole
+                    >
+                        "Whole model"
+                    </button>
+                </div>
+            </Fold>
+        </Show>
+    }
+}
+
 /// The item's Transform tab (its box, 3D, crop and blending) and Behaviour tab (its
 /// scene switches and hotkeys). Both stay mounted while another tab shows, so a field
 /// keeps what is typed in it.
@@ -1065,11 +1238,13 @@ impl FieldDrag {
         }
     }
 
-    /// Shows `edit`'s value on output, opening the gesture with the first.
+    /// Shows `edit`'s value on output, opening the gesture with the first: a box's
+    /// geometry or crop, or a source's live setting (a model's object pose, ADR-0268).
     fn show(self, edit: &Edit) {
-        let Some((placed, crops)) = live_values(edit) else {
+        let values = live_values(edit);
+        if values.is_none() && !matches!(edit, Edit::SourceSetSettings { .. }) {
             return;
-        };
+        }
         if self.live.with_value(Option::is_none) {
             let Some(open) = self.session.get() else {
                 return;
@@ -1081,10 +1256,10 @@ impl FieldDrag {
             });
             self.live.set_value(Some(live));
         }
-        self.live.with_value(|live| {
-            if let Some(live) = live {
-                live.show(placed, crops);
-            }
+        self.live.with_value(|live| match (live, values) {
+            (Some(live), Some((placed, crops))) => live.show(placed, crops),
+            (Some(live), None) => live.show_edits(vec![edit.clone()]),
+            (None, _) => {}
         });
     }
 
@@ -1096,14 +1271,32 @@ impl FieldDrag {
             }
             return;
         };
+        let (studio, session) = (self.studio, self.session);
         let Some((placed, crops)) = live_values(&edit) else {
-            live.cancel();
-            if let Some(s) = self.session.get() {
-                self.studio.apply(&s, vec![edit]);
+            if !matches!(edit, Edit::SourceSetSettings { .. }) {
+                live.cancel();
+                if let Some(s) = self.session.get() {
+                    self.studio.apply(&s, vec![edit]);
+                }
+                return;
             }
+            // A setting followed live: its batch ends the gesture, so the drag is one
+            // undo step.
+            live.commit(move |_, gesture| {
+                let Some(open) = session.get() else { return };
+                leptos::task::spawn_local(async move {
+                    let result =
+                        model::commit_edits(&*open.control, vec![edit], gesture.clone()).await;
+                    if let Err(error) = result {
+                        studio.problem.set(Some(error.to_string()));
+                        if let Some(gesture) = gesture {
+                            let _cancelled = model::live_cancel(&*open.control, gesture).await;
+                        }
+                    }
+                });
+            });
             return;
         };
-        let (studio, session) = (self.studio, self.session);
         live.commit(move |scene_id, gesture| {
             let Some(open) = session.get() else { return };
             leptos::task::spawn_local(async move {

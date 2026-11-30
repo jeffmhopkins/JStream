@@ -1,4 +1,4 @@
-//! Whether each warm scene is ready (ADR-0270): every source it draws has settled, and,
+//! Whether each warm scene is ready (ADR-0288): every source it draws has settled, and,
 //! with a GPU context the snapshot thread shares with the program stage, it has been
 //! drawn ahead there with what it draws now, so a switch to it waits for no shader.
 //!

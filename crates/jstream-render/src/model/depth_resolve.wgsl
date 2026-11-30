@@ -45,3 +45,20 @@ fn fs_multi(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     }
     return vec4<f32>(sum / f32(covered) / NEAR_W, 0.0, 0.0, 1.0);
 }
+
+// The scene depth a shared pass tested multisampled (ADR-0264), resolved into the
+// single-sampled depth the cards test: each texel the farthest of its samples, the
+// smallest `1 / w`. A card behind a model's soft edge then still draws over that edge's
+// texel, as it did before the shared pass was multisampled, rather than leaving a seam of
+// whatever the pass drew over (or nothing) between them. Inside a model every sample
+// agrees, so its depth is the one a single-sampled pass would have kept.
+@fragment
+fn fs_scene(@builtin(position) at: vec4<f32>) -> @builtin(frag_depth) f32 {
+    let texel = vec2<i32>(at.xy);
+    let count = textureNumSamples(multi);
+    var far = textureLoad(multi, texel, 0);
+    for (var s = 1u; s < count; s++) {
+        far = min(far, textureLoad(multi, texel, i32(s)));
+    }
+    return far;
+}

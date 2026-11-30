@@ -117,8 +117,10 @@ protocol's types (`Overrides`).
   resolution and a divisor of the base frame rate).
 - `Output`: an ID, an `OutputKind` (so far RTMP to a generic URL or to a YouTube
   broadcast by its ID, a recording into a folder, a new file each start, or to one MP4
-  file ([ADR-0262](../../docs/adr/0262-a-recording-output-records-into-a-folder.md)), or the virtual camera, which has
-  nothing to check), the encoder profile it uses, if not the default (a virtual
+  file ([ADR-0262](../../docs/adr/0262-a-recording-output-records-into-a-folder.md)), the virtual camera, which has
+  nothing to check, or a cast to a Google Cast device by its ID, with the name it had
+  when it was picked,
+  [ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)), the encoder profile it uses, if not the default (a virtual
   camera encodes nothing, so it ignores its profile), and the video mix it shows, if
   not the program (a virtual camera keeps the mix it names but shows the program). Whether it
   runs is the engine's runtime state, and its stream key is in the OS credential store,
@@ -292,8 +294,11 @@ that does not want to change the graph it has.
   whether the file can be written, is the engine's check at `output.start`. A folder
   recording's `path` (with `folder`, ADR-0262) is checked the same way, except that it
   may be empty (the engine's own recordings folder), end in a separator or be a drive's
-  root, and only a DOS device name is refused as its last segment. `output.set_target` on a recording or a virtual camera fails with
-  `invalid_argument` (neither has an RTMP target). `output.delete` is undone by `output.create` with its kind, and
+  root, and only a DOS device name is refused as its last segment. A cast's `device_id`
+  is rejected (field `kind.device_id`) when it is empty, and it and its
+  `remote_device_name` (field `kind.remote_device_name`, which may be empty) when over
+  128 bytes (`MAX_CAST_TEXT`) or with a control character. `output.set_target` on a recording, a virtual camera or a cast fails with
+  `invalid_argument` (none has an RTMP target). `output.delete` is undone by `output.create` with its kind, and
   `output.set_target` by the previous target. `output.set_path` (#1072) replaces a
   recording's path or folder, checked as in `output.create` by its own kind's rules, and fails with `invalid_argument` on
   any other output; it is undone by the previous path, and touches the output's target
@@ -636,7 +641,7 @@ change nothing.
 
 **The collection file** (`persist/`, [ARCH › Persistence](../../docs/ARCHITECTURE.md#persistence)):
 `Graph::to_collection_json` writes the collection as pretty JSON: `schema_version`
-(`SCHEMA_VERSION`, now 22), `rev`, the `canvas`, the `blending` space (ADR-0126,
+(`SCHEMA_VERSION`, now 25), `rev`, the `canvas`, the `blending` space (ADR-0126,
 `schema_version` 12, omitted at `srgb`), scenes in display order (a group with
 `role: "group"`, ADR-0024, and its `filters` as a source's, omitted while empty) with
 their items bottom first (each with its placement in
@@ -723,7 +728,9 @@ the engine's; this crate does no I/O.
   `keep_warm`, 15 to 16 a group's `share_space` and a scene's `camera_anchor`, 16 to
   17 a version 16 modifier that drives a source setting, 17 to 18 a scene's
   `reflections` in a version 17 file, and 18 to 19 a version 18 file's `value_bindings`
-  and a `width` or `height` modifier),
+  and a `width` or `height` modifier, and 24 to 25 gives a file with no audio-only source
+  the default microphone and desktop audio sources, which the engine recorded unseen
+  before version 25 ([ADR-0276](../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md))),
   and refuses unknown fields in the file's own objects, so a newer field is never
   silently dropped by the next save. Scene filters and item effects are added after
   every scene, item and source, so their references find what they name.

@@ -6,23 +6,29 @@
 //! same ID.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::de::{self, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
+use std::sync::Arc;
 
 /// Defines an opaque string ID newtype with the same API and wire form as the others.
+///
+/// The text is shared (`Arc<str>`), so cloning an ID costs a reference count, not an
+/// allocation: the engine builds keys from IDs many times a frame (one per model and
+/// layer it looks up), and each `String` clone was a heap allocation.
 macro_rules! opaque_id {
     ($(#[$meta:meta])* $name:ident) => {
         $(#[$meta])*
         #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        #[derive(Serialize, Deserialize, JsonSchema)]
-        #[serde(transparent)]
-        pub struct $name(String);
+        #[derive(JsonSchema)]
+        #[schemars(transparent)]
+        pub struct $name(#[schemars(with = "String")] Arc<str>);
 
         impl $name {
             /// Wraps a string. The protocol layer does not validate it; the engine
             /// rejects IDs it cannot use with `invalid_argument`.
             pub fn new(id: impl Into<String>) -> Self {
-                Self(id.into())
+                Self(Arc::from(id.into()))
             }
 
             /// The ID as a string slice.
@@ -45,10 +51,38 @@ macro_rules! opaque_id {
 
         impl From<String> for $name {
             fn from(id: String) -> Self {
-                Self(id)
+                Self(Arc::from(id))
+            }
+        }
+
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(&self.0)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                deserializer.deserialize_str(IdVisitor).map(Self)
             }
         }
     };
+}
+
+/// Reads an ID's text straight into its shared form: one allocation, not a `String`'s
+/// and then the `Arc`'s.
+struct IdVisitor;
+
+impl Visitor<'_> for IdVisitor {
+    type Value = Arc<str>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an ID string")
+    }
+
+    fn visit_str<E: de::Error>(self, id: &str) -> Result<Self::Value, E> {
+        Ok(Arc::from(id))
+    }
 }
 
 opaque_id!(
@@ -146,7 +180,7 @@ impl BusId {
 
     /// Whether this is the master bus's ID.
     pub fn is_master(&self) -> bool {
-        self.0 == MASTER_BUS
+        *self.0 == *MASTER_BUS
     }
 }
 
@@ -190,6 +224,19 @@ impl fmt::Display for Rev {
 #[cfg(test)]
 mod tests {
     use super::{Rev, SceneId};
+
+    #[test]
+    fn a_clone_shares_the_text() {
+        let id = SceneId::new("scn_main");
+        let copy = id.clone();
+        assert!(std::ptr::eq(id.as_str(), copy.as_str()));
+    }
+
+    #[test]
+    fn an_id_schema_is_a_string() {
+        let schema = serde_json::to_value(schemars::schema_for!(SceneId)).expect("schema");
+        assert_eq!(schema["type"], "string");
+    }
 
     #[test]
     fn ids_are_bare_strings_on_the_wire() {

@@ -30,6 +30,20 @@ pub(crate) struct Opened {
 
 /// WARP (Microsoft Basic Render Driver) access-violates, `0xc0000005`, when several
 /// tests create and drop Dx12 devices at once.
+/// The GPU memory the device's allocator holds for allocations whose name is `label`,
+/// in bytes, or `None` on a backend that reports none (`generate_allocator_report`).
+pub(crate) fn allocated(compositor: &Compositor, label: &str) -> Option<u64> {
+    let report = compositor.device().generate_allocator_report()?;
+    Some(
+        report
+            .allocations
+            .iter()
+            .filter(|allocation| allocation.name == label)
+            .map(|allocation| allocation.size)
+            .sum(),
+    )
+}
+
 pub(crate) fn open() -> Option<Opened> {
     let _lock = gpu_lock();
     match Compositor::open(OpenOptions::hardware()) {
@@ -1059,6 +1073,37 @@ fn render_into_refuses_a_bad_target() {
         opened.compositor.layer(0, 2),
         Err(RenderError::Invalid { what: "layer", .. })
     ));
+}
+
+/// A view depth (a light's shadow map, 2048 texels square in a scene) makes no backdrop
+/// and no scene depth at its size, since its pass reads neither: the backdrop only
+/// grows, so one made at a shadow map's size stayed after shadows went off (#1896).
+#[test]
+fn a_view_depth_leaves_the_scene_targets_at_the_canvas_size() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    compositor.set_blending(jstream_protocol::Blending::Srgb);
+    let scene = |side: u32| Scene {
+        canvas: FrameSize::new(side, side).expect("invariant: non-zero"),
+        background: Color::TRANSPARENT,
+        items: &[],
+    };
+    let colour = compositor.layer(8, 8).expect("layer");
+    compositor
+        .render_into(&scene(8), &colour)
+        .expect("a layer takes a scene");
+    let held = (compositor.backdrop_size(), compositor.held_scene_depths());
+    assert_eq!(held.0, Some((8, 8)), "an sRGB composite reads a backdrop");
+    let map = compositor.depth_layer(64, 64).expect("depth layer");
+    compositor
+        .render_view_depth(&scene(64), &map)
+        .expect("a depth layer takes a view depth");
+    assert_eq!(
+        (compositor.backdrop_size(), compositor.held_scene_depths()),
+        held
+    );
 }
 
 /// A depth layer has one channel, takes only the depth draws, and a colour layer takes
@@ -2435,6 +2480,15 @@ fn the_cache_counts_the_bytes_its_textures_take() {
     drop(cache.end_frame(compositor));
     // An Rgba16Float layer and an R16Float depth layer, 8 texels each.
     assert_eq!(cache.bytes(), 8 * 8 + 8 * 2);
+    let (mut textures, mut attached) = ([0; 3], [0; 3]);
+    cache.bytes_by(
+        |key| usize::from(*key == "depth"),
+        2,
+        &mut textures,
+        &mut attached,
+    );
+    assert_eq!(textures, [8 * 8, 8 * 2, 0], "by kind, none retired yet");
+    assert_eq!(attached, [0; 3], "nothing made for them");
     cache.begin_frame();
     drop(cache.end_frame(compositor));
     assert_eq!(
@@ -2448,4 +2502,140 @@ fn the_cache_counts_the_bytes_its_textures_take() {
         .expect("polled");
     drop(cache.reclaim());
     assert_eq!(cache.bytes(), 0);
+}
+
+/// A backdrop grown for a large canvas shrinks back once no draw has needed its size for
+/// `IDLE_TICKS` ticks, and is let go once no draw reads one at all (#1888). Before, it
+/// only grew, so one large draw that read it held its texels for good.
+#[test]
+fn a_backdrop_grown_for_a_large_draw_shrinks_once_idle() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let red = solid(compositor, 2, 2, [255, 0, 0, 255]);
+    let mut darken = item(&red, Placement::IDENTITY, Crop::NONE, 1.0);
+    darken.blend = crate::BlendMode::Darken;
+    let reads = [darken];
+    let plain = [item(&red, Placement::IDENTITY, Crop::NONE, 1.0)];
+    let idle = crate::compositor::IDLE_TICKS;
+
+    draw(compositor, 64, 32, Color::WHITE, &reads);
+    compositor.end_tick();
+    assert_eq!(compositor.backdrop_size(), Some((64, 32)));
+    // A smaller canvas reads it every tick: it stays while the large draw is recent,
+    // then shrinks to what those draws need.
+    for _ in 0..2 * idle {
+        let snapshot = draw(compositor, 16, 8, Color::WHITE, &reads);
+        near(&snapshot, 1, 1, [255, 0, 0, 255], 0);
+        compositor.end_tick();
+    }
+    assert_eq!(compositor.backdrop_size(), Some((16, 8)));
+    // Darken over white still shows the red after the backdrop was made again.
+    let snapshot = draw(compositor, 16, 8, Color::WHITE, &reads);
+    near(&snapshot, 1, 1, [255, 0, 0, 255], 0);
+    near(&snapshot, 5, 3, [255, 255, 255, 255], 0);
+    // Nothing reads it: it goes.
+    for _ in 0..2 * idle {
+        draw(compositor, 16, 8, Color::WHITE, &plain);
+        compositor.end_tick();
+    }
+    assert_eq!(compositor.backdrop_size(), None);
+}
+
+/// The device takes the engine's allocator hint (`jstream_platform::memory_hints`,
+/// ADR-0272, ADR-0277): textures share blocks of at most 16 MiB, and one larger than
+/// that gets memory of its own, given back when it is dropped, so it never leaves a
+/// block behind that smaller live textures pin. wgpu's `MemoryUsage` shares blocks of
+/// up to 64 MiB, and its default of 256 MiB.
+#[test]
+fn the_device_suballocates_from_bounded_blocks() {
+    const MIB: u64 = 1 << 20;
+    let Some(opened) = open() else {
+        return;
+    };
+    let device = opened.compositor.device();
+    let Some(before) = device.generate_allocator_report() else {
+        // A backend without a suballocator (Metal, GL) has nothing to check.
+        return;
+    };
+    // The hint holds a GPU's own memory to blocks of 16 MiB, and memory the CPU can see
+    // (all of lavapipe's) to 8 MiB. `MemoryUsage` would let them grow to 64 and 32 MiB,
+    // and wgpu's default to 256 and 64 MiB, so this bound tells them apart everywhere.
+    let limit = 16 * MIB;
+    let make = |side: u32| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("jstream-render-test-block"),
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+    };
+    // A hundred of 1 MiB, so the blocks grow to their largest, and one of 128 MiB.
+    let small: Vec<_> = (0..100).map(|_| make(512)).collect();
+    let large = make(8192);
+    let report = device.generate_allocator_report().expect("a report");
+    let largest_shared = report
+        .blocks
+        .iter()
+        .filter(|block| block.allocations.len() > 1)
+        .map(|block| block.size)
+        .max()
+        .unwrap_or(0);
+    assert!(
+        largest_shared <= limit,
+        "a shared block of {largest_shared} bytes"
+    );
+    let own = report
+        .blocks
+        .iter()
+        .filter(|block| {
+            report.allocations[block.allocations.clone()]
+                .iter()
+                .any(|a| a.size >= 128 * MIB)
+        })
+        .map(|block| block.allocations.len())
+        .collect::<Vec<_>>();
+    assert_eq!(own, [1], "the large texture has a block of its own");
+    drop(large);
+    drop(small);
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("polled");
+    let after = device.generate_allocator_report().expect("a report");
+    assert!(
+        after.total_reserved_bytes <= before.total_reserved_bytes + 64 * MIB,
+        "reserve {} after, {} before",
+        after.total_reserved_bytes,
+        before.total_reserved_bytes
+    );
+}
+
+#[test]
+fn allocations_sum_by_label_largest_first_with_the_rest_as_other() {
+    let a = |name: &str, mib: u64| wgpu::wgt::AllocationReport {
+        name: name.to_owned(),
+        offset: 0,
+        size: mib << 20,
+    };
+    let allocations = [
+        a("frame", 8),
+        a("model texture", 40),
+        a("frame", 8),
+        a("readback", 2),
+        a("uniforms", 1),
+    ];
+    assert_eq!(
+        crate::compositor::by_label(&allocations, 2),
+        "model texture=40×1, frame=16×2, other=3"
+    );
+    assert_eq!(crate::compositor::by_label(&[], 2), "");
 }

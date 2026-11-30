@@ -56,6 +56,9 @@ pub enum CaptureSpec {
     /// video-device ID is given, or the first one listed when `None`, opened in a format
     /// with what the [`DeviceFormatWant`] asks for.
     Device(Option<String>, DeviceFormatWant),
+    /// A device's camera fed over its protocol connection, for a `remote_camera`
+    /// source (ADR-0283): the engine's feed for the source it is captured for.
+    Remote,
 }
 
 /// What a `webcam` source asks of the format its device opens in: each part `None`

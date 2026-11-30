@@ -341,7 +341,7 @@ fn state(control: &dyn Control) -> Result<(Canvas, Vec<SourceInfo>), CliError> {
 
 /// Prints events as they arrive, flushing after each, until `count` have been printed.
 /// A stream that ends first means the engine went away: `Disconnected`.
-/// `scene warm <id> --wait` (ADR-0270): runs `scene.warm`, then returns once the scene
+/// `scene warm <id> --wait` (ADR-0288): runs `scene.warm`, then returns once the scene
 /// is ready. The events are followed before the call, so a `studio.warm_changed` that
 /// comes before `studio.get` answers is not missed. A scene that stops being warm, or
 /// that the GPU limit leaves cold, ends the wait with [`CliError::NotWarm`]. It waits as
@@ -658,7 +658,7 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
                     None => writeln!(out, "{label}: none (no scenes)")?,
                 }
             }
-            // The warm scenes, in order (ADR-0270): each with why, and whether it is ready.
+            // The warm scenes, in order (ADR-0288): each with why, and whether it is ready.
             for scene in warm {
                 writeln!(out, "warm: {}", warm_line(scene))?;
             }
@@ -666,6 +666,38 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
         QueryResult::SourceList { rev, sources } => {
             writeln!(out, "rev {rev}")?;
             write_sources(out, "", sources)?;
+        }
+        QueryResult::SourceSizes { sources } => {
+            for source in sources {
+                write!(out, "{}", source.source_id)?;
+                match source.size {
+                    Some(size) => write!(out, " {}x{}", size.width, size.height)?,
+                    None => write!(out, " no size")?,
+                }
+                writeln!(out)?;
+                if let Some(error) = &source.error {
+                    writeln!(out, "  FAILED: {error}")?;
+                }
+                if let Some(warning) = &source.warning {
+                    writeln!(out, "  warning: {warning}")?;
+                }
+            }
+        }
+        QueryResult::FilterAssets { assets } => {
+            if assets.is_empty() {
+                writeln!(out, "no filter reads a file")?;
+            }
+            for asset in assets {
+                let state = match asset.state {
+                    jstream_control::protocol::AssetLoad::Loading => "loading",
+                    jstream_control::protocol::AssetLoad::Loaded => "loaded",
+                    jstream_control::protocol::AssetLoad::Failed => "FAILED",
+                };
+                writeln!(out, "{} {state}", asset.path)?;
+                if let Some(error) = &asset.error {
+                    writeln!(out, "  {error}")?;
+                }
+            }
         }
         QueryResult::CaptureTargets { targets } => {
             if targets.is_empty() {

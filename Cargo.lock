@@ -361,6 +361,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "bevy_mikktspace"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bff34eb29ff4b8a8688bc7299f14fb6b597461ca80fec03ed7d22939ab33e48f"
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2863,6 +2869,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "jstream-cast"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "jstream-cli"
 version = "0.1.0-alpha.15"
 dependencies = [
@@ -2903,6 +2916,7 @@ dependencies = [
  "jstream-anim",
  "jstream-audio",
  "jstream-browser",
+ "jstream-cast",
  "jstream-control",
  "jstream-crash",
  "jstream-effects",
@@ -3064,6 +3078,7 @@ dependencies = [
 name = "jstream-media"
 version = "0.0.0"
 dependencies = [
+ "bevy_mikktspace",
  "thiserror 2.0.21",
 ]
 
@@ -3086,11 +3101,14 @@ dependencies = [
 name = "jstream-outputs"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.3",
+ "jstream-cast",
  "jstream-media",
  "jstream-mux",
  "rcgen",
  "rustls",
  "rustls-native-certs",
+ "serde_json",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -3221,6 +3239,7 @@ dependencies = [
 name = "jstream-render"
 version = "0.0.0"
 dependencies = [
+ "bytemuck",
  "criterion",
  "insta",
  "jstream-media",
@@ -3296,6 +3315,7 @@ dependencies = [
  "jstream-control",
  "jstream-protocol",
  "leptos",
+ "qrcode",
  "serde_json",
  "wasm-bindgen-futures",
  "web-sys",
@@ -4719,6 +4739,12 @@ dependencies = [
  "quote",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quick-error"
@@ -7523,8 +7549,6 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "30.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14c018fce9b6270aa203c2fdd56f3cce996713534bd757e4ea58c8560b121f14"
 dependencies = [
  "arrayvec",
  "bit-set 0.10.0",

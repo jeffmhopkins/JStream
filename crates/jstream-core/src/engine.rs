@@ -145,6 +145,13 @@ struct Shared {
     /// The 3D rendering switches' file (ADR-0170 decision 1), once the host names it.
     /// Taken before the collection lock, as the warm budget's file is.
     rendering_file: Mutex<Option<PathBuf>>,
+    /// The switches the `studio.set_rendering` changes held for a prime and not yet
+    /// applied will leave ([`Engine::held_rendering`]), and how many there are: a later
+    /// call is compared with them and queued behind them, so the calls apply in their
+    /// order. The lock is taken before the collection lock, and never by a change
+    /// applying.
+    rendering_held: Mutex<jstream_protocol::RenderFeatures>,
+    rendering_held_count: AtomicUsize,
     /// Folder recordings (ADR-0262): the engine's own recordings folder and the last
     /// recording's encoding, with its file. A leaf lock, taken alone or last.
     recordings: Mutex<crate::recordings::Recordings>,
@@ -161,6 +168,9 @@ struct Shared {
     youtube: Mutex<Option<Arc<Youtube>>>,
     /// The preview thread, which draws and encodes every session's preview streams.
     previews: PreviewHub,
+    /// What feeds each `remote_camera` source (ADR-0283). Its lock is its own, a leaf:
+    /// sessions ingest into it without the collection lock.
+    cameras: Arc<crate::cameras::Cameras>,
     /// When the engine started, the process CPU time and the idle heartbeat, for
     /// `stats.tick`'s load. Its lock is its own, never taken with the collection's.
     load: LoadMeter,
@@ -171,6 +181,9 @@ struct Shared {
     /// Where the engine's time goes, for `profile.get` (ADR-0103). Its locks are its
     /// own; only its source meters and plan totals are taken under the collection lock.
     profile: Profiler,
+    /// The Cast devices the latest scan found, and how to scan and open a cast
+    /// (ADR-0282). Its locks are its own.
+    casting: Arc<crate::cast::Casting>,
     /// What raises the render and mixer threads as each stage starts (ADR-0117 §8), once
     /// the host sets it. Its lock is its own, taken only as a stage launches.
     priority: Mutex<Option<Arc<dyn ThreadPriority>>>,
@@ -241,6 +254,19 @@ impl Default for Engine {
                     .set_midi(Arc::new(jstream_sources::MidiInputs::new()));
                 state.live.set_data(data.clone());
                 let profile = Profiler::new(frame_budget(), state.live.meters());
+                let cameras = Arc::new(crate::cameras::Cameras::new(
+                    Arc::clone(state.live.clock()) as Arc<dyn jstream_platform::MediaClock>,
+                ));
+                {
+                    let shared = shared.clone();
+                    cameras.set_emit(Arc::new(move |event: &Event| {
+                        if let Some(shared) = shared.upgrade() {
+                            let mut wake = Vec::new();
+                            lock(&shared.state).subscribers.emit(event, &mut wake);
+                            wake_all(wake);
+                        }
+                    }));
+                }
                 Shared {
                     state: Mutex::new(state),
                     snapshots: SnapshotWorker::new(Arc::clone(&gpu)),
@@ -256,14 +282,18 @@ impl Default for Engine {
                     recent: Mutex::new(None),
                     warm_file: Mutex::new(None),
                     rendering_file: Mutex::new(None),
+                    rendering_held: Mutex::default(),
+                    rendering_held_count: AtomicUsize::new(0),
                     recordings: Mutex::new(crate::recordings::Recordings::default()),
                     key_scope: Mutex::new(None),
                     audio_scopes,
                     youtube: Mutex::new(None),
                     previews: PreviewHub::default(),
+                    cameras,
                     load: LoadMeter::default(),
                     output_meters: Arc::default(),
                     profile,
+                    casting: Arc::new(crate::cast::Casting::new()),
                     priority: Mutex::new(None),
                     #[cfg(feature = "wasm-plugins")]
                     automation: crate::plugins::automation::Registry::default(),
@@ -477,7 +507,11 @@ impl Engine {
     /// stage then finds the pipelines a switch turned on draws with made, and its frame
     /// with them waits for no compile; the change shows a moment later instead (the
     /// time its shaders take). One that changes nothing, or a collection with no
-    /// program scene, applies at once. The call is audited when it answers.
+    /// program scene, applies at once, unless another is still held: each is compared
+    /// with the switches the held ones leave and queued behind them, so the calls apply
+    /// in their order. A held change waits for every prime queued before it, so one made
+    /// soon after another can take seconds to answer. The call is audited when it
+    /// answers.
     fn held_rendering(
         &self,
         change: jstream_protocol::RenderFeaturesChange,
@@ -486,28 +520,51 @@ impl Engine {
         request_id: &RequestId,
     ) -> SnapshotReply {
         let (reply, waiting) = snapshot::reply_pair();
-        let primed = {
-            let mut state = lock(&self.shared.state);
-            let features = state.live.filter_assets().features().with(&change);
-            let program = state.studio.program().cloned();
-            match program {
-                Some(scene_id) if features != state.live.filter_assets().features() => state
-                    .plan_scene_alone_with(&scene_id, Some(features))
-                    .map(|shot| (shot, state.live.now())),
-                _ => None,
-            }
-        };
+        let shared = Arc::clone(&self.shared);
         let engine = self.clone();
         let (client_id, request_id) = (client_id.clone(), request_id.clone());
         let finish = move || {
             engine.apply_rendering(&change);
+            // Counted down once applied: a call that finds none held compares with the
+            // switches in force, this change among them.
+            engine
+                .shared
+                .rendering_held_count
+                .fetch_sub(1, Ordering::SeqCst);
             let result = Ok(CallResult::action());
             engine.record(audit.finish(&client_id, &request_id, &result));
             reply.send(result);
         };
+        // Compared and queued under this lock, so the calls queue in the order they are
+        // compared in. A change counts itself down without it, so a job the queue drops
+        // at once (its thread gone) can run here.
+        let mut held = lock(&shared.rendering_held);
+        let waiting_ahead = shared.rendering_held_count.load(Ordering::SeqCst) > 0;
+        let primed = {
+            let mut state = lock(&shared.state);
+            let now = state.live.filter_assets().features();
+            let before = if waiting_ahead { *held } else { now };
+            let features = before.with(&change);
+            *held = features;
+            let program = state.studio.program().cloned();
+            match program {
+                Some(scene_id) if features != before => state
+                    .plan_scene_alone_with(&scene_id, Some(features))
+                    .map(|shot| Some((shot, state.live.now()))),
+                // Nothing to prime, but behind a change still held: it waits its turn.
+                _ if waiting_ahead => Some(None),
+                _ => None,
+            }
+        };
+        // Counted before it can run, so its own count down balances.
+        shared.rendering_held_count.fetch_add(1, Ordering::SeqCst);
         match primed {
-            Some((shot, at)) => self.shared.snapshots.prime_then(shot, at, Box::new(finish)),
-            None => finish(),
+            Some(Some((shot, at))) => shared.snapshots.prime_then(shot, at, Box::new(finish)),
+            Some(None) => shared.snapshots.then_in_turn(Box::new(finish)),
+            None => {
+                drop(held);
+                finish();
+            }
         }
         waiting
     }
@@ -1015,8 +1072,10 @@ impl Engine {
     /// is older, and checked as edits are, against this engine's kinds. When there is
     /// no file at `path`, it is created with the current collection, given the
     /// prototype's four sample labels if it has none
-    /// ([`Graph::with_sample_labels`](jstream_graph::Graph::with_sample_labels)), still
-    /// at its `rev`, so a path that can't be written fails here rather than at the first
+    /// ([`Graph::with_sample_labels`](jstream_graph::Graph::with_sample_labels)), the
+    /// default recording output and the default microphone and desktop audio sources
+    /// ([`Graph::with_default_audio`](jstream_graph::Graph::with_default_audio),
+    /// ADR-0276) when it has none of their kinds, still at its `rev`, so a path that can't be written fails here rather than at the first
     /// change.
     ///
     /// Every applied batch, undo and redo then replaces the file atomically before its
@@ -1055,7 +1114,9 @@ impl Engine {
                 .live
                 .set_collection_folder(opened.folder().map(Path::to_path_buf));
             state.live.sync(state.graph.state());
-            state.audio.sync(state.graph.state(), state.live.audio());
+            state
+                .audio
+                .sync(state.graph.state(), state.own_audio(state.graph.state()));
             state.camera_controls.sync(state.graph.state());
             state.route_audio();
             // The loaded collection is what the program mix draws now.
@@ -1169,7 +1230,10 @@ impl Engine {
             if fs_exists(&target) {
                 return Err(file_exists(path));
             }
-            empty.with_sample_labels().with_default_recording()
+            empty
+                .with_sample_labels()
+                .with_default_recording()
+                .with_default_audio()
         } else {
             CollectionFile::read(&target, empty).map_err(|err| ProtocolError::ActionFailed {
                 reason: err.to_string(),
@@ -1588,6 +1652,9 @@ impl Engine {
                 .set_media(Arc::clone(&backends.media), state.graph.state());
             state.forget = ForgetSources::spawn(Arc::clone(&backends.capture));
         }
+        // Device cameras decode what they're sent with the platform's decoder for
+        // received video (ADR-0283).
+        self.shared.cameras.set_codecs(Arc::clone(&backends.codecs));
         // A webcam or capture card opens once, shared by the program stage's capture of
         // it and the preview's.
         backends.video_devices = Arc::new(SharedVideoDevices::new(backends.video_devices));
@@ -1644,6 +1711,7 @@ impl Engine {
             clock: backends.clock.timebase(),
             stage: Some(stage),
             gpu: Arc::clone(&self.shared.gpu),
+            cameras: Arc::clone(&self.shared.cameras),
         };
         // Snapshots capture what they show the same way as the preview, on their own
         // thread (#1184). The stage opener is the preview's alone.
@@ -1680,12 +1748,13 @@ impl Engine {
         };
         // One waiting message stands for any number of changes (`Receiver::start`).
         let (changed, heard) = std::sync::mpsc::sync_channel(1);
-        let receiver = Arc::new(crate::jtunnel::Receiver::start(
+        let receiver = Arc::new(crate::jtunnel::Receiver::start_raised(
             setup,
             clock,
             midi.clone(),
             self.shared.data.clone(),
             Some(changed),
+            self.thread_priority(),
         )?);
         spawn_jtunnel_events(Arc::downgrade(&self.shared), heard);
         // Only a sender with "Use this sender's MIDI" on runs action bindings
@@ -1751,6 +1820,28 @@ impl Engine {
     pub fn jtunnel_stats(&self) -> Option<crate::jtunnel::JtunnelStats> {
         let wanted = lock(&self.shared.state).audio.wanted();
         wanted.jtunnel_receiver().map(|receiver| receiver.stats())
+    }
+
+    /// `cast.devices`: the Cast devices the latest scan found, starting one when due;
+    /// `cast.devices_changed` goes out when it ends (ADR-0282).
+    fn cast_devices(&self) -> QueryResult {
+        let shared = Arc::downgrade(&self.shared);
+        self.shared.casting.devices(move || {
+            let Some(shared) = shared.upgrade() else {
+                return;
+            };
+            let mut wake = Vec::new();
+            lock(&shared.state)
+                .subscribers
+                .emit(&Event::CastDevicesChanged {}, &mut wake);
+            wake_all(wake);
+        })
+    }
+
+    /// Replaces the Cast scan and opener with fakes.
+    #[cfg(test)]
+    pub(crate) fn replace_casting(&self, scan: crate::cast::ScanFn, open: crate::cast::OpenFn) {
+        self.shared.casting.replace(scan, open);
     }
 
     /// `jtunnel.senders`: the senders heard on the LAN, while the receiver is on.
@@ -1958,7 +2049,9 @@ impl Engine {
         drops::lock_ledger(&self.drops).remove(id);
     }
 
-    /// Sums every drop source and emits one `stats.tick` to every subscriber.
+    /// Sums every drop source and emits one `stats.tick` to every subscriber, and brings
+    /// `source.sizes` up to date (a `source.size_changed` for each source whose state
+    /// changed since the last plan, such as a page that didn't load).
     ///
     /// Totals are running sums since the engine started. `seq` starts at 1. The
     /// running pipeline calls this about once a second from its own sampler thread,
@@ -2673,6 +2766,13 @@ impl Engine {
             Ok(CallResult::Query {
                 result: self.jtunnel_senders(),
             })
+        } else if let Call::Query {
+            query: Query::CastDevices,
+        } = &call
+        {
+            Ok(CallResult::Query {
+                result: self.cast_devices(),
+            })
         } else if let Call::Query { query } = &call
             && let Some(result) = self.data_query(query)
         {
@@ -2727,10 +2827,16 @@ impl Engine {
                 action @ (Action::PreviewSubscribe { .. }
                 | Action::PreviewUnsubscribe { .. }
                 | Action::PreviewShow { .. }
+                | Action::PreviewSetView { .. }
                 | Action::PreviewRequestKeyframe { .. }),
         } = call
         {
             self.preview_action(previews, action)
+        } else if let Call::Action {
+            action: action @ (Action::CameraAttach { .. } | Action::CameraDetach { .. }),
+        } = call
+        {
+            self.camera_action(previews, action)
         } else if let Call::Action {
             action: Action::PreviewReport { view, counts },
         } = &call
@@ -2760,7 +2866,7 @@ impl Engine {
                 } else {
                     (Vec::new(), MediaTime::zero(jstream_media::Timebase::MILLIS))
                 };
-                // A warm scene it touched waits for a prime of its own (ADR-0270).
+                // A warm scene it touched waits for a prime of its own (ADR-0288).
                 state.sync_warm(&mut wake);
                 let ended = std::mem::take(&mut state.ended);
                 let name = if ended.is_empty() {
@@ -2950,8 +3056,9 @@ impl Engine {
         Ok(CallResult::Action { result: None })
     }
 
-    /// `preview.subscribe` and `preview.unsubscribe`, on the calling session's
-    /// previews. Nothing here holds the collection lock past reading `rev`.
+    /// `preview.subscribe`, `preview.unsubscribe`, `preview.show`, `preview.set_view` and
+    /// `preview.request_keyframe`, on the calling session's previews. Nothing here holds
+    /// the collection lock past reading `rev`.
     fn preview_action(
         &self,
         previews: &SessionPreviews,
@@ -3076,12 +3183,91 @@ impl Engine {
                 }
                 Ok(CallResult::Action { result: None })
             }
+            Action::PreviewSetView { channel, view } => {
+                previews.set_view(&self.shared.previews, channel, view)?;
+                Ok(CallResult::Action { result: None })
+            }
             Action::PreviewRequestKeyframe { channel } => {
                 previews.keyframe(&self.shared.previews, channel);
                 Ok(CallResult::Action { result: None })
             }
             other => Err(not_implemented(other.name())),
         }
+    }
+
+    /// `camera.attach` and `camera.detach` (ADR-0283): which session feeds a
+    /// `remote_camera` source. The collection lock is held only to read the source.
+    fn camera_action(
+        &self,
+        previews: &SessionPreviews,
+        action: Action,
+    ) -> Result<CallResult, ProtocolError> {
+        match action {
+            Action::CameraAttach {
+                source_id,
+                audio_channels,
+            } => {
+                if audio_channels > 2 {
+                    return Err(ProtocolError::invalid_argument(
+                        "audio_channels",
+                        "must be 0, 1 or 2",
+                    ));
+                }
+                let format = {
+                    let state = lock(&self.shared.state);
+                    let source = state.graph.state().source(&source_id).ok_or_else(|| {
+                        ProtocolError::NotFound {
+                            entity: EntityKind::Source,
+                            id: source_id.as_str().to_owned(),
+                        }
+                    })?;
+                    match source.kind() {
+                        jstream_protocol::SourceKind::Builtin { kind } => {
+                            jstream_sources::remote_camera_format(kind, source.settings())
+                        }
+                        _ => None,
+                    }
+                }
+                .ok_or_else(|| {
+                    ProtocolError::invalid_argument(
+                        "source_id",
+                        "a device camera feeds only a `remote_camera` source",
+                    )
+                })?;
+                let audio_channels = if format.microphone { audio_channels } else { 0 };
+                let channel =
+                    self.shared
+                        .cameras
+                        .attach(&previews.cameras, &source_id, audio_channels);
+                Ok(CallResult::Action {
+                    result: Some(ActionResult::CameraAttach { channel, format }),
+                })
+            }
+            Action::CameraDetach { source_id } => {
+                self.detach_camera(&previews.cameras, &source_id);
+                Ok(CallResult::Action { result: None })
+            }
+            other => Err(not_implemented(other.name())),
+        }
+    }
+
+    /// One of a session's camera frames (ADR-0283), outside any call: see
+    /// [`Cameras::ingest`](crate::cameras::Cameras::ingest).
+    pub(crate) fn ingest_camera(
+        &self,
+        session: &crate::cameras::SessionCameras,
+        frame: &jstream_protocol::BinaryFrame,
+    ) -> Result<(), ProtocolError> {
+        self.shared.cameras.ingest(session, frame)
+    }
+
+    /// Ends a session's feed of `source_id`, if it still feeds it.
+    pub(crate) fn detach_camera(
+        &self,
+        session: &crate::cameras::SessionCameras,
+        source_id: &SourceId,
+    ) {
+        self.shared.cameras.detach(session, source_id);
     }
 
     /// The key store, if the host gave one. The handle is cloned so the store is
@@ -3523,6 +3709,7 @@ impl Engine {
                 canvas_size(&state.graph),
                 state.graph.state().base_fps(),
             )
+            .with_cameras(Arc::clone(&self.shared.cameras))
         };
         let program = launch_program(self, parts)?;
         lock(&host.gate).set_program(&program);
@@ -3618,6 +3805,18 @@ impl Engine {
                         Err(reason) => return Err(ProtocolError::ActionFailed { reason }),
                     }
                 }
+                (Some(OwnTarget::Cast(device_id)), _, _) => {
+                    // Cast devices differ in what else they decode (ADR-0282 §3).
+                    if key.2.video.codec != jstream_protocol::VideoCodec::H264 {
+                        return Err(ProtocolError::ActionFailed {
+                            reason: "a cast plays H.264 only: pick an H.264 encoder profile".into(),
+                        });
+                    }
+                    Target::Cast {
+                        device_id,
+                        open: self.shared.casting.opener(),
+                    }
+                }
                 (Some(OwnTarget::Vcam(canvas)), _, _) => {
                     let sink = lock(&host.vcam).take();
                     let Some(sink) = sink else {
@@ -3670,6 +3869,7 @@ impl Engine {
                     canvas_size(&state.graph),
                     state.graph.state().base_fps(),
                 )
+                .with_cameras(Arc::clone(&self.shared.cameras))
             };
             let generation = host.next_generation.fetch_add(1, Ordering::Relaxed);
             gate.pending = Some(Pending {
@@ -4050,7 +4250,7 @@ impl Engine {
         for shot in shots {
             self.shared.snapshots.prime(shot, now);
         }
-        // And the warm scenes' own, which say when each is ready (ADR-0270).
+        // And the warm scenes' own, which say when each is ready (ADR-0288).
         flush_warm(&self.shared);
     }
 
@@ -4342,6 +4542,37 @@ impl Engine {
         self.shared.replan_and_sync();
     }
 
+    /// A `studio.set_rendering` as it is with a GPU context to share
+    /// ([`Self::held_rendering`]), whether or not this engine has one.
+    #[cfg(test)]
+    pub(crate) fn set_rendering_held(
+        &self,
+        change: jstream_protocol::RenderFeaturesChange,
+    ) -> SnapshotReply {
+        let client_id = ClientId::new("test");
+        let call = Call::Action {
+            action: Action::StudioSetRendering { change },
+        };
+        let audit = self.audit_context(&client_id, &call);
+        self.held_rendering(change, audit, &client_id, &RequestId::new("held"))
+    }
+
+    /// The 3D rendering switches in force.
+    #[cfg(test)]
+    pub(crate) fn rendering_features(&self) -> jstream_protocol::RenderFeatures {
+        lock(&self.shared.state).live.filter_assets().features()
+    }
+
+    /// Holds the snapshot thread's primes until the returned sender is dropped or sent to.
+    #[cfg(test)]
+    pub(crate) fn hold_primes(&self) -> mpsc::Sender<()> {
+        let (go, wait) = mpsc::channel::<()>();
+        self.shared.snapshots.then_in_turn(Box::new(move || {
+            let _ = wait.recv();
+        }));
+        go
+    }
+
     /// The scenes a call would prime now ([`State::take_primes`]), taken.
     #[cfg(test)]
     pub(crate) fn take_primes(&self) -> Vec<SceneId> {
@@ -4392,6 +4623,23 @@ fn rendering_refusal(change: &jstream_protocol::RenderFeaturesChange) -> Option<
             format!(
                 "the engine lowers 3D models to no less than {:?} percent, not {percent}",
                 jstream_protocol::MODEL_RESOLUTION_RANGE
+            ),
+        ));
+    }
+    if change.model_post_antialiasing == Some(jstream_protocol::PostAntialiasing::Unknown) {
+        return Some(ProtocolError::invalid_argument(
+            "model_post_antialiasing",
+            "3D models are smoothed with off, fxaa or temporal".to_owned(),
+        ));
+    }
+    if let Some(percent) = change.model_temporal_history
+        && !jstream_protocol::TEMPORAL_HISTORY.contains(&percent)
+    {
+        return Some(ProtocolError::invalid_argument(
+            "model_temporal_history",
+            format!(
+                "the temporal pass keeps {:?} percent of its history, not {percent}",
+                jstream_protocol::TEMPORAL_HISTORY
             ),
         ));
     }
@@ -4563,13 +4811,20 @@ impl Drop for SettleOnDrop<'_> {
 /// output with no mix, or one the host declared, gets the program at the program
 /// stage's size and base rate; one with no profile the engine's default, or a recording
 /// with none `fallback`, the last recording's encoding (ADR-0262).
-fn encode_key(graph: &Graph, output_id: &OutputId, fallback: EncoderProfile) -> EncodeKey {
+pub(crate) fn encode_key(
+    graph: &Graph,
+    output_id: &OutputId,
+    fallback: EncoderProfile,
+) -> EncodeKey {
     let state = graph.state();
     let output = state.output(output_id);
     let profile_id = output.and_then(|output| output.encoder_profile()).cloned();
     let recording = output.is_some_and(|output| matches!(output.kind(), OutputKind::Record { .. }));
+    let casting = output.is_some_and(|output| matches!(output.kind(), OutputKind::Cast { .. }));
     let profile = if recording && profile_id.is_none() {
         fallback
+    } else if casting && profile_id.is_none() {
+        crate::cast::DEFAULT_PROFILE
     } else {
         state
             .encoding_of(output_id)
@@ -4616,6 +4871,8 @@ enum OwnTarget {
     RecordInto(String),
     /// The virtual camera, at the canvas size.
     Vcam(FrameSize),
+    /// A cast to the device with this ID (ADR-0282).
+    Cast(String),
 }
 
 /// The collection's canvas, width and height.
@@ -4639,6 +4896,7 @@ fn own_target(graph: &Graph, output_id: &OutputId) -> Option<OwnTarget> {
             container: RecordContainer::Mp4,
             folder: true,
         } => Some(OwnTarget::RecordInto(path.clone())),
+        OutputKind::Cast { device_id, .. } => Some(OwnTarget::Cast(device_id.clone())),
         OutputKind::VirtualCam => {
             let canvas = graph.state().canvas();
             // The graph keeps both sides above zero, so this always succeeds.
@@ -4671,6 +4929,11 @@ enum Target {
     /// A folder recording (ADR-0262): a new file in this folder, named when it opens.
     RecordInto(PathBuf),
     Vcam(VcamOut, FrameSize),
+    /// A cast: the device is found and the cast opened when it opens.
+    Cast {
+        device_id: String,
+        open: crate::cast::OpenFn,
+    },
     /// A `youtube` output: the ingest is read from the Live API when it opens.
     YouTube {
         broadcast_id: String,
@@ -4724,6 +4987,8 @@ impl Target {
                 Ok((Opened::Muxed(Destination::Record(path)), None))
             }
             Target::Vcam(vcam, canvas) => Ok((Opened::Vcam(vcam, canvas), None)),
+            Target::Cast { device_id, open } => open(&device_id, "JStream")
+                .map(|dest| (Opened::Muxed(Destination::Cast(dest)), None)),
             Target::YouTube {
                 broadcast_id,
                 youtube,
@@ -4977,7 +5242,7 @@ fn set_gpu(shared: &Shared, context: Option<&GpuContext>) {
     flush_warm(shared);
 }
 
-/// The warm scenes' primes and the time they were planned at (ADR-0270).
+/// The warm scenes' primes and the time they were planned at (ADR-0288).
 type WarmPrimes = (
     Vec<(SceneId, crate::warm_ready::Print, snapshot::Shot)>,
     MediaTime,
@@ -4985,7 +5250,7 @@ type WarmPrimes = (
 
 /// Queues the primes the warm scenes asked for ([`State::sync_warm`]) on the snapshot
 /// thread, with the collection lock released: each says when it is drawn, and its
-/// scene may then be ready (ADR-0270).
+/// scene may then be ready (ADR-0288).
 fn flush_warm(shared: &Shared) {
     let (primes, weak) = {
         let mut state = lock(&shared.state);
@@ -5035,6 +5300,10 @@ fn emit_sampled(shared: &Shared, ledger: &Mutex<DropLedger>) {
         let mut state = lock(&shared.state);
         let load = shared.load.load(state.render.drawn(), cpu);
         state.emit_stats(sampled, load, outputs, &mut wake);
+        // A running source can stop showing with no plan to notice (a page that didn't
+        // load, a file that stopped decoding: `Source::failure`), so each tick also
+        // brings `source.sizes` up to date. Sends nothing when nothing changed.
+        state.sync_sizes(&mut wake);
     }
     for waker in wake {
         waker.wake();
@@ -5178,7 +5447,7 @@ struct WarmLimit<'a> {
     preview: Option<&'a SceneId>,
     /// The scene a show runs to next, which no limit leaves cold either.
     upcoming: Option<&'a SceneId>,
-    /// The scenes `scene.warm` warmed, which no limit leaves cold (ADR-0270).
+    /// The scenes `scene.warm` warmed, which no limit leaves cold (ADR-0288).
     requested: &'a [SceneId],
     /// The frames stored with `set_source_frame`.
     frames: &'a BTreeMap<SourceId, Frame>,
@@ -5529,7 +5798,7 @@ struct State {
     /// Scenes a batch, undo or redo made or gave new items or effects, which the call
     /// primes once this lock is released ([`State::take_primes`]).
     to_prime: BTreeSet<SceneId>,
-    /// Whether each warm scene is ready (ADR-0270), and the primes it asks for, which
+    /// Whether each warm scene is ready (ADR-0288), and the primes it asks for, which
     /// are queued once this lock is released ([`flush_warm`]).
     warm_ready: crate::warm_ready::WarmReady,
     /// While a timeline's cue runs, its exact time on the animation clock, which a
@@ -5618,6 +5887,12 @@ struct State {
     /// Each source's length in milliseconds as `source.size_changed` last announced it,
     /// for a source with a known length (a `media` file): runtime state like `sizes`.
     durations: BTreeMap<SourceId, u64>,
+    /// Each source's failure or warning as `source.size_changed` last announced it
+    /// (protocol 0.202), for a source that has one: runtime state like `sizes`.
+    problems: BTreeMap<SourceId, crate::live::Problem>,
+    /// Every file a video filter reads and how its load went, as `filter.assets`
+    /// reports it and `filter.assets_changed` last announced it (protocol 0.205).
+    filter_assets: Vec<jstream_protocol::FilterAsset>,
     /// The size of each capture the program stage runs, as its render thread reports
     /// it: what a `display`, `window` or `webcam` source's size comes from.
     capture_sizes: BTreeMap<CaptureKey, FrameSize>,
@@ -5880,6 +6155,27 @@ impl State {
     /// (unless the same edits made a new source under its id), live values on a deleted
     /// item and live settings of a deleted source go, `state.changed` is emitted, and the
     /// program scene is reconciled (ADR-0030).
+    /// The sound of every source that has its own, by source: the running sources'
+    /// (a page's, LiveSources::audio) and each `remote_camera` source's feed in `state`
+    /// (ADR-0283), whether or not a device feeds it yet.
+    fn own_audio(
+        &self,
+        state: &jstream_graph::State,
+    ) -> BTreeMap<SourceId, Arc<dyn jstream_sources::SourceAudio>> {
+        let mut own = self.live.audio();
+        if let Some(shared) = self.shared.upgrade() {
+            for source in state.sources() {
+                if matches!(source.kind(), jstream_protocol::SourceKind::Builtin { kind } if kind == jstream_sources::REMOTE_CAMERA)
+                {
+                    let sound: Arc<dyn jstream_sources::SourceAudio> =
+                        shared.cameras.sound(source.id());
+                    own.insert(source.id().clone(), sound);
+                }
+            }
+        }
+        own
+    }
+
     fn changed(
         &mut self,
         client_id: &ClientId,
@@ -5900,7 +6196,8 @@ impl State {
         {
             let drawn = self.shown.as_ref().unwrap_or(&self.graph);
             self.live.sync(drawn.state());
-            self.audio.sync(drawn.state(), self.live.audio());
+            self.audio
+                .sync(drawn.state(), self.own_audio(drawn.state()));
             self.camera_controls.sync(drawn.state());
         }
         for edit in edits {
@@ -5924,6 +6221,12 @@ impl State {
                 // runs, stops when the render thread takes the next snapshot.
                 if let Some(forget) = &self.forget {
                     forget.forget(source_id.clone());
+                }
+                // A device feeding it as a camera hears that it's gone (ADR-0283).
+                if let Some(shared) = self.shared.upgrade()
+                    && let Some(event) = shared.cameras.forget(source_id)
+                {
+                    self.subscribers.emit(&event, wake);
                 }
             }
         }
@@ -7072,11 +7375,10 @@ impl State {
                     encoder: None,
                     encoder_sessions: 0,
                     hardware_sessions: 0,
-                    cleartext: self
-                        .graph
-                        .state()
-                        .output(output_id)
-                        .is_some_and(|output| output.kind().sends_key_in_cleartext()),
+                    cleartext: self.graph.state().output(output_id).is_some_and(|output| {
+                        output.kind().sends_key_in_cleartext()
+                            || output.kind().sends_media_in_cleartext()
+                    }),
                     recording_file: None,
                     recordings_folder: None,
                 },
@@ -7141,6 +7443,9 @@ impl State {
                 Query::ValuesList { prefix } => QueryResult::ValuesList {
                     values: self.values.list(prefix.as_deref()),
                 },
+                Query::FilterAssets => QueryResult::FilterAssets {
+                    assets: self.filter_assets.clone(),
+                },
                 Query::SourceSizes => QueryResult::SourceSizes {
                     sources: self
                         .graph
@@ -7148,6 +7453,7 @@ impl State {
                         .sources()
                         .map(|source| {
                             let known = self.sizes.get(source.id());
+                            let problem = self.problems.get(source.id());
                             SourceSize {
                                 source_id: source.id().clone(),
                                 size: known.map(|(size, _, _)| pixel_size(*size)),
@@ -7156,6 +7462,8 @@ impl State {
                                 objects: known
                                     .map(|(_, _, objects)| model_objects(objects))
                                     .unwrap_or_default(),
+                                error: problem.and_then(|p| p.error.clone()),
+                                warning: problem.and_then(|p| p.warning.clone()),
                             }
                         })
                         .collect(),
@@ -7651,7 +7959,7 @@ impl State {
         (transition::From::OnScreen(visuals.into()), shared)
     }
 
-    /// Follows the warm scenes' readiness (ADR-0270) after a plan or a change to them,
+    /// Follows the warm scenes' readiness (ADR-0288) after a plan or a change to them,
     /// and sends `studio.warm_changed` when what `studio.get` reports of them changed.
     /// The primes it asks for wait for [`flush_warm`].
     fn sync_warm(&mut self, wake: &mut Vec<Waker>) {
@@ -7734,12 +8042,16 @@ impl State {
             live,
             sizes,
             durations,
+            problems,
             capture_sizes,
             subscribers,
             ..
         } = self;
         let state = graph.state();
-        let mut emit = |source_id: &SourceId, known: Option<&Known>, duration_ms: Option<u64>| {
+        let mut emit = |source_id: &SourceId,
+                        known: Option<&Known>,
+                        duration_ms: Option<u64>,
+                        problem: &crate::live::Problem| {
             subscribers.emit(
                 &Event::SourceSizeChanged {
                     source_id: source_id.clone(),
@@ -7749,6 +8061,8 @@ impl State {
                     objects: known
                         .map(|(_, _, objects)| model_objects(objects))
                         .unwrap_or_default(),
+                    error: problem.error.clone(),
+                    warning: problem.warning.clone(),
                 },
                 wake,
             );
@@ -7756,13 +8070,15 @@ impl State {
         let gone: BTreeSet<SourceId> = sizes
             .keys()
             .chain(durations.keys())
+            .chain(problems.keys())
             .filter(|id| state.source(id).is_none())
             .cloned()
             .collect();
         for source_id in &gone {
             sizes.remove(source_id);
             durations.remove(source_id);
-            emit(source_id, None, None);
+            problems.remove(source_id);
+            emit(source_id, None, None, &crate::live::Problem::default());
         }
         for source in state.sources() {
             let source_id = source.id();
@@ -7779,12 +8095,19 @@ impl State {
                 },
             };
             let duration_ms = live.duration_ms(source_id);
+            let problem = live.problem(source_id);
             if sizes.get(source_id) == now.as_ref()
                 && durations.get(source_id).copied() == duration_ms
+                && problems.get(source_id).cloned().unwrap_or_default() == problem
             {
                 continue;
             }
-            emit(source_id, now.as_ref(), duration_ms);
+            emit(source_id, now.as_ref(), duration_ms, &problem);
+            if problem == crate::live::Problem::default() {
+                problems.remove(source_id);
+            } else {
+                problems.insert(source_id.clone(), problem);
+            }
             match now {
                 Some(size) => sizes.insert(source_id.clone(), size),
                 None => sizes.remove(source_id),
@@ -7794,6 +8117,24 @@ impl State {
                 None => durations.remove(source_id),
             };
         }
+        self.sync_filter_assets(wake);
+    }
+
+    /// Brings `filter_assets` in line with the video filters' files now and sends a
+    /// `filter.assets_changed` when any started or finished loading, failed, or is no
+    /// longer read (protocol 0.205).
+    fn sync_filter_assets(&mut self, wake: &mut Vec<Waker>) {
+        let now = self.live.asset_states();
+        if now == self.filter_assets {
+            return;
+        }
+        self.filter_assets = now;
+        self.subscribers.emit(
+            &Event::FilterAssetsChanged {
+                assets: self.filter_assets.clone(),
+            },
+            wake,
+        );
     }
 
     /// `scene_id`'s scene planned alone now, as its preview stream plans it, with the open
@@ -7838,6 +8179,23 @@ impl State {
         Some(planning.shot)
     }
 
+    /// The scenes [`Self::to_prime`] holds, each planned alone as
+    /// [`Self::plan_every_scene`] plans them, with the scene each is, and the time:
+    /// none the program shows, since the stage draws it now anyway, and none that is gone.
+    fn take_primes(&mut self) -> (Vec<(SceneId, snapshot::Shot)>, MediaTime) {
+        let wanted = std::mem::take(&mut self.to_prime);
+        let program = self.studio.program().cloned();
+        let shots = wanted
+            .into_iter()
+            .filter(|scene_id| Some(scene_id) != program.as_ref())
+            .filter_map(|scene_id| {
+                let shot = self.plan_scene_alone(&scene_id)?;
+                Some((scene_id, shot))
+            })
+            .collect();
+        (shots, self.live.now())
+    }
+
     /// Every scene of the collection planned alone now, as [`Self::plan_scene_alone`]
     /// plans it, with the time they were planned at: what [`Engine::prime_scenes`] has
     /// drawn.
@@ -7846,7 +8204,7 @@ impl State {
     /// none the program shows, since the stage draws it now anyway, and none that is gone.
     fn take_primes(&mut self) -> (Vec<(SceneId, snapshot::Shot)>, MediaTime) {
         let mut wanted = std::mem::take(&mut self.to_prime);
-        // A warm scene waits for its own prime, which says when it is ready (ADR-0270):
+        // A warm scene waits for its own prime, which says when it is ready (ADR-0288):
         // touched, it asks for one at its next sync.
         wanted.retain(|scene_id| {
             let warm = self.warm_ready.tracks(scene_id);
@@ -9004,14 +9362,16 @@ impl LiveHost for Shared {
         let mut wake = Vec::new();
         if state.live.install(built) {
             // A source built with audio of its own is recorded from now on.
-            state.audio.sync(state.graph.state(), state.live.audio());
+            state
+                .audio
+                .sync(state.graph.state(), state.own_audio(state.graph.state()));
             state.publish_render();
             state.sync_sizes(&mut wake);
             state.feed_pages();
         }
         drop(guard);
         wake_all(wake);
-        // A warm scene whose sources have all settled now is drawn ahead (ADR-0270).
+        // A warm scene whose sources have all settled now is drawn ahead (ADR-0288).
         flush_warm(self);
     }
 
@@ -9024,6 +9384,9 @@ impl LiveHost for Shared {
                 state.publish_render();
                 state.sync_sizes(&mut wake);
                 state.feed_pages();
+            } else {
+                // A failed load changes no plan, but `filter.assets` reports it.
+                state.sync_filter_assets(&mut wake);
             }
         }
         wake_all(wake);

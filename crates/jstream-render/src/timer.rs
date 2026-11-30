@@ -38,6 +38,9 @@ pub(crate) struct PassTimer {
     slots: Vec<Slot>,
     /// Nanoseconds per timestamp tick.
     period: f64,
+    /// Whether a timestamp is a bare write rather than an empty compute pass
+    /// ([`crate::spans::stamps_without_pass`]).
+    bare: bool,
 }
 
 struct Slot {
@@ -86,6 +89,7 @@ impl PassTimer {
             resolve,
             slots,
             period: f64::from(queue.get_timestamp_period()),
+            bare: crate::spans::stamps_without_pass(device),
         })
     }
 
@@ -183,9 +187,14 @@ impl PassTimer {
         }
     }
 
-    /// Writes timestamp `which` (0 or 1) of slot `index` with an empty compute pass.
+    /// Writes timestamp `which` (0 or 1) of slot `index`: a bare write where the
+    /// device can, else an empty compute pass, which costs wgpu-core a pass's trackers.
     fn stamp(&self, encoder: &mut wgpu::CommandEncoder, index: usize, which: u32) {
         let at = u32::try_from(index).unwrap_or(0) * 2 + which;
+        if self.bare {
+            encoder.write_timestamp(&self.queries, at);
+            return;
+        }
         drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("jstream-render pass time"),
             timestamp_writes: Some(wgpu::ComputePassTimestampWrites {

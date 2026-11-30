@@ -39,7 +39,7 @@ use crate::panels::scenes::RenameField;
 use crate::panels::tree::{
     Filter, Reorder, SearchBar, Side, Star, Tool, ToolBar, dropped_at, indent,
 };
-use crate::store::{Collection, Studio, apply, plan_delete, plan_summary};
+use crate::store::{Collection, SourceProblem, Studio, apply, plan_delete, plan_summary};
 use jstream_control::protocol::{
     BusInfo, DeleteTarget, Edit, FilterId, FilterInfo, ItemId, LabelId, Reference, SceneId,
     SceneInfo, SceneRole, SourceId, SourceInfo, SourceKind,
@@ -252,13 +252,15 @@ impl Walk<'_> {
             filters.extend(item.effects.iter().cloned());
             let refs = scene_refs(collection, &filters);
             // A nested scene opens when asked; a row with only scene references starts
-            // open, as the prototype's does, and its caret folds it.
+            // open, as the prototype's does, and its caret folds it. Any other row opens
+            // when asked too: a model's objects (protocol 0.198). Its open state is part
+            // of the row's key, so a toggle draws the row again.
             let toggled = self.open.contains(&item.item_id);
             let open = kept
-                || if nests.is_some() {
-                    toggled
+                || if nests.is_none() && !refs.is_empty() {
+                    !toggled
                 } else {
-                    !refs.is_empty() && !toggled
+                    toggled
                 };
             out.push(Row {
                 item_id: item.item_id.clone(),
@@ -317,7 +319,8 @@ fn ref_row(studio: Studio, r: SceneRef, depth: usize) -> impl IntoView {
 
 /// One object of a model item's source (protocol 0.198): its name, under the model's
 /// row. The pointer over it shows that object's box on the canvas; a click selects the
-/// model's item. It has no tag, star or eye, and isn't dragged.
+/// model's item and the object (ADR-0268), which the Inspector and the canvas's gizmo
+/// then move and turn. It has no tag, star or eye, and isn't dragged.
 fn object_row(
     studio: Studio,
     (item_id, index): (ItemId, usize),
@@ -325,11 +328,15 @@ fn object_row(
     depth: usize,
 ) -> impl IntoView {
     let over = (item_id.clone(), index);
-    let select = item_id.clone();
-    let title = format!("Object “{name}” of this model");
+    let select = (item_id.clone(), name.clone());
+    let picked = (item_id.clone(), name.clone());
+    let is_picked = move || studio.picked_object().as_ref() == Some(&picked);
+    let title = format!("Object “{name}” of this model: select it to move and turn it");
     view! {
         <li
             class="row tree-row object-row"
+            class:selected=is_picked.clone()
+            aria-selected=move || if is_picked() { "true" } else { "false" }
             style:padding-left=indent(depth)
             data-tree-object=format!("{item_id}/{index}")
             on:pointerenter=move |_| studio.hovered_object.set(Some(over.clone()))
@@ -339,7 +346,7 @@ fn object_row(
             <button
                 class="row-main"
                 title=title
-                on:click=move |_| studio.select_items(vec![select.clone()])
+                on:click=move |_| studio.select_object(select.0.clone(), select.1.clone())
             >
                 <Icon name="cube" size=15 />
                 <span class="tree-label">{name}</span>
@@ -557,6 +564,15 @@ pub fn Sources() -> impl IntoView {
         }
     };
 
+    // Every driver in the collection (crate::automation), worked out once a change and
+    // shared by the rows' automation badges.
+    let drivers = Memo::new(move |_| {
+        studio.collection.with(|c| {
+            c.as_ref()
+                .map(crate::automation::drivers)
+                .unwrap_or_default()
+        })
+    });
     let row = move |row: Row| {
         let Row {
             item_id,
@@ -593,6 +609,31 @@ pub fn Sources() -> impl IntoView {
                 studio.collection.with(|c| {
                     let c = c.as_ref()?;
                     page_api_grant(c.source(&id)?, &c.buses)
+                })
+            }
+        };
+        // A source that failed to start, or shows its file only in part, says so on its
+        // row: the badge's tip is the engine's reason, which names the file. A component
+        // of its own, boxed, so the row's view stays small on the stack.
+        let problem_badge = {
+            let id = source_id.clone();
+            move || view! { <SourceProblemBadge source_id=id.clone() /> }.into_any()
+        };
+        // A badge while anything changes the item by itself: its motion, a mapping, a
+        // key, a sequence (crate::automation), listed in its tooltip.
+        let auto_badge = {
+            let id = item_id.clone();
+            let scene = row_scene.clone();
+            move || {
+                let all = drivers.read();
+                studio.collection.with(|c| {
+                    let c = c.as_ref()?;
+                    let lines: Vec<String> = crate::automation::of_item_among(&all, c, &scene, &id)
+                        .iter()
+                        .filter(|d| !matches!(d.origin, crate::automation::Origin::PageApi { .. }))
+                        .map(crate::automation::Driver::line)
+                        .collect();
+                    auto_tip(&lines)
                 })
             }
         };
@@ -850,11 +891,6 @@ pub fn Sources() -> impl IntoView {
                 .unwrap_or_default()
         });
         // Its caret opens them, or opens them with the scenes its filters use.
-        let open = if nests.is_none() && refs.is_empty() && !objects.is_empty() {
-            expanded.with_untracked(|shown| shown.contains(&item_id))
-        } else {
-            open
-        };
         let object_rows = open.then(|| {
             let item = item_id.clone();
             objects
@@ -926,6 +962,10 @@ pub fn Sources() -> impl IntoView {
                 <LabelChips labels=labels />
                 {move || page_badge().map(|tip| view! {
                     <span class="page-api-badge" title=tip.clone() aria-label=tip>"API"</span>
+                })}
+                {problem_badge}
+                {move || auto_badge().map(|tip| view! {
+                    <span class="auto-badge" title=tip.clone() aria-label=tip><Icon name="bolt" size=12 /></span>
                 })}
                 <button
                     type="button"
@@ -1188,6 +1228,12 @@ pub fn Sources() -> impl IntoView {
     }
 }
 
+/// The automation badge's tooltip: "Automated: " and each driver on its own line, or
+/// `None` when nothing drives the item.
+pub fn auto_tip(lines: &[String]) -> Option<String> {
+    (!lines.is_empty()).then(|| format!("Automated:\n{}", lines.join("\n")))
+}
+
 /// What a `browser` source's page is granted, as its Sources badge's tooltip ("Page API:
 /// clock, visibility, scenes, audio levels (Mic)"), or `None` while `page_api` is off
 /// (ADR-0124). It reads the settings as the engine does: each kind only while its own
@@ -1298,6 +1344,37 @@ fn step_trail(c: &Collection, trail: &mut Vec<SceneId>, from: Option<&SceneId>, 
         trail.push(from.clone());
     } else {
         trail.clear();
+    }
+}
+
+/// A source's "Failed" or "Partial" badge on its row, with the engine's reason as its tip
+/// (protocol 0.202). Nothing while the source has no problem.
+#[component]
+fn SourceProblemBadge(source_id: SourceId) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    move || {
+        studio
+            .problems
+            .with(|p| p.get(&source_id).cloned())
+            .map(|problem| {
+                let failed = matches!(problem, SourceProblem::Failed(_));
+                let tip = if failed {
+                    format!("Failed to load: {}", problem.text())
+                } else {
+                    problem.text().to_owned()
+                };
+                view! {
+                    <span
+                        class="source-problem-badge"
+                        class:failed=failed
+                        title=tip.clone()
+                        aria-label=tip
+                        role=failed.then_some("alert")
+                    >
+                        {if failed { "Failed" } else { "Partial" }}
+                    </span>
+                }
+            })
     }
 }
 
@@ -1513,6 +1590,20 @@ mod tests {
 
     fn rows_of(c: &Collection, scene: &str, open: &HashSet<ItemId>) -> Vec<super::Row> {
         rows(c, &SceneId::new(scene), open, false, &|_, _, _| true)
+    }
+
+    /// A plain item's row (a model's, whose caret shows its objects) opens when asked, and
+    /// its key changes with it, so the list draws it again (#1879's check on a real
+    /// model: the caret did nothing).
+    #[test]
+    fn a_plain_row_opens_when_asked_and_its_key_changes() {
+        let c = nested();
+        let shut = rows_of(&c, "main", &HashSet::new());
+        let cam = |rows: &[super::Row]| rows.iter().find(|r| r.item_id.as_str() == "cam").cloned();
+        let open = rows_of(&c, "main", &HashSet::from([ItemId::new("cam")]));
+        let (shut, open) = (cam(&shut).expect("a row"), cam(&open).expect("a row"));
+        assert!(!shut.open && open.open);
+        assert_ne!(shut.key(), open.key());
     }
 
     #[test]

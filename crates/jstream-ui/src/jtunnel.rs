@@ -27,6 +27,14 @@
 //!   DAW restarted on another port) asks the same way, and confirming moves it there.
 //!   An accepted one standing by has Make live. A name is the sender's own text, shown
 //!   as text. Listing a sender trusts it with nothing.
+//! - **In the Mixer** ([ADR-0276](../../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)):
+//!   the sender's audio is heard through a `network_audio` source, which follows the
+//!   live sender. The page names the collection's ones ([`jtunnel_sources`]), and while
+//!   there is none it offers **Add JTunnel audio to the Mixer**. Turning receiving on,
+//!   or accepting a sender, while receiving is on and the collection has none adds one
+//!   ([`add_source_edit`]), so audio that arrives is heard without a trip to Add
+//!   Source; deleting it is the person's choice, and it isn't added back until they
+//!   turn receiving on or accept a sender again.
 //! - **Statistics** (shown in a browser too): the receiver's `network` block of
 //!   `profile.get` (0.113), read every two seconds while the page is open. For each
 //!   sender it receives from, its sample rate, latency, lead and drift, and its frames
@@ -44,10 +52,11 @@
 
 use crate::app::SessionContext;
 use crate::host::{JtunnelSender, JtunnelSetting};
-use crate::store::Studio;
+use crate::store::{Collection, Studio};
 use jstream_control::Control;
 use jstream_control::protocol::{
-    Call, CallResult, JtunnelSenderInfo, NetworkInputProfile, NetworkProfile, Query, QueryResult,
+    Call, CallResult, Edit, JtunnelSenderInfo, NetworkInputProfile, NetworkProfile, Query,
+    QueryResult, SourceId, SourceKind,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -69,6 +78,41 @@ pub fn bound_input(input: &str) -> Option<String> {
 /// [`bound_input`] once it is known whether `input` is an accepted JTunnel sender.
 pub fn bound_input_of(input: &str, jtunnel: bool) -> Option<String> {
     (!jtunnel && !input.is_empty()).then(|| input.to_owned())
+}
+
+/// The built-in kind that records a JTunnel sender.
+pub const NETWORK_AUDIO: &str = "network_audio";
+
+/// The names of the collection's JTunnel audio sources (`network_audio`), in ID order.
+pub fn jtunnel_sources(collection: &Collection) -> Vec<String> {
+    collection
+        .sources
+        .iter()
+        .filter(|s| matches!(&s.kind, SourceKind::Builtin { kind } if kind == NETWORK_AUDIO))
+        .map(|s| s.name.clone())
+        .collect()
+}
+
+/// The edit that adds a JTunnel audio source with the ID `source_id`: a
+/// `network_audio` source with every setting at its default, so it records the live
+/// sender (an empty `sender`, ADR-0221) at the default latency, heard `always` on the
+/// master, as a new audio source is.
+pub fn add_source_edit(source_id: SourceId) -> Edit {
+    Edit::SourceCreate {
+        source_id,
+        name: "JTunnel audio".into(),
+        kind: SourceKind::Builtin {
+            kind: NETWORK_AUDIO.into(),
+        },
+        settings: Default::default(),
+        duplicated_from: None,
+    }
+}
+
+/// Whether a saved setting should bring a JTunnel audio source with it: receiving is on
+/// and a sender is accepted, so audio may arrive.
+pub fn wants_source(setting: &JtunnelSetting) -> bool {
+    setting.on && !setting.accepted.is_empty()
 }
 
 /// `jtunnel.senders`: whether the receiver runs, and the senders it heard.
@@ -224,7 +268,8 @@ impl Arrival {
 }
 
 /// What `sender`'s stream is doing: receiving while its played frames grew since the
-/// reading before, quiet once they stop.
+/// reading before, quiet once they stop. Fewer than before means the receiver started
+/// again, so its count did too: that is a fresh start, and counts as receiving.
 pub fn arrival(readings: &Readings, sender: &str) -> Arrival {
     let Some(now) = &readings.now else {
         return Arrival::Off;
@@ -241,7 +286,8 @@ pub fn arrival(readings: &Readings, sender: &str) -> Arrival {
     };
     match readings.before.as_ref().and_then(find) {
         _ if played == 0 => Arrival::Waiting,
-        Some(earlier) if played <= earlier => Arrival::Quiet,
+        // Fewer than before: the receiver started again, and its count with it.
+        Some(earlier) if played == earlier => Arrival::Quiet,
         _ => Arrival::Receiving,
     }
 }
@@ -452,13 +498,47 @@ pub fn JtunnelSettingView(
     let problem = RwSignal::new(None::<String>);
     let name = RwSignal::new(String::new());
     let address = RwSignal::new(String::new());
+    let session = use_context::<SessionContext>();
+    let studio = use_context::<Studio>();
+    // The collection's JTunnel audio sources, by name; `None` before it is read.
+    let sources = move || {
+        studio.and_then(|studio| studio.collection.with(|c| c.as_ref().map(jtunnel_sources)))
+    };
+    // Adds a JTunnel audio source unless the collection has one.
+    let add_source = move || {
+        let (Some(session), Some(studio)) = (session, studio) else {
+            return;
+        };
+        let Some(open) = session.get() else {
+            return;
+        };
+        let has = studio
+            .collection
+            .with_untracked(|c| c.as_ref().map(|c| !jtunnel_sources(c).is_empty()));
+        if has != Some(false) {
+            return;
+        }
+        let edit = add_source_edit(SourceId::new(studio.fresh_id(&open, "jtunnel")));
+        spawn_local(async move {
+            if let Err(error) = crate::store::apply(&open, vec![edit], None).await {
+                problem.try_set(Some(format!(
+                    "The JTunnel audio source could not be added: {error}"
+                )));
+            }
+        });
+    };
     let save = move |next: JtunnelSetting, added: bool| {
         let before = setting.get_untracked();
+        let brings = wants_source(&next) && !wants_source(&before)
+            || wants_source(&next) && next.accepted.len() > before.accepted.len();
         setting.set(next.clone());
         spawn_local(async move {
             match crate::host::set_jtunnel(&next).await {
                 None => {
                     problem.try_set(None);
+                    if brings {
+                        add_source();
+                    }
                     if added {
                         name.try_set(String::new());
                         address.try_set(String::new());
@@ -676,6 +756,26 @@ pub fn JtunnelSettingView(
                 </span>
             </label>
             {connection}
+            <div class="jtunnel-mixer" role="status">
+                {move || match sources() {
+                    None => ().into_any(),
+                    Some(names) if names.is_empty() => view! {
+                        <p class="settings-check-note">
+                            "No source plays JTunnel audio yet, so what a sender sends isn't heard."
+                        </p>
+                        <button type="button" on:click=move |_| add_source()>
+                            "Add JTunnel audio to the Mixer"
+                        </button>
+                    }
+                    .into_any(),
+                    Some(names) => view! {
+                        <p class="settings-check-note">
+                            {format!("Heard in the Mixer through {}.", names.join(", "))}
+                        </p>
+                    }
+                    .into_any(),
+                }}
+            </div>
         </section>
         <section class="prop-section jtunnel-setting" id="jtunnel-accepted">
             <h4 class="eyebrow">"Accepted senders"</h4>
@@ -775,8 +875,9 @@ pub fn JtunnelSettingView(
 
 #[cfg(test)]
 mod tests {
-    use super::with_sender;
+    use super::{NETWORK_AUDIO, add_source_edit, wants_source, with_sender};
     use crate::host::{JtunnelSender, JtunnelSetting};
+    use jstream_control::protocol::{Edit, SourceId, SourceKind};
 
     fn sender(name: &str, address: &str, state: bool) -> JtunnelSender {
         JtunnelSender {
@@ -785,6 +886,31 @@ mod tests {
             state,
             midi: false,
         }
+    }
+
+    /// Audio that may arrive brings a source to hear it through: receiving on with a
+    /// sender accepted. The source follows the live sender with every setting at its
+    /// default.
+    #[test]
+    fn receiving_from_a_sender_wants_a_jtunnel_audio_source() {
+        let mut setting = JtunnelSetting::default();
+        assert!(!wants_source(&setting));
+        setting
+            .accepted
+            .push(sender("daw", "192.168.1.20:5004", true));
+        assert!(!wants_source(&setting), "receiving is off");
+        setting.on = true;
+        assert!(wants_source(&setting));
+        setting.accepted.clear();
+        assert!(!wants_source(&setting), "no sender is accepted");
+        let edit = add_source_edit(SourceId::new("jtunnel-1"));
+        assert!(matches!(
+            edit,
+            Edit::SourceCreate { ref source_id, ref kind, ref settings, .. }
+                if source_id.as_str() == "jtunnel-1"
+                    && *kind == SourceKind::Builtin { kind: NETWORK_AUDIO.into() }
+                    && settings.is_empty()
+        ));
     }
 
     #[test]
@@ -910,6 +1036,13 @@ mod tests {
         assert_eq!(arrival(&readings, "Bitwig"), Arrival::Receiving);
         readings.push(Ok(Some(reading(vec![input("Bitwig", 100)]))));
         assert_eq!(arrival(&readings, "Bitwig"), Arrival::Quiet);
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 40)]))));
+        assert_eq!(
+            arrival(&readings, "Bitwig"),
+            Arrival::Receiving,
+            "a count that went down is a receiver that started again"
+        );
+        readings.push(Ok(Some(reading(vec![input("Bitwig", 40)]))));
         readings.push(Err("gone".into()));
         assert_eq!(readings.problem.as_deref(), Some("gone"));
         assert_eq!(

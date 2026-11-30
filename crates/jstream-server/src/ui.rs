@@ -51,7 +51,7 @@ Enter the control token as the password, or \
 <a href=\"/pair\">pair this browser</a> with a code from the host.</p>\n";
 
 /// The `Content-Security-Policy` of [`PAIR_LINK_PAGE`]: nothing loads, nothing runs.
-const PAIR_LINK_POLICY: &str =
+pub(crate) const PAIR_LINK_POLICY: &str =
     "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// The largest file served, in bytes. A UI bundle is a few MiB.
@@ -304,7 +304,7 @@ pub(crate) async fn handle(
 
 /// The answer to a UI path refused for a missing or refused credential: the `Basic`
 /// challenge, and on a TLS listener a page that links to the pairing page.
-fn challenge(tls: bool) -> Response {
+pub(crate) fn challenge(tls: bool) -> Response {
     if !tls {
         return (
             StatusCode::UNAUTHORIZED,

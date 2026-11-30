@@ -132,6 +132,7 @@ it sits one layer above it (L2). `jstream-mcp` is written against `dyn Control` 
 |---|---|---|---|
 | 0 | `jstream-types` | IDs, math (Vec/Mat/Transform3D), color, rational time, units | no |
 | 0 | `jstream-media` | Frame, packet and audio-buffer types, pixel formats, timestamps | no |
+| 0 | `jstream-cast` | The Google Cast sender side of the cast output ([ADR-0282](adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)): Cast v2 `CastMessage` framing, the sender session (connect, launch the Default Media Receiver, load live HLS, heartbeat, stop), the mDNS query and answers that find `_googlecast._tcp` devices, and the live HLS playlist over fMP4 segments; on `serde_json`, no sockets or threads | no |
 | 0 | `jstream-aac` | JStream's AAC-LC encoder, Linux's AAC path ([ADR-0140](adr/0140-source-types-and-decoding-scope-v3.md), within [ADR-0062](adr/0062-aac-lc-encoder-patent-check.md)'s limits): MPEG-2 AAC LC tools only, encode only; `f32` samples in, raw access units and the `AudioSpecificConfig` out. `jstream-platform-linux` puts it behind `AudioEncoder` | no |
 | 0 | `jstream-anim` | Keyframe-scene and motion model ([ADR-0049](adr/0049-keyframe-scene-model-and-evaluation.md), [ADR-0099](adr/0099-native-motion-modifiers-and-timelines.md)): a variant's overrides and their inverses, effective values over the live parent, the switch plan between keyframes, motion modifiers and timelines; generic over geometry, no dependencies | no |
 | 0 | `jstream-midi` | MIDI 1.0 model for controller input ([ADR-0122](adr/0122-controller-input-midi-and-one-binding-system.md)): messages parsed from bytes, and the tempo, beat and bar a MIDI clock gives on the media clock; no I/O, no allocation, no dependencies | no |
@@ -160,8 +161,8 @@ it sits one layer above it (L2). `jstream-mcp` is written against `dyn Control` 
 | 3 | `jstream-plugin-wasm` | wasmtime host for automation plugins ([ADR-0035](adr/0035-clap-plugins-out-of-process.md)): calls the API through `Control`, limited to a per-plugin list of granted commands (empty by default) or to what that `Control` allows, with refusals as ABI statuses or `forbidden`; fuel, wall-time and memory limits; no WASI | no |
 | 4 | `jstream-server` | axum HTTP/WebSocket over `dyn Control`; token and Origin checks; serves UI assets; serves MCP's streamable-HTTP transport on the control port behind the same checks | no |
 | 4 | `jstream-sources` | `Source` trait plus built-ins ([ADR-0140](adr/0140-source-types-and-decoding-scope-v3.md)): display, window, video capture device, image, color, text, browser, audio input, desktop audio, application audio, scene (M1b); media file, audio waveform, audio spectrum (M2); YouTube chat message ([ADR-0058](adr/0058-youtube-sign-in-with-a-jstream-client.md)) (M3); MIDI keyboard, piano roll, drum pads, note particles and controller meters ([ADR-0137](adr/0137-midi-visualization-sources.md)); Spout2 receiver (later). Uses platform traits; backends are injected. Images and fonts use pure-Rust crates. | no |
-| 4 | `jstream-outputs` | RTMP(S) publish client with reconnect, and the recording file sink. Uses `mux`. Planned: the `Output` trait, and use of `encode` and platform traits. The virtual-camera output runs in `jstream-core`'s runtime. | no |
-| 5 | `jstream-core` | `Engine`: executes commands, owns threads and the clock, injects platform backends, implements `InProcessControl`; draws items' motion modifiers each frame through `jstream-anim` (ADR-0099); CLAP filter kinds from plugin scans and the host supervisor (ADR-0035); WGSL effect-pack video filter kinds from a watched folder, drawn through `jstream-effects` (ADR-0035); runs WASM automation plugins on `jstream-plugin-wasm`'s host, behind the default `wasm-plugins` feature ([ADR-0075](adr/0075-wasm-plugin-host-in-the-engine.md)); drives the PTZ heads the host lists over `jstream-visca` ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md)) | no |
+| 4 | `jstream-outputs` | RTMP(S) publish client with reconnect, the recording file sink, and the cast output's sockets (mDNS scan, media server, TLS channel to the device; [ADR-0282](adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)). Uses `mux` and `cast`. Planned: the `Output` trait, and use of `encode` and platform traits. The virtual-camera output runs in `jstream-core`'s runtime. | no |
+| 5 | `jstream-core` | `Engine`: executes commands, owns threads and the clock, injects platform backends, implements `InProcessControl`; runs the cast output's scan and live HLS stream through `jstream-cast` (ADR-0282); draws items' motion modifiers each frame through `jstream-anim` (ADR-0099); CLAP filter kinds from plugin scans and the host supervisor (ADR-0035); WGSL effect-pack video filter kinds from a watched folder, drawn through `jstream-effects` (ADR-0035); runs WASM automation plugins on `jstream-plugin-wasm`'s host, behind the default `wasm-plugins` feature ([ADR-0075](adr/0075-wasm-plugin-host-in-the-engine.md)); drives the PTZ heads the host lists over `jstream-visca` ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md)) | no |
 | 3 | `jstream-ui` | Leptos app compiled to WASM ([ADR-0045](adr/0045-leptos-web-ui.md)); depends on `jstream-protocol` and `jstream-control` only | no |
 | 6 | `jstream-ui-e2e` | Test-only harness at `crates/jstream-ui/tests/e2e/mock-daemon`: `MockEngine` behind `jstream-server`, serving the built UI for the Playwright tests; never shipped | no |
 | 6 | `apps/*` | `jstream-desktop` and `jstream-daemon` (link core and server, and the platform crate of the OS they run on; `jstream-desktop` also links `jstream-browser` with its `cef` feature, on Windows, macOS and Linux; `jstream-daemon` always links `jstream-browser` to give the engine a browser backend, CEF's with its `cef` feature); `jstream-cli` (control and mcp only; test-only dev-dependencies, such as server for its end-to-end test, are outside this); `jstream-plugin-host`, the out-of-process CLAP host (plugin-clap, which only it may link, plugin-proto, and the Windows platform crate for its shared block; [ADR-0035](adr/0035-clap-plugins-out-of-process.md)); `jstream-browser-helper`, the sandboxed browser helper's DLL ([ADR-0048](adr/0048-sandboxed-browser-helper.md); it declares `unsafe` for its one export) and, on Linux and macOS, its executable ([ADR-0095](adr/0095-browser-helper-on-linux.md), [ADR-0157](adr/0157-browser-sources-on-macos.md)) | no |
@@ -207,7 +208,7 @@ Collection (JSON on disk, schema_version, rev: u64, canvas: { width, height }, b
 ├── encoders       EncoderProfile { id, codec, rate_control, … }
 ├── master         Master { filters { video[], audio[] } }   applies to everything leaving JStream
 └── outputs        Output { id, kind, video_mix, audio_buses: [bus_id], encoder_profile, filters { video[], audio[] } }
-                   kind: Rtmp { target: Generic { url } | YouTube { broadcast_id } } | Record { path, container } | VirtualCam
+                   kind: Rtmp { target: Generic { url } | YouTube { broadcast_id } } | Record { path, container } | VirtualCam | Cast { device_id, remote_device_name }
 ```
 
 - `Program` and `Preview` are mixes driven by the studio state: `program_scene` and
@@ -747,6 +748,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   0.9, with `output.set_path` to change its file from 0.74 and `folder`, a new timestamped
   file each start into a folder, from 0.200
   ([ADR-0262](adr/0262-a-recording-output-records-into-a-folder.md)), and the `virtual_cam` kind, a webcam other apps on that machine see, is 0.18.
+  The `cast` kind, a Google Cast device on the local network named by its mDNS ID, is
+  0.210, with `cast.devices` listing the devices a scan found and `cast.devices_changed`
+  when a scan ends ([ADR-0282](adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)).
   `canvas.set_size` and `item.set_geometry` set the canvas and an item's box, and
   `canvas.set_frame_rate` sets the base frame rate to 30 or 60 (ADR-0119, protocol 0.89),
   and `canvas.set_blending` the space blend modes mix in (ADR-0126, protocol 0.101)
@@ -868,10 +872,16 @@ The wire format, versioning, error codes and compatibility policy are designed i
   ([ADR-0200](adr/0200-the-size-3d-models-are-drawn-at-is-a-rendering-switch.md)), and
   since 0.194 the smallest size the engine may lower them to, and since 0.196 the
   samples their edges are anti-aliased with
-  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.203 the limits
+  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.207 the limits
   a 3D model loaded from a file is held to (memory, triangles, textures and texture
-  size), and since 0.207 whether its textures are block compressed as it loads
-  ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)).
+  size), and since 0.209 a post-process pass over them
+  ([ADR-0265](adr/0265-post-process-anti-aliasing-of-3d-models.md)) or a temporal one
+  with its history
+  ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)),
+  and since 0.211 whether a model's textures are block compressed as it loads
+  ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)), and since 0.212
+  whether the textures the engine makes from frames are held compact
+  ([ADR-0270](adr/0270-frame-textures-are-held-compact.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store` and `ptz.focus` move the physical heads the host lists by name, and the
@@ -1052,8 +1062,8 @@ The wire format, versioning, error codes and compatibility policy are designed i
 - **Studio mode** (protocol 0.30): the action `studio.set_preview { scene_id }` puts a
   scene on preview, also with no `rev` change; `studio.get` and `studio.changed` carry
   `preview_scene` beside `program_scene`.
-- **Warming a scene** (protocol 0.208,
-  [ADR-0270](adr/0270-a-scene-is-warmed-on-request.md)): the actions `scene.warm` and
+- **Warming a scene** (protocol 0.214,
+  [ADR-0288](adr/0288-a-scene-is-warmed-on-request.md)): the actions `scene.warm` and
   `scene.cool` keep a scene warm past the warm budget until it goes on program, with no
   `rev` change; `studio.get`'s `warm` lists the warm scenes, each with why it is warm and
   whether it is ready, and `studio.warm_changed` carries the list whenever it changes, so
@@ -1206,7 +1216,10 @@ The wire format, versioning, error codes and compatibility policy are designed i
   for it alone to take a screenshot (0.71,
   [ADR-0096](adr/0096-item-lock-and-png-preview-frames.md)); `preview.show` (0.188) moves
   an open stream to another scene on its channel, keeping its encoder where nothing else
-  shares it, `preview.request_keyframe` asks it for a keyframe at once, and `preview.unsubscribe`
+  shares it, `preview.set_view` (0.208) shows a 3D scene's stream through an editor's view
+  in place of the scene's camera, for that stream alone
+  ([ADR-0267](adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)),
+  `preview.request_keyframe` asks it for a keyframe at once, and `preview.unsubscribe`
   or the session's end closes it. Each frame is a fixed 32-byte header (channel, codec,
   keyframe, size, presentation time, `rev`) and the picture, and every hop that queues
   frames drops up to the next keyframe when full, so a slow client still decodes what
@@ -1219,6 +1232,12 @@ The wire format, versioning, error codes and compatibility policy are designed i
   (LUFS). Loudness is computed only for the master bus and for subscribed buses and
   sources. Integrated loudness is reset by the action `audio.reset_loudness`. A
   snapshot is the `video.snapshot` query's PNG, in the JSON result, not a binary frame.
+  The one stream the other way is a phone's camera (0.213,
+  [ADR-0283](adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+  after `camera.attach` gives it a channel, a paired device sends a `remote_camera`
+  source its H.264 pictures and 48 kHz PCM sound as `camera_video` and `camera_audio`
+  frames of the same layout (`Control::send_binary`), which the engine decodes with the
+  OS decoder; `camera.keyframe` asks it for a keyframe and `camera.detached` ends it.
 - **Schema:** the JSON Schema is generated from the Rust types, and its snapshot is
   the API review ([R-TEST-002](RULES.md#R-TEST-002)).
 - **Transport:** the `Control` trait is implemented in-process by core
@@ -1263,7 +1282,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 -->
 
 - **Tools are grouped by noun**, not one per command: one tool per protocol noun
-  (`activity`, `audio`, `binding`, `bus`, `canvas`, `capture`, `channel`, `clock`, `collection`, `data`, `delete`, `device`, `encoder`, `filter`, `folder`, `font`, `history`, `hotkey`, `item`, `jtunnel`, `kind`, `label`, `live`, `midi`, `output`, `overlay`, `pack`, `pairing`, `preview`, `profile`, `ptz`, `quality`, `scene`, `send`, `show`, `source`, `state`, `studio`, `timeline`, `transition`, `ui_settings`, `values`, `video` and `video_mix` so far), plus `batch` and later `script`. Each takes an `op` argument whose
+  (`activity`, `audio`, `binding`, `bus`, `canvas`, `capture`, `cast`, `channel`, `clock`, `collection`, `data`, `delete`, `device`, `encoder`, `filter`, `folder`, `font`, `history`, `hotkey`, `item`, `jtunnel`, `kind`, `label`, `live`, `midi`, `output`, `overlay`, `pack`, `pairing`, `preview`, `profile`, `ptz`, `quality`, `scene`, `send`, `show`, `source`, `state`, `studio`, `timeline`, `transition`, `ui_settings`, `values`, `video` and `video_mix` so far), plus `batch` and later `script`. Each takes an `op` argument whose
   schema is generated from the protocol. The protocol's `youtube.*` ops get no tool, an
   output edit with a `youtube` target is refused, and `youtube.*` events stay out of
   the `events` feed: YouTube is for people, through
@@ -1276,7 +1295,11 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   Cisco's OpenH264 downloads only when a person asks, after seeing Cisco's licence
   ([ADR-0140](adr/0140-source-types-and-decoding-scope-v3.md)). And for the `agent.*`
   ops and events: the person, not another agent, lets a new agent in
-  ([ADR-0131](adr/0131-ask-before-a-new-agent-connects.md)). The `pack.*` ops are not
+  ([ADR-0131](adr/0131-ask-before-a-new-agent-connects.md)). And for the `camera.*`
+  ops and events: a person's phone feeds a `remote_camera` source over its own
+  connection, which MCP's binary-less sessions can't
+  ([ADR-0283](adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+  The `pack.*` ops are not
   held back: an agent may write, read and delete an effect pack's WGSL
   ([ADR-0097](adr/0097-agents-write-effect-packs.md)), and `pack.list` shows a person
   which client last wrote each.
@@ -1290,6 +1313,14 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   no read has returned yet, while only `live.changed` events for other parameters follow
   it, so an unread drag holds one buffered event and `seq` has no gaps. `youtube.*`
   and `plugin.*` events are not returned to agents (ADR-0058 §3, ADR-0069 G1).
+- **A file that fails to load is in the call's result.** A source reads its file after
+  its edit applies, so a call that creates a source with a file or changes its file
+  waits a few seconds for it and lists in `source_loads` each that failed, with the
+  engine's reason, loaded in part or is still loading; a call that points a video
+  filter at a file does the same in `filter_loads`
+  ([jstream-mcp › Design](../crates/jstream-mcp/README.md#design)). A web page isn't
+  waited for: the instructions tell the agent that a page that didn't load shows as its
+  `error` in `source.sizes`, and to read it before saying the page shows.
 - **Schema size:** the goal is progressive discovery. Tools list only their op names, and
   `describe_api` returns detailed schemas on demand, so the agent's context stays small.
   Part of this is built: each group tool carries its own ops' full schemas, but where an
@@ -1381,7 +1412,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 ## GPU pipeline
 <!-- @section
 covers = ["crates/jstream-render/**", "crates/jstream-platform-windows/src/gpu/**", "crates/jstream-platform-macos/src/gpu/**"]
-depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md"]
+depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
 -->
 
 The Windows path is validated by **spike S1 in M0** before M1 builds on it:
@@ -1454,7 +1485,11 @@ analytic edge coverage, sampled from a mip chain of its cropped source (rebuilt 
 GPU once per change to the source, so at most once per source and frame) with 16×
 anisotropic filtering. The engine accepts any 3D it can draw from protocol 0.34. A 2D
 item drawn small (a canvas pixel spanning more than 1.15 texels) samples such a chain
-too, so an inset source keeps its detail at its drawn size (#1217).
+too, so an inset source keeps its detail at its drawn size (#1217). With the
+`compact_textures` rendering switch on (the default), uploads and these chains are held
+in 8-bit sRGB rather than half floats, and a sky's baked nebulae packed, each in half the
+memory; a reflected panorama's chain stays whole
+([ADR-0270](adr/0270-frame-textures-are-held-compact.md)).
 An item in a 3D scene ([ADR-0094](adr/0094-scene-cameras.md)) carries its scene's
 camera and always takes that path: the same polygon, built through the camera's view
 (`w = D / f`), so a set shares one vanishing point. The compositor sorts each run of
@@ -1463,15 +1498,26 @@ keeps a stinger's items over the scenes under them), far to near by the depth of
 centre, stacking order breaking ties; cards have no depth buffer of their own. A 3D
 scene pass has a reversed `Depth32Float` target. When two or more models can share it,
 they are drawn into it together
-([ADR-0259](adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)): opaque primitives of every
+([ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md)): opaque primitives of every
 such model at full opacity with the `normal` blend, depth tested and written, then
 transparent primitives far to near (blended materials, and all of a faded or additive
 model), tested and not written, each fragment at the depth the rasterizer gives it. One
-model, and a model that keeps a layer (filters, depth of field, a screen-space
-reflection, a blend that reads the picture under it), still
+model, and a model that keeps a layer (filters, depth of field, a blend that reads the
+picture under it), still
 carries its view depth
 ([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
-half-opacity limit [ADR-0259](adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md) records. A card is tested against the same depth, so one that sorts in front of a model but
+half-opacity limit [ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md) records.
+A model that reflects its scene shares as well: when the scene's screen-space reflections
+read a surface buffer, the shared pass writes it as it shades when it draws one sample;
+drawn at more, it leaves the buffer to the reflecting models' surfaces, drawn after it,
+single-sampled, in one batch
+([ADR-0286](adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). The shared pass draws at the
+models' anti-aliasing samples and resolves once after its last model, its depth into the
+single-sample scene depth the cards test. With temporal anti-aliasing on, it draws one
+sample moved by a sub-pixel offset each frame instead, its prepass writes each model's
+screen motion, and a pass blends the picture into the frames before along it, a still
+texel keeping most of its history so it doesn't shimmer
+([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)). A card is tested against the same depth, so one that sorts in front of a model but
 passes behind it is hidden where the model is nearer. A scene with no model has no depth
 target. In a Fade between
 two scenes each side's items keep their own camera, a Move between two 3D scenes
@@ -1724,7 +1770,7 @@ queries has only the device-loss guard. Not checked yet: a forced TDR on Windows
 hardware, which only a hardware run can do.
 The same queries time the program's units of work for `profile.get`'s `gpu_ms`
 ([ADR-0103](adr/0103-per-item-performance-profile.md)): one frame in four, each submit
-of a unit's work is bracketed by timestamps in command buffers of its own (`spans.rs`),
+of a unit's work is bracketed by timestamps written into its own command buffer (`spans.rs`),
 so the time is the GPU's running it and not the render thread's recording it. Inside a
 unit the render thread also names the part that runs (a model's draw, its view depth, a
 scene's shadow maps or surface buffer, each filter of a chain), and `profile.get`
@@ -1926,6 +1972,9 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   recording output's `folder`, refused the same way, and moves each older recording
   output into its file's folder, and a file with no recording output gains the
   `recording` output that a new collection starts with, into the engine's own folder.
+  Version 25 (ADR-0276) holds the default audio as sources: a file with no audio-only
+  source gains the Microphone and Desktop audio sources a new collection starts with,
+  which an older engine recorded with no source, so it sounds as it did.
   A chord or trigger
   with several actions (ADR-0208) is stored as one entry per action with no version
   bump: an older file loads as before, and an older engine refuses a newer file that
@@ -1990,8 +2039,9 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   file it can't read is logged and read as the defaults (every switch on but
   screen-space reflections), a switch it leaves out takes its default, a cap it leaves
   out is the largest face size, steps it leaves out are 16, and a 3D model limit it
-  leaves out is the limit fixed before protocol 0.203 (512 MiB, 2 million triangles, 64
-  textures, 4096 px).
+  leaves out is the limit fixed before protocol 0.207 (512 MiB, 2 million triangles, 64
+  textures, 4096 px), a post-process pass it leaves out is `off` and a temporal history
+  it leaves out is 90.
 - **Last recording's encoding:** `last-recording.json` (version 1) in the data
   directory, the encoder profile the last recording started with, which a recording
   output with no profile of its own records with

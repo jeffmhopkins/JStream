@@ -15,7 +15,7 @@
 //!
 //! The studio also names the scenes kept warm beside the program (ADR-0117 §7): the
 //! Preview scene, then the show's upcoming scene and the scenes `scene.warm` warmed
-//! (ADR-0270), then the scenes kept warm by their `keep_warm` option, then those a
+//! (ADR-0288), then the scenes kept warm by their `keep_warm` option, then those a
 //! hotkey or a trigger switches to, then the scenes most recently on program, at most
 //! the warm budget (`studio.set_warm`, [`DEFAULT_WARM_SCENES`] until it is set). The Preview scene is
 //! warm even past the budget, so a budget of 0 keeps only it. A running transition's
@@ -51,7 +51,7 @@ pub(crate) struct Studio {
     /// cued at its start and the cut to it is seamless (alpha.13 ST6). Set by the show
     /// runner; `None` while no show runs.
     upcoming: Option<SceneId>,
-    /// The scenes `scene.warm` warmed (ADR-0270), the longest warmed first, at most
+    /// The scenes `scene.warm` warmed (ADR-0288), the longest warmed first, at most
     /// [`RECENT`], never the program scene. Each is kept warm past the budget and the
     /// GPU limit, as `upcoming` is, until it goes on program or `scene.cool` lets it go.
     requested: Vec<SceneId>,
@@ -185,7 +185,7 @@ impl Studio {
         }
         self.recent.retain(|id| *id != scene_id);
         self.recent.truncate(RECENT);
-        // A warmed scene's request ends once it is on program (ADR-0270).
+        // A warmed scene's request ends once it is on program (ADR-0288).
         self.requested.retain(|id| *id != scene_id);
         self.program = Some(scene_id);
         self.running = running;
@@ -203,7 +203,7 @@ impl Studio {
     /// The scenes kept warm beside the program, in priority order (ADR-0117 §7), each
     /// with why: the Preview scene, even past the budget; then the upcoming scene a show
     /// runs to next ([`Self::set_upcoming`]) and the scenes `scene.warm` warmed
-    /// ([`Self::request`], ADR-0270), the longest warmed first, past the budget too;
+    /// ([`Self::request`], ADR-0288), the longest warmed first, past the budget too;
     /// then the scenes `collection` keeps warm (`keep_warm`), in display order; then the
     /// scenes its hotkeys and its trigger bindings switch to; then the scenes most
     /// recently on program. At most the budget in all, the scenes before the kept-warm
@@ -254,12 +254,12 @@ impl Studio {
         warm
     }
 
-    /// The scenes `scene.warm` warmed, which no budget leaves cold (ADR-0270).
+    /// The scenes `scene.warm` warmed, which no budget leaves cold (ADR-0288).
     pub(crate) fn requested(&self) -> &[SceneId] {
         &self.requested
     }
 
-    /// `scene.warm` (ADR-0270): keeps `scene_id` warm past the budget and the GPU limit
+    /// `scene.warm` (ADR-0288): keeps `scene_id` warm past the budget and the GPU limit
     /// until it goes on program or [`Self::cool`] lets it go. Warming one more than
     /// [`RECENT`] lets go of the one warmed longest ago. `true` when the warmed scenes
     /// changed; the program scene, or one already warmed, changes nothing. `not_found`
@@ -292,7 +292,7 @@ impl Studio {
         Ok(true)
     }
 
-    /// `scene.cool` (ADR-0270): lets go of a scene [`Self::request`] warmed. `true` when
+    /// `scene.cool` (ADR-0288): lets go of a scene [`Self::request`] warmed. `true` when
     /// it had been; `not_found` for a scene the collection doesn't hold.
     pub(crate) fn cool(
         &mut self,

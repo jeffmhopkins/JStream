@@ -288,6 +288,7 @@ pub fn output_name(c: &Collection, id: &OutputId) -> String {
         Some(OutputKind::Rtmp { .. }) => format!("stream {id}"),
         Some(OutputKind::Record { .. }) => format!("recording {id}"),
         Some(OutputKind::VirtualCam) => "the virtual camera".into(),
+        Some(OutputKind::Cast { .. }) => format!("cast {id}"),
         _ => id.to_string(),
     }
 }
@@ -338,7 +339,7 @@ pub enum Pick {
     SceneSwitch,
     /// A scene to preview.
     ScenePreview,
-    /// A scene warmed ahead of a switch (ADR-0270).
+    /// A scene warmed ahead of a switch (ADR-0288).
     SceneWarm,
     /// A warmed scene let go of.
     SceneCool,

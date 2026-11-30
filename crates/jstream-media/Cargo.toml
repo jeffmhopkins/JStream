@@ -16,4 +16,5 @@ unsafe_allowed = false
 workspace = true
 
 [dependencies]
+bevy_mikktspace.workspace = true
 thiserror.workspace = true

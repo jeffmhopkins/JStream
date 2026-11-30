@@ -178,6 +178,23 @@ pub trait Codecs: Send + Sync {
         config: &VideoDecoderConfig,
     ) -> Result<Box<dyn VideoDecoder>, PlatformError>;
 
+    /// Opens a video decoder session for a stream received from another device, such as
+    /// a phone camera's H.264 (docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md),
+    /// not one the engine encoded. ADR-0140 decodes received video with the OS or
+    /// GPU-vendor decoder only. The default is [`video_decoder`](Codecs::video_decoder),
+    /// which is that decoder on Windows (Media Foundation) and macOS (VideoToolbox). A
+    /// platform whose `video_decoder` is limited to the engine's own streams (Linux's
+    /// OpenH264, ADR-0140) overrides it.
+    ///
+    /// # Errors
+    /// As for [`video_decoder`](Codecs::video_decoder).
+    fn received_video_decoder(
+        &self,
+        config: &VideoDecoderConfig,
+    ) -> Result<Box<dyn VideoDecoder>, PlatformError> {
+        self.video_decoder(config)
+    }
+
     /// A decoder for a capture device's compressed frames, to pass to
     /// [`VideoDevices::open`](crate::VideoDevices::open): MJPEG is a video codec, so the
     /// platform's codec path decodes it, never the device backend

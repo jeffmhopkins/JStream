@@ -314,6 +314,16 @@ mod backend {
             Ok(Box::new(MfH264Decoder::open(config)?))
         }
 
+        /// Media Foundation's H.264 decoder in low-latency mode
+        /// ([`MfH264Decoder::open_live`]): a phone's camera must show within a frame or
+        /// two, not after the decoder's default reorder queue (ADR-0283).
+        fn received_video_decoder(
+            &self,
+            config: &VideoDecoderConfig,
+        ) -> Result<Box<dyn VideoDecoder>, PlatformError> {
+            Ok(Box::new(MfH264Decoder::open_live(config)?))
+        }
+
         /// MJPEG through Media Foundation's MJPEG decoder ([`MfMjpegDecoder`]), into
         /// NV12 CPU frames.
         ///

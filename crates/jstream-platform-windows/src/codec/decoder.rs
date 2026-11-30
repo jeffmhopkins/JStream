@@ -195,16 +195,20 @@ mod session {
         CodecInfo, CodecRole, PlatformError, VideoDecoder, VideoDecoderConfig, VideoSurface,
     };
     use windows::Win32::Media::MediaFoundation::{
-        IMFMediaType, IMFSample, MF_E_NO_MORE_TYPES, MF_E_NOTACCEPTING,
-        MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_MT_FRAME_SIZE,
-        MF_MT_MAJOR_TYPE, MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MFCreateMediaType,
-        MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Video, MFT_CATEGORY_VIDEO_DECODER,
-        MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT,
-        MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
-        MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_START_OF_STREAM,
-        MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES,
-        MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_H264, MFVideoFormat_NV12,
+        CODECAPI_AVLowLatencyMode, ICodecAPI, IMFMediaType, IMFSample, IMFTransform,
+        MF_E_NO_MORE_TYPES, MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT,
+        MF_E_TRANSFORM_STREAM_CHANGE, MF_LOW_LATENCY, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
+        MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MFCreateMediaType, MFCreateMemoryBuffer,
+        MFCreateSample, MFMediaType_Video, MFT_CATEGORY_VIDEO_DECODER, MFT_ENUM_FLAG_LOCALMFT,
+        MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_COMMAND_DRAIN,
+        MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_END_OF_STREAM,
+        MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
+        MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES,
+        MFVideoFormat_H264, MFVideoFormat_NV12,
     };
+
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::core::Interface;
 
     use super::{Aperture, FALLBACK_NAME, check, picture};
     use crate::codec::mf::{self, MfRuntime, Mft, sample_from};
@@ -258,6 +262,22 @@ mod session {
         /// installed (a Windows N edition without the Media Feature Pack), and
         /// [`PlatformError::Os`] when Media Foundation refuses.
         pub(crate) fn open(config: &VideoDecoderConfig) -> Result<Self, PlatformError> {
+            Self::open_with(config, false)
+        }
+
+        /// Opens the decoder for a live stream received from another device (a phone's
+        /// camera, ADR-0283), in Media Foundation's low-latency mode: each picture comes
+        /// out as soon as it is decoded. Without it Microsoft's decoder holds about 38
+        /// frames (over a second at 30 fps) before the first comes out. The sender
+        /// encodes no B-frames (WebCodecs `realtime`), so nothing waits on reordering.
+        ///
+        /// # Errors
+        /// As for [`open`](Self::open).
+        pub(crate) fn open_live(config: &VideoDecoderConfig) -> Result<Self, PlatformError> {
+            Self::open_with(config, true)
+        }
+
+        fn open_with(config: &VideoDecoderConfig, live: bool) -> Result<Self, PlatformError> {
             check(config)?;
             let rt = MfRuntime::start()?;
             let found = mf::enumerate(
@@ -280,6 +300,9 @@ mod session {
                 found.name.clone()
             };
             let mft = found.activate()?;
+            if live {
+                low_latency(&mft.transform);
+            }
             // SAFETY: plain COM calls on live objects.
             unsafe {
                 let input = MFCreateMediaType().os("MFCreateMediaType")?;
@@ -435,7 +458,7 @@ mod session {
                 };
                 match result {
                     Ok(()) => {
-                        let sample = sample.ok_or(PlatformError::Os {
+                        let sample = sample.ok_or_else(|| PlatformError::Os {
                             call: "IMFTransform::ProcessOutput",
                             code: None,
                             message: "succeeded without a sample".into(),
@@ -518,6 +541,22 @@ mod session {
                     .os("IMFMediaBuffer::SetCurrentLength")?;
             }
             Ok(sample)
+        }
+    }
+
+    /// Puts a decoder MFT in low-latency mode, before its media types are set: both
+    /// `CODECAPI_AVLowLatencyMode` (a `VT_UI4` 1, as Microsoft's H.264 decoder takes it)
+    /// and the transform's `MF_LOW_LATENCY` attribute. Best effort: a decoder that
+    /// refuses either still decodes, only later.
+    fn low_latency(transform: &IMFTransform) {
+        if let Ok(api) = transform.cast::<ICodecAPI>() {
+            // SAFETY: plain COM call; the VARIANT outlives it.
+            let _ = unsafe { api.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(1u32)) };
+        }
+        // SAFETY: plain COM calls on a live transform.
+        if let Ok(attrs) = unsafe { transform.GetAttributes() } {
+            // SAFETY: as above.
+            let _ = unsafe { attrs.SetUINT32(&MF_LOW_LATENCY, 1) };
         }
     }
 
