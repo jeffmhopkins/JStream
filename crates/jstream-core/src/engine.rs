@@ -2866,6 +2866,8 @@ impl Engine {
                 } else {
                     (Vec::new(), MediaTime::zero(jstream_media::Timebase::MILLIS))
                 };
+                // A warm scene it touched waits for a prime of its own (ADR-0288).
+                state.sync_warm(&mut wake);
                 let ended = std::mem::take(&mut state.ended);
                 let name = if ended.is_empty() {
                     String::new()
@@ -2886,6 +2888,7 @@ impl Engine {
             for (scene_id, shot) in primes {
                 self.shared.snapshots.prime_scene(shot, at, Some(scene_id));
             }
+            flush_warm(&self.shared);
             self.remove_stale_keys(stale);
             self.audit_gestures(ended, rev, &client_name);
             if save {
@@ -4247,6 +4250,8 @@ impl Engine {
         for shot in shots {
             self.shared.snapshots.prime(shot, now);
         }
+        // And the warm scenes' own, which say when each is ready (ADR-0288).
+        flush_warm(&self.shared);
     }
 
     /// `video.snapshot`. The `rev`, the render snapshot published for it and the live
@@ -5234,6 +5239,51 @@ fn set_gpu(shared: &Shared, context: Option<&GpuContext>) {
         state.feed_pages();
     }
     wake_all(wake);
+    flush_warm(shared);
+}
+
+/// The warm scenes' primes and the time they were planned at (ADR-0288).
+type WarmPrimes = (
+    Vec<(SceneId, crate::warm_ready::Print, snapshot::Shot)>,
+    MediaTime,
+);
+
+/// Queues the primes the warm scenes asked for ([`State::sync_warm`]) on the snapshot
+/// thread, with the collection lock released: each says when it is drawn, and its
+/// scene may then be ready (ADR-0288).
+fn flush_warm(shared: &Shared) {
+    let (primes, weak) = {
+        let mut state = lock(&shared.state);
+        (state.take_warm_primes(), state.shared.clone())
+    };
+    let (primes, at) = primes;
+    for (scene_id, print, shot) in primes {
+        let weak = weak.clone();
+        let id = scene_id.clone();
+        shared.snapshots.prime_scene_then(
+            shot,
+            at,
+            scene_id,
+            Box::new(move || warm_primed(&weak, &id, print)),
+        );
+    }
+}
+
+/// A warm scene's prime of `print` was drawn, or let go of: the scene may be ready,
+/// which `studio.warm_changed` reports, and anything it changed meanwhile is drawn
+/// ahead next. On the snapshot thread, with no lock of its own held.
+fn warm_primed(shared: &Weak<Shared>, scene_id: &SceneId, print: crate::warm_ready::Print) {
+    let Some(shared) = shared.upgrade() else {
+        return;
+    };
+    let mut wake = Vec::new();
+    {
+        let mut state = lock(&shared.state);
+        state.warm_ready.primed(scene_id, print);
+        state.sync_warm(&mut wake);
+    }
+    wake_all(wake);
+    flush_warm(&shared);
 }
 
 fn emit_sampled(shared: &Shared, ledger: &Mutex<DropLedger>) {
@@ -5397,6 +5447,8 @@ struct WarmLimit<'a> {
     preview: Option<&'a SceneId>,
     /// The scene a show runs to next, which no limit leaves cold either.
     upcoming: Option<&'a SceneId>,
+    /// The scenes `scene.warm` warmed, which no limit leaves cold (ADR-0288).
+    requested: &'a [SceneId],
     /// The frames stored with `set_source_frame`.
     frames: &'a BTreeMap<SourceId, Frame>,
 }
@@ -5609,7 +5661,9 @@ impl WarmCaptures {
                     bytes = bytes.saturating_add(capture);
                 }
             }
-            let preview = limit.preview == Some(&scene.id) || limit.upcoming == Some(&scene.id);
+            let preview = limit.preview == Some(&scene.id)
+                || limit.upcoming == Some(&scene.id)
+                || limit.requested.contains(&scene.id);
             if !preview
                 && limit
                     .bytes
@@ -5635,6 +5689,22 @@ impl WarmCaptures {
             self.report = report;
         }
         kept
+    }
+
+    /// The sources `scene_id` draws, nested scenes' included, as last planned: empty
+    /// for a scene the count didn't pick.
+    fn sources_of(&self, scene_id: &SceneId) -> &[SourceId] {
+        self.planned
+            .iter()
+            .find(|scene| scene.id == *scene_id)
+            .map_or(&[], |scene| &scene.sources)
+    }
+
+    /// Whether the GPU-byte limit left `scene_id` cold at the last update.
+    fn cold(&self, scene_id: &SceneId) -> bool {
+        self.report
+            .iter()
+            .any(|scene| scene.scene_id == *scene_id && scene.cold)
     }
 
     /// The sources the warm scenes draw, as last planned and trimmed.
@@ -5728,6 +5798,9 @@ struct State {
     /// Scenes a batch, undo or redo made or gave new items or effects, which the call
     /// primes once this lock is released ([`State::take_primes`]).
     to_prime: BTreeSet<SceneId>,
+    /// Whether each warm scene is ready (ADR-0288), and the primes it asks for, which
+    /// are queued once this lock is released ([`flush_warm`]).
+    warm_ready: crate::warm_ready::WarmReady,
     /// While a timeline's cue runs, its exact time on the animation clock, which a
     /// transition, a fire or a `source.restart` it starts takes as its start
     /// (ADR-0099 decision 4).
@@ -7023,7 +7096,25 @@ impl State {
                 if self.studio.set_preview(self.graph.state(), &scene_id)? {
                     self.publish_warm();
                     self.emit_studio(client_id, request_id, None, wake);
+                    self.sync_warm(wake);
                     self.feed_pages();
+                }
+                return Ok(CallResult::action());
+            }
+            Action::SceneWarm { scene_id } => {
+                if self.studio.request(self.graph.state(), &scene_id)? {
+                    self.publish_warm();
+                } else {
+                    // Warm already: drawn ahead again with what it draws now.
+                    self.warm_ready.touch(&scene_id);
+                }
+                self.sync_warm(wake);
+                return Ok(CallResult::action());
+            }
+            Action::SceneCool { scene_id } => {
+                if self.studio.cool(self.graph.state(), &scene_id)? {
+                    self.publish_warm();
+                    self.sync_warm(wake);
                 }
                 return Ok(CallResult::action());
             }
@@ -7317,6 +7408,7 @@ impl State {
                             .expect("invariant: the budget is at most MAX_WARM_SCENES"),
                     ),
                     warm_gpu_mib: Some(self.studio.gpu_mib()),
+                    warm: self.warm_ready.report().to_vec(),
                     rendering: Some(self.live.filter_assets().features()),
                     timelines: self
                         .timelines
@@ -7867,6 +7959,48 @@ impl State {
         (transition::From::OnScreen(visuals.into()), shared)
     }
 
+    /// Follows the warm scenes' readiness (ADR-0288) after a plan or a change to them,
+    /// and sends `studio.warm_changed` when what `studio.get` reports of them changed.
+    /// The primes it asks for wait for [`flush_warm`].
+    fn sync_warm(&mut self, wake: &mut Vec<Waker>) {
+        let graph: &Graph = self.shown.as_ref().unwrap_or(&self.graph);
+        let warm = self.studio.warm_by(graph.state());
+        let primes = self
+            .shared
+            .upgrade()
+            .is_some_and(|shared| shared.gpu.lends());
+        let Self {
+            warm_ready,
+            warm: planned,
+            live,
+            subscribers,
+            ..
+        } = self;
+        let seen = warm.iter().map(|(scene_id, by)| crate::warm_ready::Seen {
+            scene_id,
+            by: *by,
+            cold: planned.cold(scene_id),
+            sources: planned.sources_of(scene_id),
+        });
+        if let Some(warm) = warm_ready.sync(seen, |id| live.build_of(id), primes) {
+            subscribers.emit(&Event::StudioWarmChanged { warm }, wake);
+        }
+    }
+
+    /// The warm scenes' primes [`Self::sync_warm`] asked for, each planned alone now
+    /// with the print it draws, and the time they were planned at.
+    fn take_warm_primes(&mut self) -> WarmPrimes {
+        let pending = self.warm_ready.take_pending();
+        let shots = pending
+            .into_iter()
+            .filter_map(|(scene_id, print)| {
+                let shot = self.plan_scene_alone(&scene_id)?;
+                Some((scene_id, print, shot))
+            })
+            .collect();
+        (shots, self.live.now())
+    }
+
     /// `studio.changed` with the scenes now on program and preview, caused by
     /// `request_id`, and the transition a switch started.
     fn emit_studio(
@@ -7900,6 +8034,8 @@ impl State {
     /// over the live source's, as its frame does, and a source deleted since loses its
     /// size. Runs after every plan.
     fn sync_sizes(&mut self, wake: &mut Vec<Waker>) {
+        // Every plan ends here, and a warm scene's sources and plan change with them.
+        self.sync_warm(wake);
         let Self {
             graph,
             frames,
@@ -8047,7 +8183,16 @@ impl State {
     /// [`Self::plan_every_scene`] plans them, with the scene each is, and the time:
     /// none the program shows, since the stage draws it now anyway, and none that is gone.
     fn take_primes(&mut self) -> (Vec<(SceneId, snapshot::Shot)>, MediaTime) {
-        let wanted = std::mem::take(&mut self.to_prime);
+        let mut wanted = std::mem::take(&mut self.to_prime);
+        // A warm scene waits for its own prime, which says when it is ready (ADR-0288):
+        // touched, it asks for one at its next sync.
+        wanted.retain(|scene_id| {
+            let warm = self.warm_ready.tracks(scene_id);
+            if warm {
+                self.warm_ready.touch(scene_id);
+            }
+            !warm
+        });
         let program = self.studio.program().cloned();
         let shots = wanted
             .into_iter()
@@ -8124,6 +8269,7 @@ impl State {
             bytes: self.studio.gpu_limit(),
             preview: self.studio.preview(),
             upcoming: self.studio.upcoming(),
+            requested: self.studio.requested(),
             frames: &self.frames,
         };
         let warm = self.warm.update(
@@ -8243,6 +8389,7 @@ impl State {
             bytes: studio.gpu_limit(),
             preview: studio.preview(),
             upcoming: studio.upcoming(),
+            requested: studio.requested(),
             frames,
         };
         render.publish_warm(warm.update(graph, studio.warm(graph.state()), live, &assets, &limit));
@@ -9187,6 +9334,7 @@ impl Shared {
             state.feed_pages();
         }
         wake_all(wake);
+        flush_warm(self);
     }
 }
 
@@ -9206,6 +9354,8 @@ impl LiveHost for Shared {
         }
         drop(guard);
         wake_all(wake);
+        // A warm scene whose sources have all settled now is drawn ahead (ADR-0288).
+        flush_warm(self);
     }
 
     fn install_asset(&self, loaded: LoadedAsset) {

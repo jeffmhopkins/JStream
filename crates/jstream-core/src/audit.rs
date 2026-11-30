@@ -522,9 +522,10 @@ fn action_output(action: &Action) -> Option<OutputId> {
 
 fn action_scene(action: &Action) -> Option<SceneId> {
     match action {
-        Action::SceneSwitch { scene_id, .. } | Action::StudioSetPreview { scene_id } => {
-            Some(scene_id.clone())
-        }
+        Action::SceneSwitch { scene_id, .. }
+        | Action::StudioSetPreview { scene_id }
+        | Action::SceneWarm { scene_id }
+        | Action::SceneCool { scene_id } => Some(scene_id.clone()),
         _ => None,
     }
 }

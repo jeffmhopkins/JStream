@@ -272,11 +272,14 @@ fn preview_is_set_apart_from_program() {
     assert_eq!(studio(&control), (scene("a"), scene("c")));
     assert!(matches!(
         drain(&mut events).as_slice(),
-        [Event::StudioChanged {
-            preview_scene: Some(_),
-            transition: None,
-            ..
-        }]
+        [
+            Event::StudioChanged {
+                preview_scene: Some(_),
+                transition: None,
+                ..
+            },
+            Event::StudioWarmChanged { .. }
+        ]
     ));
     assert_eq!(
         engine.render_hub().load().shot().program(),

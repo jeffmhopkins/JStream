@@ -288,5 +288,6 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0285](0285-a-websocket-handshake-uses-the-device-cookie-by-its-origin.md) | A WebSocket handshake uses the device cookie by its own Origin | accepted | maintainer |  |
 | [ADR-0286](0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md) | A multisampled scene pass leaves its surface buffer to a batch | accepted | agent |  |
 | [ADR-0287](0287-depth-of-field-blurs-a-scenes-shared-models-once.md) | Depth of field blurs a scene's shared models once | accepted | agent |  |
+| [ADR-0288](0288-a-scene-is-warmed-on-request.md) | A scene is warmed on request, and says when it is ready | accepted | agent |  |
 | [ADR-0290](0290-a-lone-model-shares-where-its-own-layer-would-fill-the-canvas.md) | A lone model shares where its own layer would fill the canvas | accepted | agent |  |
 <!-- @generated end adr-index -->

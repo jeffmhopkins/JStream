@@ -54,6 +54,7 @@ mod timeline;
 mod transition;
 mod values;
 mod version;
+mod warm;
 mod youtube;
 
 pub use activity::{
@@ -223,6 +224,7 @@ pub use values::{
     check_value_size, prefix_covers,
 };
 pub use version::{PROTOCOL_VERSION, ProtocolVersion};
+pub use warm::{WarmBy, WarmScene};
 pub use youtube::{
     AudienceStatsInfo, BroadcastInfo, BroadcastLifeCycle, BroadcastListStatus, BroadcastPrivacy,
     BroadcastTransition, BroadcastType, HealthIssue, IssueSeverity, QuotaInfo, StatsPolling,
