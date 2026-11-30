@@ -13,6 +13,9 @@ pub(super) struct DepthResolve {
     multi: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     /// Keeps the nearer of the scene depth and what `target` already holds (ADR-0263).
     max: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+    /// A shared pass's multisampled scene depth into the single-sampled one the cards
+    /// test (`fs_scene`, ADR-0264), with the multisampled layout.
+    scene: wgpu::RenderPipeline,
 }
 
 impl DepthResolve {
@@ -135,10 +138,51 @@ impl DepthResolve {
             let pipeline = gpu.built.render(device, SOURCE, &"max", &desc);
             (layout, pipeline)
         };
+        let multi = made(true);
+        let scene = {
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("jstream-render-scene-depth-resolve"),
+                bind_group_layouts: &[Some(&multi.0)],
+                immediate_size: 0,
+            });
+            let options = wgpu::PipelineCompilationOptions {
+                constants: &near_w,
+                ..Default::default()
+            };
+            let desc = wgpu::RenderPipelineDescriptor {
+                label: Some("jstream-render-scene-depth-resolve"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: options.clone(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: crate::blend::SCENE_DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_scene"),
+                    compilation_options: options,
+                    targets: &[],
+                }),
+                multiview_mask: None,
+                cache: None,
+            };
+            gpu.built.render(device, SOURCE, &"scene", &desc)
+        };
         Self {
             single: made(false),
-            multi: made(true),
+            multi,
             max,
+            scene,
         }
     }
 
@@ -222,6 +266,44 @@ impl DepthResolve {
             multiview_mask: None,
         });
         pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Records the pass that replaces every texel of `target`, a single-sampled scene
+    /// depth, with the farthest sample of `depth`, the multisampled one a shared pass
+    /// tested, of the same size (ADR-0264).
+    pub(super) fn record_scene(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        target: &wgpu::TextureView,
+    ) {
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("jstream-render-scene-depth-resolve"),
+            layout: &self.multi.0,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(depth),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("jstream-render-scene-depth-resolve"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: target,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.scene);
         pass.set_bind_group(0, &bind, &[]);
         pass.draw(0..3, 0..1);
     }

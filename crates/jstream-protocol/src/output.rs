@@ -76,7 +76,7 @@ pub enum OutputKind {
     /// size (the Windows camera offers only 1920×1080, the default canvas).
     VirtualCam,
     /// The program played on a Google Cast device on the local network, such as a
-    /// Chromecast or a TV with Cast built in (since 0.206, ADR-0282). The engine finds the
+    /// Chromecast or a TV with Cast built in (since 0.210, ADR-0282). The engine finds the
     /// device on mDNS at each start, launches Cast's Default Media Receiver on it and
     /// serves it the program as live HLS over plain HTTP, which the device fetches itself
     /// (ADR-0281); the picture shows a few seconds late. No stream key. `output.start`
@@ -158,7 +158,7 @@ impl OutputKind {
 pub const MAX_CAST_TEXT: usize = 128;
 
 /// A Google Cast device that answered the engine's mDNS query (`cast.devices`, since
-/// 0.206, ADR-0282). Listing it trusts it with nothing.
+/// 0.210, ADR-0282). Listing it trusts it with nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CastDeviceInfo {
     /// The device's ID, which a cast output's `device_id` names: from its mDNS answer.

@@ -69,6 +69,11 @@ struct Frame {
     cut: vec4<f32>,
     probe: Probe,
     item: ItemFade,
+    // The model's clip transform without the temporal pass's jitter, now and on the
+    // frame before (ADR-0266): where a vertex is on screen and where it was. Both are the
+    // unjittered `clip` when nothing moves or no temporal pass reads the motion.
+    motion_now: mat4x4<f32>,
+    motion_prev: mat4x4<f32>,
 }
 
 // The reflection probe a surface reads (ADR-0170 decision 3), in the viewing frame.
@@ -174,6 +179,23 @@ fn base_uv(uv: vec4<f32>) -> vec2<f32> {
 // A rigged model's palette (ADR-0151 decision 7): a vertex stands at the weighted sum of
 // its joints' matrices times its position. A model without a rig weighs none of it.
 @group(2) @binding(0) var<storage, read> pose: array<mat4x4<f32>>;
+// A primitive's morph targets that a clip's weights blend in (ADR-0278): a header of its
+// target count, its vertex count and where its weights start in `pose` (in floats, after
+// the slots' matrices), then each target's position, normal and tangent deltas, vertex
+// by vertex. A count of 0 blends nothing.
+@group(2) @binding(1) var<storage, read> morph: array<vec4<f32>>;
+
+// The morph weight at float `i` of the palette, sixteen to a matrix.
+fn morph_weight(i: u32) -> f32 {
+    let k = i % 16u;
+    return pose[i / 16u][k / 4u][k % 4u];
+}
+
+// `v` made unit, or `fallback` when it has no length.
+fn unit_or(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    let length = length(v);
+    return select(fallback, v / length, length > 1e-12);
+}
 
 // The matrix that places a vertex: its joints' palette matrices, weighed.
 fn skin_matrix(joints: vec4<u32>, weights: vec4<f32>) -> mat4x4<f32> {
@@ -191,19 +213,46 @@ struct VsOut {
     // The first texture coordinates in xy, the second in zw.
     @location(3) uv: vec4<f32>,
     @location(4) color: vec4<f32>,
+    // The vertex through `motion_now` and `motion_prev`, for the motion `fs_velocity`
+    // writes (ADR-0266).
+    @location(5) now: vec4<f32>,
+    @location(6) prev: vec4<f32>,
 }
 
 @vertex
 fn vs(
-    @location(0) bound: vec3<f32>,
-    @location(1) bound_normal: vec3<f32>,
-    @location(2) bound_tangent: vec4<f32>,
+    @builtin(vertex_index) vertex: u32,
+    @location(0) unmorphed: vec3<f32>,
+    @location(1) unmorphed_normal: vec3<f32>,
+    @location(2) unmorphed_tangent: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) color: vec4<f32>,
     @location(5) joints: vec4<u32>,
     @location(6) weights: vec4<f32>,
     @location(7) uv1: vec2<f32>,
 ) -> VsOut {
+    var bound = unmorphed;
+    var bound_normal = unmorphed_normal;
+    var bound_tangent = unmorphed_tangent;
+    let head = morph[0];
+    let targets = bitcast<u32>(head.x);
+    if (targets > 0u) {
+        let count = bitcast<u32>(head.y);
+        let base = bitcast<u32>(head.z);
+        var normal_sum = unmorphed_normal;
+        var tangent_sum = unmorphed_tangent.xyz;
+        for (var t = 0u; t < targets; t = t + 1u) {
+            let w = morph_weight(base + t);
+            if (w != 0.0) {
+                let at = 1u + (t * count + vertex) * 3u;
+                bound = bound + morph[at].xyz * w;
+                normal_sum = normal_sum + morph[at + 1u].xyz * w;
+                tangent_sum = tangent_sum + morph[at + 2u].xyz * w;
+            }
+        }
+        bound_normal = unit_or(normal_sum, unmorphed_normal);
+        bound_tangent = vec4<f32>(unit_or(tangent_sum, unmorphed_tangent.xyz), unmorphed_tangent.w);
+    }
     var position = bound;
     var normal = bound_normal;
     var tangent = bound_tangent;
@@ -220,6 +269,8 @@ fn vs(
     }
     var out: VsOut;
     out.clip = frame.clip * vec4<f32>(position, 1.0);
+    out.now = frame.motion_now * vec4<f32>(position, 1.0);
+    out.prev = frame.motion_prev * vec4<f32>(position, 1.0);
     out.seen = (frame.view * vec4<f32>(position, 1.0)).xyz;
     out.normal = frame.normal * normal;
     let linear = mat3x3<f32>(frame.view[0].xyz, frame.view[1].xyz, frame.view[2].xyz);
@@ -734,6 +785,12 @@ fn fs(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4
 // surfaces cover it.
 @fragment
 fn fs_prepass(in: VsOut, @builtin(front_facing) front_facing: bool) {
+    prepass_test(in, front_facing);
+}
+
+// What the prepass discards: a fragment below the floor, a back face of a one-sided
+// material, and a masked texel under its cutoff.
+fn prepass_test(in: VsOut, front_facing: bool) {
     if below_floor(in.seen) {
         discard;
     }
@@ -749,6 +806,18 @@ fn fs_prepass(in: VsOut, @builtin(front_facing) front_facing: bool) {
             discard;
         }
     }
+}
+
+// The opaque primitives' depth prepass of a shared pass a temporal pass reads
+// (ADR-0266): what `fs_prepass` keeps, writing where the fragment was on the frame before
+// as it goes, the screen motion from then to now in texture coordinates (x right, y
+// down). The nearest fragment's motion is the one left, as its depth is.
+@fragment
+fn fs_velocity(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    prepass_test(in, front_facing);
+    let now = in.now.xy / in.now.w;
+    let prev = in.prev.xy / in.prev.w;
+    return vec4<f32>((now - prev) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
 }
 
 // The model's view depth (ADR-0143 decision 4): red holds 1 / w, the viewer's distance

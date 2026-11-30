@@ -16,16 +16,61 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use thiserror::Error;
 
-/// The most triangles a model may have (ADR-0107 decision 2).
-pub const MAX_TRIANGLES: usize = 2_000_000;
-/// The most textures a model may have.
-pub const MAX_TEXTURES: usize = 64;
-/// The longest side a model's texture may have, in texels; a loader scales a larger one
-/// down.
-pub const MAX_TEXTURE_SIDE: u32 = 4096;
-/// The most memory a model may take on the GPU: its vertex and index data and its
-/// textures with their mips.
-pub const MAX_MODEL_BYTES: u64 = 512 * 1024 * 1024;
+/// The most triangles any model may have (ADR-0107 decision 2): the ceiling of what a
+/// loader's [`ModelLimits`] may allow.
+pub const MAX_TRIANGLES: usize = 20_000_000;
+/// The most textures any model may have: the ceiling of [`ModelLimits::textures`].
+pub const MAX_TEXTURES: usize = 512;
+/// The longest side any model's texture may have, in texels: the ceiling of
+/// [`ModelLimits::texture_side`]. A loader scales a larger one down.
+pub const MAX_TEXTURE_SIDE: u32 = 16_384;
+/// The most memory any model may take on the GPU, its vertex and index data and its
+/// textures with their mips: the ceiling of [`ModelLimits::bytes`].
+pub const MAX_MODEL_BYTES: u64 = 8 << 30;
+
+/// How large a model a loader builds (the engine's 3D rendering settings set them):
+/// past any of them a file is refused, but for its textures' side, which a loader
+/// scales down to fit. Each is at most its `MAX_` ceiling, which [`Model::new`] holds
+/// every model to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ModelLimits {
+    /// The most GPU memory: vertex and index data and textures with their mips.
+    pub bytes: u64,
+    /// The most triangles.
+    pub triangles: usize,
+    /// The most textures.
+    pub textures: usize,
+    /// The longest side a texture keeps, in texels.
+    pub texture_side: u32,
+}
+
+impl ModelLimits {
+    /// What a loader allows until the engine's settings change it: 512 MiB, 2 million
+    /// triangles, 64 textures of up to 4096 texels a side.
+    pub const DEFAULT: Self = Self {
+        bytes: 512 << 20,
+        triangles: 2_000_000,
+        textures: 64,
+        texture_side: 4096,
+    };
+
+    /// These limits, each held to its ceiling.
+    #[must_use]
+    pub fn capped(self) -> Self {
+        Self {
+            bytes: self.bytes.min(MAX_MODEL_BYTES),
+            triangles: self.triangles.min(MAX_TRIANGLES),
+            textures: self.textures.min(MAX_TEXTURES),
+            texture_side: self.texture_side.clamp(1, MAX_TEXTURE_SIDE),
+        }
+    }
+}
+
+impl Default for ModelLimits {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 /// Why a model can't be built.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -109,6 +154,13 @@ pub enum ModelError {
         joint: u16,
         /// How many slots the rig has, 0 with none.
         slots: usize,
+    },
+    /// A primitive's morph targets don't match its rig's weights or its vertices
+    /// (ADR-0278).
+    #[error("primitive {primitive}'s morph targets don't match its rig's weights or its vertices")]
+    Morph {
+        /// The primitive.
+        primitive: usize,
     },
 }
 
@@ -369,8 +421,21 @@ impl ModelTexture {
         &self.levels
     }
 
-    fn bytes(&self) -> u64 {
+    /// The bytes all its levels take.
+    pub fn bytes(&self) -> u64 {
         self.levels.iter().map(|level| level.len() as u64).sum()
+    }
+
+    /// Halves the texture: its level 1 becomes level 0 and the rest stay, so nothing
+    /// is filtered again. False, changing nothing, for a texture of one level (1 by 1).
+    pub fn halve(&mut self) -> bool {
+        if self.levels.len() < 2 {
+            return false;
+        }
+        self.levels.remove(0);
+        self.width = (self.width / 2).max(1);
+        self.height = (self.height / 2).max(1);
+        true
     }
 }
 
@@ -432,6 +497,53 @@ pub struct Primitive {
     /// The names, in the file, of the node and the mesh it is drawn for, when they have
     /// one: what a live texture names it by besides its material's (ADR-0250).
     pub names: Vec<String>,
+    /// Its morph targets a clip's weights blend in as it plays (ADR-0278). `None` for a
+    /// primitive whose shape only its rig's slots move: its targets, if it had any, were
+    /// blended in at their default weights when it was built.
+    pub morph: Option<Morph>,
+}
+
+/// A primitive's morph targets, blended in by one of its rig's morph weight sets
+/// (ADR-0278): a vertex stands at its own position plus each target's delta times that
+/// target's weight, before its slots place it, and its normal and tangent move the same
+/// way. The vertices hold the shape with every weight 0.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Morph {
+    /// The weight set's index in [`rig::Rig::morphs`].
+    pub set: usize,
+    /// How many targets: the set's weight count.
+    pub targets: usize,
+    /// Each target's deltas, target by target and within one vertex by vertex: the
+    /// position's, the normal's and the tangent's direction, in the model's axes.
+    pub deltas: Vec<[[f32; 3]; 3]>,
+}
+
+/// The bytes one vertex's deltas of one morph target take on the GPU: three `vec4`s.
+pub const MORPH_DELTA_BYTES: u64 = 48;
+
+impl Primitive {
+    /// Where vertex `i` stands under `palette` of `rig`: its morph targets blended in by
+    /// the palette's weights, then placed by its slots ([`rig::skin`]).
+    pub fn posed(&self, i: usize, palette: &[rig::Mat4], rig: Option<&rig::Rig>) -> [f32; 3] {
+        let v = &self.vertices[i];
+        let mut p = v.position;
+        if let Some(m) = &self.morph
+            && let Some(base) = rig.and_then(|r| r.weight_base(m.set))
+        {
+            let n = self.vertices.len();
+            for t in 0..m.targets {
+                let w = rig::weight(palette, base + t);
+                if w != 0.0
+                    && let Some(d) = m.deltas.get(t * n + i)
+                {
+                    for c in 0..3 {
+                        p[c] += w * d[0][c];
+                    }
+                }
+            }
+        }
+        rig::skin(palette, v.joints, v.weights, p)
+    }
 }
 
 /// The box around a model, in its own space.
@@ -478,6 +590,40 @@ pub struct Object {
     pub bounds: Bounds,
 }
 
+/// Where one named object of a model stands within it (ADR-0268): turned about its box
+/// centre by `rotation_deg`, about z, then y, then x as an item's `rotation_deg`,
+/// `turn_deg` and `tilt_deg` turn it, then moved by `offset` in the model's own units.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ObjectPose {
+    /// How far it moves along x, y and z, in the model's units.
+    pub offset: [f32; 3],
+    /// Degrees about x (its tilt), y (its turn) and z (its roll).
+    pub rotation_deg: [f32; 3],
+}
+
+impl ObjectPose {
+    /// Whether it leaves the object where the file puts it.
+    pub fn is_rest(&self) -> bool {
+        self.offset == [0.0; 3] && self.rotation_deg == [0.0; 3]
+    }
+
+    /// Its turn as a matrix of rows: `Rx(tilt) · Ry(turn) · Rz(roll)`, the order an item's
+    /// angles turn it in.
+    pub fn matrix(&self) -> [[f32; 3]; 3] {
+        let [x, y, z] = self.rotation_deg.map(f32::to_radians);
+        let (sx, cx) = x.sin_cos();
+        let (sy, cy) = y.sin_cos();
+        let (sz, cz) = z.sin_cos();
+        let rz = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];
+        let ry = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
+        let rx = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
+        let mul = |a: [[f32; 3]; 3], b: [[f32; 3]; 3]| {
+            [0, 1, 2].map(|r| [0, 1, 2].map(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum()))
+        };
+        mul(rx, mul(ry, rz))
+    }
+}
+
 /// A checked model: its primitives, materials and textures, its bounds, and a version
 /// that is new for every model built, so a GPU upload can be cached by it.
 #[derive(Clone, Debug, PartialEq)]
@@ -519,6 +665,7 @@ impl Model {
         rig: Option<Arc<rig::Rig>>,
     ) -> Result<Self, ModelError> {
         let rest = rig.as_ref().map(|r| r.rest()).unwrap_or_default();
+        let slots = rig.as_ref().map_or(0, |r| r.slots());
         if textures.len() > MAX_TEXTURES {
             return Err(too_large(
                 "textures",
@@ -580,14 +727,24 @@ impl Model {
                     .joints
                     .iter()
                     .zip(&v.weights)
-                    .find(|&(&j, &w)| w != 0.0 && usize::from(j) >= rest.len())
+                    .find(|&(&j, &w)| w != 0.0 && usize::from(j) >= slots)
                 {
                     return Err(ModelError::Joint {
                         primitive,
                         joint,
-                        slots: rest.len(),
+                        slots,
                     });
                 }
+            }
+            if let Some(m) = &p.morph {
+                let set = rig.as_ref().and_then(|r| r.morphs().get(m.set));
+                if set.is_none_or(|s| s.rest.len() != m.targets)
+                    || m.deltas.len() != m.targets.saturating_mul(p.vertices.len())
+                    || m.deltas.iter().flatten().flatten().any(|d| !d.is_finite())
+                {
+                    return Err(ModelError::Morph { primitive });
+                }
+                bytes += m.deltas.len() as u64 * MORPH_DELTA_BYTES;
             }
             // Only vertices that a triangle uses count toward the bounds, where the rest
             // pose places them.
@@ -596,8 +753,7 @@ impl Model {
                 max: [f32::NEG_INFINITY; 3],
             };
             for &i in &p.indices {
-                let v = &p.vertices[i as usize];
-                let at = rig::skin(&rest, v.joints, v.weights, v.position);
+                let at = p.posed(i as usize, &rest, rig.as_deref());
                 for (c, at) in at.iter().enumerate() {
                     own.min[c] = own.min[c].min(*at);
                     own.max[c] = own.max[c].max(*at);
@@ -689,6 +845,59 @@ impl Model {
         }
         out.version = NEXT_VERSION.fetch_add(1, Ordering::Relaxed);
         out
+    }
+
+    /// The same model with some of its named objects moved and turned, under a new
+    /// version (ADR-0268): each primitive drawn for an object `poses` names (by the first
+    /// name it is drawn for, as [`Self::objects`] groups them) is turned about that
+    /// object's box centre and then moved, its normals and tangents turned with it. The
+    /// bounds and the objects' boxes stay the file's, so the item that places the model
+    /// doesn't rescale it as an object moves. A rigged model's rig places its vertices,
+    /// so it is returned as it is. `None` when nothing moves.
+    pub fn with_object_poses(&self, poses: &[(String, ObjectPose)]) -> Option<Self> {
+        if self.rig.is_some() {
+            return None;
+        }
+        let posed: Vec<(&Object, &ObjectPose)> = self
+            .objects
+            .iter()
+            .filter_map(|object| {
+                let (_, pose) = poses
+                    .iter()
+                    .find(|(name, pose)| *name == object.name && !pose.is_rest())?;
+                Some((object, pose))
+            })
+            .collect();
+        if posed.is_empty() {
+            return None;
+        }
+        let mut out = self.clone();
+        for primitive in &mut out.primitives {
+            let Some(name) = primitive.names.first() else {
+                continue;
+            };
+            let Some((object, pose)) = posed.iter().find(|(object, _)| object.name == *name) else {
+                continue;
+            };
+            let turn = pose.matrix();
+            let pivot = object.bounds.center();
+            let apply = |m: &[[f32; 3]; 3], v: [f32; 3]| {
+                [0, 1, 2].map(|r| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2])
+            };
+            for vertex in &mut primitive.vertices {
+                let rel = [0, 1, 2].map(|i| vertex.position[i] - pivot[i]);
+                let turned = apply(&turn, rel);
+                vertex.position = [0, 1, 2].map(|i| pivot[i] + turned[i] + pose.offset[i]);
+                vertex.normal = apply(&turn, vertex.normal);
+                let [x, y, z, w] = vertex.tangent;
+                let [x, y, z] = apply(&turn, [x, y, z]);
+                vertex.tangent = [x, y, z, w];
+            }
+        }
+        out.version = NEXT_VERSION.fetch_add(1, Ordering::Relaxed);
+        // The picker's hierarchy is of the vertices as they were.
+        out.picker = pick::Picker::default();
+        Some(out)
     }
 
     /// Triangles in all.
@@ -800,6 +1009,7 @@ mod tests {
             indices: vec![0, 1, 2],
             material,
             names: Vec::new(),
+            morph: None,
         }
     }
 
@@ -812,6 +1022,7 @@ mod tests {
             indices: vec![0, 1, 2, 0, 2, 3],
             material: 0,
             names: Vec::new(),
+            morph: None,
         };
         for v in &mut p.vertices {
             v.tangent = [0.0; 4];
@@ -906,6 +1117,60 @@ mod tests {
         assert_eq!(objects[1].bounds.min, [2.0, 0.0, 0.0]);
         let plain = Model::new(vec![triangle(0)], vec![Material::default()], vec![]).unwrap();
         assert!(plain.objects().is_empty());
+    }
+
+    /// A pose moves and turns only its object's primitives, about the object's centre,
+    /// and keeps the model's bounds, so its item doesn't rescale it.
+    #[test]
+    fn an_object_pose_moves_and_turns_only_that_object() {
+        let named = |name: &str, dx: f32| {
+            let mut p = triangle(0);
+            for v in &mut p.vertices {
+                v.position[0] += dx;
+            }
+            p.names = vec![name.to_owned()];
+            p
+        };
+        let model = Model::new(
+            vec![named("door", 0.0), named("wall", 4.0)],
+            vec![Material::default()],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(model.with_object_poses(&[]), None);
+        let rest = [("door".to_owned(), ObjectPose::default())];
+        assert_eq!(model.with_object_poses(&rest), None);
+        let pose = ObjectPose {
+            offset: [0.0, 0.0, 2.0],
+            rotation_deg: [0.0, 0.0, 90.0],
+        };
+        let posed = model
+            .with_object_poses(&[("door".to_owned(), pose)])
+            .expect("moved");
+        assert_ne!(posed.version(), model.version());
+        assert_eq!(posed.bounds(), model.bounds());
+        let centre = model.objects()[0].bounds.center();
+        for (before, after) in model.primitives()[0]
+            .vertices
+            .iter()
+            .zip(&posed.primitives()[0].vertices)
+        {
+            // A quarter turn about z (x to y, y down) about the centre, then 2 along z.
+            let rel = [0, 1, 2].map(|i| before.position[i] - centre[i]);
+            let expected = [
+                centre[0] - rel[1],
+                centre[1] + rel[0],
+                centre[2] + rel[2] + 2.0,
+            ];
+            for (got, want) in after.position.iter().zip(expected) {
+                assert!((got - want).abs() < 1e-5, "{after:?}");
+            }
+            let n = [-before.normal[1], before.normal[0], before.normal[2]];
+            for (got, want) in after.normal.iter().zip(n) {
+                assert!((got - want).abs() < 1e-5);
+            }
+        }
+        assert_eq!(posed.primitives()[1], model.primitives()[1]);
     }
 
     #[test]

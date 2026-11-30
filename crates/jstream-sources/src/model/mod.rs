@@ -13,7 +13,7 @@ mod gltf;
 use std::sync::Arc;
 
 use jstream_media::model::shapes::Shape;
-use jstream_media::model::{Lighting, Material, Model};
+use jstream_media::model::{Lighting, Material, Model, ObjectPose};
 use jstream_media::{FrameSize, MediaTime, Rounding, Timebase, VideoFrame};
 use jstream_protocol::{
     AssetRoot, EnumOption, KindDescriptor, Media, ParamDescriptor, ParamType, Reference, Settings,
@@ -238,6 +238,22 @@ impl ModelKind {
                     ),
                     "Whether it plays again from its start; if not, it holds its last frame.",
                 )),
+                ParamDescriptor {
+                    group: Some("Objects".to_owned()),
+                    advanced: true,
+                    ..live(described(
+                        param(
+                            "object_poses",
+                            "Object poses",
+                            ParamType::ObjectPoses,
+                            json!({}),
+                        ),
+                        "Where each of a file's named objects stands within the model: moved \
+                         in the model's pixels and turned about its own centre, by its name. \
+                         An object not named stays where the file puts it. A rigged model's \
+                         objects aren't moved.",
+                    ))
+                },
             ]),
             ..kind("model", "3D model", true, false)
         })
@@ -417,6 +433,39 @@ struct Look {
     textures: Vec<ShownTexture>,
     /// The source the model reflects.
     reflection: Option<SourceId>,
+    /// Where its named objects stand within it (ADR-0268), in the model's pixels.
+    poses: Vec<(String, ObjectPose)>,
+}
+
+/// The `object_poses` setting (ADR-0268), which the engine has checked against its
+/// type: each named object's offset, in the model's pixels, and its angles. Settings
+/// saved before it existed have none.
+fn object_poses(settings: &Settings) -> Vec<(String, ObjectPose)> {
+    let Some(Value::Object(poses)) = settings.get("object_poses") else {
+        return Vec::new();
+    };
+    let triple = |pose: &Value, field: &str| -> [f32; 3] {
+        let parts = pose.get(field).and_then(Value::as_array);
+        [0, 1, 2].map(|i| {
+            parts
+                .and_then(|p| p.get(i))
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .map_or(0.0, |v| v as f32)
+        })
+    };
+    poses
+        .iter()
+        .map(|(name, pose)| {
+            (
+                name.clone(),
+                ObjectPose {
+                    offset: triple(pose, "offset"),
+                    rotation_deg: triple(pose, "rotation"),
+                },
+            )
+        })
+        .collect()
 }
 
 /// The source a `texture` or `reflection` setting names: a source reference or `null`.
@@ -519,6 +568,7 @@ impl Look {
             reflections,
             textures,
             reflection: named_source(settings, "reflection")?,
+            poses: object_poses(settings),
         })
     }
 
@@ -532,11 +582,26 @@ impl Look {
                 m.roughness = self.roughness;
                 m.double_sided = self.double_sided;
             }),
-            Base::File(model) => model.with_materials(|m| {
-                for (c, tint) in m.base_color.iter_mut().zip(self.color) {
-                    *c *= tint;
-                }
-            }),
+            Base::File(model) => {
+                let tinted = model.with_materials(|m| {
+                    for (c, tint) in m.base_color.iter_mut().zip(self.color) {
+                        *c *= tint;
+                    }
+                });
+                // Offsets are in the pixels its stand-in reports it in: its longer side is
+                // NATURAL_SIDE of them.
+                let [w, h, _] = model.bounds().size();
+                let per_px = w.max(h) / NATURAL_SIDE as f32;
+                let poses: Vec<(String, ObjectPose)> = self
+                    .poses
+                    .iter()
+                    .map(|(name, pose)| {
+                        let offset = pose.offset.map(|v| v * per_px);
+                        (name.clone(), ObjectPose { offset, ..*pose })
+                    })
+                    .collect();
+                tinted.with_object_poses(&poses).unwrap_or(tinted)
+            }
         };
         // A rigged model stands at rest until a clip poses it.
         let pose = model.rig().map(|r| r.rest().into());
@@ -650,8 +715,8 @@ impl std::ops::Deref for Base {
 
 /// The model the `shape` and `file` settings name: `None` for the shape `file` with no
 /// file chosen.
-/// The longest side the `texture_size` setting lets a file's textures keep. Settings
-/// saved before it existed have none: as in the file.
+/// The longest side the `texture_size` setting lets a file's textures keep, before the
+/// engine's own limit. Settings saved before it existed have none: as in the file.
 fn texture_side(settings: &Settings) -> Result<u32, SourceError> {
     match settings.get("texture_size") {
         None => Ok(jstream_media::model::MAX_TEXTURE_SIDE),
@@ -692,14 +757,22 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
     let Some((root, path)) = source::asset(settings, "file")? else {
         return Ok((None, Vec::new()));
     };
-    let bytes = ctx.assets.read(root, &path, ctx.limits.max_file_bytes)?;
+    // A model file may be as large as the memory a model may take, when that is more
+    // than any other asset's.
+    let model_limits = ctx.limits.model;
+    let file_bytes = ctx.limits.max_file_bytes.max(model_limits.bytes);
+    let bytes = ctx.assets.read(root, &path, file_bytes)?;
     let mut files = Files {
         ctx,
         root,
         path: &path,
         error: None,
     };
-    let loaded = gltf::load_within(&bytes, &mut files, texture_side(settings)?);
+    let limits = jstream_media::model::ModelLimits {
+        texture_side: texture_side(settings)?.min(model_limits.texture_side),
+        ..model_limits
+    };
+    let loaded = gltf::load_within(&bytes, &mut files, limits);
     let (model, ignored) = loaded.map_err(|err| {
         // A file the model names that isn't there says where it has to be.
         let hint = match files.error {
@@ -717,6 +790,14 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
             reason: format!("{}.{hint}", err.0.trim_end_matches('.')),
         }
     })?;
+    if ignored.1 > 0 {
+        tracing::warn!(
+            path = %path,
+            halvings = ignored.1,
+            limit_mib = limits.bytes >> 20,
+            "the model's largest textures were halved to fit its memory limit"
+        );
+    }
     let ignored: Vec<String> = ignored.0.into_iter().collect();
     if !ignored.is_empty() {
         tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
@@ -742,7 +823,14 @@ impl gltf::Resources for Files<'_> {
         let joined = format!("{folder}{uri}");
         self.ctx
             .assets
-            .read(self.root, &joined, self.ctx.limits.max_file_bytes)
+            .read(
+                self.root,
+                &joined,
+                self.ctx
+                    .limits
+                    .max_file_bytes
+                    .max(self.ctx.limits.model.bytes),
+            )
             .map_err(|err| {
                 let message = err.to_string();
                 self.error.get_or_insert(err);

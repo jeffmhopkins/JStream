@@ -2,7 +2,7 @@
 //! every case is in the test and none needs a fixture on disk.
 
 use super::{Ignored, LoadError, Resources, load, load_within};
-use jstream_media::model::{AlphaMode, Model};
+use jstream_media::model::{AlphaMode, Model, ModelLimits};
 use serde_json::{Value, json};
 
 /// Files a test's `.gltf` names, and a decoder that turns any bytes into a 2x2 image of
@@ -748,7 +748,11 @@ fn a_texture_past_the_side_asked_is_halved_until_it_fits() {
     doc["materials"] = json!([{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }]);
     doc["meshes"][0]["primitives"][0]["material"] = json!(0);
     let side = |max_side: u32| {
-        let (model, _) = load_within(&glb(&doc, &bin), &mut Wide, max_side).expect("loads");
+        let limits = ModelLimits {
+            texture_side: max_side,
+            ..ModelLimits::DEFAULT
+        };
+        let (model, _) = load_within(&glb(&doc, &bin), &mut Wide, limits).expect("loads");
         let texture = &model.textures()[0];
         assert_eq!(texture.levels()[0][0], 9, "the texels are kept");
         (texture.width(), texture.height())
@@ -837,6 +841,103 @@ fn a_texture_reads_its_set_through_its_transform() {
         .remove("TEXCOORD_1");
     let (model, _) = load_glb(&doc, &bin).expect("loads");
     assert!(model.primitives()[0].vertices.iter().all(|v| v.uv1 == v.uv));
+}
+
+/// The engine's model limits refuse a file past any of them, naming the limit set, and
+/// the defaults load it.
+#[test]
+fn a_model_past_the_limits_set_is_refused() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let image_at = bin.len();
+    bin.extend([9, 9, 9, 9]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["textures"] = json!([{ "source": 0 }]);
+    doc["materials"] = json!([{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let file = glb(&doc, &bin);
+    let load = |limits: ModelLimits| load_within(&file, &mut Wide, limits).map(|_| ());
+    load(ModelLimits::DEFAULT).expect("within the defaults");
+    let refused = |limits: ModelLimits, says: &str| {
+        let err = load(limits).expect_err("past a limit");
+        assert!(err.0.contains(says), "{err:?} should say {says}");
+    };
+    refused(
+        ModelLimits {
+            triangles: 0,
+            ..ModelLimits::DEFAULT
+        },
+        "triangle count is at least 1; the limit is 0. Raise the limit in Settings > 3D rendering > 3D model limits",
+    );
+    refused(
+        ModelLimits {
+            textures: 0,
+            ..ModelLimits::DEFAULT
+        },
+        "texture count is over 0",
+    );
+    // The triangle's buffer alone is more than 64 bytes.
+    refused(
+        ModelLimits {
+            bytes: 64,
+            ..ModelLimits::DEFAULT
+        },
+        "the limit is 0.0 MiB",
+    );
+}
+
+/// A model whose textures are past its memory limit loads with its largest textures
+/// halved until it fits, rather than not at all, and says how many halvings it took.
+#[test]
+fn textures_past_the_memory_limit_are_halved_until_the_model_fits() {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let image_at = bin.len();
+    bin.extend([9, 9, 9, 9]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["textures"] = json!([{ "source": 0 }]);
+    doc["materials"] = json!([{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let file = glb(&doc, &bin);
+    let (whole, ignored) = load_within(&file, &mut Wide, ModelLimits::DEFAULT).expect("loads");
+    assert_eq!(ignored.1, 0, "nothing halved within the defaults");
+    assert_eq!(whole.textures()[0].width(), 64);
+    // 64 x 32 RGBA with its mips is about 11 KiB; 4 KiB leaves room for 32 x 16 (about
+    // 2.7 KiB) and the triangle.
+    let (fitted, ignored) = load_within(
+        &file,
+        &mut Wide,
+        ModelLimits {
+            bytes: 4 << 10,
+            ..ModelLimits::DEFAULT
+        },
+    )
+    .expect("loads, smaller");
+    let texture = &fitted.textures()[0];
+    assert_eq!((texture.width(), texture.height()), (32, 16));
+    assert_eq!(ignored.1, 1);
+    assert_eq!(
+        texture.levels(),
+        &whole.textures()[0].levels()[1..],
+        "its own mips, with none filtered again"
+    );
+    // Past four times the limit, the file is refused before anything is shrunk.
+    let err = load_within(
+        &file,
+        &mut Wide,
+        ModelLimits {
+            bytes: 2 << 10,
+            ..ModelLimits::DEFAULT
+        },
+    )
+    .expect_err("too far past");
+    assert!(err.0.contains("before they are shrunk"), "{err:?}");
 }
 
 /// Issue: a model in a format the loader doesn't read must say which format it is and
@@ -969,7 +1070,7 @@ fn a_model_over_its_memory_by_textures_names_the_texture_size_setting() {
 }
 
 /// glTF 2.0 §3.7.2.2 (ADR-0275): a primitive's morph targets are blended in by the
-/// node's weights, else the mesh's; an animation of them is listed as ignored.
+/// node's weights, else the mesh's.
 #[test]
 fn morph_targets_take_their_default_weights() {
     let (mut doc, mut bin) = triangle(json!({}), true);
@@ -1019,9 +1120,27 @@ fn morph_targets_take_their_default_weights() {
     assert!(err.0.contains("morph target"), "{err:?}");
 }
 
-#[test]
-fn an_animation_of_morph_weights_is_listed_as_ignored() {
-    let (mut doc, mut bin) = triangle(json!({}), true);
+/// The highest point of `model`'s first primitive under `palette` (the scene's y is
+/// down: the most negative y).
+fn top_under(model: &Model, palette: &[jstream_media::model::rig::Mat4]) -> f32 {
+    let p = &model.primitives()[0];
+    (0..p.vertices.len())
+        .map(|i| p.posed(i, palette, model.rig().map(|r| &**r))[1])
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// A triangle whose top vertex one morph target raises by 1, with an animation that
+/// moves its weight from 0 to 1 over a second; `with_normals` as [`triangle`] has it.
+fn blinking_triangle(with_normals: bool) -> (Value, Vec<u8>) {
+    let (mut doc, mut bin) = triangle(json!({}), with_normals);
+    let delta = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC3" }),
+    );
+    doc["meshes"][0]["primitives"][0]["targets"] = json!([{ "POSITION": delta }]);
+    doc["meshes"][0]["weights"] = json!([0.25]);
     let times = add_accessor(
         &mut doc,
         &mut bin,
@@ -1035,11 +1154,99 @@ fn an_animation_of_morph_weights_is_listed_as_ignored() {
         json!({ "componentType": 5126, "count": 2, "type": "SCALAR" }),
     );
     doc["animations"] = json!([{
+        "name": "blink",
         "channels": [{ "sampler": 0, "target": { "node": 0, "path": "weights" } }],
         "samplers": [{ "input": times, "output": values }],
     }]);
-    let (_, ignored) = load_glb(&doc, &bin).expect("loads");
-    assert!(ignored.0.contains("morph target animations"), "{ignored:?}");
+    (doc, bin)
+}
+
+/// ADR-0278: a node whose weights an animation moves keeps its morph targets apart: its
+/// vertices hold the shape with no weight, its rest pose takes its default weights, and
+/// its clip blends the targets in as it plays.
+#[test]
+fn an_animation_of_morph_weights_blends_the_targets_as_it_plays() {
+    for with_normals in [true, false] {
+        let (doc, bin) = blinking_triangle(with_normals);
+        let (model, ignored) = load_glb(&doc, &bin).expect("loads");
+        assert!(ignored.0.is_empty(), "{ignored:?}");
+        let rig = model.rig().expect("rigged");
+        assert_eq!(rig.morphs().len(), 1);
+        assert_eq!(rig.morphs()[0].rest, vec![0.25]);
+        let p = &model.primitives()[0];
+        let morph = p.morph.as_ref().expect("kept apart");
+        assert_eq!(morph.targets, 1);
+        assert_eq!(morph.deltas.len(), p.vertices.len());
+        // The vertices hold the base shape; the rest pose takes the mesh's weight.
+        let base = p
+            .vertices
+            .iter()
+            .map(|v| v.position[1])
+            .fold(f32::INFINITY, f32::min);
+        assert_eq!(base, -1.0);
+        assert_eq!(top_under(&model, &rig.rest()), -1.25);
+        let clip = rig.clip("blink").expect("the clip");
+        assert_eq!(top_under(&model, &rig.pose(clip, 0.5)), -1.5);
+        assert_eq!(top_under(&model, &rig.pose(clip, 1.0)), -2.0);
+    }
+}
+
+/// A weights channel on a node whose mesh has no morph targets moves nothing, and a
+/// node no animation's weights move takes its default weights at load, rigged or not.
+#[test]
+fn weights_an_animation_doesnt_move_are_blended_at_load() {
+    let (mut doc, bin) = blinking_triangle(true);
+    doc["meshes"][0]["primitives"][0]
+        .as_object_mut()
+        .expect("a primitive")
+        .remove("targets");
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    assert!(model.rig().expect("rigged").morphs().is_empty());
+    assert!(model.primitives()[0].morph.is_none());
+
+    let (mut doc, mut bin) = blinking_triangle(true);
+    // The animation moves a node's translation instead: the weight is baked in.
+    let moves = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[0.0; 6]),
+        json!({ "componentType": 5126, "count": 2, "type": "VEC3" }),
+    );
+    doc["animations"][0]["channels"][0]["target"]["path"] = json!("translation");
+    doc["animations"][0]["samplers"][0]["output"] = json!(moves);
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    assert!(model.primitives()[0].morph.is_none());
+    let base = model.primitives()[0]
+        .vertices
+        .iter()
+        .map(|v| v.position[1])
+        .fold(f32::INFINITY, f32::min);
+    assert_eq!(base, -1.25);
+}
+
+/// Animated targets past the cap, or of another length than POSITION, are refused.
+#[test]
+fn animated_morph_targets_that_dont_fit_are_refused() {
+    let (mut doc, mut bin) = blinking_triangle(true);
+    let short = add_accessor(
+        &mut doc,
+        &mut bin,
+        &f32s(&[9.0, 9.0, 9.0]),
+        json!({ "componentType": 5126, "count": 1, "type": "VEC3" }),
+    );
+    // Even a target no weight is given for is read, as a clip may weigh it.
+    doc["meshes"][0]["primitives"][0]["targets"]
+        .as_array_mut()
+        .expect("targets")
+        .push(json!({ "POSITION": short }));
+    let err = load_glb(&doc, &bin).expect_err("refused");
+    assert!(err.0.contains("of another length"), "{err:?}");
+
+    let (mut doc, bin) = blinking_triangle(true);
+    let target = doc["meshes"][0]["primitives"][0]["targets"][0].clone();
+    doc["meshes"][0]["primitives"][0]["targets"] = json!(vec![target; 65]);
+    let err = load_glb(&doc, &bin).expect_err("refused");
+    assert!(err.0.contains("65 morph targets"), "{err:?}");
 }
 
 /// Adds a buffer view over `bytes` and returns its index.

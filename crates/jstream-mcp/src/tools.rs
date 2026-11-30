@@ -154,7 +154,7 @@ pub(crate) const OPEN_WORLD: [&str; 3] = ["output", "ptz", "source"];
 /// here is not `destructiveHint`. Every other action is: going live or stopping, setting
 /// or clearing a stream key, revoking a device, starting a pairing and replacing the UI's
 /// settings. A new action is destructive until it is added here.
-pub(crate) const REVERSIBLE_ACTIONS: [&str; 34] = [
+pub(crate) const REVERSIBLE_ACTIONS: [&str; 35] = [
     "audio.reset_loudness",
     "bus.mute",
     "channel.nudge",
@@ -174,6 +174,7 @@ pub(crate) const REVERSIBLE_ACTIONS: [&str; 34] = [
     "overlay.toggle",
     "preview.report",
     "preview.request_keyframe",
+    "preview.set_view",
     "preview.show",
     "preview.subscribe",
     "preview.unsubscribe",

@@ -31,7 +31,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
          [overlay.hide] [overlay.show] [overlay.toggle] [pack.delete] \
          [pack.write] [pairing.answer] [pairing.start] [plugin.clap_rescan] \
          [plugin.enable] [plugin.grant] [plugin.install] [plugin.uninstall] \
-         [preview.report] [preview.request_keyframe] [preview.show] \
+         [preview.report] [preview.request_keyframe] [preview.set_view] \
+         [preview.show] \
          [preview.subscribe] [preview.unsubscribe] [privacy.set] [ptz.aim] \
          [ptz.drive] [ptz.focus] [ptz.home] [ptz.recall] [ptz.store] \
          [scene.aim_camera] [scene.drive_camera] [scene.set_keyframe] \

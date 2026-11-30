@@ -6,7 +6,8 @@
 //! capture at, at most (ADR-0170 decision 3), and since 0.172 the screen-space
 //! reflections' switch and the steps their rays take (decision 4), and since 0.178 how
 //! many pixels 3D models are drawn with (ADR-0197), and since 0.196 the samples their
-//! edges are anti-aliased with (ADR-0242). An engine older than
+//! edges are anti-aliased with (ADR-0242), and since 0.207 the limits a 3D model loaded
+//! from a file is held to ([`Limit`]). An engine older than
 //! the version that added one reports it as on (screen-space reflections as off,
 //! ADR-0185), at the largest size or the fewest steps (models as Automatic, where it
 //! draws them in full), and changing it does nothing there. An engine older than 0.147 reports no switches,
@@ -18,8 +19,10 @@ use crate::app::SessionContext;
 use crate::dialog::Info;
 use jstream_control::Control;
 use jstream_protocol::{
-    Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_RESOLUTION_RANGE, PROBE_RESOLUTIONS, Query,
-    QueryResult, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS,
+    Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE,
+    MODEL_TEXTURE_COUNTS, MODEL_TEXTURE_SIDES, MODEL_TRIANGLES, PROBE_RESOLUTIONS,
+    PostAntialiasing, Query, QueryResult, RenderFeatures, RenderFeaturesChange, SCREEN_SPACE_STEPS,
+    TEMPORAL_HISTORY,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -181,6 +184,157 @@ pub fn model_antialiasing(samples: u32) -> RenderFeaturesChange {
         model_antialiasing: Some(samples),
         ..RenderFeaturesChange::default()
     }
+}
+
+/// One of the limits a 3D model loaded from a file is held to (since 0.207).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// Its GPU memory, in MiB.
+    Memory,
+    /// Its triangles.
+    Triangles,
+    /// Its textures.
+    Textures,
+    /// The longest side its textures keep.
+    TextureSize,
+}
+
+impl Limit {
+    /// Every limit, in the order the page lists them.
+    pub const ALL: [Self; 4] = [
+        Self::Memory,
+        Self::Triangles,
+        Self::Textures,
+        Self::TextureSize,
+    ];
+
+    /// What the page calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Memory => "Model memory",
+            Self::Triangles => "Model triangles",
+            Self::Textures => "Model textures",
+            Self::TextureSize => "Model texture size",
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Memory => "setting-rendering-model-max-memory",
+            Self::Triangles => "setting-rendering-model-max-triangles",
+            Self::Textures => "setting-rendering-model-max-textures",
+            Self::TextureSize => "setting-rendering-model-max-texture-side",
+        }
+    }
+
+    fn info(self) -> &'static str {
+        match self {
+            Self::Memory => {
+                "The most GPU memory a 3D model loaded from a file may take: its shape and its textures with their mips. A model file may be this large too. A model whose textures take it past the limit loads with its largest textures halved until it fits; one that can't fit doesn't load, and its source says so. A higher limit keeps textures sharper and lets larger models in, at the cost of memory."
+            }
+            Self::Triangles => {
+                "The most triangles a 3D model loaded from a file may have. A model with more doesn't load, and its source says so."
+            }
+            Self::Textures => {
+                "The most textures a 3D model loaded from a file may have. A model with more doesn't load, and its source says so."
+            }
+            Self::TextureSize => {
+                "The longest side, in pixels, a 3D model's textures keep: a longer one is halved until it fits, so a model never fails over its textures' size. A source's own texture size may keep them smaller."
+            }
+        }
+    }
+
+    fn help(self) -> &'static str {
+        match self {
+            Self::Memory => "Larger models load, using more memory.",
+            Self::Triangles => "More detailed models load.",
+            Self::Textures => "Models with more textures load.",
+            Self::TextureSize => "Sharper textures, using more memory.",
+        }
+    }
+
+    /// The values it may be set to.
+    pub fn choices(self) -> &'static [u32] {
+        match self {
+            Self::Memory => &MODEL_MEMORY_MIB,
+            Self::Triangles => &MODEL_TRIANGLES,
+            Self::Textures => &MODEL_TEXTURE_COUNTS,
+            Self::TextureSize => &MODEL_TEXTURE_SIDES,
+        }
+    }
+
+    /// Its value in `features`.
+    pub fn get(self, features: &RenderFeatures) -> u32 {
+        match self {
+            Self::Memory => features.model_max_mib,
+            Self::Triangles => features.model_max_triangles,
+            Self::Textures => features.model_max_textures,
+            Self::TextureSize => features.model_max_texture_side,
+        }
+    }
+
+    /// The change that sets it to `value` and leaves everything else.
+    pub fn change(self, value: u32) -> RenderFeaturesChange {
+        let value = Some(value);
+        let mut change = RenderFeaturesChange::default();
+        match self {
+            Self::Memory => change.model_max_mib = value,
+            Self::Triangles => change.model_max_triangles = value,
+            Self::Textures => change.model_max_textures = value,
+            Self::TextureSize => change.model_max_texture_side = value,
+        }
+        change
+    }
+
+    /// What its option for `value` reads.
+    pub fn choice_label(self, value: u32) -> String {
+        match self {
+            Self::Memory if value.is_multiple_of(1024) => format!("{} GB", value / 1024),
+            Self::Memory => format!("{value} MB"),
+            Self::Triangles if value.is_multiple_of(1_000_000) => {
+                format!("{} million", value / 1_000_000)
+            }
+            Self::Triangles => format!("{} thousand", value / 1000),
+            Self::Textures => value.to_string(),
+            Self::TextureSize => format!("{value} px"),
+        }
+    }
+}
+
+/// The change that sets the post-process anti-aliasing 3D models are smoothed with and
+/// leaves the switches (ADR-0265).
+pub fn model_post_antialiasing(post: PostAntialiasing) -> RenderFeaturesChange {
+    RenderFeaturesChange {
+        model_post_antialiasing: Some(post),
+        ..RenderFeaturesChange::default()
+    }
+}
+
+/// The post-process passes the option offers, with their values and labels.
+const POST_PASSES: [(PostAntialiasing, &str, &str); 3] = [
+    (PostAntialiasing::Off, "off", "Off"),
+    (PostAntialiasing::Fxaa, "fxaa", "FXAA"),
+    (PostAntialiasing::Temporal, "temporal", "Temporal (TAA)"),
+];
+
+/// The change that sets how much of the frames before the temporal pass keeps and leaves
+/// the switches (ADR-0266).
+pub fn model_temporal_history(percent: u32) -> RenderFeaturesChange {
+    RenderFeaturesChange {
+        model_temporal_history: Some(percent),
+        ..RenderFeaturesChange::default()
+    }
+}
+
+/// What the temporal history option reads for `percent`.
+fn history_label(percent: u32) -> String {
+    let name = match percent {
+        70 => "Least ghosting",
+        80 => "Responsive",
+        90 => "Balanced",
+        _ => "Smoothest",
+    };
+    format!("{name} ({percent}%)")
 }
 
 /// What the anti-aliasing option reads for `samples`.
@@ -359,6 +513,48 @@ pub fn RenderingSettings() -> impl IntoView {
             }
         });
     };
+    let post = move |chosen: PostAntialiasing| {
+        let Some(was) = features
+            .get_untracked()
+            .map(|now| now.model_post_antialiasing)
+        else {
+            return;
+        };
+        let change = model_post_antialiasing(chosen);
+        features.update(|now| *now = now.map(|now| now.with(&change)));
+        error.set(None);
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        spawn_local(async move {
+            if let Err(message) = set(&*control, change).await {
+                let back = model_post_antialiasing(was);
+                features.try_update(|now| *now = now.map(|now| now.with(&back)));
+                error.try_set(Some(message));
+            }
+        });
+    };
+    let history = move |chosen: u32| {
+        let Some(was) = features
+            .get_untracked()
+            .map(|now| now.model_temporal_history)
+        else {
+            return;
+        };
+        let change = model_temporal_history(chosen);
+        features.update(|now| *now = now.map(|now| now.with(&change)));
+        error.set(None);
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        spawn_local(async move {
+            if let Err(message) = set(&*control, change).await {
+                let back = model_temporal_history(was);
+                features.try_update(|now| *now = now.map(|now| now.with(&back)));
+                error.try_set(Some(message));
+            }
+        });
+    };
     let smoothing = move |chosen: u32| {
         let Some(was) = features.get_untracked().map(|now| now.model_antialiasing) else {
             return;
@@ -372,6 +568,24 @@ pub fn RenderingSettings() -> impl IntoView {
         spawn_local(async move {
             if let Err(message) = set(&*control, change).await {
                 let back = model_antialiasing(was);
+                features.try_update(|now| *now = now.map(|now| now.with(&back)));
+                error.try_set(Some(message));
+            }
+        });
+    };
+    let limit = move |limit: Limit, chosen: u32| {
+        let Some(was) = features.get_untracked().map(|now| limit.get(&now)) else {
+            return;
+        };
+        let change = limit.change(chosen);
+        features.update(|now| *now = now.map(|now| now.with(&change)));
+        error.set(None);
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        spawn_local(async move {
+            if let Err(message) = set(&*control, change).await {
+                let back = limit.change(was);
                 features.try_update(|now| *now = now.map(|now| now.with(&back)));
                 error.try_set(Some(message));
             }
@@ -468,6 +682,54 @@ pub fn RenderingSettings() -> impl IntoView {
                             <p class="help">"Smooths the edges of 3D models."</p>
                         </div>
                     </div>
+                    <div class="prop-row rendering-model-post-antialiasing">
+                        <label class="prop-label" for="setting-rendering-model-post-antialiasing">
+                            "3D edge smoothing"
+                            <Info text="A pass over 3D models once they are drawn. FXAA finds stepped edges and blends across them, about a millisecond at 1080p, and pairs well with fewer samples above; it also softens fine texture a little. Temporal (TAA) draws the scene's models with one sample that moves a little each frame and blends the frames together: the smoothest edges for the least GPU time, a little soft, with a faint trace behind fast motion." />
+                        </label>
+                        <div class="prop-control">
+                            <select
+                                id="setting-rendering-model-post-antialiasing"
+                                aria-label="3D edge smoothing"
+                                prop:value=move || features.get().and_then(|now| POST_PASSES.iter().find(|pass| pass.0 == now.model_post_antialiasing).map(|pass| pass.1)).unwrap_or_default()
+                                on:change=move |event| {
+                                    let chosen = event_target_value(&event);
+                                    if let Some(pass) = POST_PASSES.iter().find(|pass| pass.1 == chosen) {
+                                        post(pass.0);
+                                    }
+                                }
+                            >
+                                {POST_PASSES.into_iter().map(|(_, value, label)| view! {
+                                    <option value=value>{label}</option>
+                                }).collect_view()}
+                            </select>
+                            <p class="help">"Smooths 3D edges after they are drawn."</p>
+                        </div>
+                    </div>
+                    <div class="prop-row rendering-model-temporal-history">
+                        <label class="prop-label" for="setting-rendering-model-temporal-history">
+                            "Temporal history"
+                            <Info text="How much of each frame Temporal (TAA) takes from the frames before. More is smoother and steadier; less leaves less of a trace behind fast motion. Only used while 3D edge smoothing is Temporal." />
+                        </label>
+                        <div class="prop-control">
+                            <select
+                                id="setting-rendering-model-temporal-history"
+                                aria-label="Temporal history"
+                                prop:disabled=move || features.get().is_none_or(|now| now.model_post_antialiasing != PostAntialiasing::Temporal)
+                                prop:value=move || features.get().map(|now| now.model_temporal_history.to_string()).unwrap_or_default()
+                                on:change=move |event| {
+                                    if let Ok(chosen) = event_target_value(&event).parse::<u32>() {
+                                        history(chosen);
+                                    }
+                                }
+                            >
+                                {TEMPORAL_HISTORY.into_iter().map(|percent| view! {
+                                    <option value=percent.to_string()>{history_label(percent)}</option>
+                                }).collect_view()}
+                            </select>
+                            <p class="help">"Steadiness against ghosting."</p>
+                        </div>
+                    </div>
                     <div class="prop-row rendering-model-resolution">
                         <label class="prop-label" for="setting-rendering-model-resolution">
                             "3D model resolution"
@@ -535,6 +797,36 @@ pub fn RenderingSettings() -> impl IntoView {
                             <p class="help">"Automatic never goes below this."</p>
                         </div>
                     </div>
+                </div>
+            </section>
+            <section class="prop-section rendering-model-limits">
+                <h4 class="eyebrow">"3D model limits"</h4>
+                <div class="prop-grid">
+                    {Limit::ALL.into_iter().map(|kind| view! {
+                        <div class="prop-row rendering-model-limit" data-limit=kind.label()>
+                            <label class="prop-label" for=kind.id()>
+                                {kind.label()}
+                                <Info text=kind.info() />
+                            </label>
+                            <div class="prop-control">
+                                <select
+                                    id=kind.id()
+                                    aria-label=kind.label()
+                                    prop:value=move || features.get().map(|now| kind.get(&now).to_string()).unwrap_or_default()
+                                    on:change=move |event| {
+                                        if let Ok(chosen) = event_target_value(&event).parse::<u32>() {
+                                            limit(kind, chosen);
+                                        }
+                                    }
+                                >
+                                    {kind.choices().iter().map(|&value| view! {
+                                        <option value=value.to_string()>{kind.choice_label(value)}</option>
+                                    }).collect_view()}
+                                </select>
+                                <p class="help">{kind.help()}</p>
+                            </div>
+                        </div>
+                    }).collect_view()}
                 </div>
             </section>
         </Show>
@@ -691,5 +983,37 @@ mod tests {
         assert_eq!(super::typed_percent("140"), Some(100));
         assert_eq!(super::typed_percent("abc"), None);
         assert_eq!(super::typed_percent(""), None);
+    }
+
+    /// The 3D model limits read as the engine's defaults, each one is set to any of its
+    /// choices, and a value outside them is refused and leaves it as it was.
+    #[test]
+    fn a_model_limit_is_set_to_one_of_its_choices() {
+        use super::Limit;
+        let control = MockEngine::new().connect();
+        now(control.hello(Hello {
+            protocol: PROTOCOL_VERSION,
+            client_name: "test".into(),
+        }))
+        .expect("hello");
+        let read_now = || {
+            now(read(&control))
+                .expect("read")
+                .expect("an engine with switches")
+        };
+        let defaults = RenderFeatures::DEFAULT;
+        for limit in Limit::ALL {
+            assert_eq!(limit.get(&read_now()), limit.get(&defaults), "{limit:?}");
+            assert!(limit.choices().contains(&limit.get(&defaults)), "{limit:?}");
+            let last = *limit.choices().last().expect("choices");
+            now(set(&control, limit.change(last))).expect("set");
+            assert_eq!(limit.get(&read_now()), last, "{limit:?}");
+            assert!(now(set(&control, limit.change(3))).is_err(), "{limit:?}");
+            assert_eq!(limit.get(&read_now()), last, "{limit:?} unchanged");
+        }
+        assert_eq!(Limit::Memory.choice_label(512), "512 MB");
+        assert_eq!(Limit::Memory.choice_label(2048), "2 GB");
+        assert_eq!(Limit::Triangles.choice_label(500_000), "500 thousand");
+        assert_eq!(Limit::Triangles.choice_label(2_000_000), "2 million");
     }
 }

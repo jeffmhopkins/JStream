@@ -424,7 +424,7 @@ impl Engine {
         if let Some(features) = crate::rendering_file::load(&path) {
             let mut state = lock(&self.shared.state);
             if state.live.set_features(features) {
-                state.publish_render();
+                state.redraw();
             }
         }
         *lock(&self.shared.rendering_file) = Some(path);
@@ -500,6 +500,23 @@ impl Engine {
                 ),
             )));
         }
+        if change.model_post_antialiasing == Some(jstream_protocol::PostAntialiasing::Unknown) {
+            return Some(Err(ProtocolError::invalid_argument(
+                "model_post_antialiasing",
+                "3D models are smoothed with off, fxaa or temporal".to_owned(),
+            )));
+        }
+        if let Some(percent) = change.model_temporal_history
+            && !jstream_protocol::TEMPORAL_HISTORY.contains(&percent)
+        {
+            return Some(Err(ProtocolError::invalid_argument(
+                "model_temporal_history",
+                format!(
+                    "the temporal pass keeps {:?} percent of its history, not {percent}",
+                    jstream_protocol::TEMPORAL_HISTORY
+                ),
+            )));
+        }
         if let Some(samples) = change.model_antialiasing
             && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
         {
@@ -522,13 +539,16 @@ impl Engine {
                 ),
             )));
         }
+        if let Some((field, why)) = change.model_limit_refusal() {
+            return Some(Err(ProtocolError::invalid_argument(field, why)));
+        }
         let file = lock(&self.shared.rendering_file);
         let saved = {
             let mut state = lock(&self.shared.state);
             let features = state.live.filter_assets().features().with(change);
             let changed = state.live.set_features(features);
             if changed {
-                state.publish_render();
+                state.redraw();
             }
             changed.then_some(features)
         };
@@ -2752,6 +2772,7 @@ impl Engine {
                 action @ (Action::PreviewSubscribe { .. }
                 | Action::PreviewUnsubscribe { .. }
                 | Action::PreviewShow { .. }
+                | Action::PreviewSetView { .. }
                 | Action::PreviewRequestKeyframe { .. }),
         } = call
         {
@@ -2959,8 +2980,9 @@ impl Engine {
         Ok(CallResult::Action { result: None })
     }
 
-    /// `preview.subscribe` and `preview.unsubscribe`, on the calling session's
-    /// previews. Nothing here holds the collection lock past reading `rev`.
+    /// `preview.subscribe`, `preview.unsubscribe`, `preview.show`, `preview.set_view` and
+    /// `preview.request_keyframe`, on the calling session's previews. Nothing here holds
+    /// the collection lock past reading `rev`.
     fn preview_action(
         &self,
         previews: &SessionPreviews,
@@ -3083,6 +3105,10 @@ impl Engine {
                     // the old one unless another stream shows it.
                     self.shared.replan_and_sync();
                 }
+                Ok(CallResult::Action { result: None })
+            }
+            Action::PreviewSetView { channel, view } => {
+                previews.set_view(&self.shared.previews, channel, view)?;
                 Ok(CallResult::Action { result: None })
             }
             Action::PreviewRequestKeyframe { channel } => {

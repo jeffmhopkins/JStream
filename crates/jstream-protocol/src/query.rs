@@ -254,7 +254,7 @@ pub enum Query {
     /// changes.
     #[serde(rename = "jtunnel.senders")]
     JtunnelSenders,
-    /// Lists the Google Cast devices on the LAN (0.206, ADR-0282): each one that
+    /// Lists the Google Cast devices on the LAN (0.210, ADR-0282): each one that
     /// answered the engine's mDNS query for `_googlecast._tcp.local` in its latest scan,
     /// ordered by name, then ID. Runtime state, so no `rev`. Reading it starts a scan of
     /// 3 s when none has run in the last 10 s, and answers at once with what the last
@@ -594,7 +594,7 @@ pub enum QueryResult {
         hardware_sessions: u32,
         /// Whether publishing sends the stream key across the network unencrypted:
         /// a generic RTMP target whose server URL is plain `rtmp://` to a host other than
-        /// the engine's machine (loopback and `localhost` don't count). Since 0.206 also
+        /// the engine's machine (loopback and `localhost` don't count). Since 0.210 also
         /// a cast output, which sends the program to its device unencrypted (ADR-0281).
         /// A client shows it as a warning; the engine still publishes. Missing (from a
         /// server older than 0.37) parses as `false`.

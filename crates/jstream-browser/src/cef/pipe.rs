@@ -207,15 +207,25 @@ fn start(reason: String) -> BrowserError {
 mod tests {
     use super::*;
 
-    fn connect_to(mut child: Child, timeout: Duration) -> (BrowserError, Duration) {
+    /// Connects to `child`, which never connects, and returns the start failure's reason
+    /// and how long `connect` took.
+    ///
+    /// The tests tell the two failures apart by the reason, not by how long they took:
+    /// a shared CI runner can be slow by many seconds, so an upper bound on the elapsed
+    /// time fails when the runner is loaded rather than when `connect` is broken.
+    fn connect_to(mut child: Child, timeout: Duration) -> (String, Duration) {
         let pipes = Pending::create().expect("pipes");
         let started = Instant::now();
         let error = pipes
             .connect(&mut child, timeout)
             .expect_err("nothing connects");
+        let took = started.elapsed();
         let _ = child.kill();
         let _ = child.wait();
-        (error, started.elapsed())
+        let BrowserError::Start { reason } = error else {
+            panic!("not a start failure: {error:?}");
+        };
+        (reason, took)
     }
 
     #[test]
@@ -224,19 +234,27 @@ mod tests {
             .args(["/c", "exit 1"])
             .spawn()
             .expect("cmd");
-        let (error, took) = connect_to(child, Duration::from_secs(15));
-        assert!(matches!(error, BrowserError::Start { .. }), "{error:?}");
-        assert!(took < Duration::from_secs(10), "{took:?}");
+        // A timeout far longer than any runner stall: if the exit weren't noticed, the
+        // timeout's reason would come back instead.
+        let (reason, _) = connect_to(child, Duration::from_secs(120));
+        assert!(reason.contains("exited"), "{reason}");
     }
 
     #[test]
     fn a_helper_that_never_connects_times_out() {
+        // Outlives the timeout by a minute, so the helper exiting can't be what ends the
+        // wait, however loaded the runner is. Its output goes nowhere, so the `ping` that
+        // outlives the killed `cmd` holds none of the test's handles.
         let child = std::process::Command::new("cmd")
-            .args(["/c", "ping -n 30 127.0.0.1 >nul"])
+            .args(["/c", "ping -n 60 127.0.0.1 >nul"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .expect("cmd");
-        let (error, took) = connect_to(child, Duration::from_secs(1));
-        assert!(matches!(error, BrowserError::Start { .. }), "{error:?}");
-        assert!(took < Duration::from_secs(5), "{took:?}");
+        let timeout = Duration::from_secs(1);
+        let (reason, took) = connect_to(child, timeout);
+        assert!(reason.contains("didn't connect within"), "{reason}");
+        assert!(took >= timeout, "gave up early, after {took:?}");
     }
 }

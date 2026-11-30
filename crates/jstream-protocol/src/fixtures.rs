@@ -2062,6 +2062,14 @@ pub(crate) fn actions() -> Vec<Action> {
             scene_id: None,
         },
         Action::PreviewRequestKeyframe { channel: 1 },
+        Action::PreviewSetView {
+            channel: 1,
+            view: Some(SceneCamera::framing(CameraCanvas::DEFAULT)),
+        },
+        Action::PreviewSetView {
+            channel: 1,
+            view: None,
+        },
         Action::PreviewReport {
             view: "projector:program".into(),
             counts: crate::ViewCounts {
@@ -2104,6 +2112,8 @@ pub(crate) fn actions() -> Vec<Action> {
             change: crate::RenderFeaturesChange {
                 shadows: Some(false),
                 volumetric_fog: Some(true),
+                model_post_antialiasing: Some(crate::PostAntialiasing::Fxaa),
+                model_temporal_history: Some(80),
                 ..crate::RenderFeaturesChange::default()
             },
         },
@@ -3473,6 +3483,11 @@ fn color_kind() -> KindDescriptor {
                     "play": {"color": "cell", "blink_hz": 4.0},
                 }),
             ),
+            param(
+                "object_poses",
+                ParamType::ObjectPoses,
+                json!({"Door": {"offset": [0.0, 0.0, 40.0], "rotation": [0.0, 75.0, 0.0]}}),
+            ),
         ],
     }
 }
@@ -3909,6 +3924,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             warm_gpu_mib: Some(2048),
             rendering: Some(crate::RenderFeatures {
                 shadows: false,
+                model_post_antialiasing: crate::PostAntialiasing::Temporal,
                 ..crate::RenderFeatures::ALL
             }),
             show: Some(Box::new(crate::RunningShow {
