@@ -738,6 +738,13 @@ impl Compositor {
         self.models.temporal_restarts()
     }
 
+    /// How many temporal-pass models were not drawn on their target's pass before, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_models_unseen(&self) -> usize {
+        self.models.temporal_models_unseen()
+    }
+
     /// How many models of temporal passes moved since their target's pass before, for
     /// tests.
     #[cfg(test)]
@@ -913,7 +920,7 @@ impl Compositor {
     }
 
     /// The samples [`Self::draw_shared_models_over`] draws with: the models' (ADR-0264),
-    /// or one under the temporal pass (ADR-0266).
+    /// or one under the temporal pass (ADR-0284).
     pub fn shared_pass_samples(&self) -> u32 {
         if self.models.post_antialiasing().is_temporal() {
             1

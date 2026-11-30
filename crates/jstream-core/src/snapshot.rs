@@ -6543,7 +6543,7 @@ fn prime(shot: &Shot, at: MediaTime, compositor: &mut Compositor) {
     if !shot.cameras.is_empty() {
         // At the samples its models will draw with, so the multisampled pipelines are
         // made too though no model has loaded yet.
-        compositor.set_model_antialiasing(shot.features.model_antialiasing);
+        compositor.set_model_antialiasing(model_samples(shot.features, false));
         compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
         compositor.warm_3d();
     }
@@ -7100,13 +7100,10 @@ pub(crate) fn compose_metered(
     let beat = shot.beat_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
-    // for (ADR-0242), and one while the GPU is short of time (`Chains::economy`).
+    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284), and
+    // one while the GPU is short of time (`Chains::economy`).
     compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
-    compositor.set_model_antialiasing(if chains.economy {
-        1
-    } else {
-        shot.features.model_antialiasing
-    });
+    compositor.set_model_antialiasing(model_samples(shot.features, chains.economy));
     // A follow camera no frame has drawn for a while starts again at rest.
     chains.cameras().sweep(at);
     let uploads = Instant::now();
@@ -12318,6 +12315,24 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
 }
 
 /// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
+/// The samples a frame's models are drawn with: what `model_antialiasing` asks for, at
+/// least [`TEMPORAL_FALLBACK_SAMPLES`] under the temporal pass, which smooths only a shared
+/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer and a
+/// mirror are multisampled instead. One while the GPU is short of time (`economy`).
+fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u32 {
+    if economy {
+        1
+    } else if features.model_post_antialiasing == jstream_protocol::PostAntialiasing::Temporal {
+        features.model_antialiasing.max(TEMPORAL_FALLBACK_SAMPLES)
+    } else {
+        features.model_antialiasing
+    }
+}
+
+/// The fewest samples a model the temporal pass doesn't smooth is drawn with
+/// (ADR-0284): 4, which every device draws.
+const TEMPORAL_FALLBACK_SAMPLES: u32 = 4;
+
 fn post_antialiasing(
     features: jstream_protocol::RenderFeatures,
 ) -> jstream_render::PostAntialiasing {
@@ -15495,5 +15510,26 @@ pub(crate) mod tests {
         drop(queue);
         assert_eq!(kind(next_job(&jobs, &mut primes)), "prime 2");
         assert_eq!(kind(next_job(&jobs, &mut primes)), "none");
+    }
+
+    /// ADR-0284 decision 2: under the temporal pass the models it doesn't smooth (a
+    /// model in its own layer, a mirror) are drawn with 4 samples at least; one in
+    /// economy, and the switch's own count otherwise.
+    #[test]
+    fn the_temporal_pass_draws_what_it_leaves_with_4_samples_at_least() {
+        use jstream_protocol::{PostAntialiasing, RenderFeatures};
+        let at = |samples: u32, post: PostAntialiasing, economy: bool| {
+            let features = RenderFeatures {
+                model_antialiasing: samples,
+                model_post_antialiasing: post,
+                ..RenderFeatures::DEFAULT
+            };
+            super::model_samples(features, economy)
+        };
+        assert_eq!(at(1, PostAntialiasing::Temporal, false), 4);
+        assert_eq!(at(8, PostAntialiasing::Temporal, false), 8);
+        assert_eq!(at(1, PostAntialiasing::Temporal, true), 1);
+        assert_eq!(at(1, PostAntialiasing::Fxaa, false), 1);
+        assert_eq!(at(2, PostAntialiasing::Off, false), 2);
     }
 }

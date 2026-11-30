@@ -5593,7 +5593,9 @@ one, setting the frame's back after it
 ([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). The switches'
 `model_post_antialiasing` is set the same way, economy or not
 (`Compositor::set_model_post_antialiasing`), `temporal` with the switches'
-`model_temporal_history` ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)), and a probe's capture turns it off while it
+`model_temporal_history`, and under `temporal` the models it doesn't smooth (a model in
+its own layer, a mirror) are drawn with 4 samples at least, economy aside
+(`model_samples`, [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)), and a probe's capture turns it off while it
 draws ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
 (not the program's) never lowers it itself. The size goes to the meter each tick
 (`DrawMeter::model_percent`), and `profile.get` reports it as the drawer's

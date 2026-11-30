@@ -39,7 +39,7 @@ At one sample the pass writes the buffer for less than drawing it again (8.7 ms 
 <a id="decision"></a>
 ## Decision
 1. **Who writes the buffer.** A shared pass drawn single-sampled (one sample set, or the
-   temporal pass of [ADR-0266](0266-temporal-anti-aliasing-of-the-shared-3d-pass.md))
+   temporal pass of [ADR-0284](0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md))
    writes the scene's surface buffer as it shades, as ADR-0264 decision 9 says. A pass
    drawn at more than one sample writes none and makes no multisampled buffer for it:
    every model whose surface the buffer needs is drawn into it after the pass, as a
