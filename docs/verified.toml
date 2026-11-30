@@ -9417,7 +9417,7 @@ stamp = { hash = "b3:22388ddce6b35fcd", by = "agent:release-alpha14", note = "pu
 stamp = { hash = "b3:f5d182fb0a2e00cd", by = "agent:mac-desktop", note = "Re-read after merging #1419's head 652f92d (the link opener reaped on a thread, deny's M2 backstop, docs fixes) and adding macOS's opener (/usr/bin/open in shell.rs, review r2). The bundle-version note still matches bundle-app.sh; root Cargo.toml only has dependency features." }
 
 ["RUNBOOK-RELEASE#version"."file:Cargo.toml"]
-stamp = { hash = "b3:005244d7ef8b2b52", by = "agent:claude", note = "Re-read: the root Cargo.toml only gains the qrcode workspace dependency; the release version and its rules are unchanged. | merge: Main's #1934 adds the jstream-cast workspace dependency to Cargo.toml; the version key and its rules are unchanged | kept from the merged side: Root Cargo.toml only gained the jstream-cast workspace dependency; the workspace version and the apps that take it are unchanged" }
+stamp = { hash = "b3:e2d5153a12eab037", by = "agent:release-thread", note = "Workspace version bumped to 0.1.0-alpha.16 for the next alpha; the section's rules (pre-release numbering, own PR, Cargo.lock via cargo update -w, shipped apps inherit it) still hold." }
 
 ["RUNBOOK-WAVES#churn"."body"]
 stamp = { hash = "b3:2859ff67ef7dfef4", by = "agent:claude", note = "Added that a stacked PR's pass carries once its base squash-merges and it merges the wave in, when the review named its base (ADR-0154), matching review-gate.yml's carry" }
