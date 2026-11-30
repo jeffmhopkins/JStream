@@ -145,6 +145,13 @@ struct Shared {
     /// The 3D rendering switches' file (ADR-0170 decision 1), once the host names it.
     /// Taken before the collection lock, as the warm budget's file is.
     rendering_file: Mutex<Option<PathBuf>>,
+    /// The switches the `studio.set_rendering` changes held for a prime and not yet
+    /// applied will leave ([`Engine::held_rendering`]), and how many there are: a later
+    /// call is compared with them and queued behind them, so the calls apply in their
+    /// order. The lock is taken before the collection lock, and never by a change
+    /// applying.
+    rendering_held: Mutex<jstream_protocol::RenderFeatures>,
+    rendering_held_count: AtomicUsize,
     /// Folder recordings (ADR-0262): the engine's own recordings folder and the last
     /// recording's encoding, with its file. A leaf lock, taken alone or last.
     recordings: Mutex<crate::recordings::Recordings>,
@@ -259,6 +266,8 @@ impl Default for Engine {
                     recent: Mutex::new(None),
                     warm_file: Mutex::new(None),
                     rendering_file: Mutex::new(None),
+                    rendering_held: Mutex::default(),
+                    rendering_held_count: AtomicUsize::new(0),
                     recordings: Mutex::new(crate::recordings::Recordings::default()),
                     key_scope: Mutex::new(None),
                     audio_scopes,
@@ -481,7 +490,11 @@ impl Engine {
     /// stage then finds the pipelines a switch turned on draws with made, and its frame
     /// with them waits for no compile; the change shows a moment later instead (the
     /// time its shaders take). One that changes nothing, or a collection with no
-    /// program scene, applies at once. The call is audited when it answers.
+    /// program scene, applies at once, unless another is still held: each is compared
+    /// with the switches the held ones leave and queued behind them, so the calls apply
+    /// in their order. A held change waits for every prime queued before it, so one made
+    /// soon after another can take seconds to answer. The call is audited when it
+    /// answers.
     fn held_rendering(
         &self,
         change: jstream_protocol::RenderFeaturesChange,
@@ -490,28 +503,51 @@ impl Engine {
         request_id: &RequestId,
     ) -> SnapshotReply {
         let (reply, waiting) = snapshot::reply_pair();
-        let primed = {
-            let mut state = lock(&self.shared.state);
-            let features = state.live.filter_assets().features().with(&change);
-            let program = state.studio.program().cloned();
-            match program {
-                Some(scene_id) if features != state.live.filter_assets().features() => state
-                    .plan_scene_alone_with(&scene_id, Some(features))
-                    .map(|shot| (shot, state.live.now())),
-                _ => None,
-            }
-        };
+        let shared = Arc::clone(&self.shared);
         let engine = self.clone();
         let (client_id, request_id) = (client_id.clone(), request_id.clone());
         let finish = move || {
             engine.apply_rendering(&change);
+            // Counted down once applied: a call that finds none held compares with the
+            // switches in force, this change among them.
+            engine
+                .shared
+                .rendering_held_count
+                .fetch_sub(1, Ordering::SeqCst);
             let result = Ok(CallResult::action());
             engine.record(audit.finish(&client_id, &request_id, &result));
             reply.send(result);
         };
+        // Compared and queued under this lock, so the calls queue in the order they are
+        // compared in. A change counts itself down without it, so a job the queue drops
+        // at once (its thread gone) can run here.
+        let mut held = lock(&shared.rendering_held);
+        let waiting_ahead = shared.rendering_held_count.load(Ordering::SeqCst) > 0;
+        let primed = {
+            let mut state = lock(&shared.state);
+            let now = state.live.filter_assets().features();
+            let before = if waiting_ahead { *held } else { now };
+            let features = before.with(&change);
+            *held = features;
+            let program = state.studio.program().cloned();
+            match program {
+                Some(scene_id) if features != before => state
+                    .plan_scene_alone_with(&scene_id, Some(features))
+                    .map(|shot| Some((shot, state.live.now()))),
+                // Nothing to prime, but behind a change still held: it waits its turn.
+                _ if waiting_ahead => Some(None),
+                _ => None,
+            }
+        };
+        // Counted before it can run, so its own count down balances.
+        shared.rendering_held_count.fetch_add(1, Ordering::SeqCst);
         match primed {
-            Some((shot, at)) => self.shared.snapshots.prime_then(shot, at, Box::new(finish)),
-            None => finish(),
+            Some(Some((shot, at))) => shared.snapshots.prime_then(shot, at, Box::new(finish)),
+            Some(None) => shared.snapshots.then_in_turn(Box::new(finish)),
+            None => {
+                drop(held);
+                finish();
+            }
         }
         waiting
     }
@@ -4394,6 +4430,37 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn replan(&self) {
         self.shared.replan_and_sync();
+    }
+
+    /// A `studio.set_rendering` as it is with a GPU context to share
+    /// ([`Self::held_rendering`]), whether or not this engine has one.
+    #[cfg(test)]
+    pub(crate) fn set_rendering_held(
+        &self,
+        change: jstream_protocol::RenderFeaturesChange,
+    ) -> SnapshotReply {
+        let client_id = ClientId::new("test");
+        let call = Call::Action {
+            action: Action::StudioSetRendering { change },
+        };
+        let audit = self.audit_context(&client_id, &call);
+        self.held_rendering(change, audit, &client_id, &RequestId::new("held"))
+    }
+
+    /// The 3D rendering switches in force.
+    #[cfg(test)]
+    pub(crate) fn rendering_features(&self) -> jstream_protocol::RenderFeatures {
+        lock(&self.shared.state).live.filter_assets().features()
+    }
+
+    /// Holds the snapshot thread's primes until the returned sender is dropped or sent to.
+    #[cfg(test)]
+    pub(crate) fn hold_primes(&self) -> mpsc::Sender<()> {
+        let (go, wait) = mpsc::channel::<()>();
+        self.shared.snapshots.then_in_turn(Box::new(move || {
+            let _ = wait.recv();
+        }));
+        go
     }
 
     /// The scenes a call would prime now ([`State::take_primes`]), taken.

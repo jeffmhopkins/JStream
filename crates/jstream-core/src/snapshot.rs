@@ -6196,8 +6196,10 @@ enum Work {
     Sheet(Box<Sheet>),
     /// A scene planned alone, drawn once and thrown away ([`SnapshotWorker::prime`]).
     /// One that names its scene replaces a prime of that scene still queued.
+    /// One with no shot draws nothing: its `then` runs in its turn among the primes
+    /// ([`SnapshotWorker::then_in_turn`]).
     Prime {
-        shot: Box<Shot>,
+        shot: Option<Box<Shot>>,
         at: MediaTime,
         scene: Option<SceneId>,
         /// Runs once the prime is drawn, skipped or dropped ([`SnapshotWorker::prime_then`]).
@@ -6291,12 +6293,29 @@ impl SnapshotWorker {
         self.enqueue_prime(shot, at, None, Some(Then(Some(then))));
     }
 
+    /// Runs `then` on the snapshot thread once the primes queued before it are drawn,
+    /// drawing nothing itself: work that must keep its order with a
+    /// [`Self::prime_then`] queued earlier.
+    pub(crate) fn then_in_turn(&self, then: Box<dyn FnOnce() + Send>) {
+        // Nobody waits for it.
+        let (reply, _) = reply_pair();
+        self.enqueue(
+            Work::Prime {
+                shot: None,
+                at: MediaTime::zero(jstream_media::Timebase::MILLIS),
+                scene: None,
+                then: Some(Then(Some(then))),
+            },
+            reply,
+        );
+    }
+
     fn enqueue_prime(&self, shot: Shot, at: MediaTime, scene: Option<SceneId>, then: Option<Then>) {
         // Nobody waits for it.
         let (reply, _) = reply_pair();
         self.enqueue(
             Work::Prime {
-                shot: Box::new(shot),
+                shot: Some(Box::new(shot)),
                 at,
                 scene,
                 then,
@@ -6435,6 +6454,7 @@ fn worker(jobs: &Receiver<Job>, shared: &SharedGpu, capture: &Mutex<Option<Previ
             // Whatever waits on the prime runs once it is drawn or skipped, whether or not
             // this thread can draw it.
             let _then = then.take();
+            let Some(shot) = shot else { continue };
             // Only on the engine's context: a device of this thread's own shares no
             // pipeline with the stage, and a software one would draw for nothing.
             let shares = match &gpu {
@@ -15581,7 +15601,7 @@ pub(crate) mod tests {
         let at = MediaTime::zero(Timebase::MILLIS);
         let prime = |ms: i64| Job {
             work: Work::Prime {
-                shot: Box::new(Shot::default()),
+                shot: Some(Box::new(Shot::default())),
                 at: MediaTime::new(ms, Timebase::MILLIS),
                 scene: None,
                 then: None,
@@ -15650,7 +15670,7 @@ pub(crate) mod tests {
         use std::collections::VecDeque;
         let prime = |ms: i64, scene: Option<&str>| Job {
             work: Work::Prime {
-                shot: Box::new(Shot::default()),
+                shot: Some(Box::new(Shot::default())),
                 at: MediaTime::new(ms, Timebase::MILLIS),
                 scene: scene.map(SceneId::new),
                 then: None,

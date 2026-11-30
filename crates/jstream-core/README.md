@@ -1907,6 +1907,12 @@ program is held first (`Engine::held_rendering`): the program scene is planned w
 new switches and primed (`SnapshotWorker::prime_then`), and the change is applied,
 audited and answered on the snapshot thread once that prime is drawn or skipped, so the
 output keeps drawing the old way meanwhile rather than freezing on a frame that compiles.
+While one is held, a later change is compared with the switches the held ones leave and
+queued behind them, primed if it changes them and otherwise queued to apply in its turn
+(`SnapshotWorker::then_in_turn`), so the changes apply in the order they were called
+(`a_rendering_change_held_for_its_prime_keeps_call_order`). A held change waits for every
+prime queued before it, a previous change's other scenes among them, so one made soon
+after another can take seconds to answer.
 Any other change is applied and answered at once. A file that can't
 be read is logged and read as none, and a switch it leaves out takes its default (on, but screen-space reflections off, and
 models drawn with 4 samples, ADR-0242). `studio.get`
@@ -5210,7 +5216,11 @@ The warm budget's file lock (`Shared::warm_file`) comes before the collection lo
 republish the warm scenes, and writes `warm-scenes.json` with it released, so two sets
 land on disk in order; nothing takes it under another engine lock. The 3D rendering
 switches' file lock (`Shared::rendering_file`) is taken the same way by
-`studio.set_rendering`, never with the warm budget's.
+`studio.set_rendering`, never with the warm budget's. A held rendering change
+(`Shared::rendering_held`, the switches the held changes leave) is compared and queued
+under a lock taken before the collection lock and the queue's; a change applying never
+takes it, and counts itself down with an atomic, so a job the queue drops at once can
+apply under it.
 The sampler and `output.start` take it only to read or register sources, and they
 release it before taking the collection lock. A source must not call back into the
 engine while that mutex is held. An output's two encoder subscriptions each sit
