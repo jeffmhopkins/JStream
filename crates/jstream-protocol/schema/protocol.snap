@@ -505,6 +505,32 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Tells the engine which camera controls the device feeding a `remote_camera`\nsource offers, and where each one is now (0.215, ADR-0289): zoom, exposure, focus,\nwhite balance, torch and the like, in the units [`crate::CameraControlInfo`]\nnames for a device camera. The device sends it after `camera.attach` and again\nwhenever its camera changes (another lens, or a value set on the device). The\nengine keeps the list while the feed lasts, answers `camera.controls` with it and\nemits `camera.controls_changed`. A control's setting lives in the source's\n`camera_controls` setting, which the device follows (`camera.apply_controls`).\nServes only the session that feeds the source, and can't be bound to a hotkey.\nFails with `invalid_argument` on `source_id` when this session doesn't feed it,\nand on `controls` for more than 32 controls, a name that isn't 1 to 64\nlowercase letters, digits or `_`, a name listed twice, `min` over `max` or `step`\nunder 1.",
+          "properties": {
+            "controls": {
+              "description": "The controls the device offers now; empty when it offers none.",
+              "items": {
+                "$ref": "#/$defs/CameraControlInfo"
+              },
+              "type": "array"
+            },
+            "source_id": {
+              "$ref": "#/$defs/SourceId",
+              "description": "The source the session feeds."
+            },
+            "type": {
+              "const": "camera.report_controls",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "controls"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Reports what one of this session's views of preview streams has done since it\nopened (0.103, ADR-0132): a client that shows preview pictures (a canvas, a\nprojector) sends it about once a second while its counts change, so\n`profile.get`'s `views` shows what a person saw. `view` is the client's own label\nfor it, 1 to 64 characters; `counts` are running totals over every stream the view\nhas shown, and a report whose counts fall below the view's last one starts it\nagain. Serves only the session that sends it, like `preview.subscribe`, and can't\nbe bound to a hotkey. Fails with `invalid_argument` on `view` for a bad label, or\nfor a 17th view of one session.",
           "properties": {
             "counts": {
@@ -2371,6 +2397,11 @@ source: crates/jstream-protocol/src/fixtures.rs
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "controls": {
+              "additionalProperties": true,
+              "description": "The source's `camera_controls` setting (0.215, ADR-0289): control name to an\ninteger or `\"auto\"`, for the device to set as it starts. Empty sets none.",
+              "type": "object"
             },
             "format": {
               "$ref": "#/$defs/CameraFormat",
@@ -9666,6 +9697,63 @@ source: crates/jstream-protocol/src/fixtures.rs
             "reason"
           ],
           "type": "object"
+        },
+        {
+          "description": "The camera controls a `remote_camera` source's device offers changed (0.215,\nADR-0289): it reported them with `camera.report_controls`, or its feed ended and\nthey went (`controls` is then empty). A client that shows them uses `controls`,\nwhich is what `camera.controls` now answers. Runtime state, so no `rev`.",
+          "properties": {
+            "controls": {
+              "description": "The controls the device offers now.",
+              "items": {
+                "$ref": "#/$defs/CameraControlInfo"
+              },
+              "type": "array"
+            },
+            "source_id": {
+              "$ref": "#/$defs/SourceId",
+              "description": "The source."
+            },
+            "type": {
+              "const": "camera.controls_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "controls"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What a `remote_camera` source's `camera_controls` setting asks of the device that\nfeeds `channel` (0.215, ADR-0289): sent when the setting changes while a device\nfeeds the source. The device sets each control named, by hand or, for\n`\"auto\"`, to its own automatic mode, and leaves the others as they are; every\nother client ignores it. `camera.attach`'s answer carries the setting a feed\nstarts with. Runtime state, so no `rev`.",
+          "properties": {
+            "channel": {
+              "description": "The feed's channel, as `camera.attach` gave it.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "controls": {
+              "additionalProperties": true,
+              "description": "The whole setting: control name to an integer or `\"auto\"`.",
+              "type": "object"
+            },
+            "source_id": {
+              "$ref": "#/$defs/SourceId",
+              "description": "The source."
+            },
+            "type": {
+              "const": "camera.apply_controls",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "channel",
+            "controls"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -13800,6 +13888,19 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "The camera controls set on the device that feeds a `remote_camera` source (zoom,\nexposure, focus, white balance, torch and the like), each picked from the\ncontrols `camera.controls` lists for that source, so a UI can offer those with\ntheir ranges (0.215, ADR-0289). Its value is a [`ParamType::CameraControls`]\nvalue: an object from a control's `name` to an integer, which sets it by hand,\nor `\"auto\"`, which hands it to the device; a control not in the object is left as\nthe device has it. Its default is `{}`.",
+          "properties": {
+            "type": {
+              "const": "remote_camera_controls",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "How a `grid` source draws a cell in each state it reads (ADR-0171 decision 9), so a\nUI can offer a table of them. Since 0.156. Its value is an object from a state's\ntext (1 to [`MAX_LOOK_NAME`] bytes, no control characters) to a look:\n`{\"color\": \"#rrggbb\" | \"cell\", \"brightness\": 0..1, \"blink_hz\": 0..16}`, where\n`\"cell\"` is the cell's own colour from the data, `brightness` defaults to 1 and\n`blink_hz` to 0 (steady). At most [`MAX_LOOKS`] entries; [`LOOK_ABSENT`] names the\nlook of a cell the data doesn't have. Its default names only that one.",
           "properties": {
             "type": {
@@ -15817,6 +15918,24 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Lists the camera controls that the device feeding a `remote_camera` source\noffers (0.215, ADR-0289), as it last reported them with `camera.report_controls`.\nRuntime state, so no `rev`; empty while no device feeds the source, or the one that\ndoes offers none. `camera.controls_changed` says when the list changes.\n`not_found` for a source the collection doesn't have.",
+          "properties": {
+            "source_id": {
+              "$ref": "#/$defs/SourceId",
+              "description": "The `remote_camera` source."
+            },
+            "type": {
+              "const": "camera.controls",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Lists the JTunnel senders with live data (0.140, ADR-0171 decision 2), by name,\neach with its keys that hold a current message: only senders whose \"Use this\nsender's state\" is on send any. A key the sender stops resending goes after 3 s,\nand everything a sender sent goes when it starts again or the receiver stops.\nRuntime state, so no `rev`; empty while the receiver is off, which is the default.",
           "properties": {
             "type": {
@@ -17242,6 +17361,27 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type",
             "scanning",
             "devices"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The result of `camera.controls`.",
+          "properties": {
+            "controls": {
+              "description": "The controls the device offers, in the order it reported them.",
+              "items": {
+                "$ref": "#/$defs/CameraControlInfo"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "camera.controls",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "controls"
           ],
           "type": "object"
         },
@@ -21855,5 +21995,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.214"
+  "title": "JStream protocol 0.215"
 }

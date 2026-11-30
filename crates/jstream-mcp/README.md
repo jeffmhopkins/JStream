@@ -93,9 +93,11 @@ not another agent, lets a new agent in
 is being asked, a tool call's `hello` times out as any slow one does, and its error says
 the person may be being asked; the next call waits on the same request.
 So are the `camera.*` ops and events (`camera.attach`, `camera.detach`,
-`camera.keyframe`, `camera.detached`): a person's phone sends its camera to a
-`remote_camera` source over its own connection
-([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)),
+`camera.report_controls`, `camera.controls`, `camera.keyframe`, `camera.detached`,
+`camera.controls_changed`, `camera.apply_controls`): a person's phone sends its camera
+to a `remote_camera` source over its own connection
+([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md),
+[ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)),
 MCP has no binary channel to send frames on, and an agent attaching would only cut the
 phone off.
 The `pack` tool, by contrast, reaches agents (`pack.write`, `pack.delete`, `pack.list`, `pack.read`,

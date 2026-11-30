@@ -914,6 +914,10 @@ pub struct Studio {
     /// Bumped by each `jtunnel.senders_changed` (0.114), so the JTunnel setting re-reads
     /// the senders heard on the LAN.
     pub jtunnel_changed: RwSignal<u64>,
+    /// The camera controls each Phone camera source's device offers (ADR-0289), from
+    /// `camera.controls` as a dialog opens and each `camera.controls_changed` after.
+    pub phone_controls:
+        RwSignal<HashMap<SourceId, Vec<jstream_control::protocol::CameraControlInfo>>>,
     /// The channel the Channels panel shows (ADR-0183), by ID.
     pub channel: RwSignal<Option<String>>,
     /// The sequence the Sequence panel edits (ADR-0184): a timeline, by ID.
@@ -1022,6 +1026,7 @@ impl Studio {
             toast: RwSignal::new(None),
             keys_changed: RwSignal::new(0),
             jtunnel_changed: RwSignal::new(0),
+            phone_controls: RwSignal::new(HashMap::new()),
             channel: RwSignal::new(None),
             sequence: RwSignal::new(None),
             playing: RwSignal::new(HashMap::new()),
@@ -1303,6 +1308,13 @@ impl Studio {
             // another client.
             // The JTunnel senders heard on the LAN changed (0.114).
             Event::JtunnelSendersChanged {} => self.jtunnel_changed.update(|n| *n += 1),
+            // A phone's camera reported its controls, or its feed ended (ADR-0289).
+            Event::CameraControlsChanged {
+                source_id,
+                controls,
+            } => self.phone_controls.update(|known| {
+                known.insert(source_id.clone(), controls.clone());
+            }),
             // A timeline played, looped, was sought or stopped (ADR-0115): the Sequence
             // panel's play head follows it.
             Event::TimelineChanged {

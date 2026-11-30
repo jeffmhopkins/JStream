@@ -87,7 +87,7 @@ pub use model::ModelKind;
 pub use page_api::{BusLevels, PageView};
 pub use probe::{MAX_REFRESH_FRAMES, ShownProbe};
 pub use registry::Registry;
-pub use remote_camera::{CameraSound, REMOTE_CAMERA, remote_camera_format};
+pub use remote_camera::{CameraSound, REMOTE_CAMERA, remote_camera_controls, remote_camera_format};
 pub use scope::{
     AudioMeter, AudioScope, AudioScopes, METER_BANDS, Metered, RawMeasure, drawn_source,
     heard_scope, heard_source,

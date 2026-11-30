@@ -1655,6 +1655,48 @@ fn scene_meta() -> SceneMeta {
 /// A two-picture frame sheet of 1×1 tiles. The PNG is the 1×1 black one
 /// `video.snapshot`'s example carries, so the wire example stays small; a real sheet's
 /// size follows from its tiles.
+/// What a phone's back camera offers, as its camera page reports it (ADR-0289).
+fn phone_controls() -> Vec<CameraControlInfo> {
+    vec![
+        CameraControlInfo {
+            name: "zoom".into(),
+            min: 100,
+            max: 800,
+            step: 10,
+            default: 100,
+            value: 250,
+            auto: None,
+        },
+        CameraControlInfo {
+            name: "exposure_compensation".into(),
+            min: -300,
+            max: 300,
+            step: 17,
+            default: 0,
+            value: 0,
+            auto: None,
+        },
+        CameraControlInfo {
+            name: "focus".into(),
+            min: 10,
+            max: 1000,
+            step: 1,
+            default: 10,
+            value: 10,
+            auto: Some(true),
+        },
+        CameraControlInfo {
+            name: "torch".into(),
+            min: 0,
+            max: 1,
+            step: 1,
+            default: 0,
+            value: 1,
+            auto: None,
+        },
+    ]
+}
+
 fn frame_sheet() -> FrameSheet {
     FrameSheet {
         width: 1,
@@ -2076,6 +2118,14 @@ pub(crate) fn actions() -> Vec<Action> {
         },
         Action::CameraDetach {
             source_id: SourceId::new("src_phone"),
+        },
+        Action::CameraReportControls {
+            source_id: SourceId::new("src_phone"),
+            controls: phone_controls(),
+        },
+        Action::CameraReportControls {
+            source_id: SourceId::new("src_phone"),
+            controls: Vec::new(),
         },
         Action::PreviewReport {
             view: "projector:program".into(),
@@ -2855,6 +2905,9 @@ pub(crate) fn queries() -> Vec<Query> {
         },
         Query::JtunnelSenders,
         Query::CastDevices,
+        Query::CameraControls {
+            source_id: SourceId::new("src_phone"),
+        },
         Query::FontList,
         Query::ValuesList { prefix: None },
         Query::ValuesList {
@@ -3487,6 +3540,11 @@ fn color_kind() -> KindDescriptor {
                     target: "camera".into(),
                 },
                 json!({"exposure": -6, "white_balance": "auto"}),
+            ),
+            param(
+                "phone_controls",
+                ParamType::RemoteCameraControls,
+                json!({"zoom": 250, "focus": "auto", "torch": 1}),
             ),
             param(
                 "looks",
@@ -4201,6 +4259,12 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             scanning: true,
             devices: Vec::new(),
         },
+        QueryResult::CameraControls {
+            controls: phone_controls(),
+        },
+        QueryResult::CameraControls {
+            controls: Vec::new(),
+        },
         QueryResult::PtzList {
             cameras: vec![
                 crate::PtzCameraInfo {
@@ -4908,6 +4972,22 @@ pub(crate) fn events() -> Vec<Event> {
         channel: 1,
         reason: "another device took over this camera".into(),
     });
+    events.push(Event::CameraControlsChanged {
+        source_id: SourceId::new("src_phone"),
+        controls: phone_controls(),
+    });
+    events.push(Event::CameraControlsChanged {
+        source_id: SourceId::new("src_phone"),
+        controls: Vec::new(),
+    });
+    events.push(Event::CameraApplyControls {
+        source_id: SourceId::new("src_phone"),
+        channel: 1,
+        controls: json!({"zoom": 250, "white_balance": "auto"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    });
     events.push(Event::EventsDropped { count: 1500 });
     events.push(Event::PluginStateChanged {
         plugin_id: PluginId::new("plg_1"),
@@ -5388,6 +5468,7 @@ pub(crate) fn server_messages() -> Vec<ServerMessage> {
                     channel: 1,
                     format: crate::CameraFormat::new(1280, 720, 30, 4000)
                         .facing(crate::CameraFacing::Front),
+                    controls: serde_json::Map::new(),
                 }),
             },
         }),
@@ -5397,6 +5478,10 @@ pub(crate) fn server_messages() -> Vec<ServerMessage> {
                 result: Some(ActionResult::CameraAttach {
                     channel: 2,
                     format: crate::CameraFormat::new(1920, 1080, 60, 8000).microphone(false),
+                    controls: json!({"zoom": 200, "exposure_compensation": -50})
+                        .as_object()
+                        .cloned()
+                        .unwrap_or_default(),
                 }),
             },
         }),

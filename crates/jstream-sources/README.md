@@ -966,10 +966,14 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   device first sends there is none. Its settings (the Camera group, all live) are what
   the page asks the phone for: `resolution` (`480p`, `720p` by default, `1080p`), `fps`
   (15, 24, 30 by default, 60), `bitrate_kbps` (300 to 20000, 4000 by default), `camera`
-  (`back` by default, or `front`) and `microphone` (on by default).
+  (`back` by default, or `front`), `microphone` (on by default) and `camera_controls`
+  (`remote_camera_controls`, `{}` by default: the camera's controls, set on the
+  device at once, ADR-0289).
   `remote_camera_format(kind, settings)` reads them as the `CameraFormat` that
   `camera.attach` answers, and is `None` for any other kind. A new value reaches the
-  page the next time it attaches. Its sound is the device's microphone, which the engine
+  page the next time it attaches. `remote_camera_controls(settings)` reads
+  `camera_controls` as the object that `camera.attach` and `camera.apply_controls` carry;
+  the engine sends each change at once. Its sound is the device's microphone, which the engine
   pushes into a `CameraSound` (`push_s16le`: 48 kHz 16-bit PCM, mono or stereo, stamped
   as it arrives) and mixes as the source's own audio, the way a browser page's sound is.
 

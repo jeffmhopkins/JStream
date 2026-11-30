@@ -1334,7 +1334,11 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   session attaching takes the camera over and the first hears `camera.detached`; a
   camera frame of another kind, codec or over the size limit is refused, and one before
   a keyframe or on a channel the session doesn't feed is dropped; a feed's decoder
-  shows its newest picture and asks for a keyframe when it can't decode.
+  shows its newest picture and asks for a keyframe when it can't decode; only the
+  feeding session reports its camera controls, a bad list is refused, `camera.controls`
+  answers the report and `camera.controls_changed` carries it, an edit of
+  `camera_controls` reaches the device as `camera.apply_controls` and an edit of any
+  other setting doesn't, and the controls go with the feed (ADR-0289).
 - **PTZ** (`src/ptz/tests.rs`, `src/tests/ptz.rs`): a VISCA head emulator on loopback
   (`FakeHead`, VISCA over IP, raw UDP or raw TCP) that takes each command as a head
   does and answers inquiries with its pose; each transport aiming the head and its
@@ -1515,9 +1519,11 @@ path, before the queries the graph answers: it takes the collection lock only to
 the MIDI inputs, and reads each one's latest control change under `MidiInputs`' leaf
 lock. `midi.last_notes` (ADR-0202) is answered the same way, reading each input's
 latest note-on.
-`camera.attach` and `camera.detach` (0.213, ADR-0283) are answered on the session, which
-holds its own camera channels: an attach reads the source under the collection lock,
-then attaches outside it ([Device cameras](#device-cameras)).
+`camera.attach` and `camera.detach` (0.213, ADR-0283) and `camera.report_controls`
+(0.215, ADR-0289) are answered on the session, which holds its own camera channels: an
+attach reads the source under the collection lock, then attaches outside it
+([Device cameras](#device-cameras)). `camera.controls` takes the collection lock only to
+check the source exists, then reads the feed.
 `scene.drawn_camera` (0.192) takes the collection lock only to check that the scene
 exists, then reads the drawers' published cameras with no lock (see *Profile* under
 [Contents: media](#contents-media)).
@@ -4353,6 +4359,18 @@ device has sent to: its newest picture, its sound and which session feeds it.
   feed's `CameraSound`, stamped on the media clock as it arrives. The engine adds each
   `remote_camera` source's sound to the live sources' audio (`State::own_audio`), so it
   mixes as the source's own, with a strip in the mixer.
+- **Camera controls**
+  ([ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
+  `camera.attach`'s answer carries the source's `camera_controls` setting
+  (`jstream_sources::remote_camera_controls`), which the feed records as given. The
+  feeding session's `camera.report_controls` (checked: at most 32 controls, each named
+  once as a setting names one, `min` at most `max`, `step` at least 1) is kept on the
+  feed and emitted as `camera.controls_changed` when it changed; `camera.controls`
+  reads it. After every applied batch, undo and redo (`State::changed`),
+  `Cameras::sync_controls` compares each fed source's setting with what its feed was
+  last given and returns a `camera.apply_controls` for each that differs, which the
+  engine emits. A feed that ends, or is taken over, with controls reported emits
+  `camera.controls_changed` with none.
 
 <a id="events"></a>
 ## Events
@@ -5346,7 +5364,11 @@ attaches after releasing it, a source's deletion forgets its feed under it, and 
 mixer's audio sync reads each feed's sound under it. A camera frame from a session
 takes only the camera locks, and the `jstream-camera` decoder thread only its feed's
 picture lock; each releases them before it emits `camera.detached` or
-`camera.keyframe`, which takes the collection lock to send.
+`camera.keyframe`, which takes the collection lock to send. `camera.report_controls` and
+a detach take the camera locks the same way, released before `camera.controls_changed`.
+After an edit, `Cameras::sync_controls` takes the feed map's mutex, then each feed's
+attachment's in turn, under the collection lock, and the engine emits what it returns
+there, as every edit's events are.
 The collection file's lock comes before the collection lock: a save holds it, takes the
 collection lock only to serialize, and writes with it released. An effect-pack update
 that moved filters through their renames (#1353) saves once the collection lock is

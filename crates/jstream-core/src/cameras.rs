@@ -25,6 +25,11 @@
 //!   clock as it arrives. The engine records it as the source's own audio, so it has a
 //!   strip in the Mixer like any source's sound.
 //!
+//! - **Camera controls** (ADR-0289): the device reports what its camera offers
+//!   ([`Cameras::report`]), kept while it feeds the source, and follows the source's
+//!   `camera_controls` setting: its value as the device attached, then each change
+//!   ([`Cameras::sync_controls`], `camera.apply_controls`).
+//!
 //! Ingesting never takes the collection lock: it runs on the server's connection
 //! threads, once per picture and once per 10 ms of sound. The feeds' lock is a leaf,
 //! and no event is emitted while it is held.
@@ -40,9 +45,11 @@ use jstream_platform::{
     VideoDecoder, VideoDecoderConfig, VideoSurface,
 };
 use jstream_protocol::{
-    BinaryFrame, Event, MAX_CAMERA_FRAME_BYTES, PreviewCodec, ProtocolError, SourceId, StreamKind,
+    BinaryFrame, CameraControlInfo, Event, MAX_CAMERA_CONTROL_NAME, MAX_CAMERA_CONTROLS,
+    MAX_CAMERA_FRAME_BYTES, PreviewCodec, ProtocolError, SourceId, StreamKind,
 };
 use jstream_sources::CameraSound;
+use serde_json::{Map, Value};
 
 use crate::lock;
 
@@ -111,11 +118,14 @@ impl Cameras {
     /// has checked is a `remote_camera` source, and returns the channel to send on. A
     /// session already feeding it, this one or another, stops: the other hears
     /// `camera.detached`, and this one's earlier channel is no longer read.
+    /// `controls` is the source's `camera_controls` setting, which `camera.attach`'s
+    /// answer hands the device: a later change of it is sent ([`Cameras::sync_controls`]).
     pub(crate) fn attach(
         &self,
         session: &SessionCameras,
         source_id: &SourceId,
         audio_channels: u8,
+        controls: Map<String, Value>,
     ) -> u32 {
         let channel = self.next_channel.fetch_add(1, Ordering::Relaxed);
         let feed = self.feed(source_id);
@@ -126,15 +136,24 @@ impl Cameras {
             audio_channels,
             video,
             waiting_keyframe: true,
+            reported: Vec::new(),
+            applied: controls,
         });
         lock(&session.channels).insert(channel, source_id.clone());
-        if let Some(old) = old
+        if let Some(old) = &old
             && old.session != session.id
         {
             self.emit(&Event::CameraDetached {
                 source_id: source_id.clone(),
                 channel: old.channel,
                 reason: "another device took over this camera".into(),
+            });
+        }
+        // The controls the earlier feed offered go with it; this device reports its own.
+        if old.is_some_and(|old| !old.reported.is_empty()) {
+            self.emit(&Event::CameraControlsChanged {
+                source_id: source_id.clone(),
+                controls: Vec::new(),
             });
         }
         tracing::info!(source = %source_id, channel, "a device feeds a camera source");
@@ -175,13 +194,105 @@ impl Cameras {
     pub(crate) fn detach(&self, session: &SessionCameras, source_id: &SourceId) {
         lock(&session.channels).retain(|_, id| id != source_id);
         let feed = lock(&self.feeds).get(source_id).cloned();
-        if let Some(feed) = feed {
+        let Some(feed) = feed else {
+            return;
+        };
+        let ended = {
             let mut attached = lock(&feed.attached);
             if attached.as_ref().is_some_and(|a| a.session == session.id) {
-                *attached = None;
                 tracing::info!(source = %source_id, "a device stopped feeding a camera source");
+                attached.take()
+            } else {
+                None
+            }
+        };
+        if ended.is_some_and(|ended| !ended.reported.is_empty()) {
+            self.emit(&Event::CameraControlsChanged {
+                source_id: source_id.clone(),
+                controls: Vec::new(),
+            });
+        }
+    }
+
+    /// `camera.report_controls`: the controls the device that `session` feeds
+    /// `source_id` from offers now. `camera.controls_changed` follows when they changed.
+    ///
+    /// # Errors
+    /// `invalid_argument` on `source_id` when `session` doesn't feed it, and on
+    /// `controls` for a list [`check_controls`] refuses.
+    pub(crate) fn report(
+        &self,
+        session: &SessionCameras,
+        source_id: &SourceId,
+        controls: Vec<CameraControlInfo>,
+    ) -> Result<(), ProtocolError> {
+        check_controls(&controls).map_err(|e| ProtocolError::invalid_argument("controls", e))?;
+        let not_fed = || {
+            ProtocolError::invalid_argument("source_id", "this session doesn't feed that camera")
+        };
+        let feed = lock(&self.feeds)
+            .get(source_id)
+            .cloned()
+            .ok_or_else(not_fed)?;
+        let changed = {
+            let mut guard = lock(&feed.attached);
+            let attached = guard
+                .as_mut()
+                .filter(|a| a.session == session.id)
+                .ok_or_else(not_fed)?;
+            (attached.reported != controls).then(|| {
+                attached.reported.clone_from(&controls);
+                controls
+            })
+        };
+        if let Some(controls) = changed {
+            self.emit(&Event::CameraControlsChanged {
+                source_id: source_id.clone(),
+                controls,
+            });
+        }
+        Ok(())
+    }
+
+    /// `camera.controls`: the controls the device feeding `source_id` last reported;
+    /// empty while none feeds it.
+    pub(crate) fn controls(&self, source_id: &SourceId) -> Vec<CameraControlInfo> {
+        let feed = lock(&self.feeds).get(source_id).cloned();
+        feed.and_then(|feed| lock(&feed.attached).as_ref().map(|a| a.reported.clone()))
+            .unwrap_or_default()
+    }
+
+    /// After an edit: a `camera.apply_controls` for each fed source whose
+    /// `camera_controls` setting, as `setting` reads it from the collection, isn't what
+    /// its device was last sent. The caller sends them. A source `setting` doesn't know
+    /// (deleted) is left to [`Cameras::forget`].
+    pub(crate) fn sync_controls(
+        &self,
+        setting: impl Fn(&SourceId) -> Option<Map<String, Value>>,
+    ) -> Vec<Event> {
+        let feeds: Vec<(SourceId, Arc<Feed>)> = lock(&self.feeds)
+            .iter()
+            .map(|(id, feed)| (id.clone(), Arc::clone(feed)))
+            .collect();
+        let mut events = Vec::new();
+        for (source_id, feed) in feeds {
+            let mut guard = lock(&feed.attached);
+            let Some(attached) = guard.as_mut() else {
+                continue;
+            };
+            let Some(controls) = setting(&source_id) else {
+                continue;
+            };
+            if attached.applied != controls {
+                attached.applied.clone_from(&controls);
+                events.push(Event::CameraApplyControls {
+                    source_id,
+                    channel: attached.channel,
+                    controls,
+                });
             }
         }
+        events
     }
 
     /// Drops the feed of a deleted source, and the event that tells the session that fed
@@ -363,6 +474,43 @@ struct Attached {
     /// Whether pictures are dropped until a keyframe: at the start, and after one was
     /// dropped (a later picture can't be decoded without it).
     waiting_keyframe: bool,
+    /// The controls the device last reported (`camera.report_controls`).
+    reported: Vec<CameraControlInfo>,
+    /// The `camera_controls` setting the device was last given.
+    applied: Map<String, Value>,
+}
+
+/// Checks a device's reported controls: at most [`MAX_CAMERA_CONTROLS`], each named as a
+/// `camera_controls` setting names one and only once, with `min` at most `max` and a
+/// `step` of at least 1.
+fn check_controls(controls: &[CameraControlInfo]) -> Result<(), String> {
+    if controls.len() > MAX_CAMERA_CONTROLS {
+        return Err(format!("lists more than {MAX_CAMERA_CONTROLS} controls"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for control in controls {
+        let name = &control.name;
+        let named = !name.is_empty()
+            && name.len() <= MAX_CAMERA_CONTROL_NAME
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if !named {
+            return Err(format!(
+                "has a control name that isn't 1 to {MAX_CAMERA_CONTROL_NAME} lowercase letters, digits or `_`"
+            ));
+        }
+        if !seen.insert(name.as_str()) {
+            return Err(format!("lists control `{name}` twice"));
+        }
+        if control.min > control.max {
+            return Err(format!("gives control `{name}` a `min` over its `max`"));
+        }
+        if control.step < 1 {
+            return Err(format!("gives control `{name}` a `step` under 1"));
+        }
+    }
+    Ok(())
 }
 
 impl Feed {
@@ -568,7 +716,7 @@ mod tests {
             .capture(&source)
             .expect("the fake codecs decode H.264");
         let session = SessionCameras::new();
-        let channel = cameras.attach(&session, &source, 1);
+        let channel = cameras.attach(&session, &source, 1, Map::new());
         // A picture before the first keyframe can't be decoded, and is dropped.
         cameras
             .ingest(
@@ -602,8 +750,8 @@ mod tests {
         let (cameras, events) = hub();
         let source = SourceId::new("src_phone");
         let (first, second) = (SessionCameras::new(), SessionCameras::new());
-        let old = cameras.attach(&first, &source, 0);
-        let new = cameras.attach(&second, &source, 0);
+        let old = cameras.attach(&first, &source, 0, Map::new());
+        let new = cameras.attach(&second, &source, 0, Map::new());
         assert_ne!(old, new);
         assert!(lock(&events).iter().any(|e| matches!(
             e,
@@ -643,7 +791,7 @@ mod tests {
         let _stream =
             jstream_sources::SourceAudio::open(sound.as_ref(), Box::new(Heard(Arc::clone(&heard))));
         let session = SessionCameras::new();
-        let channel = cameras.attach(&session, &source, 1);
+        let channel = cameras.attach(&session, &source, 1, Map::new());
         // 480 mono frames, 10 ms: 960 stereo samples.
         cameras
             .ingest(
@@ -653,7 +801,7 @@ mod tests {
             .unwrap();
         assert_eq!(*lock(&heard), 960);
         // A feed attached without sound drops it.
-        let quiet = cameras.attach(&session, &source, 0);
+        let quiet = cameras.attach(&session, &source, 0, Map::new());
         cameras
             .ingest(
                 &session,
@@ -667,7 +815,7 @@ mod tests {
     fn frames_the_engine_never_takes_are_refused() {
         let (cameras, _) = hub();
         let session = SessionCameras::new();
-        let channel = cameras.attach(&session, &SourceId::new("src_phone"), 0);
+        let channel = cameras.attach(&session, &SourceId::new("src_phone"), 0, Map::new());
         let preview = frame(StreamKind::Preview, channel, true, &[1]);
         let refused = cameras.ingest(&session, &preview).unwrap_err();
         assert_eq!(refused.code(), "invalid_argument");
@@ -693,7 +841,7 @@ mod tests {
         let source = SourceId::new("src_phone");
         assert_eq!(cameras.forget(&source), None);
         let session = SessionCameras::new();
-        let channel = cameras.attach(&session, &source, 0);
+        let channel = cameras.attach(&session, &source, 0, Map::new());
         assert!(matches!(
             cameras.forget(&source),
             Some(Event::CameraDetached { channel: c, .. }) if c == channel

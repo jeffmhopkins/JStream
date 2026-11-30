@@ -345,6 +345,12 @@ doesn't feed, and H.264 decoded only by the OS decoder (Media Foundation, VideoT
 never OpenH264 or FFmpeg, per ADR-0140), so a hostile stream reaches the decoder the OS
 ships. `camera.*` reaches no MCP tool.
 
+**Accepted** ([ADR-0289](../adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)):
+the camera page stores its camera's controls with `source.set_settings`, which its
+device token already allows, and its web app manifest is served behind the same gate
+as the page. A `camera.report_controls` is taken only from the session that feeds the
+source, and is checked as a setting's names are, at most 32 controls.
+
 **Gaps:** the devices file's Windows DACL, like the token file's, waits on a Windows
 hardware run (#546, for #344).
 

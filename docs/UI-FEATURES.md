@@ -301,7 +301,9 @@ a webcam's resolution, frame rate and video format are picked from what that dev
 lists, each with "Auto" for the engine's choice, and its camera controls (brightness,
 exposure, white balance, focus and the others the device offers) are sliders with an
 Auto box where the device can set the control itself, applied as they move without
-restarting the camera (#1196). A data grid's Looks are a table, one row a state: its
+restarting the camera (#1196). A Phone camera's controls (zoom, exposure, focus,
+white balance, torch and the others the phone's camera offers) are the same sliders,
+shown while a phone sends it, and follow what is set on the phone (ADR-0289). A data grid's Looks are a table, one row a state: its
 text, its colour or the cell's own ("Own"), its brightness and its blink rate, with a
 row to add a state, a remove button on each, and "Clip launcher looks", which replaces the
 table with the states a JTunnel clip slot sends; each state may appear once (ADR-0171 decision 9). Beyond the prototype, as in OBS, a

@@ -99,6 +99,8 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     // The Cast devices on the person's network, with their addresses and names, and
     // reading it sends an mDNS query (ADR-0281).
     ("cast.devices", N),
+    // What a device feeding a camera source offers (ADR-0289): a person's own device.
+    ("camera.controls", N),
     // A DAW's state from the person's network (ADR-0171) is theirs: a page reads it only
     // once they grant it (decision 10), and a plugin never does.
     ("data.list", N),
@@ -278,6 +280,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     // A device's own camera feed (ADR-0283): a plugin sends no pictures.
     ("camera.attach", N),
     ("camera.detach", N),
+    ("camera.report_controls", N),
     ("audio.reset_loudness", N),
     // A studio edit (ADR-0069 S2): it puts a scene on preview, not on air.
     ("studio.set_preview", Class(E)),

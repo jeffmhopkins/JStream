@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>Camera - JStream</title>
+<link rel="manifest" href="{{MANIFEST}}" crossorigin="use-credentials">
+<link rel="icon" type="image/png" href="/icon.png">
 <style nonce="{{__TRUNK NONCE__}}">
   :root { color-scheme: dark; font-family: system-ui, sans-serif; }
   html, body { margin: 0; height: 100%; background: #000; color: #f2f2f2; }
@@ -19,18 +21,32 @@
   button.go { background: #c62828; border-color: #c62828; }
   button:disabled { opacity: 0.5; }
   #status { flex: 1 1 12rem; font-size: 0.95rem; }
+  #controls { display: none; flex-direction: column; gap: 0.6rem; max-height: 45vh;
+              overflow-y: auto; padding: 0.75rem max(0.75rem, env(safe-area-inset-right))
+              0 max(0.75rem, env(safe-area-inset-left)); background: #111; }
+  #controls.open { display: flex; }
+  .control { display: grid; grid-template-columns: 8rem 1fr auto; gap: 0.5rem;
+             align-items: center; font-size: 0.95rem; }
+  .control input[type=range] { width: 100%; }
+  .control > input[type=checkbox] { justify-self: start; }
+  .control label { display: flex; gap: 0.3rem; align-items: center; }
+  #hint { font-size: 0.85rem; color: #aaa; padding: 0 0.75rem 0.75rem; }
   #status.live::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem;
                          border-radius: 50%; background: #e53935; margin-right: 0.4rem; }
 </style>
 </head>
 <body>
 <video id="view" autoplay playsinline muted></video>
+<div id="controls" aria-label="Camera controls"></div>
 <div class="bar">
   <button id="start" class="go" type="button">Start camera</button>
   <button id="flip" type="button" disabled>Flip</button>
   <button id="mic" type="button" disabled>Mute mic</button>
+  <button id="adjust" type="button" disabled aria-expanded="false">Controls</button>
   <span id="status" role="status">Tap Start camera to send this camera to JStream.</span>
 </div>
+<div id="hint">To open this camera again with one tap, choose Add to Home screen in the
+browser's menu.</div>
 <script nonce="{{__TRUNK NONCE__}}">
 "use strict";
 (function () {
@@ -44,8 +60,37 @@
   var startButton = document.getElementById("start");
   var flipButton = document.getElementById("flip");
   var micButton = document.getElementById("mic");
+  var adjustButton = document.getElementById("adjust");
+  var panel = document.getElementById("controls");
   var status = document.getElementById("status");
+  if (window.matchMedia("(display-mode: standalone)").matches) {
+    document.getElementById("hint").remove();
+  }
 
+  // Camera controls (ADR-0289): each one JStream names, the track capability it sets,
+  // the factor from the capability's units to the whole numbers JStream keeps, and the
+  // mode that hands it to the camera ("continuous") or takes it back ("manual").
+  var CONTROLS = [
+    { name: "zoom", cap: "zoom", scale: 100 },
+    { name: "exposure_compensation", cap: "exposureCompensation", scale: 100 },
+    { name: "exposure_time", cap: "exposureTime", scale: 100, mode: "exposureMode" },
+    { name: "focus", cap: "focusDistance", scale: 100, mode: "focusMode" },
+    { name: "white_balance", cap: "colorTemperature", scale: 1, mode: "whiteBalanceMode" },
+    { name: "brightness", cap: "brightness", scale: 1 },
+    { name: "contrast", cap: "contrast", scale: 1 },
+    { name: "saturation", cap: "saturation", scale: 1 },
+    { name: "sharpness", cap: "sharpness", scale: 1 },
+    { name: "torch", cap: "torch", scale: 1, toggle: true }
+  ];
+  var LABELS = { zoom: "Zoom", exposure_compensation: "Exposure",
+                 exposure_time: "Shutter", focus: "Focus", white_balance: "White balance",
+                 brightness: "Brightness", contrast: "Contrast", saturation: "Saturation",
+                 sharpness: "Sharpness", torch: "Torch" };
+  // What the source's setting asks for, name to a whole number or "auto"; what the
+  // camera offers now; and when each control was last moved here.
+  // Where each control was when this camera opened, its default.
+  var wanted = {}, offered = [], touched = {}, saveTimer = null, reportTimer = null;
+  var opened = {};
   var ws = null, channel = 0, format = null, stream = null, facing = "back";
   var encoder = null, encoded = { w: 0, h: 0 }, forceKey = true, lastKey = 0;
   var audio = null, micMuted = false, running = false, wakeLock = null;
@@ -120,6 +165,19 @@
   function onEvent(event) {
     if (event.channel !== channel) return;
     if (event.type === "camera.keyframe") forceKey = true;
+    if (event.type === "camera.apply_controls") {
+      // A control moved here in the last moment keeps its place: the setting will
+      // catch up with it.
+      var now = performance.now(), next = {};
+      Object.keys(event.controls || {}).forEach(function (name) {
+        next[name] = event.controls[name];
+      });
+      Object.keys(touched).forEach(function (name) {
+        if (now - touched[name] < 1500 && name in wanted) next[name] = wanted[name];
+      });
+      wanted = next;
+      applyControls().then(function () { readControls(); });
+    }
     if (event.type === "camera.detached") {
       running = false;
       stopSending();
@@ -244,6 +302,9 @@
     view.srcObject = null;
     flipButton.disabled = true;
     micButton.disabled = true;
+    adjustButton.disabled = true;
+    panel.classList.remove("open");
+    adjustButton.setAttribute("aria-expanded", "false");
     if (wakeLock) { wakeLock.release(); wakeLock = null; }
   }
 
@@ -252,7 +313,210 @@
       stream = s;
       view.srcObject = s;
       flipButton.disabled = false;
+      opened = {};
       return view.play().catch(function () {});
+    }).then(function () {
+      return applyControls();
+    }).then(function () {
+      readControls();
+    });
+  }
+
+  function videoTrack() {
+    return stream ? stream.getVideoTracks()[0] : null;
+  }
+
+  // The constraint sets that apply `wanted` to the camera, one per control it offers,
+  // so one the camera refuses leaves the others set.
+  function controlSets(capabilities) {
+    var sets = [];
+    CONTROLS.forEach(function (c) {
+      if (!(c.name in wanted) || !(c.cap in capabilities)) return;
+      var value = wanted[c.name], set = {};
+      if (value === "auto") {
+        if (!c.mode) return;
+        set[c.mode] = "continuous";
+      } else if (typeof value === "number") {
+        if (c.mode) set[c.mode] = "manual";
+        set[c.cap] = c.toggle ? value !== 0 : value / c.scale;
+      } else {
+        return;
+      }
+      sets.push(set);
+    });
+    return sets;
+  }
+
+  function applyControls() {
+    var track = videoTrack();
+    if (!track || !track.getCapabilities) return Promise.resolve();
+    var sets = controlSets(track.getCapabilities());
+    if (!sets.length) return Promise.resolve();
+    // Every call replaces the track's constraints, so the size and rate go again.
+    var basic = constraints().video;
+    delete basic.facingMode;
+    basic.advanced = sets;
+    return track.applyConstraints(basic).catch(function (error) {
+      say("The camera refused a setting: " + error.message);
+    });
+  }
+
+  // What the camera offers now, in JStream's units; empty when it can't tell.
+  function readOffered() {
+    var track = videoTrack();
+    if (!track || !track.getCapabilities) return [];
+    var caps = track.getCapabilities(), now = track.getSettings();
+    var list = [];
+    CONTROLS.forEach(function (c) {
+      var cap = caps[c.cap];
+      if (cap === undefined) return;
+      var control;
+      if (c.toggle) {
+        if (!Array.isArray(cap) || cap.indexOf(true) < 0) return;
+        var on = now[c.cap] ? 1 : 0;
+        control = { name: c.name, min: 0, max: 1, step: 1, default: 0, value: on };
+      } else {
+        if (typeof cap.min !== "number" || typeof cap.max !== "number" || cap.max <= cap.min) return;
+        var scaled = function (v) { return Math.round(v * c.scale); };
+        var value = typeof now[c.cap] === "number" ? scaled(now[c.cap]) : scaled(cap.min);
+        var min = scaled(cap.min), max = scaled(cap.max);
+        value = Math.min(max, Math.max(min, value));
+        if (!(c.name in opened)) opened[c.name] = value;
+        // No zoom, no compensation; anything else as the camera opened.
+        var start = c.name === "zoom" ? min
+                  : c.name === "exposure_compensation" && min <= 0 && max >= 0 ? 0
+                  : opened[c.name];
+        control = { name: c.name, min: min, max: max,
+                    step: Math.max(1, scaled(cap.step || 0)),
+                    default: start, value: value };
+      }
+      var modes = c.mode && caps[c.mode];
+      if (Array.isArray(modes) && modes.indexOf("continuous") >= 0 &&
+          modes.indexOf("manual") >= 0) {
+        control.auto = now[c.mode] === "continuous";
+      }
+      list.push(control);
+    });
+    return list;
+  }
+
+  // Reads what the camera offers, redraws the panel and tells JStream.
+  function readControls() {
+    offered = readOffered();
+    drawControls();
+    adjustButton.disabled = offered.length === 0;
+    report();
+  }
+
+  function report() {
+    clearTimeout(reportTimer);
+    reportTimer = setTimeout(function () {
+      if (!ws || ws.readyState !== 1 || !running) return;
+      call({ type: "camera.report_controls", source_id: SOURCE,
+             controls: readOffered() }).catch(function () {});
+    }, 300);
+  }
+
+  // Stores the controls as the source's setting, a moment after the last move.
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      if (!ws || ws.readyState !== 1 || !running) return;
+      var request = { type: "request", id: "c" + nextId++,
+                      call: { kind: "batch", edits: [{ type: "source.set_settings",
+                              source_id: SOURCE,
+                              patch: { camera_controls: wanted } }] } };
+      ws.send(JSON.stringify(request));
+    }, 400);
+  }
+
+  function setControl(name, value) {
+    wanted[name] = value;
+    touched[name] = performance.now();
+    applyControls().then(function () {
+      offered = readOffered();
+      report();
+    });
+    save();
+  }
+
+  // The panel's inputs by control name, and the names they were built for.
+  var rows = {}, drawn = "";
+
+  // What a control shows: whether the camera sets it, and the number.
+  function shownOf(control) {
+    var w = wanted[control.name];
+    var isAuto = control.auto !== undefined &&
+                 (w === "auto" || (w === undefined && control.auto === true));
+    return { auto: isAuto, value: typeof w === "number" ? w : control.value };
+  }
+
+  // Builds the panel when the camera offers other controls, else updates each input
+  // that wasn't moved here in the last moment, so a drag is never cut short.
+  function drawControls() {
+    var names = offered.map(function (c) { return c.name + ":" + c.min + ":" + c.max; }).join();
+    if (names === drawn) {
+      var now = performance.now();
+      offered.forEach(function (control) {
+        var row = rows[control.name];
+        if (!row || now - (touched[control.name] || -1e9) < 1500) return;
+        var shown = shownOf(control);
+        if (row.box) row.box.checked = shown.value !== 0;
+        if (row.range) { row.range.value = shown.value; row.range.disabled = shown.auto; }
+        if (row.auto) row.auto.checked = shown.auto;
+      });
+      return;
+    }
+    drawn = names;
+    rows = {};
+    panel.textContent = "";
+    offered.forEach(function (control) {
+      var row = document.createElement("div"), inputs = {};
+      row.className = "control";
+      var name = document.createElement("span");
+      name.textContent = LABELS[control.name] || control.name;
+      row.appendChild(name);
+      var shown = shownOf(control);
+      if (control.name === "torch") {
+        var box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = shown.value !== 0;
+        box.setAttribute("aria-label", name.textContent);
+        box.addEventListener("change", function () { setControl("torch", box.checked ? 1 : 0); });
+        row.appendChild(box);
+        row.appendChild(document.createElement("span"));
+        inputs.box = box;
+      } else {
+        var range = document.createElement("input");
+        range.type = "range";
+        range.min = control.min; range.max = control.max; range.step = control.step;
+        range.value = shown.value;
+        range.disabled = shown.auto;
+        range.setAttribute("aria-label", name.textContent);
+        range.addEventListener("input", function () {
+          setControl(control.name, Number(range.value));
+        });
+        row.appendChild(range);
+        inputs.range = range;
+        if (control.auto !== undefined) {
+          var label = document.createElement("label");
+          var auto = document.createElement("input");
+          auto.type = "checkbox";
+          auto.checked = shown.auto;
+          auto.addEventListener("change", function () {
+            range.disabled = auto.checked;
+            setControl(control.name, auto.checked ? "auto" : Number(range.value));
+          });
+          label.appendChild(auto);
+          label.appendChild(document.createTextNode("Auto"));
+          row.appendChild(label);
+          inputs.auto = auto;
+        } else {
+          row.appendChild(document.createElement("span"));
+        }
+      }
+      rows[control.name] = inputs;
+      panel.appendChild(row);
     });
   }
 
@@ -265,6 +529,7 @@
       var answer = result && result.result;
       channel = answer.channel;
       format = answer.format;
+      wanted = answer.controls || {};
       if (!again) facing = format.facing;
       running = true;
       return stream ? null : openCamera();
@@ -276,6 +541,8 @@
       startButton.textContent = "Stop";
       startButton.disabled = false;
       say("Live: sending to JStream.", true);
+      // A camera already open (a reconnect) takes the setting again and is reported.
+      if (again) applyControls().then(function () { readControls(); });
       return startAudio();
     }).catch(function (error) {
       var text = (error && (error.message || error.name)) || String(error);
@@ -323,6 +590,11 @@
       if (audio) { audio.close(); audio = null; startAudio(); }
       forceKey = true;
     }, function (error) { say("Couldn't switch cameras: " + error.message); });
+  });
+
+  adjustButton.addEventListener("click", function () {
+    var open = panel.classList.toggle("open");
+    adjustButton.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
   micButton.addEventListener("click", function () {
