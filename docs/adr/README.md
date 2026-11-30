@@ -290,4 +290,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0287](0287-depth-of-field-blurs-a-scenes-shared-models-once.md) | Depth of field blurs a scene's shared models once | accepted | agent |  |
 | [ADR-0288](0288-a-scene-is-warmed-on-request.md) | A scene is warmed on request, and says when it is ready | accepted | agent |  |
 | [ADR-0289](0289-a-phone-cameras-controls-are-a-setting-of-its-source.md) | A phone camera's controls are a setting of its source | accepted | agent |  |
+| [ADR-0290](0290-a-lone-model-shares-where-its-own-layer-would-fill-the-canvas.md) | A lone model shares where its own layer would fill the canvas | accepted | agent |  |
 <!-- @generated end adr-index -->

@@ -629,6 +629,26 @@ pub(crate) fn upload_any_f16(
     upload_f16(maker, (width, height), texels, f16_signed_bits)
 }
 
+/// [`upload_any_f16`], but a channel that is infinite or NaN is held as one: for a test
+/// that hands a pass a texel a highlight overflowed.
+#[cfg(test)]
+pub(crate) fn upload_raw_f16(
+    maker: &Maker<'_>,
+    width: u32,
+    height: u32,
+    texels: &[[f32; 4]],
+) -> Result<Image, RenderError> {
+    upload_f16(maker, (width, height), texels, |v| {
+        if v.is_nan() {
+            0x7e00
+        } else if v.is_infinite() {
+            if v > 0.0 { 0x7c00 } else { 0xfc00 }
+        } else {
+            f16_signed_bits(v)
+        }
+    })
+}
+
 /// Uploads `texels` as `Rgba16Float`, each channel's bits as `bits` makes them.
 fn upload_f16(
     maker: &Maker<'_>,

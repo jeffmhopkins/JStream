@@ -2891,7 +2891,10 @@ fails or is skipped in a frame leaves no window on its layer or depth
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
 ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)); a model alone keeps
-its window. That draw stays in linear light even when the canvas blends in sRGB. An sRGB
+its window, unless its layer would hold the whole canvas anyway: it writes the scene's
+surface buffer, or the camera has depth of field. Then it shares the pass too
+(`SceneModels::shares`, `a_lone_model_shares_under_depth_of_field`,
+[ADR-0290](../../docs/adr/0290-a-lone-model-shares-where-its-own-layer-would-fill-the-canvas.md)). That draw stays in linear light even when the canvas blends in sRGB. An sRGB
 pass decodes its target when it finishes, and decoding the models' linear texels would
 darken the scene under a bloom
 (`a_depth_bloom_does_not_darken_a_rectangle_over_shared_models`). A faded or additive
@@ -3240,8 +3243,8 @@ switch is on, a 3D scene whose `reflections` is on starts its video chain with t
 `screen_space_reflections` pass at `screen_space_steps` (`Chain::with_screen_reflections`,
 before the scene's own filters, and the whole chain when it has none), so its composite
 draws a view depth. Such a chain reads the scene's surface buffer too
-(`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
-scene pass and it draws one sample (`Compositor::shared_pass_samples`,
+(`Chain::reads_surface`, `Pass::surface`). When its models share the
+scene pass (two or more, or one alone that reflects it, ADR-0290) and it draws one sample (`Compositor::shared_pass_samples`,
 [ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)),
 that pass writes the scene's three `GpuKey::Surface` layers as it shades
 them (`Compositor::draw_shared_models_over_with_surface`,

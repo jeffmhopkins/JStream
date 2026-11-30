@@ -225,6 +225,33 @@ mod tests {
         assert_eq!(out.pixel(8, 11).expect("inside")[3], 255, "still opaque");
     }
 
+    /// A texel that isn't a finite number (a highlight a GPU shaded as NaN or overflowed)
+    /// blooms nothing: blurred, it turned a square around it to NaN, shown as black.
+    #[test]
+    fn a_texel_that_isnt_finite_blooms_no_black_square() {
+        let Some(mut opened) = open() else {
+            return;
+        };
+        for odd in [f32::NAN, f32::INFINITY] {
+            let texels: Vec<[f32; 4]> = (0..24)
+                .flat_map(|y| {
+                    (0..24).map(move |x| {
+                        let v = if (x, y) == (12, 12) { odd } else { 0.8 };
+                        [v, v, v, 1.0]
+                    })
+                })
+                .collect();
+            let input = crate::image::upload_raw_f16(&opened.compositor.maker(), 24, 24, &texels)
+                .expect("the picture uploads");
+            let mut bloom = filter(KIND, json!({"radius": 6.0, "threshold": 0.5}));
+            let out = run(&mut opened, &mut bloom, &input, 0.0);
+            for (x, y) in [(8, 12), (15, 12), (12, 9)] {
+                let p = out.pixel(x, y).expect("inside")[0];
+                assert!(p > 200, "{odd}: ({x}, {y}) is {p}");
+            }
+        }
+    }
+
     /// A white logo on a transparent frame: the light spills past its shape as a
     /// coloured halo that keeps the tint, and the logo itself is kept.
     #[test]

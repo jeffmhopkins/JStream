@@ -1500,12 +1500,15 @@ consecutive items that share a camera with `depth_sort` on (and a `depth_run`, w
 keeps a stinger's items over the scenes under them), far to near by the depth of their
 centre, stacking order breaking ties; cards have no depth buffer of their own. A 3D
 scene pass has a reversed `Depth32Float` target. When two or more models can share it,
+or one alone whose own layer would hold the whole canvas (it writes the surface buffer,
+or the camera has depth of field,
+[ADR-0290](adr/0290-a-lone-model-shares-where-its-own-layer-would-fill-the-canvas.md)),
 they are drawn into it together
 ([ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md)): opaque primitives of every
 such model at full opacity with the `normal` blend, depth tested and written, then
 transparent primitives far to near (blended materials, and all of a faded or additive
-model), tested and not written, each fragment at the depth the rasterizer gives it. One
-model, and a model that keeps a layer (filters, a blend that reads the picture under
+model), tested and not written, each fragment at the depth the rasterizer gives it. Any
+other lone model, and a model that keeps a layer (filters, a blend that reads the picture under
 it), still
 carries its view depth
 ([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
