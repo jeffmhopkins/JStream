@@ -879,7 +879,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   with its history
   ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)),
   and since 0.211 whether a model's textures are block compressed as it loads
-  ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)).
+  ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)), and since 0.212
+  whether the textures the engine makes from frames are held compact
+  ([ADR-0270](adr/0270-frame-textures-are-held-compact.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store` and `ptz.focus` move the physical heads the host lists by name, and the
@@ -1224,7 +1226,7 @@ The wire format, versioning, error codes and compatibility policy are designed i
   (LUFS). Loudness is computed only for the master bus and for subscribed buses and
   sources. Integrated loudness is reset by the action `audio.reset_loudness`. A
   snapshot is the `video.snapshot` query's PNG, in the JSON result, not a binary frame.
-  The one stream the other way is a phone's camera (0.212,
+  The one stream the other way is a phone's camera (0.213,
   [ADR-0283](adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
   after `camera.attach` gives it a channel, a paired device sends a `remote_camera`
   source its H.264 pictures and 48 kHz PCM sound as `camera_video` and `camera_audio`
@@ -1477,7 +1479,11 @@ analytic edge coverage, sampled from a mip chain of its cropped source (rebuilt 
 GPU once per change to the source, so at most once per source and frame) with 16×
 anisotropic filtering. The engine accepts any 3D it can draw from protocol 0.34. A 2D
 item drawn small (a canvas pixel spanning more than 1.15 texels) samples such a chain
-too, so an inset source keeps its detail at its drawn size (#1217).
+too, so an inset source keeps its detail at its drawn size (#1217). With the
+`compact_textures` rendering switch on (the default), uploads and these chains are held
+in 8-bit sRGB rather than half floats, and a sky's baked nebulae packed, each in half the
+memory; a reflected panorama's chain stays whole
+([ADR-0270](adr/0270-frame-textures-are-held-compact.md)).
 An item in a 3D scene ([ADR-0094](adr/0094-scene-cameras.md)) carries its scene's
 camera and always takes that path: the same polygon, built through the camera's view
 (`w = D / f`), so a set shares one vanishing point. The compositor sorts each run of
@@ -1496,7 +1502,10 @@ carries its view depth
 ([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
 half-opacity limit [ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md) records.
 A model that reflects its scene shares as well: when the scene's screen-space reflections
-read a surface buffer, the shared pass writes it as it shades. The shared pass draws at the
+read a surface buffer, the shared pass writes it as it shades when it draws one sample;
+drawn at more, it leaves the buffer to the reflecting models' surfaces, drawn after it,
+single-sampled, in one batch
+([ADR-0286](adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). The shared pass draws at the
 models' anti-aliasing samples and resolves once after its last model, its depth into the
 single-sample scene depth the cards test. With temporal anti-aliasing on, it draws one
 sample moved by a sub-pixel offset each frame instead, its prepass writes each model's

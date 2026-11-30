@@ -890,7 +890,7 @@ fn program_scene_golden() {
             r#""floor_reflections":true,"reflection_probes":true,"max_probe_resolution":512,"#,
             r#""screen_space_reflections":false,"screen_space_steps":16,"model_resolution":0,"min_model_resolution":50,"model_antialiasing":4,"#,
             r#""model_max_mib":512,"model_max_triangles":2000000,"model_max_textures":64,"#,
-            r#""model_max_texture_side":4096,"model_compress_textures":true,"model_post_antialiasing":"off","model_temporal_history":90}}}}"#,
+            r#""model_max_texture_side":4096,"model_compress_textures":true,"model_post_antialiasing":"off","model_temporal_history":90,"compact_textures":true}}}}"#,
             "\n"
         ))
     );

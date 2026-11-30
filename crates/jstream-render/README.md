@@ -70,12 +70,16 @@ and calls this crate.
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
   One that keeps
   the layer is tested when the scene composites it, as that record describes. The shared
-  pass is drawn at the same samples: its steps draw into one multisampled colour, depth
-  and surface buffer of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
+  pass is drawn at the same samples: its steps draw into one multisampled colour and depth
+  of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
   what the target held, `msaa_seed.wgsl`), resolved once after the last step, the depth
   into the scene depth as the farthest of each texel's samples (`fs_scene` in
   `depth_resolve.wgsl`)
-  ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
+  ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)). The engine
+  asks it for a surface buffer only when it draws single-sampled
+  (`Compositor::shared_pass_samples`); above that it draws the models' surfaces after
+  it, single-sampled
+  ([ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)).
   `Compositor::set_model_post_antialiasing` adds a post-process pass after either
   (`PostAntialiasing::Fxaa`, `model/fxaa.wgsl`, `model/smooth.rs`): the shared pass's
   colour resolves into a scratch target the pass reads back into the scene target before
@@ -120,7 +124,11 @@ and calls this crate.
   cube maps of 1024² faces by `sky_deep.wgsl` and read along the direction,
   [ADR-0174](../../docs/adr/0174-a-sky-backdrops-nebulae-and-galaxy-band-are-baked-once-per-seed.md);
   a bake holds shapes only, four weights for the nebulae and one for the band, which the
-  colours, amounts and intensity scale, so only another seed bakes again) and stars hashed per cell of a
+  colours, amounts and intensity scale, so only another seed bakes again; a compact
+  compositor's bake packs the nebulae into `Rg11b10Ufloat`, each colour's light and its
+  heart, from which `sky.wgsl` makes the four weights, half the memory, where the device
+  can draw into it, [ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md),
+  `golden_sky_a_packed_bake_draws_the_same_sky`) and stars hashed per cell of a
   grid about the direction of travel (`-z`): columns around it by the log-tan of half the
   angle from it, so cells are square and a star moving away from it at any angle moves at
   one speed. The seed also picks the nebulae's style (`Style`: size, cover, churn,
@@ -352,7 +360,8 @@ and calls this crate.
 - A source image is either straight-alpha sRGB RGBA8 bytes or a CPU video frame
   (RGBA8, BGRA8 or NV12, read as opaque) the compositor uploads, or a `GpuFrame` /
   `wgpu::Texture` already on this device. An upload is premultiplied in linear light on
-  the GPU and stored as `Rgba16Float`, so filtering cannot darken transparent
+  the GPU and stored as `Rgba16Float`, or as `Rgba8UnormSrgb` (the same light encoded as
+  sRGB) once `set_compact_textures` is on, so filtering cannot darken transparent
   edges ([Passes](#design)). An imported texture (`import`) must be `Rgba8UnormSrgb` or
   `Bgra8UnormSrgb`, so the sampler decodes it to linear, and is read as straight
   alpha: exact for an opaque capture, a fringe at partly transparent edges. A browser
@@ -509,6 +518,19 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    bind group (texture + linear sampler) and the conversion's own bind group are created
    once and stored on `Image`.
 
+   A **compact upload** ([ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md),
+   made while `Compositor::set_compact_textures` is on) is `Rgba8UnormSrgb`
+   (`TEXTURE_BINDING | RENDER_ATTACHMENT | COPY_SRC`): the same conversion runs as a
+   fragment shader over one triangle (`ingest.wgsl`'s `fs_compact`), and the target
+   encodes each texel as sRGB, since an sRGB format can't be a storage texture. The
+   sampler decodes it before it filters, so every pass reads the light it read before,
+   in half the memory. A texel at alpha 255 holds the byte it was given, and every other
+   one is within a code value of the CPU's encode of its light, which a test checks for
+   every channel byte at every alpha. The image keeps its view to draw into (`Written`)
+   for a rewrite. `ResourceCache` uploads an image again, rather than rewriting it, once
+   it is held the other way from what the compositor makes now
+   (`Compositor::holds_upload_now`).
+
    An upload's texture can also be **smaller than its frame** (`upload_rgba8_into`, for
    `ResourceCache::upload_drawn`, and `upload_frame_into`, for
    `ResourceCache::upload_frame_drawn`, #1139): the dispatch then covers the smaller texture,
@@ -523,8 +545,10 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    scaled, rotated or off-pixel edge darkens: half-way between opaque red and
    transparent black resolves to red about 188 at alpha 128 instead of 255. Premultiplied
    texels average correctly. `Rgba16Float` keeps the linear, premultiplied values
-   without the banding 8 bits would give in the darks; it costs 8 bytes per texel
-   instead of 4, and the conversion is one GPU dispatch at upload time only.
+   without the banding 8 bits of linear light would give in the darks; it costs 8 bytes
+   per texel instead of 4, and the conversion is one GPU dispatch at upload time only.
+   A compact upload's 8 bits hold sRGB, not linear light, so its darks keep the steps the
+   picture's own bytes had.
 
    **Imported textures** (`import`, `import_frame`, `import_premultiplied`,
    `import_opaque`) are not
@@ -541,8 +565,13 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    filter's input alike.
 2. **Mips** (ADR-0050 decision 5). Before the composite pass, each source a visible 3D
    item, or a visible 2D item drawn small, draws gets its mip chain rebuilt if its image
-   changed: an `Rgba16Float` texture
-   with every level down to 1×1, premultiplied linear. A chain is of the item's crop,
+   changed: an `Rgba16Float` texture (`MipFormat::Full`), or with
+   `set_compact_textures` on an `Rgba8UnormSrgb` one (`MipFormat::Compact`, ADR-0270),
+   with every level down to 1×1, premultiplied linear. A compact chain is written by
+   the same passes and decoded as each level reads the one above; it holds light past 1
+   as 1, so a reflected panorama's chain is always full. An image's chains are told
+   apart by their format as well as their region and skip. A level below the first
+   reads the one above through a group with its texture alone, no sampler. A chain is of the item's crop,
    not the whole source: level 0 holds the cropped texels (a `Region`, the
    crop's whole texels carried as integers from the item's crop, never recovered from
    its texture coordinates, in the pass's uniform with the level's size), converting
@@ -852,10 +881,10 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe`; a uniform, six views and a bind group per resample |
-| Sky bake pipeline, and each seed's two cube maps (1024² faces, `Rgba16Float` and `R16Float`, about 63 MB) | Compositor: the pipeline made on the first sky with nebulae or a band, or by `warm_3d`; a seed's maps on its first such sky, kept for the 4 seeds drawn last and dropped when no sky has read them for 900 draws of any sky; a compositor that draws no sky at all keeps what it has |
+| Sky bake pipelines (full and packed), and each seed's two cube maps (1024² faces, `Rgba16Float` and `R16Float`, about 63 MB, or packed, ADR-0270, `Rg11b10Ufloat` and `R16Float`, about 38 MB) | Compositor: the pipeline made on the first sky with nebulae or a band, or by `warm_3d`; a seed's maps on its first such sky, kept for the 4 seeds drawn last and dropped when no sky has read them for 900 draws of any sky; a compositor that draws no sky at all keeps what it has |
 | Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, which a shared scene pass uses too, the merge, and its depth-only seed) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another, and let go once idle (below); a bind group per merge |
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |
-| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go as the tick ends (a count changed and back within one, as a probe's capture does, keeps them), and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
+| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, shared by the private layers and the shared scene pass (ADR-0264), and a surface buffer's three with their resolve bind group once a private layer is drawn with one (the shared pass draws none, ADR-0286); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go as the tick ends (a count changed and back within one, as a probe's capture does, keeps them), and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another, and let go once idle (below) |
 | Temporal anti-aliasing (ADR-0284): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
@@ -1350,7 +1379,12 @@ shaded twice for it. The layers may be smaller than the buffer, for a model draw
 fewer pixels than its canvas (ADR-0197): each of the buffer's texels takes the layers'
 texel it falls in, unfiltered, and the box is grown to the buffer's texels it covers. `Compositor::draw_model_surface(draw, targets)` draws a model
 straight into the buffer instead (`fs_surface`, writing the same depth), for one whose
-layer drew no surface. `fs`, `fs_with_surface` and `fs_surface` share `shade`, so the
+layer drew no surface. Between `Compositor::begin_model_surfaces` and
+`end_model_surfaces` those draws are one batch, as a shared pass's steps are: one command
+buffer, a frame-uniform slot each, one submit; a clear, seed or merge submits what the
+batch holds first, so it runs in its place
+(`a_batch_of_surface_draws_is_one_submit_and_draws_the_same`,
+[ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). `fs`, `fs_with_surface` and `fs_surface` share `shade`, so the
 buffer holds what the model's layer was shaded with: the shading normal in the viewing frame and `1 / w`;
 the split-sum BRDF its environment's reflection was weighed by, times the occlusion,
 and the roughness; and that reflection as `fs` added it (its probe's where it has one),
@@ -1436,8 +1470,9 @@ then `RenderError::NoAdapter`. The device asks for `TIMESTAMP_QUERY` and
 `TIMESTAMP_QUERY_INSIDE_ENCODERS` when the adapter has them (the pack passes' and the
 frame units' GPU time, the second so a timestamp is a bare write and not an empty
 compute pass, [Filters](#filters)),
-`TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES` and `TEXTURE_COMPRESSION_BC` (a model's
-compressed textures uploaded as they are, **Models**) likewise, as the engine's devices
+`TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`, `TEXTURE_COMPRESSION_BC` (a model's
+compressed textures uploaded as they are, **Models**) and `RG11B10UFLOAT_RENDERABLE` (a
+compact sky's packed bake, ADR-0270) likewise, as the engine's devices
 on Windows, Linux and macOS do too, and no other optional feature.
 A hardware adapter whose device refuses to open (limits
 below the defaults, a removed or hung GPU) falls back to the software adapter too, and
@@ -2272,7 +2307,14 @@ axis is squeezed, one starting two levels down, built once while the upload is
 unchanged, at a quarter of its size, and one starting `MAX_SKIP` down far smaller. A
 fourth draws sources whose levels have odd sizes (600² and 1080²) at 1 / 14 and 1 / 20:
 at most 5 and 20, measured 2.7 to 3.5 and 10 to 13 (13 to 17 and 50 to 72 when each
-level was one linear tap).
+level was one linear tap). With `set_compact_textures` on
+([ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md)), the 256 and 90 px
+rotated boxes and C's floor keep the full chains' limits, and measured the same (8.45 and
+40.1, 8.47 and 29.1, 6.21 and 28.7); a chain is made again in the other format when the
+setting changes (`golden_compact_chains_are_as_close_as_full_ones`).
+`compact_textures_take_half_the_memory` reads the device's allocator report (`allocated`
+in `tests.rs`, where the backend gives one): a 1920 × 1080 upload placed in 3D took
+15.8 MiB and its chain 21.1 MiB full, 7.9 and 10.6 MiB compact.
 
 Three more run the same comparison through a scene camera
 ([ADR-0094](../../docs/adr/0094-scene-cameras.md)), the reference mapping each sample

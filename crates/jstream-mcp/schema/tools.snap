@@ -12632,6 +12632,13 @@ source: crates/jstream-mcp/src/tests.rs
                       "null"
                     ]
                   },
+                  "compact_textures": {
+                    "description": "Whether the textures the engine makes from frames are held compact, or left out\nto keep it (since 0.212).",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "floor_reflections": {
                     "description": "Whether the `floor_reflection` filter draws, or left out to keep it.",
                     "type": [

@@ -438,6 +438,10 @@ Contents ([Design](#design) explains the choices):
   [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)) and a Temporal history select (Least ghosting 70%, Responsive 80%, Balanced 90% or Smoothest
   95%, `history_label`,
   disabled unless the smoothing is Temporal, sent with `model_temporal_history`), then
+  a "Texture memory" group with a Compact textures toggle (since 0.212,
+  `compact_textures`, sent with `compact_textures`,
+  [ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md),
+  `compact_textures_turn_off_and_on`), then
   a "3D model limits" group: a Compress model textures toggle (since 0.211,
   `model_compress_textures`, sent with `compress_textures`,
   [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md),

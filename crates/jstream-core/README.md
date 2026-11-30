@@ -1502,7 +1502,7 @@ path, before the queries the graph answers: it takes the collection lock only to
 the MIDI inputs, and reads each one's latest control change under `MidiInputs`' leaf
 lock. `midi.last_notes` (ADR-0202) is answered the same way, reading each input's
 latest note-on.
-`camera.attach` and `camera.detach` (0.212, ADR-0283) are answered on the session, which
+`camera.attach` and `camera.detach` (0.213, ADR-0283) are answered on the session, which
 holds its own camera channels: an attach reads the source under the collection lock,
 then attaches outside it ([Device cameras](#device-cameras)).
 `scene.drawn_camera` (0.192) takes the collection lock only to check that the scene
@@ -1912,7 +1912,9 @@ call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
 (`LiveSources::set_features`), and the 3D model limits (with `model_compress_textures`, ADR-0269) become the `ModelLimits` the
 sources' `Context` loads model files under (`live::model_limits`), every `model` source
-built again when they changed, and the engine re-plans when one changed and, with the
+built again when they changed, each frame's compositor holds its uploads, mip chains and
+sky bakes compact as `compact_textures` says (`Compositor::set_compact_textures`, ADR-0270),
+and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
 for the desktop app and the daemon), which the next start reads back. A file that can't
@@ -2336,7 +2338,8 @@ compiles no shader on its first frame of a scene it never showed: on Direct3D 12
 scene's shaders take seconds, which was a stall at the output's start or at the switch.
 A scene with a camera also has what a 3D scene alone draws with made
 (`Compositor::warm_3d`, after setting the samples its models draw with, so their
-multisampled pipelines are made too), whether or not anything in it draws yet. A primed draw has
+multisampled pipelines are made too, and whether its textures are compact, so the sky
+bake's pipeline is the one it will use), whether or not anything in it draws yet. A primed draw has
 images and filters of its own, dropped after it, so it leaves the snapshots' cache and
 GPU memory as they were. It runs only with a GPU context to share (`SharedGpu::lends`,
 and the snapshot thread skips the job when the context won't open, so nothing is drawn
@@ -3158,7 +3161,9 @@ switch is on, a 3D scene whose `reflections` is on starts its video chain with t
 before the scene's own filters, and the whole chain when it has none), so its composite
 draws a view depth. Such a chain reads the scene's surface buffer too
 (`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
-scene pass, that pass writes the scene's three `GpuKey::Surface` layers as it shades
+scene pass and it draws one sample (`Compositor::shared_pass_samples`,
+[ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)),
+that pass writes the scene's three `GpuKey::Surface` layers as it shades
 them (`Compositor::draw_shared_models_over_with_surface`,
 [ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision 9):
 each opaque item that reflects the scene writes its surface where it is nearest, one that
@@ -3167,6 +3172,10 @@ for the frame. `draw_surface` then neither clears the buffer nor draws those aga
 reflecting model the pass did not write (faded or additive there, or one with its own
 layer) is merged or drawn after `Compositor::seed_surface` sets the buffer's depth from
 what the pass wrote (`shared_models_write_the_surface_buffer_and_reflect_a_card`).
+A pass drawn at more samples writes none, and its reflecting models are drawn into the
+cleared buffer after it like any other, their draws one batch
+(`Compositor::begin_model_surfaces`, `draw_surface_models`), which costs less GPU than a
+multisampled buffer and its resolve.
 Otherwise, each model item in such a scene that
 reflects it (`scene`-lit, its source's `reflections` on) draws its surface with its layer, into three `GpuKey::ModelSurface` layers of its layer's size
 (`Compositor::draw_model_with_surface`, noted in `Chains::surfaced` for the frame), so

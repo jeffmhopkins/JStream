@@ -676,6 +676,13 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "compact_textures": {
+              "description": "Whether the textures the engine makes from frames are held compact, or left out\nto keep it (since 0.212).",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "floor_reflections": {
               "description": "Whether the `floor_reflection` filter draws, or left out to keep it.",
               "type": [
@@ -2321,7 +2328,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "The answer to `camera.attach` (0.212, ADR-0283): the channel to send the\ndevice's frames on, and what the source asks the device to send.",
+          "description": "The answer to `camera.attach` (0.213, ADR-0283): the channel to send the\ndevice's frames on, and what the source asks the device to send.",
           "properties": {
             "channel": {
               "description": "The channel, for the binary frames' header.",
@@ -9549,7 +9556,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `remote_camera` source's feed should send a keyframe next (0.212, ADR-0283):\nthe engine couldn't decode what it got, or its first picture is still to come.\nThe device that feeds `channel` encodes its next picture as a keyframe; every\nother client ignores it. Runtime state, so no `rev`.",
+          "description": "A `remote_camera` source's feed should send a keyframe next (0.213, ADR-0283):\nthe engine couldn't decode what it got, or its first picture is still to come.\nThe device that feeds `channel` encodes its next picture as a keyframe; every\nother client ignores it. Runtime state, so no `rev`.",
           "properties": {
             "channel": {
               "description": "The feed's channel, as `camera.attach` gave it.",
@@ -9574,7 +9581,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `remote_camera` source's feed ended (0.212, ADR-0283): another session took\nit over, the session detached, or the source was deleted. The device that fed\n`channel` stops sending and says why. Runtime state, so no `rev`.",
+          "description": "A `remote_camera` source's feed ended (0.213, ADR-0283): another session took\nit over, the session detached, or the source was deleted. The device that fed\n`channel` stops sending and says why. Runtime state, so no `rev`.",
           "properties": {
             "channel": {
               "description": "The feed's channel, as `camera.attach` gave it.",
@@ -17885,6 +17892,11 @@ source: crates/jstream-protocol/src/fixtures.rs
           "description": "The `ambient_occlusion` filter (ADR-0151 decision 5). Off, it passes its input\nthrough.",
           "type": "boolean"
         },
+        "compact_textures": {
+          "default": true,
+          "description": "Whether the engine holds the textures it makes from frames compact (since 0.212,\nADR-0270): uploaded pictures and frames and the mip chains of what is placed in\n3D, drawn small or shown on a model in 8-bit sRGB rather than half floats, and a\nsky's baked nebulae packed into three small floats, each half the GPU memory.\nOff keeps them as half floats, which hold light past 1 in a chain made from a\nscene. A reflected panorama's chain is always kept whole. A picture already\nuploaded keeps its format until it is uploaded again. Absent means `true`.",
+          "type": "boolean"
+        },
         "floor_reflections": {
           "default": true,
           "description": "The `floor_reflection` filter (ADR-0151 decision 4), which draws its scene a\nsecond time. Off, it passes its input through and the scene isn't redrawn.",
@@ -21717,5 +21729,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.212"
+  "title": "JStream protocol 0.213"
 }

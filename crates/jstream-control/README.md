@@ -77,7 +77,7 @@ envelope ([jstream-protocol › Design](../jstream-protocol/README.md#design)):
   reads decodes. The default implementation is a stream that ends at once, for an
   implementation with no binary channel (the mock, MCP).
 - `send_binary(frame)`: one binary frame from the client to the engine, a phone's camera
-  picture or sound for a `remote_camera` source (protocol 0.212,
+  picture or sound for a `remote_camera` source (protocol 0.213,
   [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
   It answers at once and never waits on a decoder: a refused frame (an unknown kind, a
   codec or size the engine refuses) is an error, and one on a channel the session

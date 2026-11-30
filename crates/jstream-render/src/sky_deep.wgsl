@@ -86,7 +86,20 @@ struct Deep {
     @location(1) galaxy: vec4<f32>,
 }
 
-fn deep_sky(d: vec3<f32>) -> Deep {
+// The bake's texels: what `fs` writes, and the nebulae packed for `fs_packed`.
+struct Texels {
+    out: Deep,
+    packed: vec4<f32>,
+}
+
+// A packed bake's texels: each colour's light and the heart in out 0, three small
+// floats (`Rg11b10Ufloat`), which `sky.wgsl` makes the four weights from.
+struct Packed {
+    @location(0) nebula: vec4<f32>,
+    @location(1) galaxy: vec4<f32>,
+}
+
+fn deep_sky(d: vec3<f32>) -> Texels {
     let look = style();
     // From a few great clouds across the sky to many small knots.
     let p = d * mix(1.3, 4.2, look.scale * look.scale);
@@ -117,22 +130,36 @@ fn deep_sky(d: vec3<f32>) -> Deep {
         (1.0 - second) * heart,
         second * heart,
     );
+    // Packed (`fs_packed`): each colour's light, and the heart, which the four weights
+    // above are made of.
+    let packed = vec4<f32>(light * (1.0 - second), light * second, heart, 1.0);
 
     let b = dot(d, galaxy_axis());
     let band = exp(-b * b / 0.018);
     let core = pow(max(dot(normalize(d - galaxy_axis() * b), galaxy_core()), 0.0), 3.0);
     let glow = band * (0.35 + 0.65 * fbm(d * 7.0, 4)) * (0.35 + 1.4 * core);
     let lane = smoothstep(0.48, 0.68, fbm(d * 11.0 + vec3<f32>(3.3, 1.1, 7.7), 4)) * exp(-b * b / 0.0035);
-    return Deep(nebula, vec4<f32>(glow * (1.0 - 0.85 * lane), 0.0, 0.0, 1.0));
+    return Texels(Deep(nebula, vec4<f32>(glow * (1.0 - 0.85 * lane), 0.0, 0.0, 1.0)), packed);
 }
 
 fn galaxy_core() -> vec3<f32> {
     return normalize(cross(galaxy_axis(), vec3<f32>(0.0, 0.0, 1.0)));
 }
 
-@fragment
-fn fs(@builtin(position) p: vec4<f32>) -> Deep {
+// The direction at texel centre `p` of the face.
+fn texel_direction(p: vec4<f32>) -> vec3<f32> {
     // The texel's centre across the face, -1 to 1 each way.
     let at = p.xy * face.right.w - 1.0;
-    return deep_sky(normalize(face.right.xyz * at.x + face.down.xyz * at.y + face.forward.xyz));
+    return normalize(face.right.xyz * at.x + face.down.xyz * at.y + face.forward.xyz);
+}
+
+@fragment
+fn fs(@builtin(position) p: vec4<f32>) -> Deep {
+    return deep_sky(texel_direction(p)).out;
+}
+
+@fragment
+fn fs_packed(@builtin(position) p: vec4<f32>) -> Packed {
+    let texels = deep_sky(texel_direction(p));
+    return Packed(texels.packed, texels.out.galaxy);
 }

@@ -12,7 +12,7 @@ use crate::filter::{self, FilterClock, VideoFilter};
 use crate::gpu::{Faults, Gpu, OpenOptions};
 use crate::image::{self, Alpha, Image, Maker, Owner};
 use crate::ingest::Ingest;
-use crate::mips::{MAX_SKIP, MipPipelines, Mips, Region};
+use crate::mips::{MAX_SKIP, MipFormat, MipPipelines, Mips, Region};
 use crate::model::{CardDraw, GpuModel, ModelDraw, ModelRuntime, Panoramas, SharedModel};
 use crate::panorama_blur::{BlurPipeline, Blurred};
 use crate::place::{self, MAX_VERTICES, Shape};
@@ -343,6 +343,10 @@ pub struct Compositor {
     /// Writes transparent over part of a layer, in place of clearing all of it (#1449).
     wipe: Wipe,
     mip_pipelines: MipPipelines,
+    /// What the chains of items placed in 3D or drawn small and of models' live
+    /// textures are held as ([`Self::set_compact_textures`]). A panorama's is always
+    /// [`MipFormat::Full`].
+    mip_format: MipFormat,
     /// What makes a panorama's blurred reflections, made with the first one.
     panorama_blur: std::sync::OnceLock<BlurPipeline>,
     models: ModelRuntime,
@@ -723,6 +727,40 @@ impl Compositor {
         self.models.set_samples(&self.gpu, samples)
     }
 
+    /// Sets whether the textures this compositor makes from now on are held compact:
+    /// the mip chains of items placed in 3D or drawn small and of models' live
+    /// textures in 8-bit sRGB rather than half floats, and a sky's baked nebulae in
+    /// three packed floats rather than four half floats, where the device can draw into
+    /// them. Each takes half the memory. A chain or bake made the other way is made
+    /// again the next time it is drawn. A new compositor holds them full, as before.
+    pub fn set_compact_textures(&mut self, compact: bool) {
+        self.mip_format = if compact {
+            MipFormat::Compact
+        } else {
+            MipFormat::Full
+        };
+    }
+
+    /// The features of the device this compositor draws on.
+    #[cfg(test)]
+    pub(crate) fn device_features(&self) -> wgpu::Features {
+        self.gpu.device.features()
+    }
+
+    /// Whether `image` is an upload of this compositor's held as uploads are made now:
+    /// compact or not as [`Self::set_compact_textures`] last set. One that isn't is
+    /// uploaded again rather than rewritten ([`crate::ResourceCache`]).
+    pub(crate) fn holds_upload_now(&self, image: &Image) -> bool {
+        image.is_upload()
+            && (image.texture().format() == crate::image::COMPACT_UPLOAD_FORMAT)
+                == (self.mip_format == MipFormat::Compact)
+    }
+
+    /// Whether [`Self::set_compact_textures`] made textures compact.
+    pub fn compact_textures(&self) -> bool {
+        self.mip_format == MipFormat::Compact
+    }
+
     /// Sets the post-process anti-aliasing 3D models are smoothed with after they are
     /// drawn, multisampled or not (ADR-0265): the shared scene pass once its models are
     /// resolved, before the cards are drawn over them, and a model's own layer before its
@@ -917,6 +955,16 @@ impl Compositor {
     /// The samples set by [`Self::set_model_antialiasing`], as the device draws them.
     pub fn model_antialiasing(&self) -> u32 {
         self.models.samples()
+    }
+
+    /// The samples [`Self::draw_shared_models_over`] draws with: the models' (ADR-0264),
+    /// or one under the temporal pass (ADR-0284).
+    pub fn shared_pass_samples(&self) -> u32 {
+        if self.models.post_antialiasing().is_temporal() {
+            1
+        } else {
+            self.models.samples()
+        }
     }
 
     /// How long the last [`Self::render`] spent waiting for its readback: the GPU
@@ -1264,7 +1312,22 @@ impl Compositor {
     /// three aren't one size.
     pub fn clear_surface(&mut self, targets: [&Image; 3]) -> Result<(), RenderError> {
         let errors = self.errors();
+        self.models.flush_batch(&self.gpu);
         errors.close(self.models.clear_surface(&self.gpu, &self.owner, targets))
+    }
+
+    /// Opens a batch of surface draws (ADR-0286): the [`Self::draw_model_surface`] calls
+    /// until [`Self::end_model_surfaces`] are recorded into one command buffer and
+    /// submitted together, in their order. Clearing, seeding or merging a surface
+    /// submits what the batch holds first, so it still runs in its place.
+    pub fn begin_model_surfaces(&mut self) {
+        self.models.begin_batch(&self.gpu);
+    }
+
+    /// Submits the surface draws since [`Self::begin_model_surfaces`] and closes the
+    /// batch.
+    pub fn end_model_surfaces(&mut self) {
+        self.models.end_batch(&self.gpu);
     }
 
     /// Draws what a screen-space reflection reads of `draw`'s model (ADR-0170 decision
@@ -1292,7 +1355,9 @@ impl Compositor {
                 texture
                     .image
                     .filter(|image| image.owner().is(&self.owner))
-                    .map(|image| self.built_chain(image, "jstream-render-model-texture"))
+                    .map(|image| {
+                        self.built_chain(image, self.mip_format, "jstream-render-model-texture")
+                    })
             })
             .collect();
         let live: Vec<crate::model::LiveView<'_>> = chains
@@ -1489,6 +1554,7 @@ impl Compositor {
     /// As for [`Self::clear_surface`].
     pub fn seed_surface(&mut self, targets: [&Image; 3]) -> Result<(), RenderError> {
         let errors = self.errors();
+        self.models.flush_batch(&self.gpu);
         errors.close(self.models.seed_surface(&self.gpu, &self.owner, targets))
     }
 
@@ -1693,7 +1759,9 @@ impl Compositor {
                     texture
                         .image
                         .filter(|image| image.owner().is(&this.owner))
-                        .map(|image| this.built_chain(image, "jstream-render-model-texture"))
+                        .map(|image| {
+                            this.built_chain(image, this.mip_format, "jstream-render-model-texture")
+                        })
                 })
                 .collect();
             let live: Vec<crate::model::LiveView<'_>> = chains
@@ -1918,6 +1986,7 @@ impl Compositor {
         targets: [&Image; 3],
     ) -> Result<(), RenderError> {
         let errors = self.errors();
+        self.models.flush_batch(&self.gpu);
         errors.close(
             self.models
                 .merge_surface(&self.gpu, &self.owner, layers, targets),
@@ -1938,7 +2007,9 @@ impl Compositor {
                 texture
                     .image
                     .filter(|image| image.owner().is(&self.owner))
-                    .map(|image| self.built_chain(image, "jstream-render-model-texture"))
+                    .map(|image| {
+                        self.built_chain(image, self.mip_format, "jstream-render-model-texture")
+                    })
             })
             .collect();
         let live: Vec<crate::model::LiveView<'_>> = chains
@@ -1965,15 +2036,16 @@ impl Compositor {
         errors.close(drawn)
     }
 
-    /// `image`'s mip chain of its whole picture, rebuilt first when the image changed
-    /// since its last build.
-    fn built_chain(&self, image: &Image, label: &'static str) -> Arc<Mips> {
-        let chain = self.chain_of(image, Region::whole(image.width(), image.height()), 0);
+    /// `image`'s mip chain of its whole picture, held as `format`, rebuilt first when
+    /// the image changed since its last build.
+    fn built_chain(&self, image: &Image, format: MipFormat, label: &'static str) -> Arc<Mips> {
+        let whole = Region::whole(image.width(), image.height());
+        let chain = self.chain_of(image, (whole, 0), format);
         if chain.claim(image) {
             let lock = self.gpu.submit.clone();
             let submitting = lock.lock();
             let mut encoder = self.gpu.work_encoder(label);
-            chain.record(&mut encoder, &self.mip_pipelines, image);
+            chain.record(&self.gpu.device, &mut encoder, &self.mip_pipelines, image);
             self.gpu.submit_work(encoder);
             drop(submitting);
         }
@@ -1988,7 +2060,8 @@ impl Compositor {
         image: Option<&'a Image>,
     ) -> Option<(&'a Image, Arc<Mips>)> {
         let image = image.filter(|image| image.owner().is(&self.owner))?;
-        let chain = self.built_chain(image, "jstream-render-panorama-mips");
+        // Full precision: a surface reflects a panorama's light past 1, such as a sun's.
+        let chain = self.built_chain(image, MipFormat::Full, "jstream-render-panorama-mips");
         let pipeline = self
             .panorama_blur
             .get_or_init(|| BlurPipeline::new(&self.gpu.device));
@@ -2117,7 +2190,8 @@ impl Compositor {
         let runtime = self
             .sky
             .get_or_insert_with(|| crate::sky::SkyRuntime::new(&self.gpu));
-        errors.close(runtime.draw(&self.gpu, &self.owner, sky, target))
+        let compact = self.mip_format == MipFormat::Compact;
+        errors.close(runtime.draw(&self.gpu, &self.owner, sky, target, compact))
     }
 
     /// Resamples a reflection probe's six `faces` into `target`, the panorama a surface
@@ -2337,6 +2411,7 @@ impl Compositor {
                 sampler: &self.sampler,
                 owner: &self.owner,
                 ingest: &self.ingest,
+                compact: self.mip_format == MipFormat::Compact,
             },
             runtime: &mut self.filters,
             encoder: &mut encoder,
@@ -2612,6 +2687,7 @@ impl Compositor {
             built: Arc::clone(&self.gpu.built),
         });
         sibling.blending = self.blending;
+        sibling.mip_format = self.mip_format;
         sibling
     }
 
@@ -2622,6 +2698,7 @@ impl Compositor {
             sampler: &self.sampler,
             owner: &self.owner,
             ingest: &self.ingest,
+            compact: self.mip_format == MipFormat::Compact,
         }
     }
 
@@ -2790,6 +2867,7 @@ impl Compositor {
             filters,
             wipe,
             mip_pipelines,
+            mip_format: MipFormat::Full,
             panorama_blur: std::sync::OnceLock::new(),
             models,
             model_focus: ModelFocusRun::default(),
@@ -2970,7 +3048,7 @@ impl Compositor {
                     || Region::whole(texels.0, texels.1),
                     |crop| crop.in_texels(image.extent(), texels),
                 );
-                let chain = self.chain_of(image, region, skip);
+                let chain = self.chain_of(image, (region, skip), self.mip_format);
                 let (w, h) = (image.width() as f32, image.height() as f32);
                 shape.remap_uv([
                     region.x as f32 / w,
@@ -3427,17 +3505,17 @@ impl Compositor {
         Ok(())
     }
 
-    /// `image`'s mip chain of `region` starting `skip` levels down, made the first time
-    /// it is placed in 3D or drawn small with it.
-    fn chain_of(&self, image: &Image, region: Region, skip: u32) -> Arc<Mips> {
-        image.chain(region, skip, || {
+    /// `image`'s mip chain of `region` starting `skip` levels down, held as `format`,
+    /// made the first time it is placed in 3D or drawn small with it.
+    fn chain_of(&self, image: &Image, at: (Region, u32), format: MipFormat) -> Arc<Mips> {
+        image.chain(at, format, || {
             Mips::new(
                 &self.gpu.device,
                 &self.gpu.queue,
                 &self.image_layout,
                 &self.mip_pipelines,
-                region,
-                skip,
+                at,
+                format,
             )
         })
     }
@@ -3450,7 +3528,7 @@ impl Compositor {
             let Some(mips) = &draw.mips else { continue };
             let image = scene.items[draw.index].image;
             if mips.claim(image) {
-                mips.record(encoder, &self.mip_pipelines, image);
+                mips.record(&self.gpu.device, encoder, &self.mip_pipelines, image);
             }
         }
     }
@@ -3466,7 +3544,7 @@ impl Compositor {
     pub fn warm_3d(&mut self) {
         self.sky
             .get_or_insert_with(|| crate::sky::SkyRuntime::new(&self.gpu))
-            .warm(&self.gpu);
+            .warm(&self.gpu, self.mip_format == MipFormat::Compact);
         self.ensure_depth_pipelines();
         self.panorama_blur
             .get_or_init(|| BlurPipeline::new(&self.gpu.device));
