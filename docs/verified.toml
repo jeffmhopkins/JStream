@@ -3738,7 +3738,7 @@ stamp = { hash = "b3:8c79845f4337795a", by = "agent:claude-cast", note = "New se
 stamp = { hash = "b3:864c184ab771625c", by = "agent:claude-cast", note = "New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
 
 ["CRATE-jstream-outputs#cast"."file:crates/jstream-outputs/src/cast/server.rs"]
-stamp = { hash = "b3:4ec5e08c01da6ed7", by = "agent:claude-cast", note = "New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
+stamp = { hash = "b3:11181bfc8bbf0226", by = "agent:claude-cast", note = "Re-read against server.rs: an accepted connection is now set back to blocking (Windows hands it the listener's non-blocking mode), so its read and write timeouts bound it as this section says; admission, limits and responses are unchanged. | kept from the merged side: New section: each bullet re-read against cast/discover.rs, server.rs and channel.rs (timeouts 5 s, 15 s, 250 ms; 8 KiB head; 8 connections; Host check; status codes; keep-alive; verifier; stop order)" }
 
 ["CRATE-jstream-outputs#purpose"."body"]
 stamp = { hash = "b3:8b54eb8dd934dd68", by = "agent:claude-cast", note = "Purpose now names the cast module and its dependencies (jstream-cast, getrandom; dev serde_json), checked against Cargo.toml and src/cast/*; the rtmp and record text is unchanged" }
@@ -3768,7 +3768,7 @@ stamp = { hash = "b3:8c79845f4337795a", by = "agent:claude-cast", note = "Purpos
 stamp = { hash = "b3:864c184ab771625c", by = "agent:claude-cast", note = "Purpose now names the cast module and its dependencies (jstream-cast, getrandom; dev serde_json), checked against Cargo.toml and src/cast/*; the rtmp and record text is unchanged" }
 
 ["CRATE-jstream-outputs#purpose"."file:crates/jstream-outputs/src/cast/server.rs"]
-stamp = { hash = "b3:4ec5e08c01da6ed7", by = "agent:claude-cast", note = "Purpose now names the cast module and its dependencies (jstream-cast, getrandom; dev serde_json), checked against Cargo.toml and src/cast/*; the rtmp and record text is unchanged" }
+stamp = { hash = "b3:11181bfc8bbf0226", by = "agent:claude-cast", note = "Re-read against server.rs: an accepted connection is now set back to blocking (Windows hands it the listener's non-blocking mode), so its read and write timeouts bound it as this section says; admission, limits and responses are unchanged. | kept from the merged side: Purpose now names the cast module and its dependencies (jstream-cast, getrandom; dev serde_json), checked against Cargo.toml and src/cast/*; the rtmp and record text is unchanged" }
 
 ["CRATE-jstream-outputs#purpose"."file:crates/jstream-outputs/src/lib.rs"]
 stamp = { hash = "b3:be827688a3561620", by = "agent:claude-cast", note = "Purpose now names the cast module and its dependencies (jstream-cast, getrandom; dev serde_json), checked against Cargo.toml and src/cast/*; the rtmp and record text is unchanged" }
@@ -9522,7 +9522,7 @@ stamp = { hash = "b3:8c79845f4337795a", by = "agent:claude-cast", note = "New se
 stamp = { hash = "b3:864c184ab771625c", by = "agent:claude-cast", note = "New section: controls checked against cast/server.rs (bind, peer check, token, methods, Host, limits) and channel.rs (rustls ring, unchecked cert with signature check), and against ADR-0281's accepted points" }
 
 ["THREAT-MODEL#cast"."file:crates/jstream-outputs/src/cast/server.rs"]
-stamp = { hash = "b3:4ec5e08c01da6ed7", by = "agent:claude-cast", note = "New section: controls checked against cast/server.rs (bind, peer check, token, methods, Host, limits) and channel.rs (rustls ring, unchecked cert with signature check), and against ADR-0281's accepted points" }
+stamp = { hash = "b3:11181bfc8bbf0226", by = "agent:claude-cast", note = "Re-read against server.rs: an accepted connection is now set back to blocking (Windows hands it the listener's non-blocking mode), so its read and write timeouts bound it as this section says; admission, limits and responses are unchanged. | kept from the merged side: New section: controls checked against cast/server.rs (bind, peer check, token, methods, Host, limits) and channel.rs (rustls ring, unchecked cert with signature check), and against ADR-0281's accepted points" }
 
 ["THREAT-MODEL#lan-inputs"."body"]
 stamp = { hash = "b3:6e5e88c26d32ab70", by = "agent:claude", note = "Added the receive buffer (kernel memory, bounded) and the 64-a-turn read bound; flooding controls unchanged: every datagram is still checked, dropped and counted as before" }
