@@ -491,7 +491,9 @@ network listener, the same in every session for as long as the source exists.
   `AudioWorklet` module behind the same gate. It skips a picture while the socket holds
   more than about 100 ms of unsent data and sends a keyframe next, sends one when the
   engine asks (`camera.keyframe`), stops on `camera.detached`, and reconnects 2 s after
-  its connection drops. A browser without the H.264 encoder is told so.
+  its connection drops. It encodes nothing until the picture is at least 16 by 16, and
+  starts a new encoder a second after one fails. A browser without the H.264 encoder is
+  told so.
 
 ### The network listener
 

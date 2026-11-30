@@ -167,11 +167,17 @@
         chunk.copyTo(new Uint8Array(buffer, 32));
         ws.send(buffer);
       },
-      error: function (error) { say("The encoder stopped: " + error.message); }
+      // A closed encoder takes no more pictures: start a new one after a moment.
+      error: function (error) {
+        say("The encoder stopped: " + error.message + ". Restarting it.");
+        encoder = null; encoded = { w: 0, h: 0 };
+        setTimeout(function () { if (running && !encoder) startEncoder(); }, 1000);
+      }
     });
     var tick = function () {
       if (!running || !encoder) return;
-      if (view.readyState >= 2 && view.videoWidth > 0) {
+      // H.264 needs at least 16 by 16; a camera still starting can report less.
+      if (view.readyState >= 2 && view.videoWidth >= 16 && view.videoHeight >= 16) {
         var width = view.videoWidth & ~1, height = view.videoHeight & ~1;
         if (width !== encoded.w || height !== encoded.h) configure(width, height);
         // Over about 100 ms of unsent data, or a busy encoder: skip this picture and
