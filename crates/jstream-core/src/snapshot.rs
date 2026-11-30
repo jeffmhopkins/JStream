@@ -918,7 +918,7 @@ impl SceneModels {
     /// alone keeps its own layer, which may be only the part of the canvas it covers
     /// (ADR-0251).
     fn shares(&self) -> bool {
-        self.models.len() >= 2
+        !self.models.is_empty()
     }
 
     /// `item`'s model when the shared pass draws it, given that the scene shares.
