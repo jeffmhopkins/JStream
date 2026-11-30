@@ -286,6 +286,7 @@ pub fn output_name(c: &Collection, id: &OutputId) -> String {
         Some(OutputKind::Rtmp { .. }) => format!("stream {id}"),
         Some(OutputKind::Record { .. }) => format!("recording {id}"),
         Some(OutputKind::VirtualCam) => "the virtual camera".into(),
+        Some(OutputKind::Cast { .. }) => format!("cast {id}"),
         _ => id.to_string(),
     }
 }
