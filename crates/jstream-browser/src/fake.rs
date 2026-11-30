@@ -44,12 +44,22 @@ pub struct FakePageState {
     cpu: bool,
     painted: Mutex<Option<Arc<VideoFrame>>>,
     data: Mutex<Vec<PageData>>,
+    load_failure: Mutex<Option<String>>,
 }
 
 impl FakePageState {
     /// The spec the page was opened with.
     pub fn spec(&self) -> &PageSpec {
         &self.spec
+    }
+
+    /// Makes the page's last load have failed for `why`, or succeeded with `None`, as
+    /// the CEF backend reports it ([`BrowserPage::load_failure`]).
+    pub fn set_load_failure(&self, why: Option<&str>) {
+        *self
+            .load_failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = why.map(str::to_owned);
     }
 
     /// Makes `frame` the page's latest CPU frame.
@@ -156,6 +166,7 @@ impl BrowserBackend for FakeBrowser {
             cpu: state.cpu,
             painted: Mutex::new(None),
             data: Mutex::new(Vec::new()),
+            load_failure: Mutex::new(None),
         });
         state.pages.push(Arc::clone(&page));
         Ok(Box::new(FakePage(page)))
@@ -218,6 +229,14 @@ impl BrowserPage for FakePage {
 
     fn refused_requests(&self) -> Vec<RefusedRequest> {
         self.0.refused.list()
+    }
+
+    fn load_failure(&self) -> Option<String> {
+        self.0
+            .load_failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn send_data(&mut self, data: PageData) {

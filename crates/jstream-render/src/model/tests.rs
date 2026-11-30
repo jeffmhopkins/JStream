@@ -1168,6 +1168,95 @@ fn many_models_share_one_depth_across_many_frames() {
     );
 }
 
+/// A cube placed at `geometry` in a framing camera's 3D scene, unlit, for the shared pass.
+fn shared_cube(cube: &super::GpuModel, geometry: ItemGeometry) -> SharedModel<'_> {
+    SharedModel {
+        draw: ModelDraw {
+            model: cube,
+            geometry,
+            camera: Some(SceneCamera::framing(canvas())),
+            lighting: Lighting::Unlit,
+            lights: None,
+            shadows: &[],
+            environment: None,
+            floor: None,
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        },
+        opacity: 1.0,
+        blend: crate::BlendMode::Normal,
+        reflects: false,
+    }
+}
+
+/// A model whose box lies wholly off the target can't reach it; one that only partly
+/// does, or has no camera, still can.
+#[test]
+fn a_model_off_the_target_is_told() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let at = |x: f32, y: f32| shared_cube(&cube, boxed(x, y, 30.0)).draw;
+    assert!(!super::off_target(&at(80.0, 50.0), &layer), "in the middle");
+    assert!(
+        !super::off_target(&at(-5.0, 50.0), &layer),
+        "half over the left edge"
+    );
+    assert!(
+        super::off_target(&at(-400.0, 50.0), &layer),
+        "far to the left"
+    );
+    assert!(super::off_target(&at(80.0, 600.0), &layer), "far below");
+    let flat = ModelDraw {
+        camera: None,
+        ..at(-400.0, 50.0)
+    };
+    assert!(
+        !super::off_target(&flat, &layer),
+        "a 2D placement isn't told"
+    );
+}
+
+/// The shared pass leaves out a model off its target and draws the rest as before; with
+/// every model off it, the target still holds none of an earlier frame's.
+#[test]
+fn the_shared_pass_leaves_out_a_model_off_its_target() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    fn shown(layer: &crate::Image) -> [Item<'_>; 1] {
+        [crate::tests::item(
+            layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )]
+    }
+    let both = [
+        shared_cube(&cube, boxed(80.0, 50.0, 30.0)),
+        shared_cube(&cube, boxed(-400.0, 50.0, 30.0)),
+    ];
+    compositor
+        .draw_shared_models(&layer, &both)
+        .expect("the models draw");
+    let shot = render(compositor, &shown(&layer));
+    assert_near(rgb(&shot, 80, 50), FRONT, (80, 50));
+    let off = [shared_cube(&cube, boxed(-400.0, 50.0, 30.0))];
+    compositor
+        .draw_shared_models(&layer, &off)
+        .expect("the pass draws");
+    let shot = render(compositor, &shown(&layer));
+    assert_near(rgb(&shot, 80, 50), [0, 0, 0], (80, 50));
+}
+
 /// ADR-0263: a card seen through the same camera tests the depth the shared pass wrote.
 /// A nearer model hides it. An item with no camera is not in that space.
 #[test]
@@ -2538,6 +2627,115 @@ fn golden_model_a_pose_turns_a_rigged_model_on_the_gpu() {
     assert!(!draw_again(compositor), "the same pose written again");
     compositor.pose_model(&uploaded, &[identity_f32()]);
     assert!(draw_again(compositor), "a new pose");
+}
+
+/// ADR-0278: a primitive's morph targets are blended in on the GPU by the weights its
+/// palette holds after its slots. A target that pulls the cube's every vertex halfway to
+/// its middle across x and y leaves the front face its full size at weight 0 and a
+/// quarter of it at weight 1, still in the middle.
+#[test]
+fn golden_model_morph_weights_reshape_a_rigged_model_on_the_gpu() {
+    use jstream_media::model::Morph;
+    use jstream_media::model::rig::{MorphWeights, Rest, Rig, RigNode, Slot};
+    use std::sync::Arc;
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let cube = coloured_cube();
+    let mut primitive = cube.primitives()[0].clone();
+    for v in &mut primitive.vertices {
+        v.weights = [1.0, 0.0, 0.0, 0.0];
+    }
+    primitive.morph = Some(Morph {
+        set: 0,
+        targets: 1,
+        deltas: primitive
+            .vertices
+            .iter()
+            .map(|v| {
+                [
+                    [-0.5 * v.position[0], -0.5 * v.position[1], 0.0],
+                    [0.0; 3],
+                    [0.0; 3],
+                ]
+            })
+            .collect(),
+    });
+    let identity = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let rig = Rig::with_morphs(
+        vec![RigNode {
+            parent: None,
+            rest: Rest::Matrix(identity),
+        }],
+        vec![Slot {
+            node: 0,
+            inverse_bind: identity,
+        }],
+        vec![MorphWeights {
+            node: 0,
+            rest: vec![0.0],
+        }],
+        vec![],
+    )
+    .expect("a rig");
+    let rigged = Model::rigged(
+        vec![primitive],
+        cube.materials().to_vec(),
+        vec![],
+        Some(Arc::new(rig)),
+    )
+    .expect("the cube builds");
+    let compositor = &mut opened.compositor;
+    let uploaded = compositor.upload_model(&rigged).expect("the model uploads");
+    let geometry = boxed(80.0, 50.0, 40.0);
+    let shoot = |compositor: &mut Compositor| {
+        let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_model(
+                &ModelDraw {
+                    model: &uploaded,
+                    geometry,
+                    camera: None,
+                    lighting: Lighting::Studio,
+                    lights: None,
+                    shadows: &[],
+                    environment: None,
+                    floor: None,
+                    materials: &[],
+                    textures: &[],
+                    reflection: None,
+                    probe: None,
+                },
+                &layer,
+            )
+            .expect("the model draws");
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Layer(geometry),
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    let rest = shoot(compositor);
+    let full = count(&rest, FRONT);
+    assert_near(rgb(&rest, 64, 34), FRONT, (64, 34));
+    let mut weighed = [0.0f32; 16];
+    weighed[0] = 1.0;
+    compositor.pose_model(&uploaded, &[identity_f32(), weighed]);
+    let shrunk = shoot(compositor);
+    let quarter = count(&shrunk, FRONT);
+    assert_near(rgb(&shrunk, 80, 50), FRONT, (80, 50));
+    assert!(
+        rgb(&shrunk, 64, 34) != FRONT,
+        "the corner is left once the face shrinks"
+    );
+    assert!(
+        quarter * 5 > full && quarter * 3 < full,
+        "{quarter} front pixels of {full}, want about a quarter"
+    );
 }
 
 fn identity_f32() -> [f32; 16] {
@@ -4829,10 +5027,21 @@ fn turning_model_options_off_frees_their_targets() {
     }
     assert_eq!(compositor.held_msaa(), (1, 0), "the surface's let go");
 
-    // Anti-aliasing off: the multisampled targets go at once.
+    // Turned off and on again within a tick, as a probe's capture does: kept.
     assert_eq!(compositor.set_model_antialiasing(1), 1);
-    assert_eq!(compositor.held_msaa(), (0, 0), "no count's kept");
+    let last = *counts.last().expect("a count");
+    assert_eq!(compositor.set_model_antialiasing(last), last);
+    compositor.end_tick();
+    assert_eq!(
+        compositor.held_msaa(),
+        (1, 0),
+        "a passing change keeps them"
+    );
+
+    // Anti-aliasing off: the multisampled targets go as the tick ends.
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
     plain(compositor);
+    assert_eq!(compositor.held_msaa(), (0, 0), "no count's kept");
     assert_eq!(
         compositor.held_for_models(),
         baseline,
@@ -5395,7 +5604,7 @@ fn a_temporal_target_skipped_a_while_starts_again() {
     assert_eq!(compositor.temporal_models_moving(), 1, "and moves again");
 }
 
-/// ADR-0280: a still scene under the temporal pass settles and stays settled: once its
+/// ADR-0284: a still scene under the temporal pass settles and stays settled: once its
 /// history has filled, no texel changes by more than 8 levels from one frame to the
 /// next, though each frame's samples move (before the still texels' rule, 338 of the
 /// edges' texels flickered a frame).
@@ -5475,7 +5684,7 @@ fn a_still_scene_under_the_temporal_pass_does_not_shimmer() {
     }
 }
 
-/// ADR-0280: a model left out of its target's passes a while (off the target, as the
+/// ADR-0284: a model left out of its target's passes a while (off the target, as the
 /// shared pass leaves such a model out) keeps no history at its texels when it comes
 /// back, though its target's history carries on: a still texel keeps most of its
 /// history, and no motion would read it in place.

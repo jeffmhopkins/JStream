@@ -420,7 +420,7 @@ covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src
 a post-process anti-aliasing pass over 3D models (`off`, `fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
 or `temporal`, temporal anti-aliasing of the shared 3D pass), and `model_temporal_history`,
 how much of the frames before the temporal pass keeps (`TEMPORAL_HISTORY`,
-[ADR-0280](../../docs/adr/0280-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)); 0.208 because `preview.set_view` shows a preview stream's 3D scene
+[ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)); 0.208 because `preview.set_view` shows a preview stream's 3D scene
 through an editor's view in place of the scene's camera, for that stream alone
 ([Binary streams](#binary-streams),
 [ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)); 0.207 because the 3D rendering settings (`studio.set_rendering`,
@@ -2114,7 +2114,7 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   `temporal`: the scene's shared 3D pass drawn with one jittered sample and blended
   along each model's motion into the frames before, a model in its own layer (a scene's
   only model) and a mirror drawn with its samples instead, 4 at least
-  ([ADR-0280](../../docs/adr/0280-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
+  ([ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
   A value this server doesn't know parses as an unknown pass, which `studio.set_rendering`
   refuses as `invalid_argument` on `model_post_antialiasing`. `model_temporal_history` is
   how much of each frame `temporal` takes from the frames before: 70, 80, 90 (the
@@ -2479,8 +2479,11 @@ Queries read and never change `rev`. Those that read the collection state carry 
   format its kind doesn't read (a 3D model in FBX, OBJ or Blender's format names that
   format and the glTF 2.0 the model source reads), corrupt or cut short, or past a limit
   (the value and the limit both given). It shows nothing until a change of its settings
-  starts it again. A source that shows its file only in part (a model whose morph
-  targets or cameras JStream doesn't read) reports what it leaves out as `warning`. Both
+  starts it again. A running source that shows nothing now reports why as `error` the
+  same way: a web page that didn't load (its host not found, the connection refused, a
+  certificate not trusted, an HTTP status of 400 or more), until it loads, or a video
+  that stopped decoding partway. A source that shows its file only in part (a model whose
+  cameras or lights JStream doesn't read) reports what it leaves out as `warning`. Both
   are omitted when there is nothing to say, and `warning` while `error` is given.
 - `filter.assets` (since 0.205): every file the collection's video filters read (an
   `apply_lut`'s table, a mask's image), on or off, as `FilterAsset`s ordered by path,

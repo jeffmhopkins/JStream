@@ -1981,7 +1981,9 @@ impl Engine {
         drops::lock_ledger(&self.drops).remove(id);
     }
 
-    /// Sums every drop source and emits one `stats.tick` to every subscriber.
+    /// Sums every drop source and emits one `stats.tick` to every subscriber, and brings
+    /// `source.sizes` up to date (a `source.size_changed` for each source whose state
+    /// changed since the last plan, such as a page that didn't load).
     ///
     /// Totals are running sums since the engine started. `seq` starts at 1. The
     /// running pipeline calls this about once a second from its own sampler thread,
@@ -4917,6 +4919,10 @@ fn emit_sampled(shared: &Shared, ledger: &Mutex<DropLedger>) {
         let mut state = lock(&shared.state);
         let load = shared.load.load(state.render.drawn(), cpu);
         state.emit_stats(sampled, load, outputs, &mut wake);
+        // A running source can stop showing with no plan to notice (a page that didn't
+        // load, a file that stopped decoding: `Source::failure`), so each tick also
+        // brings `source.sizes` up to date. Sends nothing when nothing changed.
+        state.sync_sizes(&mut wake);
     }
     for waker in wake {
         waker.wake();

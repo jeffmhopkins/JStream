@@ -18958,7 +18958,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           ]
         },
         "error": {
-          "description": "Why it shows nothing, for a source whose last start failed (since 0.202): its\nfile is missing, in a format its kind doesn't read, corrupt, or past a limit,\nsaid for a person to read, naming the file. A source that fails shows nothing\nuntil a change of its settings starts it again. Omitted while it hasn't failed.",
+          "description": "Why it shows nothing, for a source whose last start failed (since 0.202): its\nfile is missing, in a format its kind doesn't read, corrupt, or past a limit,\nsaid for a person to read, naming the file. A source that fails shows nothing\nuntil a change of its settings starts it again. A running source that shows\nnothing now says why the same way (a web page that didn't load, until it loads; a\nvideo that stopped decoding). Omitted while it hasn't failed.",
           "type": [
             "string",
             "null"

@@ -77,9 +77,18 @@ Contents:
   16 Mi key values. `Rig::pose(clip, seconds)` works out the palette for a time (a
   rotation slerped, the short way), and `Rig::rest` the rest pose's, both in the scene's
   axes: kept in glTF's y up, each slot turned by the flip on both sides. `rig::skin`
-  places one vertex as the GPU does. `Model::rigged` builds a model with its rig, its
+  places one vertex as the GPU does. `Rig::with_morphs` adds `MorphWeights`, one set
+  of morph weights a node, which a clip's `Path::Weights` channels move (one value a
+  target each key, at most 64 targets a node and 16 Ki weights a rig): the palette holds
+  them after the slots, sixteen to a matrix (`Rig::palette_len`, `Rig::weight_base`,
+  `rig::weight`), and a `Primitive`'s `Morph` keeps the deltas its set blends in;
+  `Primitive::posed` places one vertex, its targets blended in, as the GPU does
+  ([ADR-0278](../../docs/adr/0278-a-model-plays-its-animated-morph-weights.md)).
+  `Model::rigged` builds a model with its rig, its
   bounds those of its rest pose, and refuses a weighted vertex naming a slot it hasn't
-  (`ModelError::Joint`), so a model without a rig weighs nothing. It also lists the
+  (`ModelError::Joint`), so a model without a rig weighs nothing, and a `Morph` that
+  doesn't match its set or its vertices (`ModelError::Morph`); its deltas count 48
+  bytes a vertex a target (`MORPH_DELTA_BYTES`) toward the model's memory. It also lists the
   model's named objects (`Model::objects`, `Object`): each primitive's first name (its
   node's, else its mesh's) with the union of those primitives' rest-pose boxes, in file
   order, at most `MAX_OBJECTS` (256), for an editor to list and outline.

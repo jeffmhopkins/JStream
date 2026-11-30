@@ -7100,7 +7100,7 @@ pub(crate) fn compose_metered(
     let beat = shot.beat_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
-    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0280), and
+    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284), and
     // one while the GPU is short of time (`Chains::economy`).
     compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
     compositor.set_model_antialiasing(model_samples(shot.features, chains.economy));
@@ -12292,7 +12292,7 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
 /// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
 /// The samples a frame's models are drawn with: what `model_antialiasing` asks for, at
 /// least [`TEMPORAL_FALLBACK_SAMPLES`] under the temporal pass, which smooths only a shared
-/// scene pass drawn over its sky (ADR-0280 decision 2): a model in its own layer and a
+/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer and a
 /// mirror are multisampled instead. One while the GPU is short of time (`economy`).
 fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u32 {
     if economy {
@@ -12305,7 +12305,7 @@ fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u
 }
 
 /// The fewest samples a model the temporal pass doesn't smooth is drawn with
-/// (ADR-0280): 4, which every device draws.
+/// (ADR-0284): 4, which every device draws.
 const TEMPORAL_FALLBACK_SAMPLES: u32 = 4;
 
 fn post_antialiasing(
@@ -15487,7 +15487,7 @@ pub(crate) mod tests {
         assert_eq!(kind(next_job(&jobs, &mut primes)), "none");
     }
 
-    /// ADR-0280 decision 2: under the temporal pass the models it doesn't smooth (a
+    /// ADR-0284 decision 2: under the temporal pass the models it doesn't smooth (a
     /// model in its own layer, a mirror) are drawn with 4 samples at least; one in
     /// economy, and the switch's own count otherwise.
     #[test]

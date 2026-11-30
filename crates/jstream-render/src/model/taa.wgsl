@@ -1,4 +1,4 @@
-// Temporal anti-aliasing over a 3D scene's shared pass (ADR-0280). Each frame the pass
+// Temporal anti-aliasing over a 3D scene's shared pass (ADR-0284). Each frame the pass
 // is drawn with its samples moved by a different sub-pixel offset, and this pass blends
 // the new picture into a history of the frames before, so an edge texel settles on its
 // mean coverage over those offsets.

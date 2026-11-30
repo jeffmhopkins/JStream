@@ -153,8 +153,8 @@ impl Targets {
     /// Lets go of the targets no draw has used for more than `idle` ticks before `now`,
     /// and of a surface buffer's (a scene whose screen-space reflections were turned
     /// off) the same way, so turning anti-aliasing down or a pass off frees its memory
-    /// within a bounded time. Targets of a count other than `samples`, the one set, go
-    /// at once: only that count draws again.
+    /// within a bounded time. Targets of a count other than `samples`, the one set as the
+    /// tick ends, go at once: only that count draws again.
     pub(super) fn trim(&mut self, now: u64, idle: u64, samples: u32) {
         let fresh = |used: u64| now.saturating_sub(used) <= idle;
         self.kept

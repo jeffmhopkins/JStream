@@ -718,12 +718,22 @@ pub fn in_scene(collection: &Collection, scene_id: &SceneId) -> Vec<Driver> {
 /// The drivers that change item `item_id` of scene `scene_id`: its motion (in that
 /// scene), and everything that drives it or its source, its filters and its effects.
 pub fn of_item(collection: &Collection, scene_id: &SceneId, item_id: &ItemId) -> Vec<Driver> {
+    of_item_among(&drivers(collection), collection, scene_id, item_id)
+}
+
+/// [`of_item`] from `all`, the collection's [`drivers`] worked out once: the Sources
+/// panel shares one list across its rows instead of walking the collection per row.
+pub fn of_item_among(
+    all: &[Driver],
+    collection: &Collection,
+    scene_id: &SceneId,
+    item_id: &ItemId,
+) -> Vec<Driver> {
     let Some((_, item)) = collection.item_in(Some(scene_id), item_id) else {
         return Vec::new();
     };
     let source_id = item.source_id.clone();
-    drivers(collection)
-        .into_iter()
+    all.iter()
         .filter(|d| match &d.origin {
             // A keyframe's own motion shows in the keyframe; its parent's in both.
             Origin::ItemMotion {
@@ -739,6 +749,7 @@ pub fn of_item(collection: &Collection, scene_id: &SceneId, item_id: &ItemId) ->
             }
             _ => d.reaches_item(item_id, &source_id),
         })
+        .cloned()
         .collect()
 }
 

@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0280"
+id = "ADR-0284"
 title = "Temporal anti-aliasing steadies still texels and multisamples what it leaves"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0280: Temporal anti-aliasing steadies still texels and multisamples what it leaves
+# ADR-0284: Temporal anti-aliasing steadies still texels and multisamples what it leaves
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted

@@ -194,9 +194,7 @@ impl ProbeRuntime {
         });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("jstream-render-probe"),
-        });
+        let mut encoder = gpu.work_encoder("jstream-render-probe");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-probe"),
@@ -219,7 +217,7 @@ impl ProbeRuntime {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         target.mark_changed();
         drop(submitting);
         Ok(())

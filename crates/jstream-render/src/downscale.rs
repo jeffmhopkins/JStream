@@ -210,12 +210,7 @@ impl Downscaler {
         let Some((_, group)) = &target.bound else {
             unreachable!("bound just above");
         };
-        let mut encoder =
-            compositor
-                .device()
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("jstream-render-downscale"),
-                });
+        let mut encoder = compositor.work_encoder("jstream-render-downscale");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-downscale"),
@@ -239,7 +234,7 @@ impl Downscaler {
         }
         {
             let _submitting = compositor.submit_lock().lock();
-            compositor.submit_work(encoder.finish());
+            compositor.submit_work(encoder);
         }
         Ok(Output::new(
             target.texture.clone(),

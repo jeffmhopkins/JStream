@@ -514,6 +514,21 @@ impl Source for MediaSource {
         self.head.lock().frame(at)
     }
 
+    /// Why the file stopped playing: its decode thread failed partway (a corrupt or cut
+    /// short file), and the source shows nothing more until it is restarted.
+    fn failure(&self) -> Option<String> {
+        let head = self.head.lock();
+        let reason = head.player.as_ref()?.state().failure.clone()?;
+        Some(
+            SourceError::Decode {
+                path: head.path.clone(),
+                format: FORMAT,
+                reason: format!("it stopped playing: {reason}"),
+            }
+            .to_string(),
+        )
+    }
+
     fn next_change(&self, at: MediaTime) -> Option<MediaTime> {
         self.head.lock().next_change(at)
     }

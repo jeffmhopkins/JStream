@@ -873,7 +873,7 @@ The wire format, versioning, error codes and compatibility policy are designed i
   size), and since 0.209 a post-process pass over them
   ([ADR-0265](adr/0265-post-process-anti-aliasing-of-3d-models.md)) or a temporal one
   with its history
-  ([ADR-0280](adr/0280-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
+  ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store` and `ptz.focus` move the physical heads the host lists by name, and the
@@ -1294,7 +1294,9 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   waits a few seconds for it and lists in `source_loads` each that failed, with the
   engine's reason, loaded in part or is still loading; a call that points a video
   filter at a file does the same in `filter_loads`
-  ([jstream-mcp › Design](../crates/jstream-mcp/README.md#design)).
+  ([jstream-mcp › Design](../crates/jstream-mcp/README.md#design)). A web page isn't
+  waited for: the instructions tell the agent that a page that didn't load shows as its
+  `error` in `source.sizes`, and to read it before saying the page shows.
 - **Schema size:** the goal is progressive discovery. Tools list only their op names, and
   `describe_api` returns detailed schemas on demand, so the agent's context stays small.
   Part of this is built: each group tool carries its own ops' full schemas, but where an
@@ -1484,7 +1486,7 @@ single-sample scene depth the cards test. With temporal anti-aliasing on, it dra
 sample moved by a sub-pixel offset each frame instead, its prepass writes each model's
 screen motion, and a pass blends the picture into the frames before along it, a still
 texel keeping most of its history so it doesn't shimmer
-([ADR-0280](adr/0280-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)). A card is tested against the same depth, so one that sorts in front of a model but
+([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)). A card is tested against the same depth, so one that sorts in front of a model but
 passes behind it is hidden where the model is nearer. A scene with no model has no depth
 target. In a Fade between
 two scenes each side's items keep their own camera, a Move between two 3D scenes
@@ -1737,7 +1739,7 @@ queries has only the device-loss guard. Not checked yet: a forced TDR on Windows
 hardware, which only a hardware run can do.
 The same queries time the program's units of work for `profile.get`'s `gpu_ms`
 ([ADR-0103](adr/0103-per-item-performance-profile.md)): one frame in four, each submit
-of a unit's work is bracketed by timestamps in command buffers of its own (`spans.rs`),
+of a unit's work is bracketed by timestamps written into its own command buffer (`spans.rs`),
 so the time is the GPU's running it and not the render thread's recording it. Inside a
 unit the render thread also names the part that runs (a model's draw, its view depth, a
 scene's shadow maps or surface buffer, each filter of a chain), and `profile.get`

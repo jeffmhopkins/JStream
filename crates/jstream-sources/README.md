@@ -81,8 +81,14 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `reflection` name
   (decision 5). Only the `model` kind has one.
   `warning()` (default `None`) says, for a person, what of its file a running source
-  doesn't show (a model's morph targets or cameras), which `source.sizes` reports as
-  `warning` so a partial load isn't silent. Only the `model` kind has one. A
+  doesn't show (a model's cameras or lights), which `source.sizes` reports as
+  `warning` so a partial load isn't silent. Only the `model` kind has one.
+  `failure()` (default `None`) says why a running source shows nothing now, which
+  `source.sizes` reports as `error` in place of the warning: a `browser` page that
+  didn't load (the browser crate's `load_failure`: a host not found, a refused
+  connection, a certificate, an HTTP 404 and the like, until the page loads), and a
+  `media` file that stopped decoding partway ("… it stopped playing: …", with the
+  file's path). A
   `SourceError`'s text is what `source.sizes` reports as `error` when a start fails, so
   each names the file by the path its setting holds and says what to do: a missing file
   reads "no file is there (it may have been moved, renamed or deleted)", an unsaved
@@ -445,7 +451,11 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   are blended in at load by the node's weights, else the mesh's (position, normal and
   tangent deltas; at most 64 weighted a primitive;
   [ADR-0275](../../docs/adr/0275-a-model-takes-its-morph-targets-default-weights.md),
-  `morph_targets_take_their_default_weights`). An animation of morph weights, cameras,
+  `morph_targets_take_their_default_weights`), but a rigged node's whose weights an
+  animation moves: its targets are kept apart, its weights join the rig's palette, and
+  the clip blends them in on the GPU as it plays (at most 64 targets a node;
+  [ADR-0278](../../docs/adr/0278-a-model-plays-its-animated-morph-weights.md),
+  `an_animation_of_morph_weights_blends_the_targets_as_it_plays`). Cameras,
   lights and the rest it doesn't read are left out with a `warn` log and
   `Source::warning` ("The file's cameras are not drawn: …"), which `source.sizes`
   reports, so a partial load is never silent. Each optional extension it doesn't read
@@ -1088,7 +1098,8 @@ program mix, of a bus and of another source, don't allocate once the pool has fi
 `jstream-platform`'s fake media files (`FakeMediaDecoders`, frames told apart by
 colour): frames on the clock, the last frame held, looping and the seek after a gap,
 speed and a speed change, restarting when shown, turning `loop` on after the end, no
-file, and the errors and limits; a seek forward and back, past the end of a looping and
+file, and the errors and limits, a file that stops decoding partway saying why in
+`failure` (`fail_after`); a seek forward and back, past the end of a looping and
 a non-looping file, and after a cue, and the container's length reported (none with no
 file); and its audio (fake blocks told apart by level),
 handed to a recording handler: nothing until heard, stamps 100 ms ahead of the

@@ -155,6 +155,13 @@ pub enum ModelError {
         /// How many slots the rig has, 0 with none.
         slots: usize,
     },
+    /// A primitive's morph targets don't match its rig's weights or its vertices
+    /// (ADR-0278).
+    #[error("primitive {primitive}'s morph targets don't match its rig's weights or its vertices")]
+    Morph {
+        /// The primitive.
+        primitive: usize,
+    },
 }
 
 /// One vertex of a mesh, in the model's own space.
@@ -490,6 +497,53 @@ pub struct Primitive {
     /// The names, in the file, of the node and the mesh it is drawn for, when they have
     /// one: what a live texture names it by besides its material's (ADR-0250).
     pub names: Vec<String>,
+    /// Its morph targets a clip's weights blend in as it plays (ADR-0278). `None` for a
+    /// primitive whose shape only its rig's slots move: its targets, if it had any, were
+    /// blended in at their default weights when it was built.
+    pub morph: Option<Morph>,
+}
+
+/// A primitive's morph targets, blended in by one of its rig's morph weight sets
+/// (ADR-0278): a vertex stands at its own position plus each target's delta times that
+/// target's weight, before its slots place it, and its normal and tangent move the same
+/// way. The vertices hold the shape with every weight 0.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Morph {
+    /// The weight set's index in [`rig::Rig::morphs`].
+    pub set: usize,
+    /// How many targets: the set's weight count.
+    pub targets: usize,
+    /// Each target's deltas, target by target and within one vertex by vertex: the
+    /// position's, the normal's and the tangent's direction, in the model's axes.
+    pub deltas: Vec<[[f32; 3]; 3]>,
+}
+
+/// The bytes one vertex's deltas of one morph target take on the GPU: three `vec4`s.
+pub const MORPH_DELTA_BYTES: u64 = 48;
+
+impl Primitive {
+    /// Where vertex `i` stands under `palette` of `rig`: its morph targets blended in by
+    /// the palette's weights, then placed by its slots ([`rig::skin`]).
+    pub fn posed(&self, i: usize, palette: &[rig::Mat4], rig: Option<&rig::Rig>) -> [f32; 3] {
+        let v = &self.vertices[i];
+        let mut p = v.position;
+        if let Some(m) = &self.morph
+            && let Some(base) = rig.and_then(|r| r.weight_base(m.set))
+        {
+            let n = self.vertices.len();
+            for t in 0..m.targets {
+                let w = rig::weight(palette, base + t);
+                if w != 0.0
+                    && let Some(d) = m.deltas.get(t * n + i)
+                {
+                    for c in 0..3 {
+                        p[c] += w * d[0][c];
+                    }
+                }
+            }
+        }
+        rig::skin(palette, v.joints, v.weights, p)
+    }
 }
 
 /// The box around a model, in its own space.
@@ -611,6 +665,7 @@ impl Model {
         rig: Option<Arc<rig::Rig>>,
     ) -> Result<Self, ModelError> {
         let rest = rig.as_ref().map(|r| r.rest()).unwrap_or_default();
+        let slots = rig.as_ref().map_or(0, |r| r.slots());
         if textures.len() > MAX_TEXTURES {
             return Err(too_large(
                 "textures",
@@ -672,14 +727,24 @@ impl Model {
                     .joints
                     .iter()
                     .zip(&v.weights)
-                    .find(|&(&j, &w)| w != 0.0 && usize::from(j) >= rest.len())
+                    .find(|&(&j, &w)| w != 0.0 && usize::from(j) >= slots)
                 {
                     return Err(ModelError::Joint {
                         primitive,
                         joint,
-                        slots: rest.len(),
+                        slots,
                     });
                 }
+            }
+            if let Some(m) = &p.morph {
+                let set = rig.as_ref().and_then(|r| r.morphs().get(m.set));
+                if set.is_none_or(|s| s.rest.len() != m.targets)
+                    || m.deltas.len() != m.targets.saturating_mul(p.vertices.len())
+                    || m.deltas.iter().flatten().flatten().any(|d| !d.is_finite())
+                {
+                    return Err(ModelError::Morph { primitive });
+                }
+                bytes += m.deltas.len() as u64 * MORPH_DELTA_BYTES;
             }
             // Only vertices that a triangle uses count toward the bounds, where the rest
             // pose places them.
@@ -688,8 +753,7 @@ impl Model {
                 max: [f32::NEG_INFINITY; 3],
             };
             for &i in &p.indices {
-                let v = &p.vertices[i as usize];
-                let at = rig::skin(&rest, v.joints, v.weights, v.position);
+                let at = p.posed(i as usize, &rest, rig.as_deref());
                 for (c, at) in at.iter().enumerate() {
                     own.min[c] = own.min[c].min(*at);
                     own.max[c] = own.max[c].max(*at);
@@ -945,6 +1009,7 @@ mod tests {
             indices: vec![0, 1, 2],
             material,
             names: Vec::new(),
+            morph: None,
         }
     }
 
@@ -957,6 +1022,7 @@ mod tests {
             indices: vec![0, 1, 2, 0, 2, 3],
             material: 0,
             names: Vec::new(),
+            morph: None,
         };
         for v in &mut p.vertices {
             v.tangent = [0.0; 4];

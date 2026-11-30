@@ -15,7 +15,7 @@ a single canvas.
 ## Purpose
 <!-- @section
 covers = ["crates/jstream-render/src/**", "crates/jstream-render/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "crates/jstream-platform/README.md#gpu-frames"]
+depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md", "crates/jstream-platform/README.md#gpu-frames"]
 -->
 
 One scene, composited on the GPU with wgpu
@@ -102,7 +102,7 @@ and calls this crate.
   capture doesn't start them again, and a target not drawn on the compositor tick before
   (`Compositor::end_tick`) starts its history and its models' motion again
   (`a_temporal_target_skipped_a_while_starts_again`)
-  ([ADR-0280](../../docs/adr/0280-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
+  ([ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the
   `Environment`, the camera, the stars, the deep sky, the warp and travel, and an opacity) into a canvas-sized layer, every
@@ -191,7 +191,9 @@ and calls this crate.
   and blended materials under half alpha discarded), and nothing without a camera.
   `draw_model_blended_depth(draw, target)` adds only the model's blended primitives, for
   a fully drawn model of a shared pass: its opaque and masked primitives are in the scene
-  depth that `blend_scene_depth` folds into the same target (ADR-0263 decision 5), less
+  depth that `blend_scene_depth` folds into the same target (ADR-0264 decision 5), and its
+  blended fragments at half alpha or more are in the view depth as a private layer's are
+  ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)), less
   the back faces of one-sided surfaces, which that pass discards
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
@@ -624,7 +626,13 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    target clears the depth to 0. One that resumes over models already drawn into it
    (`Compositor::render_over`) loads the colour and the depth. Models that share the scene
    were drawn into both by `Compositor::draw_shared_models` before that resume (ADR-0264):
-   opaque primitives of every one, then transparent primitives far to near. The layer
+   opaque primitives of every one, then transparent primitives far to near. A model the
+   target can't show is left out of every step (`model::off_target`): the box of its
+   bounds' corners, projected as its draw projects them, lies wholly off the target, or
+   every corner is at or behind the viewer. A 2D placement or a rigged model is always
+   drawn, and with every model left out one empty step still clears what the first step
+   would have (`a_model_off_the_target_is_told`,
+   `the_shared_pass_leaves_out_a_model_off_its_target`). The layer
    then names no content box (`Image::mark_everywhere`): the models can cover any texel,
    so a filter reads the whole picture rather than the cards drawn over them. A model that
    kept its layer is drawn by `fs_model`, which loads its view depth texel for texel and
@@ -835,6 +843,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `render_image` texture | The returned `Image`, allocated per call |
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
+| The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
 | Model pipelines (depth prepass, opaque and blended), sampler, frame uniform, 1x1 stand-in textures | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
@@ -842,9 +851,9 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Sky bake pipeline, and each seed's two cube maps (1024² faces, `Rgba16Float` and `R16Float`, about 63 MB) | Compositor: the pipeline made on the first sky with nebulae or a band, or by `warm_3d`; a seed's maps on its first such sky, kept for the 4 seeds drawn last and dropped when no sky has read them for 900 draws of any sky; a compositor that draws no sky at all keeps what it has |
 | Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, which a shared scene pass uses too, the merge, and its depth-only seed) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another, and let go once idle (below); a bind group per merge |
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |
-| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go at once, and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
+| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go as the tick ends (a count changed and back within one, as a probe's capture does, keeps them), and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another, and let go once idle (below) |
-| Temporal anti-aliasing (ADR-0280): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
+| Temporal anti-aliasing (ADR-0284): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
 | `GpuModel` vertex and index buffers, textures with their mips (BC1 or BC3 where the device samples them, a normal map RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
 | `Nv12Converter` pipelines and layout | The converter |
@@ -876,13 +885,13 @@ that its next draw makes them again. A compositor that never ends a tick keeps t
 before.
 
 The devices this crate and every platform open take `jstream_platform::memory_hints`:
-wgpu's `MemoryUsage`, so the allocator's blocks stay at 64 MiB at most and a target
-larger than that, a multisampled or surface target among them, gets memory of its own,
-released when it is freed. Blocks freed by the 3D extras' targets can still be kept by
-textures made meanwhile: in `cargo xtask perf3d` on a Radeon 780M at 1080p, the process
-held about 1.4 GB more after the extras went off. Blocks of 8 to 16 MiB halved that,
-but cost 10 to 15 ms more CPU a frame with the extras on, so they are held back (#1905,
-ADR-0272;
+allocator blocks of 8 to 16 MiB, so a target larger than that, a multisampled or surface
+target among them, gets memory of its own, released when it is freed. Blocks freed by
+the 3D extras' targets can still be kept by textures made meanwhile, but small blocks
+keep little: in `cargo xtask perf3d` on a Radeon 780M at 1080p, wgpu's `MemoryUsage`
+(blocks of up to 64 MiB) left about 1.4 GB more held after the extras went off, and
+these blocks about 0.7 GB, with the same CPU and GPU time a frame
+([ADR-0277](../../docs/adr/0277-gpu-allocator-blocks-of-8-to-16-mib.md), ADR-0272;
 `the_device_suballocates_from_bounded_blocks`). Every `IDLE_TICKS` ticks `end_tick` logs the allocator's allocated
 and reserved bytes at `info` (`gpu memory`) when the reserve moved by 64 MiB or more,
 beside the bytes of the model targets the compositor keeps and of the caller's cache
@@ -1166,7 +1175,15 @@ position, its normal turned by that matrix's cofactors (its inverse transpose ti
 determinant, whose sign keeps the normal outward) and its tangent by the matrix, so
 every draw of it (its layer, a view depth, a shadow map) takes the same pose. A
 blended primitive sorts by the middle of its rest pose
-(`golden_model_a_pose_turns_a_rigged_model_on_the_gpu`). `model.wgsl`
+(`golden_model_a_pose_turns_a_rigged_model_on_the_gpu`). The palette holds a rig's
+morph weights after its slots, sixteen to a matrix, and bind group 2 has a second
+buffer of morph deltas ([ADR-0278](../../docs/adr/0278-a-model-plays-its-animated-morph-weights.md)):
+a primitive whose targets a clip's weights blend in binds its own (a header of its
+target count, vertex count and first weight, then each target's position, normal and
+tangent deltas as three `vec4` a vertex), and every other draw binds one shared buffer
+of no targets. Before skinning, `vs` adds each target's deltas times its weight to the
+vertex (by `vertex_index`) and makes its normal and tangent unit again
+(`golden_model_morph_weights_reshape_a_rigged_model_on_the_gpu`). `model.wgsl`
 shades glTF's metallic-roughness model (GGX, Smith, Schlick; Karis's environment fit)
 under the studio rig, fixed to the viewing frame, or unlit.
 
@@ -1608,14 +1625,20 @@ audio image, and
 `Compositor::begin_gpu_frame` opens a timed frame (on a device with `TIMESTAMP_QUERY`,
 while one of its 3 frame sets is free), `gpu_unit` names the unit the work that follows
 belongs to, and while one is named each submit of the compositor's own work
-(`Gpu::submit_work`: the model, sky, ingest and compositor passes) carries a command
-buffer before it and one after it, each writing a timestamp: a bare write on a device
-with `TIMESTAMP_QUERY_INSIDE_ENCODERS`, else an empty compute pass. A pass costs wgpu-core
-far more than the write, since it sizes its resource trackers by the most buffers and
-textures the device has ever had alive at once, and a timed frame stamps every submit
-twice (#1896). A
-submit's command buffers run in order, so the span is the GPU running that work, not the
-time it sat waiting for the drawing thread. `end_gpu_frame` resolves the frame's
+(`Gpu::submit_work`: the model, sky, ingest and compositor passes) is bracketed by two
+timestamp writes in the work's own command buffer: `Gpu::work_encoder` opens the encoder
+with the first and `submit_work` closes it with the second. One dropped unsubmitted lets its span go (`Spans::abandon`), since
+wgpu zero-fills only query slots never written and the frame sets are reused, so its slots
+could hold an earlier frame's stamps. Each is a bare write on a
+device with `TIMESTAMP_QUERY_INSIDE_ENCODERS`, else an empty compute pass. A pass costs
+wgpu-core far more than the write, since it sizes its resource trackers by the most
+buffers and textures the device has ever had alive at once, and a timed frame stamps
+every submit twice (#1896). The stamps take no command buffers of their own because each
+buffer takes an encoder, and wgpu keeps every encoder it made in a pool that never
+shrinks, each holding the most commands it once recorded: on a Radeon 780M (DX12) that
+pool, not the GPU allocator, is most of what stays resident once the 3D extras are off
+(#1916). A command buffer runs in order, so the span is the GPU running that work, not
+the time it sat waiting for the drawing thread. `end_gpu_frame` resolves the frame's
 timestamps (at most 256 spans) and maps them, and `gpu_units` polls without waiting and
 hands back each unit's GPU time in each frame read since, a frame or two late. Inside a
 unit, `gpu_part` names a part of its work (a number from 1 to 255, 0 for none; naming a

@@ -348,6 +348,10 @@ struct GpuPrimitive {
     names: Vec<String>,
     /// The box of its vertices, in the model's space.
     bounds: SolidBounds,
+    /// Its own pose bind group, when its morph targets are blended in by its rig's
+    /// weights as a clip plays (ADR-0278): the model's palette and its deltas. `None`
+    /// draws with the model's.
+    pose: Option<wgpu::BindGroup>,
 }
 
 struct GpuMaterial {
@@ -538,6 +542,66 @@ fn drawn_box(clip: &[[f32; 4]; 4], bounds: SolidBounds, size: (u32, u32)) -> Opt
         y: y0,
         width: x1.saturating_sub(x0),
         height: y1.saturating_sub(y0),
+    })
+}
+
+/// Whether `draw`, drawn through its camera into `target`, can't reach any of the
+/// target's texels: the box of its bounds' eight corners, projected as
+/// [`ModelRuntime::draw_as`] projects them, lies wholly off the target, or every corner
+/// is at or behind the viewer. False whenever that can't be told: a 2D placement, a
+/// rigged model (its pose can take it past its bounds), or a placement that isn't
+/// drawable, which the draw itself then reports. A shared scene pass leaves such a model
+/// out of the target it draws, which shows nothing of it (its shadows and what other
+/// views see of it are drawn by their own passes).
+pub(crate) fn off_target(draw: &ModelDraw<'_>, target: &Image) -> bool {
+    let model = &draw.model.inner;
+    let Some(camera) = draw.camera else {
+        return false;
+    };
+    if model.pose.is_some() {
+        return false;
+    }
+    let window = target.window();
+    let canvas = match window {
+        Some(window) => Canvas {
+            width: window.canvas.0,
+            height: window.canvas.1,
+        },
+        None => canvas_of(target),
+    };
+    let Ok(view) = camera.view(canvas) else {
+        return false;
+    };
+    let Ok(solid) = draw.geometry.solid(model.bounds, Some(&view)) else {
+        return false;
+    };
+    // The depth scale doesn't move a projected point, so any will do.
+    let clip = solid.clip_matrix(canvas, 0.45);
+    let clip = match window {
+        Some(window) => windowed(clip, window, target.extent()),
+        None => clip,
+    };
+    if behind_viewer(&clip, model.bounds) {
+        return true;
+    }
+    drawn_box(&clip, model.bounds, (target.width(), target.height()))
+        .is_some_and(|region| region.width == 0 || region.height == 0)
+}
+
+/// Whether every corner of `bounds` drawn through `clip` is at or behind the viewer,
+/// where nothing of it can be seen.
+fn behind_viewer(clip: &[[f32; 4]; 4], bounds: SolidBounds) -> bool {
+    (0..8).all(|corner| {
+        let pick = |bit: usize, axis: usize| {
+            f64::from(if corner & (1 << bit) == 0 {
+                bounds.min[axis]
+            } else {
+                bounds.max[axis]
+            })
+        };
+        let at = [pick(0, 0), pick(1, 1), pick(2, 2), 1.0];
+        let w = (0..4).map(|c| f64::from(clip[c][3]) * at[c]).sum::<f64>();
+        w <= 1e-6
     })
 }
 
@@ -1068,8 +1132,12 @@ pub(crate) struct ModelRuntime {
     frame_layout: wgpu::BindGroupLayout,
     /// A rig's palette (ADR-0151 decision 7), read by the vertex shader.
     pose_layout: wgpu::BindGroupLayout,
-    /// The palette of a model without a rig: one identity, which no vertex weighs.
+    /// The palette of a model without a rig: one identity, which no vertex weighs, and
+    /// no morph targets.
     rest_pose: wgpu::BindGroup,
+    /// A morph buffer of no targets (ADR-0278), which every pose bind group of a
+    /// primitive without its own binds.
+    no_morph: wgpu::Buffer,
     /// The frame bind group with the shadow maps and environment picture of the last
     /// draw that had any, and their textures, so a steady frame makes no bind group
     /// (ADR-0151 decisions 3 and 9).
@@ -1227,20 +1295,27 @@ impl ModelRuntime {
                 },
             ],
         });
+        let storage = |binding, min| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(min),
+            },
+            count: None,
+        };
+        // The palette, then a primitive's morph deltas (ADR-0278).
         let pose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jstream-render-model-pose"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(64),
-                },
-                count: None,
-            }],
+            entries: &[storage(0, 64), storage(1, 16)],
         });
-        let rest_pose = pose_bind(&gpu.device, &pose_layout, &[IDENTITY_MAT4]).1;
+        let no_morph = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("jstream-render-model-no-morph"),
+            contents: &[0; 16],
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let rest_pose = pose_bind(&gpu.device, &pose_layout, &[IDENTITY_MAT4], &no_morph).1;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("jstream-render-model"),
             source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
@@ -1432,6 +1507,7 @@ impl ModelRuntime {
             frame_layout,
             pose_layout,
             rest_pose,
+            no_morph,
             shadow_bind: None,
             layer: vec![(1, first)],
             shader,
@@ -1473,9 +1549,11 @@ impl ModelRuntime {
             queue: gpu.queue.clone(),
             max_texture_dimension_2d: gpu.max_texture_dimension_2d,
             max_buffer_size: gpu.max_buffer_size,
+            max_storage_binding: gpu.max_storage_binding,
             owner: owner.clone(),
             material_layout: self.material_layout.clone(),
             pose_layout: self.pose_layout.clone(),
+            no_morph: self.no_morph.clone(),
             sampler: self.sampler.clone(),
             detail_sampler: self.detail_sampler.clone(),
             white: self.white.clone(),
@@ -1498,9 +1576,11 @@ pub(crate) struct UploadKit {
     queue: wgpu::Queue,
     max_texture_dimension_2d: u32,
     max_buffer_size: u64,
+    max_storage_binding: u64,
     owner: Owner,
     material_layout: wgpu::BindGroupLayout,
     pose_layout: wgpu::BindGroupLayout,
+    no_morph: wgpu::Buffer,
     sampler: wgpu::Sampler,
     detail_sampler: wgpu::Sampler,
     white: wgpu::TextureView,
@@ -1525,6 +1605,17 @@ impl UploadKit {
         for p in model.primitives() {
             let vertex_bytes = p.vertices.len() as u64 * VERTEX_STRIDE;
             let index_bytes = p.indices.len() as u64 * 4;
+            let morph_bytes = p.morph.as_ref().map_or(0, morph_bytes);
+            if morph_bytes > self.max_buffer_size.min(self.max_storage_binding) {
+                return Err(RenderError::Invalid {
+                    what: "model",
+                    detail: format!(
+                        "a primitive of {} vertices needs a {morph_bytes} byte buffer for its morph targets; this GPU takes {}",
+                        p.vertices.len(),
+                        self.max_buffer_size.min(self.max_storage_binding)
+                    ),
+                });
+            }
             if vertex_bytes.max(index_bytes) > self.max_buffer_size {
                 return Err(RenderError::Invalid {
                     what: "model",
@@ -1662,6 +1753,10 @@ impl UploadKit {
             });
         }
         let rest = model.rig().map(|r| r.rest()).unwrap_or_default();
+        let pose = (!rest.is_empty()).then(|| {
+            let (buffer, bind) = pose_bind(device, &self.pose_layout, &rest, &self.no_morph);
+            (buffer, bind, rest.len())
+        });
         let mut primitives = Vec::with_capacity(model.primitives().len());
         for p in model.primitives() {
             if p.indices.is_empty() {
@@ -1690,8 +1785,10 @@ impl UploadKit {
                 for value in v.uv1 {
                     bytes.extend_from_slice(&value.to_le_bytes());
                 }
+            }
+            for i in 0..p.vertices.len() {
                 // Where the rest pose stands it, which a blended primitive sorts by.
-                let at = rig::skin(&rest, v.joints, v.weights, v.position);
+                let at = p.posed(i, &rest, model.rig().map(|r| &**r));
                 for c in 0..3 {
                     min[c] = min[c].min(at[c]);
                     max[c] = max[c].max(at[c]);
@@ -1720,6 +1817,7 @@ impl UploadKit {
                 texel_density: texel_density(p),
                 names: p.names.clone(),
                 bounds: SolidBounds { min, max },
+                pose: self.morph_bind(p, model, pose.as_ref().map(|(buffer, ..)| buffer)),
             });
         }
         let bounds = model.bounds();
@@ -1733,16 +1831,88 @@ impl UploadKit {
                 },
                 primitives,
                 materials,
-                pose: (!rest.is_empty()).then(|| {
-                    let (buffer, bind) = pose_bind(device, &self.pose_layout, &rest);
-                    (buffer, bind, rest.len())
-                }),
+                pose,
                 posed: Mutex::new((Vec::new(), 0)),
                 live: Mutex::new(None),
                 #[cfg(test)]
                 formats,
             }),
         })
+    }
+}
+
+impl UploadKit {
+    /// The pose bind group of primitive `p` of `model` whose morph targets its rig's
+    /// weights blend in (ADR-0278): the model's palette `pose` and a buffer of its
+    /// deltas, after a header of its target count, its vertex count and where its
+    /// weights start in the palette. `None` for a primitive with no such targets.
+    fn morph_bind(
+        &self,
+        p: &jstream_media::model::Primitive,
+        model: &Model,
+        pose: Option<&wgpu::Buffer>,
+    ) -> Option<wgpu::BindGroup> {
+        let (morph, pose) = (p.morph.as_ref()?, pose?);
+        let base = model.rig()?.weight_base(morph.set)?;
+        let header = [
+            u32::try_from(morph.targets).ok()?,
+            u32::try_from(p.vertices.len()).ok()?,
+            u32::try_from(base).ok()?,
+            0,
+        ];
+        let mut bytes = Vec::with_capacity(morph_bytes(morph) as usize);
+        for word in header {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        for parts in &morph.deltas {
+            for part in parts {
+                for value in part.iter().chain(&[0.0]) {
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+            }
+        }
+        let deltas = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("jstream-render-model-morph"),
+                contents: &bytes,
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+        Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("jstream-render-model-morph"),
+            layout: &self.pose_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: pose.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: deltas.as_entire_binding(),
+                },
+            ],
+        }))
+    }
+}
+
+/// The bytes a primitive's morph buffer takes (ADR-0278): a header, then three `vec4`s
+/// for each vertex of each target.
+fn morph_bytes(morph: &jstream_media::model::Morph) -> u64 {
+    16 + morph.deltas.len() as u64 * jstream_media::model::MORPH_DELTA_BYTES
+}
+
+impl Uploaded {
+    /// The pose bind group primitive `p` draws with: its own, else the model's, else
+    /// `rest` for a model without a rig.
+    fn pose_for<'a>(
+        &'a self,
+        p: &'a GpuPrimitive,
+        rest: &'a wgpu::BindGroup,
+    ) -> &'a wgpu::BindGroup {
+        p.pose
+            .as_ref()
+            .or(self.pose.as_ref().map(|(_, bind, _)| bind))
+            .unwrap_or(rest)
     }
 }
 
@@ -1868,11 +2038,7 @@ impl ModelRuntime {
         });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-merge"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-merge");
         {
             let keep = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -1903,7 +2069,7 @@ impl ModelRuntime {
             if let Some(region) = layers[0].content() {
                 if region.width == 0 || region.height == 0 {
                     drop(pass);
-                    gpu.submit_work(encoder.finish());
+                    gpu.submit_work(encoder);
                     drop(submitting);
                     return Ok(());
                 }
@@ -1914,7 +2080,7 @@ impl ModelRuntime {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
         }
@@ -1947,11 +2113,7 @@ impl ModelRuntime {
         });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-seed"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-seed");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model-surface-seed"),
@@ -1972,7 +2134,7 @@ impl ModelRuntime {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         Ok(())
     }
@@ -2202,6 +2364,7 @@ impl ModelRuntime {
                     texel_density: 0.0,
                     names: Vec::new(),
                     bounds: CARD_BOUNDS,
+                    pose: None,
                 }],
                 materials: vec![GpuMaterial {
                     bind,
@@ -2318,14 +2481,10 @@ impl ModelRuntime {
         depth: &wgpu::TextureView,
         target: &wgpu::TextureView,
     ) {
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-scene-depth"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-scene-depth");
         self.depth_resolve
             .record_max(gpu, &mut encoder, depth, target);
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
     }
 
     /// The clip transform the model `temporal` names had on the pass's frame before
@@ -2377,14 +2536,10 @@ impl ModelRuntime {
         if let Some(under) = under {
             let lock = gpu.submit.clone();
             let submitting = lock.lock();
-            let mut encoder = gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("jstream-render-model-msaa-seed"),
-                });
+            let mut encoder = gpu.work_encoder("jstream-render-model-msaa-seed");
             self.seed
                 .record(gpu, &mut encoder, under, (&drawn.colour, samples));
-            gpu.submit_work(encoder.finish());
+            gpu.submit_work(encoder);
             drop(submitting);
         }
         Some(SharedMulti {
@@ -2406,11 +2561,7 @@ impl ModelRuntime {
     ) {
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-msaa-resolve"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-msaa-resolve");
         // Smoothed after (ADR-0265), the colour resolves into the pass's scratch target,
         // which the pass reads into `target`.
         if self.post != PostAntialiasing::Fxaa {
@@ -2426,7 +2577,7 @@ impl ModelRuntime {
         if let (Some((_, bind)), Some(layers)) = (&multi.drawn.surface, surface) {
             self.surface_resolve.record(&mut encoder, bind, layers);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
     }
 
@@ -2788,11 +2939,7 @@ impl ModelRuntime {
             drop(submitting);
             return drawn;
         }
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model");
         {
             let color_load = if share.is_some_and(|share| !share.clear_color) {
                 wgpu::LoadOp::Load
@@ -2961,6 +3108,7 @@ impl ModelRuntime {
                     .and_then(|live| live.bind(p, &model.materials))
                     .unwrap_or(&material.bind);
                 pass.set_bind_group(1, bind, &[]);
+                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
@@ -3036,7 +3184,7 @@ impl ModelRuntime {
                 depth_view,
             );
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         target.mark_changed();
         // Outside the model's box on the target the layer is transparent: what places
         // or filters it draws only over the rest (#1070).
@@ -3146,6 +3294,7 @@ impl ModelRuntime {
                 continue;
             };
             pass.set_bind_group(1, &material.bind, &[]);
+            pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
             pass.set_vertex_buffer(0, p.vertices.slice(..));
             pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..p.index_count, 0, 0..1);
@@ -3199,11 +3348,7 @@ impl ModelRuntime {
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
         gpu.queue.write_buffer(&self.frame, 0, f32_bytes(&frame));
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-view-depth"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-view-depth");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model-view-depth"),
@@ -3236,12 +3381,13 @@ impl ModelRuntime {
                     continue;
                 }
                 pass.set_bind_group(1, &material.bind, &[]);
+                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         // The target holds what it held and the model's box more.
         let prior = target.content();
         target.mark_changed();
@@ -3271,11 +3417,7 @@ impl ModelRuntime {
         let depth = self.surface_depth_view(gpu, width, height);
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface-clear"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface-clear");
         {
             let clear = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -3304,7 +3446,7 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
             target.set_content(None);
@@ -3352,11 +3494,7 @@ impl ModelRuntime {
         let views = surface_views(owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-surface"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-surface");
         {
             let keep = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -3399,12 +3537,13 @@ impl ModelRuntime {
                     .and_then(|live| live.bind(p, &model.materials))
                     .unwrap_or(&material.bind);
                 pass.set_bind_group(1, bind, &[]);
+                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         for target in targets {
             target.mark_changed();
         }
@@ -3442,10 +3581,15 @@ impl ModelRuntime {
     /// Sets the samples a model's layer is drawn with from now on (ADR-0242): the most
     /// no more than `samples` this device takes, 1 drawing it without anti-aliasing.
     /// Returns the count it draws with.
+    ///
+    /// The multisampled targets of the count before stay until the tick ends
+    /// ([`Self::trim`]), and go then only if the count set at its end is another: a
+    /// passing change, such as a probe's capture drawing its faces single-sampled in the
+    /// middle of a frame drawn at 4x, keeps them. Letting them go at once made every
+    /// frame with a capture make the scene pass's multisampled targets, and its surface
+    /// buffer's, again.
     pub(crate) fn set_samples(&mut self, gpu: &Gpu, samples: u32) -> u32 {
         self.samples = msaa::supported(gpu, samples);
-        // The targets of the count drawn with before are never drawn into again.
-        self.msaa.trim(self.now, u64::MAX, self.samples);
         self.samples
     }
 
@@ -3499,14 +3643,10 @@ impl ModelRuntime {
         }
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-smooth"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-smooth");
         self.smoothing
             .record_in_place(gpu, &mut encoder, self.post, (target.texture(), view));
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         target.mark_changed();
     }
@@ -3540,13 +3680,9 @@ impl ModelRuntime {
         let tick = kept.count;
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-velocity-clear"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-velocity-clear");
         let velocity = self.smoothing.velocity(gpu, &mut encoder, size);
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         (velocity, smooth::jitter(tick), tick)
     }
@@ -3566,18 +3702,14 @@ impl ModelRuntime {
         };
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-model-taa"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render-model-taa");
         self.smoothing.record_temporal(
             gpu,
             &mut encoder,
             (target.texture(), view),
             (velocity, (key, tick), f32::from(history) / 100.0),
         );
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         target.mark_changed();
     }
@@ -4097,7 +4229,7 @@ struct Motion {
 
 /// What a model not drawn on its target's pass before gives as its transform then:
 /// `clip` moved two targets' widths to the right, so each of its texels' history lies
-/// off the picture and the temporal pass takes the texel as drawn (ADR-0280). No motion
+/// off the picture and the temporal pass takes the texel as drawn (ADR-0284). No motion
 /// would read the history in place, which a still texel keeps most of.
 fn unseen(clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
     clip.map(|column| [column[0] + 4.0 * column[3], column[1], column[2], column[3]])
@@ -4642,6 +4774,7 @@ fn pose_bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     palette: &[rig::Mat4],
+    no_morph: &wgpu::Buffer,
 ) -> (wgpu::Buffer, wgpu::BindGroup) {
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("jstream-render-model-pose"),
@@ -4651,10 +4784,16 @@ fn pose_bind(
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("jstream-render-model-pose"),
         layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: no_morph.as_entire_binding(),
+            },
+        ],
     });
     (buffer, bind)
 }

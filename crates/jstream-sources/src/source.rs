@@ -195,6 +195,14 @@ pub trait Source: Send {
         None
     }
 
+    /// Why the running source shows nothing now, though it started: a web page that
+    /// didn't load, a media file that stopped decoding partway. Said for a person to read,
+    /// naming what failed and what to do, as a failed start's [`SourceError`] is.
+    /// `None` (the default) while it shows what it should.
+    fn failure(&self) -> Option<String> {
+        None
+    }
+
     /// The light this source puts where an item places it (ADR-0143 decision 1), for
     /// the `light` kind, whose [`frame`](Self::frame) is a transparent pixel. `None`
     /// (the default) for every other kind.
