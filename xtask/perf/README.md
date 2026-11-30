@@ -153,6 +153,7 @@ covers = ["xtask/src/perf/models.rs", "xtask/perf/models/**", ".github/workflows
 cargo xtask perf3d --openh264 ~/libopenh264-2.6.0-linux64.8.so        # measure
 cargo xtask perf3d --check                                             # judge the run
 cargo xtask perf3d --each-extra --canvas 1920x1080                     # each extra's cost
+cargo xtask perf3d --each-extra --still --post-aa temporal             # a camera held still
 cargo xtask perf3d --write-baseline xtask/perf/models/baseline-lavapipe.toml
 ```
 
@@ -190,6 +191,12 @@ settle (`--settle`, 4 s) and a window (`--seconds`, 6 s). Models are always draw
 `full`, all at 4 samples and each extra state after the 10 s more. An extra's cost is its
 row's GPU time less `aa4`'s. No baseline has these states, so it can't be given with
 `--check` or `--write-baseline`.
+
+`--still` leaves out the camera's sway, so a frame changes nothing the last one drew: what
+a draw kept from the last frame would save shows as the difference from a swaying run.
+`--post-aa <off|fxaa|temporal>` draws every state with that post-process anti-aliasing
+(`model_post_antialiasing`, off unless given). Neither is a scene a baseline holds, so
+neither can be given with `--check` or `--write-baseline`. They measured #1868 on the 780M.
 
 Each row has the program's frames a second, its CPU frame time (mean and p95), its GPU
 time a frame (each program unit's `gpu_ms` over the frames it ran in, added up) and where

@@ -8061,6 +8061,73 @@ mod tests {
         );
     }
 
+    /// Depth of field no longer takes a scene's models off its shared pass (ADR-0287):
+    /// both planes are still drawn by it, their own layers held at one texel, and the
+    /// far one, out of focus, spreads past its edge where it drew nothing sharp.
+    #[test]
+    fn depth_of_field_blurs_shared_models_once() {
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else {
+            return;
+        };
+        let main = SceneId::new("main");
+        let (sharp, f) = two_shared_planes(Vec::new());
+        let canvas = jstream_protocol::Canvas {
+            width: CANVAS.0,
+            height: CANVAS.1,
+        };
+        let mut camera = jstream_protocol::SceneCamera::framing(canvas);
+        // The camera is `f` in front of the canvas, so the near plane is `2f` away.
+        camera.focus_px = Some(jstream_protocol::Finite32::new(2.0 * f).expect("finite"));
+        camera.blur_px = jstream_protocol::Finite32::new(12.0).expect("finite");
+        let (focused, _) = two_shared_planes(vec![Edit::SceneSetCamera {
+            scene_id: main.clone(),
+            camera: Some(camera),
+        }]);
+        // The near plane at (8, 18), the far one at (34, 18), and just past the far
+        // one's right edge at (43, 18).
+        let points = [(8, 18), (34, 18), (43, 18)];
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let before = draw_points(
+            &mut compositor,
+            (&mut cache, &mut chains),
+            (&sharp, &LiveParams::default()),
+            &points,
+        );
+        let after = draw_points(
+            &mut compositor,
+            (&mut cache, &mut chains),
+            (&focused, &LiveParams::default()),
+            &points,
+        );
+        assert_eq!(
+            focused.shared_items(&main),
+            Some((true, vec![ItemId::new("cam"), ItemId::new("logo")])),
+            "depth of field keeps both models on the shared pass"
+        );
+        for key in [
+            GpuKey::ItemBox(main.clone(), ItemId::new("cam")),
+            GpuKey::ModelDepth(main.clone(), ItemId::new("logo")),
+        ] {
+            let image = cache.get(&key).expect("the model's layer and depth");
+            assert_eq!((image.width(), image.height()), (1, 1), "{key:?}");
+        }
+        assert_eq!(after[0], before[0], "the plane in focus stays sharp");
+        let luma = |pixel: [u8; 4]| pixel[..3].iter().map(|&c| u32::from(c)).sum::<u32>();
+        assert!(
+            luma(after[1]) > 0,
+            "the far plane still shows: {:?}",
+            after[1]
+        );
+        assert!(
+            luma(after[2]) > luma(before[2]),
+            "the far plane's blur spreads past its edge: {:?} against {:?}",
+            after[2],
+            before[2]
+        );
+    }
+
     /// Two models share their scene's pass and the upload of one is refused. The other
     /// is still drawn: its own layer was left undrawn for the pass, so the pass must
     /// run for it alone.

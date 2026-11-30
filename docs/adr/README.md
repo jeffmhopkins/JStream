@@ -283,4 +283,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0282](0282-cast-output-plays-live-hls-on-the-default-media-receiver.md) | The cast output plays live HLS on the Default Media Receiver | accepted | agent |  |
 | [ADR-0283](0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md) | A phone's camera reaches a scene over the paired network listener | accepted | agent |  |
 | [ADR-0284](0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md) | Temporal anti-aliasing steadies still texels and multisamples what it leaves | accepted | agent |  |
+| [ADR-0287](0287-depth-of-field-blurs-a-scenes-shared-models-once.md) | Depth of field blurs a scene's shared models once | accepted | agent |  |
 <!-- @generated end adr-index -->

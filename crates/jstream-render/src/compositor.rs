@@ -776,6 +776,7 @@ impl Compositor {
         self.models.trim(now, IDLE_TICKS);
         if self.model_focus.used.is_some_and(idle) {
             self.model_focus.layers = None;
+            self.model_focus.shared = None;
             *self
                 .model_focus
                 .filter
@@ -1516,6 +1517,126 @@ impl Compositor {
         self.models.blend_scene_depth(&self.gpu, &depth, view);
         target.mark_changed();
         Ok(())
+    }
+
+    /// Draws `models` as [`Self::draw_shared_models_over`] does (or with `surface`, as
+    /// [`Self::draw_shared_models_over_with_surface`]), blurred by the depth of field of
+    /// `camera` (ADR-0287). They are drawn into a transparent layer the compositor
+    /// keeps, with the scene depth the cards test as before. A view depth of that
+    /// layer is made from the scene depth and the models' blended and faded parts, as a
+    /// scene's view depth is (ADR-0279), and ADR-0165's passes blur the layer by it.
+    /// Returns that blurred layer, of `target`'s size, for the caller to place over
+    /// `target` before it draws the cards over the models; `target` itself is not
+    /// written. `None` when the camera has no depth of field on `target`'s canvas: the
+    /// models are then drawn over `target` as [`Self::draw_shared_models_over`] draws
+    /// them.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_shared_models_over`], and what the passes report.
+    pub fn draw_shared_models_focused(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        surface: Option<[&Image; 3]>,
+        camera: jstream_protocol::SceneCamera,
+    ) -> Result<Option<Image>, RenderError> {
+        let canvas = crate::model::canvas_of(target);
+        let view = camera
+            .view(canvas)
+            .ok()
+            .filter(|view| view.focus().is_some());
+        let Some(view) = view else {
+            self.paint_shared(target, models, true, surface)?;
+            return Ok(None);
+        };
+        let errors = self.errors();
+        let drawn = self.paint_shared_focused(target, models, surface, view);
+        errors.close(drawn).map(Some)
+    }
+
+    /// [`Self::draw_shared_models_focused`] once its camera has a focus, its errors not
+    /// yet collected.
+    fn paint_shared_focused(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        surface: Option<[&Image; 3]>,
+        view: jstream_protocol::CameraView,
+    ) -> Result<Image, RenderError> {
+        let (width, height) = (target.width(), target.height());
+        self.model_focus.used = Some(self.ticks);
+        let (mut colour, mut depth) = self.model_focus_layers(width, height)?;
+        let mut out = match &self.model_focus.shared {
+            Some(out) if (out.width(), out.height()) == (width, height) => out.clone(),
+            _ => {
+                let out = self.layer(width, height)?;
+                self.model_focus.shared = Some(out.clone());
+                out
+            }
+        };
+        let extent = target.extent();
+        if let Ok(extent) = jstream_media::FrameSize::new(extent.0, extent.1) {
+            for layer in [&mut colour, &mut depth, &mut out] {
+                layer.set_extent(extent);
+            }
+        }
+        // The models alone, over transparent texels the passes read as infinitely far.
+        if models.is_empty() {
+            if let Some(targets) = surface {
+                self.models.clear_surface(&self.gpu, &self.owner, targets)?;
+            }
+        } else {
+            self.paint_shared_models(&colour, models, false, surface)?;
+        }
+        // Their view depth, as a scene's is drawn: cleared, the scene depth folded in,
+        // then what that depth doesn't hold.
+        let empty = Scene {
+            canvas: jstream_media::FrameSize::new(width, height).map_err(|_| {
+                RenderError::Invalid {
+                    what: "layer",
+                    detail: "an empty target".into(),
+                }
+            })?,
+            background: crate::Color::TRANSPARENT,
+            items: &[],
+        };
+        self.draw_view_depth(&empty, &depth)?;
+        self.blend_scene_depth(&depth)?;
+        for model in models {
+            let in_scene_depth = model.opacity >= 1.0 && model.blend == BlendMode::Normal;
+            if in_scene_depth {
+                if model.draw.model.has_blended() {
+                    self.models
+                        .draw_depth(&self.gpu, &self.owner, &model.draw, &depth, true)?;
+                }
+            } else if model.opacity >= 0.5 {
+                self.models
+                    .draw_depth(&self.gpu, &self.owner, &model.draw, &depth, false)?;
+            }
+        }
+        let slot = self
+            .model_focus
+            .filter
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut focus = slot.take().unwrap_or_else(|| {
+            filter::VideoFilter::of(
+                crate::model::focus::KIND,
+                Box::new(crate::model::focus::ModelFocus::default()),
+            )
+        });
+        focus.set_depth(Some(filter::ViewDepth {
+            view: Some(view),
+            ..filter::ViewDepth::new(Arc::new(depth), view.focal_px())
+        }));
+        let drawn = self.filter_into(&mut focus, &colour, &out, FilterClock::default());
+        focus.set_depth(None);
+        *self
+            .model_focus
+            .filter
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(focus);
+        drawn.map(|()| out)
     }
 
     /// Composites `scene` over `target` without clearing it or its depth (ADR-0263).
@@ -4395,6 +4516,9 @@ struct ModelFocusRun {
     filter: std::sync::Mutex<Option<filter::VideoFilter>>,
     /// The model's colour and its view depth, drawn before the passes blur them.
     layers: Option<(Image, Image)>,
+    /// What the passes leave of a scene's shared models (ADR-0287), placed over the
+    /// scene layer after them.
+    shared: Option<Image>,
     /// [`Compositor::ticks`] when a model last drew with depth of field, `None` before
     /// one has: both above are let go [`IDLE_TICKS`] after.
     used: Option<u64>,

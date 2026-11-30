@@ -895,7 +895,7 @@ pub(crate) struct Shot {
 /// camera lets them share ([`camera_shares`]) is asked of each frame's camera.
 #[derive(Debug, Default)]
 struct SceneModels {
-    /// By item, in the pass's stacking order.
+    /// By item id. Who draws them walks the pass's layers and looks each one up here.
     models: BTreeMap<ItemId, SceneModel>,
 }
 
@@ -928,10 +928,16 @@ impl SceneModels {
 }
 
 /// Whether a scene seen through `camera` can draw its models into one shared depth: it
-/// is 3D, with no depth of field (`blur_px` above 0, or a fixed aperture), which needs
-/// an image of each model alone (ADR-0263 decision 1).
+/// is 3D. Depth of field blurs the shared models once (ADR-0287), so it doesn't stop
+/// them sharing.
 fn camera_shares(camera: Option<SceneCamera>) -> bool {
-    camera.is_some_and(|camera| camera.blur_px.get() <= 0.0 && !camera.fixed_aperture)
+    camera.is_some()
+}
+
+/// Whether `camera` has depth of field (`blur_px` above 0, or a fixed aperture), which
+/// blurs a scene's shared models once after the pass (ADR-0287).
+fn has_depth_of_field(camera: SceneCamera) -> bool {
+    camera.blur_px.get() > 0.0 || camera.fixed_aperture
 }
 
 /// The pictures a model's texture slots and `reflection` setting name, as the shot shows
@@ -8705,16 +8711,53 @@ fn render_models<'a>(
             _ => None,
         })
         .collect();
-    let drawn = match surface {
-        Some(targets) => compositor.draw_shared_models_over_with_surface(layer, &shared, targets),
-        None => compositor.draw_shared_models_over(layer, &shared),
+    // Under depth of field the models are drawn apart from the sky, blurred once, and
+    // placed flat over it before the cards (ADR-0287).
+    let drawn = if has_depth_of_field(camera) {
+        compositor.draw_shared_models_focused(layer, &shared, surface, camera)
+    } else {
+        match surface {
+            Some(targets) => {
+                compositor.draw_shared_models_over_with_surface(layer, &shared, targets)
+            }
+            None => compositor.draw_shared_models_over(layer, &shared),
+        }
+        .map(|()| None)
     };
-    if let Err(err) = drawn {
-        restore(compositor);
-        return Err(err);
-    }
-    if split < items.len()
-        && let Err(err) = compositor.render_over(&scene(size, background, &items[split..]), layer)
+    let blurred = match drawn {
+        Ok(blurred) => blurred,
+        Err(err) => {
+            restore(compositor);
+            return Err(err);
+        }
+    };
+    let over = match &blurred {
+        Some(blurred) => {
+            let mut over = Vec::with_capacity(items.len() - split + 1);
+            over.push(Item {
+                image: blurred,
+                placement: Placement::IDENTITY,
+                crop: Crop::default(),
+                opacity: 1.0,
+                blend: BlendMode::Normal,
+                visible: true,
+                camera: None,
+                depth_run: 0,
+                depth: None,
+                occludes: false,
+            });
+            over.extend_from_slice(&items[split..]);
+            over
+        }
+        None => Vec::new(),
+    };
+    let after = if blurred.is_some() {
+        &over[..]
+    } else {
+        &items[split..]
+    };
+    if !after.is_empty()
+        && let Err(err) = compositor.render_over(&scene(size, background, after), layer)
     {
         restore(compositor);
         return Err(err);
