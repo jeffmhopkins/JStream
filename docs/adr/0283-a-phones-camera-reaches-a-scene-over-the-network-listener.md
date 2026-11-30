@@ -52,9 +52,10 @@ path. So this ADR is agent tier ([R-GOV-005](../RULES.md#R-GOV-005)).
 <a id="decision"></a>
 ## Decision
 1. **A `remote_camera` source kind.** Add Source offers it as **Phone camera**. Its
-   picture is what the device sends, at the device's size. It shows nothing (transparent)
-   until a device is sending, and holds the last picture for 1 s after the device stops,
-   then goes transparent again. Its sound is the device's microphone, which plays through
+   picture is what the device sends, at the device's size, read by the render thread as
+   a capture, like a webcam's. It shows nothing until a device first sends, and keeps
+   its last picture when the device stops, as a webcam that stops does. Its sound is the
+   device's microphone, which plays through
    the mixer like any source's sound, with a strip in the Mixer. One device feeds a
    source at a time.
 2. **It rides the network listener, and nothing else listens.** The phone's page and its
@@ -72,9 +73,11 @@ path. So this ADR is agent tier ([R-GOV-005](../RULES.md#R-GOV-005)).
    link holds no secret: it works only for a paired device.
 4. **The camera page.** `GET /camera/<source id>` is a small static page built into
    `jstream-server`, like `/pair`, under the same nonce CSP. Unlike `/pair`, it is served
-   only to a request that presents a device token. A request without one is sent to
-   `/pair` with the camera link as where to go after pairing. The page holds no engine
-   data, and changes nothing until the person taps **Start**.
+   only to a request that presents a device token. A request without one gets the
+   refusal a UI path gets today, a `401` whose static page links to
+   `/pair?next=/camera/<source id>`, so the camera link is where the phone goes after
+   pairing and nothing new is answered before the token check. The page holds no engine
+   data, and changes nothing until the person taps **Start camera**.
 5. **The QR code pairs the phone the first time.** The source's properties show the link
    and its QR code. Pairing a new phone is the existing pairing, started from there:
    **Pair a phone** calls `pairing.start` and shows a QR code for
@@ -102,14 +105,15 @@ path. So this ADR is agent tier ([R-GOV-005](../RULES.md#R-GOV-005)).
    one's channel with a reason, and that page says so. Closing the connection detaches.
 8. **Latency over completeness.** The page drops video frames while its WebSocket holds
    more than about 100 ms of unsent data, and its next frame is a keyframe. The engine
-   shows the newest decoded picture, with no video buffer. Sound plays out with a short
-   lead (40 ms by default, a setting), and the playout drops or repeats a little to hold
-   it. The engine asks for a keyframe (`camera.keyframe` event) when it can't decode.
-9. **The OS decodes.** H.264 goes through `Codecs::video_decoder`, whose config now says
-   the stream was received, not encoded by the engine. Windows decodes it with Media
-   Foundation, macOS with VideoToolbox, and Linux with VA-API only, never OpenH264
-   (ADR-0140) or FFmpeg (ADR-0072). Where no decoder can, the source reports a missing
-   component that names what to install.
+   shows the newest decoded picture, with no video buffer. Sound is stamped on the media
+   clock as it arrives and goes to its mixer input as a browser page's sound does, so the
+   mixer's own drift handling holds it in time. The engine asks for a keyframe (a
+   `camera.keyframe` event) when it can't decode.
+9. **The OS decodes.** H.264 goes through a new `Codecs::received_video_decoder`, for
+   video the engine didn't encode. Windows decodes it with Media Foundation and macOS
+   with VideoToolbox, through their `video_decoder`. Linux decodes it with VA-API only,
+   never OpenH264 (ADR-0140) or FFmpeg (ADR-0072); until that is built, Linux refuses it
+   and the source says so.
 10. **Protocol.** The kind, `camera.attach`, the two stream kinds and `camera.keyframe`
     are a protocol version bump, landed as [waves › Protocol versions](../runbooks/waves.md#protocol)
     says.
