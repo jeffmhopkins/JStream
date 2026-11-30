@@ -354,7 +354,7 @@ struct GpuPrimitive {
     /// The box of its vertices, in the model's space.
     bounds: SolidBounds,
     /// Its own pose bind group, when its morph targets are blended in by its rig's
-    /// weights as a clip plays (ADR-0286): the model's palette and its deltas. `None`
+    /// weights as a clip plays (ADR-0278): the model's palette and its deltas. `None`
     /// draws with the model's.
     pose: Option<wgpu::BindGroup>,
 }
@@ -1212,7 +1212,7 @@ pub(crate) struct ModelRuntime {
     /// The palette of a model without a rig: one identity, which no vertex weighs, and
     /// no morph targets.
     rest_pose: wgpu::BindGroup,
-    /// A morph buffer of no targets (ADR-0286), which every pose bind group of a
+    /// A morph buffer of no targets (ADR-0278), which every pose bind group of a
     /// primitive without its own binds.
     no_morph: wgpu::Buffer,
     /// The frame bind group with the shadow maps and environment picture of the last
@@ -1388,7 +1388,7 @@ impl ModelRuntime {
             },
             count: None,
         };
-        // The palette, then a primitive's morph deltas (ADR-0286).
+        // The palette, then a primitive's morph deltas (ADR-0278).
         let pose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jstream-render-model-pose"),
             entries: &[storage(0, 64), storage(1, 16)],
@@ -1931,7 +1931,7 @@ impl UploadKit {
 
 impl UploadKit {
     /// The pose bind group of primitive `p` of `model` whose morph targets its rig's
-    /// weights blend in (ADR-0286): the model's palette `pose` and a buffer of its
+    /// weights blend in (ADR-0278): the model's palette `pose` and a buffer of its
     /// deltas, after a header of its target count, its vertex count and where its
     /// weights start in the palette. `None` for a primitive with no such targets.
     fn morph_bind(
@@ -1983,7 +1983,7 @@ impl UploadKit {
     }
 }
 
-/// The bytes a primitive's morph buffer takes (ADR-0286): a header, then three `vec4`s
+/// The bytes a primitive's morph buffer takes (ADR-0278): a header, then three `vec4`s
 /// for each vertex of each target.
 fn morph_bytes(morph: &jstream_media::model::Morph) -> u64 {
     16 + morph.deltas.len() as u64 * jstream_media::model::MORPH_DELTA_BYTES
