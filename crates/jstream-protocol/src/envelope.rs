@@ -258,6 +258,10 @@ pub enum ActionResult {
         channel: u32,
         /// What to capture and encode.
         format: crate::CameraFormat,
+        /// The source's `camera_controls` setting (0.215, ADR-0289): control name to an
+        /// integer or `"auto"`, for the device to set as it starts. Empty sets none.
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        controls: serde_json::Map<String, serde_json::Value>,
     },
     /// The answer to `youtube.sign_in`.
     #[serde(rename = "youtube.sign_in")]

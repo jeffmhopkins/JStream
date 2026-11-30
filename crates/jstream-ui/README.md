@@ -1039,7 +1039,13 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   clicked; focusing a control asks again too. The rows are keyed on each control's identity
   (`control_identity`: everything but the value and auto state the device reports, which
   each row reads from the latest list), so a re-list after a set redraws none and a
-  slider keeps its focus; only another device or another set of controls does. A `looks`
+  slider keeps its focus; only another device or another set of controls does. A
+  `remote_camera_controls` (a Phone camera's `camera_controls`, protocol 0.215,
+  ADR-0289) has the same rows for the controls the phone feeding the source reports:
+  the field reads `camera.controls` as it opens, and the store keeps each
+  `camera.controls_changed` (`Studio::phone_controls`), so the rows follow the phone as
+  it flips cameras. While no phone sends, it says that controls show here while one
+  does. A `looks`
   (a `grid`'s, protocol 0.156) is a table drawn by `looks.rs` (`looks_input`): a row per
   state, with its text, an "Own" box for the cell's own colour or a colour picker, its
   brightness and its blink rate, a remove button, "Add a state" and "Clip launcher

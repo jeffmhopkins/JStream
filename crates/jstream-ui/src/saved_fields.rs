@@ -22,7 +22,7 @@ const SHOWN: &[(&str, &str, &str)] = &[
         "Action",
         "Every action a key, trigger, cue or show runs reads as words (bindings::describe, Triggers tab, Automation tab)",
         "[agent.approve] [agent.forget] [audio.reset_loudness] [bus.mute] \
-         [camera.attach] [camera.detach] [channel.nudge] [channel.set_value] [channel.switch] [clock.hold] \
+         [camera.attach] [camera.detach] [camera.report_controls] [channel.nudge] [channel.set_value] [channel.switch] [clock.hold] \
          [clock.release] [clock.step] [codec.delete] [codec.download] \
          [collection.new] [collection.open] [collection.save_as] \
          [device.revoke] [effect.enable] [item.hide] [item.show] [item.toggle] \

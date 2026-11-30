@@ -1238,6 +1238,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   source its H.264 pictures and 48 kHz PCM sound as `camera_video` and `camera_audio`
   frames of the same layout (`Control::send_binary`), which the engine decodes with the
   OS decoder; `camera.keyframe` asks it for a keyframe and `camera.detached` ends it.
+  The device reports its camera's controls, and follows the source's `camera_controls`
+  setting through `camera.apply_controls`
+  ([ADR-0289](adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
 - **Schema:** the JSON Schema is generated from the Rust types, and its snapshot is
   the API review ([R-TEST-002](RULES.md#R-TEST-002)).
 - **Transport:** the `Control` trait is implemented in-process by core

@@ -515,6 +515,32 @@ pub enum Event {
         /// Why it ended, for a person to read.
         reason: String,
     },
+    /// The camera controls a `remote_camera` source's device offers changed (0.215,
+    /// ADR-0289): it reported them with `camera.report_controls`, or its feed ended and
+    /// they went (`controls` is then empty). A client that shows them uses `controls`,
+    /// which is what `camera.controls` now answers. Runtime state, so no `rev`.
+    #[serde(rename = "camera.controls_changed")]
+    CameraControlsChanged {
+        /// The source.
+        source_id: crate::SourceId,
+        /// The controls the device offers now.
+        controls: Vec<crate::CameraControlInfo>,
+    },
+    /// What a `remote_camera` source's `camera_controls` setting asks of the device that
+    /// feeds `channel` (0.215, ADR-0289): sent when the setting changes while a device
+    /// feeds the source. The device sets each control named, by hand or, for
+    /// `"auto"`, to its own automatic mode, and leaves the others as they are; every
+    /// other client ignores it. `camera.attach`'s answer carries the setting a feed
+    /// starts with. Runtime state, so no `rev`.
+    #[serde(rename = "camera.apply_controls")]
+    CameraApplyControls {
+        /// The source.
+        source_id: crate::SourceId,
+        /// The feed's channel, as `camera.attach` gave it.
+        channel: u32,
+        /// The whole setting: control name to an integer or `"auto"`.
+        controls: serde_json::Map<String, serde_json::Value>,
+    },
     /// An event this version of the protocol doesn't know. Never sent; produced only when
     /// parsing an event from a newer server.
     #[serde(other)]
@@ -560,6 +586,8 @@ impl Event {
             Event::CastDevicesChanged {} => Some("cast.devices_changed"),
             Event::CameraKeyframe { .. } => Some("camera.keyframe"),
             Event::CameraDetached { .. } => Some("camera.detached"),
+            Event::CameraControlsChanged { .. } => Some("camera.controls_changed"),
+            Event::CameraApplyControls { .. } => Some("camera.apply_controls"),
             Event::Unknown => None,
         }
     }
