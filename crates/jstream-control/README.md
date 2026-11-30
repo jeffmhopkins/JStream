@@ -143,7 +143,8 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
     separator or be a root) in `output.create` (`jstream-graph`'s platform-independent rule and
     reasons), and in `output.set_path`, by the output's own kind's rules, which refuses any output but a recording,
     `output.set_target` on a recording or virtual-camera output (the mock
-    accepts a `virtual_cam` output, as the engine does), and an `unknown` output kind,
+    accepts a `virtual_cam` output, as the engine does), a `cast` output's empty device ID, or a device ID
+    or name over `MAX_CAST_TEXT` bytes or with a control character, and an `unknown` output kind,
     RTMP target or container;
   - encoder profiles: `EncoderProfile::problem`'s ranges in `encoder.create` and
     `encoder.update`, deleting a profile an output uses, and `output.set_encoder`
@@ -300,7 +301,8 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   don't report it and `output.set_key` answers `not_found` for it. It runs no
   encoders and writes no files, so `output.status` reports no encoder session, zero
   sessions and no `recording_file` or `recordings_folder`; its
-  `cleartext` follows the output's kind by the engine's rule;
+  `cleartext` follows the output's kind by the engine's rule (a key sent in the clear,
+  or a cast's media);
 - the pairing calls (`pairing.start`, `pairing.answer`, `device.list`, `device.revoke`) answered with
   `unsupported`, as the in-process engine answers them: only a server in front of a
   session serves them
@@ -443,6 +445,9 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   (-11 to -2, auto on); a `camera_controls` setting is stored and sets nothing;
 - `jtunnel.senders`, answered `on: false` with no senders: the mock runs no JTunnel
   receiver, so it never sends `jtunnel.senders_changed`;
+- `cast.devices`, answered `scanning: false` with one made-up device, "Living Room TV"
+  (a `Chromecast`, ID `mock-cast-device`): the mock sends no mDNS query, so it never
+  sends `cast.devices_changed`, and a cast output's start plays nothing;
 - `font.list`, answered with `MOCK_FONTS`, two made-up fonts of one family ("Mock Sans"
   Bold and Regular) whose files don't exist;
 - `source.sizes`, answered with every source and no size, depth or `duration_ms`,

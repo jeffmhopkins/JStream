@@ -2916,6 +2916,7 @@ dependencies = [
  "jstream-anim",
  "jstream-audio",
  "jstream-browser",
+ "jstream-cast",
  "jstream-control",
  "jstream-crash",
  "jstream-effects",

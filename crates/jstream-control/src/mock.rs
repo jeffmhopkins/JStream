@@ -1787,7 +1787,9 @@ impl State {
                         .collection
                         .outputs
                         .get(&output_id)
-                        .is_some_and(OutputKind::sends_key_in_cleartext),
+                        .is_some_and(|kind| {
+                            kind.sends_key_in_cleartext() || kind.sends_media_in_cleartext()
+                        }),
                     output_id,
                     state,
                     encoder: None,
@@ -1948,7 +1950,18 @@ impl State {
                 on: false,
                 senders: Vec::new(),
             },
-            // Nor any live data, which only the receiver fills (ADR-0171).
+            // One made-up Cast device, so a client's device picker has something to
+            // show; the mock sends no mDNS query (ADR-0281).
+            Query::CastDevices => QueryResult::CastDevices {
+                scanning: false,
+                devices: vec![jstream_protocol::CastDeviceInfo {
+                    id: "mock-cast-device".into(),
+                    remote_name: "Living Room TV".into(),
+                    remote_model: "Chromecast".into(),
+                    address: "192.168.1.40:8009".into(),
+                }],
+            },
+            // No live data either, which only the JTunnel receiver fills (ADR-0171).
             Query::DataList => QueryResult::DataList { inputs: Vec::new() },
             Query::MidiLastControls => QueryResult::MidiLastControls {
                 controls: self.midi_controls.clone(),
@@ -2893,6 +2906,30 @@ impl Collection {
                         folder,
                     } => check_record(path, *container, *folder, at)?,
                     OutputKind::VirtualCam => {}
+                    OutputKind::Cast {
+                        device_id,
+                        remote_device_name,
+                    } => {
+                        let limit = jstream_protocol::MAX_CAST_TEXT;
+                        for (field, text) in [
+                            ("kind.device_id", device_id),
+                            ("kind.remote_device_name", remote_device_name),
+                        ] {
+                            if text.len() > limit {
+                                return Err(invalid(
+                                    at,
+                                    field,
+                                    format!("is longer than {limit} bytes"),
+                                ));
+                            }
+                            if text.chars().any(char::is_control) {
+                                return Err(invalid(at, field, "has a control character"));
+                            }
+                        }
+                        if device_id.is_empty() {
+                            return Err(invalid(at, "kind.device_id", "is empty"));
+                        }
+                    }
                     OutputKind::Unknown => {
                         return Err(invalid(
                             at,
@@ -7171,6 +7208,32 @@ mod tests {
             };
             assert_eq!(cleartext, want, "{url}");
         }
+    }
+
+    /// A cast reports `cleartext` too, as the engine does: its media crosses the LAN in
+    /// the clear (ADR-0281).
+    #[test]
+    fn output_status_reports_a_cast_as_cleartext() {
+        let engine = MockEngine::new();
+        let control = connected(&engine);
+        let create = Batch::single(Edit::OutputCreate {
+            output_id: OutputId::new("tv"),
+            kind: OutputKind::Cast {
+                device_id: "mock-cast-device".into(),
+                remote_device_name: "Living Room TV".into(),
+            },
+        });
+        batch(&*control, create).expect("created");
+        let status = query(
+            &*control,
+            Query::OutputStatus {
+                output_id: OutputId::new("tv"),
+            },
+        );
+        let Ok(QueryResult::OutputStatus { cleartext, .. }) = status else {
+            panic!("{status:?}");
+        };
+        assert!(cleartext);
     }
 
     /// A configured output gets a runtime state, as in the engine: it starts `stopped`,

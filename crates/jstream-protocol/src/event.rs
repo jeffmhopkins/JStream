@@ -476,6 +476,11 @@ pub enum Event {
     /// so no `rev`. A client that shows them reads `jtunnel.senders` again.
     #[serde(rename = "jtunnel.senders_changed")]
     JtunnelSendersChanged {},
+    /// A scan for Google Cast devices ended (0.206, ADR-0282), so `cast.devices` lists
+    /// what it found. Runtime state, so no `rev`. A client that shows them reads
+    /// `cast.devices` again.
+    #[serde(rename = "cast.devices_changed")]
+    CastDevicesChanged {},
     /// An event this version of the protocol doesn't know. Never sent; produced only when
     /// parsing an event from a newer server.
     #[serde(other)]
@@ -517,6 +522,7 @@ impl Event {
             Event::PairingAsked { .. } => Some("pairing.asked"),
             Event::PairingAskEnded { .. } => Some("pairing.ask_ended"),
             Event::JtunnelSendersChanged {} => Some("jtunnel.senders_changed"),
+            Event::CastDevicesChanged {} => Some("cast.devices_changed"),
             Event::Unknown => None,
         }
     }

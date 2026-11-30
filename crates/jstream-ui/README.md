@@ -346,7 +346,7 @@ Contents ([Design](#design) explains the choices):
   (the pipeline's health and Start all in its header, then a flat row for the program
   output and for each output with its state dot and words, Start or Stop, FX funnel and ⋯ menu, and a
   running one's stats line; Duplicate; each output's settings dialog, which creates or
-  edits a stream, recording or virtual camera and its stream key, applies nothing until
+  edits a stream, recording, virtual camera or cast (its device picked from `cast.devices`) and its stream key, applies nothing until
   Save and follows another client's changes to untouched fields, whose drafts,
   edits, copies and Start all are tested natively; and the delete confirmation);
   `encoders.rs`: `Profiles`, its encoder profile and video mix list and editor, in the

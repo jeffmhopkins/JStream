@@ -17,7 +17,7 @@ use std::fmt;
 /// What an output is and where it sends. Serialized with an internal `type` tag.
 ///
 /// RTMP(S) to a generic URL or a YouTube broadcast, recording into a folder or to a
-/// file, and the virtual camera are configurable so far.
+/// file, the virtual camera and a Google Cast device are configurable so far.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
@@ -75,6 +75,24 @@ pub enum OutputKind {
     /// when the camera is not registered on the machine, or when it can't offer that
     /// size (the Windows camera offers only 1920×1080, the default canvas).
     VirtualCam,
+    /// The program played on a Google Cast device on the local network, such as a
+    /// Chromecast or a TV with Cast built in (since 0.206, ADR-0282). The engine finds the
+    /// device on mDNS at each start, launches Cast's Default Media Receiver on it and
+    /// serves it the program as live HLS over plain HTTP, which the device fetches itself
+    /// (ADR-0281); the picture shows a few seconds late. No stream key. `output.start`
+    /// fails with `action_failed` when no device with `device_id` answers within 3 s, when
+    /// the device can't be reached or refuses the receiver, or when the output's encoder
+    /// profile isn't H.264. `cast.devices` lists the devices to pick from.
+    Cast {
+        /// The device's ID, as its mDNS answer gives it (`cast.devices`' `id`). It stays
+        /// the same when the device's address or name changes. At most 128 bytes, not
+        /// empty.
+        device_id: String,
+        /// The name the device had when it was picked, to show until it is found again:
+        /// third-party text from the LAN. At most 128 bytes; may be empty.
+        #[serde(default)]
+        remote_device_name: String,
+    },
     /// A kind this version of the protocol doesn't know. Never sent; produced only when
     /// parsing a kind from a newer server, so a client from 0.9 on can still read
     /// `output.list` and `state.get` when a later kind is configured. The engine
@@ -123,6 +141,36 @@ impl OutputKind {
             _ => false,
         }
     }
+}
+
+impl OutputKind {
+    /// Whether this output sends the program across the network unencrypted, which a
+    /// client warns about with [`OutputKind::sends_key_in_cleartext`]'s warning: a cast
+    /// output, whose device fetches the stream over plain HTTP (ADR-0281). `output.status`
+    /// reports either as `cleartext`.
+    #[must_use]
+    pub fn sends_media_in_cleartext(&self) -> bool {
+        matches!(self, Self::Cast { .. })
+    }
+}
+
+/// The most bytes a cast output's `device_id` or `remote_device_name` may hold.
+pub const MAX_CAST_TEXT: usize = 128;
+
+/// A Google Cast device that answered the engine's mDNS query (`cast.devices`, since
+/// 0.206, ADR-0282). Listing it trusts it with nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CastDeviceInfo {
+    /// The device's ID, which a cast output's `device_id` names: from its mDNS answer.
+    pub id: String,
+    /// The name the person gave the device: third-party text from the LAN.
+    pub remote_name: String,
+    /// The device's model, such as `Chromecast`: third-party text from the LAN, empty
+    /// when it doesn't say.
+    #[serde(default)]
+    pub remote_model: String,
+    /// Where it answered from, as `192.168.1.40:8009`.
+    pub address: String,
 }
 
 /// [`OutputKind::sends_key_in_cleartext`] for a generic RTMP(S) server URL. The engine's

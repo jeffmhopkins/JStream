@@ -5369,3 +5369,51 @@ fn a_stinger_preset_blocks_deleting_its_scene_and_the_plan_clears_it() {
         .expect("undo applies");
     assert_eq!(graph.state(), before.state());
 }
+
+fn cast_create(id: &str, device_id: &str, name: &str) -> Edit {
+    Edit::OutputCreate {
+        output_id: OutputId::new(id),
+        kind: OutputKind::Cast {
+            device_id: device_id.into(),
+            remote_device_name: name.into(),
+        },
+    }
+}
+
+#[test]
+fn a_cast_output_names_its_device_within_bounds() {
+    let mut g = graph();
+    apply_ok(
+        &mut g,
+        vec![cast_create("tv", "4f1e9c2a7b3d", "Living Room TV")],
+    );
+    let output = g.state().output(&OutputId::new("tv")).unwrap();
+    assert!(output.has_audio());
+    apply_ok(&mut g, vec![cast_create("tv2", "abc", "")]);
+    let long = "x".repeat(jstream_protocol::MAX_CAST_TEXT + 1);
+    for (edit, field) in [
+        (cast_create("a", "", "TV"), "edits.0.kind.device_id"),
+        (cast_create("b", &long, "TV"), "edits.0.kind.device_id"),
+        (
+            cast_create("c", "id", &long),
+            "edits.0.kind.remote_device_name",
+        ),
+        (cast_create("d", "id\n", "TV"), "edits.0.kind.device_id"),
+        (
+            cast_create("e", "id", "TV\u{7}"),
+            "edits.0.kind.remote_device_name",
+        ),
+    ] {
+        let (got, _) = invalid_reason(apply_err(&mut g, vec![edit]));
+        assert_eq!(got, field);
+    }
+    // A cast output has no RTMP target.
+    let err = apply_err(
+        &mut g,
+        vec![Edit::OutputSetTarget {
+            output_id: OutputId::new("tv"),
+            target: target("rtmp://example.com/app"),
+        }],
+    );
+    assert_eq!(invalid_reason(err).0, "edits.0.output_id");
+}

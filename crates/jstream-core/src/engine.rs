@@ -171,6 +171,9 @@ struct Shared {
     /// Where the engine's time goes, for `profile.get` (ADR-0103). Its locks are its
     /// own; only its source meters and plan totals are taken under the collection lock.
     profile: Profiler,
+    /// The Cast devices the latest scan found, and how to scan and open a cast
+    /// (ADR-0282). Its locks are its own.
+    casting: Arc<crate::cast::Casting>,
     /// What raises the render and mixer threads as each stage starts (ADR-0117 §8), once
     /// the host sets it. Its lock is its own, taken only as a stage launches.
     priority: Mutex<Option<Arc<dyn ThreadPriority>>>,
@@ -264,6 +267,7 @@ impl Default for Engine {
                     load: LoadMeter::default(),
                     output_meters: Arc::default(),
                     profile,
+                    casting: Arc::new(crate::cast::Casting::new()),
                     priority: Mutex::new(None),
                     #[cfg(feature = "wasm-plugins")]
                     automation: crate::plugins::automation::Registry::default(),
@@ -1756,6 +1760,28 @@ impl Engine {
         wanted.jtunnel_receiver().map(|receiver| receiver.stats())
     }
 
+    /// `cast.devices`: the Cast devices the latest scan found, starting one when due;
+    /// `cast.devices_changed` goes out when it ends (ADR-0282).
+    fn cast_devices(&self) -> QueryResult {
+        let shared = Arc::downgrade(&self.shared);
+        self.shared.casting.devices(move || {
+            let Some(shared) = shared.upgrade() else {
+                return;
+            };
+            let mut wake = Vec::new();
+            lock(&shared.state)
+                .subscribers
+                .emit(&Event::CastDevicesChanged {}, &mut wake);
+            wake_all(wake);
+        })
+    }
+
+    /// Replaces the Cast scan and opener with fakes.
+    #[cfg(test)]
+    pub(crate) fn replace_casting(&self, scan: crate::cast::ScanFn, open: crate::cast::OpenFn) {
+        self.shared.casting.replace(scan, open);
+    }
+
     /// `jtunnel.senders`: the senders heard on the LAN, while the receiver is on.
     fn jtunnel_senders(&self) -> QueryResult {
         let wanted = lock(&self.shared.state).audio.wanted();
@@ -2664,6 +2690,13 @@ impl Engine {
         {
             Ok(CallResult::Query {
                 result: self.jtunnel_senders(),
+            })
+        } else if let Call::Query {
+            query: Query::CastDevices,
+        } = &call
+        {
+            Ok(CallResult::Query {
+                result: self.cast_devices(),
             })
         } else if let Call::Query { query } = &call
             && let Some(result) = self.data_query(query)
@@ -3594,6 +3627,19 @@ impl Engine {
                         Err(reason) => return Err(ProtocolError::ActionFailed { reason }),
                     }
                 }
+                (Some(OwnTarget::Cast(device_id)), _, _) => {
+                    // Cast devices differ in what else they decode (ADR-0282 §3).
+                    if key.2.video.codec != jstream_protocol::VideoCodec::H264 {
+                        return Err(ProtocolError::ActionFailed {
+                            reason: "a cast plays H.264 only: pick an H.264 encoder profile"
+                                .into(),
+                        });
+                    }
+                    Target::Cast {
+                        device_id,
+                        open: self.shared.casting.opener(),
+                    }
+                }
                 (Some(OwnTarget::Vcam(canvas)), _, _) => {
                     let sink = lock(&host.vcam).take();
                     let Some(sink) = sink else {
@@ -4466,13 +4512,20 @@ impl Drop for SettleOnDrop<'_> {
 /// output with no mix, or one the host declared, gets the program at the program
 /// stage's size and base rate; one with no profile the engine's default, or a recording
 /// with none `fallback`, the last recording's encoding (ADR-0262).
-fn encode_key(graph: &Graph, output_id: &OutputId, fallback: EncoderProfile) -> EncodeKey {
+pub(crate) fn encode_key(
+    graph: &Graph,
+    output_id: &OutputId,
+    fallback: EncoderProfile,
+) -> EncodeKey {
     let state = graph.state();
     let output = state.output(output_id);
     let profile_id = output.and_then(|output| output.encoder_profile()).cloned();
     let recording = output.is_some_and(|output| matches!(output.kind(), OutputKind::Record { .. }));
+    let casting = output.is_some_and(|output| matches!(output.kind(), OutputKind::Cast { .. }));
     let profile = if recording && profile_id.is_none() {
         fallback
+    } else if casting && profile_id.is_none() {
+        crate::cast::DEFAULT_PROFILE
     } else {
         state
             .encoding_of(output_id)
@@ -4519,6 +4572,8 @@ enum OwnTarget {
     RecordInto(String),
     /// The virtual camera, at the canvas size.
     Vcam(FrameSize),
+    /// A cast to the device with this ID (ADR-0282).
+    Cast(String),
 }
 
 /// The collection's canvas, width and height.
@@ -4542,6 +4597,7 @@ fn own_target(graph: &Graph, output_id: &OutputId) -> Option<OwnTarget> {
             container: RecordContainer::Mp4,
             folder: true,
         } => Some(OwnTarget::RecordInto(path.clone())),
+        OutputKind::Cast { device_id, .. } => Some(OwnTarget::Cast(device_id.clone())),
         OutputKind::VirtualCam => {
             let canvas = graph.state().canvas();
             // The graph keeps both sides above zero, so this always succeeds.
@@ -4574,6 +4630,11 @@ enum Target {
     /// A folder recording (ADR-0262): a new file in this folder, named when it opens.
     RecordInto(PathBuf),
     Vcam(VcamOut, FrameSize),
+    /// A cast: the device is found and the cast opened when it opens.
+    Cast {
+        device_id: String,
+        open: crate::cast::OpenFn,
+    },
     /// A `youtube` output: the ingest is read from the Live API when it opens.
     YouTube {
         broadcast_id: String,
@@ -4627,6 +4688,8 @@ impl Target {
                 Ok((Opened::Muxed(Destination::Record(path)), None))
             }
             Target::Vcam(vcam, canvas) => Ok((Opened::Vcam(vcam, canvas), None)),
+            Target::Cast { device_id, open } => open(&device_id, "JStream")
+                .map(|dest| (Opened::Muxed(Destination::Cast(dest)), None)),
             Target::YouTube {
                 broadcast_id,
                 youtube,
@@ -6885,11 +6948,10 @@ impl State {
                     encoder: None,
                     encoder_sessions: 0,
                     hardware_sessions: 0,
-                    cleartext: self
-                        .graph
-                        .state()
-                        .output(output_id)
-                        .is_some_and(|output| output.kind().sends_key_in_cleartext()),
+                    cleartext: self.graph.state().output(output_id).is_some_and(|output| {
+                        output.kind().sends_key_in_cleartext()
+                            || output.kind().sends_media_in_cleartext()
+                    }),
                     recording_file: None,
                     recordings_folder: None,
                 },

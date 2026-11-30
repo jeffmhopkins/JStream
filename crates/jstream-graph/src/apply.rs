@@ -1087,6 +1087,10 @@ pub(crate) fn apply_edit(
                     check_record(path, *container, *folder, at)?;
                 }
                 OutputKind::VirtualCam => {}
+                OutputKind::Cast {
+                    device_id,
+                    remote_device_name,
+                } => check_cast(device_id, remote_device_name, at)?,
                 OutputKind::Unknown => {
                     return Err(invalid(
                         at,
@@ -1299,6 +1303,30 @@ fn check_target(target: &RtmpTarget, at: usize, name: &str) -> Result<(), Protoc
         )),
         _ => Err(unsupported(at, name, "this RTMP target")),
     }
+}
+
+/// Checks a cast output's device ID and name: the ID not empty, both at most
+/// `MAX_CAST_TEXT` bytes and free of control characters.
+fn check_cast(device_id: &str, name: &str, at: usize) -> Result<(), ProtocolError> {
+    for (field, text, may_be_empty) in [
+        ("kind.device_id", device_id, false),
+        ("kind.remote_device_name", name, true),
+    ] {
+        if text.is_empty() && !may_be_empty {
+            return Err(invalid(at, field, "is empty"));
+        }
+        if text.len() > jstream_protocol::MAX_CAST_TEXT {
+            return Err(invalid(
+                at,
+                field,
+                format!("is longer than {} bytes", jstream_protocol::MAX_CAST_TEXT),
+            ));
+        }
+        if text.chars().any(char::is_control) {
+            return Err(invalid(at, field, "has a control character"));
+        }
+    }
+    Ok(())
 }
 
 /// Checks a recording output's path and container.
