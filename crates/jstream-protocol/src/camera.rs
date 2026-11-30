@@ -1,5 +1,5 @@
 //! A device's camera feeding a `remote_camera` source over its protocol connection
-//! (0.211, [ADR-0283](../../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+//! (0.212, [ADR-0283](../../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
 //!
 //! A page on a paired device sends `camera.attach`, gets a channel and a
 //! [`CameraFormat`], and sends its pictures and sound as binary frames of the

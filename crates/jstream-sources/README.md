@@ -499,7 +499,13 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`full`, the default, `2048`, `1024` or `512`; not live, so a change loads the file
   again): halved, each texel the mean of four, until it fits
   (`a_texture_past_the_side_asked_is_halved_until_it_fits`,
-  `a_model_past_the_limits_set_is_refused`). `color` (multiplying a file's own), `metallic`, `roughness`,
+  `a_model_past_the_limits_set_is_refused`). With `compress_textures` on (the default,
+  [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)) each
+  texture is then block compressed, once, on the loading thread: a normal map as BC5,
+  a base colour, emissive, metallic-roughness or occlusion texture as BC1, or BC3 with
+  alpha. The memory limit counts the compressed bytes, so a model is halved to fit only
+  when its compressed textures don't (`compressed_textures_count_as_their_blocks`). One
+  image a material reads as two kinds (a normal map and colour) is two textures. `color` (multiplying a file's own), `metallic`, `roughness`,
   `double_sided` (the last three for a shape only), `lighting` (`studio`, `unlit`,
   or `scene`, lit by the `light` sources of its 3D scene), and `casts_shadows` and
   `receives_shadows` (both default on,

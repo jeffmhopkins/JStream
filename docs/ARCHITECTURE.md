@@ -877,7 +877,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   size), and since 0.209 a post-process pass over them
   ([ADR-0265](adr/0265-post-process-anti-aliasing-of-3d-models.md)) or a temporal one
   with its history
-  ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
+  ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)),
+  and since 0.211 whether a model's textures are block compressed as it loads
+  ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store` and `ptz.focus` move the physical heads the host lists by name, and the
@@ -1222,7 +1224,7 @@ The wire format, versioning, error codes and compatibility policy are designed i
   (LUFS). Loudness is computed only for the master bus and for subscribed buses and
   sources. Integrated loudness is reset by the action `audio.reset_loudness`. A
   snapshot is the `video.snapshot` query's PNG, in the JSON result, not a binary frame.
-  The one stream the other way is a phone's camera (0.211,
+  The one stream the other way is a phone's camera (0.212,
   [ADR-0283](adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
   after `camera.attach` gives it a channel, a paired device sends a `remote_camera`
   source its H.264 pictures and 48 kHz PCM sound as `camera_video` and `camera_audio`

@@ -710,6 +710,13 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "model_compress_textures": {
+              "description": "Whether a 3D model's textures are block compressed as it loads, or left out to\nkeep it (since 0.211).",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "model_max_mib": {
               "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.207).",
               "format": "uint32",
@@ -2314,7 +2321,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "The answer to `camera.attach` (0.211, ADR-0283): the channel to send the\ndevice's frames on, and what the source asks the device to send.",
+          "description": "The answer to `camera.attach` (0.212, ADR-0283): the channel to send the\ndevice's frames on, and what the source asks the device to send.",
           "properties": {
             "channel": {
               "description": "The channel, for the binary frames' header.",
@@ -9542,7 +9549,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `remote_camera` source's feed should send a keyframe next (0.211, ADR-0283):\nthe engine couldn't decode what it got, or its first picture is still to come.\nThe device that feeds `channel` encodes its next picture as a keyframe; every\nother client ignores it. Runtime state, so no `rev`.",
+          "description": "A `remote_camera` source's feed should send a keyframe next (0.212, ADR-0283):\nthe engine couldn't decode what it got, or its first picture is still to come.\nThe device that feeds `channel` encodes its next picture as a keyframe; every\nother client ignores it. Runtime state, so no `rev`.",
           "properties": {
             "channel": {
               "description": "The feed's channel, as `camera.attach` gave it.",
@@ -9567,7 +9574,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `remote_camera` source's feed ended (0.211, ADR-0283): another session took\nit over, the session detached, or the source was deleted. The device that fed\n`channel` stops sending and says why. Runtime state, so no `rev`.",
+          "description": "A `remote_camera` source's feed ended (0.212, ADR-0283): another session took\nit over, the session detached, or the source was deleted. The device that fed\n`channel` stops sending and says why. Runtime state, so no `rev`.",
           "properties": {
             "channel": {
               "description": "The feed's channel, as `camera.attach` gave it.",
@@ -17904,6 +17911,11 @@ source: crates/jstream-protocol/src/fixtures.rs
           "minimum": 0,
           "type": "integer"
         },
+        "model_compress_textures": {
+          "default": true,
+          "description": "Whether a 3D model's textures are block compressed as its file is loaded (since\n0.211, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as\nBC5, a quarter to an eighth of the memory, which is what\n[`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,\nevery texel as the file has it, at up to eight times the memory. A GPU that\nsamples no BC texture is given them decoded either way. Absent means `true`.",
+          "type": "boolean"
+        },
         "model_max_mib": {
           "default": 512,
           "description": "The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex\nand index data and its textures with their mips (since 0.207). One of\n[`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model whose\ntextures take it past this loads with its largest textures halved until it fits;\none past it without them, or past the triangle or texture count, doesn't load, and\nits source says which.",
@@ -21705,5 +21717,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.211"
+  "title": "JStream protocol 0.212"
 }

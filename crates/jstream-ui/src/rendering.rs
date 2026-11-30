@@ -7,7 +7,8 @@
 //! reflections' switch and the steps their rays take (decision 4), and since 0.178 how
 //! many pixels 3D models are drawn with (ADR-0197), and since 0.196 the samples their
 //! edges are anti-aliased with (ADR-0242), and since 0.207 the limits a 3D model loaded
-//! from a file is held to ([`Limit`]). An engine older than
+//! from a file is held to ([`Limit`]), and since 0.211 whether its textures are
+//! compressed ([`compress_textures`], ADR-0269). An engine older than
 //! the version that added one reports it as on (screen-space reflections as off,
 //! ADR-0185), at the largest size or the fewest steps (models as Automatic, where it
 //! draws them in full), and changing it does nothing there. An engine older than 0.147 reports no switches,
@@ -301,6 +302,15 @@ impl Limit {
     }
 }
 
+/// The change that turns compressing a 3D model's textures as it loads on or off (since
+/// 0.211, ADR-0269) and leaves the rest.
+pub fn compress_textures(on: bool) -> RenderFeaturesChange {
+    RenderFeaturesChange {
+        model_compress_textures: Some(on),
+        ..RenderFeaturesChange::default()
+    }
+}
+
 /// The change that sets the post-process anti-aliasing 3D models are smoothed with and
 /// leaves the switches (ADR-0265).
 pub fn model_post_antialiasing(post: PostAntialiasing) -> RenderFeaturesChange {
@@ -573,6 +583,24 @@ pub fn RenderingSettings() -> impl IntoView {
             }
         });
     };
+    let compress = move |on: bool| {
+        if features.get_untracked().is_none() {
+            return;
+        }
+        let change = compress_textures(on);
+        features.update(|now| *now = now.map(|now| now.with(&change)));
+        error.set(None);
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        spawn_local(async move {
+            if let Err(message) = set(&*control, change).await {
+                let back = compress_textures(!on);
+                features.try_update(|now| *now = now.map(|now| now.with(&back)));
+                error.try_set(Some(message));
+            }
+        });
+    };
     let limit = move |limit: Limit, chosen: u32| {
         let Some(was) = features.get_untracked().map(|now| limit.get(&now)) else {
             return;
@@ -802,6 +830,21 @@ pub fn RenderingSettings() -> impl IntoView {
             <section class="prop-section rendering-model-limits">
                 <h4 class="eyebrow">"3D model limits"</h4>
                 <div class="prop-grid">
+                    <div class="prop-row rendering-compress-textures">
+                        <label class="prop-label check" for="setting-rendering-compress-textures">"Compress model textures"</label>
+                        <div class="prop-control">
+                            <input
+                                type="checkbox"
+                                class="toggle"
+                                id="setting-rendering-compress-textures"
+                                aria-label="Compress model textures"
+                                prop:checked=move || features.get().is_some_and(|now| now.model_compress_textures)
+                                on:change=move |event| compress(event_target_checked(&event))
+                            />
+                            <Info text="A 3D model's textures are block compressed as its file loads, to a quarter or an eighth of the memory, which is what Model memory counts. Off, they keep every pixel as the file has it, at up to eight times the memory, and a large model may load with its textures halved to fit." />
+                            <p class="help">"Models take much less GPU memory, a little softer up close."</p>
+                        </div>
+                    </div>
                     {Limit::ALL.into_iter().map(|kind| view! {
                         <div class="prop-row rendering-model-limit" data-limit=kind.label()>
                             <label class="prop-label" for=kind.id()>
@@ -1015,5 +1058,28 @@ mod tests {
         assert_eq!(Limit::Memory.choice_label(2048), "2 GB");
         assert_eq!(Limit::Triangles.choice_label(500_000), "500 thousand");
         assert_eq!(Limit::Triangles.choice_label(2_000_000), "2 million");
+    }
+
+    /// Compressing a model's textures reads as on, the engine's default, and turns off
+    /// and on again.
+    #[test]
+    fn compressing_model_textures_turns_off_and_on() {
+        let control = MockEngine::new().connect();
+        now(control.hello(Hello {
+            protocol: PROTOCOL_VERSION,
+            client_name: "test".into(),
+        }))
+        .expect("hello");
+        let compressed = || {
+            now(read(&control))
+                .expect("read")
+                .expect("an engine with switches")
+                .model_compress_textures
+        };
+        assert!(compressed());
+        now(set(&control, super::compress_textures(false))).expect("set");
+        assert!(!compressed());
+        now(set(&control, super::compress_textures(true))).expect("set");
+        assert!(compressed());
     }
 }

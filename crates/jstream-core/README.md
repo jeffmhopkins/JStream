@@ -227,7 +227,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
   it (#1405), as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for
   the base rate (see [Runtime](#runtime)). A `model` source is built under the 3D model
-  limits the rendering settings set (`Context.limits.model`), and again when they change
+  limits the rendering settings set, with whether its textures are compressed
+  (`Context.limits.model`, ADR-0269), and again when they change
   (`LiveSources::set_features`). The program
   mix shows their frames and advances animations and videos on the media clock, and
   tells a source when it shows it again, unless `source.seek` played it on from a point
@@ -1501,7 +1502,7 @@ path, before the queries the graph answers: it takes the collection lock only to
 the MIDI inputs, and reads each one's latest control change under `MidiInputs`' leaf
 lock. `midi.last_notes` (ADR-0202) is answered the same way, reading each input's
 latest note-on.
-`camera.attach` and `camera.detach` (0.211, ADR-0283) are answered on the session, which
+`camera.attach` and `camera.detach` (0.212, ADR-0283) are answered on the session, which
 holds its own camera channels: an attach reads the source under the collection lock,
 then attaches outside it ([Device cameras](#device-cameras)).
 `scene.drawn_camera` (0.192) takes the collection lock only to check that the scene
@@ -1909,7 +1910,7 @@ this version doesn't know, a `model_temporal_history` that isn't one of
 (`RenderFeaturesChange::model_limit_refusal`), is `invalid_argument` and changes nothing; otherwise each switch the
 call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
-(`LiveSources::set_features`), and the 3D model limits become the `ModelLimits` the
+(`LiveSources::set_features`), and the 3D model limits (with `model_compress_textures`, ADR-0269) become the `ModelLimits` the
 sources' `Context` loads model files under (`live::model_limits`), every `model` source
 built again when they changed, and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
