@@ -38,12 +38,14 @@ pub(crate) const LISTED_SEGMENTS: usize = 4;
 /// so the receiver starts with a few seconds in hand and a stall on the network early on
 /// doesn't empty its buffer at once.
 pub(crate) const READY_SEGMENTS: usize = LISTED_SEGMENTS;
-/// The encoding of a cast output with no encoder profile (ADR-0282 §3): the default
-/// H.264, with a keyframe, and so a segment, every second, so the device buffers little.
+/// The encoding of a cast output with no encoder profile (ADR-0292, amending ADR-0282 §3):
+/// H.264 at a constant 8 Mbps with a keyframe, and so a segment, every 2 s, so the
+/// device holds about 8 s in hand and rides out a dip on the network.
 pub(crate) const DEFAULT_PROFILE: jstream_protocol::EncoderProfile =
     jstream_protocol::EncoderProfile {
         video: jstream_protocol::VideoEncoding {
-            keyframe_interval_s: 1,
+            rate_control: jstream_protocol::RateControl::Cbr { kbps: 8000 },
+            keyframe_interval_s: 2,
             ..jstream_protocol::EncoderProfile::DEFAULT.video
         },
         ..jstream_protocol::EncoderProfile::DEFAULT

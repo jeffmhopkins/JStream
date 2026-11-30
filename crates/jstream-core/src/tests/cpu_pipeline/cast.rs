@@ -226,7 +226,7 @@ fn cast_devices_scans_once_and_says_when_it_is_done() {
 }
 
 #[test]
-fn a_cast_output_with_no_profile_takes_a_keyframe_every_second() {
+fn a_cast_output_with_no_profile_takes_a_keyframe_every_two_seconds_at_8_mbps() {
     let mut graph = jstream_graph::Graph::new();
     graph
         .apply(
@@ -246,7 +246,11 @@ fn a_cast_output_with_no_profile_takes_a_keyframe_every_second() {
         jstream_protocol::EncoderProfile::DEFAULT,
     );
     assert_eq!(profile_id, None);
-    assert_eq!(profile.video.keyframe_interval_s, 1);
+    assert_eq!(profile.video.keyframe_interval_s, 2);
+    assert_eq!(
+        profile.video.rate_control,
+        jstream_protocol::RateControl::Cbr { kbps: 8000 }
+    );
     assert_eq!(profile.video.codec, jstream_protocol::VideoCodec::H264);
 }
 

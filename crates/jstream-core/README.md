@@ -4939,8 +4939,8 @@ when none started in the last 10 s, so the engine asks the network only while a 
 reads the list ([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)
 §6); `cast.devices_changed` goes out when the scan ends. `output.start` refuses a cast
 whose profile isn't H.264 with `action_failed` (ADR-0282 §3), and a cast with no profile
-of its own encodes with `cast::DEFAULT_PROFILE`, the default with a keyframe every
-second. The start's open step, outside the engine's locks, finds the device by its ID
+of its own encodes with `cast::DEFAULT_PROFILE`, H.264 at a constant 8 Mbps with a
+keyframe every 2 s (ADR-0292). The start's open step, outside the engine's locks, finds the device by its ID
 within 3 s, starts the media server on the local address toward it and opens the
 control channel (`jstream_outputs::cast`); a device that doesn't answer, or a channel
 that doesn't open, fails the start with `action_failed`. The output thread muxes into
