@@ -195,9 +195,14 @@ pub(crate) const SPARE_RENDERS: u64 = 240;
 pub(crate) const IDLE_TICKS: u64 = 240;
 
 /// The copy of what is below an item that the modes reading it sample (ADR-0082). It
-/// only grows, so targets of different sizes in one frame share it, each copying to the
-/// same texels it reads from.
+/// grows to the largest target that reads it, so targets of different sizes in one frame
+/// share it, each copying to the same texels it reads from. Every `IDLE_TICKS` ticks it is
+/// let go if no draw since needed all of it ([`Compositor::end_tick`], ADR-0272).
 struct Backdrop {
+    /// The most texels each way a scene asked for since [`Compositor::end_tick`] last
+    /// looked: a backdrop larger than that is let go, so one grown for a large draw
+    /// shrinks back once no draw needs it (#1888).
+    asked: (u32, u32),
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
 }
@@ -265,6 +270,10 @@ pub struct Compositor {
     /// ([`crate::Item::depth`]); `None` for a scene that doesn't. Kept between scenes of
     /// one size.
     scene_depth: Option<SceneDepth>,
+    /// The scene depth of the size drawn before the current one, kept so a frame that
+    /// draws two sizes of 3D pass (its canvas and a reflection probe's faces) doesn't make
+    /// one again for each.
+    spare_scene_depth: Option<SceneDepth>,
     /// Whether the scene [`Self::load`] prepared draws with `scene_depth`.
     depth_on: bool,
     /// The next composite loads the target's colour and depth instead of clearing
@@ -609,12 +618,7 @@ impl Compositor {
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render");
         let targets = self
             .targets
             .as_ref()
@@ -669,7 +673,7 @@ impl Compositor {
             );
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         drop(submitting);
         // The platform reuses a frame's texture once nothing holds it.
         self.staged.clear();
@@ -719,6 +723,40 @@ impl Compositor {
         self.models.set_samples(&self.gpu, samples)
     }
 
+    /// Sets the post-process anti-aliasing 3D models are smoothed with after they are
+    /// drawn, multisampled or not (ADR-0265): the shared scene pass once its models are
+    /// resolved, before the cards are drawn over them, and a model's own layer before its
+    /// filters run. [`PostAntialiasing::Off`](crate::PostAntialiasing::Off), what a new
+    /// compositor has, adds no pass.
+    pub fn set_model_post_antialiasing(&mut self, post: crate::PostAntialiasing) {
+        self.models.set_post_antialiasing(post);
+    }
+
+    /// How many temporal passes started their history again, for tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_restarts(&self) -> u64 {
+        self.models.temporal_restarts()
+    }
+
+    /// How many temporal-pass models were not drawn on their target's pass before, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_models_unseen(&self) -> usize {
+        self.models.temporal_models_unseen()
+    }
+
+    /// How many models of temporal passes moved since their target's pass before, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_models_moving(&self) -> usize {
+        self.models.temporal_models_moving()
+    }
+
+    /// The post-process anti-aliasing [`Self::set_model_post_antialiasing`] last set.
+    pub fn model_post_antialiasing(&self) -> crate::PostAntialiasing {
+        self.models.post_antialiasing()
+    }
+
     /// Ends one tick of drawing: call it once after a tick's last submit. The
     /// targets and buffers this compositor keeps for itself between draws (a model's
     /// depth and multisampled targets, its surface buffer's, the frame bind group that
@@ -730,7 +768,8 @@ impl Compositor {
     ///
     /// Dropping a texture here is a wgpu call, which frees it once the GPU is done
     /// with it; the textures are this compositor's own, never a cache's (R-RT-003).
-    pub fn end_tick(&mut self) {
+    /// Returns whether it logged the GPU memory line, so a caller can log beside it.
+    pub fn end_tick(&mut self) -> bool {
         self.ticks += 1;
         let now = self.ticks;
         let idle = |used: u64| now.saturating_sub(used) > IDLE_TICKS;
@@ -752,8 +791,35 @@ impl Compositor {
         {
             self.scene_depth = None;
         }
-        if now.is_multiple_of(IDLE_TICKS) {
-            self.log_gpu_memory();
+        // The other size kept (a probe face's, or the canvas's while faces draw) is
+        // never the one a resumed pass draws with, so it goes once idle regardless.
+        if self
+            .spare_scene_depth
+            .as_ref()
+            .is_some_and(|depth| idle(depth.used))
+        {
+            self.spare_scene_depth = None;
+        }
+        if !now.is_multiple_of(IDLE_TICKS) {
+            return false;
+        }
+        self.trim_backdrop();
+        self.log_gpu_memory()
+    }
+
+    /// Lets go of the backdrop when no draw over the last `IDLE_TICKS` ticks needed all
+    /// of it: the next draw that reads one makes it again at the size it needs. It only
+    /// grows between these looks, so a draw of a large canvas (a probe's or a nested
+    /// scene's) no longer holds its size for good.
+    fn trim_backdrop(&mut self) {
+        let Some(backdrop) = &mut self.backdrop else {
+            return;
+        };
+        let (width, height) = (backdrop.texture.width(), backdrop.texture.height());
+        if backdrop.asked.0 < width || backdrop.asked.1 < height {
+            self.backdrop = None;
+        } else {
+            backdrop.asked = (0, 0);
         }
     }
 
@@ -775,21 +841,22 @@ impl Compositor {
     /// its next draw makes what it needs again.
     pub fn let_go_of_kept(&mut self) {
         self.ticks += IDLE_TICKS + 1;
-        self.end_tick();
+        self.backdrop = None;
+        let _ = self.end_tick();
     }
 
     /// Logs the device allocator's bytes, allocated and reserved, when its reserve moved
     /// by 64 MiB or more since the last line: so a profile can tell memory the engine
     /// still holds from memory the allocator keeps in blocks a few live allocations pin.
     /// Backends without a suballocator report nothing.
-    fn log_gpu_memory(&mut self) {
+    fn log_gpu_memory(&mut self) -> bool {
         const STEP: u64 = 64 << 20;
         let Some(report) = self.gpu.device.generate_allocator_report() else {
-            return;
+            return false;
         };
         let reserved = report.total_reserved_bytes;
         if self.logged_reserve.abs_diff(reserved) < STEP {
-            return;
+            return false;
         }
         self.logged_reserve = reserved;
         let mib = |bytes: u64| bytes >> 20;
@@ -802,6 +869,11 @@ impl Compositor {
             cache_mib = mib(self.cache_bytes),
             "gpu memory"
         );
+        tracing::info!(
+            by_label = %by_label(&report.allocations, BY_LABEL_TOP),
+            "gpu memory by allocation label"
+        );
+        true
     }
 
     /// The bytes of the model targets kept, whether a model's surface depth and frame
@@ -816,9 +888,23 @@ impl Compositor {
                 surface_depth,
                 frame_bind,
                 self.model_focus.layers.is_some(),
-                self.scene_depth.is_some(),
+                self.scene_depth.is_some() || self.spare_scene_depth.is_some(),
             ],
         )
+    }
+
+    /// The backdrop's width and height, `None` while there is none, for tests.
+    #[cfg(test)]
+    pub(crate) fn backdrop_size(&self) -> Option<(u32, u32)> {
+        self.backdrop
+            .as_ref()
+            .map(|backdrop| (backdrop.texture.width(), backdrop.texture.height()))
+    }
+
+    /// The sizes of the scene depth and of the spare one kept, for tests.
+    #[cfg(test)]
+    pub(crate) fn held_scene_depths(&self) -> [Option<(u32, u32)>; 2] {
+        [&self.scene_depth, &self.spare_scene_depth].map(|depth| depth.as_ref().map(|d| d.size))
     }
 
     /// How many sets of multisampled model targets are kept, and how many hold a
@@ -973,12 +1059,7 @@ impl Compositor {
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-layer"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-layer");
         self.record_mips(&mut encoder, scene);
         // Over a transparent background, a layer whose content is known need only be
         // made transparent where that is, not cleared whole (#1449).
@@ -995,7 +1076,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         target.mark_changed();
         self.note_drawn(scene, target);
         // Outside what the items reached the layer holds its clear colour, which is
@@ -1054,16 +1135,16 @@ impl Compositor {
     /// [`Self::render_view_depth`], its errors not yet collected.
     fn draw_view_depth(&mut self, scene: &Scene<'_>, target: &Image) -> Result<(), RenderError> {
         let view = self.scene_target(scene, target, true)?;
-        self.load(scene)?;
+        // Its pass has no depth target and reads no backdrop, so it makes neither: a
+        // light's shadow map is 2048 texels square, and making them at its size would
+        // grow the backdrop for good and replace the canvas-sized scene depth with one
+        // the next scene pass replaces again (#1896).
+        self.ready(scene)?;
+        self.load_targets(scene, false)?;
         let lock = self.gpu.submit.clone();
         let submitting = lock.lock();
         self.stage_sources(scene)?;
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-view-depth"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-view-depth");
         self.record_mips(&mut encoder, scene);
         // A layer whose content is known need only be emptied where that is, as a
         // colour layer is (#1449).
@@ -1122,7 +1203,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         target.mark_changed();
         // Outside what the scene's items reach the layer holds nothing, as a colour
         // layer drawn over a transparent background does.
@@ -1162,7 +1243,7 @@ impl Compositor {
     /// [`Self::draw_model_depth`] of only the model's blended primitives, for a model
     /// [`Self::draw_shared_models_over`] drew with its item fully drawn: its opaque and
     /// masked primitives wrote the scene depth, which [`Self::blend_scene_depth`] folds
-    /// into `target`, so drawing them here again would add nothing (ADR-0259 decision
+    /// into `target`, so drawing them here again would add nothing (ADR-0263 decision
     /// 5). The one difference from drawing them: a back face of a surface drawn
     /// one-sided, which shows nothing in the scene, is not in the scene depth either.
     ///
@@ -1352,7 +1433,7 @@ impl Compositor {
         self.draw_model_beside(draw, target, (None, None))
     }
 
-    /// Draws every model in `models` into `target` with one depth (ADR-0259). Opaque
+    /// Draws every model in `models` into `target` with one depth (ADR-0263). Opaque
     /// materials of a fully opaque `normal` item are drawn first, depth tested and
     /// written, across all of them. Transparent fragments — blended materials, and every
     /// primitive of an item under full opacity or with the `additive` blend — follow,
@@ -1368,7 +1449,7 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
     ) -> Result<(), RenderError> {
-        self.paint_shared(target, models, false)
+        self.paint_shared(target, models, false, None)
     }
 
     /// [`Self::draw_shared_models`] over what `target` already holds. The depth is
@@ -1381,11 +1462,45 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
     ) -> Result<(), RenderError> {
-        self.paint_shared(target, models, true)
+        self.paint_shared(target, models, true, None)
+    }
+
+    /// [`Self::draw_shared_models_over`], writing what a screen-space reflection reads
+    /// into `surface` too (ADR-0170 decision 4, ADR-0263), three layers of `target`'s
+    /// size, cleared first. The opaque shading writes it, as
+    /// [`Self::draw_model_with_surface`] does a layer's: a model that
+    /// [`SharedModel::reflects`] writes its surface where it is the nearest of them,
+    /// and one that doesn't writes none there. A transparent fragment writes nothing, so
+    /// a faded or additive item is not in the buffer: [`Self::seed_surface`] then lets a
+    /// caller draw such a model into it with [`Self::draw_model_surface`].
+    ///
+    /// # Errors
+    /// As for [`Self::draw_shared_models`], and when a `surface` layer isn't a layer this
+    /// compositor made of `target`'s size.
+    pub fn draw_shared_models_over_with_surface(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        surface: [&Image; 3],
+    ) -> Result<(), RenderError> {
+        self.paint_shared(target, models, true, Some(surface))
+    }
+
+    /// Sets the depth [`Self::merge_model_surface`] and [`Self::draw_model_surface`]
+    /// keep the nearest by from `targets`, a surface buffer that
+    /// [`Self::draw_shared_models_over_with_surface`] wrote, in place of
+    /// [`Self::clear_surface`]: what the shared pass wrote stays where it is nearer
+    /// than what is merged or drawn after it.
+    ///
+    /// # Errors
+    /// As for [`Self::clear_surface`].
+    pub fn seed_surface(&mut self, targets: [&Image; 3]) -> Result<(), RenderError> {
+        let errors = self.errors();
+        errors.close(self.models.seed_surface(&self.gpu, &self.owner, targets))
     }
 
     /// Folds the scene depth into `target`, a depth layer of the same size, keeping
-    /// whichever is nearer at each texel (ADR-0259). Nothing happens when this
+    /// whichever is nearer at each texel (ADR-0263). Nothing happens when this
     /// compositor has no scene depth, or it is a different size.
     ///
     /// # Errors
@@ -1410,7 +1525,7 @@ impl Compositor {
         Ok(())
     }
 
-    /// Composites `scene` over `target` without clearing it or its depth (ADR-0259).
+    /// Composites `scene` over `target` without clearing it or its depth (ADR-0263).
     /// Cards test the depth [`Self::draw_shared_models`] left. Items with no camera are
     /// not tested, as in [`Self::render_into`].
     ///
@@ -1428,12 +1543,19 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
         keep_color: bool,
+        surface: Option<[&Image; 3]>,
     ) -> Result<(), RenderError> {
-        if models.is_empty() {
-            return Ok(());
-        }
         let errors = self.errors();
-        let drawn = self.paint_shared_models(target, models, keep_color);
+        if models.is_empty() {
+            // The buffer still holds no surface this frame.
+            return match surface {
+                Some(targets) => {
+                    errors.close(self.models.clear_surface(&self.gpu, &self.owner, targets))
+                }
+                None => Ok(()),
+            };
+        }
+        let drawn = self.paint_shared_models(target, models, keep_color, surface);
         errors.close(drawn)
     }
 
@@ -1443,15 +1565,92 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
         keep_color: bool,
+        surface: Option<[&Image; 3]>,
     ) -> Result<(), RenderError> {
+        let surface_views = match surface {
+            Some(layers) => {
+                let views =
+                    layers.map(|layer| layer.target().filter(|_| layer.owner().is(&self.owner)));
+                let [Some(a), Some(b), Some(c)] = views else {
+                    return Err(RenderError::Invalid {
+                        what: "layer",
+                        detail: "a surface target is not a layer this compositor made".into(),
+                    });
+                };
+                if layers.iter().any(|layer| {
+                    (layer.width(), layer.height()) != (target.width(), target.height())
+                }) {
+                    return Err(RenderError::Invalid {
+                        what: "layer",
+                        detail: "the surface buffer is not the shared pass's size".into(),
+                    });
+                }
+                Some([a.clone(), b.clone(), c.clone()])
+            }
+            None => None,
+        };
         self.ensure_scene_depth(target.width(), target.height());
         self.depth_on = true;
-        let depth = self
+        let scene_depth = self
             .scene_depth
             .as_ref()
             .expect("ensure_scene_depth just set it")
             .view
             .clone();
+        let target_view = target
+            .target()
+            .filter(|_| target.owner().is(&self.owner))
+            .ok_or_else(|| RenderError::Invalid {
+                what: "layer",
+                detail: "the target is not a layer this compositor made".into(),
+            })?
+            .clone();
+        // Multisampled at the models' samples (ADR-0264): the steps draw into one
+        // colour, depth and surface buffer of those samples, resolved once after the
+        // last. What the pass draws over is copied into the samples first.
+        // The temporal pass (ADR-0266) runs over a scene pass drawn over its sky, with one
+        // sample, jittered, beside a motion buffer its prepass writes.
+        let history_key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            Arc::as_ptr(target.identity()).addr().hash(&mut hasher);
+            hasher.finish()
+        };
+        let temporal = (keep_color && self.models.post_antialiasing().is_temporal()).then(|| {
+            self.models
+                .begin_temporal(&self.gpu, (target.width(), target.height()), history_key)
+        });
+        let multi = if temporal.is_some() {
+            None
+        } else {
+            self.models.begin_shared_multi(
+                &self.gpu,
+                (target.width(), target.height()),
+                surface.is_some(),
+                keep_color.then_some(&target_view),
+            )
+        };
+        if let (Some(_), Some(layers)) = (&temporal, surface) {
+            // Its prepass steps draw only depth and motion, so none clears the buffer.
+            self.models.clear_surface(&self.gpu, &self.owner, layers)?;
+        }
+        let depth = match &multi {
+            Some(multi) => multi.depth().clone(),
+            None => scene_depth.clone(),
+        };
+        let pass_surface = match (&multi, &surface_views) {
+            (Some(multi), Some(_)) => multi.surface().map(|views| views.map(Clone::clone)),
+            (_, views) => views.clone(),
+        };
+        let pass_colour = multi
+            .as_ref()
+            .map(|multi| (multi.colour().clone(), multi.samples()));
+        // A model whose box lies wholly off the target, or behind its viewer, shows
+        // nothing of itself here: it is left out of every step.
+        let seen: Vec<&SharedModel<'_>> = models
+            .iter()
+            .filter(|model| !crate::model::off_target(&model.draw, target))
+            .collect();
         let mut color_cleared = false;
         let mut depth_cleared = false;
         let step = |this: &mut Self,
@@ -1470,6 +1669,28 @@ impl Compositor {
                 blend: model.blend,
                 force_transparent: model.is_transparent(),
                 prims,
+                surface: pass_surface
+                    .as_ref()
+                    .map(|views| [&views[0], &views[1], &views[2]]),
+                writes_surface: model.reflects,
+                multi: pass_colour
+                    .as_ref()
+                    .map(|(colour, samples)| (colour, *samples)),
+                temporal: temporal.as_ref().map(|(velocity, jitter, tick)| {
+                    // Which model of the pass this is: its place in `models` and what it
+                    // draws, kept from frame to frame for its motion.
+                    use std::hash::{Hash, Hasher};
+                    let at = (std::ptr::from_ref(model).addr() - models.as_ptr().addr())
+                        / std::mem::size_of::<SharedModel<'_>>().max(1);
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    (history_key, at, model.draw.model.identity()).hash(&mut hasher);
+                    crate::model::TemporalStep {
+                        jitter: *jitter,
+                        velocity,
+                        key: hasher.finish(),
+                        tick: *tick,
+                    }
+                }),
             };
             let chains: Vec<Option<Arc<Mips>>> = model
                 .draw
@@ -1514,79 +1735,131 @@ impl Compositor {
                 share,
             )
         };
-        // A faded or additive item writes no depth, even where its materials are
-        // opaque: a model behind it must still be shaded there (ADR-0259).
-        let occludes =
-            |model: &&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
-        for model in models.iter().filter(occludes) {
-            step(
-                self,
-                model,
-                crate::model::SharePhase::Prepass,
-                None,
-                !keep_color && !color_cleared,
-                !depth_cleared,
-            )?;
-            color_cleared = true;
-            depth_cleared = true;
-        }
-        for model in models.iter().filter(occludes) {
-            step(
-                self,
-                model,
-                crate::model::SharePhase::Shade,
-                None,
-                false,
-                false,
-            )?;
-        }
-        // Every transparent primitive, across models, far to near.
-        let mut order: Vec<(f64, usize, usize)> = Vec::new();
-        for (index, model) in models.iter().enumerate() {
-            let Some(camera) = model.draw.camera else {
-                continue;
+        // The steps go to the GPU in one submit (one more for a pass of many steps), not
+        // one each, after what the pass draws over is seeded and before it is resolved.
+        self.models.begin_batch(&self.gpu);
+        let stepped = (|| -> Result<(), RenderError> {
+            // A faded or additive item writes no depth, even where its materials are
+            // opaque: a model behind it must still be shaded there (ADR-0263).
+            let occludes = |model: &&&SharedModel<'_>| {
+                !model.is_transparent() && model.draw.model.has_opaque()
             };
-            let canvas = crate::model::canvas_of(target);
-            let view = camera.view(canvas).map_err(|err| RenderError::Invalid {
-                what: "placement",
-                detail: err.to_string(),
-            })?;
-            let solid = model
-                .draw
-                .geometry
-                .solid(model.draw.model.bounds(), Some(&view))
-                .map_err(|err| RenderError::Invalid {
+            for model in seen.iter().filter(occludes) {
+                step(
+                    self,
+                    model,
+                    crate::model::SharePhase::Prepass,
+                    None,
+                    !keep_color && !color_cleared,
+                    !depth_cleared,
+                )?;
+                color_cleared = true;
+                depth_cleared = true;
+            }
+            for model in seen.iter().filter(occludes) {
+                step(
+                    self,
+                    model,
+                    crate::model::SharePhase::Shade,
+                    None,
+                    false,
+                    false,
+                )?;
+            }
+            // Every transparent primitive, across models, far to near.
+            let mut order: Vec<(f64, usize, usize)> = Vec::new();
+            for (index, model) in seen.iter().enumerate() {
+                let Some(camera) = model.draw.camera else {
+                    continue;
+                };
+                let canvas = crate::model::canvas_of(target);
+                let view = camera.view(canvas).map_err(|err| RenderError::Invalid {
                     what: "placement",
                     detail: err.to_string(),
                 })?;
-            for (depth, prim) in model
-                .draw
-                .model
-                .transparent_order(&solid, model.is_transparent())
-            {
-                order.push((depth, index, prim));
+                let solid = model
+                    .draw
+                    .geometry
+                    .solid(model.draw.model.bounds(), Some(&view))
+                    .map_err(|err| RenderError::Invalid {
+                        what: "placement",
+                        detail: err.to_string(),
+                    })?;
+                for (depth, prim) in model
+                    .draw
+                    .model
+                    .transparent_order(&solid, model.is_transparent())
+                {
+                    order.push((depth, index, prim));
+                }
             }
+            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+            let mut run_at = 0;
+            while run_at < order.len() {
+                let model_index = order[run_at].1;
+                let mut run_end = run_at + 1;
+                while run_end < order.len() && order[run_end].1 == model_index {
+                    run_end += 1;
+                }
+                let prims: Vec<usize> = order[run_at..run_end].iter().map(|bit| bit.2).collect();
+                step(
+                    self,
+                    seen[model_index],
+                    crate::model::SharePhase::Transparent,
+                    Some(&prims),
+                    !keep_color && !color_cleared,
+                    !depth_cleared,
+                )?;
+                color_cleared = true;
+                depth_cleared = true;
+                run_at = run_end;
+            }
+            // Every model was off the target: one step that draws nothing still clears
+            // what the first step would have, so no earlier frame's models stay there.
+            // It is a model left out, whose pose is the one known to be off the target.
+            let culled = models
+                .iter()
+                .find(|model| !seen.iter().any(|kept| std::ptr::eq(*kept, *model)));
+            if let (false, Some(culled)) = (depth_cleared, culled) {
+                step(
+                    self,
+                    culled,
+                    crate::model::SharePhase::Transparent,
+                    Some(&[]),
+                    !keep_color,
+                    true,
+                )?;
+                depth_cleared = true;
+            }
+            Ok(())
+        })();
+        self.models.end_batch(&self.gpu);
+        stepped?;
+        if let (Some(multi), true) = (&multi, depth_cleared) {
+            self.models.end_shared_multi(
+                &self.gpu,
+                multi,
+                (&target_view, &scene_depth),
+                surface_views
+                    .as_ref()
+                    .map(|views| [&views[0], &views[1], &views[2]]),
+            );
+            target.mark_changed();
+        } else if let (Some((velocity, _, tick)), true) = (&temporal, depth_cleared) {
+            self.models
+                .end_temporal(&self.gpu, target, (velocity, history_key, *tick));
+        } else if multi.is_none() && depth_cleared {
+            self.models.smooth_shared(&self.gpu, target);
         }
-        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        let mut run_at = 0;
-        while run_at < order.len() {
-            let model_index = order[run_at].1;
-            let mut run_end = run_at + 1;
-            while run_end < order.len() && order[run_end].1 == model_index {
-                run_end += 1;
+        if let Some(layers) = surface {
+            // No step drew, so none cleared the buffer: it holds no surface.
+            if !depth_cleared {
+                self.models.clear_surface(&self.gpu, &self.owner, layers)?;
             }
-            let prims: Vec<usize> = order[run_at..run_end].iter().map(|bit| bit.2).collect();
-            step(
-                self,
-                &models[model_index],
-                crate::model::SharePhase::Transparent,
-                Some(&prims),
-                !keep_color && !color_cleared,
-                !depth_cleared,
-            )?;
-            color_cleared = true;
-            depth_cleared = true;
-            run_at = run_end;
+            for layer in layers {
+                layer.mark_changed();
+                layer.set_content(None);
+            }
         }
         Ok(())
     }
@@ -1706,12 +1979,9 @@ impl Compositor {
         if chain.claim(image) {
             let lock = self.gpu.submit.clone();
             let submitting = lock.lock();
-            let mut encoder = self
-                .gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+            let mut encoder = self.gpu.work_encoder(label);
             chain.record(&mut encoder, &self.mip_pipelines, image);
-            self.gpu.submit_work(encoder.finish());
+            self.gpu.submit_work(encoder);
             drop(submitting);
         }
         chain
@@ -1735,14 +2005,9 @@ impl Compositor {
         if blurred.claim(&chain) {
             let lock = self.gpu.submit.clone();
             let submitting = lock.lock();
-            let mut encoder =
-                self.gpu
-                    .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("jstream-render-panorama-blur"),
-                    });
+            let mut encoder = self.gpu.work_encoder("jstream-render-panorama-blur");
             blurred.record(&mut encoder, pipeline);
-            self.gpu.submit_work(encoder.finish());
+            self.gpu.submit_work(encoder);
             drop(submitting);
         }
         Some((image, chain))
@@ -2059,12 +2324,7 @@ impl Compositor {
                 size.1
             )));
         }
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render-filter"),
-            });
+        let mut encoder = self.gpu.work_encoder("jstream-render-filter");
         // Its pixel-unit settings count in the input's extent: scaled to its texels
         // before the pass says its reach or draws (#1680).
         filter.fit(input);
@@ -2133,7 +2393,7 @@ impl Compositor {
             }
         }
         self.record_release(&mut encoder);
-        self.gpu.submit_work(encoder.finish());
+        self.gpu.submit_work(encoder);
         // What each image drawn into can hold now (#1070, #1449): a filter can draw
         // anywhere in its output, unless what it reads is bounded and its kind says how
         // far past that it draws, and every draw is then cut to that.
@@ -2251,8 +2511,13 @@ impl Compositor {
 
     /// Submits `work` on [`Self::queue`], timed with the unit the drawer is timing, if
     /// any (`Gpu::submit_work`). The caller holds [`Self::submit_lock`].
-    pub(crate) fn submit_work(&self, work: wgpu::CommandBuffer) -> wgpu::SubmissionIndex {
+    pub(crate) fn submit_work(&self, work: crate::gpu::WorkEncoder) -> wgpu::SubmissionIndex {
         self.gpu.submit_work(work)
+    }
+
+    /// An encoder for work [`Self::submit_work`] submits (`Gpu::work_encoder`).
+    pub(crate) fn work_encoder(&self, label: &str) -> crate::gpu::WorkEncoder {
+        self.gpu.work_encoder(label)
     }
 
     /// The adapter the device was opened on.
@@ -2494,6 +2759,7 @@ impl Compositor {
             composite_shader: composite_shader_kept,
             depth_pipelines: None,
             scene_depth: None,
+            spare_scene_depth: None,
             depth_on: false,
             resume: false,
             blending: Blending::Linear,
@@ -2966,6 +3232,11 @@ impl Compositor {
         self.load_ready(scene)
     }
 
+    /// The second half of [`Self::load`]: what the readied scene needs on the GPU.
+    fn load_ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
+        self.load_targets(scene, true)
+    }
+
     /// The first half of [`Self::load`]: validates `scene` and builds its vertices and
     /// draws, writing nothing to the GPU.
     fn ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
@@ -3134,18 +3405,24 @@ impl Compositor {
         }
     }
 
-    /// The second half of [`Self::load`]: what the readied scene needs on the GPU.
-    fn load_ready(&mut self, scene: &Scene<'_>) -> Result<(), RenderError> {
+    /// [`Self::load_ready`]; with `composite` false, for a pass that composites
+    /// nothing ([`Self::render_view_depth`]), only the vertices: no backdrop and no
+    /// scene depth.
+    fn load_targets(&mut self, scene: &Scene<'_>, composite: bool) -> Result<(), RenderError> {
         self.ensure_vertex_buffer()?;
-        if self.blending == Blending::Srgb || self.draws.iter().any(|draw| draw.rect.is_some()) {
+        if composite
+            && (self.blending == Blending::Srgb
+                || self.draws.iter().any(|draw| draw.rect.is_some()))
+        {
             self.ensure_backdrop(scene.canvas.width(), scene.canvas.height());
         }
         // A model's depth gives the pass a depth target (ADR-0107 decision 7).
-        self.depth_on = self.resume
-            || self
-                .draws
-                .iter()
-                .any(|draw| scene.items[draw.index].depth.is_some());
+        self.depth_on = composite
+            && (self.resume
+                || self
+                    .draws
+                    .iter()
+                    .any(|draw| scene.items[draw.index].depth.is_some()));
         if self.depth_on {
             self.ensure_scene_depth(scene.canvas.width(), scene.canvas.height());
         }
@@ -3215,6 +3492,13 @@ impl Compositor {
             depth.used = now;
             return;
         }
+        std::mem::swap(&mut self.scene_depth, &mut self.spare_scene_depth);
+        if let Some(depth) = &mut self.scene_depth
+            && depth.size == (width, height)
+        {
+            depth.used = now;
+            return;
+        }
         self.make_scene_depth(width, height);
     }
 
@@ -3269,9 +3553,14 @@ impl Compositor {
 
     /// Grows the backdrop to hold `width` by `height` texels at least.
     fn ensure_backdrop(&mut self, width: u32, height: u32) {
-        let (have_w, have_h) = self.backdrop.as_ref().map_or((0, 0), |backdrop| {
-            (backdrop.texture.width(), backdrop.texture.height())
-        });
+        let (have_w, have_h, asked) = match &mut self.backdrop {
+            Some(backdrop) => {
+                backdrop.asked = (backdrop.asked.0.max(width), backdrop.asked.1.max(height));
+                let (w, h) = (backdrop.texture.width(), backdrop.texture.height());
+                (w, h, backdrop.asked)
+            }
+            None => (0, 0, (width, height)),
+        };
         if have_w >= width && have_h >= height {
             return;
         }
@@ -3295,7 +3584,11 @@ impl Compositor {
                     resource: wgpu::BindingResource::TextureView(&view),
                 }],
             });
-        self.backdrop = Some(Backdrop { texture, bind });
+        self.backdrop = Some(Backdrop {
+            asked,
+            texture,
+            bind,
+        });
     }
 
     /// The composite pass: clear `target` (`Rgba16Float`) to the background and draw
@@ -3701,7 +3994,7 @@ impl Compositor {
     ) -> Result<wgpu::Buffer, RenderError> {
         let size = size
             .filter(|size| *size <= self.gpu.max_buffer_size)
-            .ok_or(RenderError::Readback {
+            .ok_or_else(|| RenderError::Readback {
                 detail: format!("the {width}x{height} readback does not fit in a buffer"),
             })?;
         Ok(self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -4083,7 +4376,7 @@ enum Start {
     Clear(wgpu::Color),
     /// Loaded, transparent outside the region, and made transparent over it.
     Wipe(Region),
-    /// Colour and depth loaded: a pass continuing one that already drew (ADR-0259).
+    /// Colour and depth loaded: a pass continuing one that already drew (ADR-0263).
     Load,
 }
 
@@ -4114,4 +4407,31 @@ struct ModelFocusRun {
     /// [`Compositor::ticks`] when a model last drew with depth of field, `None` before
     /// one has: both above are let go [`IDLE_TICKS`] after.
     used: Option<u64>,
+}
+
+/// How many labels the `gpu memory by allocation label` line names.
+const BY_LABEL_TOP: usize = 16;
+
+/// The device's live allocations summed by their label, the largest `top` first as
+/// `label=MiB×count`, and the rest summed as `other`. Labels are what the code gave each
+/// texture and buffer, so this says which of them hold memory outside the stage's cache.
+pub(crate) fn by_label(allocations: &[wgpu::wgt::AllocationReport], top: usize) -> String {
+    let mut sums: std::collections::HashMap<&str, (u64, u32)> = std::collections::HashMap::new();
+    for a in allocations {
+        let entry = sums.entry(a.name.as_str()).or_default();
+        entry.0 += a.size;
+        entry.1 += 1;
+    }
+    let mut sums: Vec<_> = sums.into_iter().collect();
+    sums.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(b.0)));
+    let mut out: Vec<String> = sums
+        .iter()
+        .take(top)
+        .map(|(name, (bytes, count))| format!("{name}={}×{count}", bytes >> 20))
+        .collect();
+    let rest: u64 = sums.iter().skip(top).map(|(_, (bytes, _))| bytes).sum();
+    if rest > 0 {
+        out.push(format!("other={}", rest >> 20));
+    }
+    out.join(", ")
 }

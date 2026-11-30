@@ -163,7 +163,9 @@ Contents ([Design](#design) explains the choices):
   in either mode, and `followed_scene`, the scene the canvas moves to when the preview
   scene changes in studio mode, or the program scene outside it), the `Selection`,
   each source's size (`Sizes`, from `source.sizes` and `source.size_changed`, and a
-  3D model's depth, `SourceDepths`, and its named objects, `SourceObjects`, from the same; a media file's `duration_ms` isn't
+  3D model's depth, `SourceDepths`, and its named objects, `SourceObjects`, from the same,
+  and each source that failed to load or loaded in part, `SourceProblems`, from their
+  `error` and `warning`; a media file's `duration_ms` isn't
   kept, since nothing in the UI shows it yet;
   `Collection::source_size` adds a nested scene's, the canvas), whether the canvas is in
   crop mode (which a switch of scene leaves), the source kinds
@@ -261,12 +263,14 @@ Contents ([Design](#design) explains the choices):
   label's Actions view (ADR-0133: its keyframes with a one-batch preset change, and every
   hotkey and timeline with a check for the label),
   with the edits they send to a scene, a source, a hotkey or a timeline tested natively), the Inspector (`inspector.rs`: the selected item's box, fit, 3D, crop,
-  blending, scene switches and hotkeys in the tabs `Tab` lists, with the stored tab and the
+  blending, scene switches and hotkeys in the tabs `Tab` lists, and above its Transform
+  tab the object of a 3D model picked in the Sources panel (`ObjectSection`, ADR-0268), with the stored tab and the
   arrow keys' steps tested natively, or the selected scene's objects, uses and transitions, in
   sections whose folds `Folds` remembers by title, and ahead of either the Show page
   while the Show panel's selection names something in the open show), the
   properties form the Properties dialog and a filter's settings draw (`properties.rs`, with a
-  `looks` table in `looks.rs`), the control button beside a live setting, a fader, a send,
+  `looks` table in `looks.rs`, and a model's `object_poses` as the objects moved and a
+  Reset all), the control button beside a live setting, a fader, a send,
   a mute or an item's visibility (the Inspector's hotkeys tab's Control row) (`learn.rs`, ADR-0178 and ADR-0183, whose control matching, learned binding and channel
   binding are tested natively), the Map control dialog and the Learn popover its menu
   opens (`map_control.rs`, with a mapping's ends, the sources it compares and a key's
@@ -279,11 +283,15 @@ Contents ([Design](#design) explains the choices):
   the Channels panel (`channels.rs`: `Channels`, the channel
   search `ChannelSearch` the control button and the Sequence panel share, and the live
   values `live_values` reads, with channel IDs, the search and its order tested natively),
-  the Mappings panel (`mappings.rs`: `Mappings`, its Mappings, Sources and Triggers tabs over
+  the Mappings panel (`mappings.rs`: `Mappings`, its Mappings, Sources, Triggers and Automation tabs over
   `live_sources`, arming through the Shell's `MappingMode`, with a source's live value,
   what moved and a Mod's reader tested natively, over `mapping_index.rs`, every
   reader grouped by source with the edits that write one back, bypass it, name a Mod and
-  list and remove what starts and stops a sequence, tested natively),
+  list and remove what starts and stops a sequence, tested natively), its Automation tab
+  and the Inspector's Automation section (`automation.rs`: `AutomationTab`, `DrivenBy`
+  and each row's Edit, `open`, over the crate's `automation.rs`, every driver that changes
+  a scene by itself with what it reaches, tested natively, and `saved_fields.rs`, the test
+  that every saved field names where the app shows it),
   channel names read as paths (`channel_path.rs`: a name's parts, a setting's path that
   names a channel made for it, and the Sequence panel's lane groups, tested natively),
   the Sequence panel's grips and folds (`seq_layout.rs`: the names column's and the
@@ -340,7 +348,7 @@ Contents ([Design](#design) explains the choices):
   (the pipeline's health and Start all in its header, then a flat row for the program
   output and for each output with its state dot and words, Start or Stop, FX funnel and ⋯ menu, and a
   running one's stats line; Duplicate; each output's settings dialog, which creates or
-  edits a stream, recording or virtual camera and its stream key, applies nothing until
+  edits a stream, recording, virtual camera or cast (its device picked from `cast.devices`) and its stream key, applies nothing until
   Save and follows another client's changes to untouched fields, whose drafts,
   edits, copies and Start all are tested natively; and the delete confirmation);
   `encoders.rs`: `Profiles`, its encoder profile and video mix list and editor, in the
@@ -393,7 +401,7 @@ Contents ([Design](#design) explains the choices):
   show from `studio.get`'s `show`, kept current by `show.changed`.
 - **Settings** (`settings.rs`): `Settings`, the application settings dialog File ›
   Settings…, Video settings… and Plugins… open, with its pages (`SettingsPage`: General,
-  Video, 3D rendering, Audio, Plugins, Devices)
+  Video, 3D rendering, Audio, JTunnel, Keys & MIDI, Plugins, Devices)
   listed on the left, and `SettingsDialog`, the shell's context that opens it on a page.
   The window keeps the Video page's draft, and its footer reads Cancel and Save while
   Video is shown or holds a change, and Close otherwise: every other page applies each
@@ -424,11 +432,16 @@ Contents ([Design](#design) explains the choices):
   and a Lowest automatic resolution field (50 to 100 in steps of 1, disabled while the
   size is fixed, `min_model_resolution`, sent with `min_model_resolution`), and a 3D
   anti-aliasing select (Off, 2x, 4x or 8x multisampling, `model_antialiasing`, sent with
-  `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), then
-  a "3D model limits" group: a Compress model textures toggle (since 0.207,
+  `model_antialiasing`, [ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)), and a 3D
+  edge smoothing select (Off, FXAA or Temporal (TAA), `model_post_antialiasing`, sent with
+  `model_post_antialiasing`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
+  [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)) and a Temporal history select (Least ghosting 70%, Responsive 80%, Balanced 90% or Smoothest
+  95%, `history_label`,
+  disabled unless the smoothing is Temporal, sent with `model_temporal_history`), then
+  a "3D model limits" group: a Compress model textures toggle (since 0.211,
   `model_compress_textures`, sent with `compress_textures`,
   [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md),
-  `compressing_model_textures_turns_off_and_on`), then four selects (`Limit`, since 0.203): Model memory (256 MB
+  `compressing_model_textures_turns_off_and_on`), then four selects (`Limit`, since 0.207): Model memory (256 MB
   to 8 GB, `model_max_mib`), Model triangles (500 thousand to 20 million,
   `model_max_triangles`), Model textures (32 to 512, `model_max_textures`) and Model
   texture size (2048 to 16384 px, `model_max_texture_side`), each sent with
@@ -450,10 +463,14 @@ Contents ([Design](#design) explains the choices):
   (list and revoke devices, and Pair a device…, whose `PairDialog` shows the code), `NetworkAccessSetting`, the desktop app's "Allow devices on my
   network" switch above it with "Let devices find JStream on my network" under it, and the calls behind them, tested natively against `MockEngine` and a
   stub that answers them as the server does.
-- **JTunnel** (`jtunnel.rs`): `JtunnelSettingView`, the desktop app's "Receive from
-  JTunnel senders" switch, accepted senders (each with its "Use this sender's state"
-  and "Use this sender's MIDI" checkboxes) and the senders heard on the network
-  (`heard`, `jtunnel.senders`) on the Devices page, and `with_sender`, the add row's
+- **JTunnel** (`jtunnel.rs`): `JtunnelPage`, the Settings dialog's JTunnel page, and on
+  it `JtunnelSettingView`, the desktop app's "Receive from
+  JTunnel senders" switch with the connection under it, accepted senders (each with its "Use this sender's state"
+  and "Use this sender's MIDI" checkboxes, and the live one with whether its audio is arriving) and the senders heard on the network
+  (`heard`, `jtunnel.senders`), then the receiver's statistics (`network`, `profile.get`'s
+  `network` block read every two seconds, kept as two `Readings`; `arrival`, whether a
+  sender's audio is arriving; `input_rows` and `receiver_rows`, the counts as the page
+  lists them), and `JtunnelLink`, the Devices page's row that opens the JTunnel page. Also `with_sender`, the add row's
   check, `with_heard` (accept a heard sender, or move an accepted one to the address it
   is heard at), `with_live` and `JtunnelSetting::live_name` (the one live sender,
   [ADR-0221](../../docs/adr/0221-jtunnel-senders-are-found-on-the-mdns-group-and-one-is-live.md)), and `accepts`, whether a heard sender is on the list, tested natively. The
@@ -507,6 +524,13 @@ Contents ([Design](#design) explains the choices):
   and no grant while a list is on its way), `suggested_id`, `not_granted` and the row
   texts, tested natively, the section's re-reads (on `plugin.uninstalled` too), grants
   and remove dialog against a fake engine that notes each list, or fails one.
+- **Object poses** (`object_poses.rs`, [ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)):
+  a `model` source's `object_poses` setting as the Inspector and the canvas's gizmo edit
+  one object of it: `Pose` (an offset in the model's pixels and degrees about the
+  object's centre, `Pose::with` keeping a field within the protocol's bounds and an
+  angle within ±180°, `Pose::place` drawing a point of the object as the engine does),
+  `pose_of`, `with_pose`, which drops an object at rest, and `edit`, the
+  `source.set_settings` that sets one object, all tested natively.
 - **Canvas** (`canvas/`): the canvas editor. It draws the selected scene's item boxes
   over that scene's live picture (the program mix while it is on program), edits their geometry with the pointer and the keyboard, and undoes and
   redoes ([Canvas](#canvas)); `Monitor` (`monitor.rs`), a monitor of the program mix
@@ -643,7 +667,18 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   it), selecting the nesting row.
   A 3D model whose file has two or more named objects (`source.sizes`'s `objects`,
   `SourceObjects`) has a caret that lists them under its row; hovering one draws its
-  3D bounding box on the canvas, and a click selects the model's item (OB-12).
+  3D bounding box on the canvas, and a click picks it (`Studio::select_object`, held in
+  `selected_object` and read by `picked_object` while the model's item is the only one
+  selected): its row is highlighted, the Inspector shows its pose, and the canvas its
+  posed box and gizmo (OB-12, ADR-0268). Selecting items drops the pick.
+  A source whose file failed to load has a "Failed" badge on its row, and one that
+  loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the
+  Inspector, under its header, and the Properties dialog, above the form, show the same
+  sentence in a callout (`inspector::SourceProblemNote`, IN-14).
+  A filter whose file failed to load (`filter.assets`, kept current by
+  `filter.assets_changed` in `Studio::filter_assets`, protocol 0.205) has a "File
+  failed" badge on its row in the Filters panel, with the engine's sentence as the tip
+  (`filters::failed_file`); it passes its input through until its file changes.
   A scene that one of the object's filters uses (a scene mask, or another kind's scene
   setting, on its source's chain or its own effects) is a child row under it with a role
   badge (OB-05); under a plain object they start open, under a nested scene they open
@@ -900,11 +935,19 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   short caption (X, W, L) sits inside the box before the number, and a drag on it
   scrubs as a drag on the number does. Typed text is sent on Enter or blur, Escape puts the value back, and `−`
   (U+2212) and `,` are read as a minus and a decimal point; ArrowUp and ArrowDown step
-  (Shift a tenth for steps under 1, Ctrl, Meta or Alt ten times). A drag across an
-  unfocused field steps once per 3 px (Shift a tenth, Ctrl four times, per move so a
+  (Shift a tenth for steps under 1, Ctrl, Meta or Alt ten times). A drag across a
+  field steps once per 3 px (Shift a tenth, Ctrl four times, per move so a
   modifier never makes the value jump) and is sent once on release, so it is one edit
   and one undo step; a drag whose release the field never saw ends unsent at the next
-  move with no button held. A field given `live` also hands the dragged value on at
+  move with no button held. A field drags whether or not it has the focus (#1859): only
+  one holding typed text not yet sent keeps the press for its caret and selection. A
+  press on an unfocused field takes neither the focus nor a text selection, and the
+  release blurs the field, so no browser leaves it focused after a drag (WebKit, the
+  macOS app's webview, gave the focus back mid-drag); a press released without a drag
+  focuses an unfocused field with its number selected, for typing, and places the caret
+  in a focused one. The number
+  and its caption are `touch-action: none`, so a pen or a touch drags them rather than
+  panning the panel, which would cancel the drag. A field given `live` also hands the dragged value on at
   most once per animation frame while the drag goes (#1734), then says how it ended
   (released, or lost with its start to put back): the Inspector's box, 3D and crop
   fields send those values as a gesture's `live.set` and the release's batch ends the
@@ -981,7 +1024,10 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   brightness and its blink rate, a remove button, "Add a state" and "Clip launcher
   looks" (`clip_launcher`, the states a JTunnel clip slot sends). Each change sends the
   whole object, refused in the form while a state is empty or over 63 bytes, two rows
-  share a state, or the table is over 32 rows (the preset replaces the whole table); `rows` and `value` turn the object into rows and back, tested natively. A font setting (an `asset` that takes
+  share a state, or the table is over 32 rows (the preset replaces the whole table); `rows` and `value` turn the object into rows and back, tested natively. A model's
+  `object_poses` (protocol 0.206) reads the names of the objects moved, or "None moved",
+  with Reset all, which sends `{}`; the Inspector and the canvas edit one object
+  (`object_poses.rs`). A font setting (an `asset` that takes
   `ttf` or `otf` and only font types, `takes_fonts`) is a list from `font.list`
   ([ADR-0092](../../docs/adr/0092-installed-fonts-query.md)): "Bundled font" (none), each installed font by family and style
   (stored as an `absolute` asset of its path), and "Other file…", which shows the
@@ -1135,7 +1181,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   (Mod 20)". The **Mappings** tab draws them as a table: the source, its live value
   (`channel.values`, or `live_sources` for a named Mod and a direct source), and per target its Amount (one-sided "+15°", centred
   "±20°", or "0 → 6.5" for a value binding, which replaces the value), Mode, Smoothing (at
-  least `MIN_CHANNEL_SMOOTHING_MS` through a channel), Curve and Bypass (a motion row's
+  least `MIN_CHANNEL_SMOOTHING_MS` through a channel), Curve and Bypass (a motion row's or value binding's
   `enabled`), each edited in place as one edit of the list that holds it
   (`write_all`, so two readers in one list change together), and ×. A search, "On
   program now" (the program scene), the kind of source and "Find by moving a control"
@@ -1154,6 +1200,29 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   which opens the Sequence panel on it, and Remove (`remove_sequence_trigger`, only the
   trigger the row was drawn from). The panel reads
   what is arriving through `live_sources()` (below) while it lives.
+- **Automation** (`panels/automation.rs` over `automation.rs`). Nothing a collection holds
+  changes the picture or the sound by itself without the app showing it.
+  `automation::drivers` lists every driver as a `Driver` (what it changes, what drives it,
+  whether it is on, and the scenes, items and sources it reaches): each item's and
+  camera's motion modifier of any kind (a wiggle, oscillator, drift or shake as well as
+  audio, MIDI, data and channel readers), each follow camera and scene's PTZ shots, each
+  sequence (its starts, the channels its lanes set, the scenes and items its cues name),
+  each value binding (audio-level ones too), each channel input, each key and MIDI or data
+  trigger (`bindings::rows`) with the scenes, items and sources its actions name (read from
+  each action's JSON, so a new action is covered), and each browser page granted live
+  data. `in_scene` keeps those that reach a scene or the scenes it nests (`shown_scenes`),
+  `of_item` those that change one item, its source or its filters. The Mappings panel's
+  **Automation** tab groups them by scene (the shown one, or every scene), then what
+  reaches no scene; the Inspector's Automation section (`DrivenBy`, under the tab strip)
+  lists the selected item's or scene's; and the Sources panel badges each row something
+  drives, with the drivers in its tooltip. A row's Edit opens it where it is edited
+  (`automation::open`: the Inspector's Motion tab through `ShowMotion`, the Scene
+  properties dialog, the Channels or Sequence panel, the Triggers tab through
+  `ShowTriggers`, the source's Properties); a motion, value binding or channel input row has
+  Bypass and ×, written through `mapping_index::set_enabled` and `remove`.
+  `saved_fields.rs` is a test: it walks the protocol schema snapshot from `state.get`'s
+  result and fails on any saved field, tagged variant (a motion kind, a binding target, a
+  trigger) or action that `SHOWN` doesn't name with where the app shows it.
 - **Sequences** (`panels/sequence.rs`, [ADR-0184](../../docs/adr/0184-sequences-lanes-and-triggers.md)).
   The Sequence panel (`PanelId::Sequence`, in the bottom dock from the View menu) edits a
   timeline with lanes of the selected scene (a keyframe's parent): the one in
@@ -1756,7 +1825,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   ([ADR-0233](../../docs/adr/0233-announce-the-network-listener-on-mdns.md)), shown only
   when the global has `announce` and `setAnnounce`, saves the same way through
   `setAnnounce`, applied at once too; its note says finding JStream lets nothing
-  in. Below them,
+  in. Below them, a JTunnel row whose JTunnel settings… opens the JTunnel page.
+  The JTunnel page holds
   "Receive from JTunnel senders" ([ADR-0123](../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
   decisions 1 and 3), shown only when the global has `jtunnel` and `setJtunnel`: the
   switch, the accepted senders (name and `address:port`, each with a "Use this sender's
@@ -1767,6 +1837,11 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   never a protocol call; a refused change is undone and the app's reason shown (the
   page itself only asks for a name, an address and a name no other sender has). The
   app applies a saved change at once, so nothing says to restart JStream.
+  Under the switch, the page names the collection's JTunnel audio (`network_audio`)
+  sources, through which a sender is heard in the Mixer, or, while there is none, says so
+  and offers Add JTunnel audio to the Mixer; turning receiving on or accepting a sender
+  while receiving is on adds one when there is none, with every setting at its default,
+  so it records the live sender ([ADR-0276](../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)).
   Below them, while the engine's receiver runs, "Senders on this network" lists what
   `jtunnel.senders` answers, read when the page opens and again on each
   `jtunnel.senders_changed`, each sender's name (its own text, shown as text) and
@@ -1776,7 +1851,18 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   save. A sender accepted by its name but heard at another address (its DAW moved
   port) has Accept… too, and accepting moves it there. With the receiver off it
   says senders show while receiving is on.
-  Below it, "Control PTZ cameras" (`ptz_cameras.rs`,
+  The page's Receiving section says under the switch whether it receives, which sender is live and
+  whether its audio is arriving (Receiving while its played frames grow between two
+  readings, No audio arriving once they stop, Waiting for audio before any arrive; a count lower than the reading before is a receiver that started again, so it reads Receiving),
+  and the live sender's row shows the same. Its Statistics section, shown in a browser
+  too, lists for each sender the receiver takes its sample rate, latency, lead, clock
+  drift and its frames played, concealed, late and repeated and its restarts, then what
+  the receiver took and turned away (MIDI and state messages, state with its use off or
+  dropped, datagrams from outside the LAN or an unaccepted address, malformed, and
+  unsupported audio), counted since the receiver started; with the receiver off it says
+  there is nothing to count. Outside the desktop app the page says the senders are set
+  in the app on the engine's machine.
+  On the Devices page, below the JTunnel row, "Control PTZ cameras" (`ptz_cameras.rs`,
   [ADR-0209](../../docs/adr/0209-value-bindings-aim-ptz-cameras.md) decision 1), shown
   only when the global has `ptzCameras` and `setPtzCameras`: the switch, the cameras
   (name, address and port, transport and VISCA address, each with Edit and Remove) and
@@ -2287,6 +2373,17 @@ each time its scene changes.
   or dragged is drawn yellow, and during a drag a pill under the gizmo reads the axis and
   amount (`gizmo::readout`: `Move X +120 px`, `Roll +45.0°`). It is shown live and
   committed as a move drag is: one undo step, on a keyframe scene as its overrides.
+  The handles are drawn on a `gizmo::Frame`: `Frame::item` for an item, and for the
+  object of a model picked in the Sources panel (ADR-0268) `camera::object_frame`, whose
+  centre is the object's posed box's and whose arrows are the model's x, y and z as the
+  item places it (`gizmo::Frame::object`, which also carries its rings, the gimbal axes
+  of the object's own angles, into the scene and flips their sense for a mirrored
+  placement). A drag on it is an `Action::ObjectGizmo`: `gizmo::apply_pose` adds the
+  amount to the object's offset, in the model's pixels, or to one of its angles; each
+  move shows the model's `object_poses` live (`Live::show_edits`) and the drop commits
+  it as one `source.set_settings` that ends the gesture (`model::commit_edits`), one
+  undo step. The object's posed box is drawn yellow (`camera::posed_object_edges`, with
+  `object_poses::Pose::place`), and the pose shown until the collection has it.
 - **Fly mode** (`fly.rs`), camera mode's look-around mode, on F or its button. The stage
   takes the fly keys (`fly::Move::of_code`, by `KeyboardEvent.code`) before any tool's,
   holds them in `fly::Keys` until keyup or blur, and while one moves the camera runs a
@@ -2378,6 +2475,13 @@ section, and over the server's size limit for a UI file
 get a 500. A release build keeps its own profile. The UI installs no panic hook, so a
 panic shows in the browser console only as `RuntimeError: unreachable`, with no message
 or location; in a debug build its stack frames are unnamed (`wasm-function[N]`) too.
+
+`build.rs` links the `.wasm` with a 4 MiB stack (`-zstack-size`) in place of the
+linker's 1 MiB. An unoptimised build keeps each view's state in large frames, and
+mounting the whole studio after a connect ran past 1 MiB, which shows in the console as
+`RuntimeError: memory access out of bounds` and leaves the page without its header. A
+link argument from a build script holds under a `RUSTFLAGS` that CI sets, which would
+replace a `.cargo` config's `rustflags`.
 
 CI's `wasm` job builds the UI this way on every PR, with trunk and the `wasm-bindgen`
 CLI downloaded at pinned versions and checked against pinned SHA-256 sums, and runs

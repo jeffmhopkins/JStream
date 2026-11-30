@@ -43,9 +43,11 @@ struct Light {
     cone: vec4<f32>,
 }
 
-// The item this model is drawn for (ADR-0259): x is its opacity. 1 draws the
+// The item this model is drawn for (ADR-0263): x is its opacity. 1 draws the
 // material as authored. A shared scene pass multiplies it here, because the
-// model is not composited as its own layer afterwards.
+// model is not composited as its own layer afterwards. y is 1 for a model in a shared
+// pass that writes a surface buffer without reflecting its scene: where it is nearest,
+// the buffer holds no surface, as if it had been cleared there.
 struct ItemFade {
     opacity: vec4<f32>,
 }
@@ -67,6 +69,11 @@ struct Frame {
     cut: vec4<f32>,
     probe: Probe,
     item: ItemFade,
+    // The model's clip transform without the temporal pass's jitter, now and on the
+    // frame before (ADR-0266): where a vertex is on screen and where it was. Both are the
+    // unjittered `clip` when nothing moves or no temporal pass reads the motion.
+    motion_now: mat4x4<f32>,
+    motion_prev: mat4x4<f32>,
 }
 
 // The reflection probe a surface reads (ADR-0170 decision 3), in the viewing frame.
@@ -131,12 +138,26 @@ struct Material {
     // the picture, so the part of the coordinates the region gives spans all of it.
     // (1, 1, 0, 0) for every other texture.
     region: vec4<f32>,
+    // Each texture's coordinates (base colour, metal and roughness, normal, occlusion,
+    // emissive), two rows each: a 2 × 3 transform (glTF's KHR_texture_transform), its
+    // first row's w the set it reads, 0 or 1.
+    uv: array<vec4<f32>, 10>,
 }
 
-// The texture coordinates the base colour texture is read at: a live texture's within
-// its region (ADR-0250), any other's as they are.
-fn base_uv(uv: vec2<f32>) -> vec2<f32> {
-    return uv * material.region.xy + material.region.zw;
+// The texture coordinates texture `slot` is read at: its set of `uv` (the first in xy,
+// the second in zw), moved by its transform.
+fn tex_uv(slot: u32, uv: vec4<f32>) -> vec2<f32> {
+    let r0 = material.uv[slot * 2u];
+    let r1 = material.uv[slot * 2u + 1u];
+    let c = select(uv.xy, uv.zw, r0.w > 0.5);
+    return vec2<f32>(dot(r0.xy, c) + r0.z, dot(r1.xy, c) + r1.z);
+}
+
+// The texture coordinates the base colour texture is read at: a live texture's, the
+// first set within its region (ADR-0250), the file's own as its slot says.
+fn base_uv(uv: vec4<f32>) -> vec2<f32> {
+    let at = select(tex_uv(0u, uv), uv.xy, material.card.y > 0.5);
+    return at * material.region.xy + material.region.zw;
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -158,6 +179,23 @@ fn base_uv(uv: vec2<f32>) -> vec2<f32> {
 // A rigged model's palette (ADR-0151 decision 7): a vertex stands at the weighted sum of
 // its joints' matrices times its position. A model without a rig weighs none of it.
 @group(2) @binding(0) var<storage, read> pose: array<mat4x4<f32>>;
+// A primitive's morph targets that a clip's weights blend in (ADR-0278): a header of its
+// target count, its vertex count and where its weights start in `pose` (in floats, after
+// the slots' matrices), then each target's position, normal and tangent deltas, vertex
+// by vertex. A count of 0 blends nothing.
+@group(2) @binding(1) var<storage, read> morph: array<vec4<f32>>;
+
+// The morph weight at float `i` of the palette, sixteen to a matrix.
+fn morph_weight(i: u32) -> f32 {
+    let k = i % 16u;
+    return pose[i / 16u][k / 4u][k % 4u];
+}
+
+// `v` made unit, or `fallback` when it has no length.
+fn unit_or(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    let length = length(v);
+    return select(fallback, v / length, length > 1e-12);
+}
 
 // The matrix that places a vertex: its joints' palette matrices, weighed.
 fn skin_matrix(joints: vec4<u32>, weights: vec4<f32>) -> mat4x4<f32> {
@@ -172,20 +210,49 @@ struct VsOut {
     @location(0) seen: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) tangent: vec4<f32>,
-    @location(3) uv: vec2<f32>,
+    // The first texture coordinates in xy, the second in zw.
+    @location(3) uv: vec4<f32>,
     @location(4) color: vec4<f32>,
+    // The vertex through `motion_now` and `motion_prev`, for the motion `fs_velocity`
+    // writes (ADR-0266).
+    @location(5) now: vec4<f32>,
+    @location(6) prev: vec4<f32>,
 }
 
 @vertex
 fn vs(
-    @location(0) bound: vec3<f32>,
-    @location(1) bound_normal: vec3<f32>,
-    @location(2) bound_tangent: vec4<f32>,
+    @builtin(vertex_index) vertex: u32,
+    @location(0) unmorphed: vec3<f32>,
+    @location(1) unmorphed_normal: vec3<f32>,
+    @location(2) unmorphed_tangent: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) color: vec4<f32>,
     @location(5) joints: vec4<u32>,
     @location(6) weights: vec4<f32>,
+    @location(7) uv1: vec2<f32>,
 ) -> VsOut {
+    var bound = unmorphed;
+    var bound_normal = unmorphed_normal;
+    var bound_tangent = unmorphed_tangent;
+    let head = morph[0];
+    let targets = bitcast<u32>(head.x);
+    if (targets > 0u) {
+        let count = bitcast<u32>(head.y);
+        let base = bitcast<u32>(head.z);
+        var normal_sum = unmorphed_normal;
+        var tangent_sum = unmorphed_tangent.xyz;
+        for (var t = 0u; t < targets; t = t + 1u) {
+            let w = morph_weight(base + t);
+            if (w != 0.0) {
+                let at = 1u + (t * count + vertex) * 3u;
+                bound = bound + morph[at].xyz * w;
+                normal_sum = normal_sum + morph[at + 1u].xyz * w;
+                tangent_sum = tangent_sum + morph[at + 2u].xyz * w;
+            }
+        }
+        bound_normal = unit_or(normal_sum, unmorphed_normal);
+        bound_tangent = vec4<f32>(unit_or(tangent_sum, unmorphed_tangent.xyz), unmorphed_tangent.w);
+    }
     var position = bound;
     var normal = bound_normal;
     var tangent = bound_tangent;
@@ -202,11 +269,13 @@ fn vs(
     }
     var out: VsOut;
     out.clip = frame.clip * vec4<f32>(position, 1.0);
+    out.now = frame.motion_now * vec4<f32>(position, 1.0);
+    out.prev = frame.motion_prev * vec4<f32>(position, 1.0);
     out.seen = (frame.view * vec4<f32>(position, 1.0)).xyz;
     out.normal = frame.normal * normal;
     let linear = mat3x3<f32>(frame.view[0].xyz, frame.view[1].xyz, frame.view[2].xyz);
     out.tangent = vec4<f32>(linear * tangent.xyz, tangent.w);
-    out.uv = uv;
+    out.uv = vec4<f32>(uv, uv1);
     out.color = color;
     return out;
 }
@@ -607,7 +676,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     } else if mode < 0.5 {
         base.a = 1.0;
     }
-    var emitted = material.emissive.rgb * textureSample(emissive_tex, detail_sampler, in.uv).rgb;
+    var emitted = material.emissive.rgb * textureSample(emissive_tex, detail_sampler, tex_uv(4u, in.uv)).rgb;
     if card {
         emitted = material.emissive.rgb * base.rgb;
     }
@@ -615,7 +684,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     if frame.params.z > 0.5 || material.flags.w > 0.5 {
         color = base.rgb + emitted;
     } else {
-        let surface = textureSample(surface_tex, detail_sampler, in.uv);
+        let surface = textureSample(surface_tex, detail_sampler, tex_uv(1u, in.uv));
         let metallic = clamp(material.surface.x * surface.b, 0.0, 1.0);
         let roughness = clamp(material.surface.y * surface.g, 0.03, 1.0);
         var n = normalize(in.normal);
@@ -636,7 +705,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
             // Only red and green are read, and z made from them: a BC5 normal map holds
             // no blue (ADR-0269), and an RGBA8 one's blue is the same z.
-            let xy = textureSample(normal_tex, detail_sampler, in.uv).xy * 2.0 - vec2<f32>(1.0);
+            let xy = textureSample(normal_tex, detail_sampler, tex_uv(2u, in.uv)).xy * 2.0 - vec2<f32>(1.0);
             let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
             let m = vec3<f32>(xy * material.surface.z, z);
             // The scene's y is down, glTF's normal maps are y-up in texture space: the
@@ -693,7 +762,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             reflected = probed(probe, ambient * environment(blurred)) * brdf;
         }
         lit += reflected;
-        let occlusion = mix(1.0, textureSample(occlusion_tex, detail_sampler, in.uv).r, material.surface.w);
+        let occlusion = mix(1.0, textureSample(occlusion_tex, detail_sampler, tex_uv(3u, in.uv)).r, material.surface.w);
         color = lit * occlusion + emitted;
         out.n = n;
         out.roughness = roughness;
@@ -719,6 +788,12 @@ fn fs(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4
 // surfaces cover it.
 @fragment
 fn fs_prepass(in: VsOut, @builtin(front_facing) front_facing: bool) {
+    prepass_test(in, front_facing);
+}
+
+// What the prepass discards: a fragment below the floor, a back face of a one-sided
+// material, and a masked texel under its cutoff.
+fn prepass_test(in: VsOut, front_facing: bool) {
     if below_floor(in.seen) {
         discard;
     }
@@ -736,11 +811,23 @@ fn fs_prepass(in: VsOut, @builtin(front_facing) front_facing: bool) {
     }
 }
 
+// The opaque primitives' depth prepass of a shared pass a temporal pass reads
+// (ADR-0266): what `fs_prepass` keeps, writing where the fragment was on the frame before
+// as it goes, the screen motion from then to now in texture coordinates (x right, y
+// down). The nearest fragment's motion is the one left, as its depth is.
+@fragment
+fn fs_velocity(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    prepass_test(in, front_facing);
+    let now = in.now.xy / in.now.w;
+    let prev = in.prev.xy / in.prev.w;
+    return vec4<f32>((now - prev) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
+}
+
 // The model's view depth (ADR-0143 decision 4): red holds 1 / w, the viewer's distance
 // over the fragment's along the viewing axis, where the material's alpha is at least one
 // half. The pipeline keeps the larger value, so the nearest thing wins. Only a model seen
 // with perspective (a camera) is drawn here. A model's own layer keeps this limit
-// (ADR-0259 decision 1): its depth is what cards behind faint glass are tested against.
+// (ADR-0263 decision 1): its depth is what cards behind faint glass are tested against.
 @fragment
 fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     if below_floor(in.seen) {
@@ -777,7 +864,7 @@ fn surface_of(shaded: Shaded, in: VsOut) -> Surface {
     var out: Surface;
     let p = frame.params.x;
     let w = (p - in.seen.z) / max(p, 1e-6);
-    if shaded.color.a < 0.5 || p <= 0.0 || w <= 0.0 {
+    if shaded.color.a < 0.5 || p <= 0.0 || w <= 0.0 || frame.item.opacity.y > 0.5 {
         out.normal = vec4<f32>(0.0);
         out.brdf = vec4<f32>(0.0);
         out.reflected = vec4<f32>(0.0);

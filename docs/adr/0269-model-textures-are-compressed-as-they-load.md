@@ -75,7 +75,7 @@ Other ways to get there were weighed:
 5. **A model shares its meshes and textures.** `Model` holds its primitives and textures
    behind an `Arc`, so a look change copies its materials, not its texels or vertices.
 6. **It is a rendering setting, on by default.** `RenderFeatures::model_compress_textures`
-   (protocol 0.207) turns compression off for anyone who wants every texel as the file
+   (protocol 0.211) turns compression off for anyone who wants every texel as the file
    has it, at up to eight times the memory. Settings › 3D rendering › 3D model limits
    shows it as "Compress model textures". A change rebuilds every model source, as a
    limit change does.

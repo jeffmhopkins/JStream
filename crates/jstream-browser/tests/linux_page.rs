@@ -28,6 +28,9 @@
 //! `audio_plays_from_a_pages_start` checks a page's audio reaches the engine soon after
 //! it opens and keeps coming in real time (#1845). It runs on Linux only in CI.
 //!
+//! `failed_loads_say_why_and_keep_it` checks a page answered 404, and one whose
+//! connection is refused, report why they didn't load and keep it (#1918).
+//!
 //! `local_network` (in `linux_page/`) checks what pages reach on this computer through
 //! Chromium's own Local Network Access checks (#347, #1035).
 
@@ -106,6 +109,94 @@ fn a_page_served_from_this_computer_loads() {
     });
     // The source's own first load, then its redirect (#1094's review, B3).
     paints_red(&dir, PageLocation::Web(format!("http://127.0.0.1:{port}/")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A page whose server answers 404, and one whose port refuses the connection, each
+/// report why their load failed (`load_failure`), and keep it: the error page CEF shows
+/// after a failed load must not clear it (#1918's review, N1).
+#[test]
+#[ignore = "needs the helper (JSTREAM_BROWSER_HELPER) and CEF's runtime beside it"]
+fn failed_loads_say_why_and_keep_it() {
+    let dir = temp_dir("failed");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
+    let port = listener.local_addr().expect("its address").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().expect("the stream"));
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let body = "<!doctype html><p>not here</p>";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    // A port nothing listens on: bound, then let go.
+    let refused = TcpListener::bind("127.0.0.1:0")
+        .expect("a local port")
+        .local_addr()
+        .expect("its address")
+        .port();
+    let helper = PathBuf::from(
+        std::env::var_os("JSTREAM_BROWSER_HELPER").expect("JSTREAM_BROWSER_HELPER is set"),
+    );
+    let backend = CefBackend::new(
+        CefConfig {
+            helper,
+            cache_root: dir.join("cef"),
+            log_file: Some(dir.join("cef.log")),
+        },
+        Arc::new(FakeClock::new(Timebase::MILLIS)),
+    );
+    backend.use_device(None);
+    for (url, why) in [
+        (
+            format!("http://127.0.0.1:{port}/missing.html"),
+            "(HTTP 404)",
+        ),
+        (
+            format!("http://127.0.0.1:{refused}/"),
+            "refused the connection",
+        ),
+    ] {
+        let page = backend
+            .open(&PageSpec {
+                location: PageLocation::Web(url.clone()),
+                size: FrameSize::new(320, 180).expect("a size"),
+                fps: 30,
+                css: DEFAULT_CSS.into(),
+                local_network: false,
+                page_api: None,
+            })
+            .expect("the page opens");
+        let deadline = Instant::now() + PAINT_TIMEOUT;
+        let failure = loop {
+            if let Some(failure) = page.load_failure() {
+                break failure;
+            }
+            if Instant::now() >= deadline {
+                let log = std::fs::read_to_string(dir.join("cef.log")).unwrap_or_default();
+                panic!("{url}: no load failure within {PAINT_TIMEOUT:?}\nCEF's log:\n{log}");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(failure.contains(why), "{url}: {failure}");
+        // Whatever CEF shows for it, and its own load ending, keeps the failure.
+        std::thread::sleep(Duration::from_secs(2));
+        assert_eq!(
+            page.load_failure().as_deref(),
+            Some(failure.as_str()),
+            "{url}"
+        );
+    }
+    drop(backend);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

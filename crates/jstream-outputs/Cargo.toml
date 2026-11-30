@@ -9,13 +9,18 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 4
-summary = "RTMP(S) publish client with reconnect, and the recording file sink. Uses `mux`. Planned: the `Output` trait, and use of `encode` and platform traits. The virtual-camera output runs in `jstream-core`'s runtime."
+summary = "RTMP(S) publish client with reconnect, the recording file sink, and the cast output's sockets (mDNS scan, media server, TLS channel to the device). Uses `mux` and `cast`. Planned: the `Output` trait, and use of `encode` and platform traits. The virtual-camera output runs in `jstream-core`'s runtime."
 unsafe_allowed = false
 
 [lints]
 workspace = true
 
 [dependencies]
+# The cast output's random stream path (ADR-0281 §3), from the OS's random source; already
+# in the tree for the daemon's token.
+getrandom.workspace = true
+# The cast output's framing, sender session, mDNS records and HLS window (ADR-0282).
+jstream-cast.workspace = true
 jstream-media.workspace = true
 jstream-mux.workspace = true
 rustls.workspace = true
@@ -26,3 +31,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
+# The cast channel test's fake device reads the JSON payloads.
+serde_json.workspace = true

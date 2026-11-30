@@ -32,11 +32,15 @@ request and permission rules) is in its module's rustdoc, next to the code:
 **The seam.** `BrowserBackend` is what `jstream-sources` opens pages through, injected
 into its `Context` by the engine (`Engine::with_browser`). `open` takes a `PageSpec` and
 returns a `BrowserPage`: its latest frame, its audio, its custom CSS, the page API data
-the engine sends it, and how many of its requests were refused, with the first 16
+the engine sends it, why its last load failed (`load_failure`), and how many of its
+requests were refused, with the first 16
 described by kind, URL scheme and the policy's reason (`RefusedRequest`; never the URL,
 which may be a local path, [ADR-0048](../../docs/adr/0048-sandboxed-browser-helper.md)
 decision 5). The engine keeps a kind or reason only when it is one of the helper's
-fixed texts (`request.rs`), and keeps any other as `unknown`. `use_device` gives the
+fixed texts (`request.rs`), and keeps any other as `unknown`. A load's end reaches the
+engine as numbers only, CEF's error code and the HTTP status, and the engine says what
+they mean (`load_outcome`, `load.rs`): a failure or a refusal (HTTP 400 and up) stays
+until the page loads, and a load another replaced changes nothing. `use_device` gives the
 backend a GPU device to copy the pages' paints onto: the host's at first, and while the
 program stage runs, the stage's own context, which the engine lends it and takes back
 ([jstream-core › Design](../jstream-core/README.md#design), *Live sources*). A page never
@@ -56,6 +60,7 @@ policy decides. Pop-ups are blocked, and nothing a page sends reaches the engine
 | `PageLocation`, `PageSpec`, `css_script` | `page.rs` | everywhere | where a page loads from (a web address, a local file, or HTML with an origin of its own), its size, rate and custom CSS |
 | `PageAudio` | `audio.rs` | everywhere | a page's audio, 48 kHz stereo `f32`, stamped on the media clock |
 | `RequestPolicy` | `request.rs` | everywhere | what a page may request (ADR-0021, #347, #721, #1035) |
+| `load_outcome`, `LoadOutcome` | `load.rs` | everywhere | what a page's last load says: why it didn't load, from the numbers the helper sends |
 | `answer_prompt`, `answer_media` | `permission.rs` | everywhere | what a page gets when it asks for a permission |
 | `PageApi`, `PageData`, `ApiHome`, `shim` | `page_api.rs`, `page_api.js` | everywhere | the page API's shared parts ([ADR-0102](../../docs/adr/0102-page-api-for-browser-sources.md)) |
 | (the pipe) | `wire.rs`, `link.rs` | everywhere | the messages between the engine and the helper, and the engine's end of the link |
@@ -89,6 +94,8 @@ the page API, which paints one colour without `window.jstream`, another with it 
 no data, a third once an update has arrived (and a fourth if a member it wasn't
 granted exists), and checks the update survives a reload. A third plays a tone and
 checks its audio arrives within 5 s of the page opening and then in real time (#1845).
+Another opens a page its server answers 404 and one whose connection is refused, and
+checks each reports why in `load_failure` and keeps it after CEF's error page loads.
 CI's `browser-linux` job runs them all, sandboxed, headless and without a GPU. On macOS the same file opens pages
 through the helper in a bundled `JStream.app` (ADR-0157): the after-review `macos-app`
 job runs its two page-load tests (`a_page_`) against the app it bundles.

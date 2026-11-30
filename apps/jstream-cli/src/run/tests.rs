@@ -890,7 +890,7 @@ fn program_scene_golden() {
             r#""floor_reflections":true,"reflection_probes":true,"max_probe_resolution":512,"#,
             r#""screen_space_reflections":false,"screen_space_steps":16,"model_resolution":0,"min_model_resolution":50,"model_antialiasing":4,"#,
             r#""model_max_mib":512,"model_max_triangles":2000000,"model_max_textures":64,"#,
-            r#""model_max_texture_side":4096,"model_compress_textures":true}}}}"#,
+            r#""model_max_texture_side":4096,"model_compress_textures":true,"model_post_antialiasing":"off","model_temporal_history":90}}}}"#,
             "\n"
         ))
     );
@@ -1815,6 +1815,59 @@ fn fitting_reads_the_state_only_when_needed() {
     assert_eq!(placed, before);
 }
 
+/// `source sizes` prints why a source failed to load, under its line.
+#[test]
+fn source_sizes_prints_a_failed_load() {
+    use jstream_control::protocol::{PixelSize, QueryResult, SourceSize};
+    let size = |id: &str, size, error: Option<&str>, warning: Option<&str>| SourceSize {
+        source_id: SourceId::new(id),
+        size,
+        depth: None,
+        duration_ms: None,
+        objects: Vec::new(),
+        error: error.map(str::to_owned),
+        warning: warning.map(str::to_owned),
+    };
+    let result = QueryResult::SourceSizes {
+        sources: vec![
+            size(
+                "cam",
+                Some(PixelSize {
+                    width: 1280,
+                    height: 720,
+                }),
+                None,
+                None,
+            ),
+            size(
+                "ship",
+                None,
+                Some("asset `ship.glb` is not a model JStream can draw: it is an FBX file"),
+                None,
+            ),
+            size(
+                "tri",
+                Some(PixelSize {
+                    width: 512,
+                    height: 256,
+                }),
+                None,
+                Some("The file's cameras are not drawn: JStream doesn't read them."),
+            ),
+        ],
+    };
+    let mut out = Vec::new();
+    super::write_query(&mut out, &result).expect("written");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "cam 1280x720\n\
+         ship no size\n  \
+         FAILED: asset `ship.glb` is not a model JStream can draw: it is an FBX file\n\
+         tri 512x256\n  \
+         warning: The file's cameras are not drawn: JStream doesn't read them.\n"
+    );
+}
+
 /// `output status` prints the file a running recording writes and the engine's own
 /// recordings folder (protocol 0.201, #1855), each on a line of its own.
 #[test]
@@ -1838,5 +1891,40 @@ fn output_status_names_the_recording_file_and_folder() {
         "rec: active, stream key not set\n  recording to \
          /home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4\n  engine's recordings \
          folder: /home/me/Videos/JStream\n"
+    );
+}
+
+/// `filter assets` prints each file a video filter reads and why one failed, under it.
+#[test]
+fn filter_assets_prints_a_failed_file() {
+    use jstream_control::protocol::{AssetLoad, AssetRoot, FilterAsset, QueryResult};
+    let asset = |path: &str, state, error: Option<&str>| FilterAsset {
+        root: AssetRoot::Collection,
+        path: path.into(),
+        state,
+        error: error.map(str::to_owned),
+    };
+    let result = QueryResult::FilterAssets {
+        assets: vec![
+            asset("luts/teal.cube", AssetLoad::Loaded, None),
+            asset(
+                "masks/v.psd",
+                AssetLoad::Failed,
+                Some("asset `masks/v.psd` could not be decoded as an image"),
+            ),
+        ],
+    };
+    let mut out = Vec::new();
+    super::write_query(&mut out, &result).expect("written");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "luts/teal.cube loaded\nmasks/v.psd FAILED\n  asset `masks/v.psd` could not be decoded as an image\n"
+    );
+    let mut out = Vec::new();
+    super::write_query(&mut out, &QueryResult::FilterAssets { assets: Vec::new() })
+        .expect("written");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "no filter reads a file\n"
     );
 }

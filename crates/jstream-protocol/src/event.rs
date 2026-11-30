@@ -77,6 +77,22 @@ pub enum Event {
         /// them (since 0.198): a model loaded with others is a size change too.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         objects: Vec<crate::ModelObject>,
+        /// Why it shows nothing, as [`SourceSize::error`](crate::SourceSize::error)
+        /// reports it (since 0.202): a source failing to start is a change too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        /// What of its file it doesn't show, as
+        /// [`SourceSize::warning`](crate::SourceSize::warning) reports it (since 0.202).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
+    },
+    /// A file the collection's video filters read started or finished loading, or
+    /// failed, or no filter reads it any more (since 0.205): every such file, as
+    /// `filter.assets` would answer now. Runtime state, so it carries no `rev`.
+    #[serde(rename = "filter.assets_changed")]
+    FilterAssetsChanged {
+        /// Every file a video filter reads, ordered by root and path.
+        assets: Vec<crate::FilterAsset>,
     },
     /// The scene on program or on preview changed: after a `scene.switch` or a
     /// `studio.set_preview`, or after a batch, undo or redo deleted the scene (it gives
@@ -460,6 +476,11 @@ pub enum Event {
     /// so no `rev`. A client that shows them reads `jtunnel.senders` again.
     #[serde(rename = "jtunnel.senders_changed")]
     JtunnelSendersChanged {},
+    /// A scan for Google Cast devices ended (0.210, ADR-0282), so `cast.devices` lists
+    /// what it found. Runtime state, so no `rev`. A client that shows them reads
+    /// `cast.devices` again.
+    #[serde(rename = "cast.devices_changed")]
+    CastDevicesChanged {},
     /// An event this version of the protocol doesn't know. Never sent; produced only when
     /// parsing an event from a newer server.
     #[serde(other)]
@@ -474,6 +495,7 @@ impl Event {
             Event::StateChanged { .. } => Some("state.changed"),
             Event::OutputStateChanged { .. } => Some("output.state_changed"),
             Event::SourceSizeChanged { .. } => Some("source.size_changed"),
+            Event::FilterAssetsChanged { .. } => Some("filter.assets_changed"),
             Event::EventsDropped { .. } => Some("events.dropped"),
             Event::StatsTick { .. } => Some("stats.tick"),
             Event::LiveChanged { .. } => Some("live.changed"),
@@ -500,6 +522,7 @@ impl Event {
             Event::PairingAsked { .. } => Some("pairing.asked"),
             Event::PairingAskEnded { .. } => Some("pairing.ask_ended"),
             Event::JtunnelSendersChanged {} => Some("jtunnel.senders_changed"),
+            Event::CastDevicesChanged {} => Some("cast.devices_changed"),
             Event::Unknown => None,
         }
     }

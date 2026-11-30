@@ -405,6 +405,8 @@ wrap_load_handler! {
                 && error_code != Errorcode::ABORTED
             {
                 self.page.0.load_finished();
+                // The code only, never the text or URL, which may name a local path.
+                self.page.0.load_ended(error_code.get_raw(), 0);
             }
         }
 
@@ -412,12 +414,14 @@ wrap_load_handler! {
             &self,
             _browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
-            _http_status_code: c_int,
+            http_status_code: c_int,
         ) {
             if let Some(frame) = frame
                 && frame.is_main() == 1
             {
                 self.page.0.loaded(frame);
+                self.page.0
+                    .load_ended(0, u32::try_from(http_status_code).unwrap_or(0));
             }
         }
     }
@@ -753,6 +757,47 @@ wrap_permission_handler! {
                 callback.cont(result);
             }
             1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `resource_kind` pairs `TYPES` with `REQUEST_KINDS` by position, so the arrays'
+    /// shared length catches a missing entry but not two swapped ones. Every pair is
+    /// written out here, so a swap on either side fails (#1883).
+    #[test]
+    fn each_resource_type_is_named_its_own_kind() {
+        let pairs = [
+            (ResourceType::MAIN_FRAME, "main frame"),
+            (ResourceType::SUB_FRAME, "frame"),
+            (ResourceType::STYLESHEET, "stylesheet"),
+            (ResourceType::SCRIPT, "script"),
+            (ResourceType::IMAGE, "image"),
+            (ResourceType::FONT_RESOURCE, "font"),
+            (ResourceType::SUB_RESOURCE, "subresource"),
+            (ResourceType::OBJECT, "object"),
+            (ResourceType::MEDIA, "media"),
+            (ResourceType::WORKER, "worker"),
+            (ResourceType::SHARED_WORKER, "shared worker"),
+            (ResourceType::PREFETCH, "prefetch"),
+            (ResourceType::FAVICON, "favicon"),
+            (ResourceType::XHR, "fetch"),
+            (ResourceType::PING, "ping"),
+            (ResourceType::SERVICE_WORKER, "service worker"),
+            (ResourceType::CSP_REPORT, "CSP report"),
+            (ResourceType::PLUGIN_RESOURCE, "plugin resource"),
+            (
+                ResourceType::NAVIGATION_PRELOAD_MAIN_FRAME,
+                "main frame preload",
+            ),
+            (ResourceType::NAVIGATION_PRELOAD_SUB_FRAME, "frame preload"),
+        ];
+        assert_eq!(pairs.len(), crate::request::REQUEST_KINDS.len());
+        for (kind, name) in pairs {
+            assert_eq!(resource_kind(kind), name);
         }
     }
 }

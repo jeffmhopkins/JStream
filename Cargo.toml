@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*", "crates/jstream-ui/tests/e2e/mock-daemon", "xtask"]
+# Patched third-party crates (vendor/README.md) build as dependencies, not members.
+exclude = ["vendor/wgpu-core"]
 
 [workspace.package]
 # The release version, which the apps in the portable zip take (`version.workspace`); a
@@ -30,6 +32,16 @@ ash = { version = "0.38", default-features = false, features = ["std"] }
 # debug and release builds alike.
 assert_no_alloc = { version = "1", default-features = false, features = ["warn_debug", "warn_release"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+# MikkTSpace tangents for a model that ships none (`jstream-media`'s `compute_tangents`),
+# the tangent space normal-map bakers assume. Bevy's safe port (`forbid(unsafe_code)`), no
+# dependencies; `std` (its only default feature) gives the `f32` maths that match the C
+# original.
+bevy_mikktspace = { version = "1", default-features = false, features = ["std"] }
+# Plain-data views of `f32` arrays as bytes for GPU uniforms and buffers
+# (`jstream-render`), with no copy and no `unsafe` of ours. Already in the tree through
+# wgpu and the font crates. No default features and no derive: only `cast_slice` and
+# `cast`; `min_const_generics` gives every array length.
+bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
 # The CLAP plugin ABI's raw bindings for `jstream-plugin-clap` (ADR-0035, R-UNSAFE-004):
 # MIT or Apache-2.0, no dependencies.
@@ -86,6 +98,7 @@ jstream-aac = { path = "crates/jstream-aac" }
 jstream-anim = { path = "crates/jstream-anim" }
 jstream-audio = { path = "crates/jstream-audio" }
 jstream-browser = { path = "crates/jstream-browser" }
+jstream-cast = { path = "crates/jstream-cast" }
 jstream-control = { path = "crates/jstream-control" }
 jstream-core = { path = "crates/jstream-core" }
 jstream-crash = { path = "crates/jstream-crash" }
@@ -125,6 +138,9 @@ libloading = { version = "0.9", default-features = false, features = ["std"] }
 # set before bind, which `std` can't do) and joins mDNS's group. Already in the tree under
 # tokio with the same `all` feature; no build script.
 socket2 = { version = "0.6", default-features = false, features = ["all"] }
+# The daemon's heap counters for perf runs (`heap-stats`, never in a shipped build): a
+# counting wrapper around the system allocator. MIT, no dependencies, no build script.
+stats_alloc = { version = "0.1", default-features = false }
 # WGSL parsing and validation for effect packs (`jstream-effects`). Pinned to wgpu's
 # exact version (ADR-0004), so it is the copy wgpu already brings in. `wgsl-in` is the
 # only feature: no back ends, no `std`-only extras.
@@ -371,3 +387,8 @@ strip = "symbols"
 # real time in a debug app, and its round-trip tests encode seconds of audio.
 [profile.dev.package.jstream-aac]
 opt-level = 3
+
+# wgpu-core with its command-encoder pool trimmed (#1916): vendor/README.md says what
+# differs from the release `Cargo.lock` pins and how to upgrade it.
+[patch.crates-io]
+wgpu-core = { path = "vendor/wgpu-core" }

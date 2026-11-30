@@ -89,6 +89,7 @@ impl Shape {
             indices: mesh.indices,
             material: 0,
             names: Vec::new(),
+            morph: None,
         };
         compute_tangents(&mut primitive);
         Model::new(

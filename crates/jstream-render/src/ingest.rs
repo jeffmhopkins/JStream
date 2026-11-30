@@ -370,11 +370,7 @@ impl Ingest {
         }
         view.slice(at..len).copy_from_slice(&[0; 4][..len - at]);
         drop(view);
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("jstream-render ingest"),
-            });
+        let mut encoder = gpu.work_encoder("jstream-render ingest");
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("jstream-render ingest"),
@@ -388,7 +384,7 @@ impl Ingest {
         // The submit lock keeps another thread's staged platform fences off this submit,
         // as every submit on a platform context's queue does.
         let _submitting = gpu.submit.lock();
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         Ok(())
     }
 

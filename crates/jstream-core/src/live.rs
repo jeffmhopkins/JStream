@@ -78,6 +78,15 @@ pub(crate) trait LiveHost: Send + Sync {
     fn replan(&self);
 }
 
+/// Why a source shows nothing, or what it leaves out, as `source.sizes` reports it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Problem {
+    /// Why its last start failed.
+    pub(crate) error: Option<String>,
+    /// What of its file it doesn't show.
+    pub(crate) warning: Option<String>,
+}
+
 /// The live sources of one engine. Lives in the engine state, under the collection lock.
 pub(crate) struct LiveSources {
     registry: Arc<Registry>,
@@ -134,6 +143,9 @@ struct AssetEntry {
     /// The load asked for last. Only its result is installed, as that version.
     ticket: u64,
     loaded: Option<Arc<FilterAsset>>,
+    /// Why the latest load failed, for a person to read (protocol 0.205). Its filters
+    /// pass their input through while it is set.
+    failed: Option<String>,
 }
 
 /// A live source's sound, for the program stage to mix.
@@ -168,6 +180,9 @@ struct Entry {
     /// (`SourceKind::keeps_time`, a `timer`'s style); `None` starts it at its install.
     anchor: Option<MediaTime>,
     running: Option<Running>,
+    /// Why its last build failed, for a person to read (naming its file), while it
+    /// failed: `source.sizes` reports it, so a failure is never only a log line.
+    failed: Option<String>,
 }
 
 impl Entry {
@@ -547,6 +562,7 @@ impl LiveSources {
                 ticket: 0,
                 anchor: None,
                 running: None,
+                failed: None,
             });
             let settings = built_from(kind, source.settings());
             if entry.kind == kind && entry.settings == settings {
@@ -558,6 +574,8 @@ impl LiveSources {
             entry.kind = kind.to_owned();
             entry.settings = settings;
             entry.ticket = self.tickets;
+            // The new build may fix what failed: until it is back, nothing has failed.
+            entry.failed = None;
             jobs.push(Job {
                 source_id: source.id().clone(),
                 kind: entry.kind.clone(),
@@ -669,6 +687,7 @@ impl LiveSources {
                 AssetEntry {
                     ticket: self.tickets,
                     loaded: None,
+                    failed: None,
                 },
             );
             loads.push(AssetJob {
@@ -707,8 +726,9 @@ impl LiveSources {
     }
 
     /// Installs a loaded asset if it is still the one wanted. Returns whether a plan
-    /// may draw differently, so the caller re-plans. A failed load is logged, and its
-    /// filters pass their input through until the setting changes.
+    /// may draw differently, so the caller re-plans. A failed load is logged and kept
+    /// for `filter.assets` (protocol 0.205), and its filters pass their input through
+    /// until the setting changes.
     pub(crate) fn install_asset(&mut self, loaded: LoadedAsset) -> bool {
         let Some(entry) = self.assets.get_mut(&loaded.key) else {
             return false;
@@ -722,19 +742,54 @@ impl LiveSources {
                     version: loaded.ticket,
                     loaded: asset,
                 }));
+                entry.failed = None;
                 self.share_assets();
                 true
             }
             Err(err) => {
+                let message = err.message(&loaded.key);
                 tracing::warn!(
                     path = %loaded.key.path,
                     root = ?loaded.key.root,
-                    error = %err,
+                    error = %message,
                     "video filter asset could not be loaded; its filter passes its input through"
                 );
+                entry.failed = Some(message);
                 false
             }
         }
+    }
+
+    /// Every file a video filter reads and how its load went, for `filter.assets`
+    /// (protocol 0.205), ordered by path, then root.
+    pub(crate) fn asset_states(&self) -> Vec<jstream_protocol::FilterAsset> {
+        use jstream_protocol::AssetLoad;
+        let mut assets: Vec<jstream_protocol::FilterAsset> = self
+            .assets
+            .iter()
+            .map(|(key, entry)| {
+                let state = match (&entry.failed, &entry.loaded) {
+                    (Some(_), _) => AssetLoad::Failed,
+                    (None, Some(_)) => AssetLoad::Loaded,
+                    (None, None) => AssetLoad::Loading,
+                };
+                jstream_protocol::FilterAsset {
+                    root: key.root,
+                    path: key.path.clone(),
+                    state,
+                    error: entry.failed.clone(),
+                }
+            })
+            .collect();
+        assets.sort_by(|a, b| {
+            (&a.path, format!("{:?}", a.root), a.state as u8).cmp(&(
+                &b.path,
+                format!("{:?}", b.root),
+                b.state as u8,
+            ))
+        });
+        assets.dedup();
+        assets
     }
 
     /// The first loaded asset again, as a finished load of the version wanted now, for
@@ -789,6 +844,12 @@ impl LiveSources {
         let plan = self.plan;
         self.audio_changed = true;
         self.installs += 1;
+        // A kind described but with no builder here (`NotBuilt`, or one the registry
+        // doesn't build) is not a file that failed: it shows nothing, as before.
+        entry.failed = match &built.result {
+            Ok(_) | Err(SourceError::NotBuilt { .. } | SourceError::UnknownKind { .. }) => None,
+            Err(err) => Some(err.to_string()),
+        };
         let running = match built.result {
             Ok(source) => Some({
                 let start = entry.anchor.unwrap_or_else(|| self.worker.now());
@@ -1061,6 +1122,37 @@ impl LiveSources {
 
     /// The size `source.sizes` reports for `source_id`'s live instance, if it runs and
     /// has made a frame.
+    /// Why `source_id` shows nothing, if its last build failed or its running instance
+    /// stopped showing ([`Source::failure`]), and else what of its file its running
+    /// instance doesn't show ([`Source::warning`]): `source.sizes`'s `error` and
+    /// `warning` (protocol 0.202).
+    pub(crate) fn problem(&self, source_id: &SourceId) -> Problem {
+        let Some(entry) = self.entries.get(source_id) else {
+            return Problem::default();
+        };
+        if let Some(error) = &entry.failed {
+            return Problem {
+                error: Some(error.clone()),
+                warning: None,
+            };
+        }
+        let Some(running) = &entry.running else {
+            return Problem::default();
+        };
+        // A source that started but shows nothing now (a page that didn't load, a file
+        // that stopped decoding) says why as an error, as a failed start does.
+        match running.source.failure() {
+            Some(error) => Problem {
+                error: Some(error),
+                warning: None,
+            },
+            None => Problem {
+                error: None,
+                warning: running.source.warning(),
+            },
+        }
+    }
+
     pub(crate) fn size(&self, source_id: &SourceId) -> Option<FrameSize> {
         self.entries.get(source_id)?.running.as_ref()?.size
     }

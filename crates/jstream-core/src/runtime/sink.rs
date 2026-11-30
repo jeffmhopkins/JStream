@@ -1,5 +1,6 @@
 //! Where the output thread sends the encoded packets: FLV tags to a live publish
-//! target, or fragmented MP4 to a recording file.
+//! target, fragmented MP4 to a recording file, or fragmented MP4 segments to the live
+//! HLS stream a Cast device plays (ADR-0282).
 //!
 //! A recording is opened by `launch`, on the thread running `output.start`, so a path
 //! that can't be written (a missing directory, a file already there) fails the start
@@ -23,7 +24,10 @@ use jstream_mux::fmp4::{self, Fmp4Config};
 use jstream_mux::h264::AvcDecoderConfig;
 use jstream_outputs::record::{RecordError, Recorder, temp_path_for};
 
+use crate::cast::{CastDest, CastPlayer, READY_SEGMENTS, end_reason};
 use crate::runtime::{LinkState, LivePublish};
+use jstream_cast::session::{EndReason, State as CastState};
+use jstream_outputs::cast::server::{MediaServer, SharedWindow};
 
 /// Where a start sends its output, before the pipeline knows the frame size.
 pub(crate) enum Destination {
@@ -31,6 +35,8 @@ pub(crate) enum Destination {
     Publish(Box<dyn LivePublish>),
     /// A recording to this path, in MP4.
     Record(PathBuf),
+    /// A cast: its live stream, media server and the device's playback.
+    Cast(CastDest),
 }
 
 /// What the stream carries, which both containers describe in their headers.
@@ -63,6 +69,7 @@ pub(crate) enum Sink {
         avc_known: bool,
     },
     Record(RecordSink),
+    Cast(CastSink),
 }
 
 impl Sink {
@@ -109,6 +116,26 @@ impl Sink {
                     avc_known: false,
                 })
             }
+            Destination::Cast(dest) => {
+                if info.codec != Codec::H264 {
+                    return Err(format!(
+                        "a cast output plays H.264, not {:?}: give it an H.264 encoder profile",
+                        info.codec
+                    ));
+                }
+                let config = fmp4_config(info, fmp4::VideoConfig::Avc(None))?;
+                let muxer =
+                    fmp4::Fmp4Muxer::new(config).map_err(|err| format!("fMP4 muxer: {err}"))?;
+                Ok(Self::Cast(CastSink {
+                    muxer,
+                    window: dest.window,
+                    server: dest.server,
+                    player: dest.player,
+                    cut_at: None,
+                    segments: 0,
+                    avc_known: false,
+                }))
+            }
             Destination::Record(path) => {
                 // From the first keyframe: the init segment waits for it (#746).
                 let video = match info.codec {
@@ -126,25 +153,7 @@ impl Sink {
                         path.display()
                     ));
                 }
-                let too_big = || {
-                    format!(
-                        "the frame size {}x{} is too large for MP4",
-                        info.size.width(),
-                        info.size.height()
-                    )
-                };
-                let config = Fmp4Config {
-                    video: Some(fmp4::VideoTrack {
-                        width: u16::try_from(info.size.width()).map_err(|_| too_big())?,
-                        height: u16::try_from(info.size.height()).map_err(|_| too_big())?,
-                        config: video,
-                    }),
-                    audio: Some(fmp4::AudioTrack {
-                        config: info.aac()?,
-                        bitrate_kbps: Some(info.audio_kbps),
-                    }),
-                    origin: Some(info.origin),
-                };
+                let config = fmp4_config(info, video)?;
                 let recorder = Recorder::create(&path, config).map_err(|err| {
                     // A failed init-segment write leaves the `.part` file behind, which
                     // would block the next start; it holds nothing worth keeping.
@@ -176,7 +185,7 @@ impl Sink {
                 Ok(tags) => publish_tags(publish, &tags),
                 Err(err) => Err(format!("FLV start: {err}")),
             },
-            Self::Record(_) => Ok(()),
+            Self::Record(_) | Self::Cast(_) => Ok(()),
         }
     }
 
@@ -195,6 +204,7 @@ impl Sink {
         let avc_known = match self {
             Self::Flv { avc_known, .. } => avc_known,
             Self::Record(sink) => &mut sink.avc_known,
+            Self::Cast(sink) => &mut sink.avc_known,
         };
         // Only until the muxer has a decoder configuration: a later keyframe's stand-in
         // SPS would replace the encoder's own, which shares its id.
@@ -225,11 +235,19 @@ impl Sink {
                 }
                 Err(err) => return Err(format!("recording failed: {err}")),
             },
+            Self::Cast(sink) => match sink.push(&packet) {
+                Ok(()) => true,
+                Err(err) => {
+                    rejected(&err);
+                    false
+                }
+            },
         };
         if configures && taken {
             match self {
                 Self::Flv { avc_known, .. } => *avc_known = true,
                 Self::Record(sink) => sink.avc_known = true,
+                Self::Cast(sink) => sink.avc_known = true,
             }
         }
         Ok(taken)
@@ -242,6 +260,7 @@ impl Sink {
                 .poll()
                 .map_err(|err| format!("publish poll failed: {err}")),
             Self::Record(_) => Ok(()),
+            Self::Cast(sink) => sink.poll(),
         }
     }
 
@@ -257,7 +276,7 @@ impl Sink {
     pub(crate) fn link_state(&self) -> LinkState {
         match self {
             Self::Flv { publish, .. } => publish.link_state(),
-            Self::Record(_) => LinkState::Active,
+            Self::Record(_) | Self::Cast(_) => LinkState::Active,
         }
     }
 
@@ -265,7 +284,7 @@ impl Sink {
     pub(crate) fn dropped(&self) -> u64 {
         match self {
             Self::Flv { publish, .. } => publish.dropped(),
-            Self::Record(_) => 0,
+            Self::Record(_) | Self::Cast(_) => 0,
         }
     }
 
@@ -279,8 +298,96 @@ impl Sink {
                 }
             }
             Self::Record(sink) => sink.finish(),
+            Self::Cast(sink) => sink.finish(),
         }
     }
+}
+
+/// The fMP4 configuration for a recording or a cast: the video track with `video`'s
+/// codec and AAC-LC audio.
+fn fmp4_config(info: &StreamInfo, video: fmp4::VideoConfig) -> Result<Fmp4Config, String> {
+    let too_big = || {
+        format!(
+            "the frame size {}x{} is too large for MP4",
+            info.size.width(),
+            info.size.height()
+        )
+    };
+    Ok(Fmp4Config {
+        video: Some(fmp4::VideoTrack {
+            width: u16::try_from(info.size.width()).map_err(|_| too_big())?,
+            height: u16::try_from(info.size.height()).map_err(|_| too_big())?,
+            config: video,
+        }),
+        audio: Some(fmp4::AudioTrack {
+            config: info.aac()?,
+            bitrate_kbps: Some(info.audio_kbps),
+        }),
+        origin: Some(info.origin),
+    })
+}
+
+/// A live cast: the muxer cuts a segment at each video keyframe into the window the
+/// media server serves, and the device is told to load the stream once it holds
+/// [`READY_SEGMENTS`].
+pub(crate) struct CastSink {
+    muxer: fmp4::Fmp4Muxer,
+    window: SharedWindow,
+    /// Held so the server stays open as long as the cast; dropped after the player.
+    server: Option<MediaServer>,
+    player: Box<dyn CastPlayer>,
+    /// When the segment being muxed started: the keyframe that opened it, in seconds.
+    cut_at: Option<f64>,
+    segments: usize,
+    /// The muxer took an H.264 keyframe, so it has its decoder configuration.
+    avc_known: bool,
+}
+
+impl CastSink {
+    fn push(&mut self, packet: &Packet) -> Result<(), MuxError> {
+        let segments = self.muxer.push(packet)?;
+        let keyframe = packet.codec() == Codec::H264 && packet.is_keyframe();
+        let now = packet.pts().as_secs_f64();
+        for segment in segments {
+            match segment {
+                fmp4::Segment::Init(bytes) => lock_window(&self.window).set_init(bytes),
+                fmp4::Segment::Media { bytes, .. } => {
+                    let start = self.cut_at.unwrap_or(now);
+                    let duration = std::time::Duration::from_secs_f64((now - start).max(0.0));
+                    lock_window(&self.window).push_segment(bytes, duration);
+                    self.segments += 1;
+                    if self.segments == READY_SEGMENTS {
+                        self.player.set_media_ready();
+                    }
+                }
+            }
+        }
+        if keyframe {
+            self.cut_at = Some(now);
+        }
+        Ok(())
+    }
+
+    /// The device's side: a cast that ended there ends the output with its reason.
+    fn poll(&mut self) -> Result<(), String> {
+        match self.player.state() {
+            CastState::Ended(EndReason::Stopped) | CastState::Idle => Ok(()),
+            CastState::Ended(reason) => Err(end_reason(&reason)),
+            _ => Ok(()),
+        }
+    }
+
+    fn finish(&mut self) {
+        lock_window(&self.window).finish();
+        self.player.stop();
+        self.server.take();
+    }
+}
+
+fn lock_window(window: &SharedWindow) -> std::sync::MutexGuard<'_, jstream_cast::hls::LiveWindow> {
+    window
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Stand-in H.264 parameter sets (Baseline 3.0, no frame size) for a first keyframe

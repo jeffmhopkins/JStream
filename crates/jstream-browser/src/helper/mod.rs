@@ -829,6 +829,16 @@ impl PageShared {
         send_to_frame(frame, &cache.full());
     }
 
+    /// How the main document's load ended, for the engine to report
+    /// ([`ToEngine::Loaded`]): CEF's error code (0 for none) and the HTTP status.
+    pub(crate) fn load_ended(&self, error: i32, status: u32) {
+        self.host.send(&ToEngine::Loaded {
+            page: self.id,
+            error,
+            status,
+        });
+    }
+
     /// The main frame finished loading: applies the custom CSS to the new document.
     pub(crate) fn loaded(self: &Arc<Self>, frame: &::cef::Frame) {
         self.load_finished();

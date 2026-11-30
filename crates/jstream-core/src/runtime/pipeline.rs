@@ -1343,19 +1343,47 @@ impl Program {
     /// Returns the tap's cut: set, the thread lets go of the tap before it pushes
     /// another frame, though the session stays open, so the session can be fed another
     /// picture by a new tap (`preview.show`).
+    ///
+    /// With `gpu`, the session is on the GPU path ([`VideoPath::Gpu`]): the render
+    /// thread converts the picture into its encode targets and reads nothing back, as it
+    /// does for an output's session. The claim, from [`claim_context`](Self::claim_context),
+    /// keeps the thread on the context until it has the tap; the targets are allocated
+    /// here, not on the render thread (#1689).
     pub(crate) fn attach_preview(
         &self,
         size: FrameSize,
         divisor: u32,
         scene: Option<SceneId>,
         input: VideoInput,
+        gpu: Option<GpuClaim>,
     ) -> Arc<AtomicBool> {
         let cut = Arc::new(AtomicBool::new(false));
-        self.attach_tap(size, divisor, scene, input.into(), Some(Arc::clone(&cut)));
+        let targets = match (&gpu, self.context.as_deref()) {
+            (Some(_), Some(context)) => encode_targets(self.gpu.as_ref(), context, size),
+            _ => Vec::new(),
+        };
+        self.attach_tap(
+            size,
+            divisor,
+            scene,
+            input.into(),
+            Some(Arc::clone(&cut)),
+            (gpu, targets),
+        );
         cut
     }
 
-    /// Hands the render thread a preview stream's tap of the program or `scene`.
+    /// The stage's GPU context, with a claim on it, for a preview stream's encoder
+    /// about to open there ([`VideoSession::open_on`]), as an output's session claims
+    /// it ([`GpuGate::claim`]). `None` on the CPU path, or once the render thread has
+    /// left the context: the encoder then opens for CPU frames.
+    pub(crate) fn claim_context(&self) -> Option<(GpuClaim, &GpuContext)> {
+        let context = self.context.as_deref()?;
+        Some((self.gpu_gate.claim()?, context))
+    }
+
+    /// Hands the render thread a preview stream's tap of the program or `scene`: on the
+    /// GPU path while `gpu` holds a claim, with its encode targets.
     fn attach_tap(
         &self,
         size: FrameSize,
@@ -1363,6 +1391,7 @@ impl Program {
         scene: Option<SceneId>,
         input: TapInput,
         cut: Option<Arc<AtomicBool>>,
+        (claim, targets): (Option<GpuClaim>, Vec<GpuFrame>),
     ) {
         let feed = Feed {
             mix: None,
@@ -1373,11 +1402,11 @@ impl Program {
         };
         let tap = VideoTap {
             input,
-            gpu: false,
-            claim: None,
+            gpu: claim.is_some(),
+            claim,
             probe: None,
             local: true,
-            targets: Vec::new(),
+            targets,
             cut,
         };
         let _ = self.video_taps.send((feed, tap));
@@ -1394,7 +1423,14 @@ impl Program {
         scene: Option<SceneId>,
         pictures: PictureInput,
     ) {
-        self.attach_tap(size, divisor, scene, TapInput::Pictures(pictures), None);
+        self.attach_tap(
+            size,
+            divisor,
+            scene,
+            TapInput::Pictures(pictures),
+            None,
+            (None, Vec::new()),
+        );
     }
 
     /// The size the stage composites the program at: the canvas when it opened.
@@ -2442,10 +2478,23 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                 }
                 // The targets the compositor keeps for itself that no draw has used
                 // for a while (a 3D pass turned off, a model removed) go.
-                if compositor.logs_memory_next() {
+                let held = compositor.logs_memory_next().then(|| {
                     compositor.note_cache_bytes(cache.bytes());
+                    (snapshot::HeldBreakdown::of(&cache), chains.filter_bytes())
+                });
+                if compositor.end_tick()
+                    && let Some((held, (filter_bytes, filters))) = held
+                {
+                    // Where the stage's cache holds it (each kind's own textures, then
+                    // what was made for them: mip chains and blurred panoramas), and
+                    // its filters' scratch, beside the compositor's `gpu memory` line.
+                    tracing::info!(
+                        %held,
+                        filters,
+                        filter_scratch_mib = filter_bytes >> 20,
+                        "gpu memory held by the stage"
+                    );
                 }
-                compositor.end_tick();
                 // A failed frame skips this: what it retired waits for the next frame's
                 // fence, which also covers it, so nothing is freed on this thread.
                 Ok(cache.end_frame(&compositor))
@@ -3268,7 +3317,7 @@ pub(crate) fn launch(
     let publishing = matches!(destination, Destination::Publish(_));
     let recording = match &destination {
         Destination::Record(path) => Some(path.clone()),
-        Destination::Publish(_) => None,
+        Destination::Publish(_) | Destination::Cast(_) => None,
     };
     let sink = Sink::open(destination, &info, Arc::clone(&keep))?;
     let stop = Arc::new(AtomicBool::new(false));

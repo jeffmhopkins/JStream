@@ -151,6 +151,13 @@ fn known(kind: &str) -> Option<Known> {
             Audio,
             None,
         ),
+        "network_audio" => (
+            "JTunnel audio",
+            "A DAW's audio from a JTunnel sender on this network.",
+            "wave",
+            Audio,
+            None,
+        ),
         "media" => (
             "Media file",
             "A video or audio file, with looping.",
@@ -254,13 +261,14 @@ fn known(kind: &str) -> Option<Known> {
 }
 
 /// The prototype's order of the kinds it knows.
-const ORDER: [&str; 20] = [
+const ORDER: [&str; 21] = [
     "display",
     "window",
     "webcam",
     "audio_input",
     "desktop_audio",
     "app_audio",
+    "network_audio",
     "media",
     "image",
     "model",
@@ -1322,6 +1330,10 @@ mod tests {
         assert_eq!(types[1].icon, "webcam");
         assert_eq!(types[2].native, None, "audio input has no picture");
         assert!(!has_picture("audio_input"));
+        assert!(
+            !has_picture("network_audio"),
+            "JTunnel audio has no picture"
+        );
         assert!(has_picture("webcam"));
         assert!(
             has_picture("youtube_chat"),

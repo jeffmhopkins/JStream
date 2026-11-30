@@ -117,7 +117,7 @@ impl OpenH264Decoder {
     /// create or configure the decoder.
     pub(super) fn open(api: Arc<Api>, config: &VideoDecoderConfig) -> Result<Self, PlatformError> {
         check(config)?;
-        let (create, _) = api.decoder.ok_or(PlatformError::MissingComponent {
+        let (create, _) = api.decoder.ok_or_else(|| PlatformError::MissingComponent {
             component: super::OPENH264_COMPONENT,
             remedy: "this OpenH264 library has no decoder".into(),
         })?;

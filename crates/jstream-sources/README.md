@@ -80,6 +80,20 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   picture covers, `texture_region` and `texture_region_N`, `ShownTexture`, ADR-0250) and
   `reflection` name
   (decision 5). Only the `model` kind has one.
+  `warning()` (default `None`) says, for a person, what of its file a running source
+  doesn't show (a model's cameras or lights), which `source.sizes` reports as
+  `warning` so a partial load isn't silent. Only the `model` kind has one.
+  `failure()` (default `None`) says why a running source shows nothing now, which
+  `source.sizes` reports as `error` in place of the warning: a `browser` page that
+  didn't load (the browser crate's `load_failure`: a host not found, a refused
+  connection, a certificate, an HTTP 404 and the like, until the page loads), and a
+  `media` file that stopped decoding partway ("… it stopped playing: …", with the
+  file's path). A
+  `SourceError`'s text is what `source.sizes` reports as `error` when a start fails, so
+  each names the file by the path its setting holds and says what to do: a missing file
+  reads "no file is there (it may have been moved, renamed or deleted)", an unsaved
+  collection's `collection` root says to save it or pick the file by its full path, and
+  a file over the size limit gives the limit in MiB.
   `light()` (default `None`) is a `ShownLight` for the `light` kind: its `LightType`,
   colour, intensity, range, cone and softness, and whether it casts shadows and how
   softly, which the engine places where an item
@@ -419,8 +433,12 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   same asset root, or embedded as `data:` URIs) or a built-in `shape` (`plane`, `cube`,
   `sphere`, `cylinder`, `cone`, one unit across). The loader is the crate's own, on
   `serde_json`: the default scene's node transforms baked into one mesh, triangles,
-  strips and fans, the metallic-roughness material with its five textures (only
-  `TEXCOORD_0`), `KHR_materials_unlit` and `KHR_materials_emissive_strength`, with
+  strips and fans, the metallic-roughness material with its five textures, each read
+  with `TEXCOORD_0` or `TEXCOORD_1` through its `KHR_texture_transform`
+  ([ADR-0274](../../docs/adr/0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md);
+  a later set is drawn with the first and listed as ignored;
+  `a_texture_reads_its_set_through_its_transform`), `KHR_materials_unlit` and
+  `KHR_materials_emissive_strength`, with
   normals and tangents made where the file has none. A file with skins or animations
   is rigged ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md) decision 7)
   when its scene is a tree of at most 4096 nodes: each mesh's vertices stay in their
@@ -429,13 +447,41 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   sum to 1; a skin's inverse bind matrices are a MAT4 accessor). The file's animations
   are the rig's clips, by their names (`animation <n>` for an unnamed one). A joint
   outside the scene, more than 256 joints, or more than 4096 slots is an error; a scene
-  that isn't a tree is drawn as before, its skins and animations ignored. Morph targets,
-  cameras and lights are ignored with an `info` log; a required extension it doesn't
-  know, sparse accessors and a URL are errors, `SourceError::Model` naming the file. A
+  that isn't a tree is drawn as before, its skins and animations ignored. Morph targets
+  are blended in at load by the node's weights, else the mesh's (position, normal and
+  tangent deltas; at most 64 weighted a primitive;
+  [ADR-0275](../../docs/adr/0275-a-model-takes-its-morph-targets-default-weights.md),
+  `morph_targets_take_their_default_weights`), but a rigged node's whose weights an
+  animation moves: its targets are kept apart, its weights join the rig's palette, and
+  the clip blends them in on the GPU as it plays (at most 64 targets a node;
+  [ADR-0278](../../docs/adr/0278-a-model-plays-its-animated-morph-weights.md),
+  `an_animation_of_morph_weights_blends_the_targets_as_it_plays`). Cameras,
+  lights and the rest it doesn't read are left out with a `warn` log and
+  `Source::warning` ("The file's cameras are not drawn: …"), which `source.sizes`
+  reports, so a partial load is never silent. Each optional extension it doesn't read
+  is named there, `KHR_lights_punctual` as the file's lights ("lights
+  (KHR_lights_punctual) and optional extensions (KHR_materials_clearcoat)";
+  `a_required_extension_it_lacks_is_refused_and_ignored_features_are_listed`). Every failure is `SourceError::Model`
+  naming the file, said for a person to read: what is wrong and what to do. A file in
+  another format is named by its first bytes (FBX, OBJ, Blender, USD, STL, PLY,
+  COLLADA, 3DS, a ZIP or an image) with the formats it reads (`gltf::READS`), rather
+  than failing as broken glTF; an empty file, a `.glb` cut short (its header's length
+  and the bytes it has), broken JSON, glTF 1.0 and a model with no triangles each say
+  so; a required extension it doesn't know names every one missing and those it reads;
+  a buffer or image file that isn't there names the part, the file and where it must
+  be. A cap error gives the value, the limit and `gltf::cap_hint()`, one place for what
+  to do about it: raise the limit in Settings › 3D rendering › 3D model limits, or make
+  the model smaller. Textures past four times the memory limit say instead to set the
+  source's Texture size a step lower than it keeps now or raise Model memory
+  (`texture_hint`), or, at 512 px already, to raise it or shrink the file's textures. A
+  URL is an error too.
+  Sparse accessors are read, over their base view or zeros, their indices strictly
+  increasing and below the accessor's count
+  (`a_sparse_accessor_replaces_the_elements_it_names`). A
   file the model names must pass `check_asset_path` as a relative path (no `..`, no
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,
-  and a `TANGENT` must be a VEC4. The `Context`'s `ModelLimits` (ADR-0107's caps, settable since protocol 0.203)
+  and a `TANGENT` must be a VEC4. The `Context`'s `ModelLimits` (ADR-0107's caps, settable since protocol 0.207)
   are checked while the model is built, not after, and a refusal names the limit: triangles and bytes as each primitive is added, the texture count before any image
   is decoded (the memory limit holds the vertices and indices as they are built; the
   textures may take up to four times it while they are built, the first past it in the
@@ -485,7 +531,13 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `next_change` asks for the next program frame while it moves. `Source::describe` (a
   no-op by default) lets a running source add to its kind's descriptor; a model's adds
   its file's animation names to `animation`'s description, which `kind.describe` with
-  its `source_id` returns (#1497). Its frame is a transparent stand-in at the model's bounds, the
+  its `source_id` returns (#1497). `object_poses` (live, advanced, in the group
+  `Objects`, [ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md))
+  moves and turns the file's named objects, each by its name as `source.sizes` lists
+  it: an offset in the stand-in's pixels below, which the model's look converts to model
+  units, and degrees about the object's own centre; settings saved without it move
+  nothing, and a rigged model's objects stay where its skeleton puts them
+  (`media::Model::with_object_poses`). Its frame is a transparent stand-in at the model's bounds, the
   longer side 512 px (`NATURAL_SIDE`), which is the size a new item takes, and
   `Source::model` hands the engine the model, which an item draws in the stand-in's
   place (`jstream-core`'s README).
@@ -995,8 +1047,8 @@ features off.
 **Tests.** Unit tests cover colour parsing, animation timing, the text outline's
 distance transform, the glTF loader (`model/gltf/tests.rs`: GLB and `.gltf` files built
 by the test, node transforms and mirroring, materials and textures, refused extensions,
-URLs and overflowing accessors, attributes of another length and VEC3 tangents, a fanning hierarchy with full or empty primitives, an accessor or unindexed primitive past the caps, the texture cap before decoding, one read for a file many buffers name or spell differently, and the cap on all buffers together with a `.glb`'s chunk, and file URIs that would leave the model's folder) and the `model` kind (`model/tests.rs`: shapes, live
-looks, the stand-in's size, buffers read beside a file and not outside its root), the
+URLs and overflowing accessors, attributes of another length and VEC3 tangents, a fanning hierarchy with full or empty primitives, an accessor or unindexed primitive past the caps, the texture cap before decoding, one read for a file many buffers name or spell differently, and the cap on all buffers together with a `.glb`'s chunk, and file URIs that would leave the model's folder, and each failure's message: another format named, an empty, cut-short or corrupt file, glTF 1.0, the missing extensions, a missing buffer or image file, nothing to draw and a cap's value and limit) and the `model` kind (`model/tests.rs`: shapes, live
+looks, the stand-in's size, buffers read beside a file and not outside its root, a missing buffer file's whole message with where it must be, an FBX file named as one, and the warning for parts not drawn), the
 `light` kind (`light/tests.rs`: its defaults, every setting changed live, bad values
 refused), the `reflection_probe` kind (`probe/tests.rs`: the same), reading an audio target from settings and taking a YouTube video
 ID from an ID or link (`youtube_chat.rs`), and in `source.rs` the
@@ -1059,7 +1111,8 @@ program mix, of a bus and of another source, don't allocate once the pool has fi
 `jstream-platform`'s fake media files (`FakeMediaDecoders`, frames told apart by
 colour): frames on the clock, the last frame held, looping and the seek after a gap,
 speed and a speed change, restarting when shown, turning `loop` on after the end, no
-file, and the errors and limits; a seek forward and back, past the end of a looping and
+file, and the errors and limits, a file that stops decoding partway saying why in
+`failure` (`fail_after`); a seek forward and back, past the end of a looping and
 a non-looping file, and after a cue, and the container's length reported (none with no
 file); and its audio (fake blocks told apart by level),
 handed to a recording handler: nothing until heard, stamps 100 ms ahead of the

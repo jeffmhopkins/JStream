@@ -120,18 +120,14 @@ fn audio_sources_follow_the_collection_into_the_mixer() {
     let engine = engine(&audio, &clock);
     let control = connected(&engine);
 
-    // A collection without audio sources records the default microphone and desktop.
+    // A collection without audio sources records nothing: the default microphone and
+    // desktop audio are sources of their own, which a new collection starts with
+    // (ADR-0276), so nothing is heard that the Mixer doesn't show.
     block_on(control.call(output_call("yt", true))).expect("output.start");
     assert_eq!(output_state(&control, "yt"), OutputState::Active);
-    assert_eq!(
-        inputs(&audio),
-        names(&[
-            AudioInputTarget::DefaultInput,
-            AudioInputTarget::DefaultOutputLoopback
-        ])
-    );
+    assert_eq!(inputs(&audio), names(&[]));
 
-    // The first audio source replaces them.
+    // An audio source records its device.
     batch(
         &control,
         Batch::single(audio_source("mic", "audio_input", None)),
@@ -204,7 +200,8 @@ fn audio_sources_follow_the_collection_into_the_mixer() {
         inputs(&audio)
     );
 
-    // Deleting a source removes its input; deleting the last brings the defaults back.
+    // Deleting a source removes its input; deleting the last leaves nothing recording,
+    // the microphone and desktop audio included (ADR-0276).
     batch(&control, Batch::single(delete("game"))).expect("delete game");
     assert!(eventually(|| inputs(&audio)
         == names(&[
@@ -217,11 +214,11 @@ fn audio_sources_follow_the_collection_into_the_mixer() {
         edits(vec![delete("mic"), delete("usb"), delete("desk")]),
     )
     .expect("delete the rest");
-    assert!(eventually(|| inputs(&audio)
-        == names(&[
-            AudioInputTarget::DefaultInput,
-            AudioInputTarget::DefaultOutputLoopback
-        ])));
+    assert!(
+        eventually(|| inputs(&audio).is_empty()),
+        "{:?}",
+        inputs(&audio)
+    );
 
     // Stopping the output closes them all.
     block_on(control.call(output_call("yt", false))).expect("output.stop");
@@ -407,16 +404,8 @@ fn a_media_files_sound_is_mixed_while_the_program_shows_it() {
     assert!(eventually(
         || status(&engine, "clip") == Some(AudioStatus::Recording)
     ));
-    // A video doesn't replace the default microphone and desktop audio.
-    assert!(
-        inputs(&audio)
-            == names(&[
-                AudioInputTarget::DefaultInput,
-                AudioInputTarget::DefaultOutputLoopback
-            ]),
-        "{:?}",
-        inputs(&audio)
-    );
+    // A video's sound opens no device.
+    assert!(inputs(&audio).is_empty(), "{:?}", inputs(&audio));
     let packets = |engine: &Engine| engine.audio_packets(&SourceId::new("clip")).unwrap_or(0);
     assert!(
         eventually(|| {
@@ -605,8 +594,16 @@ fn the_program_mix_feeds_the_audio_scope_while_an_output_runs() {
         "no mix before an output runs"
     );
 
-    // The default microphone and desktop inputs each deliver a steady 0.25: the scope
+    // The default microphone and desktop sources each deliver a steady 0.25: the scope
     // sees their mix (the mixer's latency and resampler settle first).
+    batch(
+        &control,
+        edits(vec![
+            audio_source("mic", "audio_input", None),
+            audio_source("desk", "desktop_audio", None),
+        ]),
+    )
+    .expect("the default audio sources");
     block_on(control.call(output_call("yt", true))).expect("output.start");
     assert!(
         eventually(|| {
@@ -834,7 +831,7 @@ fn browser_presets_open_once_the_backend_arrives() {
 }
 
 #[test]
-fn a_browser_page_is_recorded_alongside_the_defaults() {
+fn a_browser_page_is_recorded_as_an_input_of_its_own() {
     use jstream_browser::fake::FakeBrowser;
 
     let clock = FakeClock::new(Timebase::MICROS);
@@ -872,14 +869,8 @@ fn a_browser_page_is_recorded_alongside_the_defaults() {
         metered.is_some_and(|sources| sources.iter().any(|s| s.source_id.as_str() == "page")),
         "the page is metered"
     );
-    // A page's audio isn't an audio source: the defaults stay.
-    assert_eq!(
-        inputs(&audio),
-        names(&[
-            AudioInputTarget::DefaultInput,
-            AudioInputTarget::DefaultOutputLoopback
-        ])
-    );
+    // A page's audio opens no device.
+    assert_eq!(inputs(&audio), names(&[]));
 
     // Turning the page's audio off closes its input but keeps the page; turning it on
     // records the same page again.
@@ -1152,15 +1143,7 @@ fn a_webcam_records_its_paired_audio_input() {
             "the video device unplugged is not connected".into()
         ))
     );
-    assert_eq!(
-        inputs(&audio),
-        names(&[
-            AudioInputTarget::DefaultInput,
-            AudioInputTarget::DefaultOutputLoopback,
-            mic.clone(),
-            mic.clone(),
-        ])
-    );
+    assert_eq!(inputs(&audio), names(&[mic.clone(), mic.clone()]));
     assert_eq!(output_state(&control, "yt"), OutputState::Active);
 
     // Its audio off, the webcam's input closes; on again, it opens again.

@@ -79,7 +79,7 @@ shown by the menu item. Nothing is downloaded or installed. That read is not tel
                collection, asset files ──────┘   └── helper processes: browser pages, CLAP hosts
 ```
 
-Every arrow into the engine crosses one of six boundaries:
+Every arrow into the engine crosses one of seven boundaries:
 
 1. **The control API** (WebSocket, MCP over HTTP, static UI files): one gate for all of
    them. See [Control server](#server).
@@ -92,6 +92,8 @@ Every arrow into the engine crosses one of six boundaries:
    [Secrets](#secrets).
 6. **LAN inputs outside TLS**: JTunnel senders, once the person turns receiving on
    and accepts one. See [LAN inputs](#lan-inputs).
+7. **The cast output's media server and channel**: while a cast output is live, the
+   program goes to one Cast device over plain HTTP. See [Cast output](#cast).
 
 <a id="server"></a>
 ## Control server
@@ -369,7 +371,9 @@ keyring or the macOS login Keychain; every request a page makes, navigations
 included, passes a request policy that allows only `http`, `https`, `ws`, `wss`,
 `data:`, `blob:`, `about:blank` and `about:srcdoc`, and `file:` only in a local page's
 own folder or below it, compared by name and again after resolving links; popups are not
-shown. The control server refuses a page's WebSocket upgrade, since its `Origin` is
+shown. When a page's main document load ends, the helper tells the engine only CEF's
+error code and the HTTP status, two numbers the engine turns into a sentence of its own
+(`crates/jstream-browser/src/load.rs`), never the URL or any text from the page. The control server refuses a page's WebSocket upgrade, since its `Origin` is
 foreign or `null`. On Linux and macOS the engine's line to the helper is a socket pair, which no
 other process can join, and pages' frames cross through a folder made fresh for each
 helper with mode 0700, which the engine reads only up to the size of the page it opened.
@@ -871,6 +875,43 @@ accepted senders would narrow that, and is still to come. A host on the LAN can 
 answer the query with made-up senders, or say goodbye for a real one, which changes only
 what the list shows; a person accepts a sender by name and address, so a made-up one is
 accepted only if they pick it.
+
+<a id="cast"></a>
+## Cast output
+<!-- @section
+covers = ["crates/jstream-outputs/src/cast/**"]
+depends_on = ["docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md", "docs/RULES.md#R-SEC-002"]
+-->
+
+**Threats:** someone on the LAN watching the program, or fetching it, while it plays on
+a Cast device; a request to the media server reaching anything but the stream; a host
+answering for the device; the device or a spoofed one sending bytes that crash the
+channel.
+
+**Controls on main** ([ADR-0281](../adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)):
+- The media server (`jstream-outputs`' `cast::server`) exists only while a cast output is
+  live. It binds to the engine's address toward the device, on a port the system picks,
+  and closes a connection from any other address before reading it.
+- It serves one stream under `/<token>/`, a fresh 128-bit token from the OS's random
+  source per start, never stored. It answers HTTP/1.x `GET` and `HEAD` with no body for
+  the playlist, init segment and held segments only; anything else gets 400, 404 or 405
+  and nothing from the stream. It reads no file and runs no protocol action. The `Host`
+  header must name its own address and port, so a page can't reach it through a rebound
+  name; `Origin` isn't checked, since the receiver app fetches from Google's origin, and
+  answers allow any origin. A request head over 8 KiB, or none within 15 s, closes the
+  connection, and at most 8 connections are served at once.
+- The control channel is TLS 1.3 or 1.2 on rustls with the `ring` provider. The device's
+  certificate is accepted unchecked (it is self-made and changes), but the handshake's
+  signature is verified with it. The channel carries the launch, the stream URL and
+  playback commands, no key or token of JStream's. Its messages are read with a 64 KiB
+  bound, and the `cast` fuzz target reads arbitrary channel bytes and mDNS answers.
+- Discovery is a one-shot mDNS query from an ordinary port, once a second while a scan
+  runs; answers are read with bounds on records and name labels. Nothing is announced.
+
+**Accepted:** the program crosses the LAN unencrypted while a cast is live, and a host
+that spoofs the device's mDNS answer could be handed the stream URL, and with it the
+program, but nothing else. Google's device authentication challenge would close the
+second; it is not built.
 
 <a id="gaps"></a>
 ## Known gaps

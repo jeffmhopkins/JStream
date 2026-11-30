@@ -72,6 +72,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("output.status", Class(R)),
     ("source.list", Class(R)),
     ("source.sizes", Class(R)),
+    ("filter.assets", Class(R)),
     ("item.list", Class(R)),
     ("state.get", Class(R)),
     ("label.members", Class(R)),
@@ -95,6 +96,9 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("scene.drawn_camera", N),
     // LAN addresses of the senders on the person's network (ADR-0123).
     ("jtunnel.senders", N),
+    // The Cast devices on the person's network, with their addresses and names, and
+    // reading it sends an mDNS query (ADR-0281).
+    ("cast.devices", N),
     // A DAW's state from the person's network (ADR-0171) is theirs: a page reads it only
     // once they grant it (decision 10), and a plugin never does.
     ("data.list", N),
@@ -270,6 +274,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("preview.report", N),
     ("preview.show", N),
     ("preview.request_keyframe", N),
+    ("preview.set_view", N),
     ("audio.reset_loudness", N),
     // A studio edit (ADR-0069 S2): it puts a scene on preview, not on air.
     ("studio.set_preview", Class(E)),

@@ -79,6 +79,11 @@ pub enum Query {
     /// change after this.
     #[serde(rename = "source.sizes")]
     SourceSizes,
+    /// Every file the collection's video filters read, such as a LUT or a mask image,
+    /// and whether it loaded (since 0.205): runtime state, so the result carries no
+    /// `rev`. `filter.assets_changed` reports each change after this.
+    #[serde(rename = "filter.assets")]
+    FilterAssets,
     /// Lists one scene's items, in stacking order (the first is at the bottom). Fails with
     /// `not_found` if the scene doesn't exist.
     #[serde(rename = "item.list")]
@@ -249,6 +254,15 @@ pub enum Query {
     /// changes.
     #[serde(rename = "jtunnel.senders")]
     JtunnelSenders,
+    /// Lists the Google Cast devices on the LAN (0.210, ADR-0282): each one that
+    /// answered the engine's mDNS query for `_googlecast._tcp.local` in its latest scan,
+    /// ordered by name, then ID. Runtime state, so no `rev`. Reading it starts a scan of
+    /// 3 s when none has run in the last 10 s, and answers at once with what the last
+    /// scan found and `scanning: true`; `cast.devices_changed` says when the scan ends.
+    /// The engine asks the LAN only while something reads this, and announces nothing
+    /// (ADR-0281).
+    #[serde(rename = "cast.devices")]
+    CastDevices,
     /// Lists the JTunnel senders with live data (0.140, ADR-0171 decision 2), by name,
     /// each with its keys that hold a current message: only senders whose "Use this
     /// sender's state" is on send any. A key the sender stops resending goes after 3 s,
@@ -489,6 +503,7 @@ impl Query {
             Query::OutputStatus { .. } => "output.status",
             Query::SourceList => "source.list",
             Query::SourceSizes => "source.sizes",
+            Query::FilterAssets => "filter.assets",
             Query::ItemList { .. } => "item.list",
             Query::StateGet => "state.get",
             Query::VideoSnapshot => "video.snapshot",
@@ -511,6 +526,7 @@ impl Query {
             Query::CaptureTargets => "capture.targets",
             Query::PtzList => "ptz.list",
             Query::JtunnelSenders => "jtunnel.senders",
+            Query::CastDevices => "cast.devices",
             Query::MidiLastControls => "midi.last_controls",
             Query::MidiLastNotes => "midi.last_notes",
             Query::ChannelValues => "channel.values",
@@ -578,9 +594,10 @@ pub enum QueryResult {
         hardware_sessions: u32,
         /// Whether publishing sends the stream key across the network unencrypted:
         /// a generic RTMP target whose server URL is plain `rtmp://` to a host other than
-        /// the engine's machine (loopback and `localhost` don't count). A client shows it
-        /// as a warning; the engine still publishes. Missing (from a server older than
-        /// 0.37) parses as `false`.
+        /// the engine's machine (loopback and `localhost` don't count). Since 0.210 also
+        /// a cast output, which sends the program to its device unencrypted (ADR-0281).
+        /// A client shows it as a warning; the engine still publishes. Missing (from a
+        /// server older than 0.37) parses as `false`.
         #[serde(default)]
         cleartext: bool,
         /// The file a recording output writes while it runs, by its finished name (it is
@@ -896,6 +913,13 @@ pub enum QueryResult {
         /// Every source in the collection, ordered by ID.
         sources: Vec<SourceSize>,
     },
+    /// The result of `filter.assets` (since 0.205). Runtime state, so it carries no
+    /// `rev`.
+    #[serde(rename = "filter.assets")]
+    FilterAssets {
+        /// Every file a video filter of the collection reads, ordered by root and path.
+        assets: Vec<FilterAsset>,
+    },
     /// The result of `capture.targets`.
     #[serde(rename = "capture.targets")]
     CaptureTargets {
@@ -923,6 +947,14 @@ pub enum QueryResult {
         /// picture has drawn it through one in the last second.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         camera: Option<crate::SceneCamera>,
+    },
+    /// The result of `cast.devices`.
+    #[serde(rename = "cast.devices")]
+    CastDevices {
+        /// Whether a scan is running now; `cast.devices_changed` follows when it ends.
+        scanning: bool,
+        /// The devices the latest finished scan found, ordered by name, then ID.
+        devices: Vec<crate::CastDeviceInfo>,
     },
     /// The result of `jtunnel.senders`.
     #[serde(rename = "jtunnel.senders")]
@@ -1101,9 +1133,11 @@ impl QueryResult {
             QueryResult::DeletePlan { .. } => "delete.plan",
             QueryResult::LabelMembers { .. } => "label.members",
             QueryResult::SourceSizes { .. } => "source.sizes",
+            QueryResult::FilterAssets { .. } => "filter.assets",
             QueryResult::CaptureTargets { .. } => "capture.targets",
             QueryResult::PtzList { .. } => "ptz.list",
             QueryResult::JtunnelSenders { .. } => "jtunnel.senders",
+            QueryResult::CastDevices { .. } => "cast.devices",
             QueryResult::MidiLastControls { .. } => "midi.last_controls",
             QueryResult::MidiLastNotes { .. } => "midi.last_notes",
             QueryResult::ChannelValues { .. } => "channel.values",
@@ -1298,6 +1332,49 @@ pub struct SourceSize {
     /// Omitted for every other source, a model with no names, and while `size` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ModelObject>,
+    /// Why it shows nothing, for a source whose last start failed (since 0.202): its
+    /// file is missing, in a format its kind doesn't read, corrupt, or past a limit,
+    /// said for a person to read, naming the file. A source that fails shows nothing
+    /// until a change of its settings starts it again. A running source that shows
+    /// nothing now says why the same way (a web page that didn't load, until it loads; a
+    /// video that stopped decoding). Omitted while it hasn't failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// What of its file it loaded but doesn't show (since 0.202), such as a 3D
+    /// model's parts that JStream doesn't read, said for a person to read. Omitted when
+    /// it shows the whole file, and while `error` is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+/// One file a video filter reads (a `lut`'s table, a mask's image), as `filter.assets`
+/// and `filter.assets_changed` report it (since 0.205). Every filter that names the
+/// same file shares it, so it is listed once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FilterAsset {
+    /// The root its path is relative to, as the filter's setting holds it.
+    pub root: crate::AssetRoot,
+    /// Its path, as the filter's setting holds it.
+    pub path: String,
+    /// Whether it is still loading, loaded, or failed to load.
+    pub state: AssetLoad,
+    /// Why it failed to load, for a person to read: the file, what is wrong with it and
+    /// what to do. A filter whose file failed passes its input through unchanged.
+    /// Omitted unless `state` is `failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// How far a file's load has got (since 0.205).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetLoad {
+    /// It is being read.
+    Loading,
+    /// It loaded, and its filters use it.
+    Loaded,
+    /// It failed to load: `error` says why.
+    Failed,
 }
 
 /// One named object of a 3D model, in a [`SourceSize`] (since 0.198).

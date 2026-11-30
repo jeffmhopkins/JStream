@@ -689,7 +689,12 @@ textarea { width: 100%; min-height: 4rem; resize: vertical; }
 .tree-row .ref-badge { display: inline-flex; flex: 0 0 18px; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; }
 .tree-row .row-main .ref-badge .icon { color: inherit; }
 .ref-badge.mask { color: #b07cff; background: #b07cff33; }
+/* A source whose file failed to load, or loaded in part: its row's badge and its note. */
+.callout.source-problem { margin: 6px 0; overflow-wrap: anywhere; }
+.tree-row .source-problem-badge { flex: 0 0 auto; padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 16px; color: var(--warn); background: #d9a44133; }
+.tree-row .source-problem-badge.failed { color: var(--problem); background: #ff8a8f26; }
 .tree-row .page-api-badge { flex: 0 0 auto; padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 16px; color: var(--link); background: #4c8dff26; }
+.tree-row .auto-badge { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 0 3px; border-radius: 4px; line-height: 16px; color: var(--muted); background: var(--raised); }
 .ref-badge.fx { color: #e8a33d; background: #e8a33d33; }
 .ref-badge.off { color: var(--faint); background: #5a606b33; }
 /* Folders (S13, S18): a caret that folds them, and a dim name. */
@@ -889,6 +894,9 @@ button.sm, .panel button.sm { height: 24px; padding: 0 8px; border-radius: 5px; 
   border: none;
   background: none;
   text-align: right;
+  /* A pen or a touch drags the number rather than panning the panel, which would cancel
+     the drag (#1859). */
+  touch-action: none;
 }
 .stepper input:focus-visible { outline: none; }
 .stepper .unit { padding: 0 6px 0 2px; color: var(--faint); font-size: 11px; }
@@ -917,7 +925,7 @@ button.sm, .panel button.sm { height: 24px; padding: 0 8px; border-radius: 5px; 
 .panel-inspector .motion-row > .field-grid > .number-field:not(.inline) .stepper { max-width: 104px; }
 .panel-inspector .fold-body > label.check { margin-left: calc(88px + 8px); }
 .panel-inspector .stepper, .panel-inspector .select-field select { height: 28px; }
-.number-field.inline .field-label.prefix { padding-left: 7px; cursor: ew-resize; user-select: none; }
+.number-field.inline .field-label.prefix { padding-left: 7px; cursor: ew-resize; user-select: none; touch-action: none; }
 .slider-number { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .slider-number input[type="range"] { flex: 1 1 auto; min-width: 0; }
 .slider-number .number-field { flex: none; width: 72px; }
@@ -2097,6 +2105,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .filter-summary.no-scene { font-family: inherit; color: #e8a33d; }
 /* A quarantined effect-pack kind (ADR-0087): bypassed until a person re-enables it. */
 .filter .badge.quarantined { flex: 0 0 auto; background: color-mix(in srgb, var(--problem) 22%, transparent); color: var(--problem); }
+.filter .badge.filter-file-failed { flex: 0 0 auto; background: color-mix(in srgb, var(--problem) 22%, transparent); color: var(--problem); cursor: help; }
 .filter.quarantined .filter-name { color: var(--dim); }
 .filter-reenable { flex: 0 0 auto; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--text-soft); font-size: 12px; }
 .filter-reenable:hover:not(:disabled) { background: var(--hover); color: var(--text); }
@@ -3344,3 +3353,28 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .show-track-linked .show-track-head { cursor: default; }
 .show-au.show-linked { opacity: 0.8; border-style: dashed; }
 .show-au.show-linked .show-link { font-style: normal; margin-right: 4px; font-size: 10px; }
+
+/* Automation (crate::automation): the Mappings panel's Automation tab and the
+   Inspector's Automation section, one row a driver. */
+.auto-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.auto-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tag what buttons" ". by buttons"; align-items: center; gap: 2px 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.auto-row:last-child { border-bottom: 0; }
+.auto-row.off .auto-what, .auto-row.off .auto-by { color: var(--faint); text-decoration: line-through; }
+.auto-tag { grid-area: tag; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 16px; color: var(--muted); background: var(--raised); text-transform: uppercase; letter-spacing: 0.04em; }
+.auto-what { grid-area: what; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.auto-by { grid-area: by; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.auto-buttons { grid-area: buttons; display: inline-flex; align-items: center; gap: 6px; }
+.auto-groups { display: grid; gap: 8px; }
+
+/* Settings › JTunnel (jtunnel.rs): the connection line, each sender's arrival, and the
+   receiver's counts as label and value pairs. */
+.jtunnel-connection { margin: 0; font-size: 12px; }
+.jtunnel-arrival { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.jtunnel-arrival[data-arrival="receiving"] { color: var(--ok); border-color: currentColor; }
+.jtunnel-arrival[data-arrival="quiet"] { color: var(--warn); border-color: currentColor; }
+.jtunnel-input { display: grid; gap: 6px; margin: 0 0 10px; }
+.jtunnel-input-head { display: flex; align-items: center; gap: 8px; }
+.jtunnel-stats { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
+.jtunnel-stats dt { color: var(--muted); }
+.jtunnel-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+.jtunnel-link button { margin-top: 8px; }

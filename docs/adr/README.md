@@ -261,9 +261,27 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0256](0256-models-in-one-scene-share-a-depth.md) | Models in one 3D scene share a depth | superseded | agent | [ADR-0257](0257-models-in-one-scene-are-one-depth.md) |
 | [ADR-0257](0257-models-in-one-scene-are-one-depth.md) | Models in one 3D scene are one depth | superseded | agent | [ADR-0259](0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md) |
 | [ADR-0258](0258-a-native-crash-writes-a-local-minidump-on-windows.md) | A native crash writes a local minidump on Windows | accepted | agent |  |
-| [ADR-0259](0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md) | Faded and additive models in the shared pass are transparent | accepted | agent |  |
+| [ADR-0259](0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md) | Faded and additive models in the shared pass are transparent | superseded | agent | [ADR-0263](0263-reflections-draw-models-in-one-shared-pass.md) |
 | [ADR-0260](0260-a-replace-sets-a-models-glow-strength.md) | A replace sets a model's glow strength | accepted | agent |  |
 | [ADR-0261](0261-a-native-crash-dump-is-user-only-on-windows.md) | A native crash dump on Windows is user-only, like a crash report | accepted | agent |  |
 | [ADR-0262](0262-a-recording-output-records-into-a-folder.md) | A recording output records into a folder | accepted | agent |  |
+| [ADR-0263](0263-reflections-draw-models-in-one-shared-pass.md) | Reflections draw a scene's models in one shared pass | superseded | agent | [ADR-0264](0264-the-shared-3d-pass-is-multisampled.md) |
+| [ADR-0264](0264-the-shared-3d-pass-is-multisampled.md) | The shared 3D pass is multisampled | accepted | agent |  |
+| [ADR-0265](0265-post-process-anti-aliasing-of-3d-models.md) | Post-process anti-aliasing of 3D models | accepted | agent |  |
+| [ADR-0266](0266-temporal-anti-aliasing-of-the-shared-3d-pass.md) | Temporal anti-aliasing of the shared 3D pass | superseded | agent | [ADR-0284](0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md) |
+| [ADR-0267](0267-an-editor-views-a-3d-scene-apart-from-its-camera.md) | An editor views a 3D scene apart from its camera | accepted | agent |  |
+| [ADR-0268](0268-a-models-objects-move-and-turn-on-their-own.md) | A model's objects move and turn on their own | accepted | agent |  |
 | [ADR-0269](0269-model-textures-are-compressed-as-they-load.md) | A model's textures are compressed as it loads | accepted | agent |  |
+| [ADR-0272](0272-gpu-memory-goes-back-once-a-large-draw-is-over.md) | GPU memory goes back once a large draw is over: the backdrop shrinks, and every device takes one allocator hint | accepted | agent |  |
+| [ADR-0274](0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md) | A model reads its second texture coordinates and texture transforms | accepted | agent |  |
+| [ADR-0275](0275-a-model-takes-its-morph-targets-default-weights.md) | A model takes its morph targets' default weights | accepted | agent |  |
+| [ADR-0276](0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md) | Audio devices are sources, and JTunnel audio plays like a device | accepted | agent |  |
+| [ADR-0277](0277-gpu-allocator-blocks-of-8-to-16-mib.md) | Every device suballocates from GPU memory blocks of 8 to 16 MiB | accepted | agent |  |
+| [ADR-0278](0278-a-model-plays-its-animated-morph-weights.md) | A model plays its animated morph weights | accepted | agent |  |
+| [ADR-0279](0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md) | A scene's filters see a shared model's blended fragment at half alpha or more | accepted | agent |  |
+| [ADR-0280](0280-a-vendored-wgpu-core-lets-go-of-idle-command-encoders.md) | A vendored wgpu-core lets go of old and idle command encoders | accepted | agent |  |
+| [ADR-0281](0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md) | Cast outputs serve the program over plain HTTP to the one device they cast to | accepted | maintainer |  |
+| [ADR-0282](0282-cast-output-plays-live-hls-on-the-default-media-receiver.md) | The cast output plays live HLS on the Default Media Receiver | accepted | agent |  |
+| [ADR-0283](0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md) | A phone's camera reaches a scene over the paired network listener | accepted | agent |  |
+| [ADR-0284](0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md) | Temporal anti-aliasing steadies still texels and multisamples what it leaves | accepted | agent |  |
 <!-- @generated end adr-index -->

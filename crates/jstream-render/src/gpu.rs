@@ -228,20 +228,86 @@ pub(crate) fn count_submit() {
     SUBMITS.set(SUBMITS.get().saturating_add(1));
 }
 
-impl Gpu {
-    /// Submits `work`, a command buffer of the compositor's own, bracketed by the
-    /// timestamps of a span while the drawer times a unit (`spans.rs`). The caller holds
-    /// the submit lock, as for any submit.
-    pub(crate) fn submit_work(&self, work: wgpu::CommandBuffer) -> wgpu::SubmissionIndex {
-        count_submit();
-        match self.spans.span() {
-            Some(span) => self.queue.submit([
-                span.stamp(&self.device, 0),
-                work,
-                span.stamp(&self.device, 1),
-            ]),
-            None => self.queue.submit([work]),
+/// A command encoder for the compositor's own work, from [`Gpu::work_encoder`], which
+/// [`Gpu::submit_work`] submits. While the drawer times a unit (`spans.rs`), it opens
+/// with the write of its span's first timestamp and the submit closes it with the
+/// second, so the span rides in the work's own command buffer: every encoder a frame
+/// uses is one more the device keeps in its pool, each holding the most commands it
+/// ever recorded (#1916), so a span costs no encoders of its own.
+pub(crate) struct WorkEncoder {
+    encoder: wgpu::CommandEncoder,
+    span: Option<OpenSpan>,
+}
+
+/// A span a [`WorkEncoder`] opened: let go ([`crate::spans::Spans::abandon`]) if the
+/// encoder is dropped before [`Gpu::submit_work`] closes it.
+struct OpenSpan {
+    span: crate::spans::Span,
+    spans: Arc<crate::spans::Spans>,
+    closed: bool,
+}
+
+impl Drop for OpenSpan {
+    fn drop(&mut self) {
+        if !self.closed {
+            self.spans.abandon(&self.span);
         }
+    }
+}
+
+impl std::ops::Deref for WorkEncoder {
+    type Target = wgpu::CommandEncoder;
+
+    fn deref(&self) -> &wgpu::CommandEncoder {
+        &self.encoder
+    }
+}
+
+impl std::ops::DerefMut for WorkEncoder {
+    fn deref_mut(&mut self) -> &mut wgpu::CommandEncoder {
+        &mut self.encoder
+    }
+}
+
+impl Gpu {
+    /// An encoder for work [`Self::submit_work`] will submit, labelled `label`. Make it
+    /// right before recording the work: the span it times belongs to the unit (and part)
+    /// the drawer names now. One dropped unsubmitted lets its span go, so it counts no
+    /// time.
+    pub(crate) fn work_encoder(&self, label: &str) -> WorkEncoder {
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+        let span = self.spans.span().map(|span| {
+            span.stamp(
+                &mut encoder,
+                crate::spans::stamps_without_pass(&self.device),
+                0,
+            );
+            OpenSpan {
+                span,
+                spans: Arc::clone(&self.spans),
+                closed: false,
+            }
+        });
+        WorkEncoder { encoder, span }
+    }
+
+    /// Submits `work`, an encoder from [`Self::work_encoder`], closing the span it
+    /// opened with, if any (`spans.rs`). The caller holds the submit lock, as for any
+    /// submit.
+    pub(crate) fn submit_work(&self, work: WorkEncoder) -> wgpu::SubmissionIndex {
+        count_submit();
+        let WorkEncoder { mut encoder, span } = work;
+        if let Some(mut open) = span {
+            open.span.stamp(
+                &mut encoder,
+                crate::spans::stamps_without_pass(&self.device),
+                1,
+            );
+            open.closed = true;
+        }
+        self.queue.submit([encoder.finish()])
     }
 
     pub(crate) fn open(options: OpenOptions) -> Result<Self, RenderError> {
@@ -307,14 +373,14 @@ impl Gpu {
     fn from_adapter(adapter: wgpu::Adapter) -> Result<Self, RenderError> {
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream-render"),
-            // Small allocator blocks: a texture over 64 MiB (a multisampled or surface
-            // target) gets its own heap, freed with it, and a freed one leaves at most a
-            // small block behind that a live allocation pins (#1864).
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
-            // Times effect-pack passes where the adapter can (#349, `timer.rs`), and
-            // draws models with every sample count it can (ADR-0242).
+            // The engine's one allocator hint, as every device it opens takes (ADR-0272).
+            memory_hints: jstream_platform::memory_hints(),
+            // Times effect-pack passes where the adapter can (#349, `timer.rs`), stamps
+            // a frame's spans without a pass (`spans.rs`), and draws models with every
+            // sample count it can (ADR-0242).
             required_features: adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
+                    | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                     // A model's textures are block compressed where it can (`model/bc.rs`).
                     | wgpu::Features::TEXTURE_COMPRESSION_BC),

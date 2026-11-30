@@ -287,7 +287,8 @@ Contents:
   `FakeMediaDecoders` (a path registered with `add` plays a `FakeClip`, synthetic RGBA
   frames whose colour tells them apart, seeking to the key frame before as a real
   decoder does, and with a `FakeAudio` blocks of one level each, which tells them
-  apart; any other path is `Unsupported`, and nothing is read from disk; its `stats`
+  apart; any other path is `Unsupported`, and nothing is read from disk; `fail_after`
+  makes a path's later opens fail to decode after so many frames, as a damaged file does; its `stats`
   count opens, seeks, frames and audio blocks),
   `MemoryKeyStore` (an in-memory `StreamKeyStore` that can be made to fail),
   `MemoryTokenStore` (the same for `OAuthTokenStore`, apart from any key store),
@@ -334,6 +335,11 @@ into an encode target's plane views (`Nv12Converter`). Windows' video encoders t
 encode targets on the context they reached through `Codecs::on_context`, and the
 engine's render thread converts each video mix's composite into the next of that mix's
 ring of them and pushes it to the mix's sessions on that path.
+Every wgpu device the engine opens, each platform's and `jstream-render`'s own, takes
+`memory_hints()`: allocator blocks of 8 to 16 MiB, so a large target gets memory of its
+own, given back when it is freed, and few live textures can pin much once the 3D extras
+are off ([ADR-0272](../../docs/adr/0272-gpu-memory-goes-back-once-a-large-draw-is-over.md),
+[ADR-0277](../../docs/adr/0277-gpu-allocator-blocks-of-8-to-16-mib.md)).
 On Linux, `LinuxGpu` opens the device on Vulkan, and the portal capture
 (`PortalCapture::on_context`) imports PipeWire's DMA-BUF frames there and copies each
 into a ring of RGBA textures of its own on the context's queue, so its frames need no

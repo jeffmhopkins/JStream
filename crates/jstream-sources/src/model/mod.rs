@@ -13,7 +13,7 @@ mod gltf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jstream_media::model::shapes::Shape;
-use jstream_media::model::{Lighting, Material, Model};
+use jstream_media::model::{Lighting, Material, Model, ObjectPose};
 use jstream_media::{FrameSize, MediaTime, Rounding, Timebase, VideoFrame};
 use jstream_protocol::{
     AssetRoot, EnumOption, KindDescriptor, Media, ParamDescriptor, ParamType, Reference, Settings,
@@ -238,6 +238,22 @@ impl ModelKind {
                     ),
                     "Whether it plays again from its start; if not, it holds its last frame.",
                 )),
+                ParamDescriptor {
+                    group: Some("Objects".to_owned()),
+                    advanced: true,
+                    ..live(described(
+                        param(
+                            "object_poses",
+                            "Object poses",
+                            ParamType::ObjectPoses,
+                            json!({}),
+                        ),
+                        "Where each of a file's named objects stands within the model: moved \
+                         in the model's pixels and turned about its own centre, by its name. \
+                         An object not named stays where the file puts it. A rigged model's \
+                         objects aren't moved.",
+                    ))
+                },
             ]),
             ..kind("model", "3D model", true, false)
         })
@@ -377,7 +393,7 @@ impl SourceKind for ModelKind {
 
     /// Reads and builds the model, so this blocks on I/O, decoding and checking.
     fn create(&self, settings: &Settings, ctx: &Context) -> Result<Box<dyn Source>, SourceError> {
-        let base = build(settings, ctx)?;
+        let (base, ignored) = build(settings, ctx)?;
         let look = Look::of(settings)?;
         let play = Play::of(settings, base.as_ref())?;
         let shown = base.as_ref().map(|base| look.apply(base));
@@ -390,6 +406,12 @@ impl SourceKind for ModelKind {
             play,
             fps: ctx.program_fps().max(1),
             shown,
+            warning: (!ignored.is_empty()).then(|| {
+                format!(
+                    "The file's {} are not drawn: JStream doesn't read them.",
+                    ignored.join(", ")
+                )
+            }),
         }))
     }
 }
@@ -411,6 +433,39 @@ struct Look {
     textures: Vec<ShownTexture>,
     /// The source the model reflects.
     reflection: Option<SourceId>,
+    /// Where its named objects stand within it (ADR-0268), in the model's pixels.
+    poses: Vec<(String, ObjectPose)>,
+}
+
+/// The `object_poses` setting (ADR-0268), which the engine has checked against its
+/// type: each named object's offset, in the model's pixels, and its angles. Settings
+/// saved before it existed have none.
+fn object_poses(settings: &Settings) -> Vec<(String, ObjectPose)> {
+    let Some(Value::Object(poses)) = settings.get("object_poses") else {
+        return Vec::new();
+    };
+    let triple = |pose: &Value, field: &str| -> [f32; 3] {
+        let parts = pose.get(field).and_then(Value::as_array);
+        [0, 1, 2].map(|i| {
+            parts
+                .and_then(|p| p.get(i))
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .map_or(0.0, |v| v as f32)
+        })
+    };
+    poses
+        .iter()
+        .map(|(name, pose)| {
+            (
+                name.clone(),
+                ObjectPose {
+                    offset: triple(pose, "offset"),
+                    rotation_deg: triple(pose, "rotation"),
+                },
+            )
+        })
+        .collect()
 }
 
 /// The source a `texture` or `reflection` setting names: a source reference or `null`.
@@ -513,6 +568,7 @@ impl Look {
             reflections,
             textures,
             reflection: named_source(settings, "reflection")?,
+            poses: object_poses(settings),
         })
     }
 
@@ -526,11 +582,26 @@ impl Look {
                 m.roughness = self.roughness;
                 m.double_sided = self.double_sided;
             }),
-            Base::File(model) => model.with_materials(|m| {
-                for (c, tint) in m.base_color.iter_mut().zip(self.color) {
-                    *c *= tint;
-                }
-            }),
+            Base::File(model) => {
+                let tinted = model.with_materials(|m| {
+                    for (c, tint) in m.base_color.iter_mut().zip(self.color) {
+                        *c *= tint;
+                    }
+                });
+                // Offsets are in the pixels its stand-in reports it in: its longer side is
+                // NATURAL_SIDE of them.
+                let [w, h, _] = model.bounds().size();
+                let per_px = w.max(h) / NATURAL_SIDE as f32;
+                let poses: Vec<(String, ObjectPose)> = self
+                    .poses
+                    .iter()
+                    .map(|(name, pose)| {
+                        let offset = pose.offset.map(|v| v * per_px);
+                        (name.clone(), ObjectPose { offset, ..*pose })
+                    })
+                    .collect();
+                tinted.with_object_poses(&poses).unwrap_or(tinted)
+            }
         };
         // A rigged model stands at rest until a clip poses it.
         let pose = model.rig().map(|r| r.rest().into());
@@ -662,7 +733,8 @@ fn texture_side(settings: &Settings) -> Result<u32, SourceError> {
     }
 }
 
-fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError> {
+/// With what of the file isn't drawn, each a short phrase ("cameras").
+fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String>), SourceError> {
     let shape = setting(settings, "shape")?
         .as_str()
         .ok_or_else(|| SourceError::Setting {
@@ -680,10 +752,10 @@ fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError
                 param: "shape".into(),
                 reason: err.to_string(),
             })?;
-        return Ok(Some(Base::Shape(model)));
+        return Ok((Some(Base::Shape(model)), Vec::new()));
     }
     let Some((root, path)) = source::asset(settings, "file")? else {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     };
     // A model file may be as large as the memory a model may take, when that is more
     // than any other asset's.
@@ -701,30 +773,37 @@ fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError
         ..model_limits
     };
     let loaded = gltf::load_within(&bytes, &mut files, limits);
-    // A failed read or decode keeps its own error, which names the file it was about:
-    // the one the load stopped at, of those that failed (images decode on several
-    // threads, so more than one may have).
-    let mut errors = files
+    // A failed read or decode keeps its own error, with the message the loader got: the
+    // one the load stopped at, of those that failed (images decode on several threads,
+    // so more than one may have).
+    let errors = files
         .errors
         .into_inner()
         .unwrap_or_else(PoisonError::into_inner);
-    if !errors.is_empty() {
-        let at = match &loaded {
-            Err(stopped) => errors
-                .iter()
-                .position(|(message, _)| *message == stopped.0)
-                .unwrap_or(0),
-            Ok(_) => 0,
+    let (model, ignored) = loaded.map_err(|err| {
+        let failed = errors
+            .iter()
+            .find(|(message, _)| *message == err.0)
+            .or(errors.first());
+        // A file the model names that isn't there says where it has to be.
+        let hint = match failed {
+            Some((
+                _,
+                SourceError::AssetRead {
+                    kind: std::io::ErrorKind::NotFound,
+                    ..
+                },
+            )) => {
+                " A .gltf's .bin and image files must be beside it, at the paths it names; \
+                 or export a .glb, which holds them inside it."
+            }
+            _ => "",
         };
-        return Err(errors.swap_remove(at).1);
-    }
-    let (model, ignored) = loaded.map_err(|err| SourceError::Model {
-        path: path.clone(),
-        reason: err.0,
+        SourceError::Model {
+            path: path.clone(),
+            reason: format!("{}.{hint}", err.0.trim_end_matches('.')),
+        }
     })?;
-    for what in ignored.0 {
-        tracing::info!(path = %path, "the model's {what} are not drawn");
-    }
     if ignored.1 > 0 {
         tracing::warn!(
             path = %path,
@@ -733,7 +812,11 @@ fn build(settings: &Settings, ctx: &Context) -> Result<Option<Base>, SourceError
             "the model's largest textures were halved to fit its memory limit"
         );
     }
-    Ok(Some(Base::File(model)))
+    let ignored: Vec<String> = ignored.0.into_iter().collect();
+    if !ignored.is_empty() {
+        tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
+    }
+    Ok((Some(Base::File(model)), ignored))
 }
 
 /// The files a `.gltf` names, read beside it under the same asset root.
@@ -826,6 +909,9 @@ struct ModelSource {
     /// The program's frame rate, which a playing clip moves on at.
     fps: u32,
     shown: Option<ShownModel>,
+    /// What of the file isn't drawn, for a person to read ([`Source::warning`]): made
+    /// once, at the build, as `sync_sizes` asks for it often.
+    warning: Option<String>,
 }
 
 impl ModelSource {
@@ -927,6 +1013,10 @@ impl Source for ModelSource {
 
     fn model(&self) -> Option<ShownModel> {
         self.shown.clone()
+    }
+
+    fn warning(&self) -> Option<String> {
+        self.warning.clone()
     }
 }
 
