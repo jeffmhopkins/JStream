@@ -1080,8 +1080,10 @@ pub(crate) struct Chains {
     /// and its ambient occlusion and volumetric fog at their lowest quality
     /// (`ViewDepth::economy`).
     pub(crate) economy: bool,
-    /// Whether a model's layer was drawn since this was last cleared: the render thread
-    /// lowers [`Self::model_percent`] only while there is one to gain from it.
+    /// Whether a model was drawn into a layer of its own since this was last cleared:
+    /// the render thread lowers [`Self::model_percent`] only while there is one to gain
+    /// from it. A model the shared scene pass draws (ADR-0263) is drawn at its scene's
+    /// size, so it doesn't count (#1866).
     pub(crate) model_drawn: bool,
     /// The thread that uploads the models, for the program stage's render thread
     /// ([`Self::upload_models_aside`]). `None` uploads them where they are drawn.
@@ -8037,6 +8039,64 @@ mod tests {
         );
         assert_eq!(seen, [WHITE], "the model alone draws its own layer");
         assert_eq!(sizes(&cache), [CANVAS, CANVAS]);
+    }
+
+    /// The models a scene's pass can share are worked out once for a shot, not again
+    /// by each model's draw in each frame (#1870). A model the shared pass draws is not
+    /// one the model-size governor can make cheaper, so it reports no model drawn; one
+    /// alone in its scene draws its own layer and does (#1866).
+    #[test]
+    fn a_shots_shared_models_are_planned_once_and_leave_the_governor_be() {
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else {
+            return;
+        };
+        let main = SceneId::new("main");
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let (shared, _) = two_shared_planes(Vec::new());
+        assert_eq!(shared.scene_models_built(), None, "nothing asked yet");
+        let mut built = None;
+        for frame in 0..3 {
+            let seen = draw_points(
+                &mut compositor,
+                (&mut cache, &mut chains),
+                (&shared, &LiveParams::default()),
+                &[(19, 18), (34, 18)],
+            );
+            assert_eq!(seen, [WHITE, WHITE], "both models show in frame {frame}");
+            let table = shared.scene_models_built();
+            assert!(table.is_some(), "frame {frame} planned the scene's models");
+            assert!(
+                built.is_none_or(|built| Some(built) == table),
+                "frame {frame}"
+            );
+            built = table;
+            assert!(
+                !std::mem::take(&mut chains.model_drawn),
+                "frame {frame}: no model has a layer of its own"
+            );
+        }
+        assert_eq!(
+            shared.shared_items(&main),
+            Some((true, vec![ItemId::new("cam"), ItemId::new("logo")]))
+        );
+        let (alone, _) = two_shared_planes(vec![Edit::ItemSetVisible {
+            item_id: ItemId::new("logo"),
+            scene_id: None,
+            visible: false,
+        }]);
+        draw_points(
+            &mut compositor,
+            (&mut cache, &mut chains),
+            (&alone, &LiveParams::default()),
+            &[(19, 18)],
+        );
+        assert!(chains.model_drawn, "the model alone draws its own layer");
+        assert_eq!(
+            alone.shared_items(&main).map(|(shares, _)| shares),
+            Some(false)
+        );
     }
 
     /// Two models share their scene's pass and the upload of one is refused. The other
