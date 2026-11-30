@@ -1695,6 +1695,16 @@ source: crates/jstream-core/src/kinds.rs
         "label": "Farthest",
         "description": "Distance past which glow fades to nothing, in scene pixels; 0 never fades.",
         "live": true
+      },
+      {
+        "id": "steady",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0,
+        "label": "Steady",
+        "description": "How slowly the glow may brighten from one frame to the next: a glint that lights for a frame adds only part of its glow, so the glow doesn't flash, while glow that stays builds up within a few frames. It dims at once, so nothing trails. 0 leaves it.",
+        "live": true
       }
     ],
     "max_outset_px": 100

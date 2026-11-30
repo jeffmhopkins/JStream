@@ -26,6 +26,7 @@ fn settings_map_to_values() {
             radius: 24.0,
             depth: 200.0,
             far: 0.0,
+            steady: 0.0,
         }
     );
     let v = super::values(&settings(
@@ -214,4 +215,44 @@ fn a_lone_very_bright_texel_glows_softly() {
         glow(&plain)
     );
     assert!(glow(&lone) < 160, "{}", glow(&lone));
+}
+
+/// `steady` lets the glow rise only part of the way each frame and fall at once: a
+/// glint that lights for one frame glows far less than without it, glow that stays
+/// builds to the same light within a few frames, and when it goes its glow goes with it.
+#[test]
+fn a_steady_glow_rises_slowly_and_falls_at_once() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let glow = |shot: &Snapshot| shot.pixel(12, H / 2).expect("inside")[0];
+    let (column, _) = scene(&opened, (1000.0, 1000.0));
+    let dark = one_odd_texel(&opened, 0.0, 0.0);
+    let settings = json!({"threshold": 0.5, "radius_px": 8.0, "strength": 2.0});
+    let mut plain = filter(KIND, settings.clone());
+    let full = glow(&apply(&mut opened, &mut plain, &column));
+    let mut steady = filter(
+        KIND,
+        json!({"threshold": 0.5, "radius_px": 8.0, "strength": 2.0, "steady": 1.0}),
+    );
+    assert_eq!(glow(&apply(&mut opened, &mut steady, &dark)), 0);
+    let first = glow(&apply(&mut opened, &mut steady, &column));
+    assert!(full > 40, "the column glows: {full}");
+    assert!(
+        first < full / 2,
+        "a one-frame glint glows less: {first} of {full}"
+    );
+    assert_eq!(
+        glow(&apply(&mut opened, &mut steady, &dark)),
+        0,
+        "and its glow goes at once"
+    );
+    let mut last = 0;
+    for _ in 0..20 {
+        last = glow(&apply(&mut opened, &mut steady, &column));
+    }
+    assert!(
+        last.abs_diff(full) <= 3,
+        "glow that stays builds up: {last} of {full}"
+    );
 }

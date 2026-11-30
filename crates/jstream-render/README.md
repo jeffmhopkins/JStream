@@ -2007,7 +2007,8 @@ it out; `filter::testing` reads both lists.
 - `depth_bloom` ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md)
   decision 8, `depth/bloom.rs`): `threshold` (0 to 4 of linear luma, default 0.8),
   `strength` (0 to 4, default 1), `radius_px` (0 to 100, default 24, its outset),
-  `depth_px` (default 200) and `far_px` (default 0, never). A bright pass
+  `depth_px` (default 200), `far_px` (default 0, never) and `steady` (0 to 1, default
+  0). A bright pass
   (`bloom/bright.wgsl`) keeps each 2 × 2 block's light above the threshold, over a knee
   of 0.1, into a half-size scratch layer, as Karis's average (each texel weighted
   1 / (1 + its luma), so an even area keeps its mean and a lone texel far brighter than
@@ -2026,7 +2027,16 @@ it out; `filter::testing` reads both lists.
   made once on the CPU (`kernel`). The glow is
   added over the picture, read bilinear, its coverage its brightest channel, as
   `bloom`'s is (`bloom/add.wgsl`). Without a view depth it blooms with no depth test and
-  no fade (`a_glow_stops_at_something_in_front_of_it`).
+  no fade (`a_glow_stops_at_something_in_front_of_it`). With `steady` above 0 the
+  blurred glow first goes through `bloom/steady.wgsl` against the glow it showed the
+  frame before (two half-size layers the pass keeps and swaps, dropped at `steady` 0 or
+  a new size): where it grows it rises only `1 − 0.8 · steady` of the way, and where it
+  falls it takes this frame's at once. A glint lit for one frame then adds a fifth of
+  its glow at `steady` 1, glow that stays builds to its full light (89% after 10 frames
+  at 1), and nothing trails (`a_steady_glow_rises_slowly_and_falls_at_once`). On a
+  Radeon at 1080p it halved the worst one-frame bloom flash from a model's sub-pixel
+  glints, for about 0.2 ms; a glow that moves several pixels a frame blooms a few
+  percent less.
 - `floor_reflection` ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md)
   decision 4, `depth/reflection.rs`): `floor_y_px` (default 1080, the plane in the
   scene's space, y down), `strength` (0 to 1, default 0.5), `fade_px` (default 0, never)
