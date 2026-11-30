@@ -179,6 +179,23 @@ fn base_uv(uv: vec4<f32>) -> vec2<f32> {
 // A rigged model's palette (ADR-0151 decision 7): a vertex stands at the weighted sum of
 // its joints' matrices times its position. A model without a rig weighs none of it.
 @group(2) @binding(0) var<storage, read> pose: array<mat4x4<f32>>;
+// A primitive's morph targets that a clip's weights blend in (ADR-0278): a header of its
+// target count, its vertex count and where its weights start in `pose` (in floats, after
+// the slots' matrices), then each target's position, normal and tangent deltas, vertex
+// by vertex. A count of 0 blends nothing.
+@group(2) @binding(1) var<storage, read> morph: array<vec4<f32>>;
+
+// The morph weight at float `i` of the palette, sixteen to a matrix.
+fn morph_weight(i: u32) -> f32 {
+    let k = i % 16u;
+    return pose[i / 16u][k / 4u][k % 4u];
+}
+
+// `v` made unit, or `fallback` when it has no length.
+fn unit_or(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    let length = length(v);
+    return select(fallback, v / length, length > 1e-12);
+}
 
 // The matrix that places a vertex: its joints' palette matrices, weighed.
 fn skin_matrix(joints: vec4<u32>, weights: vec4<f32>) -> mat4x4<f32> {
@@ -204,15 +221,38 @@ struct VsOut {
 
 @vertex
 fn vs(
-    @location(0) bound: vec3<f32>,
-    @location(1) bound_normal: vec3<f32>,
-    @location(2) bound_tangent: vec4<f32>,
+    @builtin(vertex_index) vertex: u32,
+    @location(0) unmorphed: vec3<f32>,
+    @location(1) unmorphed_normal: vec3<f32>,
+    @location(2) unmorphed_tangent: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) color: vec4<f32>,
     @location(5) joints: vec4<u32>,
     @location(6) weights: vec4<f32>,
     @location(7) uv1: vec2<f32>,
 ) -> VsOut {
+    var bound = unmorphed;
+    var bound_normal = unmorphed_normal;
+    var bound_tangent = unmorphed_tangent;
+    let head = morph[0];
+    let targets = bitcast<u32>(head.x);
+    if (targets > 0u) {
+        let count = bitcast<u32>(head.y);
+        let base = bitcast<u32>(head.z);
+        var normal_sum = unmorphed_normal;
+        var tangent_sum = unmorphed_tangent.xyz;
+        for (var t = 0u; t < targets; t = t + 1u) {
+            let w = morph_weight(base + t);
+            if (w != 0.0) {
+                let at = 1u + (t * count + vertex) * 3u;
+                bound = bound + morph[at].xyz * w;
+                normal_sum = normal_sum + morph[at + 1u].xyz * w;
+                tangent_sum = tangent_sum + morph[at + 2u].xyz * w;
+            }
+        }
+        bound_normal = unit_or(normal_sum, unmorphed_normal);
+        bound_tangent = vec4<f32>(unit_or(tangent_sum, unmorphed_tangent.xyz), unmorphed_tangent.w);
+    }
     var position = bound;
     var normal = bound_normal;
     var tangent = bound_tangent;

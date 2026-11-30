@@ -2481,8 +2481,8 @@ Queries read and never change `rev`. Those that read the collection state carry 
   starts it again. A running source that shows nothing now reports why as `error` the
   same way: a web page that didn't load (its host not found, the connection refused, a
   certificate not trusted, an HTTP status of 400 or more), until it loads, or a video
-  that stopped decoding partway. A source that shows its file only in part (a model whose morph
-  targets or cameras JStream doesn't read) reports what it leaves out as `warning`. Both
+  that stopped decoding partway. A source that shows its file only in part (a model whose
+  cameras or lights JStream doesn't read) reports what it leaves out as `warning`. Both
   are omitted when there is nothing to say, and `warning` while `error` is given.
 - `filter.assets` (since 0.205): every file the collection's video filters read (an
   `apply_lut`'s table, a mask's image), on or off, as `FilterAsset`s ordered by path,
