@@ -972,6 +972,123 @@ fn a_faded_or_additive_opaque_model_lets_the_model_behind_show() {
     }
 }
 
+/// ADR-0291: a model drawn into a layer of its own, behind its scene's other models, is
+/// hidden where they are nearer, per pixel, and placed untested. A faint blended plume
+/// in front of a hull shows at any alpha, where the composite test of ADR-0256 read a
+/// fragment under half opaque as far and hid it behind the hull.
+#[test]
+fn a_model_layer_drawn_behind_the_other_models_hides_per_pixel_at_any_alpha() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let framing = SceneCamera::framing(canvas());
+    let camera = SceneCamera {
+        position: Vec3::new(110.0, 24.0, 150.0).expect("finite"),
+        ..framing
+    };
+    let view = camera.view(canvas()).expect("a view");
+    let hull = unlit_shape(Shape::Cube, [1.0, 0.0, 0.0, 1.0], false);
+    let plume = unlit_shape(Shape::Cylinder, [0.0, 0.4, 1.0, 0.3], true);
+    let hull_gpu = compositor.upload_model(&hull).expect("uploads");
+    let plume_gpu = compositor.upload_model(&plume).expect("uploads");
+    let draw = |model, geometry| ModelDraw {
+        model,
+        geometry,
+        camera: Some(camera),
+        lighting: Lighting::Unlit,
+        lights: None,
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    };
+    let hull_draw = draw(&hull_gpu, boxed(80.0, 50.0, 36.0));
+    // Whole and single-sampled; and multisampled, holding a part of the canvas at half
+    // its pixels, as a windowed layer the governor lowered is (ADR-0251, ADR-0197).
+    for ((samples, windowed), depth) in [(1, false), (4, true)]
+        .into_iter()
+        .flat_map(|how| [(how, 24.0_f32), (how, -24.0)])
+    {
+        compositor.set_model_antialiasing(samples);
+        let geometry = rod_through(depth);
+        let scene = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_shared_models(
+                &scene,
+                &[SharedModel {
+                    draw: draw(&hull_gpu, boxed(80.0, 50.0, 36.0)),
+                    opacity: 1.0,
+                    blend: crate::BlendMode::Normal,
+                    reflects: false,
+                }],
+            )
+            .expect("the hull draws");
+        let (layer, own_depth) = if windowed {
+            let mut layer = compositor.layer(48, 40).expect("a layer");
+            let mut own_depth = compositor.depth_layer(48, 40).expect("a layer");
+            let part = jstream_media::FrameSize::new(96, 80).expect("a size");
+            let window = crate::Window {
+                x: 32,
+                y: 10,
+                canvas: (WIDTH, HEIGHT),
+            };
+            for image in [&mut layer, &mut own_depth] {
+                image.set_extent(part);
+                image.set_window(Some(window));
+            }
+            (layer, own_depth)
+        } else {
+            (
+                compositor.layer(WIDTH, HEIGHT).expect("a layer"),
+                compositor.depth_layer(WIDTH, HEIGHT).expect("a layer"),
+            )
+        };
+        compositor
+            .draw_model_and_depth_behind(
+                &draw(&plume_gpu, geometry),
+                &layer,
+                (None, &own_depth),
+                std::slice::from_ref(&hull_draw),
+            )
+            .expect("the plume draws behind the hull");
+        let items = [
+            crate::tests::item(
+                &scene,
+                Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                Crop::NONE,
+                1.0,
+            ),
+            Item {
+                camera: Some(camera),
+                depth: Some(&own_depth),
+                occludes: false,
+                ..crate::tests::item(&layer, Placement::Layer(geometry), Crop::NONE, 1.0)
+            },
+        ];
+        let shot = render(compositor, &items);
+        let behind = rod_pixel(&shot, &plume, geometry, &view, -0.35);
+        let front = rod_pixel(&shot, &plume, geometry, &view, 0.35);
+        assert!(
+            behind.1[0] > 240 && behind.1[2] < 20,
+            "{samples}x, windowed {windowed}, depth {depth}: the hull hides the plume \
+             behind it at {:?}: {:?}",
+            behind.0,
+            behind.1
+        );
+        assert!(
+            front.1[2] > 50,
+            "{samples}x, windowed {windowed}, depth {depth}: the faint plume in front of \
+             the hull shows at {:?}: {:?}",
+            front.0,
+            front.1
+        );
+    }
+}
+
 /// A hull with a glass primitive still occludes. The glass must not stop the hull
 /// writing depth, and a faint additive plume is tested, not discarded as far.
 #[test]

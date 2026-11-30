@@ -665,6 +665,73 @@ pub(crate) fn off_target(draw: &ModelDraw<'_>, target: &Image) -> bool {
         .is_some_and(|region| region.width == 0 || region.height == 0)
 }
 
+/// The texels of `target` that `draw`, drawn through its camera, can reach: the box of
+/// its bounds' eight corners as [`ModelRuntime::draw_as`] projects them, a texel of
+/// margin, clipped to the target (empty when it is off it). `None` when that can't be
+/// told: no camera, a rigged model, a corner at or behind the viewer, or a placement
+/// that can't be drawn.
+pub(crate) fn seen_region(draw: &ModelDraw<'_>, target: &Image) -> Option<Region> {
+    let model = &draw.model.inner;
+    let camera = draw.camera?;
+    if model.pose.is_some() {
+        return None;
+    }
+    let window = target.window();
+    let canvas = match window {
+        Some(window) => Canvas {
+            width: window.canvas.0,
+            height: window.canvas.1,
+        },
+        None => canvas_of(target),
+    };
+    let view = camera.view(canvas).ok()?;
+    let solid = draw.geometry.solid(model.bounds, Some(&view)).ok()?;
+    let clip = solid.clip_matrix(canvas, 0.45);
+    let clip = match window {
+        Some(window) => windowed(clip, window, target.extent()),
+        None => clip,
+    };
+    drawn_box(&clip, model.bounds, (target.width(), target.height()))
+}
+
+/// The nearest and farthest `w` (distance along the viewing axis) of the eight corners
+/// of `draw`'s bounds, seen through its camera as on `target`. `None` when that can't be
+/// told: no camera, a rigged model (its pose can take it past its bounds), or a
+/// placement that can't be drawn.
+pub(crate) fn view_reach(draw: &ModelDraw<'_>, target: &Image) -> Option<(f64, f64)> {
+    let model = &draw.model.inner;
+    let camera = draw.camera?;
+    if model.pose.is_some() {
+        return None;
+    }
+    let canvas = match target.window() {
+        Some(window) => Canvas {
+            width: window.canvas.0,
+            height: window.canvas.1,
+        },
+        None => canvas_of(target),
+    };
+    let view = camera.view(canvas).ok()?;
+    let solid = draw.geometry.solid(model.bounds, Some(&view)).ok()?;
+    let clip = solid.clip_matrix(canvas, 0.45);
+    let bounds = model.bounds;
+    let ws = (0..8).map(|corner| {
+        let pick = |bit: usize, axis: usize| {
+            f64::from(if corner & (1 << bit) == 0 {
+                bounds.min[axis]
+            } else {
+                bounds.max[axis]
+            })
+        };
+        let at = [pick(0, 0), pick(1, 1), pick(2, 2), 1.0];
+        (0..4).map(|c| f64::from(clip[c][3]) * at[c]).sum::<f64>()
+    });
+    let (near, far) = ws.fold((f64::INFINITY, f64::NEG_INFINITY), |(n, f), w| {
+        (n.min(w), f.max(w))
+    });
+    (near.is_finite() && far.is_finite()).then_some((near, far))
+}
+
 /// Whether every corner of `bounds` drawn through `clip` is at or behind the viewer,
 /// where nothing of it can be seen.
 fn behind_viewer(clip: &[[f32; 4]; 4], bounds: SolidBounds) -> bool {
@@ -2075,7 +2142,7 @@ impl ModelRuntime {
         draw: &ModelDraw<'_>,
         target: &Image,
         (live, panoramas): (&[LiveView<'_>], Panoramas<'_>),
-        (surface, view_depth): (Option<[&Image; 3]>, Option<&Image>),
+        (surface, view_depth, behind): (Option<[&Image; 3]>, Option<&Image>, Option<&Image>),
     ) -> Result<(), RenderError> {
         let how = surface.map_or(DrawAs::Layer, DrawAs::LayerWithSurface);
         self.draw_as(
@@ -2084,7 +2151,11 @@ impl ModelRuntime {
             draw,
             (target, view_depth),
             (live, panoramas),
-            DrawMode { how, share: None },
+            DrawMode {
+                how,
+                share: None,
+                behind,
+            },
         )
     }
 
@@ -2492,6 +2563,7 @@ impl ModelRuntime {
             DrawMode {
                 how: DrawAs::InTexture,
                 share: None,
+                behind: None,
             },
         )
     }
@@ -2715,6 +2787,7 @@ impl ModelRuntime {
             DrawMode {
                 how: DrawAs::Layer,
                 share: Some(share),
+                behind: None,
             },
         )
     }
@@ -2732,7 +2805,7 @@ impl ModelRuntime {
         (live, panoramas): (&[LiveView<'_>], Panoramas<'_>),
         mode: DrawMode<'_>,
     ) -> Result<(), RenderError> {
-        let DrawMode { how, share } = mode;
+        let DrawMode { how, share, behind } = mode;
         let in_texture = matches!(how, DrawAs::InTexture);
         let model = &draw.model.inner;
         if !model.owner.is(owner) {
@@ -2763,6 +2836,28 @@ impl ModelRuntime {
                         what: "layer",
                         detail: "the view depth is not a depth layer this compositor made \
                                  of the model's layer's size"
+                            .into(),
+                    })?,
+            ),
+            None => None,
+        };
+        // The other models' depth it goes behind (ADR-0291): a view depth this compositor
+        // made, of the layer's size and part of the canvas. A shared step, a lit card and
+        // a surface on its own are never drawn behind one.
+        let behind = match behind.filter(|_| {
+            share.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_))
+        }) {
+            Some(image) => Some(
+                image
+                    .depth_target()
+                    .filter(|_| {
+                        image.owner().is(owner)
+                            && (image.width(), image.height()) == (width, height)
+                    })
+                    .ok_or_else(|| RenderError::Invalid {
+                        what: "layer",
+                        detail: "the depth a model goes behind is not a depth layer this \
+                                 compositor made of the model's layer's size"
                             .into(),
                     })?,
             ),
@@ -2940,7 +3035,11 @@ impl ModelRuntime {
         }
         let frame = frame;
         // A layer that still holds this very draw is left as it is (ADR-0246).
-        let keeps = share.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
+        // One drawn behind other models is drawn again each frame: what they hide moves
+        // with them.
+        let keeps = share.is_none()
+            && behind.is_none()
+            && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
         if keeps {
             let mut asked = std::mem::take(&mut self.asked);
             asked.fill(
@@ -3090,6 +3189,19 @@ impl ModelRuntime {
             Some(open) => open.encoder(gpu),
             None => own.insert(gpu.work_encoder("jstream-render-model")),
         };
+        // Behind other models, its depth starts as theirs (ADR-0291): each sample holds
+        // the nearest of them there, so a fragment they hide fails the test below.
+        // Only where the model can reach: elsewhere its depth stays cleared, which the
+        // resolve reads as no depth of its own either.
+        if let Some(behind) = behind {
+            let reach = model
+                .pose
+                .is_none()
+                .then(|| drawn_box(&clip, model.bounds, (width, height)))
+                .flatten();
+            self.depth_resolve
+                .record_seed(gpu, encoder, behind, (depth, samples), reach);
+        }
         {
             let color_load = if share.is_some_and(|share| !share.clear_color) {
                 wgpu::LoadOp::Load
@@ -3224,7 +3336,7 @@ impl ModelRuntime {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth,
                     depth_ops: Some(wgpu::Operations {
-                        load: if share.is_some_and(|share| !share.clear_depth) {
+                        load: if behind.is_some() || share.is_some_and(|share| !share.clear_depth) {
                             wgpu::LoadOp::Load
                         } else {
                             wgpu::LoadOp::Clear(0.0)
@@ -3331,7 +3443,7 @@ impl ModelRuntime {
                 encoder,
                 (model, camera.is_some()),
                 (depth, samples),
-                depth_view,
+                (behind, depth_view),
             );
         }
         if let Some(own) = own {
@@ -3392,7 +3504,7 @@ impl ModelRuntime {
         encoder: &mut wgpu::CommandEncoder,
         (model, seen): (&Uploaded, bool),
         (depth, samples): (&wgpu::TextureView, u32),
-        target: &wgpu::TextureView,
+        (behind, target): (Option<&wgpu::TextureView>, &wgpu::TextureView),
     ) {
         if !seen {
             let _cleared = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3414,7 +3526,7 @@ impl ModelRuntime {
             return;
         }
         self.depth_resolve
-            .record(gpu, encoder, (depth, samples), target);
+            .record(gpu, encoder, (depth, samples), behind, target);
         if self.order.is_empty() {
             return;
         }
@@ -3455,16 +3567,16 @@ impl ModelRuntime {
     }
 
     /// Adds `draw`'s view depth to `target` (ADR-0143 decision 4), keeping what is there
-    /// where it is nearer. Nothing without a camera. With `blended_only`, only its
-    /// blended primitives: its opaque ones are in a scene depth that
-    /// [`Self::blend_scene_depth`] folds into `target` (ADR-0263 decision 5).
+    /// where it is nearer. Nothing without a camera. `of` says which primitives: all, or
+    /// only its blended ones (its opaque ones are in a scene depth that
+    /// [`Self::blend_scene_depth`] folds into `target`, ADR-0263 decision 5).
     pub(crate) fn draw_depth(
         &mut self,
         gpu: &Gpu,
         owner: &Owner,
         draw: &ModelDraw<'_>,
         target: &Image,
-        blended_only: bool,
+        of: DepthOf,
     ) -> Result<(), RenderError> {
         let model = &draw.model.inner;
         if !model.owner.is(owner) {
@@ -3530,7 +3642,7 @@ impl ModelRuntime {
                 let Some(material) = model.materials.get(p.material) else {
                     continue;
                 };
-                if blended_only && !material.blended {
+                if of == DepthOf::Blended && !material.blended {
                     continue;
                 }
                 pass.set_bind_group(1, &material.bind, &[]);
@@ -3552,6 +3664,119 @@ impl ModelRuntime {
             _ => None,
         };
         target.set_content(content);
+        drop(submitting);
+        Ok(())
+    }
+
+    /// Replaces `target`, the depth a model's own layer goes behind (ADR-0291), with the
+    /// opaque and masked view depth of `draws`, the other models of its scene, drawn
+    /// through `target`'s part of the canvas as [`Self::draw_depth`] draws a model's:
+    /// cleared, then all of them in one pass of one submit, each with its own slot of the
+    /// frame uniform. A draw without a camera, or
+    /// whose placement can't be drawn, adds nothing.
+    pub(crate) fn draw_behind(
+        &mut self,
+        gpu: &Gpu,
+        owner: &Owner,
+        draws: &[ModelDraw<'_>],
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let Some(view) = target.depth_target().filter(|_| target.owner().is(owner)) else {
+            return Err(RenderError::Invalid {
+                what: "layer",
+                detail: "the target is not a depth layer this compositor made".into(),
+            });
+        };
+        let window = target.window();
+        let canvas = match window {
+            Some(window) => Canvas {
+                width: window.canvas.0,
+                height: window.canvas.1,
+            },
+            None => canvas_of(target),
+        };
+        // Each draw's frame uniform and the slot it is written to; the first slot is a
+        // lone draw's, so these take the ones after it.
+        let mut frames = Vec::with_capacity(draws.len());
+        for draw in draws.iter().take(FRAME_SLOTS as usize - 1) {
+            let model = &draw.model.inner;
+            if !model.owner.is(owner) {
+                return Err(RenderError::Invalid {
+                    what: "model",
+                    detail: "the model was uploaded by another compositor".into(),
+                });
+            }
+            let Some(camera) = draw.camera else {
+                continue;
+            };
+            let Ok(camera) = camera.view(canvas) else {
+                continue;
+            };
+            let Ok(solid) = draw.geometry.solid(model.bounds, Some(&camera)) else {
+                continue;
+            };
+            let clip = solid.clip_matrix(canvas, 0.0);
+            let clip = match window {
+                Some(window) => windowed(clip, window, target.extent()),
+                None => clip,
+            };
+            let frame = frame_bytes(
+                (&solid, solid.mirrored()),
+                &clip,
+                Lighting::Unlit,
+                None,
+                (&[], None, floor_cut(draw.floor, Some(&camera)), None),
+                (1.0, false),
+            );
+            frames.push((model, frame));
+        }
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        for (slot, (_, frame)) in frames.iter().enumerate() {
+            let offset = (slot as u64 + 1) * self.frame_stride;
+            gpu.queue
+                .write_buffer(&self.frame, offset, f32_bytes(frame));
+        }
+        let mut encoder = gpu.work_encoder("jstream-render-model-behind-depth");
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("jstream-render-model-behind-depth"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.depth_only);
+            for (slot, (model, _)) in frames.iter().enumerate() {
+                let offset = u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
+                pass.set_bind_group(0, &self.frame_bind, &[offset]);
+                for p in &model.primitives {
+                    let Some(material) = model.materials.get(p.material) else {
+                        continue;
+                    };
+                    if material.blended {
+                        continue;
+                    }
+                    pass.set_bind_group(1, &material.bind, &[]);
+                    pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
+                    pass.set_vertex_buffer(0, p.vertices.slice(..));
+                    pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..p.index_count, 0, 0..1);
+                }
+            }
+        }
+        gpu.submit_work(encoder);
+        target.mark_changed();
+        target.set_content(None);
         drop(submitting);
         Ok(())
     }
@@ -3630,6 +3855,7 @@ impl ModelRuntime {
             DrawMode {
                 how: DrawAs::Surface(targets),
                 share: None,
+                behind: None,
             },
         )
     }
@@ -4442,10 +4668,22 @@ impl SharedMulti {
     }
 }
 
+/// Which of a model's primitives [`ModelRuntime::draw_depth`] draws.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DepthOf {
+    /// Every primitive.
+    All,
+    /// Only those of a blended material.
+    Blended,
+}
+
 /// What [`ModelRuntime::draw_as`] draws, and the shared-pass step when this draw is one.
 pub(crate) struct DrawMode<'a> {
     pub(crate) how: DrawAs<'a>,
     pub(crate) share: Option<Share<'a>>,
+    /// The view depth of the other models of its scene this model's own layer goes
+    /// behind (ADR-0291), of the layer's size and part of the canvas.
+    pub(crate) behind: Option<&'a Image>,
 }
 
 /// What [`ModelRuntime::draw_as`] draws.
