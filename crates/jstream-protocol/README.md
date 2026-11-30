@@ -3417,7 +3417,8 @@ after 1.0:
   still records to one file. `model_post_antialiasing` and `model_temporal_history` (0.209,
   ADR-0265, ADR-0266) are added fields that an older client ignores, and
   `PostAntialiasing` parses a value it doesn't know as an unknown pass, so a later pass
-  doesn't break a 0.209 client's `studio.get`. 0.13 adds the `EntityKind` value
+  doesn't break a 0.209 client's `studio.get`. `model_compress_textures` (0.210, ADR-0269)
+  is one more, which a file or client that leaves it out reads as on. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,

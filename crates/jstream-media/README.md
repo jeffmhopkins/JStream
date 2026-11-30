@@ -63,7 +63,8 @@ Contents:
   level, so a loader can shrink it to fit without filtering again (a compressed one
   whose new level 0 isn't whole blocks is decoded to RGBA8 first), and
   `ModelTexture::bytes` counts its levels as held. A `Model` shares its primitives and
-  textures with each copy `Model::with_materials` makes. `model::shapes` builds the
+  textures with each copy `Model::with_materials` makes (a posed copy,
+  `Model::with_object_poses`, holds its own primitives). `model::shapes` builds the
   built-in plane, cube, sphere, cylinder and cone, a unit across, and `compute_tangents`
   fills tangents from texture coordinates by MikkTSpace (`bevy_mikktspace`), the tangent
   space normal-map bakers assume; a vertex it gives none gets any tangent perpendicular
