@@ -3600,8 +3600,10 @@ fn a_browser_pairs_into_a_cookie_that_admits_it_until_revoked() {
             401
         );
 
-        // The UI's WebSocket, as the device.
+        // The UI's WebSocket, as the device; as Chromium sends it, with its own
+        // `Origin` and no `Sec-Fetch-Site` (ADR-0285), too.
         assert!(harness.cookie_upgrade(&cookie, Some("same-origin")).is_ok());
+        assert!(harness.cookie_upgrade(&cookie, None).is_ok());
         assert_eq!(
             harness.cookie_upgrade(&cookie, Some("same-site")).err(),
             Some(StatusCode::UNAUTHORIZED)
