@@ -2041,7 +2041,9 @@ it out; `filter::testing` reads both lists.
   blurred glow first goes through `bloom/steady.wgsl` against the glow it showed the
   frame before (two half-size layers the pass keeps and swaps, dropped at `steady` 0 or
   a new size): where it grows it rises only `1 − 0.8 · steady` of the way, and where it
-  falls it takes this frame's at once. A glint lit for one frame then adds a fifth of
+  falls it takes this frame's at once. A glow with no frame drawn in the 0.25 s before
+  (its first, as a snapshot's is, or after a gap, or with the clock gone back) takes
+  this frame's whole (`a_steady_glow_drawn_afresh_glows_in_full`). A glint lit for one frame then adds a fifth of
   its glow at `steady` 1, glow that stays builds to its full light (89% after 10 frames
   at 1), and nothing trails (`a_steady_glow_rises_slowly_and_falls_at_once`). On a
   Radeon at 1080p it halved the worst one-frame bloom flash from a model's sub-pixel
