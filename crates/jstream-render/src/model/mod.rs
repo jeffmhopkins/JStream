@@ -2582,19 +2582,18 @@ impl ModelRuntime {
             seen: pass,
             now: clip,
             prev: clip,
+            unseen: true,
         });
         kept.seen = pass;
         if kept.tick != temporal.tick {
-            // A frame missed between them is no motion to blend across.
-            kept.prev = if kept.tick + 1 == temporal.tick {
-                kept.now
-            } else {
-                clip
-            };
+            // A frame missed between them is no motion to blend across: the model
+            // starts its texels again.
+            kept.unseen = kept.tick + 1 != temporal.tick;
+            kept.prev = if kept.unseen { clip } else { kept.now };
             kept.tick = temporal.tick;
         }
         kept.now = clip;
-        kept.prev
+        if kept.unseen { unseen(clip) } else { kept.prev }
     }
 
     /// The multisampled targets a shared scene pass of `size` draws into at this
@@ -3757,6 +3756,13 @@ impl ModelRuntime {
             .count()
     }
 
+    /// How many temporal-pass models were not drawn on their target's pass before, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_models_unseen(&self) -> usize {
+        self.motion.values().filter(|kept| kept.unseen).count()
+    }
+
     /// The post-process anti-aliasing [`Self::set_post_antialiasing`] last set.
     pub(crate) fn post_antialiasing(&self) -> PostAntialiasing {
         self.post
@@ -4352,6 +4358,17 @@ struct Motion {
     seen: u64,
     now: [[f32; 4]; 4],
     prev: [[f32; 4]; 4],
+    /// Not drawn on its target's pass before (new, or left out a while, as a model
+    /// off its target is): its texels keep no history.
+    unseen: bool,
+}
+
+/// What a model not drawn on its target's pass before gives as its transform then:
+/// `clip` moved two targets' widths to the right, so each of its texels' history lies
+/// off the picture and the temporal pass takes the texel as drawn (ADR-0284). No motion
+/// would read the history in place, which a still texel keeps most of.
+fn unseen(clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
+    clip.map(|column| [column[0] + 4.0 * column[3], column[1], column[2], column[3]])
 }
 
 /// `clip` with its samples moved by `jitter` pixels on a target of `size`: every clip
