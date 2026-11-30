@@ -1809,10 +1809,14 @@ impl Compositor {
             }
             // Every model was off the target: one step that draws nothing still clears
             // what the first step would have, so no earlier frame's models stay there.
-            if !depth_cleared && seen.len() < models.len() {
+            // It is a model left out, whose pose is the one known to be off the target.
+            let culled = models
+                .iter()
+                .find(|model| !seen.iter().any(|kept| std::ptr::eq(*kept, *model)));
+            if let (false, Some(culled)) = (depth_cleared, culled) {
                 step(
                     self,
-                    &models[0],
+                    culled,
                     crate::model::SharePhase::Transparent,
                     Some(&[]),
                     !keep_color,
