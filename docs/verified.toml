@@ -939,7 +939,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "edited the capture.targets entry to add devices with formats at 0.90" }
 
 ["ARCH#protocol"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:7358f84db5e91997", by = "agent:claude-cast", note = "Re-read the protocol section: added the cast output kind, cast.devices and cast.devices_changed at 0.206; the mock's new cast.devices answer and cleartext rule need nothing more here." }
+stamp = { hash = "b3:d21a3f51f249b836", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed mock.rs's cast cleartext check: the section still matches (a cast reports cleartext, cast.devices answers one made-up device)." }
 
 ["ARCH#protocol"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Replaced 'No input fires them yet' with the engine firing MIDI bindings since 0.179 from inputs let run them, with releases; value bindings gain the mute and visibility switches; added a Mutes from an action bullet; bus and source deletes remove the hotkeys naming them." }
@@ -1923,7 +1923,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "edited the capture.targets bullet to name the mock webcam and its two formats" }
 
 ["CRATE-jstream-control#design"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:7358f84db5e91997", by = "agent:claude-cast", note = "Re-read the mock section: added cast.devices' made-up device, the cast output checks, and cleartext now covering a cast's media, matching mock.rs." }
+stamp = { hash = "b3:d21a3f51f249b836", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed mock.rs's cast cleartext check: the section still matches (a cast reports cleartext, cast.devices answers one made-up device)." }
 
 ["CRATE-jstream-control#design"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Mock section now lists source.mute and bus.mute as applied like item.show (rev, no undo step, unchanged emits nothing, not_found), bus among the deletes that remove bindings, and source and bus among a hotkey's checked named objects; checked against mock.rs." }
@@ -1962,7 +1962,7 @@ stamp = { hash = "b3:50448c966c4de2f0" }
 stamp = { hash = "b3:232b54ab752265a3", by = "agent:claude", note = "the mock's capture.targets gains MOCK_DEVICE with two formats; the purpose still holds" }
 
 ["CRATE-jstream-control#purpose"."file:crates/jstream-control/src/mock.rs"]
-stamp = { hash = "b3:7358f84db5e91997", by = "agent:claude-cast", note = "Re-read purpose against mock.rs: the mock's new cast answers fit its stated scope; nothing to change." }
+stamp = { hash = "b3:d21a3f51f249b836", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed mock.rs's cast cleartext check: the section still matches (a cast reports cleartext, cast.devices answers one made-up device)." }
 
 ["CRATE-jstream-control#purpose"."file:crates/jstream-control/src/mock/audio.rs"]
 stamp = { hash = "b3:5e5bdf76142e17eb", by = "agent:mute-thread", note = "Re-read the contents list: mock.rs and mock/audio.rs gained the mute actions and bus_muted; the list of files and roles holds." }
@@ -2025,7 +2025,7 @@ stamp = { hash = "b3:2d6cfa635e9b2786", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:dfafd6bdd1057e8a", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, history.rs, kinds.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on 0013-command-model.md, RULES.md#R-API-004, README.md#batches, matching what it relies on" }
 
 ["CRATE-jstream-core#calls"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:4851c2c6be759758", by = "agent:claude-cast", note = "Re-read calls: cast.devices is answered outside the collection lock like jtunnel.senders, and output.start's cast arm runs its open step outside the locks as described." }
+stamp = { hash = "b3:864ddbece6cc775c", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed engine.rs's H.264-only cast start check: no behaviour changed since this section was checked against the cast wiring." }
 
 ["CRATE-jstream-core#calls"."file:crates/jstream-core/src/history.rs"]
 stamp = { hash = "b3:3396a70c4ea3f458", by = "agent:lane-d", note = "collection.* dispatch through collection_call before the generic path; the call flow, saving after batches and audit described here still hold. | merge: main→wave sync brings #1264 (one shared engine GPU context; snapshots draw pages and captures), #1353/#1412/#1414/#1418/#1438 (effect-pack and shader-source renames, undo conflicts), #1395/#1401 (shader source from Add source), #1405/#1416 (browser follows program fps), #1408/#1409/#1425 (render bounds and mips), #1391, #1397, #1400 (ADR-0143), #1434 (readback thread) and #1443 (TCP_NODELAY); re-read against the merged inputs, the wave's text and main's auto-merged edits both still hold | kept from the merged side: Re-read: no call changed; state.changed from the engine's own upgrade is described in Snapshots and Undo, and the calls' result shapes are as written." }
@@ -2049,7 +2049,7 @@ stamp = { hash = "b3:33fcb69cb463e192", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:8df9596f17158db4", by = "agent:claude", note = "This branch: with_recordings_folder and with_last_recording_file, recordings.rs. Renumbered since: ADR-0260 to 0262 (#1843 and #1844 take 0260 and 0261) and protocol 0.199 to 0.200 (#1846 takes 0.199); re-read, holds." }
 
 ["CRATE-jstream-core#contents-engine"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:4851c2c6be759758", by = "agent:claude-cast", note = "Re-read the engine contents: engine.rs gained cast_devices and the cast start target, which are internal and described under Outputs and Cast in contents-media; no builder method was added." }
+stamp = { hash = "b3:864ddbece6cc775c", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed engine.rs's H.264-only cast start check: no behaviour changed since this section was checked against the cast wiring." }
 
 ["CRATE-jstream-core#contents-engine"."file:crates/jstream-core/src/events.rs"]
 stamp = { hash = "b3:0e08de8c8f119e9c", by = "agent:claude", note = "ST5: the Engine bullet now says set_show_scene saves the collection file at once (Shared::save_marker, #1748) and that State::set_show_scene_item_shown shows and hides the show scene's items for the runner; checked against engine.rs." }
@@ -2181,7 +2181,7 @@ stamp = { hash = "b3:e3e51b3180721327", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:3252a4c530fbf708", by = "agent:claude", note = "Added ADR-0203: motion replace via Offsets::on/base, effect and light/sky replace before adds (materials add-only), value bindings sum adds onto last moved replace or Graph::stored_value with enabled, camera replace pulled by amount" }
 
 ["CRATE-jstream-core#contents-motion"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:4851c2c6be759758", by = "agent:claude-cast", note = "Re-read against engine.rs's cast changes: nothing about motion, scenes or timelines changed." }
+stamp = { hash = "b3:864ddbece6cc775c", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed engine.rs's H.264-only cast start check: no behaviour changed since this section was checked against the cast wiring." }
 
 ["CRATE-jstream-core#contents-motion"."file:crates/jstream-core/src/follow.rs"]
 stamp = { hash = "b3:d555833a9c49c454", by = "agent:claude", note = "Added ADR-0203: motion replace via Offsets::on/base, effect and light/sky replace before adds (materials add-only), value bindings sum adds onto last moved replace or Graph::stored_value with enabled, camera replace pulled by amount" }
@@ -2451,7 +2451,7 @@ stamp = { hash = "b3:f29794fad6605dd7", by = "agent:claude-cast", note = "Re-rea
 stamp = { hash = "b3:dfafd6bdd1057e8a" }
 
 ["CRATE-jstream-core#design"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:4851c2c6be759758", by = "agent:claude-cast", note = "Re-read design against lib.rs (mod cast) and engine.rs: Shared::casting is a new leaf part of shared state, covered by Locking; the session and call model is unchanged." }
+stamp = { hash = "b3:864ddbece6cc775c", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed engine.rs's H.264-only cast start check: no behaviour changed since this section was checked against the cast wiring." }
 
 ["CRATE-jstream-core#design"."file:crates/jstream-core/src/lib.rs"]
 stamp = { hash = "b3:c24dcf723926ad48", by = "agent:claude-cast", note = "Re-read design against lib.rs (mod cast) and engine.rs: Shared::casting is a new leaf part of shared state, covered by Locking; the session and call model is unchanged." }
@@ -2517,7 +2517,7 @@ stamp = { hash = "b3:d7cfd4c7dc40542e", by = "agent:issues-thread", note = "Edit
 stamp = { hash = "b3:8914f8585c3ceb3c", by = "agent:claude-cast", note = "Re-read locking: added the Cast devices' leaf locks (scan state, scan slot), the scan thread emitting under the collection lock alone, and the opener cloned under the lock and opened after it, matching cast.rs and engine.rs." }
 
 ["CRATE-jstream-core#locking"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:4851c2c6be759758", by = "agent:claude-cast", note = "Re-read locking: added the Cast devices' leaf locks (scan state, scan slot), the scan thread emitting under the collection lock alone, and the opener cloned under the lock and opened after it, matching cast.rs and engine.rs." }
+stamp = { hash = "b3:864ddbece6cc775c", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed engine.rs's H.264-only cast start check: no behaviour changed since this section was checked against the cast wiring." }
 
 ["CRATE-jstream-core#locking"."file:crates/jstream-core/src/session.rs"]
 stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "merge: merged main (#1111 0.76, #1122 0.77, #1127 0.78 shared values, #1144 section split) and renumbered frame sheets from 0.78 to 0.82 per the release queue (snapshots regenerated); re-read against the frame-sheet change and what main brought, and it holds | kept from the merged side: Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, the modules its text names; #purpose still covers all of src/** and tests/**" }
@@ -2526,7 +2526,7 @@ stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "mer
 stamp = { hash = "b3:b9b77f8b2a8555f5", by = "agent:claude-cast", note = "Re-read logging: added the scan thread or socket failure warn and the info a cast logs when it opens, as cast.rs logs them." }
 
 ["CRATE-jstream-core#logging"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:4851c2c6be759758", by = "agent:claude-cast", note = "Re-read logging: added the scan thread or socket failure warn and the info a cast logs when it opens, as cast.rs logs them." }
+stamp = { hash = "b3:864ddbece6cc775c", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed engine.rs's H.264-only cast start check: no behaviour changed since this section was checked against the cast wiring." }
 
 ["CRATE-jstream-core#logging"."file:crates/jstream-core/src/session.rs"]
 stamp = { hash = "b3:88dc91dad42bd61e", by = "agent:release-thread", note = "merge: merged main (#1111 0.76, #1122 0.77, #1127 0.78 shared values, #1144 section split) and renumbered frame sheets from 0.78 to 0.82 per the release queue (snapshots regenerated); re-read against the frame-sheet change and what main brought, and it holds | kept from the merged side: Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to engine.rs, session.rs, the modules its text names; #purpose still covers all of src/** and tests/**" }
@@ -2583,7 +2583,7 @@ stamp = { hash = "b3:1ded6bea3acc9490", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:b130bf5e07b7c463", by = "agent:claude", note = "States audio inputs open while the stage runs, including while an H.264 program preview is open (Jeff chose the OBS behaviour)." }
 
 ["CRATE-jstream-core#privacy"."file:crates/jstream-core/src/engine.rs"]
-stamp = { hash = "b3:4851c2c6be759758", by = "agent:claude-cast", note = "Re-read the privacy-screen section against engine.rs: casting doesn't touch the privacy calls or microphones; ADR-0281 holds the cast's network posture." }
+stamp = { hash = "b3:864ddbece6cc775c", by = "agent:claude-cast", note = "Re-read after rustfmt reflowed engine.rs's H.264-only cast start check: no behaviour changed since this section was checked against the cast wiring." }
 
 ["CRATE-jstream-core#program-scene"."body"]
 stamp = { hash = "b3:5861d316fb7d1b6d", by = "agent:aa-thread", note = "Edited the 3D rendering switches paragraph: model_antialiasing outside MODEL_ANTIALIASING is invalid_argument, and a file leaving it out reads 4 samples (ADR-0242); checked against engine.rs and rendering.rs." }

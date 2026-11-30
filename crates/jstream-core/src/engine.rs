@@ -3631,8 +3631,7 @@ impl Engine {
                     // Cast devices differ in what else they decode (ADR-0282 §3).
                     if key.2.video.codec != jstream_protocol::VideoCodec::H264 {
                         return Err(ProtocolError::ActionFailed {
-                            reason: "a cast plays H.264 only: pick an H.264 encoder profile"
-                                .into(),
+                            reason: "a cast plays H.264 only: pick an H.264 encoder profile".into(),
                         });
                     }
                     Target::Cast {

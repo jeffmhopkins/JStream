@@ -1783,13 +1783,9 @@ impl State {
                 // The mock opens no encoders, so it reports no sessions.
                 QueryResult::OutputStatus {
                     key_set: self.keys.contains_key(&output_id),
-                    cleartext: self
-                        .collection
-                        .outputs
-                        .get(&output_id)
-                        .is_some_and(|kind| {
-                            kind.sends_key_in_cleartext() || kind.sends_media_in_cleartext()
-                        }),
+                    cleartext: self.collection.outputs.get(&output_id).is_some_and(|kind| {
+                        kind.sends_key_in_cleartext() || kind.sends_media_in_cleartext()
+                    }),
                     output_id,
                     state,
                     encoder: None,
