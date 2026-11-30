@@ -97,7 +97,9 @@ and calls this crate.
   colours. A texel that moved less than a pixel keeps at least 98% of its history and is
   clipped to its neighbourhood's whole range and a margin, and a history's first frames
   are their running mean, so a still scene settles rather than shimmering
-  (`a_still_scene_under_the_temporal_pass_does_not_shimmer`). A model not drawn on its target's pass
+  (`a_still_scene_under_the_temporal_pass_does_not_shimmer`). A texel of this frame or
+  the history that isn't a finite number reads as nothing, so it can't turn its
+  neighbourhood's clip, and from there the history, to NaN. A model not drawn on its target's pass
   before (new, or left out while off the target) keeps no history at its texels that
   frame (`a_model_back_on_its_target_starts_its_texels_again`). Each target counts its own passes, which pick its offset and say which pass
   is its frame before, so two 3D scenes in one frame each keep their motion
@@ -1267,7 +1269,16 @@ of no targets. Before skinning, `vs` adds each target's deltas times its weight 
 vertex (by `vertex_index`) and makes its normal and tangent unit again
 (`golden_model_morph_weights_reshape_a_rigged_model_on_the_gpu`). `model.wgsl`
 shades glTF's metallic-roughness model (GGX, Smith, Schlick; Karis's environment fit)
-under the studio rig, fixed to the viewing frame, or unlit.
+under the studio rig, fixed to the viewing frame, or unlit. Schlick's `1 - v·h` is held
+to 0 or more, since with a light straight behind the viewer `v·h` rounds above 1 and a
+GPU's `pow` of a negative base is NaN
+(`a_sun_straight_behind_the_camera_shades_no_nan`). The roughness is widened by how far
+the shading normal turns across the pixel (`filtered_roughness`, Tokuyoshi and
+Kaplanyan's geometric specular anti-aliasing: a variance of 0.25, adding at most 0.18 to
+GGX's alpha squared), so a highlight on detail finer than a pixel spreads over it rather
+than landing on it one frame and missing it the next. A fragment's light is held to
+8192 (`MAX_RADIANCE`) and is none where it isn't a finite number, so the half-float
+layer, its resolve and what blends over it stay finite.
 
 **Live textures and reflections** (ADR-0107 decision 5). Each of `ModelDraw::textures`
 replaces the base-colour texture of the parts it is on with another image
@@ -1957,7 +1968,8 @@ The multi-pass filters (V2), in `src/filter/multipass/`, and bloom beside them:
   (0 to 100 px, default 24) and `tint` (default white). The light that bright parts of
   any picture give off, an opaque camera included: a bright pass keeps what is above
   the threshold on the sRGB-encoded luma of the straight colour (a smoothstep over a
-  0.1 knee each side), the shared gaussian blurs it with transparent edges, and the
+  0.1 knee each side), and nothing of a texel that isn't a finite number
+  (`a_texel_that_isnt_finite_blooms_no_black_square`), the shared gaussian blurs it with transparent edges, and the
   composite adds it, tinted and times intensity, over the input in premultiplied
   linear light. The added light's coverage is its brightest channel, so past a shape it
   shows as light. The bright pass is drawn into the output layer, which the blur reads
@@ -2028,9 +2040,15 @@ it out; `filter::testing` reads both lists.
 - `depth_bloom` ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md)
   decision 8, `depth/bloom.rs`): `threshold` (0 to 4 of linear luma, default 0.8),
   `strength` (0 to 4, default 1), `radius_px` (0 to 100, default 24, its outset),
-  `depth_px` (default 200) and `far_px` (default 0, never). A bright pass
+  `depth_px` (default 200), `far_px` (default 0, never) and `steady` (0 to 1, default
+  0). A bright pass
   (`bloom/bright.wgsl`) keeps each 2 × 2 block's light above the threshold, over a knee
-  of 0.1, into a half-size scratch layer, faded linearly to nothing at `far_px` by the
+  of 0.1, into a half-size scratch layer, as Karis's average (each texel weighted
+  1 / (1 + its luma), so an even area keeps its mean and a lone texel far brighter than
+  the rest gives about one texel's worth, `a_lone_very_bright_texel_glows_softly`) of
+  the texels that are finite numbers (one that isn't gives no light, rather than a
+  NaN the blur spreads into a black square,
+  `a_texel_that_isnt_finite_gives_no_black_square`), faded linearly to nothing at `far_px` by the
   view depth's distance there, and puts that texel's `1 / w` in its alpha, which nothing
   reads as coverage. Two separable passes (`bloom/blur.wgsl`) blur it there:
   a Gaussian of half the radius at that size over at most 16 taps a side, normalised by
@@ -2042,7 +2060,16 @@ it out; `filter::testing` reads both lists.
   made once on the CPU (`kernel`). The glow is
   added over the picture, read bilinear, its coverage its brightest channel, as
   `bloom`'s is (`bloom/add.wgsl`). Without a view depth it blooms with no depth test and
-  no fade (`a_glow_stops_at_something_in_front_of_it`).
+  no fade (`a_glow_stops_at_something_in_front_of_it`). With `steady` above 0 the
+  blurred glow first goes through `bloom/steady.wgsl` against the glow it showed the
+  frame before (two half-size layers the pass keeps and swaps, dropped at `steady` 0 or
+  a new size): where it grows it rises only `1 − 0.8 · steady` of the way, and where it
+  falls it takes this frame's at once. A glint lit for one frame then adds a fifth of
+  its glow at `steady` 1, glow that stays builds to its full light (89% after 10 frames
+  at 1), and nothing trails (`a_steady_glow_rises_slowly_and_falls_at_once`). On a
+  Radeon at 1080p it halved the worst one-frame bloom flash from a model's sub-pixel
+  glints, for about 0.2 ms; a glow that moves several pixels a frame blooms a few
+  percent less.
 - `floor_reflection` ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md)
   decision 4, `depth/reflection.rs`): `floor_y_px` (default 1080, the plane in the
   scene's space, y down), `strength` (0 to 1, default 0.5), `fade_px` (default 0, never)

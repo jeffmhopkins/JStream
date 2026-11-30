@@ -1,7 +1,8 @@
 //! `depth_bloom` (ADR-0151 decision 8): bloom whose glow stays with what glows. A bright
 //! pass keeps the light above `threshold` (linear luma of the straight colour, with a
 //! soft knee), faded out toward `far_px`, at half the picture's size; a separable blur
-//! there spreads it over `radius_px`,
+//! there spreads it over `radius_px`, and with `steady` the glow rises toward this
+//! frame's only part of the way from the frame before's (falling at once),
 //! each tap's weight falling off where the pixel it glows onto is more than `depth_px`
 //! nearer than the tap, by their distances in the scene's view depth, so a glow doesn't
 //! bleed across something in front of it; and the glow times `strength` is added over
@@ -31,6 +32,15 @@ const BLUR: Shader = Shader {
     source: include_str!("bloom/blur.wgsl"),
     blend: Blend::Replace,
 };
+
+const STEADY: Shader = Shader {
+    label: "filter-depth-bloom-steady",
+    source: include_str!("bloom/steady.wgsl"),
+    blend: Blend::Replace,
+};
+
+/// The least of the way the glow rises in a frame, at `steady` 1.
+const SLOWEST_RISE: f32 = 0.2;
 
 const ADD: Shader = Shader {
     label: "filter-depth-bloom-add",
@@ -99,6 +109,16 @@ pub(super) fn descriptor() -> KindDescriptor {
                     ),
                     ..float("far_px", "Farthest", 0.0, far, 0.0, "px")
                 },
+                ParamDescriptor {
+                    description: Some(
+                        "How slowly the glow may brighten from one frame to the next: a \
+                         glint that lights for a frame adds only part of its glow, so the \
+                         glow doesn't flash, while glow that stays builds up within a few \
+                         frames. It dims at once, so nothing trails. 0 leaves it."
+                            .into(),
+                    ),
+                    ..float("steady", "Steady", 0.0, 1.0, 0.0, "")
+                },
             ],
         )
     }
@@ -112,6 +132,8 @@ struct Values {
     radius: f32,
     depth: f32,
     far: f32,
+    /// How slowly the glow may brighten, 0 to 1.
+    steady: f32,
 }
 
 /// `v` clamped to `min..=max`, `fallback` when it isn't finite.
@@ -131,6 +153,7 @@ fn values(settings: &Settings) -> Values {
         radius: bounded(read.f32("radius_px", 24.0), 0.0, MAX_RADIUS, 24.0),
         depth: bounded(read.f32("depth_px", 200.0), 1.0, MAX_DISTANCE, 200.0),
         far: bounded(read.f32("far_px", 0.0), 0.0, MAX_DISTANCE, 0.0),
+        steady: bounded(read.f32("steady", 0.0), 0.0, 1.0, 0.0),
     }
 }
 
@@ -170,6 +193,9 @@ fn kernel(radius: f32) -> ([[f32; 2]; KERNEL], u32, f32) {
 pub(super) struct DepthBloom {
     values: Values,
     depth: Option<ViewDepth>,
+    /// With `steady`, the glow shown the frame before and a picture for this frame's,
+    /// swapped each frame; dropped when `steady` is 0 or the glow's size changes.
+    shown: Option<[Image; 2]>,
 }
 
 impl DepthBloom {
@@ -177,6 +203,7 @@ impl DepthBloom {
         Self {
             values: values(settings),
             depth: None,
+            shown: None,
         }
     }
 }
@@ -250,11 +277,38 @@ impl Pass for DepthBloom {
                 target: to,
             })?;
         }
+        let glow = if v.steady > 0.0 {
+            let sized = self
+                .shown
+                .as_ref()
+                .is_some_and(|[before, _]| (before.width(), before.height()) == size);
+            if !sized {
+                self.shown = Some([ctx.layer(size.0, size.1)?, ctx.layer(size.0, size.1)?]);
+            }
+            let Some([before, now]) = self.shown.as_mut() else {
+                unreachable!("the shown glow was just made");
+            };
+            std::mem::swap(before, now);
+            let params = Uniforms::new()
+                .f32(1.0 - (1.0 - SLOWEST_RISE) * v.steady)
+                .finish();
+            ctx.draw(&Draw {
+                shader: STEADY,
+                input: &down,
+                aux: Some(before),
+                params: &params,
+                target: now,
+            })?;
+            now.clone()
+        } else {
+            self.shown = None;
+            down
+        };
         let params = Uniforms::new().f32(v.strength).finish();
         ctx.draw(&Draw {
             shader: ADD,
             input,
-            aux: Some(&down),
+            aux: Some(&glow),
             params: &params,
             target: output,
         })

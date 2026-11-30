@@ -282,6 +282,17 @@ fn vs(
 
 const PI: f32 = 3.14159265;
 
+// Geometric specular anti-aliasing (Tokuyoshi and Kaplanyan, "Improved Geometric
+// Specular Antialiasing", 2019): the variance of the pixel's footprint, as a fraction of
+// how far its shading normal turns across one pixel, and the most it may widen a
+// highlight's GGX alpha squared.
+const SPECULAR_AA_VARIANCE: f32 = 0.25;
+const SPECULAR_AA_MAX: f32 = 0.18;
+// The brightest light a fragment gives, in linear light. Well under the half-float
+// target's 65504, so a sharp highlight's peak, a resolve or a few blended fragments
+// can't overflow to infinity, which the filters after would turn into black squares.
+const MAX_RADIANCE: f32 = 8192.0;
+
 // The studio environment: a cool sky above, a warm floor below, brightest just above
 // the horizon. `dir` is in the viewing frame, so up is -y.
 fn environment(dir: vec3<f32>) -> vec3<f32> {
@@ -492,8 +503,33 @@ fn smith(n_dot_v: f32, n_dot_l: f32, roughness: f32) -> f32 {
     return gv * gl;
 }
 
+// `roughness` widened by how much the shading normal `n` turns across the pixel, so a
+// highlight narrower than a pixel spreads over it rather than landing on one pixel in
+// one frame and missing it the next. Call it in uniform control flow.
+fn filtered_roughness(n: vec3<f32>, roughness: f32) -> f32 {
+    let dx = dpdx(n);
+    let dy = dpdy(n);
+    let variance = SPECULAR_AA_VARIANCE * (dot(dx, dx) + dot(dy, dy));
+    let kernel = min(2.0 * variance, SPECULAR_AA_MAX);
+    let alpha = roughness * roughness;
+    return sqrt(sqrt(clamp(alpha * alpha + kernel, 0.0, 1.0)));
+}
+
+// Whether every channel of `c` is a finite number. Tested on the bits: WGSL lets a
+// compiler assume floats are finite, so `c != c` may be folded away.
+fn finite3(c: vec3<f32>) -> bool {
+    let e = bitcast<vec3<u32>>(c) & vec3<u32>(0x7f800000u);
+    return all(e != vec3<u32>(0x7f800000u));
+}
+
+// Schlick's Fresnel. `1 - v·h` is held to 0 or more: with a light straight behind the
+// viewer, `v·h` of two unit vectors can round to just above 1, and a GPU's `pow` of a
+// negative base is NaN (it is `exp2(y * log2(x))`), which a blur after spreads into a
+// black square.
 fn fresnel(f0: vec3<f32>, v_dot_h: f32) -> vec3<f32> {
-    return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - v_dot_h, 5.0);
+    let x = clamp(1.0 - v_dot_h, 0.0, 1.0);
+    let x2 = x * x;
+    return f0 + (vec3<f32>(1.0) - f0) * (x2 * x2 * x);
 }
 
 // One light's reflected radiance, for irradiance `strength` arriving along `l`.
@@ -686,7 +722,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     } else {
         let surface = textureSample(surface_tex, detail_sampler, tex_uv(1u, in.uv));
         let metallic = clamp(material.surface.x * surface.b, 0.0, 1.0);
-        let roughness = clamp(material.surface.y * surface.g, 0.03, 1.0);
+        let authored_roughness = clamp(material.surface.y * surface.g, 0.03, 1.0);
         var n = normalize(in.normal);
         var t = in.tangent.xyz - n * dot(n, in.tangent.xyz);
         // A back face turns its whole frame over, tangent with normal, so a normal map
@@ -712,6 +748,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             // texture's v runs down, so its green, which points up the texture, is -b.
             n = normalize(t * m.x - b * m.y + n * m.z);
         }
+        let roughness = filtered_roughness(n, authored_roughness);
         var v = vec3<f32>(0.0, 0.0, 1.0);
         if frame.params.x > 0.0 {
             v = normalize(vec3<f32>(0.0, 0.0, frame.params.x) - in.seen);
@@ -772,6 +809,12 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     }
     // The item's opacity, as a layer's composite applies it: colour scales by the whole
     // opacity (so one above 1 stays brighter) and alpha is held to 1.
+    // A non-finite colour (a degenerate normal or light) gives no light, and the rest is
+    // held to MAX_RADIANCE.
+    if !finite3(color) {
+        color = vec3<f32>(0.0);
+    }
+    color = min(color, vec3<f32>(MAX_RADIANCE));
     let opacity = frame.item.opacity.x;
     let alpha = base.a * min(opacity, 1.0);
     out.color = vec4<f32>(color * base.a * opacity, alpha);
