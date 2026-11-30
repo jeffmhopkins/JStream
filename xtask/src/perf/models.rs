@@ -30,7 +30,7 @@ use super::{BASE, RECORDING, Run};
 const USAGE: &str = "usage: cargo xtask perf3d [--models <10-50>] [--seconds <n>] [--settle <n>] \
 [--release-wait <n>] [--canvas <w>x<h>] [--openh264 <library>] [--out <dir>] \
 [--check [--baseline <file>]] [--write-baseline <file>] [--each-extra] [--still] \
-[--post-aa <off|fxaa|temporal>] [--no-build] [--debug]";
+[--post-aa <off|fxaa|temporal>] [--lone] [--no-build] [--debug]";
 
 /// The models the scene holds unless `--models` says otherwise.
 const DEFAULT_MODELS: u32 = 24;
@@ -72,6 +72,9 @@ struct Options {
     still: bool,
     /// The post anti-aliasing every state draws with (`model_post_antialiasing`).
     post_aa: &'static str,
+    /// One model alone in the scene, with no floor or floor reflection: what a scene
+    /// whose only model keeps a layer of its own costs.
+    lone: bool,
 }
 
 fn parse(args: &[String]) -> Result<Options> {
@@ -91,6 +94,7 @@ fn parse(args: &[String]) -> Result<Options> {
         each_extra: false,
         still: false,
         post_aa: "off",
+        lone: false,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -133,6 +137,7 @@ fn parse(args: &[String]) -> Result<Options> {
             "--debug" => o.release = false,
             "--each-extra" => o.each_extra = true,
             "--still" => o.still = true,
+            "--lone" => o.lone = true,
             "--post-aa" => {
                 let v = value()?;
                 o.post_aa = ["off", "fxaa", "temporal"]
@@ -143,14 +148,17 @@ fn parse(args: &[String]) -> Result<Options> {
             _ => bail!("unknown argument `{arg}`\n{USAGE}"),
         }
     }
-    if (o.still || o.post_aa != "off") && (o.check || o.write_baseline.is_some()) {
-        bail!("--still and --post-aa measure a scene no baseline has\n{USAGE}");
+    if (o.still || o.lone || o.post_aa != "off") && (o.check || o.write_baseline.is_some()) {
+        bail!("--still, --lone and --post-aa measure a scene no baseline has\n{USAGE}");
     }
     if o.each_extra && (o.check || o.write_baseline.is_some()) {
         bail!("--each-extra measures states no baseline has\n{USAGE}");
     }
     if o.baseline.is_some() && !o.check {
         bail!("--baseline needs --check\n{USAGE}");
+    }
+    if o.lone {
+        o.models = 1;
     }
     Ok(o)
 }
@@ -359,7 +367,7 @@ fn model_item(i: u32) -> String {
 /// even one a reflecting metal and every odd one a matte that doesn't reflect, the floor
 /// reflection filter, and a slow sway of the camera so no model's layer is kept from
 /// one frame to the next. Everything is generated here, from built-in kinds.
-fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool) -> Vec<Value> {
+fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool, lone: bool) -> Vec<Value> {
     let (w, h) = (f64::from(cw), f64::from(ch));
     let floor_y = h * 0.82;
     let at = |x: f64, y: f64| json!({"x": x, "y": y});
@@ -404,6 +412,10 @@ fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool) -> Vec<Value> {
                "geometry": {"center": at(w / 2.0, floor_y - h * 0.5), "size": size(100.0),
                             "depth_px": -h * 1.5}}),
     ];
+    if lone {
+        // No floor: the one model is the scene's only model.
+        edits.retain(|e| !e.to_string().contains(&format!("{SCENE}_floor")));
+    }
     const SHAPES: [&str; 4] = ["cube", "sphere", "cylinder", "cone"];
     const COLOURS: [&str; 9] = [
         "#e6194bff",
@@ -417,7 +429,7 @@ fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool) -> Vec<Value> {
         "#bcf60cff",
     ];
     const COLS: u32 = 8;
-    let side = w * 0.07;
+    let side = if lone { w * 0.25 } else { w * 0.07 };
     for i in 0..models {
         let (col, row) = (f64::from(i % COLS), f64::from(i / COLS));
         let reflects = i % 2 == 0;
@@ -437,18 +449,24 @@ fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool) -> Vec<Value> {
         edits.push(json!({
             "type": "item.add", "scene_id": SCENE, "item_id": model_item(i), "source_id": source,
             "geometry": {
-                "center": at(w / 2.0 + (col - f64::from(COLS - 1) / 2.0) * w * 0.13, floor_y - side / 2.0),
+                "center": if lone {
+                    at(w / 2.0, floor_y - side)
+                } else {
+                    at(w / 2.0 + (col - f64::from(COLS - 1) / 2.0) * w * 0.13, floor_y - side / 2.0)
+                },
                 "size": size(side),
                 "depth_px": -row * h * 0.75,
                 "turn_deg": f64::from((i * 37) % 360),
             },
         }));
     }
-    edits.push(json!({
-        "type": "filter.add", "owner": {"type": "scene", "scene_id": SCENE}, "chain": "video",
-        "filter_id": format!("{SCENE}_floor_reflection"), "kind": "floor_reflection",
-        "settings": {"floor_y_px": floor_y, "strength": 0.45, "fade_px": h * 0.3},
-    }));
+    if !lone {
+        edits.push(json!({
+            "type": "filter.add", "owner": {"type": "scene", "scene_id": SCENE}, "chain": "video",
+            "filter_id": format!("{SCENE}_floor_reflection"), "kind": "floor_reflection",
+            "settings": {"floor_y_px": floor_y, "strength": 0.45, "fade_px": h * 0.3},
+        }));
+    }
     if still {
         return edits;
     }
@@ -535,7 +553,7 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
     run.build_base(o.canvas)?;
     run.record(&run_dir.join("program.mp4"))?;
     // Built in chunks, as the perf scenes are, so no one batch is huge.
-    for chunk in scene_edits(o.canvas, o.models, o.still).chunks(40) {
+    for chunk in scene_edits(o.canvas, o.models, o.still, o.lone).chunks(40) {
         run.mcp.batch(chunk)?;
     }
     run.mcp.switch(SCENE)?;
@@ -1242,10 +1260,10 @@ mod tests {
 
     #[test]
     fn the_scene_is_fixed_and_mixes_reflecting_and_matte_models() {
-        let edits = scene_edits(DEFAULT_CANVAS, 24, false);
+        let edits = scene_edits(DEFAULT_CANVAS, 24, false, false);
         assert_eq!(
             edits,
-            scene_edits(DEFAULT_CANVAS, 24, false),
+            scene_edits(DEFAULT_CANVAS, 24, false, false),
             "generated the same each time"
         );
         let models: Vec<&Value> = edits
