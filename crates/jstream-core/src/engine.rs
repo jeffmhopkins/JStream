@@ -7910,9 +7910,6 @@ impl State {
         Some(planning.shot)
     }
 
-    /// Every scene of the collection planned alone now, as [`Self::plan_scene_alone`]
-    /// plans it, with the time they were planned at: what [`Engine::prime_scenes`] has
-    /// drawn.
     /// The scenes [`Self::to_prime`] holds, each planned alone as
     /// [`Self::plan_every_scene`] plans them, with the scene each is, and the time:
     /// none the program shows, since the stage draws it now anyway, and none that is gone.
@@ -7930,6 +7927,9 @@ impl State {
         (shots, self.live.now())
     }
 
+    /// Every scene of the collection planned alone now, as [`Self::plan_scene_alone`]
+    /// plans it, with the time they were planned at: what [`Engine::prime_scenes`] has
+    /// drawn.
     fn plan_every_scene(&mut self) -> (Vec<snapshot::Shot>, MediaTime) {
         let graph: &Graph = self.shown.as_ref().unwrap_or(&self.graph);
         let scenes: Vec<SceneId> = graph
