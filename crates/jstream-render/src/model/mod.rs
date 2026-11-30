@@ -72,6 +72,11 @@ const FRAME_BYTES: u64 = 64
     + MOTION_BYTES;
 /// Bytes of the motion transforms at the frame uniform's end (ADR-0266): two `mat4x4`.
 const MOTION_BYTES: u64 = 128;
+/// The frame uniforms one command buffer of a shared scene pass's steps holds
+/// ([`ModelRuntime::begin_batch`]): slot 0 is a draw's that submits on its own, the
+/// rest a batch's steps, one each. A batch with more steps is submitted and started
+/// again.
+const FRAME_SLOTS: u64 = 96;
 /// Bytes of the reflection probe in the frame uniform: five `vec4`.
 const PROBE_BYTES: u64 = 80;
 /// The frame's textures: the shadow maps, then the environment's picture, then the
@@ -499,6 +504,78 @@ fn linear_to_srgb(c: f32) -> f32 {
     } else {
         1.055 * c.powf(1.0 / 2.4) - 0.055
     }
+}
+
+/// A shared scene pass's steps recorded into one command buffer, submitted together
+/// ([`ModelRuntime::begin_batch`]): one submit for the pass rather than one a step.
+struct Batch {
+    /// Made on its first step: every encoder the device makes stays in its pool, each
+    /// holding the most commands it once recorded (#1916), so a pass with no steps, or
+    /// a batch cut short by a draw of its own, makes none.
+    encoder: Option<crate::gpu::WorkEncoder>,
+    /// The frame uniform's slots its steps took, after slot 0.
+    used: u32,
+    /// Each model whose materials a step wrote, by upload, with what it wrote
+    /// ([`written_materials`]).
+    written: Vec<(usize, u64)>,
+}
+
+impl Batch {
+    fn new() -> Self {
+        Self {
+            encoder: None,
+            used: 0,
+            written: Vec::new(),
+        }
+    }
+
+    /// The batch's encoder, made now if no step has recorded into it yet.
+    fn encoder(&mut self, gpu: &Gpu) -> &mut crate::gpu::WorkEncoder {
+        self.encoder
+            .get_or_insert_with(|| gpu.work_encoder("jstream-render-model-shared"))
+    }
+
+    /// Submits what it holds, if anything, and empties it for the steps after. The
+    /// caller holds the submit lock.
+    fn submit(&mut self, gpu: &Gpu) {
+        if let Some(encoder) = self.encoder.take() {
+            gpu.submit_work(encoder);
+        }
+        self.used = 0;
+        self.written.clear();
+    }
+
+    /// Whether a step of the model uploaded as `model` that writes `written` would
+    /// change what an earlier step of the batch drew it with.
+    fn conflicts(&self, model: usize, written: u64) -> bool {
+        self.written
+            .iter()
+            .any(|&(other, was)| other == model && was != written)
+    }
+}
+
+/// What a draw of `model` with `drives` writes into its materials' uniforms, and its
+/// live textures' regions, as one hash: two draws that write the same can share a
+/// submit.
+fn written_materials(
+    model: &Uploaded,
+    drives: &[MaterialDrive<'_>],
+    live: Option<&LiveSet>,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for m in &model.materials {
+        let values = driven_values(&m.values, &m.name, drives).unwrap_or(m.values);
+        for value in values {
+            value.to_bits().hash(&mut hasher);
+        }
+    }
+    if let Some(live) = live {
+        for region in &live.regions {
+            region.map(|r| r.map(f32::to_bits)).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 /// `values` as the bytes of a uniform, on the stack.
@@ -1198,8 +1275,13 @@ pub(crate) struct ModelRuntime {
     sampler: wgpu::Sampler,
     /// The sampler of a material's normal, surface, occlusion and emissive maps.
     detail_sampler: wgpu::Sampler,
+    /// The frame uniforms, [`FRAME_SLOTS`] of them, each `frame_stride` bytes apart.
     frame: wgpu::Buffer,
+    frame_stride: u64,
     frame_bind: wgpu::BindGroup,
+    /// The steps of a shared scene pass recorded and not yet submitted, while
+    /// [`Self::begin_batch`] has one open.
+    batch: Option<Batch>,
     /// 1x1 stand-ins for a texture a material doesn't have: white for colour, occlusion
     /// and metal-roughness, and a flat normal.
     white: wgpu::TextureView,
@@ -1246,7 +1328,8 @@ impl ModelRuntime {
                     visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
+                        // Each step of a batch reads its own slot of the buffer.
+                        has_dynamic_offset: true,
                         min_binding_size: wgpu::BufferSize::new(FRAME_BYTES),
                     },
                     count: None,
@@ -1462,9 +1545,12 @@ impl ModelRuntime {
             anisotropy_clamp: DETAIL_ANISOTROPY,
             ..Default::default()
         });
+        let frame_stride = FRAME_BYTES.next_multiple_of(u64::from(
+            device.limits().min_uniform_buffer_offset_alignment,
+        ));
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("jstream-render-model-frame"),
-            size: FRAME_BYTES,
+            size: frame_stride * FRAME_SLOTS,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1504,6 +1590,8 @@ impl ModelRuntime {
         );
         Self {
             material_layout,
+            frame_stride,
+            batch: None,
             frame_layout,
             pose_layout,
             rest_pose,
@@ -2582,6 +2670,26 @@ impl ModelRuntime {
         drop(submitting);
     }
 
+    /// Opens a batch: the steps of a shared scene pass drawn until [`Self::end_batch`]
+    /// are recorded into one command buffer and submitted together, in their order,
+    /// rather than one submit each. Any other draw submits what the batch holds first.
+    pub(crate) fn begin_batch(&mut self, gpu: &Gpu) {
+        self.end_batch(gpu);
+        self.batch = Some(Batch::new());
+    }
+
+    /// Submits what the open batch holds and closes it.
+    pub(crate) fn end_batch(&mut self, gpu: &Gpu) {
+        if let Some(mut batch) = self.batch.take()
+            && batch.encoder.is_some()
+        {
+            let lock = gpu.submit.clone();
+            let submitting = lock.lock();
+            batch.submit(gpu);
+            drop(submitting);
+        }
+    }
+
     /// One step of a shared scene pass: `share` says whether this is the depth prepass,
     /// the opaque shading, or some of the transparent primitives.
     pub(crate) fn draw_shared_step(
@@ -2896,9 +3004,38 @@ impl ModelRuntime {
             .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        gpu.queue.write_buffer(&self.frame, 0, f32_bytes(&frame));
+        // A step of an open batch takes the next slot of the frame uniform and records
+        // into the batch's command buffer. The batch is submitted first when it is full,
+        // or when this model's materials were written otherwise for an earlier step of it
+        // (another item showing the same model), since every write lands before the
+        // whole batch runs. Any other draw submits on its own, after the batch.
+        let mut batch = self.batch.take();
+        if share.is_none()
+            && let Some(mut open) = batch.take()
+        {
+            open.submit(gpu);
+            self.batch = Some(open);
+        }
+        let slot = match batch.as_mut() {
+            Some(open) => {
+                let written = written_materials(model, draw.materials, live_binds.as_deref());
+                if open.used + 1 >= FRAME_SLOTS as u32
+                    || open.conflicts(draw.model.identity(), written)
+                {
+                    open.submit(gpu);
+                }
+                open.used += 1;
+                open.written.push((draw.model.identity(), written));
+                u64::from(open.used)
+            }
+            None => 0,
+        };
+        let slot_offset = u32::try_from(slot * self.frame_stride).unwrap_or(0);
+        gpu.queue
+            .write_buffer(&self.frame, u64::from(slot_offset), f32_bytes(&frame));
         // This draw's material drives (ADR-0171 decision 4), and the last draw's put
-        // back: each draw submits on its own, so a write lands before its draw only.
+        // back: each draw submits on its own, or in a batch where no other draw wrote
+        // this model's materials, so a write lands before its draw only.
         // A material with a live texture binds its own uniform (ADR-0107 decision 5),
         // driven the same way.
         for (index, m) in model.materials.iter().enumerate() {
@@ -2940,7 +3077,11 @@ impl ModelRuntime {
             drop(submitting);
             return drawn;
         }
-        let mut encoder = gpu.work_encoder("jstream-render-model");
+        let mut own = None;
+        let encoder = match batch.as_mut() {
+            Some(open) => open.encoder(gpu),
+            None => own.insert(gpu.work_encoder("jstream-render-model")),
+        };
         {
             let color_load = if share.is_some_and(|share| !share.clear_color) {
                 wgpu::LoadOp::Load
@@ -3094,7 +3235,7 @@ impl ModelRuntime {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_bind_group(0, &frame_bind, &[]);
+            pass.set_bind_group(0, &frame_bind, &[slot_offset]);
             pass.set_bind_group(
                 2,
                 model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
@@ -3169,23 +3310,26 @@ impl ModelRuntime {
             Some((_, views)),
         ) = (&multi, &beside)
         {
-            self.surface_resolve.record(&mut encoder, bind, *views);
+            self.surface_resolve.record(encoder, bind, *views);
         }
         // A model's own layer is smoothed as the shared pass is (ADR-0265).
         if share.is_none() && !in_texture && !matches!(how, DrawAs::Surface(_)) {
             self.smoothing
-                .record_in_place(gpu, &mut encoder, self.post, (target.texture(), view));
+                .record_in_place(gpu, encoder, self.post, (target.texture(), view));
         }
         if let Some((_, depth_view)) = view_depth {
             self.record_view_depth(
                 gpu,
-                &mut encoder,
+                encoder,
                 (model, camera.is_some()),
                 (depth, samples),
                 depth_view,
             );
         }
-        gpu.submit_work(encoder);
+        if let Some(own) = own {
+            gpu.submit_work(own);
+        }
+        self.batch = self.batch.take().or(batch);
         target.mark_changed();
         // Outside the model's box on the target the layer is transparent: what places
         // or filters it draws only over the rest (#1070).
@@ -3283,7 +3427,7 @@ impl ModelRuntime {
             multiview_mask: None,
         });
         pass.set_pipeline(&self.depth_only);
-        pass.set_bind_group(0, &self.frame_bind, &[]);
+        pass.set_bind_group(0, &self.frame_bind, &[0]);
         pass.set_bind_group(
             2,
             model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
@@ -3368,7 +3512,7 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.depth_only);
-            pass.set_bind_group(0, &self.frame_bind, &[]);
+            pass.set_bind_group(0, &self.frame_bind, &[0]);
             pass.set_bind_group(
                 2,
                 model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
@@ -3524,7 +3668,7 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.surface);
-            pass.set_bind_group(0, frame_bind, &[]);
+            pass.set_bind_group(0, frame_bind, &[0]);
             pass.set_bind_group(
                 2,
                 model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
@@ -4431,7 +4575,11 @@ fn frame_bind_group(
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: frame.as_entire_binding(),
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: frame,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(FRAME_BYTES),
+                }),
             },
             wgpu::BindGroupEntry {
                 binding: 1,

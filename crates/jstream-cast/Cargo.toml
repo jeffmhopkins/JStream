@@ -1,0 +1,21 @@
+[package]
+name = "jstream-cast"
+version = "0.0.0"
+description = "Google Cast sender pieces for the cast output (ADR-0281, ADR-0282): the Cast v2 message framing, the sender session, the mDNS records that find devices, and the live HLS playlist."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.jstream]
+layer = 0
+summary = "The Google Cast sender side, without I/O (ADR-0282): Cast v2 `CastMessage` protobuf framing, the sender session that connects, launches the Default Media Receiver, loads a live HLS stream and keeps the channel alive, the mDNS / DNS-SD query and answers that find `_googlecast._tcp` devices, and the live HLS playlist over fMP4 segments; no sockets, no threads"
+unsafe_allowed = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The Cast channel's payloads are JSON objects (namespaces `connection`, `heartbeat`,
+# `receiver`, `media`); already in the tree for the protocol.
+serde_json.workspace = true

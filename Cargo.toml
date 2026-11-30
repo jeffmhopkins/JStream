@@ -98,6 +98,7 @@ jstream-aac = { path = "crates/jstream-aac" }
 jstream-anim = { path = "crates/jstream-anim" }
 jstream-audio = { path = "crates/jstream-audio" }
 jstream-browser = { path = "crates/jstream-browser" }
+jstream-cast = { path = "crates/jstream-cast" }
 jstream-control = { path = "crates/jstream-control" }
 jstream-core = { path = "crates/jstream-core" }
 jstream-crash = { path = "crates/jstream-crash" }

@@ -280,5 +280,6 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0279](0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md) | A scene's filters see a shared model's blended fragment at half alpha or more | accepted | agent |  |
 | [ADR-0280](0280-a-vendored-wgpu-core-lets-go-of-idle-command-encoders.md) | A vendored wgpu-core lets go of old and idle command encoders | accepted | agent |  |
 | [ADR-0281](0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md) | Cast outputs serve the program over plain HTTP to the one device they cast to | accepted | maintainer |  |
+| [ADR-0282](0282-cast-output-plays-live-hls-on-the-default-media-receiver.md) | The cast output plays live HLS on the Default Media Receiver | accepted | agent |  |
 | [ADR-0283](0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md) | A phone's camera reaches a scene over the paired network listener | accepted | agent |  |
 <!-- @generated end adr-index -->

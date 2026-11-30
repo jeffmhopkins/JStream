@@ -19,6 +19,7 @@ cargo-fuzz = true
 # The fuzzing entry point and libFuzzer itself (C++, compiled by its build script). A
 # test tool, never linked into JStream.
 libfuzzer-sys = "0.4"
+jstream-cast = { path = "../crates/jstream-cast" }
 jstream-graph = { path = "../crates/jstream-graph" }
 jstream-jtunnel = { path = "../crates/jstream-jtunnel" }
 jstream-media = { path = "../crates/jstream-media" }
@@ -121,6 +122,13 @@ bench = false
 [[bin]]
 name = "font_load"
 path = "fuzz_targets/font_load.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cast"
+path = "fuzz_targets/cast.rs"
 test = false
 doc = false
 bench = false
