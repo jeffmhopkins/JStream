@@ -2420,7 +2420,11 @@ scene with an item of that source, and a filter edit on a scene's, item's or key
 chain marks that scene (`State::prime_scenes_showing`,
 `a_scene_whose_source_or_filters_change_is_primed`); the master's and an output's chains
 mark none, as no scene draws them; as for a batch's new items, the program scene and a
-warm one are left out. Not primed: a scene that only nests a scene showing
+warm one are left out. A settings patch (`source.set_settings`, `filter.set_settings`)
+marks a scene at most once a second (`SETTINGS_PRIME_EVERY`), so a slider dragged, or a
+control a source stores every few hundred milliseconds, draws it about once a second
+rather than once a patch; a filter added, removed, turned on or off or moved always marks
+it. Not primed: a scene that only nests a scene showing
 such a source, which is compiled where it is first drawn (its preview, while it is
 edited); a source's filters while the source has no frame; and each
 compositor's own uploads and bakes (a still's texture, a sky seed's cube maps, a model's
