@@ -512,7 +512,7 @@ struct Batch {
     /// Made on its first step: every encoder the device makes stays in its pool, each
     /// holding the most commands it once recorded (#1916), so a pass with no steps, or
     /// a batch cut short by a draw of its own, makes none.
-    encoder: Option<wgpu::CommandEncoder>,
+    encoder: Option<crate::gpu::WorkEncoder>,
     /// The frame uniform's slots its steps took, after slot 0.
     used: u32,
     /// Each model whose materials a step wrote, by upload, with what it wrote
@@ -530,20 +530,16 @@ impl Batch {
     }
 
     /// The batch's encoder, made now if no step has recorded into it yet.
-    fn encoder(&mut self, gpu: &Gpu) -> &mut wgpu::CommandEncoder {
-        self.encoder.get_or_insert_with(|| {
-            gpu.device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("jstream-render-model-shared"),
-                })
-        })
+    fn encoder(&mut self, gpu: &Gpu) -> &mut crate::gpu::WorkEncoder {
+        self.encoder
+            .get_or_insert_with(|| gpu.work_encoder("jstream-render-model-shared"))
     }
 
     /// Submits what it holds, if anything, and empties it for the steps after. The
     /// caller holds the submit lock.
     fn submit(&mut self, gpu: &Gpu) {
         if let Some(encoder) = self.encoder.take() {
-            gpu.submit_work(encoder.finish());
+            gpu.submit_work(encoder);
         }
         self.used = 0;
         self.written.clear();
@@ -3084,11 +3080,7 @@ impl ModelRuntime {
         let mut own = None;
         let encoder = match batch.as_mut() {
             Some(open) => open.encoder(gpu),
-            None => own.insert(gpu.device.create_command_encoder(
-                &wgpu::CommandEncoderDescriptor {
-                    label: Some("jstream-render-model"),
-                },
-            )),
+            None => own.insert(gpu.work_encoder("jstream-render-model")),
         };
         {
             let color_load = if share.is_some_and(|share| !share.clear_color) {
@@ -3335,7 +3327,7 @@ impl ModelRuntime {
             );
         }
         if let Some(own) = own {
-            gpu.submit_work(own.finish());
+            gpu.submit_work(own);
         }
         self.batch = self.batch.take().or(batch);
         target.mark_changed();

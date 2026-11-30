@@ -1727,8 +1727,9 @@ impl Compositor {
         let stepped = (|| -> Result<(), RenderError> {
             // A faded or additive item writes no depth, even where its materials are
             // opaque: a model behind it must still be shaded there (ADR-0263).
-            let occludes =
-                |model: &&&SharedModel<'_>| !model.is_transparent() && model.draw.model.has_opaque();
+            let occludes = |model: &&&SharedModel<'_>| {
+                !model.is_transparent() && model.draw.model.has_opaque()
+            };
             for model in seen.iter().filter(occludes) {
                 step(
                     self,
