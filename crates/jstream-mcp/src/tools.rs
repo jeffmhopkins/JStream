@@ -150,11 +150,12 @@ pub(crate) const OPEN_WORLD: [&str; 3] = ["output", "ptz", "source"];
 /// (ADR-0183: nothing stores it, and another `channel.set_value` or `channel.switch` puts
 /// it back), a mute (ADR-0207: the opposite `source.mute` or `bus.mute` puts it back),
 /// and an overlay put up or taken down (ADR-0210: nothing stores it, and the opposite
-/// `overlay.*` action puts it back). A tool whose actions are all
+/// `overlay.*` action puts it back), and a scene warmed ahead of a switch (ADR-0288: it
+/// changes nothing shown, and `scene.cool` lets it go). A tool whose actions are all
 /// here is not `destructiveHint`. Every other action is: going live or stopping, setting
 /// or clearing a stream key, revoking a device, starting a pairing and replacing the UI's
 /// settings. A new action is destructive until it is added here.
-pub(crate) const REVERSIBLE_ACTIONS: [&str; 35] = [
+pub(crate) const REVERSIBLE_ACTIONS: [&str; 37] = [
     "audio.reset_loudness",
     "bus.mute",
     "channel.nudge",
@@ -179,10 +180,12 @@ pub(crate) const REVERSIBLE_ACTIONS: [&str; 35] = [
     "preview.subscribe",
     "preview.unsubscribe",
     "scene.aim_camera",
+    "scene.cool",
     "scene.drive_camera",
     "scene.set_keyframe",
     "scene.switch",
     "scene.switch_and_watch",
+    "scene.warm",
     "scene.zoom_camera",
     "source.mute",
     "source.restart",

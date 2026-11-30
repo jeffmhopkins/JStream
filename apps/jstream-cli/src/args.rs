@@ -41,8 +41,14 @@ Commands:
   scene switch <scene-id> [--preset <preset-id>]
                                    put a scene on program, with its transition
                                    (action scene.switch)
-  studio get                       print the scenes on program and preview (query
-                                   studio.get)
+  scene warm <scene-id> [--wait]   warm a scene ahead of a switch to it, past the
+                                   warm count and GPU limit (action scene.warm);
+                                   with --wait, return once it is ready, or exit 6
+                                   if it stops being warm first
+  scene cool <scene-id>            let go of a scene `scene warm` warmed (action
+                                   scene.cool)
+  studio get                       print the scenes on program and preview, and the
+                                   warm scenes (query studio.get)
   studio set-preview <scene-id>    put a scene on preview (action studio.set_preview)
   capture targets                  list the displays, windows and webcams to capture
                                    (query capture.targets)
@@ -151,7 +157,7 @@ Edits (each is its protocol command name followed by its arguments):
   other source at 1:1; item.set_geometry in the same batch overrides either.
 
 Exit codes: 0 ok, 1 output error, 2 usage, 3 disconnected, 4 bench gate failed,
-5 bench couldn't run, 10-20 engine errors
+5 bench couldn't run, 6 a waited-for scene stopped being warm, 10-20 engine errors
 (see the README for the full table).
 ";
 
@@ -208,6 +214,9 @@ pub enum Command {
     },
     /// Apply a batch of edits.
     Edit(Batch),
+    /// `scene warm <id> --wait`: run `scene.warm`, then wait until `studio.get` or a
+    /// `studio.warm_changed` reports the scene ready (ADR-0288).
+    WarmAndWait(SceneId),
     /// Print events, stopping after `count` if given.
     Events {
         /// How many events to print before exiting.
@@ -331,6 +340,13 @@ fn parse_command(args: &[String]) -> Result<Command, CliError> {
             scene_id: SceneId::new(*id),
             preset_id: Some(TransitionPresetId::new(*preset)),
             via: Vec::new(),
+        }),
+        ["scene", "warm", id] => Command::Action(Action::SceneWarm {
+            scene_id: SceneId::new(*id),
+        }),
+        ["scene", "warm", id, "--wait"] => Command::WarmAndWait(SceneId::new(*id)),
+        ["scene", "cool", id] => Command::Action(Action::SceneCool {
+            scene_id: SceneId::new(*id),
         }),
         ["studio", "get"] => Command::Query(Query::StudioGet),
         ["studio", "set-preview", id] => Command::Action(Action::StudioSetPreview {

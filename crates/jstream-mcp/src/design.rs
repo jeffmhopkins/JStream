@@ -523,6 +523,10 @@ Check your work: after each step take a `video.snapshot` and look at it critical
 (alignment, overlap, legibility, crowding, anything off the safe area) and fix what's \
 wrong before reporting. When a scene is on program, build changes on another scene or \
 on preview (`studio.set_preview`) and switch when they're right. \
+Before switching to a scene that takes a moment to start (a 3D scene, a page, a media \
+file), `scene.warm` it and wait until `studio.get`'s `warm` (or a \
+`studio.warm_changed` event) shows it `ready`: the switch then starts nothing and \
+waits for no shader. `scene.cool` lets it go if you change your mind. \
 Rendering motion on a slow machine: when a scene can't be drawn in real time, render it \
 frame by frame on the held clock. `clock.hold` stops the engine's time; then for each \
 frame `clock.step` by the frame time (33 or 34 ms at 30 fps) and take a \

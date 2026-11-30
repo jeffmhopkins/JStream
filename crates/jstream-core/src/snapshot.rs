@@ -6299,6 +6299,20 @@ impl SnapshotWorker {
         self.enqueue_prime(shot, at, None, Some(Then(Some(then))));
     }
 
+    /// [`Self::prime_scene`] for `scene`, then `then` as [`Self::prime_then`] runs it: a
+    /// warm scene's prime (ADR-0288). A newer prime of the same scene still queued takes
+    /// its place, and `then` runs as the replaced job is dropped, so it must tell its
+    /// own prime from a newer one.
+    pub(crate) fn prime_scene_then(
+        &self,
+        shot: Shot,
+        at: MediaTime,
+        scene: SceneId,
+        then: Box<dyn FnOnce() + Send>,
+    ) {
+        self.enqueue_prime(shot, at, Some(scene), Some(Then(Some(then))));
+    }
+
     /// Runs `then` on the snapshot thread once the primes queued before it are drawn,
     /// drawing nothing itself: work that must keep its order with a
     /// [`Self::prime_then`] queued earlier.
