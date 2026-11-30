@@ -633,7 +633,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               ]
             },
             "compact_textures": {
-              "description": "Whether the textures the engine makes from frames are held compact, or left out\nto keep it (since 0.211).",
+              "description": "Whether the textures the engine makes from frames are held compact, or left out\nto keep it (since 0.212).",
               "type": [
                 "boolean",
                 "null"
@@ -674,7 +674,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               ]
             },
             "model_compress_textures": {
-              "description": "Whether a 3D model's textures are block compressed as it loads, or left out to\nkeep it (since 0.210).",
+              "description": "Whether a 3D model's textures are block compressed as it loads, or left out to\nkeep it (since 0.211).",
               "type": [
                 "boolean",
                 "null"
@@ -4280,6 +4280,34 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "string"
         }
       ]
+    },
+    "CastDeviceInfo": {
+      "description": "A Google Cast device that answered the engine's mDNS query (`cast.devices`, since\n0.210, ADR-0282). Listing it trusts it with nothing.",
+      "properties": {
+        "address": {
+          "description": "Where it answered from, as `192.168.1.40:8009`.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The device's ID, which a cast output's `device_id` names: from its mDNS answer.",
+          "type": "string"
+        },
+        "remote_model": {
+          "default": "",
+          "description": "The device's model, such as `Chromecast`: third-party text from the LAN, empty\nwhen it doesn't say.",
+          "type": "string"
+        },
+        "remote_name": {
+          "description": "The name the person gave the device: third-party text from the LAN.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "remote_name",
+        "address"
+      ],
+      "type": "object"
     },
     "ChainCost": {
       "description": "What the video chains of scenes and items, and since 0.66 the output stage's, add to\neach frame the engine draws (ADR-0065 §7, ADR-0080), as the current render plan\nschedules them: a gauge, not a running total.\n\nA scene with an enabled video filter is composited once per frame into a\ncanvas-sized layer, however many places show it, and each enabled filter then draws\none pass into a layer of its own. An item with an enabled effect is drawn into one\nlayer the size of its box plus the effects' outset, and each enabled effect then\ndraws one pass into a layer of its own. An item placed in two scenes counts once for\neach. A filter of a kind the engine doesn't draw is bypassed and not counted. Every\nlayer is `Rgba16Float`, 8 bytes a pixel. Not counted: a source's own filters\n(ADR-0026), the scenes a `scene_mask` reads, and the canvas-sized layer a nested\nscene without a chain is drawn into for an item with effects that shows it (it takes\nthe place of the layer the scene would be drawn into anyway).\n\nThe output stage (0.66) is counted for the running outputs only, as it runs only\nwhen an output's frame is drawn, and as each output's frames are drawn since it\nstarted: a video filter or mix set on a running output counts from its next start,\nas it draws from then, and a virtual camera is drawn as the program. A mix that a\nrunning output gets through a master or output video chain is drawn once per frame\ninto a canvas-sized layer (one layer and one pass, however many outputs get it), the\nmaster chain runs once over it, and the own chain of each output that started with\none runs once after that; each enabled filter of either\ndraws one pass into a layer of its own. Not counted: the pass that fits the result\ninto each output's frame, which every output frame draws with or without a stage.\n\nA missing field parses as 0, so a field added later can be left out by an older\nsender (R-API-001). Unknown fields are ignored.",
@@ -9376,6 +9404,19 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "A scan for Google Cast devices ended (0.210, ADR-0282), so `cast.devices` lists\nwhat it found. Runtime state, so no `rev`. A client that shows them reads\n`cast.devices` again.",
+          "properties": {
+            "type": {
+              "const": "cast.devices_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -12745,7 +12786,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "OutputKind": {
-      "description": "What an output is and where it sends. Serialized with an internal `type` tag.\n\nRTMP(S) to a generic URL or a YouTube broadcast, recording into a folder or to a\nfile, and the virtual camera are configurable so far.",
+      "description": "What an output is and where it sends. Serialized with an internal `type` tag.\n\nRTMP(S) to a generic URL or a YouTube broadcast, recording into a folder or to a\nfile, the virtual camera and a Google Cast device are configurable so far.",
       "oneOf": [
         {
           "description": "A stream sent over RTMP or RTMPS.",
@@ -12802,6 +12843,29 @@ source: crates/jstream-protocol/src/fixtures.rs
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The program played on a Google Cast device on the local network, such as a\nChromecast or a TV with Cast built in (since 0.210, ADR-0282). The engine finds the\ndevice on mDNS at each start, launches Cast's Default Media Receiver on it and\nserves it the program as live HLS over plain HTTP, which the device fetches itself\n(ADR-0281); the picture shows a few seconds late. No stream key. `output.start`\nfails with `action_failed` when no device with `device_id` answers within 3 s, when\nthe device can't be reached or refuses the receiver, or when the output's encoder\nprofile isn't H.264. `cast.devices` lists the devices to pick from.",
+          "properties": {
+            "device_id": {
+              "description": "The device's ID, as its mDNS answer gives it (`cast.devices`' `id`). It stays\nthe same when the device's address or name changes. At most 128 bytes, not\nempty.",
+              "type": "string"
+            },
+            "remote_device_name": {
+              "default": "",
+              "description": "The name the device had when it was picked, to show until it is found again:\nthird-party text from the LAN. At most 128 bytes; may be empty.",
+              "type": "string"
+            },
+            "type": {
+              "const": "cast",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "device_id"
           ],
           "type": "object"
         }
@@ -15491,6 +15555,19 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Lists the Google Cast devices on the LAN (0.210, ADR-0282): each one that\nanswered the engine's mDNS query for `_googlecast._tcp.local` in its latest scan,\nordered by name, then ID. Runtime state, so no `rev`. Reading it starts a scan of\n3 s when none has run in the last 10 s, and answers at once with what the last\nscan found and `scanning: true`; `cast.devices_changed` says when the scan ends.\nThe engine asks the LAN only while something reads this, and announces nothing\n(ADR-0281).",
+          "properties": {
+            "type": {
+              "const": "cast.devices",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Lists the JTunnel senders with live data (0.140, ADR-0171 decision 2), by name,\neach with its keys that hold a current message: only senders whose \"Use this\nsender's state\" is on send any. A key the sender stops resending goes after 3 s,\nand everything a sender sent goes when it starts again or the receiver stops.\nRuntime state, so no `rev`; empty while the receiver is off, which is the default.",
           "properties": {
             "type": {
@@ -15893,7 +15970,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "properties": {
             "cleartext": {
               "default": false,
-              "description": "Whether publishing sends the stream key across the network unencrypted:\na generic RTMP target whose server URL is plain `rtmp://` to a host other than\nthe engine's machine (loopback and `localhost` don't count). A client shows it\nas a warning; the engine still publishes. Missing (from a server older than\n0.37) parses as `false`.",
+              "description": "Whether publishing sends the stream key across the network unencrypted:\na generic RTMP target whose server URL is plain `rtmp://` to a host other than\nthe engine's machine (loopback and `localhost` don't count). Since 0.210 also\na cast output, which sends the program to its device unencrypted (ADR-0281).\nA client shows it as a warning; the engine still publishes. Missing (from a\nserver older than 0.37) parses as `false`.",
               "type": "boolean"
             },
             "encoder": {
@@ -16887,6 +16964,32 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "The result of `cast.devices`.",
+          "properties": {
+            "devices": {
+              "description": "The devices the latest finished scan found, ordered by name, then ID.",
+              "items": {
+                "$ref": "#/$defs/CastDeviceInfo"
+              },
+              "type": "array"
+            },
+            "scanning": {
+              "description": "Whether a scan is running now; `cast.devices_changed` follows when it ends.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "cast.devices",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "scanning",
+            "devices"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The result of `jtunnel.senders`.",
           "properties": {
             "on": {
@@ -17599,7 +17702,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         "compact_textures": {
           "default": true,
-          "description": "Whether the engine holds the textures it makes from frames compact (since 0.211,\nADR-0270): uploaded pictures and frames and the mip chains of what is placed in\n3D, drawn small or shown on a model in 8-bit sRGB rather than half floats, and a\nsky's baked nebulae packed into three small floats, each half the GPU memory.\nOff keeps them as half floats, which hold light past 1 in a chain made from a\nscene. A reflected panorama's chain is always kept whole. A picture already\nuploaded keeps its format until it is uploaded again. Absent means `true`.",
+          "description": "Whether the engine holds the textures it makes from frames compact (since 0.212,\nADR-0270): uploaded pictures and frames and the mip chains of what is placed in\n3D, drawn small or shown on a model in 8-bit sRGB rather than half floats, and a\nsky's baked nebulae packed into three small floats, each half the GPU memory.\nOff keeps them as half floats, which hold light past 1 in a chain made from a\nscene. A reflected panorama's chain is always kept whole. A picture already\nuploaded keeps its format until it is uploaded again. Absent means `true`.",
           "type": "boolean"
         },
         "floor_reflections": {
@@ -17630,7 +17733,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         "model_compress_textures": {
           "default": true,
-          "description": "Whether a 3D model's textures are block compressed as its file is loaded (since\n0.210, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as\nBC5, a quarter to an eighth of the memory, which is what\n[`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,\nevery texel as the file has it, at up to eight times the memory. A GPU that\nsamples no BC texture is given them decoded either way. Absent means `true`.",
+          "description": "Whether a 3D model's textures are block compressed as its file is loaded (since\n0.211, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as\nBC5, a quarter to an eighth of the memory, which is what\n[`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,\nevery texel as the file has it, at up to eight times the memory. A GPU that\nsamples no BC texture is given them decoded either way. Absent means `true`.",
           "type": "boolean"
         },
         "model_max_mib": {
@@ -21434,5 +21537,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.211"
+  "title": "JStream protocol 0.212"
 }

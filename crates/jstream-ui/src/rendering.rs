@@ -7,7 +7,7 @@
 //! reflections' switch and the steps their rays take (decision 4), and since 0.178 how
 //! many pixels 3D models are drawn with (ADR-0197), and since 0.196 the samples their
 //! edges are anti-aliased with (ADR-0242), and since 0.207 the limits a 3D model loaded
-//! from a file is held to ([`Limit`]), and since 0.210 whether its textures are
+//! from a file is held to ([`Limit`]), and since 0.211 whether its textures are
 //! compressed ([`compress_textures`], ADR-0269). An engine older than
 //! the version that added one reports it as on (screen-space reflections as off,
 //! ADR-0185), at the largest size or the fewest steps (models as Automatic, where it
@@ -303,7 +303,7 @@ impl Limit {
 }
 
 /// The change that turns compressing a 3D model's textures as it loads on or off (since
-/// 0.210, ADR-0269) and leaves the rest.
+/// 0.211, ADR-0269) and leaves the rest.
 pub fn compress_textures(on: bool) -> RenderFeaturesChange {
     RenderFeaturesChange {
         model_compress_textures: Some(on),
@@ -312,7 +312,7 @@ pub fn compress_textures(on: bool) -> RenderFeaturesChange {
 }
 
 /// The change that turns holding the textures made from frames compact on or off (since
-/// 0.211, ADR-0270) and leaves the rest.
+/// 0.212, ADR-0270) and leaves the rest.
 pub fn compact_textures(on: bool) -> RenderFeaturesChange {
     RenderFeaturesChange {
         compact_textures: Some(on),
@@ -740,7 +740,7 @@ pub fn RenderingSettings() -> impl IntoView {
                     <div class="prop-row rendering-model-post-antialiasing">
                         <label class="prop-label" for="setting-rendering-model-post-antialiasing">
                             "3D edge smoothing"
-                            <Info text="A pass over 3D models once they are drawn. FXAA finds stepped edges and blends across them, about a millisecond at 1080p, and pairs well with fewer samples above; it also softens fine texture a little. Temporal (TAA) draws the scene's models with one sample that moves a little each frame and blends the frames together: the smoothest edges for the least GPU time, a little soft, with a faint trace behind fast motion." />
+                            <Info text="A pass over 3D models once they are drawn. FXAA finds stepped edges and blends across them, about a millisecond at 1080p, and pairs well with fewer samples above; it also softens fine texture a little. Temporal (TAA) draws the scene's models with one sample that moves a little each frame and blends the frames together: the smoothest edges for the least GPU time, a little soft, with a faint trace behind fast motion. It smooths a scene's models drawn together over its sky; a model drawn on its own (a scene's only model) and a floor's mirror are drawn with at least 4 samples instead." />
                         </label>
                         <div class="prop-control">
                             <select
@@ -764,7 +764,7 @@ pub fn RenderingSettings() -> impl IntoView {
                     <div class="prop-row rendering-model-temporal-history">
                         <label class="prop-label" for="setting-rendering-model-temporal-history">
                             "Temporal history"
-                            <Info text="How much of each frame Temporal (TAA) takes from the frames before. More is smoother and steadier; less leaves less of a trace behind fast motion. Only used while 3D edge smoothing is Temporal." />
+                            <Info text="How much of each frame Temporal (TAA) takes from the frames before. More is smoother and steadier; less leaves less of a trace behind fast motion. What stands still keeps at least 98%, so it doesn't shimmer. Only used while 3D edge smoothing is Temporal." />
                         </label>
                         <div class="prop-control">
                             <select

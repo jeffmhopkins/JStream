@@ -2869,6 +2869,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "jstream-cast"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "jstream-cli"
 version = "0.1.0-alpha.15"
 dependencies = [
@@ -2909,6 +2916,7 @@ dependencies = [
  "jstream-anim",
  "jstream-audio",
  "jstream-browser",
+ "jstream-cast",
  "jstream-control",
  "jstream-crash",
  "jstream-effects",
@@ -3093,11 +3101,14 @@ dependencies = [
 name = "jstream-outputs"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.3",
+ "jstream-cast",
  "jstream-media",
  "jstream-mux",
  "rcgen",
  "rustls",
  "rustls-native-certs",
+ "serde_json",
  "thiserror 2.0.21",
  "tracing",
 ]

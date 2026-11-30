@@ -90,14 +90,19 @@ and calls this crate.
   pass, the model and the target); then `model/taa.wgsl` blends the picture into the
   target's history (two pictures, read and written in turn, for 4 targets at most) along
   that motion, a neighbour's where the texel has none, clipped to the neighbourhood's
-  colours. Each target counts its own passes, which pick its offset and say which pass
+  colours. A texel that moved less than a pixel keeps at least 98% of its history and is
+  clipped to its neighbourhood's whole range and a margin, and a history's first frames
+  are their running mean, so a still scene settles rather than shimmering
+  (`a_still_scene_under_the_temporal_pass_does_not_shimmer`). A model not drawn on its target's pass
+  before (new, or left out while off the target) keeps no history at its texels that
+  frame (`a_model_back_on_its_target_starts_its_texels_again`). Each target counts its own passes, which pick its offset and say which pass
   is its frame before, so two 3D scenes in one frame each keep their motion
   (`temporal_motion_holds_with_two_targets_a_frame`). A model's own layer, a mirror and a
   probe's faces are not temporal; setting another pass keeps the histories, so a probe's
   capture doesn't start them again, and a target not drawn on the compositor tick before
   (`Compositor::end_tick`) starts its history and its models' motion again
   (`a_temporal_target_skipped_a_while_starts_again`)
-  ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
+  ([ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the
   `Environment`, the camera, the stars, the deep sky, the warp and travel, and an opacity) into a canvas-sized layer, every
@@ -650,8 +655,12 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    target can't show is left out of every step (`model::off_target`): the box of its
    bounds' corners, projected as its draw projects them, lies wholly off the target, or
    every corner is at or behind the viewer. A 2D placement or a rigged model is always
-   drawn, and with every model left out one empty step still clears what the first step
-   would have (`a_model_off_the_target_is_told`,
+   drawn, and with every model left out one empty step, on a model left out, still
+   clears what the first step would have. A model left out records no size its live
+   textures are needed at on that target
+   ([ADR-0249](../../docs/adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)),
+   so its first frame back may draw a picture sized for a smaller need
+   (`a_model_off_the_target_is_told`,
    `the_shared_pass_leaves_out_a_model_off_its_target`). The layer
    then names no content box (`Image::mark_everywhere`): the models can cover any texel,
    so a filter reads the whole picture rather than the cards drawn over them. A model that
@@ -864,7 +873,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
-| Model pipelines (depth prepass, opaque and blended), sampler, frame uniform, 1x1 stand-in textures | Compositor |
+| Model pipelines (depth prepass, opaque and blended), sampler, frame uniform (`FRAME_SLOTS` slots, one for each step of a batched shared pass), 1x1 stand-in textures | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe`; a uniform, six views and a bind group per resample |
@@ -873,7 +882,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |
 | Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go as the tick ends (a count changed and back within one, as a probe's capture does, keeps them), and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another, and let go once idle (below) |
-| Temporal anti-aliasing (ADR-0266): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
+| Temporal anti-aliasing (ADR-0284): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
 | `GpuModel` vertex and index buffers, textures with their mips (BC1, BC3 or BC5 as the loader compressed them where the device samples BC, else RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
 | `Nv12Converter` pipelines and layout | The converter |
@@ -1139,6 +1148,17 @@ triangles still draw in index order, so of two of its own in one plane the later
 Blended primitives follow, far to near by their centres, testing without writing. Across
 models that share a scene, that order is one list: every model's opaque primitives, then
 every transparent primitive far to near, into the scene's colour and depth (ADR-0264).
+Those steps are recorded into one command buffer and submitted together
+(`ModelRuntime::begin_batch` and `end_batch`, around the steps of `paint_shared_models`),
+not one submit a step: a submit is a fixed cost on the drawing thread, in the driver and
+on the GPU, and a pass of 25 models took about 50, a floor's mirror and each probe face
+as many again. Each step writes its frame uniform into a slot of its own (`FRAME_SLOTS`
+of them, bound at a dynamic offset; slot 0 is a draw's that submits alone), so every
+write lands before the batch runs. A model's material and live-texture uniforms are the
+model's, not the step's: a step that would write them differently from an earlier step
+of the batch (two items of one model with different drives) submits the batch first, and
+so does a full batch and any draw that isn't a step of it
+(`a_shared_pass_submits_its_steps_together`).
 A model that keeps a layer of its own still has this depth to itself, and the scene
 tests the layer afterwards, as ADR-0264 records for that path. There
 is no cull: a mirrored map (`Solid::mirrored`) swaps which face is the front, so the

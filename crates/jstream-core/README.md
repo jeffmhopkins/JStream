@@ -28,7 +28,8 @@ sheets (`video.frames`, `scene.switch_and_watch`).
 `output.start` runs the media pipeline when the host calls
 `with_backends` and gives it a publish target (`with_publish` or
 `with_publish_opener`); a recording output needs no publish target, nor does a
-virtual camera, which publishes to the backends' `VcamSink`. Without backends, an output action stays the placeholder
+virtual camera, which publishes to the backends' `VcamSink`, nor a cast, which finds
+its device on the network itself. Without backends, an output action stays the placeholder
 state machine.
 
 Its modules are listed by area, each area a section of its own that covers its files, so
@@ -679,7 +680,7 @@ Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
 <a id="contents-media"></a>
 ## Contents: the pipeline, outputs and stats
 <!-- @section
-covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.rs", "crates/jstream-core/src/camera_controls.rs", "crates/jstream-core/src/codec_downloads.rs", "crates/jstream-core/src/drops.rs", "crates/jstream-core/src/lan.rs", "crates/jstream-core/src/load.rs", "crates/jstream-core/src/output_stats.rs", "crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/preview/**", "crates/jstream-core/src/profile/**", "crates/jstream-core/src/ptz/controller.rs", "crates/jstream-core/src/ptz/mod.rs", "crates/jstream-core/src/quality.rs", "crates/jstream-core/src/runtime/**"]
+covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.rs", "crates/jstream-core/src/cast.rs", "crates/jstream-core/src/camera_controls.rs", "crates/jstream-core/src/codec_downloads.rs", "crates/jstream-core/src/drops.rs", "crates/jstream-core/src/lan.rs", "crates/jstream-core/src/load.rs", "crates/jstream-core/src/output_stats.rs", "crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/preview/**", "crates/jstream-core/src/profile/**", "crates/jstream-core/src/ptz/controller.rs", "crates/jstream-core/src/ptz/mod.rs", "crates/jstream-core/src/quality.rs", "crates/jstream-core/src/runtime/**"]
 -->
 
 - **Preview** (`preview/`): `preview.subscribe`, `preview.unsubscribe`, `preview.show`
@@ -712,12 +713,16 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   outputs on that pair, one audio session of the master bus per such pair, shared by
   its outputs with no audio chain that carry the master bus, and one per output with an
   audio chain or carrying another bus. Each
-  output's own thread muxes FLV and publishes it, or muxes MP4 and records it
+  output's own thread muxes FLV and publishes it, muxes MP4 and records it, or cuts
+  fMP4 segments into a cast's live HLS window (see *Outputs*)
   ([ARCH › Threads](../../docs/ARCHITECTURE.md#threading)). A virtual camera's
   thread converts and publishes the frames the render thread sends it through a tap
   (`runtime/vcam.rs`). The render thread's GPU-time guard quarantines an effect-pack
   kind whose pass runs too long (`runtime/pass_guard.rs`, #349; see *Runtime*), and
   holds the 3D extras at their cheapest when one of theirs does (ADR-0247).
+- **Cast** (`cast.rs`, ADR-0282): `cast.devices`' scan and the opener a cast's start
+  calls, which finds the device, starts the media server and opens the control channel
+  (see *Outputs*).
 - **Camera controls** (`camera_controls.rs`, #1196): each `webcam` source's
   `camera_controls` setting set on its device. After each change the control side
   compares what the drawn collection asks, live values included, with what it last
@@ -930,7 +935,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`, `src/tests/warm_scenes.rs`,
   `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/clock.rs`,
   `src/tests/value_bindings.rs`, `src/tests/channels.rs`, `src/tests/mute.rs`,
-  `src/tests/show_scene.rs`, `tests/mcp.rs`, `tests/scenarios.rs`):
+  `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`, `tests/mcp.rs`,
+  `tests/scenarios.rs`):
   the protocol rules through `InProcessControl`, undo and redo across two clients
   (conflicts, `expected_rev`, idempotency, the limit, a running output, a session's
   end, folders and labels), live values (no `rev` or collection change, a commit as one `rev` and one undo
@@ -1065,7 +1071,11 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   output (ADR-0262) making its folder and recording each start to a new
   `JStream_…mp4`, an empty folder recording into the engine's own folder or failing
   without one, and a recording with no profile taking the last recording's encoding
-  (so no longer sharing the stream's session) and saving it to its file, recording while
+  (so no longer sharing the stream's session) and saving it to its file, a cast output
+  with a fake device (segments into its live window, the load once two are there, the
+  output failing when the device ends the cast, a start that can't open, a codec other
+  than H.264 refused, the one-second keyframe default, and `cast.devices` scanning once
+  and saying when it is done), recording while
   streaming on one shared encoder session (and separate sessions on separate
   profiles, and on a half-rate video mix held to its rate without being starved), a
   quality probe's checks (an unknown output, too many frames, a stopped output) and,
@@ -1409,7 +1419,8 @@ the playout the JTunnel receiver drives, ADR-0122), `jstream-plugin-proto` (the 
 supervisor's block and control messages), `jstream-visca` (the VISCA commands, inquiries
 and replies the PTZ heads exchange, ADR-0146), `jstream-plugin-wasm` (the wasmtime host the
 WASM automation plugins run on; optional, behind the `wasm-plugins` feature, which is on
-by default, ADR-0075), `serde` (the derives of the installed plugins' file,
+by default, ADR-0075), `jstream-cast` (the cast output's HLS window and session
+states, ADR-0282), `serde` (the derives of the installed plugins' file,
 ADR-0076), `jstream-youtube` (Google sign-in and the
 Live API client behind the YouTube commands and `youtube` outputs), `serde_json` (settings
 values: the audio filter kinds' defaults, what the mixer kernels read from a filter's
@@ -2800,8 +2811,13 @@ more, so fog and the other filters see such a fragment
 ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
 (`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
-every model's draw and every layer's pose, so `scene_shares` stops at the second model
-that can rather than counting them all. The private
+every model's draw, every layer's pose and the view depth, so the shot works out once
+which models of each scene's pass can share (`SceneModels`, kept on the shot the first
+time a frame asks, `a_shots_shared_models_are_planned_once_and_leave_the_governor_be`),
+and each of those asks reads that one answer with the frame's camera. A model a running
+transition's track draws through the track's camera keeps its own layer, so the pass
+leaves it out, while it still counts towards the two that make the scene share
+(`a_tracked_model_is_left_out_of_the_shared_pass_but_still_counts`). The private
 layer and depth, which the item still names and nothing draws, are held at one texel
 each (`stub_skipped_model`) rather than at the canvas's size, placed as the canvas with
 any window they had dropped, and cleared to transparent once: the layer names an empty
@@ -4463,7 +4479,7 @@ sees every peak.
 <a id="outputs"></a>
 ## Outputs
 <!-- @section
-covers = ["crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/youtube.rs", "crates/jstream-core/src/runtime/pipeline.rs", "crates/jstream-core/src/runtime/publish.rs", "crates/jstream-core/src/runtime/sink.rs", "crates/jstream-core/src/runtime/vcam.rs"]
+covers = ["crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/cast.rs", "crates/jstream-core/src/youtube.rs", "crates/jstream-core/src/runtime/pipeline.rs", "crates/jstream-core/src/runtime/publish.rs", "crates/jstream-core/src/runtime/sink.rs", "crates/jstream-core/src/runtime/vcam.rs"]
 depends_on = ["crates/jstream-protocol/README.md#outputs"]
 -->
 
@@ -4771,6 +4787,27 @@ and waits for that as it waits for any output thread (`STOP_DRAIN` plus the grac
 the render thread never waits on it, and the tap leaves on its next tick, to the
 collector. A canvas resize applies from the next start. The daemon's backends don't
 carry `WindowsVcam` yet; that wiring is the daemon's.
+
+**Cast.** A `cast` output ([ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md))
+plays the program on a Google Cast device on the local network (`src/cast.rs`). The
+`cast.devices` query answers what the latest scan found, and starts a scan on its own
+thread (`jstream-cast-scan`, 3 s of mDNS answers through `jstream_outputs::cast::discover`)
+when none started in the last 10 s, so the engine asks the network only while a client
+reads the list ([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)
+§6); `cast.devices_changed` goes out when the scan ends. `output.start` refuses a cast
+whose profile isn't H.264 with `action_failed` (ADR-0282 §3), and a cast with no profile
+of its own encodes with `cast::DEFAULT_PROFILE`, the default with a keyframe every
+second. The start's open step, outside the engine's locks, finds the device by its ID
+within 3 s, starts the media server on the local address toward it and opens the
+control channel (`jstream_outputs::cast`); a device that doesn't answer, or a channel
+that doesn't open, fails the start with `action_failed`. The output thread muxes into
+the shared live HLS window (`CastSink`, `runtime/sink.rs`): a segment per video keyframe,
+and once it holds two the device is told to load the stream. A cast that ends on the
+device's side (`jstream_cast::session::EndReason`) fails the output with the reason
+`cast::end_reason` words, as a failed publish does; a stop ends the playlist, stops the
+receiver app and closes the server. `output.status` reports a cast as `cleartext`, since
+the device fetches the stream over plain HTTP. The scan and the opener are functions
+the engine holds, which the tests replace with fakes (`tests/cpu_pipeline/cast.rs`).
 
 Once the pipeline is `active`, a fatal error on any pipeline thread is sent on a
 channel: a `send_tag` or `poll` failure, a recording write failure, an encoder stream that ends before the
@@ -5136,7 +5173,13 @@ while it sends or waits for a reply. A PTZ controller endpoint's thread is a cli
 each message it translates is a call on its session, which takes the collection lock
 as any call does, and it holds no lock while it waits on its socket. The engine's list
 of running endpoints (`Shared::ptz_controllers`) is a leaf mutex, taken alone to add
-them and by `profile.get` to read their counters, which are atomics.
+them and by `profile.get` to read their counters, which are atomics. The Cast devices'
+state (`Shared::casting`, ADR-0282) is leaf locks: `cast.devices` takes its scan state
+alone, outside the collection lock, and under it the scan function's slot to clone it;
+the `jstream-cast-scan` thread takes the scan state alone to store what it found, then,
+after releasing it, the collection lock alone to emit `cast.devices_changed`. A cast's
+start clones the opener under the collection lock and opens it after the locks are
+released, as any start's open step.
 The collection file's lock comes before the collection lock: a save holds it, takes the
 collection lock only to serialize, and writes with it released. An effect-pack update
 that moved filters through their renames (#1353) saves once the collection lock is
@@ -5264,7 +5307,9 @@ or from `plugin.clap_rescan`, logs a `warn` for each file it couldn't read (its 
 the host's error) and an `info` with how many effects it found. A `tempo.*` value the
 shared values refuse is a `debug`, and a `jstream-tempo` thread that can't start a
 `warn`, as is a `jstream-jtunnel-events` thread that can't start (`jtunnel.senders` still
-answers; only its event is missing). A `jstream-values` thread that can't start is a
+answers; only its event is missing), a `jstream-cast-scan` thread that can't start or a
+scan whose socket fails (`cast.devices` then lists no new devices), and a cast that
+opens logs an `info` with the device's name and address. A `jstream-values` thread that can't start is a
 `warn`; the value bindings, channels, MIDI action bindings and data triggers then wait for the next
 batch or channel action to start it. An action a MIDI binding or a data trigger runs logs as any call
 does, its failure at `debug` with the error code (ADR-0207). A source that can't be
@@ -5545,7 +5590,9 @@ Before a frame is given up that way, 3D models give up pixels
 `resolution::Governor` runs once a tick in the program's draw, after the poll: it takes
 the GPU time of the latest timed frame that came back (`DrawMeter::take_gpu_frame`, the
 units of one frame of every four added up), whether the conversions are behind and
-whether a model's layer was drawn since the last tick (`Chains::model_drawn`), and
+whether a model was drawn into a layer of its own since the last tick
+(`Chains::model_drawn`; a model the shared scene pass draws is drawn at its scene's size,
+so it gives nothing to gain), and
 sets `Chains::model_percent` to one of 100, 85, 75, 67 and 50. It steps down at once
 when the GPU is behind while the last frame timed at this size took over 88% of the
 frame's budget (so a hitch that frames with room show is not the models', and one step
@@ -5591,7 +5638,9 @@ one, setting the frame's back after it
 ([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). The switches'
 `model_post_antialiasing` is set the same way, economy or not
 (`Compositor::set_model_post_antialiasing`), `temporal` with the switches'
-`model_temporal_history` ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)), and a probe's capture turns it off while it
+`model_temporal_history`, and under `temporal` the models it doesn't smooth (a model in
+its own layer, a mirror) are drawn with 4 samples at least, economy aside
+(`model_samples`, [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)), and a probe's capture turns it off while it
 draws ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
 (not the program's) never lowers it itself. The size goes to the meter each tick
 (`DrawMeter::model_percent`), and `profile.get` reports it as the drawer's

@@ -97,7 +97,7 @@ pub struct RenderFeatures {
     #[serde(default = "model_max_texture_side")]
     pub model_max_texture_side: u32,
     /// Whether a 3D model's textures are block compressed as its file is loaded (since
-    /// 0.210, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as
+    /// 0.211, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as
     /// BC5, a quarter to an eighth of the memory, which is what
     /// [`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,
     /// every texel as the file has it, at up to eight times the memory. A GPU that
@@ -116,7 +116,7 @@ pub struct RenderFeatures {
     /// or client that leaves it out reads as.
     #[serde(default = "model_temporal_history")]
     pub model_temporal_history: u32,
-    /// Whether the engine holds the textures it makes from frames compact (since 0.211,
+    /// Whether the engine holds the textures it makes from frames compact (since 0.212,
     /// ADR-0270): uploaded pictures and frames and the mip chains of what is placed in
     /// 3D, drawn small or shown on a model in 8-bit sRGB rather than half floats, and a
     /// sky's baked nebulae packed into three small floats, each half the GPU memory.
@@ -412,7 +412,7 @@ pub struct RenderFeaturesChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_texture_side: Option<u32>,
     /// Whether a 3D model's textures are block compressed as it loads, or left out to
-    /// keep it (since 0.210).
+    /// keep it (since 0.211).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_compress_textures: Option<bool>,
     /// The post-process anti-aliasing 3D models are smoothed with, or left out to keep
@@ -424,7 +424,7 @@ pub struct RenderFeaturesChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_temporal_history: Option<u32>,
     /// Whether the textures the engine makes from frames are held compact, or left out
-    /// to keep it (since 0.211).
+    /// to keep it (since 0.212).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_textures: Option<bool>,
 }
@@ -530,7 +530,7 @@ mod tests {
         );
         assert!(
             read.model_compress_textures,
-            "a model's textures compressed before 0.210"
+            "a model's textures compressed before 0.211"
         );
         assert_eq!(
             read.model_post_antialiasing,
@@ -538,7 +538,7 @@ mod tests {
             "no post-process pass"
         );
         assert_eq!(read.model_temporal_history, 90);
-        assert!(read.compact_textures, "compact frame textures before 0.211");
+        assert!(read.compact_textures, "compact frame textures before 0.212");
         assert_eq!(RenderFeatures::default(), RenderFeatures::DEFAULT);
     }
 

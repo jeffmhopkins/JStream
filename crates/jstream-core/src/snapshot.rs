@@ -883,6 +883,55 @@ pub(crate) struct Shot {
     /// What each model source it draws shows on its surfaces and reflects (ADR-0107
     /// decision 5), by the model's source. A model with neither isn't here.
     maps: BTreeMap<SourceId, ModelMaps>,
+    /// Each scene's models that can share its scene pass (ADR-0263), worked out once
+    /// for the shot the first time a frame asks ([`Shot::scene_models`]), so no frame
+    /// walks a pass's layers, boxes and frames again for each model (#1870).
+    scene_models: std::sync::OnceLock<BTreeMap<SceneId, SceneModels>>,
+}
+
+/// The models of one scene's pass that can be drawn into its shared colour and depth
+/// (ADR-0263), whatever its camera: each one's item and source have a model, the item
+/// and its source run no filters, and its blend is `normal` or `additive`. Whether the
+/// camera lets them share ([`camera_shares`]) is asked of each frame's camera.
+#[derive(Debug, Default)]
+struct SceneModels {
+    /// By item, in the pass's stacking order.
+    models: BTreeMap<ItemId, SceneModel>,
+}
+
+/// A model of [`SceneModels`].
+#[derive(Debug)]
+struct SceneModel {
+    owner: ChainOwner,
+    source: SourceId,
+    /// Whether it is lit by its scene (`Lighting::Scene`).
+    lit: bool,
+    /// Whether a running transition's track draws it through the track's camera into
+    /// its own layer (ADR-0180), so the shared pass doesn't draw it (#1885). It still
+    /// counts towards the two that make a scene share, so its neighbour keeps the same
+    /// draw while a Move runs.
+    tracked: bool,
+}
+
+impl SceneModels {
+    /// Whether the scene's models share (ADR-0263 decision 1): two or more can. One
+    /// alone keeps its own layer, which may be only the part of the canvas it covers
+    /// (ADR-0251).
+    fn shares(&self) -> bool {
+        self.models.len() >= 2
+    }
+
+    /// `item`'s model when the shared pass draws it, given that the scene shares.
+    fn sharing(&self, item: &ItemId) -> Option<&SceneModel> {
+        self.models.get(item).filter(|model| !model.tracked)
+    }
+}
+
+/// Whether a scene seen through `camera` can draw its models into one shared depth: it
+/// is 3D, with no depth of field (`blur_px` above 0, or a fixed aperture), which needs
+/// an image of each model alone (ADR-0263 decision 1).
+fn camera_shares(camera: Option<SceneCamera>) -> bool {
+    camera.is_some_and(|camera| camera.blur_px.get() <= 0.0 && !camera.fixed_aperture)
 }
 
 /// The pictures a model's texture slots and `reflection` setting name, as the shot shows
@@ -1214,8 +1263,94 @@ impl Default for Shot {
             audio: crate::reactive::Bindings::default(),
             fired: motion::Fired::default(),
             maps: BTreeMap::new(),
+            scene_models: std::sync::OnceLock::new(),
         }
     }
+}
+
+impl Shot {
+    /// The effects box of item `item` of scene `scene`, found by its key rather than
+    /// by walking every box. Its key's ids share their text with these (`opaque_id!`),
+    /// so building it allocates nothing.
+    fn box_of(&self, scene: &SceneId, item: &ItemId) -> Option<&ItemBox> {
+        self.boxes
+            .get(&ChainOwner::Item(scene.clone(), item.clone()))
+    }
+
+    /// Scene `scene`'s [`SceneModels`], or `None` for a scene no pass composites.
+    fn scene_models(&self, scene: &SceneId) -> Option<&SceneModels> {
+        self.scene_models
+            .get_or_init(|| plan_scene_models(self))
+            .get(scene)
+    }
+}
+
+/// Every composited scene's [`SceneModels`], from the pass [`scene_pass`] finds for it.
+fn plan_scene_models(shot: &Shot) -> BTreeMap<SceneId, SceneModels> {
+    let mut out = BTreeMap::new();
+    let passes = shot
+        .chain_steps
+        .iter()
+        .filter_map(|step| match step {
+            ChainStep::Pass(pass) => Some(&**pass),
+            _ => None,
+        })
+        .chain(shot.drawn_passes());
+    for pass in passes {
+        let std::collections::btree_map::Entry::Vacant(slot) = out.entry(pass.scene.clone()) else {
+            continue;
+        };
+        let mut models = BTreeMap::new();
+        for layer in &pass.layers {
+            let Some((scene_id, item_id)) = layer.image.boxed_item() else {
+                continue;
+            };
+            if scene_id != &pass.scene || models.contains_key(item_id) {
+                continue;
+            }
+            // The shared pass draws `normal` source-over and `additive` added. Any other
+            // blend reads the picture under the whole model, so it keeps its layer
+            // (ADR-0263). A model that reflects its scene shares too: the pass writes
+            // the scene's surface buffer as it shades it (ADR-0263 decision 9).
+            if !matches!(layer.blend, BlendMode::Normal | BlendMode::Additive) {
+                continue;
+            }
+            let owner = ChainOwner::Item(scene_id.clone(), item_id.clone());
+            if shot.chains.contains_key(&owner) || shot.shown_chain(&owner).is_some() {
+                continue;
+            }
+            let Some(boxed) = shot.boxes.get(&owner) else {
+                continue;
+            };
+            let SourceRef::Frame(source) = &boxed.source else {
+                continue;
+            };
+            let Some(shown) = shot
+                .frames
+                .get(source)
+                .and_then(|frame| frame.model.as_ref())
+            else {
+                continue;
+            };
+            let tracked = shot.transition.as_ref().is_some_and(|transition| {
+                transition
+                    .tracks
+                    .iter()
+                    .any(|(key, ..)| key.boxed_item() == Some((scene_id, item_id)))
+            });
+            models.insert(
+                item_id.clone(),
+                SceneModel {
+                    owner,
+                    source: source.clone(),
+                    lit: shown.lighting == Lighting::Scene,
+                    tracked,
+                },
+            );
+        }
+        slot.insert(SceneModels { models });
+    }
+    out
 }
 
 impl Shot {
@@ -6543,7 +6678,7 @@ fn prime(shot: &Shot, at: MediaTime, compositor: &mut Compositor) {
     if !shot.cameras.is_empty() {
         // At the samples its models will draw with, so the multisampled pipelines are
         // made too though no model has loaded yet.
-        compositor.set_model_antialiasing(shot.features.model_antialiasing);
+        compositor.set_model_antialiasing(model_samples(shot.features, false));
         compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
         compositor.set_compact_textures(shot.features.compact_textures);
         compositor.warm_3d();
@@ -7101,13 +7236,10 @@ pub(crate) fn compose_metered(
     let beat = shot.beat_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
-    // for (ADR-0242), and one while the GPU is short of time (`Chains::economy`).
+    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284), and
+    // one while the GPU is short of time (`Chains::economy`).
     compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
-    compositor.set_model_antialiasing(if chains.economy {
-        1
-    } else {
-        shot.features.model_antialiasing
-    });
+    compositor.set_model_antialiasing(model_samples(shot.features, chains.economy));
     // Its uploads, chains and sky bakes are held compact as the switch asks (ADR-0270).
     compositor.set_compact_textures(shot.features.compact_textures);
     // A follow camera no frame has drawn for a while starts again at rest.
@@ -8027,7 +8159,6 @@ fn draw_box(
     };
     let key = GpuKey::ItemBox(scene_id.clone(), item_id.clone());
     if boxed.boxed.model {
-        chains.model_drawn = true;
         // Its layer is made where the model's box on the canvas is known (ADR-0251).
         return draw_model(
             compositor,
@@ -8263,108 +8394,47 @@ fn track_camera(
     transition.camera(&cameras, (key, track, *seen), elapsed)
 }
 
-/// Whether `owner`'s model is drawn into its scene's shared colour and depth (ADR-0263)
-/// rather than a layer of its own. A model with item filters, source filters or depth
-/// of field keeps its layer: those passes need an image of the model alone. One that
-/// reflects its scene shares, and the pass writes its surface. A 2D scene has no
-/// shared depth.
 /// Whether the model `image` places is drawn into the shared pass, so its private
 /// depth must not be copied into the view depth.
 fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) -> bool {
-    let Some((scene, item)) = image.boxed_item() else {
-        return false;
-    };
-    let owner = ChainOwner::Item(scene.clone(), item.clone());
-    let Some(boxed) = shot.boxes.get(&owner) else {
-        return false;
-    };
-    let SourceRef::Frame(source) = &boxed.source else {
-        return false;
-    };
-    if shot
-        .frames
-        .get(source)
-        .and_then(|frame| frame.model.as_ref())
-        .is_none()
-    {
-        return false;
-    }
-    // A model alone in its scene keeps its layer and its depth (ADR-0263 decision 1):
-    // only two or more share.
-    model_shares(shot, &owner, camera) && scene_shares(shot, scene, camera)
+    image
+        .boxed_item()
+        .is_some_and(|(scene, item)| item_shares(shot, scene, item, camera))
 }
 
+/// Whether `owner`'s model is drawn into its scene's shared colour and depth (ADR-0263)
+/// rather than a layer of its own: it is one of its scene's [`SceneModels`], no track
+/// draws it, the camera lets it share and another model of the scene can too. A model
+/// alone in its scene keeps its layer and its depth (ADR-0263 decision 1).
 fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) -> bool {
-    let Some(camera) = camera else {
-        return false;
-    };
-    if camera.blur_px.get() > 0.0 || camera.fixed_aperture {
-        return false;
+    match owner {
+        ChainOwner::Item(scene, item) => item_shares(shot, scene, item, camera),
+        _ => false,
     }
-    let ChainOwner::Item(scene, item) = owner else {
-        return false;
-    };
-    if shot.chains.contains_key(owner) || shot.shown_chain(owner).is_some() {
-        return false;
-    }
-    // The shared pass draws `normal` source-over and `additive` added. Any other blend
-    // reads the picture under the whole model, so it keeps its layer (ADR-0263).
-    let blend = scene_pass(shot, scene).and_then(|pass| {
-        pass.layers
-            .iter()
-            .find(|layer| layer.image.boxed_item().is_some_and(|(_, id)| id == item))
-            .map(|layer| layer.blend)
-    });
-    // A model that reflects its scene shares too: the pass writes the scene's surface
-    // buffer as it shades it (ADR-0263 decision 9).
-    !blend.is_some_and(|blend| !matches!(blend, BlendMode::Normal | BlendMode::Additive))
 }
 
-/// Whether two or more models of scene `scene` [`model_shares`], so they share the
-/// scene depth (ADR-0263). One model keeps its own layer, which may be only the part of
-/// the canvas it covers (ADR-0251). It stops at the second: every model's draw and
-/// every layer's pose asks this each frame, so counting them all would cost each frame
-/// the square of the scene's models, and their cube over a pass.
+fn item_shares(shot: &Shot, scene: &SceneId, item: &ItemId, camera: Option<SceneCamera>) -> bool {
+    camera_shares(camera)
+        && shot
+            .scene_models(scene)
+            .is_some_and(|models| models.shares() && models.sharing(item).is_some())
+}
+
+/// Whether the models of scene `scene` share the scene depth (ADR-0263): two or more of
+/// its [`SceneModels`], through a camera that lets them.
 fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bool {
-    let Some(pass) = scene_pass(shot, scene) else {
-        return false;
-    };
-    pass.layers
-        .iter()
-        .filter(|layer| {
-            let Some((scene_id, item_id)) = layer.image.boxed_item() else {
-                return false;
-            };
-            let owner = ChainOwner::Item(scene_id.clone(), item_id.clone());
-            let Some(boxed) = shot.boxes.get(&owner) else {
-                return false;
-            };
-            let SourceRef::Frame(source) = &boxed.source else {
-                return false;
-            };
-            if shot
-                .frames
-                .get(source)
-                .and_then(|frame| frame.model.as_ref())
-                .is_none()
-            {
-                return false;
-            }
-            model_shares(shot, &owner, camera)
-        })
-        .nth(1)
-        .is_some()
+    camera_shares(camera) && shot.scene_models(scene).is_some_and(SceneModels::shares)
 }
 
 /// One sharing model's pose, gathered before the draws borrow the cache.
 struct SharedPose<'a> {
-    source: SourceId,
+    source: &'a SourceId,
     shown: &'a jstream_sources::ShownModel,
     geometry: ItemGeometry,
     opacity: f32,
     blend: BlendMode,
     /// The item, for its material drives.
-    owner: ChainOwner,
+    owner: &'a ChainOwner,
 }
 
 /// Draws `pass`'s models that [`model_shares`] into `layer`, between the items with no
@@ -8390,25 +8460,11 @@ fn warm_shared_lights(
     if !scene_shares(shot, &pass.scene, Some(camera)) {
         return;
     }
-    let needs = pass.layers.iter().any(|layer| {
-        let Some((scene_id, item_id)) = layer.image.boxed_item() else {
-            return false;
-        };
-        let owner = ChainOwner::Item(scene_id.clone(), item_id.clone());
-        let Some(boxed) = shot.boxes.get(&owner) else {
-            return false;
-        };
-        let SourceRef::Frame(source) = &boxed.source else {
-            return false;
-        };
-        let Some(shown) = shot
-            .frames
-            .get(source)
-            .and_then(|frame| frame.model.as_ref())
-        else {
-            return false;
-        };
-        model_shares(shot, &owner, Some(camera)) && shown.lighting == Lighting::Scene
+    let needs = shot.scene_models(&pass.scene).is_some_and(|models| {
+        models
+            .models
+            .values()
+            .any(|model| model.lit && !model.tracked)
     });
     if !needs {
         return;
@@ -8443,6 +8499,18 @@ fn render_models<'a>(
         compositor.render_into(&scene(size, background, items), layer)?;
         return Ok(false);
     };
+    // One model keeps its windowed layer (ADR-0251). Sharing starts at two that can
+    // (`scene_shares`), which is what `draw_model` went by when it left these models'
+    // layers undrawn: so they are drawn here even when only one of them has a pose this
+    // frame, its neighbour's upload refused. Counting the poses instead would composite
+    // the one model left from the layer nothing drew.
+    let models = shot
+        .scene_models(&pass.scene)
+        .filter(|models| camera_shares(Some(camera)) && models.shares());
+    let Some(models) = models else {
+        compositor.render_into(&scene(size, background, items), layer)?;
+        return Ok(false);
+    };
     let live_size = [canvas.width() as f32, canvas.height() as f32];
     let mut poses = Vec::new();
     let mut own_layers = Vec::new();
@@ -8450,30 +8518,20 @@ fn render_models<'a>(
         if !shown.boxed.is_some_and(|boxed| boxed.model) {
             continue;
         }
-        let Some((scene_id, item_id)) = shown.image.boxed_item() else {
-            continue;
-        };
-        let owner = ChainOwner::Item(scene_id.clone(), item_id.clone());
-        let Some(source) = shot
-            .boxes
-            .get(&owner)
-            .and_then(|boxed| match &boxed.source {
-                SourceRef::Frame(source) => Some(source.clone()),
-                _ => None,
-            })
+        let Some(model) = shown
+            .image
+            .boxed_item()
+            .and_then(|(_, item)| models.sharing(item))
         else {
             continue;
         };
         let Some(model_shown) = shot
             .frames
-            .get(&source)
+            .get(&model.source)
             .and_then(|frame| frame.model.as_ref())
         else {
             continue;
         };
-        if !model_shares(shot, &owner, Some(camera)) {
-            continue;
-        }
         let Some(posed) = layer_pose(
             shown,
             (cache, chains),
@@ -8498,20 +8556,15 @@ fn render_models<'a>(
             scaled_geometry(geometry, [sx, sy], (sx + sy) / 2.0)
         };
         poses.push(SharedPose {
-            source,
+            source: &model.source,
             shown: model_shown,
             geometry,
             opacity: posed.opacity,
             blend: posed.blend,
-            owner,
+            owner: &model.owner,
         });
     }
-    // One model keeps its windowed layer (ADR-0251). Sharing starts at two that can
-    // (`scene_shares`), which is what `draw_model` went by when it left these models'
-    // layers undrawn: so they are drawn here even when only one of them has a pose this
-    // frame, its neighbour's upload refused. Counting the poses instead would composite
-    // the one model left from the layer nothing drew.
-    if poses.is_empty() || !scene_shares(shot, &pass.scene, Some(camera)) {
+    if poses.is_empty() {
         compositor.render_into(&scene(size, background, items), layer)?;
         return Ok(false);
     }
@@ -8560,7 +8613,7 @@ fn render_models<'a>(
     let mut pictures = Vec::with_capacity(poses.len());
     let mut probes = Vec::with_capacity(poses.len());
     for pose in &poses {
-        let (drive, driving) = match shot.boxes.get(&pose.owner) {
+        let (drive, driving) = match shot.boxes.get(pose.owner) {
             Some(boxed) => crate::sourced::materials(
                 shot.source_drives(&boxed.item),
                 |m, own| shot.source_value(&boxed.item, m, at, own),
@@ -8569,7 +8622,7 @@ fn render_models<'a>(
             None => ([jstream_render::MaterialDrive::default(); 32], 0),
         };
         drives.push((drive, driving));
-        pictures.push(model_maps(shot, cache, &pose.source, pose.shown));
+        pictures.push(model_maps(shot, cache, pose.source, pose.shown));
         let probe = (pose.shown.lighting == Lighting::Scene && pose.shown.reflections)
             .then(|| {
                 probes::lookup(
@@ -8583,10 +8636,7 @@ fn render_models<'a>(
             .flatten();
         probes.push(probe);
     }
-    let uploaded: Vec<_> = poses
-        .iter()
-        .map(|pose| chains.model(&pose.source))
-        .collect();
+    let uploaded: Vec<_> = poses.iter().map(|pose| chains.model(pose.source)).collect();
     for (placed, model) in poses.iter().zip(&uploaded) {
         if let Some(model) = model {
             pose(compositor, model, placed.shown);
@@ -8885,10 +8935,9 @@ fn draw_model(
     if let Some(model) = chains.model(source) {
         pose(compositor, model, shown);
     }
-    if tracked.is_none()
-        && model_shares(shot, owner, camera)
-        && scene_shares(shot, scene_id, camera)
-    {
+    // A model a track draws is not one the pass draws (`SceneModels::sharing`), so
+    // it keeps its layer here as the pass leaves it out (#1885).
+    if tracked.is_none() && model_shares(shot, owner, camera) {
         // The shadow maps are drawn now, before a later chain replaces the pictures
         // they read, as a model that keeps its layer does. The shared pass shades
         // with these maps and does not draw them again.
@@ -8915,6 +8964,10 @@ fn draw_model(
         stub_skipped_model(compositor, cache, (key, owner), boxed.boxed.extent())?;
         return Ok(());
     }
+    // Only a model drawn into a layer of its own is drawn at `model_percent`: the
+    // shared pass draws at the scene's size, so a model it draws gives the render
+    // thread nothing to gain by lowering it (ADR-0197, #1866).
+    chains.model_drawn = true;
     // A `scene`-lit model in a 3D scene is lit by the scene's lights (ADR-0143
     // decision 3); in a 2D scene it is studio-lit.
     let view = camera.and_then(|camera| camera.view(shot.canvas).ok());
@@ -9511,19 +9564,15 @@ fn pass_models<'s>(
             continue;
         };
         let Some((model, shown, source)) =
-            shot.boxes.iter().find_map(|(owner, boxed)| match owner {
-                ChainOwner::Item(scene, item) if scene == scene_id && item == item_id => {
-                    match &boxed.source {
-                        SourceRef::Frame(source) => Some((
-                            chains.model(source)?,
-                            shot.frames.get(source)?.model.as_ref()?,
-                            source,
-                        )),
-                        _ => None,
-                    }
-                }
-                _ => None,
-            })
+            shot.box_of(scene_id, item_id)
+                .and_then(|boxed| match &boxed.source {
+                    SourceRef::Frame(source) => Some((
+                        chains.model(source)?,
+                        shot.frames.get(source)?.model.as_ref()?,
+                        source,
+                    )),
+                    _ => None,
+                })
         else {
             continue;
         };
@@ -11603,15 +11652,13 @@ fn depth_models<'a>(
         if item.opacity < 0.5 {
             continue;
         }
-        let Some(source) = shot.boxes.iter().find_map(|(owner, boxed)| match owner {
-            ChainOwner::Item(scene, item) if scene == scene_id && item == item_id => {
-                match &boxed.source {
-                    SourceRef::Frame(source) => Some(source),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }) else {
+        let Some(source) = shot
+            .box_of(scene_id, item_id)
+            .and_then(|boxed| match &boxed.source {
+                SourceRef::Frame(source) => Some(source),
+                _ => None,
+            })
+        else {
             continue;
         };
         let (Some(model), Some(shown)) = (
@@ -12296,6 +12343,24 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
 }
 
 /// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
+/// The samples a frame's models are drawn with: what `model_antialiasing` asks for, at
+/// least [`TEMPORAL_FALLBACK_SAMPLES`] under the temporal pass, which smooths only a shared
+/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer and a
+/// mirror are multisampled instead. One while the GPU is short of time (`economy`).
+fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u32 {
+    if economy {
+        1
+    } else if features.model_post_antialiasing == jstream_protocol::PostAntialiasing::Temporal {
+        features.model_antialiasing.max(TEMPORAL_FALLBACK_SAMPLES)
+    } else {
+        features.model_antialiasing
+    }
+}
+
+/// The fewest samples a model the temporal pass doesn't smooth is drawn with
+/// (ADR-0284): 4, which every device draws.
+const TEMPORAL_FALLBACK_SAMPLES: u32 = 4;
+
 fn post_antialiasing(
     features: jstream_protocol::RenderFeatures,
 ) -> jstream_render::PostAntialiasing {
@@ -12309,6 +12374,30 @@ fn post_antialiasing(
         jstream_protocol::PostAntialiasing::Off | jstream_protocol::PostAntialiasing::Unknown => {
             jstream_render::PostAntialiasing::Off
         }
+    }
+}
+
+#[cfg(test)]
+impl Shot {
+    /// Whether scene `scene`'s models share its pass, and the items the pass draws, in
+    /// order, or `None` for a scene no pass composites, for tests.
+    pub(crate) fn shared_items(&self, scene: &SceneId) -> Option<(bool, Vec<ItemId>)> {
+        self.scene_models(scene).map(|models| {
+            let items = models
+                .models
+                .keys()
+                .filter(|item| models.sharing(item).is_some())
+                .cloned()
+                .collect();
+            (models.shares(), items)
+        })
+    }
+
+    /// The table of the shot's scene models, once a frame has asked for it, for tests.
+    pub(crate) fn scene_models_built(&self) -> Option<*const ()> {
+        self.scene_models
+            .get()
+            .map(|table| std::ptr::from_ref(table).cast())
     }
 }
 
@@ -15473,5 +15562,72 @@ pub(crate) mod tests {
         drop(queue);
         assert_eq!(kind(next_job(&jobs, &mut primes)), "prime 2");
         assert_eq!(kind(next_job(&jobs, &mut primes)), "none");
+    }
+
+    /// ADR-0284 decision 2: under the temporal pass the models it doesn't smooth (a
+    /// model in its own layer, a mirror) are drawn with 4 samples at least; one in
+    /// economy, and the switch's own count otherwise.
+    #[test]
+    fn the_temporal_pass_draws_what_it_leaves_with_4_samples_at_least() {
+        use jstream_protocol::{PostAntialiasing, RenderFeatures};
+        let at = |samples: u32, post: PostAntialiasing, economy: bool| {
+            let features = RenderFeatures {
+                model_antialiasing: samples,
+                model_post_antialiasing: post,
+                ..RenderFeatures::DEFAULT
+            };
+            super::model_samples(features, economy)
+        };
+        assert_eq!(at(1, PostAntialiasing::Temporal, false), 4);
+        assert_eq!(at(8, PostAntialiasing::Temporal, false), 8);
+        assert_eq!(at(1, PostAntialiasing::Temporal, true), 1);
+        assert_eq!(at(1, PostAntialiasing::Fxaa, false), 1);
+        assert_eq!(at(2, PostAntialiasing::Off, false), 2);
+    }
+}
+
+#[cfg(test)]
+mod scene_model_tests {
+    use super::{ChainOwner, SceneModel, SceneModels};
+    use jstream_protocol::{ItemId, SceneId, SourceId};
+
+    fn table(models: &[(&str, bool)]) -> SceneModels {
+        SceneModels {
+            models: models
+                .iter()
+                .map(|&(item, tracked)| {
+                    (
+                        ItemId::new(item),
+                        SceneModel {
+                            owner: ChainOwner::Item(SceneId::new("s"), ItemId::new(item)),
+                            source: SourceId::new(item),
+                            lit: false,
+                            tracked,
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// #1885: a model a running Move's track draws is drawn into its own layer, so the
+    /// shared pass leaves it out. It still counts towards the two that make the scene
+    /// share, so its neighbour is drawn the same while the Move runs.
+    #[test]
+    fn a_tracked_model_is_left_out_of_the_shared_pass_but_still_counts() {
+        let models = table(&[("a", true), ("b", false)]);
+        assert!(models.shares(), "two models can share");
+        assert!(
+            models.sharing(&ItemId::new("a")).is_none(),
+            "a track draws a"
+        );
+        assert!(
+            models.sharing(&ItemId::new("b")).is_some(),
+            "the pass draws b"
+        );
+        assert!(
+            !table(&[("b", false)]).shares(),
+            "one model keeps its layer"
+        );
     }
 }
