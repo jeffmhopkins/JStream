@@ -47,7 +47,9 @@ Contents:
   `Model` of triangle `Primitive`s in a scene's axes (x right, y down, z toward the
   viewer), each with its node's and mesh's names from the file, which a live texture
   names it by ([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), metallic-roughness `Material`s and `ModelTexture`s, each with its mips built
-  on construction (in linear light for sRGB, weighted by alpha), so the render thread
+  on construction (in linear light for sRGB, weighted by alpha; a byte's linear value
+  and the byte of a linear value come from tables, which give what `powf` does,
+  `an_srgb_byte_is_found_as_computed`), so the render thread
   only uploads them. `Model::new` checks every index and reference and the ceilings: 20,000,000
   triangles, 512 textures, 16384 px a side, 8 GiB in all. A loader holds a model to
   `ModelLimits`, at most those (`ModelLimits::capped`): `DEFAULT` is 2,000,000

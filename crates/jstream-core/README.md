@@ -401,7 +401,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   thread draws them, and the program mix as the preview thread and `video.snapshot`
   draw it (`plan`, `compose`, each with the live values), and `video.snapshot`, the program mix
   read back as a PNG on the engine's own snapshot thread, which owns the snapshot
-  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, to compile what it draws with (*Snapshots*, Priming). A keyframe scene draws its parent's items at their effective values
+  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made or gave new items, to compile what it draws with (*Snapshots*, Priming). A keyframe scene draws its parent's items at their effective values
   (`State::shown_items`), effects included where it overrides them
   ([ADR-0088](../../docs/adr/0088-keyframe-scenes-override-item-effects.md)), so it
   follows every edit to the parent; so does what the
@@ -1553,7 +1553,8 @@ audit entry and errors.
 - **Actions**: `output.start` and `output.stop` (see *Outputs* below),
   `output.set_key` and `output.clear_key` (see *Stream keys* below), `scene.switch`
   and `studio.set_preview` (see *Program scene* below), `studio.set_warm` and
-  `studio.set_rendering`, answered before the collection lock (see *Program scene*), `audio.reset_loudness` (see *Audio routing*), which succeeds whether
+  `studio.set_rendering`, answered before the collection lock (a held rendering change
+  once the program scene is primed with it; see *Program scene*), `audio.reset_loudness` (see *Audio routing*), which succeeds whether
   or not the mixer runs, `live.set` and `live.cancel` (see *Live values* below), and
   `values.set` (see [Shared values](#shared-values)), `channel.set_value`,
   `channel.nudge` and `channel.switch` (ADR-0183: no `rev` and no undo step; checked
@@ -1899,8 +1900,8 @@ its start with its first frame decoded.
 
 The **3D rendering switches** (`studio.set_rendering`,
 [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
-decision 1) are an application setting too, answered before the collection lock
-(`Engine::rendering_call`): a `screen_space_steps` that isn't one of
+decision 1) are an application setting too, checked before the collection lock
+(`rendering_refusal`) and applied by `Engine::apply_rendering`: a `screen_space_steps` that isn't one of
 `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
 `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
 `MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, a
@@ -1917,7 +1918,20 @@ sky bakes compact as `compact_textures` says (`Compositor::set_compact_textures`
 and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
-for the desktop app and the daemon), which the next start reads back. A file that can't
+for the desktop app and the daemon), which the next start reads back. A change then
+primes every scene, with the file's lock released (*Priming*, under *Snapshots*). With a
+GPU context to share, a valid change that alters the switches and finds a scene on
+program is held first (`Engine::held_rendering`): the program scene is planned with the
+new switches and primed (`SnapshotWorker::prime_then`), and the change is applied,
+audited and answered on the snapshot thread once that prime is drawn or skipped, so the
+output keeps drawing the old way meanwhile rather than freezing on a frame that compiles.
+While one is held, a later change is compared with the switches the held ones leave and
+queued behind them, primed if it changes them and otherwise queued to apply in its turn
+(`SnapshotWorker::then_in_turn`), so the changes apply in the order they were called
+(`a_rendering_change_held_for_its_prime_keeps_call_order`). A held change waits for every
+prime queued before it, a previous change's other scenes among them, so one made soon
+after another can take seconds to answer.
+Any other change is applied and answered at once. A file that can't
 be read is logged and read as none, and a switch it leaves out takes its default (on, but screen-space reflections off, and
 models drawn with 4 samples, ADR-0242). `studio.get`
 reports them as `rendering`. Every plan reads them (see *Snapshots*).
@@ -2326,7 +2340,9 @@ transition's track takes its endpoint's, and a pair whose ends differ switches h
 A nested scene's items blend with its own layer, so a transition flattens a nested
 scene into its items only when it and they are all `normal`.
 
-**Priming.** When a collection is opened, and when the engine gets its backends, every
+**Priming.** When a collection is opened, when the engine gets its backends, and when
+`studio.set_rendering` changes a switch (one turned on draws with pipelines no scene
+needed before: a shadow map's, a screen-space reflection's), every
 scene of it is planned alone, as a frame sheet of that scene plans it (reaching no
 source), and queued to the snapshot thread (`SnapshotWorker::prime`), which draws each
 once, at most 256 pixels on its longer side, with no captures and no readback, and
@@ -2344,9 +2360,22 @@ images and filters of its own, dropped after it, so it leaves the snapshots' cac
 GPU memory as they were. It runs only with a GPU context to share (`SharedGpu::lends`,
 and the snapshot thread skips the job when the context won't open, so nothing is drawn
 on a software device of its own);
-a scene that fails to draw is logged at `debug`. Not primed: a scene made or changed
-after the collection opened, which is compiled where it is first drawn (its preview,
-while it is edited); a source's filters while the source has no frame; and each
+a scene that fails to draw is logged at `debug`. A rendering change reaches the program
+stage only after the program scene was primed with it (see *Program scene*), so its
+next frame finds that scene's new pipelines made; the other scenes are primed after. A program frame that waited for a pipeline
+is logged at `info` ("a program frame stalled on pipeline compiles", with how many it
+made and waited for, the time that took and the frame's), from
+`jstream_render::pipeline_waits_on_this_thread`, which is how a stall the priming
+missed shows. A batch, undo or redo that makes a scene or gives one new items or
+effects (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`)
+primes that scene once the call's lock is released (`State::take_primes`), unless it
+is on program, whose stage draws it anyway
+(`a_scene_given_new_items_is_primed_and_the_program_is_not`). Such a prime takes the place of
+one of the same scene still queued, so a scene built up over many batches is drawn
+about once (`a_scenes_newer_prime_replaces_the_one_waiting`). Without a context to
+share they wait for the first call that has one. Not primed: a scene changed in other
+ways after the collection opened (a source's settings, a filter added to a source),
+which is compiled where it is first drawn (its preview, while it is edited); a source's filters while the source has no frame; and each
 compositor's own uploads and bakes (a still's texture, a sky seed's cube maps, a model's
 buffers), which the stage still makes when it first draws the scene, a model's on its
 `jstream-models` thread unless a warm scene already keeps it uploaded (below).
@@ -5264,7 +5293,11 @@ The warm budget's file lock (`Shared::warm_file`) comes before the collection lo
 republish the warm scenes, and writes `warm-scenes.json` with it released, so two sets
 land on disk in order; nothing takes it under another engine lock. The 3D rendering
 switches' file lock (`Shared::rendering_file`) is taken the same way by
-`studio.set_rendering`, never with the warm budget's.
+`studio.set_rendering`, never with the warm budget's. A held rendering change
+(`Shared::rendering_held`, the switches the held changes leave) is compared and queued
+under a lock taken before the collection lock and the queue's; a change applying never
+takes it, and counts itself down with an atomic, so a job the queue drops at once can
+apply under it.
 The sampler and `output.start` take it only to read or register sources, and they
 release it before taking the collection lock. A source must not call back into the
 engine while that mutex is held. An output's two encoder subscriptions each sit

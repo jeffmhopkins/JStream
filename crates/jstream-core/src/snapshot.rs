@@ -6195,7 +6195,28 @@ enum Work {
     /// A frame sheet's pictures (#1061).
     Sheet(Box<Sheet>),
     /// A scene planned alone, drawn once and thrown away ([`SnapshotWorker::prime`]).
-    Prime { shot: Box<Shot>, at: MediaTime },
+    /// One that names its scene replaces a prime of that scene still queued.
+    /// One with no shot draws nothing: its `then` runs in its turn among the primes
+    /// ([`SnapshotWorker::then_in_turn`]).
+    Prime {
+        shot: Option<Box<Shot>>,
+        at: MediaTime,
+        scene: Option<SceneId>,
+        /// Runs once the prime is drawn, skipped or dropped ([`SnapshotWorker::prime_then`]).
+        then: Option<Then>,
+    },
+}
+
+/// What runs after a prime ([`SnapshotWorker::prime_then`]): when the job is dropped,
+/// so a prime drawn, skipped, failed or never reached all run it.
+pub(crate) struct Then(Option<Box<dyn FnOnce() + Send>>);
+
+impl Drop for Then {
+    fn drop(&mut self) {
+        if let Some(then) = self.0.take() {
+            then();
+        }
+    }
 }
 
 /// The `jstream-snapshot` thread, started on the first `video.snapshot`. It owns the
@@ -6255,12 +6276,49 @@ impl SnapshotWorker {
     /// stage finds them and its first frame of the scene doesn't wait for them. It is
     /// drawn small, with no captures, so it opens no device and shows no source.
     pub(crate) fn prime(&self, shot: Shot, at: MediaTime) {
+        self.prime_scene(shot, at, None);
+    }
+
+    /// [`Self::prime`] for a scene an edit changed: it replaces a prime of `scene`
+    /// still queued, so a scene built up over many batches is drawn once it rests, not
+    /// once a batch.
+    pub(crate) fn prime_scene(&self, shot: Shot, at: MediaTime, scene: Option<SceneId>) {
+        self.enqueue_prime(shot, at, scene, None);
+    }
+
+    /// [`Self::prime`], then `then`, on the snapshot thread once the scene is drawn, or
+    /// once the thread skips or drops the job: a caller waits for its scene's pipelines
+    /// without blocking. Never replaced by another prime.
+    pub(crate) fn prime_then(&self, shot: Shot, at: MediaTime, then: Box<dyn FnOnce() + Send>) {
+        self.enqueue_prime(shot, at, None, Some(Then(Some(then))));
+    }
+
+    /// Runs `then` on the snapshot thread once the primes queued before it are drawn,
+    /// drawing nothing itself: work that must keep its order with a
+    /// [`Self::prime_then`] queued earlier.
+    pub(crate) fn then_in_turn(&self, then: Box<dyn FnOnce() + Send>) {
         // Nobody waits for it.
         let (reply, _) = reply_pair();
         self.enqueue(
             Work::Prime {
-                shot: Box::new(shot),
+                shot: None,
+                at: MediaTime::zero(jstream_media::Timebase::MILLIS),
+                scene: None,
+                then: Some(Then(Some(then))),
+            },
+            reply,
+        );
+    }
+
+    fn enqueue_prime(&self, shot: Shot, at: MediaTime, scene: Option<SceneId>, then: Option<Then>) {
+        // Nobody waits for it.
+        let (reply, _) = reply_pair();
+        self.enqueue(
+            Work::Prime {
+                shot: Some(Box::new(shot)),
                 at,
+                scene,
+                then,
             },
             reply,
         );
@@ -6295,9 +6353,11 @@ impl SnapshotWorker {
         if let Some((tx, _)) = queue.as_ref()
             && let Err(mpsc::SendError(job)) = tx.send(Job { work, reply })
         {
-            // The thread is gone; dropping the job answers `internal`.
-            drop(job);
+            // The thread is gone; dropping the job answers `internal`, and runs what
+            // waits on a prime, which may queue more: only once the lock is released.
             *queue = None;
+            drop(queue);
+            drop(job);
         }
     }
 }
@@ -6326,11 +6386,25 @@ type Gpu = (Compositor, ResourceCache<GpuKey>, Chains);
 /// The job to do now, when one is queued: a snapshot or a frame sheet before any
 /// scene waiting to be primed, so nobody's picture waits for more than the prime
 /// under way. The primes taken off the queue on the way wait in `primes`, which a
-/// closed queue still empties.
+/// closed queue still empties. A prime that names its scene takes the place of one of
+/// the same scene waiting there.
 fn next_job(jobs: &Receiver<Job>, primes: &mut VecDeque<Job>) -> Option<Job> {
+    let scene_of = |job: &Job| match &job.work {
+        Work::Prime { scene, .. } => scene.clone(),
+        _ => None,
+    };
     loop {
         match jobs.try_recv() {
-            Ok(job) if matches!(job.work, Work::Prime { .. }) => primes.push_back(job),
+            Ok(job) if matches!(job.work, Work::Prime { .. }) => {
+                let scene = scene_of(&job);
+                match primes
+                    .iter_mut()
+                    .find(|queued| scene.is_some() && scene_of(queued) == scene)
+                {
+                    Some(queued) => *queued = job,
+                    None => primes.push_back(job),
+                }
+            }
             Ok(job) => return Some(job),
             Err(_) => return primes.pop_front(),
         }
@@ -6345,7 +6419,7 @@ fn worker(jobs: &Receiver<Job>, shared: &SharedGpu, capture: &Mutex<Option<Previ
     // Whether what the last snapshot drew with was let go since.
     let mut idle = true;
     loop {
-        let Job { work, reply } = match next_job(jobs, &mut primes) {
+        let Job { mut work, reply } = match next_job(jobs, &mut primes) {
             Some(job) => job,
             None => match jobs.recv_timeout(CAPTURE_IDLE) {
                 Ok(job) => job,
@@ -6376,7 +6450,11 @@ fn worker(jobs: &Receiver<Job>, shared: &SharedGpu, capture: &Mutex<Option<Previ
         {
             gpu = None;
         }
-        if let Work::Prime { shot, at } = &work {
+        if let Work::Prime { shot, at, then, .. } = &mut work {
+            // Whatever waits on the prime runs once it is drawn or skipped, whether or not
+            // this thread can draw it.
+            let _then = then.take();
+            let Some(shot) = shot else { continue };
             // Only on the engine's context: a device of this thread's own shares no
             // pipeline with the stage, and a software one would draw for nothing.
             let shares = match &gpu {
@@ -15551,8 +15629,10 @@ pub(crate) mod tests {
         let at = MediaTime::zero(Timebase::MILLIS);
         let prime = |ms: i64| Job {
             work: Work::Prime {
-                shot: Box::new(Shot::default()),
+                shot: Some(Box::new(Shot::default())),
                 at: MediaTime::new(ms, Timebase::MILLIS),
+                scene: None,
+                then: None,
             },
             reply: ReplyTx { slot: None },
         };
@@ -15608,6 +15688,64 @@ pub(crate) mod tests {
         assert_eq!(at(1, PostAntialiasing::Temporal, true), 1);
         assert_eq!(at(1, PostAntialiasing::Fxaa, false), 1);
         assert_eq!(at(2, PostAntialiasing::Off, false), 2);
+    }
+
+    /// A prime of a scene an edit changed takes the place of one of the same scene still
+    /// waiting, where it waited; one of another scene, or of none, queues behind.
+    #[test]
+    fn a_scenes_newer_prime_replaces_the_one_waiting() {
+        use super::{Job, ReplyTx, Shot, Work, next_job};
+        use std::collections::VecDeque;
+        let prime = |ms: i64, scene: Option<&str>| Job {
+            work: Work::Prime {
+                shot: Some(Box::new(Shot::default())),
+                at: MediaTime::new(ms, Timebase::MILLIS),
+                scene: scene.map(SceneId::new),
+                then: None,
+            },
+            reply: ReplyTx { slot: None },
+        };
+        let (queue, jobs) = std::sync::mpsc::channel();
+        let mut primes = VecDeque::new();
+        for job in [
+            prime(1, Some("a")),
+            prime(2, Some("b")),
+            prime(3, None),
+            prime(4, Some("a")),
+            prime(5, None),
+        ] {
+            queue.send(job).expect("the queue is open");
+        }
+        drop(queue);
+        let mut order = Vec::new();
+        while let Some(job) = next_job(&jobs, &mut primes) {
+            if let Work::Prime { at, .. } = job.work {
+                order.push(at.ticks());
+            }
+        }
+        assert_eq!(order, [4, 2, 3, 5]);
+    }
+
+    /// What waits on a prime runs on the snapshot thread even when it can't draw the
+    /// prime: here no GPU context is shared, so the prime is skipped and the wait ends.
+    #[test]
+    fn what_waits_on_a_prime_runs_when_the_prime_is_skipped() {
+        use super::{SharedGpu, Shot, SnapshotWorker};
+        use std::sync::Arc;
+        let worker = SnapshotWorker::new(Arc::new(SharedGpu::default()));
+        let (done, waited) = std::sync::mpsc::channel();
+        worker.prime_then(
+            Shot::default(),
+            MediaTime::zero(Timebase::MILLIS),
+            Box::new(move || {
+                let thread = std::thread::current().name().map(str::to_owned);
+                let _ = done.send(thread);
+            }),
+        );
+        let thread = waited
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the wait ends");
+        assert_eq!(thread.as_deref(), Some("jstream-snapshot"));
     }
 }
 
