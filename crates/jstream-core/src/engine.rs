@@ -2741,6 +2741,11 @@ impl Engine {
             Ok(CallResult::Query {
                 result: self.cast_devices(),
             })
+        } else if let Call::Query {
+            query: Query::CameraControls { source_id },
+        } = &call
+        {
+            self.camera_controls(source_id)
         } else if let Call::Query { query } = &call
             && let Some(result) = self.data_query(query)
         {
@@ -2801,7 +2806,10 @@ impl Engine {
         {
             self.preview_action(previews, action)
         } else if let Call::Action {
-            action: action @ (Action::CameraAttach { .. } | Action::CameraDetach { .. }),
+            action:
+                action @ (Action::CameraAttach { .. }
+                | Action::CameraDetach { .. }
+                | Action::CameraReportControls { .. }),
         } = call
         {
             self.camera_action(previews, action)
@@ -3147,8 +3155,30 @@ impl Engine {
         }
     }
 
-    /// `camera.attach` and `camera.detach` (ADR-0283): which session feeds a
-    /// `remote_camera` source. The collection lock is held only to read the source.
+    /// `camera.controls` (ADR-0288): what the device feeding a source offers. The
+    /// collection lock is held only to check the source exists.
+    fn camera_controls(&self, source_id: &SourceId) -> Result<CallResult, ProtocolError> {
+        if lock(&self.shared.state)
+            .graph
+            .state()
+            .source(source_id)
+            .is_none()
+        {
+            return Err(ProtocolError::NotFound {
+                entity: EntityKind::Source,
+                id: source_id.as_str().to_owned(),
+            });
+        }
+        Ok(CallResult::Query {
+            result: QueryResult::CameraControls {
+                controls: self.shared.cameras.controls(source_id),
+            },
+        })
+    }
+
+    /// `camera.attach`, `camera.detach` (ADR-0283) and `camera.report_controls`
+    /// (ADR-0288): which session feeds a `remote_camera` source, and what its camera
+    /// offers. The collection lock is held only to read the source.
     fn camera_action(
         &self,
         previews: &SessionPreviews,
@@ -3165,7 +3195,7 @@ impl Engine {
                         "must be 0, 1 or 2",
                     ));
                 }
-                let format = {
+                let (format, controls) = {
                     let state = lock(&self.shared.state);
                     let source = state.graph.state().source(&source_id).ok_or_else(|| {
                         ProtocolError::NotFound {
@@ -3175,7 +3205,13 @@ impl Engine {
                     })?;
                     match source.kind() {
                         jstream_protocol::SourceKind::Builtin { kind } => {
-                            jstream_sources::remote_camera_format(kind, source.settings())
+                            jstream_sources::remote_camera_format(kind, source.settings()).map(
+                                |format| {
+                                    let controls =
+                                        jstream_sources::remote_camera_controls(source.settings());
+                                    (format, controls)
+                                },
+                            )
                         }
                         _ => None,
                     }
@@ -3187,16 +3223,31 @@ impl Engine {
                     )
                 })?;
                 let audio_channels = if format.microphone { audio_channels } else { 0 };
-                let channel =
-                    self.shared
-                        .cameras
-                        .attach(&previews.cameras, &source_id, audio_channels);
+                let channel = self.shared.cameras.attach(
+                    &previews.cameras,
+                    &source_id,
+                    audio_channels,
+                    controls.clone(),
+                );
                 Ok(CallResult::Action {
-                    result: Some(ActionResult::CameraAttach { channel, format }),
+                    result: Some(ActionResult::CameraAttach {
+                        channel,
+                        format,
+                        controls,
+                    }),
                 })
             }
             Action::CameraDetach { source_id } => {
                 self.detach_camera(&previews.cameras, &source_id);
+                Ok(CallResult::Action { result: None })
+            }
+            Action::CameraReportControls {
+                source_id,
+                controls,
+            } => {
+                self.shared
+                    .cameras
+                    .report(&previews.cameras, &source_id, controls)?;
                 Ok(CallResult::Action { result: None })
             }
             other => Err(not_implemented(other.name())),
@@ -5959,6 +6010,19 @@ impl State {
             self.audio
                 .sync(drawn.state(), self.own_audio(drawn.state()));
             self.camera_controls.sync(drawn.state());
+        }
+        // A phone camera's controls follow its setting while a device feeds it
+        // (ADR-0288).
+        if let Some(shared) = self.shared.upgrade() {
+            let state = self.graph.state();
+            let events = shared.cameras.sync_controls(|source_id| {
+                state
+                    .source(source_id)
+                    .map(|source| jstream_sources::remote_camera_controls(source.settings()))
+            });
+            for event in &events {
+                self.subscribers.emit(event, wake);
+            }
         }
         for edit in edits {
             if let Edit::SourceDelete { source_id } = edit

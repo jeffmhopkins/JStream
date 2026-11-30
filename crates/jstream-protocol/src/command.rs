@@ -1823,6 +1823,26 @@ pub enum Action {
         /// The source the session feeds.
         source_id: SourceId,
     },
+    /// Tells the engine which camera controls the device feeding a `remote_camera`
+    /// source offers, and where each one is now (0.214, ADR-0288): zoom, exposure, focus,
+    /// white balance, torch and the like, in the units [`crate::CameraControlInfo`]
+    /// names for a device camera. The device sends it after `camera.attach` and again
+    /// whenever its camera changes (another lens, or a value set on the device). The
+    /// engine keeps the list while the feed lasts, answers `camera.controls` with it and
+    /// emits `camera.controls_changed`. A control's setting lives in the source's
+    /// `camera_controls` setting, which the device follows (`camera.apply_controls`).
+    /// Serves only the session that feeds the source, and can't be bound to a hotkey.
+    /// Fails with `invalid_argument` on `source_id` when this session doesn't feed it,
+    /// and on `controls` for more than 32 controls, a name that isn't 1 to 64
+    /// lowercase letters, digits or `_`, a name listed twice, `min` over `max` or `step`
+    /// under 1.
+    #[serde(rename = "camera.report_controls")]
+    CameraReportControls {
+        /// The source the session feeds.
+        source_id: SourceId,
+        /// The controls the device offers now; empty when it offers none.
+        controls: Vec<crate::CameraControlInfo>,
+    },
     /// Reports what one of this session's views of preview streams has done since it
     /// opened (0.103, ADR-0132): a client that shows preview pictures (a canvas, a
     /// projector) sends it about once a second while its counts change, so
@@ -2763,6 +2783,7 @@ impl Action {
             Action::PreviewRequestKeyframe { .. } => "preview.request_keyframe",
             Action::CameraAttach { .. } => "camera.attach",
             Action::CameraDetach { .. } => "camera.detach",
+            Action::CameraReportControls { .. } => "camera.report_controls",
             Action::PreviewReport { .. } => "preview.report",
             Action::SceneSwitch { .. } => "scene.switch",
             Action::SceneSwitchAndWatch { .. } => "scene.switch_and_watch",
@@ -2908,6 +2929,7 @@ impl Action {
             Action::SourceRestart { source_id }
             | Action::CameraAttach { source_id, .. }
             | Action::CameraDetach { source_id }
+            | Action::CameraReportControls { source_id, .. }
             | Action::SourceSeek { source_id, .. }
             | Action::SourceMute { source_id, .. } => {
                 vec![(EntityKind::Source, source_id.as_str())]
@@ -3001,7 +3023,9 @@ impl Action {
                 "type",
                 "a preview action can't be bound: it serves only the session that sends it",
             )),
-            Action::CameraAttach { .. } | Action::CameraDetach { .. } => Some((
+            Action::CameraAttach { .. }
+            | Action::CameraDetach { .. }
+            | Action::CameraReportControls { .. } => Some((
                 "type",
                 "a camera feed can't be bound: it serves only the session that sends it \
                  (ADR-0283)",
@@ -3176,6 +3200,7 @@ impl Action {
             Action::SceneZoomCamera { .. } => true,
             Action::CameraAttach { .. }
             | Action::CameraDetach { .. }
+            | Action::CameraReportControls { .. }
             | Action::ClockHold
             | Action::ClockStep { .. }
             | Action::ClockRelease

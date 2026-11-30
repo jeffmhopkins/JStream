@@ -263,6 +263,16 @@ pub enum Query {
     /// (ADR-0281).
     #[serde(rename = "cast.devices")]
     CastDevices,
+    /// Lists the camera controls that the device feeding a `remote_camera` source
+    /// offers (0.214, ADR-0288), as it last reported them with `camera.report_controls`.
+    /// Runtime state, so no `rev`; empty while no device feeds the source, or the one that
+    /// does offers none. `camera.controls_changed` says when the list changes.
+    /// `not_found` for a source the collection doesn't have.
+    #[serde(rename = "camera.controls")]
+    CameraControls {
+        /// The `remote_camera` source.
+        source_id: crate::SourceId,
+    },
     /// Lists the JTunnel senders with live data (0.140, ADR-0171 decision 2), by name,
     /// each with its keys that hold a current message: only senders whose "Use this
     /// sender's state" is on send any. A key the sender stops resending goes after 3 s,
@@ -527,6 +537,7 @@ impl Query {
             Query::PtzList => "ptz.list",
             Query::JtunnelSenders => "jtunnel.senders",
             Query::CastDevices => "cast.devices",
+            Query::CameraControls { .. } => "camera.controls",
             Query::MidiLastControls => "midi.last_controls",
             Query::MidiLastNotes => "midi.last_notes",
             Query::ChannelValues => "channel.values",
@@ -956,6 +967,12 @@ pub enum QueryResult {
         /// The devices the latest finished scan found, ordered by name, then ID.
         devices: Vec<crate::CastDeviceInfo>,
     },
+    /// The result of `camera.controls`.
+    #[serde(rename = "camera.controls")]
+    CameraControls {
+        /// The controls the device offers, in the order it reported them.
+        controls: Vec<CameraControlInfo>,
+    },
     /// The result of `jtunnel.senders`.
     #[serde(rename = "jtunnel.senders")]
     JtunnelSenders {
@@ -1138,6 +1155,7 @@ impl QueryResult {
             QueryResult::PtzList { .. } => "ptz.list",
             QueryResult::JtunnelSenders { .. } => "jtunnel.senders",
             QueryResult::CastDevices { .. } => "cast.devices",
+            QueryResult::CameraControls { .. } => "camera.controls",
             QueryResult::MidiLastControls { .. } => "midi.last_controls",
             QueryResult::MidiLastNotes { .. } => "midi.last_notes",
             QueryResult::ChannelValues { .. } => "channel.values",

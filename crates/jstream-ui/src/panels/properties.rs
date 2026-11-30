@@ -558,6 +558,9 @@ fn input_for(
         ParamType::CameraControls { target } => {
             camera_controls_input(value, send, target.clone(), settings)
         }
+        ParamType::RemoteCameraControls => {
+            phone_controls_input(value, send, source_id.clone(), studio)
+        }
         ParamType::Looks => super::looks::looks_input(value, send),
         ParamType::ObjectPoses => object_poses_input(value, send),
         ParamType::Scene => reference_select(value, send, move || {
@@ -1324,6 +1327,66 @@ fn camera_controls_input(
         </div>
     }
     .into_any()
+}
+
+/// A Phone camera's controls (ADR-0288): a row like a webcam's for each control the
+/// device feeding the source reports, read with `camera.controls` as the field opens and
+/// kept by the store from each `camera.controls_changed`. While no device feeds the
+/// source, it says so.
+fn phone_controls_input(
+    value: impl Fn() -> Value + Clone + Send + Sync + 'static,
+    send: impl Fn(Result<Value, String>) + Clone + Send + Sync + 'static,
+    source_id: SourceId,
+    studio: Studio,
+) -> AnyView {
+    if let Some(session) = expect_context::<SessionContext>().get() {
+        let source_id = source_id.clone();
+        spawn_local(async move {
+            let asked = Query::CameraControls {
+                source_id: source_id.clone(),
+            };
+            if let Ok(QueryResult::CameraControls { controls }) = query(&session, asked).await {
+                studio.phone_controls.try_update(|known| {
+                    known.insert(source_id, controls);
+                });
+            }
+        });
+    }
+    // Each control's identity, so a reported value redraws no row (see
+    // `camera_controls_input`).
+    let own = source_id.clone();
+    let controls = Memo::new(move |_| {
+        studio.phone_controls.with(|known| {
+            known
+                .get(&own)
+                .map(|list| list.iter().map(control_identity).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
+    });
+    let body = move || {
+        let list = controls.get();
+        if list.is_empty() {
+            return view! {
+                <span class="hint">"Controls show here while a phone sends this camera."</span>
+            }
+            .into_any();
+        }
+        list.into_iter()
+            .map(|control| {
+                let (name, own) = (control.name.clone(), source_id.clone());
+                let reported = move || {
+                    studio.phone_controls.with(|known| {
+                        known
+                            .get(&own)
+                            .and_then(|list| list.iter().find(|c| c.name == name).cloned())
+                    })
+                };
+                camera_control_row(control, reported, value.clone(), send.clone())
+            })
+            .collect_view()
+            .into_any()
+    };
+    view! { <div class="camera-controls">{body}</div> }.into_any()
 }
 
 /// One control's row in [`camera_controls_input`].

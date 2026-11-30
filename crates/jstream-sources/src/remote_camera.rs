@@ -11,7 +11,8 @@
 //!
 //! Its settings say what the device is asked to send ([`remote_camera_format`]). They
 //! are live: a change applies the next time a device attaches, and never interrupts the
-//! picture.
+//! picture. Its camera controls ([`remote_camera_controls`], ADR-0288) apply at once:
+//! the engine sends the device each change.
 
 use crate::SourceAudio;
 use crate::capture::CaptureSpec;
@@ -116,12 +117,37 @@ impl RemoteCameraKind {
                 "Whether the device sends its microphone's sound. Off, the device never \
                  asks for the microphone.",
             ),
+            p(
+                CAMERA_CONTROLS,
+                "Camera controls",
+                ParamType::RemoteCameraControls,
+                json!({}),
+                "The device camera's controls to set, by name, each to a number in the \
+                 range `camera.controls` lists for it or to `\"auto\"` to let the camera \
+                 set it: `{\"zoom\": 200, \"focus\": \"auto\"}`. A control left out keeps \
+                 what the camera has. Applies at once while a device sends, and as the \
+                 next one connects. Changing a control on the device sets it here too.",
+            ),
         ];
         Self(KindDescriptor {
             params,
             ..kind(REMOTE_CAMERA, "Phone camera", true, true)
         })
     }
+}
+
+/// The `remote_camera` setting that holds its camera controls (ADR-0288).
+pub const CAMERA_CONTROLS: &str = "camera_controls";
+
+/// What a `remote_camera` source with these settings asks the device that feeds it to
+/// set its camera's controls to: its `camera_controls` setting, or nothing when that
+/// isn't an object. Unchecked: the descriptor checked it as it was stored.
+pub fn remote_camera_controls(settings: &Settings) -> serde_json::Map<String, serde_json::Value> {
+    settings
+        .get(CAMERA_CONTROLS)
+        .and_then(serde_json::Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// What a source of `kind_id` with these settings asks the device that feeds it to
@@ -321,6 +347,18 @@ mod tests {
         assert_eq!(format.bitrate_kbps, 20_000);
         assert_eq!(format.facing, CameraFacing::Front);
         assert!(!format.microphone);
+    }
+
+    #[test]
+    fn the_camera_controls_are_the_setting_as_stored() {
+        let mut settings = defaults();
+        assert!(remote_camera_controls(&settings).is_empty());
+        settings.insert(CAMERA_CONTROLS, json!({"zoom": 200, "focus": "auto"}));
+        let controls = remote_camera_controls(&settings);
+        assert_eq!(controls.get("zoom"), Some(&json!(200)));
+        assert_eq!(controls.get("focus"), Some(&json!("auto")));
+        settings.insert(CAMERA_CONTROLS, json!("zoom"));
+        assert!(remote_camera_controls(&settings).is_empty());
     }
 
     /// Records what the sound hands on.

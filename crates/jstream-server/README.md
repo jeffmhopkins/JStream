@@ -72,8 +72,10 @@ Contents (a first cut; [Design](#design) explains the choices):
   ([ADR-0047](../../docs/adr/0047-browser-pairing-page-and-device-cookie.md)).
 - **Camera page** (`camera_page.rs`, `camera.html`, `camera-worklet.js`):
   `GET /camera/<source id>`, the page a paired phone sends its camera from into a
-  `remote_camera` source, and its microphone worklet
-  ([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+  `remote_camera` source, its microphone worklet
+  ([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md))
+  and its web app manifest, `GET /camera/<source id>/manifest.webmanifest`
+  ([ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
   `camera_link(base, source_id)` builds a source's link.
 - **Admitted session** (`admitted.rs`): the `Control` wrapper every connection and MCP
   session gets, which answers `pairing.start`, `device.list` and `device.revoke` itself
@@ -243,7 +245,7 @@ against a misbehaving client on the network.
 With `ServerConfig::ui_dir` set (`ServerConfig::new` leaves it unset; `Server::bind`
 refuses a path that isn't a directory with `ServerError::UiDir`), every path the API
 doesn't use (anything but `/api/v1/ws`, `/mcp`, `/pair`, `/camera/<id>`,
-`/camera-worklet.js` and other paths under `/api`, `/mcp` or `/pair`)
+`/camera/<id>/manifest.webmanifest`, `/camera-worklet.js` and other paths under `/api`, `/mcp` or `/pair`)
 serves a file from that directory: the UI's built bundle, `trunk build`'s `dist`
 (`Server::ui_url` gives the address). Each request passes the gate above first,
 so the bundle is served only to holders of the token
@@ -494,6 +496,21 @@ network listener, the same in every session for as long as the source exists.
   its connection drops. It encodes nothing until the picture is at least 16 by 16, and
   starts a new encoder a second after one fails. A browser without the H.264 encoder is
   told so.
+- **Camera controls**
+  ([ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
+  The page reads the video track's capabilities and reports the controls the camera
+  offers (`camera.report_controls`) as it opens, flips and reconnects. Its Controls
+  panel shows a slider for each, an Auto box where the camera has a continuous and a
+  manual mode, and a box for the torch. It sets `camera.attach`'s `controls` and each
+  `camera.apply_controls` on the camera with `applyConstraints`, one constraint set per
+  control. A control moved on the page applies at once, and 400 ms after the last move
+  the page stores the setting with `source.set_settings`. For 1.5 s after a move, an
+  `apply_controls` value doesn't move that control back.
+- **Home-screen shortcut.** The page links `/camera/<id>/manifest.webmanifest` with
+  `crossorigin="use-credentials"`, so the manifest is fetched with the cookie and passes
+  the same gate (its `401` is the UI's). The manifest's `id`, `start_url` and `scope`
+  are the page's own path, `display` is `standalone`, and its icon is the UI's
+  `/icon.png`. Outside a home-screen shortcut, the page says how to add one.
 
 ### The network listener
 

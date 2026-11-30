@@ -274,6 +274,14 @@ pub enum ParamType {
         /// [`ParamType::CaptureTarget`] of kind `device`.
         target: String,
     },
+    /// The camera controls set on the device that feeds a `remote_camera` source (zoom,
+    /// exposure, focus, white balance, torch and the like), each picked from the
+    /// controls `camera.controls` lists for that source, so a UI can offer those with
+    /// their ranges (0.214, ADR-0288). Its value is a [`ParamType::CameraControls`]
+    /// value: an object from a control's `name` to an integer, which sets it by hand,
+    /// or `"auto"`, which hands it to the device; a control not in the object is left as
+    /// the device has it. Its default is `{}`.
+    RemoteCameraControls,
     /// How a `grid` source draws a cell in each state it reads (ADR-0171 decision 9), so a
     /// UI can offer a table of them. Since 0.156. Its value is an object from a state's
     /// text (1 to [`MAX_LOOK_NAME`] bytes, no control characters) to a look:
@@ -655,7 +663,9 @@ impl ParamDescriptor {
                 Some(_) => Err(not_a_reference("bus")),
             },
             ParamType::CaptureFormat { part, .. } => check_capture_format(*part, value),
-            ParamType::CameraControls { .. } => check_camera_controls(value),
+            ParamType::CameraControls { .. } | ParamType::RemoteCameraControls => {
+                check_camera_controls(value)
+            }
             ParamType::Looks => check_looks(value),
             ParamType::ObjectPoses => check_object_poses(value),
             ParamType::Unknown => Err("has a type this engine can't check".into()),
@@ -731,7 +741,7 @@ impl ParamDescriptor {
                 }
                 CaptureFormatPart::Unknown => json!({}),
             },
-            ParamType::CameraControls { .. } => json!({
+            ParamType::CameraControls { .. } | ParamType::RemoteCameraControls => json!({
                 "type": "object",
                 "maxProperties": MAX_CAMERA_CONTROLS,
                 "propertyNames": {"pattern": "^[a-z0-9_]{1,64}$"},

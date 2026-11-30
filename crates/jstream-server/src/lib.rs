@@ -372,6 +372,7 @@ impl Server {
             .route(PAIR_PAGE_PATH, any(pair_page::handle))
             // A paired device's camera page (ADR-0283), behind the same gate as the UI.
             .route(camera_page::CAMERA_PAGE_ROUTE, any(camera_page::handle))
+            .route(camera_page::MANIFEST_ROUTE, any(camera_page::manifest))
             .route(camera_page::WORKLET_PATH, any(camera_page::worklet));
         if app.mcp.is_some() {
             router = router.route(MCP_PATH, any(mcp::handle));

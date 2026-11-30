@@ -5124,6 +5124,15 @@ source: crates/jstream-core/src/kinds.rs
         "description": "Whether the device sends its microphone's sound. Off, the device never asks for the microphone.",
         "group": "Camera",
         "live": true
+      },
+      {
+        "id": "camera_controls",
+        "type": "remote_camera_controls",
+        "default": {},
+        "label": "Camera controls",
+        "description": "The device camera's controls to set, by name, each to a number in the range `camera.controls` lists for it or to `\"auto\"` to let the camera set it: `{\"zoom\": 200, \"focus\": \"auto\"}`. A control left out keeps what the camera has. Applies at once while a device sends, and as the next one connects. Changing a control on the device sets it here too.",
+        "group": "Camera",
+        "live": true
       }
     ]
   },

@@ -23,6 +23,12 @@
 //!   version it speaks, so the page's `hello` always matches.
 //! - **The microphone tap** is `GET /camera-worklet.js` ([`WORKLET_PATH`]), an
 //!   `AudioWorklet` module the page loads from its own origin, behind the same checks.
+//! - **A home-screen shortcut** (ADR-0288): the page links a web app manifest,
+//!   `GET /camera/<source id>/manifest.webmanifest` ([`MANIFEST_ROUTE`]), behind the same
+//!   checks (the page links it with `crossorigin="use-credentials"`, so the browser
+//!   sends the cookie). It names the page's own link as where the shortcut starts and
+//!   the app icon the UI serves, so "Add to Home screen" saves a shortcut that opens the
+//!   same camera full screen.
 //! - **Headers.** Those of a UI page (`ui.rs`): the nonce CSP, `nosniff`, `no-cache`
 //!   and `no-referrer`. `GET` and `HEAD` only; any other method is 405.
 
@@ -41,6 +47,9 @@ pub const CAMERA_PAGE_PREFIX: &str = "/camera";
 /// The route the camera page is served on.
 pub(crate) const CAMERA_PAGE_ROUTE: &str = "/camera/{source_id}";
 
+/// The route of a camera page's web app manifest.
+pub(crate) const MANIFEST_ROUTE: &str = "/camera/{source_id}/manifest.webmanifest";
+
 /// The path of the page's microphone tap.
 pub const WORKLET_PATH: &str = "/camera-worklet.js";
 
@@ -52,6 +61,10 @@ const WORKLET: &str = include_str!("camera-worklet.js");
 
 /// Where the page's protocol version goes.
 const PROTOCOL_PLACEHOLDER: &str = "{{PROTOCOL_MINOR}}";
+
+/// Where the page's manifest link goes. The source ID is a [`link_id`], so it needs no
+/// escaping in an attribute.
+const MANIFEST_PLACEHOLDER: &str = "{{MANIFEST}}";
 
 /// The longest source ID a link may name.
 const MAX_ID: usize = 128;
@@ -88,12 +101,57 @@ pub(crate) async fn handle(
     if !link_id(&source_id) {
         return (StatusCode::NOT_FOUND, "not found\n").into_response();
     }
-    let body = PAGE.replace(
-        PROTOCOL_PLACEHOLDER,
-        &jstream_protocol::PROTOCOL_VERSION.minor.to_string(),
-    );
+    let body = PAGE
+        .replace(
+            PROTOCOL_PLACEHOLDER,
+            &jstream_protocol::PROTOCOL_VERSION.minor.to_string(),
+        )
+        .replace(
+            MANIFEST_PLACEHOLDER,
+            &format!("{CAMERA_PAGE_PREFIX}/{source_id}/manifest.webmanifest"),
+        );
     let next = format!("{CAMERA_PAGE_PREFIX}/{source_id}");
-    serve(&app, &accepted, &method, &headers, &body, true, &next)
+    serve(
+        &app,
+        &accepted,
+        &method,
+        &headers,
+        &body,
+        Served::Page { next: &next },
+    )
+}
+
+/// `GET /camera/<source id>/manifest.webmanifest`.
+pub(crate) async fn manifest(
+    State(app): State<Arc<App>>,
+    ConnectInfo(accepted): ConnectInfo<Accepted>,
+    Path(source_id): Path<String>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
+    if !link_id(&source_id) {
+        return (StatusCode::NOT_FOUND, "not found\n").into_response();
+    }
+    let body = manifest_json(&source_id);
+    serve(&app, &accepted, &method, &headers, &body, Served::Manifest)
+}
+
+/// The web app manifest of `source_id`'s camera page: a shortcut that opens that page
+/// full screen. `source_id` is a [`link_id`], so it needs no escaping in JSON.
+fn manifest_json(source_id: &str) -> String {
+    let page = format!("{CAMERA_PAGE_PREFIX}/{source_id}");
+    serde_json::json!({
+        "id": page,
+        "name": "JStream camera",
+        "short_name": "Camera",
+        "start_url": page,
+        "scope": page,
+        "display": "standalone",
+        "background_color": "#000000",
+        "theme_color": "#000000",
+        "icons": [{"src": "/icon.png", "sizes": "256x256", "type": "image/png"}],
+    })
+    .to_string()
 }
 
 /// `GET /camera-worklet.js`.
@@ -103,29 +161,37 @@ pub(crate) async fn worklet(
     method: Method,
     headers: HeaderMap,
 ) -> Response {
-    serve(&app, &accepted, &method, &headers, WORKLET, false, "")
+    serve(&app, &accepted, &method, &headers, WORKLET, Served::Script)
 }
 
-/// Checks the request as a UI path is checked, then answers with `body`: the page
-/// (`html`, its nonce filled in) or the worklet. A request with no credential is sent to
-/// pair, then to `next`.
+/// What [`serve`] answers with.
+#[derive(Clone, Copy)]
+enum Served<'a> {
+    /// The page: a request with no credential is sent to pair, then to `next`.
+    Page { next: &'a str },
+    /// The microphone tap.
+    Script,
+    /// The page's web app manifest.
+    Manifest,
+}
+
+/// Checks the request as a UI path is checked, then answers with `body`: the page (its
+/// nonce filled in), the worklet or the manifest.
 fn serve(
     app: &App,
     accepted: &Accepted,
     method: &Method,
     headers: &HeaderMap,
     body: &str,
-    html: bool,
-    next: &str,
+    served: Served<'_>,
 ) -> Response {
     let credential = match app.gate.admit(headers, accepted.peer, accepted.on()) {
         Ok(credential) => credential,
         Err(refusal) if refusal.is_credential() => {
             let tls = app.tls(accepted) && app.pairs();
-            return if tls && html {
-                pair_first(next)
-            } else {
-                challenge(tls)
+            return match served {
+                Served::Page { next } if tls => pair_first(next),
+                _ => challenge(tls),
             };
         }
         Err(refusal) => return refusal.into_response(),
@@ -144,7 +210,7 @@ fn serve(
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .unwrap_or_default();
-    let mut response = if html {
+    let mut response = if let Served::Page { .. } = served {
         let Some(nonce) = nonce() else {
             tracing::warn!("no random source for a CSP nonce");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -158,9 +224,13 @@ fn serve(
         response
     } else {
         let mut response = body.to_owned().into_response();
+        let content_type = match served {
+            Served::Manifest => "application/manifest+json",
+            _ => "text/javascript; charset=utf-8",
+        };
         set_page_headers(
             &mut response,
-            "text/javascript; charset=utf-8",
+            content_type,
             &csp(host, None, app.tls(accepted)),
         );
         response
@@ -214,5 +284,19 @@ mod tests {
         assert!(PAGE.contains("\"camera.attach\"") && PAGE.contains("\"camera.detach\""));
         assert!(PAGE.contains("/api/v1/ws") && PAGE.contains(WORKLET_PATH));
         assert!(WORKLET.contains("registerProcessor(\"jstream-capture\""));
+        assert!(PAGE.contains("\"camera.report_controls\""));
+        assert!(PAGE.contains("\"camera.apply_controls\""));
+        assert!(PAGE.contains("rel=\"manifest\"") && PAGE.contains(MANIFEST_PLACEHOLDER));
+    }
+
+    #[test]
+    fn the_manifest_opens_the_same_camera_full_screen() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(&manifest_json("src_phone")).expect("JSON");
+        assert_eq!(manifest["start_url"], "/camera/src_phone");
+        assert_eq!(manifest["scope"], "/camera/src_phone");
+        assert_eq!(manifest["id"], "/camera/src_phone");
+        assert_eq!(manifest["display"], "standalone");
+        assert_eq!(manifest["icons"][0]["src"], "/icon.png");
     }
 }
