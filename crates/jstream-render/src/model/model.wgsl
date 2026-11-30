@@ -703,8 +703,11 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             // n and t turned over together leave it as it was. The raw front_facing is
             // false with either one alone and true with both, so its sign covers them.
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
-            var m = textureSample(normal_tex, detail_sampler, tex_uv(2u, in.uv)).xyz * 2.0 - vec3<f32>(1.0);
-            m = vec3<f32>(m.xy * material.surface.z, m.z);
+            // Only red and green are read, and z made from them: a BC5 normal map holds
+            // no blue (ADR-0269), and an RGBA8 one's blue is the same z.
+            let xy = textureSample(normal_tex, detail_sampler, tex_uv(2u, in.uv)).xy * 2.0 - vec2<f32>(1.0);
+            let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
+            let m = vec3<f32>(xy * material.surface.z, z);
             // The scene's y is down, glTF's normal maps are y-up in texture space: the
             // texture's v runs down, so its green, which points up the texture, is -b.
             n = normalize(t * m.x - b * m.y + n * m.z);

@@ -12660,6 +12660,13 @@ source: crates/jstream-mcp/src/tests.rs
                       "null"
                     ]
                   },
+                  "model_compress_textures": {
+                    "description": "Whether a 3D model's textures are block compressed as it loads, or left out to\nkeep it (since 0.211).",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "model_max_mib": {
                     "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.207).",
                     "format": "uint32",

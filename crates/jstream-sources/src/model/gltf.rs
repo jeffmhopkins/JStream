@@ -21,7 +21,7 @@ use jstream_media::model::rig::{
 };
 use jstream_media::model::{
     AlphaMode, MAX_TRIANGLES, MORPH_DELTA_BYTES, Material, Model, ModelLimits, ModelTexture,
-    ModelVertex, Morph, Primitive, TextureColor, TextureRef, UV_IDENTITY, VERTEX_BYTES,
+    ModelVertex, Morph, Primitive, TextureColor, TextureRef, TextureUse, UV_IDENTITY, VERTEX_BYTES,
     compute_tangents,
 };
 use jstream_protocol::{AssetRoot, check_asset_path};
@@ -1096,7 +1096,7 @@ struct Builder<'a> {
     resources: &'a mut dyn Resources,
     textures: Vec<ModelTexture>,
     /// Each image already decoded, by its index and how it is read.
-    texture_of: BTreeMap<(usize, bool), usize>,
+    texture_of: BTreeMap<(usize, Role), usize>,
     /// How large a model it builds; the longest side a texture keeps: one longer is
     /// halved until it fits.
     limits: ModelLimits,
@@ -2029,25 +2029,26 @@ impl Builder<'_> {
                 Material {
                     name: def.name.clone().unwrap_or_else(|| format!("material {i}")),
                     base_color: pbr.base_color_factor,
-                    base_color_texture: self.texture(pbr.base_color_texture.as_ref(), true)?,
+                    base_color_texture: self
+                        .texture(pbr.base_color_texture.as_ref(), Role::Color)?,
                     metallic: pbr.metallic_factor,
                     roughness: pbr.roughness_factor,
                     metallic_roughness_texture: self
-                        .texture(pbr.metallic_roughness_texture.as_ref(), false)?,
-                    normal_texture: self.texture(def.normal_texture.as_ref(), false)?,
+                        .texture(pbr.metallic_roughness_texture.as_ref(), Role::Data)?,
+                    normal_texture: self.texture(def.normal_texture.as_ref(), Role::Normal)?,
                     normal_scale: def
                         .normal_texture
                         .as_ref()
                         .and_then(|t| t.scale)
                         .unwrap_or(1.0),
-                    occlusion_texture: self.texture(def.occlusion_texture.as_ref(), false)?,
+                    occlusion_texture: self.texture(def.occlusion_texture.as_ref(), Role::Data)?,
                     occlusion_strength: def
                         .occlusion_texture
                         .as_ref()
                         .and_then(|t| t.strength)
                         .unwrap_or(1.0),
                     emissive: def.emissive_factor.map(|c| c * strength),
-                    emissive_texture: self.texture(def.emissive_texture.as_ref(), true)?,
+                    emissive_texture: self.texture(def.emissive_texture.as_ref(), Role::Color)?,
                     alpha_mode,
                     double_sided: def.double_sided,
                     unlit: def.extensions.contains_key("KHR_materials_unlit"),
@@ -2060,7 +2061,7 @@ impl Builder<'_> {
         Ok(built)
     }
 
-    fn texture(&mut self, info: Option<&TextureInfo>, srgb: bool) -> Result<Option<TextureRef>> {
+    fn texture(&mut self, info: Option<&TextureInfo>, role: Role) -> Result<Option<TextureRef>> {
         let Some(info) = info else {
             return Ok(None);
         };
@@ -2091,7 +2092,7 @@ impl Builder<'_> {
                 .insert("textures without a PNG or JPEG image".into());
             return Ok(None);
         };
-        if let Some(&built) = self.texture_of.get(&(image, srgb)) {
+        if let Some(&built) = self.texture_of.get(&(image, role)) {
             return Ok(Some(reference(built)));
         }
         if self.textures.len() >= self.limits.textures {
@@ -2134,13 +2135,20 @@ impl Builder<'_> {
         };
         let (width, height, rgba) = self.resources.decode(&bytes, &part)?;
         let (width, height, rgba) = shrink(width, height, rgba, self.limits.texture_side);
-        let color = if srgb {
-            TextureColor::Srgb
-        } else {
-            TextureColor::Linear
+        let color = match role {
+            Role::Color => TextureColor::Srgb,
+            Role::Data | Role::Normal => TextureColor::Linear,
         };
-        let texture = ModelTexture::new(width, height, rgba, color)
+        let mut texture = ModelTexture::new(width, height, rgba, color)
             .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
+        // Compressed here, once and off the render thread, so the model holds (and its
+        // memory limit counts) what the GPU will (ADR-0269).
+        if self.limits.compress_textures {
+            texture.compress(match role {
+                Role::Normal => TextureUse::Normal,
+                Role::Color | Role::Data => TextureUse::Color,
+            });
+        }
         self.texture_bytes = self.texture_bytes.saturating_add(texture.bytes());
         let room = self.limits.bytes.saturating_mul(TEXTURE_SLACK);
         if self.texture_bytes > room {
@@ -2155,7 +2163,7 @@ impl Builder<'_> {
         }
         let built = self.textures.len();
         self.textures.push(texture);
-        self.texture_of.insert((image, srgb), built);
+        self.texture_of.insert((image, role), built);
         Ok(Some(reference(built)))
     }
 }
@@ -2223,6 +2231,17 @@ const TEXTURE_SLACK: u64 = 4;
 /// take at most `room`, what the model's vertices and indices leave of its `limit`.
 /// Returns how many halvings it took; a model whose textures can't shrink enough, or
 /// whose vertices and indices alone are past the limit, is refused.
+/// What a material reads a texture as: its colour space and how it is compressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Role {
+    /// sRGB colour: base colour, emissive.
+    Color,
+    /// Linear data: metalness and roughness, occlusion.
+    Data,
+    /// A normal map: linear, and BC5 when compressed.
+    Normal,
+}
+
 fn fit_textures(textures: &mut [ModelTexture], room: u64, limit: u64) -> Result<u32> {
     let refused = || {
         LoadError::over_cap(
