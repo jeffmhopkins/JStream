@@ -738,6 +738,13 @@ impl Compositor {
         self.models.temporal_restarts()
     }
 
+    /// How many temporal-pass models were not drawn on their target's pass before, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn temporal_models_unseen(&self) -> usize {
+        self.models.temporal_models_unseen()
+    }
+
     /// How many models of temporal passes moved since their target's pass before, for
     /// tests.
     #[cfg(test)]
