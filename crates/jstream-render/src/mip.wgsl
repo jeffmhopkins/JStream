@@ -1,5 +1,7 @@
 // The mip chain of a source placed in 3D or drawn small (ADR-0050 decision 5, #1217),
-// premultiplied linear in `Rgba16Float` like an upload.
+// premultiplied linear: in `Rgba16Float` like an upload, or encoded as sRGB in
+// `Rgba8UnormSrgb` for a compact chain, which the target encodes as it is written and
+// `textureLoad` decodes as the next level reads it.
 //
 // Every level is the exact box average of the texels its own texels cover. A target
 // texel `p` of a `dst`-sized level covers `[origin + p * s, origin + (p + 1) * s)` of
@@ -51,7 +53,8 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 }
 
 @group(0) @binding(0) var src: texture_2d<f32>;
-// Bound by the shared image layout; every pass reads with `textureLoad` instead.
+// Bound by the shared image layout, which level 0 reads its source through; every
+// pass reads with `textureLoad` instead, and a further level's group has no sampler.
 @group(0) @binding(1) var samp: sampler;
 
 const PREMULTIPLIED: u32 = 0u;

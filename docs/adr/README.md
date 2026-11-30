@@ -272,6 +272,7 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0267](0267-an-editor-views-a-3d-scene-apart-from-its-camera.md) | An editor views a 3D scene apart from its camera | accepted | agent |  |
 | [ADR-0268](0268-a-models-objects-move-and-turn-on-their-own.md) | A model's objects move and turn on their own | accepted | agent |  |
 | [ADR-0269](0269-model-textures-are-compressed-as-they-load.md) | A model's textures are compressed as it loads | accepted | agent |  |
+| [ADR-0270](0270-frame-textures-are-held-compact.md) | Textures made from frames are held compact | accepted | agent |  |
 | [ADR-0272](0272-gpu-memory-goes-back-once-a-large-draw-is-over.md) | GPU memory goes back once a large draw is over: the backdrop shrinks, and every device takes one allocator hint | accepted | agent |  |
 | [ADR-0274](0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md) | A model reads its second texture coordinates and texture transforms | accepted | agent |  |
 | [ADR-0275](0275-a-model-takes-its-morph-targets-default-weights.md) | A model takes its morph targets' default weights | accepted | agent |  |

@@ -227,9 +227,23 @@ impl Yuv {
     }
 }
 
+/// What a conversion writes into: an upload's texture, through the bind group of its
+/// storage view (`Rgba16Float`), or a compact one's render target (`Rgba8UnormSrgb`,
+/// ADR-0270), which can't be a storage texture. Made once per upload and kept on its
+/// image.
+#[derive(Clone)]
+pub(crate) enum Written {
+    Storage(wgpu::BindGroup),
+    Target(wgpu::TextureView),
+}
+
 /// The pipeline and the buffers the conversions share, on one compositor's device.
 pub(crate) struct Ingest {
     pipeline: wgpu::ComputePipeline,
+    shader: wgpu::ShaderModule,
+    /// Draws a compact upload (`ingest.wgsl`'s `fs_compact`), with the empty group it
+    /// binds in place of the storage texture, made with the first.
+    compact: Option<(wgpu::RenderPipeline, wgpu::BindGroup)>,
     image_layout: wgpu::BindGroupLayout,
     source_layout: wgpu::BindGroupLayout,
     lut: wgpu::Buffer,
@@ -261,7 +275,7 @@ impl Ingest {
         });
         let storage = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
+            visibility: wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Storage { read_only: true },
                 has_dynamic_offset: false,
@@ -294,6 +308,8 @@ impl Ingest {
         let lut = mapped_buffer(gpu, "jstream-render ingest lut", &table)?;
         Ok(Self {
             pipeline,
+            shader,
+            compact: None,
             image_layout,
             source_layout,
             lut,
@@ -301,28 +317,82 @@ impl Ingest {
         })
     }
 
-    /// The bind group that lets a conversion write into `texture`, an upload. Made once
-    /// per upload and kept on its image.
-    pub(crate) fn image_bind_group(&self, gpu: &Gpu, texture: &wgpu::Texture) -> wgpu::BindGroup {
+    /// What lets a conversion write into `texture`, an upload: a bind group of its
+    /// storage view, or for a compact one (`Rgba8UnormSrgb`) its view to draw into.
+    pub(crate) fn written(&self, gpu: &Gpu, texture: &wgpu::Texture) -> Written {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        if texture.format() == crate::image::COMPACT_UPLOAD_FORMAT {
+            return Written::Target(view);
+        }
+        Written::Storage(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("jstream-render ingest image"),
             layout: &self.image_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::TextureView(&view),
             }],
-        })
+        }))
     }
 
-    /// Converts `planes` into the upload behind `image_bind`, `to` texels (`planes`'
+    /// The pipeline that draws a compact upload, made now if it wasn't.
+    fn compact_pipeline(&mut self, gpu: &Gpu) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
+        let (shader, source_layout) = (&self.shader, &self.source_layout);
+        self.compact
+            .get_or_insert_with(|| {
+                let device = &gpu.device;
+                // Group 0, the storage texture, is the compute pass's alone.
+                let none = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("jstream-render ingest compact"),
+                    entries: &[],
+                });
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("jstream-render ingest compact"),
+                    bind_group_layouts: &[Some(&none), Some(source_layout)],
+                    immediate_size: 0,
+                });
+                let empty = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("jstream-render ingest compact"),
+                    layout: &none,
+                    entries: &[],
+                });
+                let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("jstream-render ingest compact"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: shader,
+                        entry_point: Some("vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: shader,
+                        entry_point: Some("fs_compact"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: crate::image::COMPACT_UPLOAD_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                });
+                (pipeline, empty)
+            })
+            .clone()
+    }
+
+    /// Converts `planes` into the upload `written` writes, `to` texels (`planes`'
     /// size, or smaller each way, which averages the texels under each one), in a
     /// submit of its own: ordered after every submit already on the queue (so frames
     /// that sampled the old contents keep them) and before the next.
     pub(crate) fn convert(
         &mut self,
         gpu: &Gpu,
-        image_bind: &wgpu::BindGroup,
+        written: &Written,
         planes: &Planes<'_>,
         to: (u32, u32),
     ) -> Result<(), RenderError> {
@@ -371,15 +441,41 @@ impl Ingest {
         view.slice(at..len).copy_from_slice(&[0; 4][..len - at]);
         drop(view);
         let mut encoder = gpu.work_encoder("jstream-render ingest");
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("jstream-render ingest"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, image_bind, &[]);
-            pass.set_bind_group(1, &bind, &[]);
-            pass.dispatch_workgroups(to.0.div_ceil(GROUP), to.1.div_ceil(GROUP), 1);
+        match written {
+            Written::Storage(image_bind) => {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("jstream-render ingest"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, image_bind, &[]);
+                pass.set_bind_group(1, &bind, &[]);
+                pass.dispatch_workgroups(to.0.div_ceil(GROUP), to.1.div_ceil(GROUP), 1);
+            }
+            Written::Target(view) => {
+                let (pipeline, empty) = self.compact_pipeline(gpu);
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("jstream-render ingest compact"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            // The triangle writes every texel.
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &empty, &[]);
+                pass.set_bind_group(1, &bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
         // The submit lock keeps another thread's staged platform fences off this submit,
         // as every submit on a platform context's queue does.
@@ -504,6 +600,110 @@ mod tests {
             );
         }
         halves
+    }
+
+    /// The bytes of `image`'s texels, `texel` bytes each, row by row.
+    fn read_bytes(compositor: &Compositor, image: &Image, texel: u32) -> Vec<u8> {
+        let (width, height) = (image.width(), image.height());
+        let row = width * texel;
+        let stride =
+            row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let device = compositor.device();
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ingest test readback"),
+            size: u64::from(stride * height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        encoder.copy_texture_to_buffer(
+            image.texture().as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: Some(height),
+                },
+            },
+            image.texture().size(),
+        );
+        crate::gpu::count_submit();
+        compositor.queue().submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |result| {
+            result.expect("the readback maps");
+        });
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the device polls");
+        let view = buffer.slice(..).get_mapped_range().expect("mapped");
+        (0..height as usize)
+            .flat_map(|y| view[y * stride as usize..][..row as usize].to_vec())
+            .collect()
+    }
+
+    /// A compact upload (ADR-0270) holds premultiplied linear light encoded as sRGB in
+    /// `Rgba8UnormSrgb`: every channel byte at every alpha within a code value of the
+    /// CPU's encode of the light, a byte at alpha 255 exactly as given, and a rewrite in
+    /// place, and an upload held smaller than its frame, too.
+    #[test]
+    fn a_compact_upload_holds_its_light_as_srgb_bytes() {
+        let Some(mut opened) = open() else { return };
+        let compositor = &mut opened.compositor;
+        compositor.set_compact_textures(true);
+        let rgba: Vec<u8> = (0..=255u8)
+            .flat_map(|a| (0..=255u8).flat_map(move |c| [c, 255 - c, c ^ 0x5a, a]))
+            .collect();
+        let want = |rgba: &[u8]| -> Vec<u8> {
+            rgba.chunks_exact(4)
+                .flat_map(|p| {
+                    let a = f32::from(p[3]) / 255.0;
+                    let encode = |c: u8| {
+                        let light = crate::color::srgb_channel_to_linear(f32::from(c) / 255.0);
+                        (crate::color::linear_channel_to_srgb(light * a) * 255.0).round() as u8
+                    };
+                    [encode(p[0]), encode(p[1]), encode(p[2]), p[3]]
+                })
+                .collect()
+        };
+        let close = |got: &[u8], want: &[u8], what: &str| {
+            assert_eq!(got.len(), want.len());
+            for (i, (g, w)) in got.iter().zip(want).enumerate() {
+                assert!(
+                    g.abs_diff(*w) <= 1,
+                    "{what}: byte {i} is {g}, the CPU's {w}"
+                );
+            }
+        };
+        let image = compositor.upload_rgba8(256, 256, &rgba).expect("uploads");
+        assert_eq!(
+            image.texture().format(),
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        );
+        let got = read_bytes(compositor, &image, 4);
+        close(&got, &want(&rgba), "upload");
+        let opaque = 255 * 256 * 4;
+        assert_eq!(got[opaque..], rgba[opaque..], "alpha 255 keeps its bytes");
+        let flipped: Vec<u8> = rgba.chunks_exact(4).rev().flatten().copied().collect();
+        compositor
+            .rewrite_rgba8(&image, &flipped)
+            .expect("rewrites");
+        close(
+            &read_bytes(compositor, &image, 4),
+            &want(&flipped),
+            "rewrite",
+        );
+        // Held at a quarter each way: each texel the mean of the light under it.
+        let small = compositor
+            .upload_rgba8_into(256, 256, &rgba, (64, 64))
+            .expect("uploads");
+        let got = read_bytes(compositor, &small, 4);
+        let at = |x: usize, y: usize| &got[(y * 64 + x) * 4..][..4];
+        // Row 63 holds alphas 252 to 255: nearly opaque, so close to the bytes' mean.
+        assert!(at(10, 63)[3].abs_diff(254) <= 1, "{:?}", at(10, 63));
+        compositor.set_compact_textures(false);
+        let full = compositor.upload_rgba8(256, 256, &rgba).expect("uploads");
+        assert_eq!(full.texture().format(), wgpu::TextureFormat::Rgba16Float);
     }
 
     fn halves(bytes: &[u8]) -> Vec<u16> {

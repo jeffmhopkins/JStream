@@ -30,6 +30,20 @@ pub(crate) struct Opened {
 
 /// WARP (Microsoft Basic Render Driver) access-violates, `0xc0000005`, when several
 /// tests create and drop Dx12 devices at once.
+/// The GPU memory the device's allocator holds for allocations whose name is `label`,
+/// in bytes, or `None` on a backend that reports none (`generate_allocator_report`).
+pub(crate) fn allocated(compositor: &Compositor, label: &str) -> Option<u64> {
+    let report = compositor.device().generate_allocator_report()?;
+    Some(
+        report
+            .allocations
+            .iter()
+            .filter(|allocation| allocation.name == label)
+            .map(|allocation| allocation.size)
+            .sum(),
+    )
+}
+
 pub(crate) fn open() -> Option<Opened> {
     let _lock = gpu_lock();
     match Compositor::open(OpenOptions::hardware()) {
