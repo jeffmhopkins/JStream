@@ -154,6 +154,7 @@ cargo xtask perf3d --openh264 ~/libopenh264-2.6.0-linux64.8.so        # measure
 cargo xtask perf3d --check                                             # judge the run
 cargo xtask perf3d --each-extra --canvas 1920x1080                     # each extra's cost
 cargo xtask perf3d --each-extra --still --post-aa temporal             # a camera held still
+cargo xtask perf3d --lone --still --canvas 1920x1080                   # one model, no floor
 cargo xtask perf3d --write-baseline xtask/perf/models/baseline-lavapipe.toml
 ```
 
@@ -195,8 +196,12 @@ row's GPU time less `aa4`'s. No baseline has these states, so it can't be given 
 `--still` leaves out the camera's sway, so a frame changes nothing the last one drew: what
 a draw kept from the last frame would save shows as the difference from a swaying run.
 `--post-aa <off|fxaa|temporal>` draws every state with that post-process anti-aliasing
-(`model_post_antialiasing`, off unless given). Neither is a scene a baseline holds, so
-neither can be given with `--check` or `--write-baseline`. They measured #1868 on the 780M.
+(`model_post_antialiasing`, off unless given). `--lone` builds the scene with one model
+and no floor or floor reflection, so the model is alone in its scene and keeps a layer of
+its own unless it shares as ADR-0290 says; the `full_few` state then hides nothing. None
+of the three is a scene a baseline holds, so none can be given with `--check` or
+`--write-baseline`. `--still` and `--post-aa` measured #1868 on the 780M, and `--lone`
+measured ADR-0290.
 
 Each row has the program's frames a second, its CPU frame time (mean and p95), its GPU
 time a frame (each program unit's `gpu_ms` over the frames it ran in, added up) and where
