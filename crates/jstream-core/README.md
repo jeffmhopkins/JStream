@@ -402,7 +402,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   thread draws them, and the program mix as the preview thread and `video.snapshot`
   draw it (`plan`, `compose`, each with the live values), and `video.snapshot`, the program mix
   read back as a PNG on the engine's own snapshot thread, which owns the snapshot
-  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made or gave new items, to compile what it draws with (*Snapshots*, Priming), and a warm scene ahead of its switch (`prime_scene_then`, whose answer marks it ready, ADR-0288).
+  compositor, draws the frame sheets too (`frames.rs`, see *Frame sheets*) and draws each scene of a collection once when it opens, and a scene a batch made, gave new items or changed a source or filter of, to compile what it draws with (*Snapshots*, Priming), and a warm scene ahead of its switch (`prime_scene_then`, whose answer marks it ready, ADR-0288).
 - **Warm readiness** (`warm_ready.rs`, ADR-0288): `WarmReady`, whether each warm scene
   is ready (its sources settled and, on a shared GPU context, drawn ahead with what it
   draws now), for `studio.get`'s `warm` and `studio.warm_changed` (see
@@ -2420,9 +2420,19 @@ is on program, whose stage draws it anyway, or warm, whose own prime draws it ag
 (a `Then`) runs once the queue's lock is let go, so it may take the collection lock. Such a prime takes the place of
 one of the same scene still queued, so a scene built up over many batches is drawn
 about once (`a_scenes_newer_prime_replaces_the_one_waiting`). Without a context to
-share they wait for the first call that has one. Not primed: a scene changed in other
-ways after the collection opened (a source's settings, a filter added to a source),
-which is compiled where it is first drawn (its preview, while it is edited); a source's filters while the source has no frame; and each
+share they wait for the first call that has one. A source's settings or filters
+changing (`source.set_settings`, or a `filter.*` edit on a source's chain) marks every
+scene with an item of that source, and a filter edit on a scene's, item's or keyframe's
+chain marks that scene (`State::prime_scenes_showing`,
+`a_scene_whose_source_or_filters_change_is_primed`); the master's and an output's chains
+mark none, as no scene draws them; as for a batch's new items, the program scene and a
+warm one are left out. A settings patch (`source.set_settings`, `filter.set_settings`)
+marks a scene at most once a second (`SETTINGS_PRIME_EVERY`), so a slider dragged, or a
+control a source stores every few hundred milliseconds, draws it about once a second
+rather than once a patch; a filter added, removed, turned on or off or moved always marks
+it. Not primed: a scene that only nests a scene showing
+such a source, which is compiled where it is first drawn (its preview, while it is
+edited); a source's filters while the source has no frame; and each
 compositor's own uploads and bakes (a still's texture, a sky seed's cube maps, a model's
 buffers), which the stage still makes when it first draws the scene, a model's on its
 `jstream-models` thread unless a warm scene already keeps it uploaded (below).

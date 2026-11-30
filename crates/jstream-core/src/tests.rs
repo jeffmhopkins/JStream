@@ -304,6 +304,86 @@ fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
     assert!(engine.take_primes().is_empty(), "b is on program");
 }
 
+/// A source whose settings or filters change has every scene that shows it primed, and
+/// a filter on an item, its scene; the program's scene, a warm one (left to its own
+/// prime) and a master filter prime none, and a settings patch soon after another primes
+/// nothing more.
+#[test]
+fn a_scene_whose_source_or_filters_change_is_primed() {
+    use jstream_protocol::{FilterChain, FilterId, FilterOwner, Settings};
+    let engine = Engine::new();
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            create("b"),
+            create("c"),
+            webcam(),
+            add("a", "cam", "webcam"),
+            add("b", "cam_b", "webcam"),
+            add("c", "cam_c", "webcam"),
+        ]),
+    )
+    .expect("applies");
+    block_on(control.call(switch_call("b"))).expect("switches");
+    engine.take_primes();
+    let filter = |owner: FilterOwner, id: &str| Edit::FilterAdd {
+        owner,
+        chain: FilterChain::Video,
+        filter_id: FilterId::new(id),
+        kind: "sharpen".into(),
+        settings: Settings::default(),
+        enabled: None,
+        index: None,
+    };
+    let source = || FilterOwner::Source {
+        source_id: SourceId::new("webcam"),
+    };
+    batch(&control, Batch::single(filter(source(), "sharp"))).expect("applies");
+    // b is on program, and a is Preview, so warm: its own prime follows it.
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
+    batch(
+        &control,
+        Batch::single(Edit::SourceSetSettings {
+            source_id: SourceId::new("webcam"),
+            patch: Settings::default(),
+        }),
+    )
+    .expect("applies");
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
+    // Another patch within a second (a slider dragged) leaves the scene be.
+    batch(
+        &control,
+        Batch::single(Edit::SourceSetSettings {
+            source_id: SourceId::new("webcam"),
+            patch: Settings::default(),
+        }),
+    )
+    .expect("applies");
+    assert!(engine.take_primes().is_empty(), "primed a moment ago");
+    batch(
+        &control,
+        Batch::single(filter(
+            FilterOwner::Item {
+                item_id: ItemId::new("cam_c"),
+            },
+            "item_sharp",
+        )),
+    )
+    .expect("applies");
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
+    batch(
+        &control,
+        Batch::single(filter(FilterOwner::Master, "master_sharp")),
+    )
+    .expect("applies");
+    assert!(
+        engine.take_primes().is_empty(),
+        "no scene draws the master's"
+    );
+}
+
 /// A rendering change held for its program scene's prime, and a later one that undoes it,
 /// apply in the order they were called: the last call's switches are the ones left,
 /// though the later change alone would change nothing in force when it is called.

@@ -4641,6 +4641,10 @@ impl Engine {
 pub(crate) static SHEET_STALL_MS: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
+/// How often a settings patch marks one scene for priming
+/// ([`State::prime_scenes_showing`]).
+const SETTINGS_PRIME_EVERY: Duration = Duration::from_secs(1);
+
 /// Why a `studio.set_rendering` change is refused (`invalid_argument`), if it is.
 fn rendering_refusal(change: &jstream_protocol::RenderFeaturesChange) -> Option<ProtocolError> {
     if let Some(steps) = change.screen_space_steps
@@ -5852,6 +5856,11 @@ struct State {
     /// Whether each warm scene is ready (ADR-0288), and the primes it asks for, which
     /// are queued once this lock is released ([`flush_warm`]).
     warm_ready: crate::warm_ready::WarmReady,
+    /// When a settings patch last marked each scene for priming
+    /// ([`Self::prime_scenes_showing`]): another within [`SETTINGS_PRIME_EVERY`] marks it
+    /// no more, so a slider dragged or a control stored every few hundred milliseconds
+    /// draws the scene about once a second, not once a patch.
+    settings_primed: BTreeMap<SceneId, Instant>,
     /// While a timeline's cue runs, its exact time on the animation clock, which a
     /// transition, a fire or a `source.restart` it starts takes as its start
     /// (ADR-0099 decision 4).
@@ -6227,6 +6236,80 @@ impl State {
         own
     }
 
+    /// Marks for priming ([`Self::to_prime`]) the scenes an edit to a source's settings or
+    /// a filter chain changes what they draw with: each scene with an item of a source
+    /// whose settings or filters changed, the scene that owns a scene, item or keyframe
+    /// chain, and none for another owner's (the master's, an output's), which no scene
+    /// draws. A settings patch (`source.set_settings`, `filter.set_settings`) marks a
+    /// scene at most once every [`SETTINGS_PRIME_EVERY`]; a filter added, removed,
+    /// turned on or off or moved always marks it.
+    fn prime_scenes_showing(&mut self, edits: &[Edit]) {
+        // Per kind of edit: the sources, items and scenes it touched.
+        let mut touched: [(
+            BTreeSet<SourceId>,
+            BTreeSet<jstream_protocol::ItemId>,
+            BTreeSet<SceneId>,
+        ); 2] = Default::default();
+        for edit in edits {
+            let (owner, patch) = match edit {
+                Edit::SourceSetSettings { source_id, .. } => {
+                    touched[1].0.insert(source_id.clone());
+                    continue;
+                }
+                Edit::FilterSetSettings { owner, .. } => (owner, true),
+                Edit::FilterAdd { owner, .. }
+                | Edit::FilterRemove { owner, .. }
+                | Edit::FilterSetEnabled { owner, .. }
+                | Edit::FilterReorder { owner, .. } => (owner, false),
+                _ => continue,
+            };
+            let (sources, items, scenes) = &mut touched[usize::from(patch)];
+            match owner {
+                jstream_protocol::FilterOwner::Source { source_id } => {
+                    sources.insert(source_id.clone());
+                }
+                jstream_protocol::FilterOwner::Scene { scene_id }
+                | jstream_protocol::FilterOwner::Keyframe { scene_id, .. } => {
+                    scenes.insert(scene_id.clone());
+                }
+                jstream_protocol::FilterOwner::Item { item_id } => {
+                    items.insert(item_id.clone());
+                }
+                _ => {}
+            }
+        }
+        let now = Instant::now();
+        for (patch, (sources, items, mut scenes)) in touched.into_iter().enumerate() {
+            if !sources.is_empty() || !items.is_empty() {
+                for scene in self.graph.state().scenes() {
+                    if scene
+                        .items()
+                        .iter()
+                        .any(|item| sources.contains(item.source_id()) || items.contains(item.id()))
+                    {
+                        scenes.insert(scene.id().clone());
+                    }
+                }
+            }
+            for scene_id in scenes {
+                if patch == 1 {
+                    if self
+                        .settings_primed
+                        .get(&scene_id)
+                        .is_some_and(|at| now.duration_since(*at) < SETTINGS_PRIME_EVERY)
+                    {
+                        continue;
+                    }
+                    self.settings_primed.insert(scene_id.clone(), now);
+                }
+                self.to_prime.insert(scene_id);
+            }
+        }
+        // Scenes gone, or primed long ago, are forgotten.
+        self.settings_primed
+            .retain(|_, at| now.duration_since(*at) < SETTINGS_PRIME_EVERY);
+    }
+
     fn changed(
         &mut self,
         client_id: &ClientId,
@@ -6275,6 +6358,7 @@ impl State {
                 _ => {}
             }
         }
+        self.prime_scenes_showing(edits);
         for edit in edits {
             if let Edit::SourceDelete { source_id } = edit
                 && self.graph.state().source(source_id).is_none()
