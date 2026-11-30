@@ -911,14 +911,32 @@ struct SceneModel {
     /// counts towards the two that make a scene share, so its neighbour keeps the same
     /// draw while a Move runs.
     tracked: bool,
+    /// Whether it writes its scene's surface buffer as it is drawn: it is lit by the
+    /// scene, reflects, and its scene's chain reads the buffer (ADR-0170 decision 4).
+    /// Its own layer then holds the whole canvas (ADR-0251).
+    surfaces: bool,
 }
 
 impl SceneModels {
-    /// Whether the scene's models share (ADR-0263 decision 1): two or more can. One
-    /// alone keeps its own layer, which may be only the part of the canvas it covers
-    /// (ADR-0251).
-    fn shares(&self) -> bool {
-        self.models.len() >= 2
+    /// Whether the scene's models share, seen through `camera` (ADR-0263 decision 1):
+    /// two or more can. One alone shares only where its own layer would hold the whole
+    /// canvas ([`Self::shares_focused`], ADR-0290); otherwise it keeps a layer that
+    /// may hold only the part of the canvas it covers (ADR-0251), which costs less.
+    fn shares(&self, camera: SceneCamera) -> bool {
+        self.shares_focused(has_depth_of_field(camera))
+    }
+
+    /// [`Self::shares`], for a camera with depth of field or without. The scene's one
+    /// model shares where its own layer would hold the whole canvas (ADR-0290): it
+    /// writes the scene's surface buffer, or the camera has depth of field, either of
+    /// which keeps its layer from holding only the part of the canvas it covers
+    /// (ADR-0251). The shared pass draws it for less then.
+    fn shares_focused(&self, focus: bool) -> bool {
+        match self.models.len() {
+            0 => false,
+            1 => focus || self.models.values().any(|model| model.surfaces),
+            _ => true,
+        }
     }
 
     /// `item`'s model when the shared pass draws it, given that the scene shares.
@@ -1307,6 +1325,10 @@ fn plan_scene_models(shot: &Shot) -> BTreeMap<SceneId, SceneModels> {
             continue;
         };
         let mut models = BTreeMap::new();
+        let reads_surface = shot
+            .chains
+            .get(&ChainOwner::Scene(pass.scene.clone()))
+            .is_some_and(Chain::reads_surface);
         for layer in &pass.layers {
             let Some((scene_id, item_id)) = layer.image.boxed_item() else {
                 continue;
@@ -1351,6 +1373,9 @@ fn plan_scene_models(shot: &Shot) -> BTreeMap<SceneId, SceneModels> {
                     source: source.clone(),
                     lit: shown.lighting == Lighting::Scene,
                     tracked,
+                    surfaces: shown.lighting == Lighting::Scene
+                        && shown.reflections
+                        && reads_surface,
                 },
             );
         }
@@ -8502,8 +8527,9 @@ fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) 
 
 /// Whether `owner`'s model is drawn into its scene's shared colour and depth (ADR-0263)
 /// rather than a layer of its own: it is one of its scene's [`SceneModels`], no track
-/// draws it, the camera lets it share and another model of the scene can too. A model
-/// alone in its scene keeps its layer and its depth (ADR-0263 decision 1).
+/// draws it, the camera lets it share and the scene's models share
+/// ([`SceneModels::shares`]): another model of the scene can too, or it is alone and
+/// its own layer would hold the whole canvas (ADR-0290).
 fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) -> bool {
     match owner {
         ChainOwner::Item(scene, item) => item_shares(shot, scene, item, camera),
@@ -8513,9 +8539,9 @@ fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) ->
 
 fn item_shares(shot: &Shot, scene: &SceneId, item: &ItemId, camera: Option<SceneCamera>) -> bool {
     camera_shares(camera)
-        && shot
-            .scene_models(scene)
-            .is_some_and(|models| models.shares() && models.sharing(item).is_some())
+        && shot.scene_models(scene).is_some_and(|models| {
+            camera.is_some_and(|camera| models.shares(camera)) && models.sharing(item).is_some()
+        })
 }
 
 /// The other models of `scene` that the model of item `own` is drawn behind (ADR-0291):
@@ -8608,10 +8634,14 @@ fn nearer_models<'c>(
     nearer
 }
 
-/// Whether the models of scene `scene` share the scene depth (ADR-0263): two or more of
-/// its [`SceneModels`], through a camera that lets them.
+/// Whether the models of scene `scene` share the scene depth (ADR-0263), through a
+/// camera that lets them: as [`SceneModels::shares`] says of its models.
 fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bool {
-    camera_shares(camera) && shot.scene_models(scene).is_some_and(SceneModels::shares)
+    camera_shares(camera)
+        && camera.is_some_and(|camera| {
+            shot.scene_models(scene)
+                .is_some_and(|models| models.shares(camera))
+        })
 }
 
 /// One sharing model's pose, gathered before the draws borrow the cache.
@@ -8687,14 +8717,15 @@ fn render_models<'a>(
         compositor.render_into(&scene(size, background, items), layer)?;
         return Ok(false);
     };
-    // One model keeps its windowed layer (ADR-0251). Sharing starts at two that can
-    // (`scene_shares`), which is what `draw_model` went by when it left these models'
-    // layers undrawn: so they are drawn here even when only one of them has a pose this
-    // frame, its neighbour's upload refused. Counting the poses instead would composite
-    // the one model left from the layer nothing drew.
+    // A model alone keeps its windowed layer (ADR-0251) unless that layer would hold the
+    // whole canvas (ADR-0290). Whether the scene shares is what `draw_model` went by
+    // (`scene_shares`) when it left these models' layers undrawn: so they are drawn here
+    // even when only one of them has a pose this frame, its neighbour's upload refused.
+    // Counting the poses instead would composite the one model left from the layer
+    // nothing drew.
     let models = shot
         .scene_models(&pass.scene)
-        .filter(|models| camera_shares(Some(camera)) && models.shares());
+        .filter(|models| camera_shares(Some(camera)) && models.shares(camera));
     let Some(models) = models else {
         compositor.render_into(&scene(size, background, items), layer)?;
         return Ok(false);
@@ -12653,7 +12684,7 @@ impl Shot {
                 .filter(|item| models.sharing(item).is_some())
                 .cloned()
                 .collect();
-            (models.shares(), items)
+            (models.shares_focused(false), items)
         })
     }
 
@@ -15916,6 +15947,10 @@ mod scene_model_tests {
     use jstream_protocol::{ItemId, SceneId, SourceId};
 
     fn table(models: &[(&str, bool)]) -> SceneModels {
+        surfacing(models, false)
+    }
+
+    fn surfacing(models: &[(&str, bool)], surfaces: bool) -> SceneModels {
         SceneModels {
             models: models
                 .iter()
@@ -15927,6 +15962,7 @@ mod scene_model_tests {
                             source: SourceId::new(item),
                             lit: false,
                             tracked,
+                            surfaces,
                         },
                     )
                 })
@@ -15940,7 +15976,7 @@ mod scene_model_tests {
     #[test]
     fn a_tracked_model_is_left_out_of_the_shared_pass_but_still_counts() {
         let models = table(&[("a", true), ("b", false)]);
-        assert!(models.shares(), "two models can share");
+        assert!(models.shares_focused(false), "two models can share");
         assert!(
             models.sharing(&ItemId::new("a")).is_none(),
             "a track draws a"
@@ -15950,8 +15986,31 @@ mod scene_model_tests {
             "the pass draws b"
         );
         assert!(
-            !table(&[("b", false)]).shares(),
+            !table(&[("b", false)]).shares_focused(false),
             "one model keeps its layer"
+        );
+    }
+
+    /// ADR-0290: a model alone in its scene shares only where its own layer would hold
+    /// the whole canvas: it writes the scene's surface buffer, or the camera has depth
+    /// of field. Otherwise it keeps a layer that may hold only the part it covers.
+    #[test]
+    fn a_lone_model_shares_where_its_own_layer_would_fill_the_canvas() {
+        assert!(
+            !table(&[]).shares_focused(true),
+            "no model, nothing to share"
+        );
+        assert!(
+            !table(&[("a", false)]).shares_focused(false),
+            "a windowed layer"
+        );
+        assert!(
+            table(&[("a", false)]).shares_focused(true),
+            "depth of field"
+        );
+        assert!(
+            surfacing(&[("a", false)], true).shares_focused(false),
+            "it writes the surface buffer"
         );
     }
 }
