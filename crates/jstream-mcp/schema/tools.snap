@@ -2220,7 +2220,7 @@ source: crates/jstream-mcp/src/tests.rs
             "description": "The `cast` operation, tagged by `type`.",
             "oneOf": [
               {
-                "description": "Lists the Google Cast devices on the LAN (0.206, ADR-0282): each one that\nanswered the engine's mDNS query for `_googlecast._tcp.local` in its latest scan,\nordered by name, then ID. Runtime state, so no `rev`. Reading it starts a scan of\n3 s when none has run in the last 10 s, and answers at once with what the last\nscan found and `scanning: true`; `cast.devices_changed` says when the scan ends.\nThe engine asks the LAN only while something reads this, and announces nothing\n(ADR-0281).",
+                "description": "Lists the Google Cast devices on the LAN (0.210, ADR-0282): each one that\nanswered the engine's mDNS query for `_googlecast._tcp.local` in its latest scan,\nordered by name, then ID. Runtime state, so no `rev`. Reading it starts a scan of\n3 s when none has run in the last 10 s, and answers at once with what the last\nscan found and `scanning: true`; `cast.devices_changed` says when the scan ends.\nThe engine asks the LAN only while something reads this, and announces nothing\n(ADR-0281).",
                 "properties": {
                   "type": {
                     "const": "cast.devices",
@@ -7641,7 +7641,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "object"
               },
               {
-                "description": "The program played on a Google Cast device on the local network, such as a\nChromecast or a TV with Cast built in (since 0.206, ADR-0282). The engine finds the\ndevice on mDNS at each start, launches Cast's Default Media Receiver on it and\nserves it the program as live HLS over plain HTTP, which the device fetches itself\n(ADR-0281); the picture shows a few seconds late. No stream key. `output.start`\nfails with `action_failed` when no device with `device_id` answers within 3 s, when\nthe device can't be reached or refuses the receiver, or when the output's encoder\nprofile isn't H.264. `cast.devices` lists the devices to pick from.",
+                "description": "The program played on a Google Cast device on the local network, such as a\nChromecast or a TV with Cast built in (since 0.210, ADR-0282). The engine finds the\ndevice on mDNS at each start, launches Cast's Default Media Receiver on it and\nserves it the program as live HLS over plain HTTP, which the device fetches itself\n(ADR-0281); the picture shows a few seconds late. No stream key. `output.start`\nfails with `action_failed` when no device with `device_id` answers within 3 s, when\nthe device can't be reached or refuses the receiver, or when the output's encoder\nprofile isn't H.264. `cast.devices` lists the devices to pick from.",
                 "properties": {
                   "device_id": {
                     "description": "The device's ID, as its mDNS answer gives it (`cast.devices`' `id`). It stays\nthe same when the device's address or name changes. At most 128 bytes, not\nempty.",
