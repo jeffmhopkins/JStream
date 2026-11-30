@@ -424,7 +424,7 @@ the `cast.devices_changed` event, and `output.status`'s `cleartext` for it;
 a post-process anti-aliasing pass over 3D models (`off`, `fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
 or `temporal`, temporal anti-aliasing of the shared 3D pass), and `model_temporal_history`,
 how much of the frames before the temporal pass keeps (`TEMPORAL_HISTORY`,
-[ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)); 0.208 because `preview.set_view` shows a preview stream's 3D scene
+[ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)); 0.208 because `preview.set_view` shows a preview stream's 3D scene
 through an editor's view in place of the scene's camera, for that stream alone
 ([Binary streams](#binary-streams),
 [ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)); 0.207 because the 3D rendering settings (`studio.set_rendering`,
@@ -2131,8 +2131,9 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   (`PostAntialiasing`,
   [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)) or
   `temporal`: the scene's shared 3D pass drawn with one jittered sample and blended
-  along each model's motion into the frames before, a model in its own layer keeping its
-  samples ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
+  along each model's motion into the frames before, a model in its own layer (a scene's
+  only model) and a mirror drawn with its samples instead, 4 at least
+  ([ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
   A value this server doesn't know parses as an unknown pass, which `studio.set_rendering`
   refuses as `invalid_argument` on `model_post_antialiasing`. `model_temporal_history` is
   how much of each frame `temporal` takes from the frames before: 70, 80, 90 (the
