@@ -47,7 +47,7 @@ Contents (a deliberately small first cut; [Design](#design) describes the whole 
 - **Device cameras** (`camera.rs`,
   [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
   `CameraFormat`, what a `remote_camera` source asks the sending device for
-  (`camera.attach`'s answer, with its camera controls since 0.214, ADR-0288),
+  (`camera.attach`'s answer, with its camera controls since 0.215, ADR-0289),
   `CameraFacing` (`back`, `front`), and the limits
   `CAMERA_AUDIO_RATE` (48 kHz) and `MAX_CAMERA_FRAME_BYTES` (2 MiB)
   ([Binary streams](#binary-streams)).
@@ -110,7 +110,7 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `source.restart`, `source.seek`, `scene.set_keyframe`, `collection.open`, `collection.new`,
   `collection.save_as`, `clock.hold`, `clock.step`, `clock.release`, since 0.187
   `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`, since 0.213
-  `camera.attach` and `camera.detach`, and since 0.214 `camera.report_controls`, which
+  `camera.attach` and `camera.detach`, and since 0.215 `camera.report_controls`, which
   only the sending device's own session may send, so no hotkey, cue or plugin carries
   them), with
   `Action::named_objects`, `Action::bind_problem` and `Action::takes_steps` (whether a
@@ -211,7 +211,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `kind.describe`, `delete.plan` (with its `DeleteTarget`: a scene, a source, a bus, a
   folder or a label),
   `studio.get`, `privacy.get` (deprecated), `device.list`, `agent.approved`, `live.list`, `capture.targets`,
-  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `cast.devices` (since 0.210, with `CastDeviceInfo` in `output.rs`), `camera.controls` (since 0.214, with `CameraControlInfo`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `filter.assets` (since 0.205, with `FilterAsset` and `AssetLoad`), `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
+  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `cast.devices` (since 0.210, with `CastDeviceInfo` in `output.rs`), `camera.controls` (since 0.215, with `CameraControlInfo`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `filter.assets` (since 0.205, with `FilterAsset` and `AssetLoad`), `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
   `pack.read`, `values.list`, `channel.values` (since 0.169, with `ChannelValueInfo` in `channel.rs`), `label.members` (since 0.100,
   [ADR-0133](../../docs/adr/0133-labels-on-hotkeys-and-timelines.md)) and `profile.get` (`profile.rs`, with `ProfileInfo` and the shapes it
   holds, `StreamProfile`, `ProfileStream`, `MixerProfile`, `ViewProfile` and, since
@@ -329,7 +329,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   (0.108), `jtunnel.senders_changed` (0.114), `cast.devices_changed` (0.210), and `pairing.asked` (with `PairingAsk`) and
   `pairing.ask_ended` (with `PairingAskOutcome`, 0.193, `pairing_ask.rs`), and
   `camera.keyframe` and `camera.detached` (0.213), and `camera.controls_changed` and
-  `camera.apply_controls` (0.214): every session hears them, and the sending device
+  `camera.apply_controls` (0.215): every session hears them, and the sending device
   acts on those that name its channel.
 - **Plugins** (`plugin.rs`, [ADR-0069](../../docs/adr/0069-wasm-plugin-limits-and-capabilities.md)): `PluginClass` (`read`,
   `edit`, `live`, `outputs`), `PLUGIN_SCOPES`, the table that places every command in
@@ -432,11 +432,11 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.214 because the device feeding a `remote_camera` source reports its camera
+`PROTOCOL_VERSION` is 0.215 because the device feeding a `remote_camera` source reports its camera
 controls and follows the source's setting for them (`camera.report_controls`, the `camera.controls`
 query, the `camera.controls_changed` and `camera.apply_controls` events, `camera.attach`'s
 `controls`, and `ParamType::RemoteCameraControls`,
-[ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)); 0.213 because a phone or tablet can feed a `remote_camera` source over its
+[ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)); 0.213 because a phone or tablet can feed a `remote_camera` source over its
 protocol connection (`camera.attach`, `camera.detach`, the `camera_video` and `camera_audio`
 binary stream kinds, and `camera.keyframe` and `camera.detached`, ADR-0283); 0.212 because the 3D rendering settings carry whether the engine holds
 the textures it makes from frames compact (`compact_textures`, on by default,
@@ -1047,7 +1047,7 @@ of two classes ([R-ARCH-006](../../docs/RULES.md#R-ARCH-006)):
   batchable. The response says the action was accepted, and carries an
   `ActionResult` only for an action that answers with data (`pairing.start`'s code,
   0.21; `youtube.sign_in`'s consent URL and the broadcast a YouTube broadcast action
-  made or changed, 0.23; `camera.attach`'s channel and format, 0.213, and its camera controls, 0.214; every other
+  made or changed, 0.23; `camera.attach`'s channel and format, 0.213, and its camera controls, 0.215; every other
   action omits `result`); progress arrives as events
   (`output.state_changed`).
 
@@ -1307,8 +1307,8 @@ never a type per kind.
   letters, digits and `_`, at most `MAX_CAMERA_CONTROL_NAME` bytes) set to a 32-bit
   integer or `CAMERA_CONTROL_AUTO` (`"auto"`), a UI offering the controls
   `capture.targets` lists for that device; a control the object doesn't name keeps what
-  the device has; `remote_camera_controls`, since 0.214: the same object, a UI offering
-  the controls `camera.controls` lists for the source's own feeding device (ADR-0288);
+  the device has; `remote_camera_controls`, since 0.215: the same object, a UI offering
+  the controls `camera.controls` lists for the source's own feeding device (ADR-0289);
   `looks`, since 0.156: an object of at most `MAX_LOOKS` entries, each a
   state's text (1 to `MAX_LOOK_NAME` bytes, no control characters) set to a look,
   `{"color", "brightness", "blink_hz"}`, each optional: `color` a `#rrggbb` or
@@ -2378,8 +2378,8 @@ Queries read and never change `rev`. Those that read the collection state carry 
   is announced ([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
   Listing a device trusts it with nothing. Runtime state, so no `rev`. A plugin can't
   read it (the person's LAN, and it sends a query).
-- `camera.controls {source_id}` (0.214,
-  [ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)):
+- `camera.controls {source_id}` (0.215,
+  [ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)):
   the camera controls the device feeding a `remote_camera` source last reported, each a
   `CameraControlInfo`; empty while no device feeds it. `not_found` for a source the
   collection doesn't have. Runtime state, so no `rev`; `camera.controls_changed` says
@@ -2970,8 +2970,8 @@ After `welcome`, the server pushes every event to every client.
   and to stop sending. Every session hears them; only the one with that channel acts.
   Runtime state, so no `rev` ([Binary streams](#binary-streams)).
 - `camera.controls_changed {source_id, controls}` and `camera.apply_controls {source_id,
-  channel, controls}` (since 0.214,
-  [ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)):
+  channel, controls}` (since 0.215,
+  [ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)):
   the first says the camera controls the device feeding a `remote_camera` source offers
   changed, with the new list (`CameraControlInfo`, empty once the feed ends), for a UI
   that shows them; the second gives the device on `channel` the source's whole
@@ -3193,7 +3193,7 @@ the engine. This crate holds the wire half; the host is `jstream-plugin-wasm`.
   `timeline.*` edits and actions, whose cues run actions the `edit` class can't
   (ADR-0115), and the `show.*` edits and actions, for the same reason (ADR-0210), and
   `camera.attach`, `camera.detach`, `camera.report_controls` and `camera.controls`
-  (ADR-0283, ADR-0288: a phone's camera is its own session's).
+  (ADR-0283, ADR-0289: a phone's camera is its own session's).
   `PLUGIN_SCOPES` places every command; a command it doesn't name is "never".
   `every_command_has_a_plugin_scope` fails until a new command is placed, so a new
   command can't reach plugins unreviewed.
@@ -3569,9 +3569,9 @@ after 1.0:
   0.213's `CameraFacing` (`back`, `front`) has no `Unknown` either, but it travels only
   in `camera.attach`'s answer, which only a 0.213 client asks for; its new binary
   stream kinds go only from a client to the engine, so an older client never reads one.
-  0.214's `ParamType::RemoteCameraControls` parses as `Unknown` in an older client, which
+  0.215's `ParamType::RemoteCameraControls` parses as `Unknown` in an older client, which
   shows the setting read-only, and its two events parse as `Unknown` events; the
-  `controls` of `camera.attach`'s answer is left out when empty and ignored by a 0.213
+  `controls` of `camera.attach`'s answer is left out when empty and ignored by an older
   page.
 - **Major (breaking):** removing or renaming anything, changing a field's type or
   meaning, or making an optional field required. It needs an ADR and one minor release
@@ -4239,8 +4239,8 @@ the JSON text messages of the same connection (0.20,
   the client stops sending on it. `camera.detach {source_id}` ends it from the client,
   and so does the session's end. One session feeds a source at a time. Only the
   session's own connection carries them: MCP has no binary channel.
-- **Camera controls** (0.214,
-  [ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
+- **Camera controls** (0.215,
+  [ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
   `camera.attach`'s answer also carries `controls`, the source's `camera_controls`
   setting (left out when empty), for the client to set on its camera. The feeding client
   reports what its camera offers with `camera.report_controls {source_id, controls}`, a

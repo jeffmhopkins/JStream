@@ -25,7 +25,7 @@
 //!   clock as it arrives. The engine records it as the source's own audio, so it has a
 //!   strip in the Mixer like any source's sound.
 //!
-//! - **Camera controls** (ADR-0288): the device reports what its camera offers
+//! - **Camera controls** (ADR-0289): the device reports what its camera offers
 //!   ([`Cameras::report`]), kept while it feeds the source, and follows the source's
 //!   `camera_controls` setting: its value as the device attached, then each change
 //!   ([`Cameras::sync_controls`], `camera.apply_controls`).

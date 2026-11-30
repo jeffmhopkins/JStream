@@ -1033,8 +1033,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   (`control_identity`: everything but the value and auto state the device reports, which
   each row reads from the latest list), so a re-list after a set redraws none and a
   slider keeps its focus; only another device or another set of controls does. A
-  `remote_camera_controls` (a Phone camera's `camera_controls`, protocol 0.214,
-  ADR-0288) has the same rows for the controls the phone feeding the source reports:
+  `remote_camera_controls` (a Phone camera's `camera_controls`, protocol 0.215,
+  ADR-0289) has the same rows for the controls the phone feeding the source reports:
   the field reads `camera.controls` as it opens, and the store keeps each
   `camera.controls_changed` (`Studio::phone_controls`), so the rows follow the phone as
   it flips cameras. While no phone sends, it says that controls show here while one

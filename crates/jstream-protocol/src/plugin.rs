@@ -99,7 +99,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     // The Cast devices on the person's network, with their addresses and names, and
     // reading it sends an mDNS query (ADR-0281).
     ("cast.devices", N),
-    // What a device feeding a camera source offers (ADR-0288): a person's own device.
+    // What a device feeding a camera source offers (ADR-0289): a person's own device.
     ("camera.controls", N),
     // A DAW's state from the person's network (ADR-0171) is theirs: a page reads it only
     // once they grant it (decision 10), and a plugin never does.

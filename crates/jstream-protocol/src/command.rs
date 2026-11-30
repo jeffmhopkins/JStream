@@ -1824,7 +1824,7 @@ pub enum Action {
         source_id: SourceId,
     },
     /// Tells the engine which camera controls the device feeding a `remote_camera`
-    /// source offers, and where each one is now (0.214, ADR-0288): zoom, exposure, focus,
+    /// source offers, and where each one is now (0.215, ADR-0289): zoom, exposure, focus,
     /// white balance, torch and the like, in the units [`crate::CameraControlInfo`]
     /// names for a device camera. The device sends it after `camera.attach` and again
     /// whenever its camera changes (another lens, or a value set on the device). The

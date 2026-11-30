@@ -23,7 +23,7 @@
 //!   version it speaks, so the page's `hello` always matches.
 //! - **The microphone tap** is `GET /camera-worklet.js` ([`WORKLET_PATH`]), an
 //!   `AudioWorklet` module the page loads from its own origin, behind the same checks.
-//! - **A home-screen shortcut** (ADR-0288): the page links a web app manifest,
+//! - **A home-screen shortcut** (ADR-0289): the page links a web app manifest,
 //!   `GET /camera/<source id>/manifest.webmanifest` ([`MANIFEST_ROUTE`]), behind the same
 //!   checks (the page links it with `crossorigin="use-credentials"`, so the browser
 //!   sends the cookie). It names the page's own link as where the shortcut starts and

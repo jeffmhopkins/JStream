@@ -968,7 +968,7 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (15, 24, 30 by default, 60), `bitrate_kbps` (300 to 20000, 4000 by default), `camera`
   (`back` by default, or `front`), `microphone` (on by default) and `camera_controls`
   (`remote_camera_controls`, `{}` by default: the camera's controls, set on the
-  device at once, ADR-0288).
+  device at once, ADR-0289).
   `remote_camera_format(kind, settings)` reads them as the `CameraFormat` that
   `camera.attach` answers, and is `None` for any other kind. A new value reaches the
   page the next time it attaches. `remote_camera_controls(settings)` reads

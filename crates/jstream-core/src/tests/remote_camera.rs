@@ -1,7 +1,7 @@
 //! A phone's camera through the engine (ADR-0283): `camera.attach` gives a session a
 //! channel and the format the source asks for, only for a `remote_camera` source; a
 //! second device takes over and the first hears why; binary frames are checked. Its
-//! camera controls (ADR-0288): the device reports them, and follows the setting.
+//! camera controls (ADR-0289): the device reports them, and follows the setting.
 
 use super::{batch, block_on, code, connected, drain, edits, query};
 use crate::Engine;

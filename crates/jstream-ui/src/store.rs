@@ -911,7 +911,7 @@ pub struct Studio {
     /// Bumped by each `jtunnel.senders_changed` (0.114), so the JTunnel setting re-reads
     /// the senders heard on the LAN.
     pub jtunnel_changed: RwSignal<u64>,
-    /// The camera controls each Phone camera source's device offers (ADR-0288), from
+    /// The camera controls each Phone camera source's device offers (ADR-0289), from
     /// `camera.controls` as a dialog opens and each `camera.controls_changed` after.
     pub phone_controls:
         RwSignal<HashMap<SourceId, Vec<jstream_control::protocol::CameraControlInfo>>>,
@@ -1289,7 +1289,7 @@ impl Studio {
             // another client.
             // The JTunnel senders heard on the LAN changed (0.114).
             Event::JtunnelSendersChanged {} => self.jtunnel_changed.update(|n| *n += 1),
-            // A phone's camera reported its controls, or its feed ended (ADR-0288).
+            // A phone's camera reported its controls, or its feed ended (ADR-0289).
             Event::CameraControlsChanged {
                 source_id,
                 controls,

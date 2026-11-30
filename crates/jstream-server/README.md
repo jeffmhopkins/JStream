@@ -75,7 +75,7 @@ Contents (a first cut; [Design](#design) explains the choices):
   `remote_camera` source, its microphone worklet
   ([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md))
   and its web app manifest, `GET /camera/<source id>/manifest.webmanifest`
-  ([ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
+  ([ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
   `camera_link(base, source_id)` builds a source's link.
 - **Admitted session** (`admitted.rs`): the `Control` wrapper every connection and MCP
   session gets, which answers `pairing.start`, `device.list` and `device.revoke` itself
@@ -500,7 +500,7 @@ network listener, the same in every session for as long as the source exists.
   starts a new encoder a second after one fails. A browser without the H.264 encoder is
   told so.
 - **Camera controls**
-  ([ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
+  ([ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
   The page reads the video track's capabilities and reports the controls the camera
   offers (`camera.report_controls`) as it opens, flips and reconnects. Its Controls
   panel shows a slider for each, an Auto box where the camera has a continuous and a

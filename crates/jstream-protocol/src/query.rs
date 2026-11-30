@@ -264,7 +264,7 @@ pub enum Query {
     #[serde(rename = "cast.devices")]
     CastDevices,
     /// Lists the camera controls that the device feeding a `remote_camera` source
-    /// offers (0.214, ADR-0288), as it last reported them with `camera.report_controls`.
+    /// offers (0.215, ADR-0289), as it last reported them with `camera.report_controls`.
     /// Runtime state, so no `rev`; empty while no device feeds the source, or the one that
     /// does offers none. `camera.controls_changed` says when the list changes.
     /// `not_found` for a source the collection doesn't have.

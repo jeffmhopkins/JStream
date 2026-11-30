@@ -3200,7 +3200,7 @@ impl Engine {
         }
     }
 
-    /// `camera.controls` (ADR-0288): what the device feeding a source offers. The
+    /// `camera.controls` (ADR-0289): what the device feeding a source offers. The
     /// collection lock is held only to check the source exists.
     fn camera_controls(&self, source_id: &SourceId) -> Result<CallResult, ProtocolError> {
         if lock(&self.shared.state)
@@ -3222,7 +3222,7 @@ impl Engine {
     }
 
     /// `camera.attach`, `camera.detach` (ADR-0283) and `camera.report_controls`
-    /// (ADR-0288): which session feeds a `remote_camera` source, and what its camera
+    /// (ADR-0289): which session feeds a `remote_camera` source, and what its camera
     /// offers. The collection lock is held only to read the source.
     fn camera_action(
         &self,
@@ -6179,7 +6179,7 @@ impl State {
             self.camera_controls.sync(drawn.state());
         }
         // A phone camera's controls follow its setting while a device feeds it
-        // (ADR-0288).
+        // (ADR-0289).
         if let Some(shared) = self.shared.upgrade() {
             let state = self.graph.state();
             let events = shared.cameras.sync_controls(|source_id| {

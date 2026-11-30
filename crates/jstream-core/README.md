@@ -1325,7 +1325,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   feeding session reports its camera controls, a bad list is refused, `camera.controls`
   answers the report and `camera.controls_changed` carries it, an edit of
   `camera_controls` reaches the device as `camera.apply_controls` and an edit of any
-  other setting doesn't, and the controls go with the feed (ADR-0288).
+  other setting doesn't, and the controls go with the feed (ADR-0289).
 - **PTZ** (`src/ptz/tests.rs`, `src/tests/ptz.rs`): a VISCA head emulator on loopback
   (`FakeHead`, VISCA over IP, raw UDP or raw TCP) that takes each command as a head
   does and answers inquiries with its pose; each transport aiming the head and its
@@ -1507,7 +1507,7 @@ the MIDI inputs, and reads each one's latest control change under `MidiInputs`' 
 lock. `midi.last_notes` (ADR-0202) is answered the same way, reading each input's
 latest note-on.
 `camera.attach` and `camera.detach` (0.213, ADR-0283) and `camera.report_controls`
-(0.214, ADR-0288) are answered on the session, which holds its own camera channels: an
+(0.215, ADR-0289) are answered on the session, which holds its own camera channels: an
 attach reads the source under the collection lock, then attaches outside it
 ([Device cameras](#device-cameras)). `camera.controls` takes the collection lock only to
 check the source exists, then reads the feed.
@@ -4296,7 +4296,7 @@ device has sent to: its newest picture, its sound and which session feeds it.
   `remote_camera` source's sound to the live sources' audio (`State::own_audio`), so it
   mixes as the source's own, with a strip in the mixer.
 - **Camera controls**
-  ([ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
+  ([ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)).
   `camera.attach`'s answer carries the source's `camera_controls` setting
   (`jstream_sources::remote_camera_controls`), which the feed records as given. The
   feeding session's `camera.report_controls` (checked: at most 32 controls, each named

@@ -97,7 +97,7 @@ So are the `camera.*` ops and events (`camera.attach`, `camera.detach`,
 `camera.controls_changed`, `camera.apply_controls`): a person's phone sends its camera
 to a `remote_camera` source over its own connection
 ([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md),
-[ADR-0288](../../docs/adr/0288-a-phone-cameras-controls-are-a-setting-of-its-source.md)),
+[ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)),
 MCP has no binary channel to send frames on, and an agent attaching would only cut the
 phone off.
 The `pack` tool, by contrast, reaches agents (`pack.write`, `pack.delete`, `pack.list`, `pack.read`,

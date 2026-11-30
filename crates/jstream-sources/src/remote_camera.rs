@@ -11,7 +11,7 @@
 //!
 //! Its settings say what the device is asked to send ([`remote_camera_format`]). They
 //! are live: a change applies the next time a device attaches, and never interrupts the
-//! picture. Its camera controls ([`remote_camera_controls`], ADR-0288) apply at once:
+//! picture. Its camera controls ([`remote_camera_controls`], ADR-0289) apply at once:
 //! the engine sends the device each change.
 
 use crate::SourceAudio;
@@ -136,7 +136,7 @@ impl RemoteCameraKind {
     }
 }
 
-/// The `remote_camera` setting that holds its camera controls (ADR-0288).
+/// The `remote_camera` setting that holds its camera controls (ADR-0289).
 pub const CAMERA_CONTROLS: &str = "camera_controls";
 
 /// What a `remote_camera` source with these settings asks the device that feeds it to

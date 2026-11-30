@@ -277,7 +277,7 @@ pub enum ParamType {
     /// The camera controls set on the device that feeds a `remote_camera` source (zoom,
     /// exposure, focus, white balance, torch and the like), each picked from the
     /// controls `camera.controls` lists for that source, so a UI can offer those with
-    /// their ranges (0.214, ADR-0288). Its value is a [`ParamType::CameraControls`]
+    /// their ranges (0.215, ADR-0289). Its value is a [`ParamType::CameraControls`]
     /// value: an object from a control's `name` to an integer, which sets it by hand,
     /// or `"auto"`, which hands it to the device; a control not in the object is left as
     /// the device has it. Its default is `{}`.

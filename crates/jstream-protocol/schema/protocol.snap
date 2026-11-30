@@ -505,7 +505,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Tells the engine which camera controls the device feeding a `remote_camera`\nsource offers, and where each one is now (0.214, ADR-0288): zoom, exposure, focus,\nwhite balance, torch and the like, in the units [`crate::CameraControlInfo`]\nnames for a device camera. The device sends it after `camera.attach` and again\nwhenever its camera changes (another lens, or a value set on the device). The\nengine keeps the list while the feed lasts, answers `camera.controls` with it and\nemits `camera.controls_changed`. A control's setting lives in the source's\n`camera_controls` setting, which the device follows (`camera.apply_controls`).\nServes only the session that feeds the source, and can't be bound to a hotkey.\nFails with `invalid_argument` on `source_id` when this session doesn't feed it,\nand on `controls` for more than 32 controls, a name that isn't 1 to 64\nlowercase letters, digits or `_`, a name listed twice, `min` over `max` or `step`\nunder 1.",
+          "description": "Tells the engine which camera controls the device feeding a `remote_camera`\nsource offers, and where each one is now (0.215, ADR-0289): zoom, exposure, focus,\nwhite balance, torch and the like, in the units [`crate::CameraControlInfo`]\nnames for a device camera. The device sends it after `camera.attach` and again\nwhenever its camera changes (another lens, or a value set on the device). The\nengine keeps the list while the feed lasts, answers `camera.controls` with it and\nemits `camera.controls_changed`. A control's setting lives in the source's\n`camera_controls` setting, which the device follows (`camera.apply_controls`).\nServes only the session that feeds the source, and can't be bound to a hotkey.\nFails with `invalid_argument` on `source_id` when this session doesn't feed it,\nand on `controls` for more than 32 controls, a name that isn't 1 to 64\nlowercase letters, digits or `_`, a name listed twice, `min` over `max` or `step`\nunder 1.",
           "properties": {
             "controls": {
               "description": "The controls the device offers now; empty when it offers none.",
@@ -2364,7 +2364,7 @@ source: crates/jstream-protocol/src/fixtures.rs
             },
             "controls": {
               "additionalProperties": true,
-              "description": "The source's `camera_controls` setting (0.214, ADR-0288): control name to an\ninteger or `\"auto\"`, for the device to set as it starts. Empty sets none.",
+              "description": "The source's `camera_controls` setting (0.215, ADR-0289): control name to an\ninteger or `\"auto\"`, for the device to set as it starts. Empty sets none.",
               "type": "object"
             },
             "format": {
@@ -9642,7 +9642,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "The camera controls a `remote_camera` source's device offers changed (0.214,\nADR-0288): it reported them with `camera.report_controls`, or its feed ended and\nthey went (`controls` is then empty). A client that shows them uses `controls`,\nwhich is what `camera.controls` now answers. Runtime state, so no `rev`.",
+          "description": "The camera controls a `remote_camera` source's device offers changed (0.215,\nADR-0289): it reported them with `camera.report_controls`, or its feed ended and\nthey went (`controls` is then empty). A client that shows them uses `controls`,\nwhich is what `camera.controls` now answers. Runtime state, so no `rev`.",
           "properties": {
             "controls": {
               "description": "The controls the device offers now.",
@@ -9668,7 +9668,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "What a `remote_camera` source's `camera_controls` setting asks of the device that\nfeeds `channel` (0.214, ADR-0288): sent when the setting changes while a device\nfeeds the source. The device sets each control named, by hand or, for\n`\"auto\"`, to its own automatic mode, and leaves the others as they are; every\nother client ignores it. `camera.attach`'s answer carries the setting a feed\nstarts with. Runtime state, so no `rev`.",
+          "description": "What a `remote_camera` source's `camera_controls` setting asks of the device that\nfeeds `channel` (0.215, ADR-0289): sent when the setting changes while a device\nfeeds the source. The device sets each control named, by hand or, for\n`\"auto\"`, to its own automatic mode, and leaves the others as they are; every\nother client ignores it. `camera.attach`'s answer carries the setting a feed\nstarts with. Runtime state, so no `rev`.",
           "properties": {
             "channel": {
               "description": "The feed's channel, as `camera.attach` gave it.",
@@ -13831,7 +13831,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "The camera controls set on the device that feeds a `remote_camera` source (zoom,\nexposure, focus, white balance, torch and the like), each picked from the\ncontrols `camera.controls` lists for that source, so a UI can offer those with\ntheir ranges (0.214, ADR-0288). Its value is a [`ParamType::CameraControls`]\nvalue: an object from a control's `name` to an integer, which sets it by hand,\nor `\"auto\"`, which hands it to the device; a control not in the object is left as\nthe device has it. Its default is `{}`.",
+          "description": "The camera controls set on the device that feeds a `remote_camera` source (zoom,\nexposure, focus, white balance, torch and the like), each picked from the\ncontrols `camera.controls` lists for that source, so a UI can offer those with\ntheir ranges (0.215, ADR-0289). Its value is a [`ParamType::CameraControls`]\nvalue: an object from a control's `name` to an integer, which sets it by hand,\nor `\"auto\"`, which hands it to the device; a control not in the object is left as\nthe device has it. Its default is `{}`.",
           "properties": {
             "type": {
               "const": "remote_camera_controls",
@@ -15861,7 +15861,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Lists the camera controls that the device feeding a `remote_camera` source\noffers (0.214, ADR-0288), as it last reported them with `camera.report_controls`.\nRuntime state, so no `rev`; empty while no device feeds the source, or the one that\ndoes offers none. `camera.controls_changed` says when the list changes.\n`not_found` for a source the collection doesn't have.",
+          "description": "Lists the camera controls that the device feeding a `remote_camera` source\noffers (0.215, ADR-0289), as it last reported them with `camera.report_controls`.\nRuntime state, so no `rev`; empty while no device feeds the source, or the one that\ndoes offers none. `camera.controls_changed` says when the list changes.\n`not_found` for a source the collection doesn't have.",
           "properties": {
             "source_id": {
               "$ref": "#/$defs/SourceId",
@@ -21869,5 +21869,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.214"
+  "title": "JStream protocol 0.215"
 }

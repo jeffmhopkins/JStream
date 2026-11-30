@@ -504,8 +504,8 @@ pub enum Event {
         /// Why it ended, for a person to read.
         reason: String,
     },
-    /// The camera controls a `remote_camera` source's device offers changed (0.214,
-    /// ADR-0288): it reported them with `camera.report_controls`, or its feed ended and
+    /// The camera controls a `remote_camera` source's device offers changed (0.215,
+    /// ADR-0289): it reported them with `camera.report_controls`, or its feed ended and
     /// they went (`controls` is then empty). A client that shows them uses `controls`,
     /// which is what `camera.controls` now answers. Runtime state, so no `rev`.
     #[serde(rename = "camera.controls_changed")]
@@ -516,7 +516,7 @@ pub enum Event {
         controls: Vec<crate::CameraControlInfo>,
     },
     /// What a `remote_camera` source's `camera_controls` setting asks of the device that
-    /// feeds `channel` (0.214, ADR-0288): sent when the setting changes while a device
+    /// feeds `channel` (0.215, ADR-0289): sent when the setting changes while a device
     /// feeds the source. The device sets each control named, by hand or, for
     /// `"auto"`, to its own automatic mode, and leaves the others as they are; every
     /// other client ignores it. `camera.attach`'s answer carries the setting a feed

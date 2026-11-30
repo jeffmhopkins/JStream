@@ -1655,7 +1655,7 @@ fn scene_meta() -> SceneMeta {
 /// A two-picture frame sheet of 1×1 tiles. The PNG is the 1×1 black one
 /// `video.snapshot`'s example carries, so the wire example stays small; a real sheet's
 /// size follows from its tiles.
-/// What a phone's back camera offers, as its camera page reports it (ADR-0288).
+/// What a phone's back camera offers, as its camera page reports it (ADR-0289).
 fn phone_controls() -> Vec<CameraControlInfo> {
     vec![
         CameraControlInfo {

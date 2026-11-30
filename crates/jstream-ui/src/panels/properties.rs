@@ -1329,7 +1329,7 @@ fn camera_controls_input(
     .into_any()
 }
 
-/// A Phone camera's controls (ADR-0288): a row like a webcam's for each control the
+/// A Phone camera's controls (ADR-0289): a row like a webcam's for each control the
 /// device feeding the source reports, read with `camera.controls` as the field opens and
 /// kept by the store from each `camera.controls_changed`. While no device feeds the
 /// source, it says so.

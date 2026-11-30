@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0288"
+id = "ADR-0289"
 title = "A phone camera's controls are a setting of its source"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0288: A phone camera's controls are a setting of its source
+# ADR-0289: A phone camera's controls are a setting of its source
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
