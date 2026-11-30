@@ -98,7 +98,7 @@ JStream/
 ├── design/                 # UI design references (prototype source); not normative
 ├── fuzz/                   # cargo-fuzz targets (own workspace and lockfile)
 ├── scripts/                # hardware-pass and release-pass scripts, Linux and macOS install scripts
-├── xtask/                  # docs, lint-deps, governance, dist (the portable zip), dist-linux (the Linux .deb and AppImage), browser-linux (the Linux browser helper's folder), e2e-stream, perf (the perf suite and its scenes), gen-schema, golden
+├── xtask/                  # docs, lint-deps, governance, dist (the portable zip), dist-linux (the Linux .deb and AppImage), browser-linux (the Linux browser helper's folder), e2e-stream, perf (the perf suite and its scenes), perf3d (the 3D benchmark), gen-schema, golden
 ├── docs/
 │   ├── ARCHITECTURE.md  RULES.md  DOCS.md  GETTING-STARTED.md  UI-FEATURES.md  UI-DESIGN.md
 │   ├── external.toml       # external resources we rely on (URL + what we rely on)
@@ -868,9 +868,13 @@ The wire format, versioning, error codes and compatibility policy are designed i
   ([ADR-0200](adr/0200-the-size-3d-models-are-drawn-at-is-a-rendering-switch.md)), and
   since 0.194 the smallest size the engine may lower them to, and since 0.196 the
   samples their edges are anti-aliased with
-  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.203 the limits
+  ([ADR-0242](adr/0242-3d-models-are-drawn-multisampled.md)), and since 0.207 the limits
   a 3D model loaded from a file is held to (memory, triangles, textures and texture
-  size), and since 0.207 whether its textures are block compressed as it loads
+  size), and since 0.209 a post-process pass over them
+  ([ADR-0265](adr/0265-post-process-anti-aliasing-of-3d-models.md)) or a temporal one
+  with its history
+  ([ADR-0266](adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)),
+  and since 0.210 whether a model's textures are block compressed as it loads
   ([ADR-0269](adr/0269-model-textures-are-compressed-as-they-load.md)).
 - **PTZ cameras** ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md), protocol
   0.111): the actions `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
@@ -1200,7 +1204,10 @@ The wire format, versioning, error codes and compatibility policy are designed i
   for it alone to take a screenshot (0.71,
   [ADR-0096](adr/0096-item-lock-and-png-preview-frames.md)); `preview.show` (0.188) moves
   an open stream to another scene on its channel, keeping its encoder where nothing else
-  shares it, `preview.request_keyframe` asks it for a keyframe at once, and `preview.unsubscribe`
+  shares it, `preview.set_view` (0.208) shows a 3D scene's stream through an editor's view
+  in place of the scene's camera, for that stream alone
+  ([ADR-0267](adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)),
+  `preview.request_keyframe` asks it for a keyframe at once, and `preview.unsubscribe`
   or the session's end closes it. Each frame is a fixed 32-byte header (channel, codec,
   keyframe, size, presentation time, `rev`) and the picture, and every hop that queues
   frames drops up to the next keyframe when full, so a slow client still decodes what
@@ -1284,6 +1291,14 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   no read has returned yet, while only `live.changed` events for other parameters follow
   it, so an unread drag holds one buffered event and `seq` has no gaps. `youtube.*`
   and `plugin.*` events are not returned to agents (ADR-0058 §3, ADR-0069 G1).
+- **A file that fails to load is in the call's result.** A source reads its file after
+  its edit applies, so a call that creates a source with a file or changes its file
+  waits a few seconds for it and lists in `source_loads` each that failed, with the
+  engine's reason, loaded in part or is still loading; a call that points a video
+  filter at a file does the same in `filter_loads`
+  ([jstream-mcp › Design](../crates/jstream-mcp/README.md#design)). A web page isn't
+  waited for: the instructions tell the agent that a page that didn't load shows as its
+  `error` in `source.sizes`, and to read it before saying the page shows.
 - **Schema size:** the goal is progressive discovery. Tools list only their op names, and
   `describe_api` returns detailed schemas on demand, so the agent's context stays small.
   Part of this is built: each group tool carries its own ops' full schemas, but where an
@@ -1375,7 +1390,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 ## GPU pipeline
 <!-- @section
 covers = ["crates/jstream-render/**", "crates/jstream-platform-windows/src/gpu/**", "crates/jstream-platform-macos/src/gpu/**"]
-depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md"]
+depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
 -->
 
 The Windows path is validated by **spike S1 in M0** before M1 builds on it:
@@ -1457,15 +1472,22 @@ keeps a stinger's items over the scenes under them), far to near by the depth of
 centre, stacking order breaking ties; cards have no depth buffer of their own. A 3D
 scene pass has a reversed `Depth32Float` target. When two or more models can share it,
 they are drawn into it together
-([ADR-0259](adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md)): opaque primitives of every
+([ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md)): opaque primitives of every
 such model at full opacity with the `normal` blend, depth tested and written, then
 transparent primitives far to near (blended materials, and all of a faded or additive
 model), tested and not written, each fragment at the depth the rasterizer gives it. One
-model, and a model that keeps a layer (filters, depth of field, a screen-space
-reflection, a blend that reads the picture under it), still
+model, and a model that keeps a layer (filters, depth of field, a blend that reads the
+picture under it), still
 carries its view depth
 ([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
-half-opacity limit [ADR-0259](adr/0259-faded-and-additive-models-in-the-shared-pass-are-transparent.md) records. A card is tested against the same depth, so one that sorts in front of a model but
+half-opacity limit [ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md) records.
+A model that reflects its scene shares as well: when the scene's screen-space reflections
+read a surface buffer, the shared pass writes it as it shades. The shared pass draws at the
+models' anti-aliasing samples and resolves once after its last model, its depth into the
+single-sample scene depth the cards test. With temporal anti-aliasing on, it draws one
+sample moved by a sub-pixel offset each frame instead, its prepass writes each model's
+screen motion, and a pass blends the picture into the frames before along it
+([ADR-0266](adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)). A card is tested against the same depth, so one that sorts in front of a model but
 passes behind it is hidden where the model is nearer. A scene with no model has no depth
 target. In a Fade between
 two scenes each side's items keep their own camera, a Move between two 3D scenes
@@ -1718,7 +1740,7 @@ queries has only the device-loss guard. Not checked yet: a forced TDR on Windows
 hardware, which only a hardware run can do.
 The same queries time the program's units of work for `profile.get`'s `gpu_ms`
 ([ADR-0103](adr/0103-per-item-performance-profile.md)): one frame in four, each submit
-of a unit's work is bracketed by timestamps in command buffers of its own (`spans.rs`),
+of a unit's work is bracketed by timestamps written into its own command buffer (`spans.rs`),
 so the time is the GPU's running it and not the render thread's recording it. Inside a
 unit the render thread also names the part that runs (a model's draw, its view depth, a
 scene's shadow maps or surface buffer, each filter of a chain), and `profile.get`
@@ -1920,6 +1942,9 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   recording output's `folder`, refused the same way, and moves each older recording
   output into its file's folder, and a file with no recording output gains the
   `recording` output that a new collection starts with, into the engine's own folder.
+  Version 25 (ADR-0276) holds the default audio as sources: a file with no audio-only
+  source gains the Microphone and Desktop audio sources a new collection starts with,
+  which an older engine recorded with no source, so it sounds as it did.
   A chord or trigger
   with several actions (ADR-0208) is stored as one entry per action with no version
   bump: an older file loads as before, and an older engine refuses a newer file that
@@ -1984,8 +2009,9 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   file it can't read is logged and read as the defaults (every switch on but
   screen-space reflections), a switch it leaves out takes its default, a cap it leaves
   out is the largest face size, steps it leaves out are 16, and a 3D model limit it
-  leaves out is the limit fixed before protocol 0.203 (512 MiB, 2 million triangles, 64
-  textures, 4096 px).
+  leaves out is the limit fixed before protocol 0.207 (512 MiB, 2 million triangles, 64
+  textures, 4096 px), a post-process pass it leaves out is `off` and a temporal history
+  it leaves out is 90.
 - **Last recording's encoding:** `last-recording.json` (version 1) in the data
   directory, the encoder profile the last recording started with, which a recording
   output with no profile of its own records with

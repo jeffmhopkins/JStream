@@ -485,7 +485,7 @@ pub(crate) fn apply_one(
     apply_edit(state, kinds, edit, at, &BTreeSet::new())
 }
 
-fn apply_edit(
+pub(crate) fn apply_edit(
     state: &mut State,
     kinds: &Kinds,
     edit: &Edit,

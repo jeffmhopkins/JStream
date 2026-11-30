@@ -148,8 +148,9 @@ impl Downscaler {
                 mapped_at_creation: false,
             });
             let dst = [width as f32, height as f32, 0.0, 0.0];
-            let bytes: Vec<u8> = dst.iter().flat_map(|v| v.to_le_bytes()).collect();
-            compositor.queue().write_buffer(&params, 0, &bytes);
+            compositor
+                .queue()
+                .write_buffer(&params, 0, bytemuck::cast_slice(&dst));
             Ok(Downscaled {
                 texture,
                 view,
@@ -209,12 +210,7 @@ impl Downscaler {
         let Some((_, group)) = &target.bound else {
             unreachable!("bound just above");
         };
-        let mut encoder =
-            compositor
-                .device()
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("jstream-render-downscale"),
-                });
+        let mut encoder = compositor.work_encoder("jstream-render-downscale");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-downscale"),
@@ -238,7 +234,7 @@ impl Downscaler {
         }
         {
             let _submitting = compositor.submit_lock().lock();
-            compositor.submit_work(encoder.finish());
+            compositor.submit_work(encoder);
         }
         Ok(Output::new(
             target.texture.clone(),

@@ -199,7 +199,8 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   quotes the plugin's name and says its folder stays; Cancel sends nothing, and Remove
   sends one `plugin.uninstall` and the row goes. The Inspector holds neither
   plugins nor pairing; File › Settings… opens on General, a click or Up and Down move
-  between General, Video, 3D rendering, Audio, Keys & MIDI, Plugins and Devices, and the install dialog opens
+  between General, Video, 3D rendering, Audio, JTunnel, Keys & MIDI, Plugins and Devices (JTunnel, in a
+  browser, says its senders are set in the app and that the mock's receiver is off), and the install dialog opens
   centred over a moved Settings dialog and closes alone on Escape.
 - **Audio plugins** (`clap-plugins.spec.js`): the spec routes the page's WebSocket and
   answers `plugin.clap_scan`, `plugin.clap_rescan` and `kind.list` itself. Add filter
@@ -555,10 +556,15 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   is mapped, then listing a channel made in the Channels panel as a group with
   "+ Target…"; a search that matches nothing saying so; a click on the channel opening its
   card; "+ Target…" arming it, which the Sources tab shows beside its "No JTunnel sender"
-  hint, and Escape disarming it; and, with a live sender, naming Mod 20 in the Sources
+  hint, and Escape disarming it, then the hint's JTunnel settings… opening Settings on its
+  JTunnel page; and, with a live sender, naming Mod 20 in the Sources
   tab, which makes its channel, shown in the Mappings tab as "Camera roll (Mod 20)" with
   the Mod's live value; and the Triggers tab saying nothing runs yet and no sequence
-  starts by itself, then binding F8 to switch to Intro.
+  starts by itself, then binding F8 to switch to Intro; and the Automation tab saying
+  nothing changes by itself, then, once a motion modifier is added to Backdrop in the
+  Inspector's Motion tab, listing it tagged Motion, as the Inspector's Automation section
+  and the Backdrop row's badge do, its Bypass bypassing it, and its Edit opening the
+  Motion tab.
 - **PTZ cameras** (`ptz.spec.js`, [ADR-0209](../../../../docs/adr/0209-value-bindings-aim-ptz-cameras.md)):
   with no camera listed, the panel's empty state naming `--ptz-camera`; with two
   (`--ptz-camera`), the picker, the head answering, a typed zoom aiming it, the control

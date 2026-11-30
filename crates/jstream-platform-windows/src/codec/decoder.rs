@@ -435,7 +435,7 @@ mod session {
                 };
                 match result {
                     Ok(()) => {
-                        let sample = sample.ok_or(PlatformError::Os {
+                        let sample = sample.ok_or_else(|| PlatformError::Os {
                             call: "IMFTransform::ProcessOutput",
                             code: None,
                             message: "succeeded without a sample".into(),

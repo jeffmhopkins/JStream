@@ -60,8 +60,9 @@ jobs:
       # The browser source's CEF backend and helper on Linux (ADR-0095), and the daemon's
       # and the desktop app's wiring of them (ADR-0158), type-checked against
       # cef-dll-sys's bundled bindings without downloading CEF (`dox`); the browser-linux
-      # job below builds them for real.
-      - run: cargo clippy -p jstream-browser -p jstream-browser-helper -p jstream-daemon -p jstream-desktop --all-targets --features jstream-browser/dox,jstream-browser/fake,jstream-browser-helper/dox,jstream-daemon/dox,jstream-desktop/dox --locked -- -D warnings
+      # job below builds them for real. The daemon's `heap-stats` (its perf runs' heap
+      # counters, which only the perf3d workflow builds) is linted here too.
+      - run: cargo clippy -p jstream-browser -p jstream-browser-helper -p jstream-daemon -p jstream-desktop --all-targets --features jstream-browser/dox,jstream-browser/fake,jstream-browser-helper/dox,jstream-daemon/dox,jstream-daemon/heap-stats,jstream-desktop/dox --locked -- -D warnings
 
   test:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -144,8 +145,20 @@ jobs:
           modinfo videodev | head -3
           sudo modprobe videodev
           sudo modprobe v4l2loopback devices=1 card_label="JStream Camera" exclusive_caps=1
-          sudo chmod a+rw /dev/video*
-          v4l2-ctl --list-devices 2>/dev/null || ls -l /dev/video*
+          # udev makes the node and then applies its rule's group and mode, which can land
+          # after a chmod and take the runner user's access away again (#1923). Let udev
+          # finish, then wait until this user can open the device for reading and writing.
+          sudo udevadm settle --timeout=30
+          for _ in $(seq 1 30); do
+            sudo chmod a+rw /dev/video* 2>/dev/null || true
+            if [ -r /dev/video0 ] && [ -w /dev/video0 ]; then
+              break
+            fi
+            sleep 1
+          done
+          ls -l /dev/video*
+          test -r /dev/video0 && test -w /dev/video0 || { echo "::error::/dev/video0 is not readable and writable by $(id -un)"; exit 1; }
+          v4l2-ctl --list-devices 2>/dev/null || true
       - name: Publish and read back
         run: |
           cargo test -p jstream-platform-linux --features hw-tests --locked --lib -- --ignored --nocapture v4l2::loopback::

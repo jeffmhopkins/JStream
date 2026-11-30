@@ -56,6 +56,8 @@ Commands:
                                    <frames>, up to 10) encoded frames against what its
                                    encoder was given, as JSON (query quality.probe)
   source list                      list the sources (query source.list)
+  source sizes                     each source's size, and why one failed to load (query source.sizes)
+  filter assets                    each file a video filter reads, and why one failed to load (query filter.assets)
   item list <scene-id>             list a scene's items, bottom first (query item.list)
   item show|hide|toggle <item-id> [--scene <scene-id>]
                                    show or hide an item with its own effect (actions
@@ -358,6 +360,8 @@ fn parse_command(args: &[String]) -> Result<Command, CliError> {
             })
         }
         ["source", "list"] => Command::Query(Query::SourceList),
+        ["source", "sizes"] => Command::Query(Query::SourceSizes),
+        ["filter", "assets"] => Command::Query(Query::FilterAssets),
         ["item", "list", id] => Command::Query(Query::ItemList {
             scene_id: SceneId::new(*id),
         }),
@@ -996,6 +1000,14 @@ mod tests {
         assert_eq!(
             ok(&["source", "list"]).command,
             Command::Query(Query::SourceList)
+        );
+        assert_eq!(
+            ok(&["source", "sizes"]).command,
+            Command::Query(Query::SourceSizes)
+        );
+        assert_eq!(
+            ok(&["filter", "assets"]).command,
+            Command::Query(Query::FilterAssets)
         );
         assert_eq!(
             ok(&["item", "list", "main"]).command,

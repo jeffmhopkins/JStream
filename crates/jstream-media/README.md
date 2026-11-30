@@ -17,7 +17,7 @@ depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-media", "docs/adr/0140-sou
 
 Layer-0 media value types: plain data and the invariants that keep it consistent. No I/O,
 no GPU handles, no platform code, no `unsafe`, and no dependencies on other JStream
-crates (its only dependency is `thiserror`). Layering allows only strictly lower layers
+crates (its dependencies are `thiserror` and `bevy_mikktspace`). Layering allows only strictly lower layers
 ([R-ARCH-002](../../docs/RULES.md#R-ARCH-002)), so this crate can't use
 `jstream-types` (also layer 0); `Timebase` is its own type rather than a `Rational`.
 
@@ -65,11 +65,18 @@ Contents:
   `ModelTexture::bytes` counts its levels as held. A `Model` shares its primitives and
   textures with each copy `Model::with_materials` makes. `model::shapes` builds the
   built-in plane, cube, sphere, cylinder and cone, a unit across, and `compute_tangents`
-  fills tangents from texture coordinates. `Lighting` (`studio`, `unlit` or `scene`, by
+  fills tangents from texture coordinates by MikkTSpace (`bevy_mikktspace`), the tangent
+  space normal-map bakers assume; a vertex it gives none gets any tangent perpendicular
+  to its normal. A vertex the mesh shares across a UV mirror seam keeps the last face's
+  tangent, so a normal map can show a seam there unless the file splits those vertices
+  or ships its own tangents, as exporters do. `Lighting` (`studio`, `unlit` or `scene`, by
   the lights of its 3D scene, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)) is how a model
   is lit, which the `model` source sets and the renderer draws. A vertex also names up
-  to four palette slots with weights (`joints`, `weights`; 88 bytes on the GPU,
-  `VERTEX_BYTES`), all zero for a model without a rig.
+  to four palette slots with weights (`joints`, `weights`), all zero for a model without
+  a rig, and a second texture coordinate `uv1` (`uv` again for a mesh without one); 96
+  bytes on the GPU, `VERTEX_BYTES`. A `TextureRef` names the set it reads (`set`, 0 or
+  1) and a 2 × 3 `transform` of its coordinates (`UV_IDENTITY` moves nothing;
+  [ADR-0274](../../docs/adr/0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md)).
 - **Rigs** (`model::rig`, [ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md)
   decision 7): a `Rig` is a node tree (parents first, each node's rest translation,
   rotation and scale or a fixed matrix), palette `Slot`s (a node, times an inverse bind
@@ -79,12 +86,27 @@ Contents:
   16 Mi key values. `Rig::pose(clip, seconds)` works out the palette for a time (a
   rotation slerped, the short way), and `Rig::rest` the rest pose's, both in the scene's
   axes: kept in glTF's y up, each slot turned by the flip on both sides. `rig::skin`
-  places one vertex as the GPU does. `Model::rigged` builds a model with its rig, its
+  places one vertex as the GPU does. `Rig::with_morphs` adds `MorphWeights`, one set
+  of morph weights a node, which a clip's `Path::Weights` channels move (one value a
+  target each key, at most 64 targets a node and 16 Ki weights a rig): the palette holds
+  them after the slots, sixteen to a matrix (`Rig::palette_len`, `Rig::weight_base`,
+  `rig::weight`), and a `Primitive`'s `Morph` keeps the deltas its set blends in;
+  `Primitive::posed` places one vertex, its targets blended in, as the GPU does
+  ([ADR-0278](../../docs/adr/0278-a-model-plays-its-animated-morph-weights.md)).
+  `Model::rigged` builds a model with its rig, its
   bounds those of its rest pose, and refuses a weighted vertex naming a slot it hasn't
-  (`ModelError::Joint`), so a model without a rig weighs nothing. It also lists the
+  (`ModelError::Joint`), so a model without a rig weighs nothing, and a `Morph` that
+  doesn't match its set or its vertices (`ModelError::Morph`); its deltas count 48
+  bytes a vertex a target (`MORPH_DELTA_BYTES`) toward the model's memory. It also lists the
   model's named objects (`Model::objects`, `Object`): each primitive's first name (its
   node's, else its mesh's) with the union of those primitives' rest-pose boxes, in file
   order, at most `MAX_OBJECTS` (256), for an editor to list and outline.
+  `Model::with_object_poses` draws an unrigged model with some of those objects moved
+  ([ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)): each
+  `ObjectPose` turns its object's vertices, normals and tangents about the centre of its
+  box (z, then y, then x, `ObjectPose::matrix`) and moves them by its offset, in model
+  units. The model's bounds and objects stay those of the file, and its version and
+  picking hierarchy are new; `None` when nothing moves or the model is rigged.
 - **Ray picking** (`model::pick`, [ADR-0218](../../docs/adr/0218-autofocus-meets-a-model-at-its-surface.md)):
   `Model::ray_hit` is where a ray in the model's own space first meets the surface it
   draws, beyond a minimum distance: blended triangles are seen through, masked ones

@@ -156,6 +156,7 @@ enum Tab {
     Mappings,
     Sources,
     Triggers,
+    Automation,
 }
 
 /// The Mappings panel.
@@ -166,6 +167,11 @@ pub fn Mappings() -> impl IntoView {
     let feed = live_sources::live_sources();
     let values = live_values();
     let mode = mapping_mode();
+    provide_context(crate::panels::automation::ShowTriggers(Callback::new(
+        move |()| {
+            tab.set(Tab::Triggers);
+        },
+    )));
     let tab_button = move |t: Tab, label: &'static str| {
         let on = move || tab.get() == t;
         view! {
@@ -186,11 +192,13 @@ pub fn Mappings() -> impl IntoView {
                 {tab_button(Tab::Mappings, "Mappings")}
                 {tab_button(Tab::Sources, "Sources")}
                 {tab_button(Tab::Triggers, "Triggers")}
+                {tab_button(Tab::Automation, "Automation")}
             </div>
             {move || match tab.get() {
                 Tab::Mappings => view! { <MappingsTab filter=filter feed=feed values=values mode=mode /> }.into_any(),
                 Tab::Sources => view! { <SourcesTab filter=filter tab=tab feed=feed values=values mode=mode /> }.into_any(),
                 Tab::Triggers => view! { <TriggersTab /> }.into_any(),
+                Tab::Automation => view! { <crate::panels::automation::AutomationTab /> }.into_any(),
             }}
         </section>
     }
@@ -788,13 +796,19 @@ fn SourcesTab(
                 .collect::<Vec<_>>()
         })
     });
+    let settings = use_context::<crate::settings::SettingsDialog>();
     let grids = move || {
         let list = senders.get();
         if list.is_empty() {
             return view! {
                 <p class="hint chan-help">
-                    "No JTunnel sender is sending its state. Turn on “Use this sender's state” for a sender in Settings › Devices, and its Mods show here."
+                    "No JTunnel sender is sending its state. Turn on “Use this sender's state” for a sender in Settings › JTunnel, and its Mods show here."
                 </p>
+                {settings.map(|dialog| view! {
+                    <button type="button" class="sm" on:click=move |_| dialog.open(crate::settings::SettingsPage::Jtunnel)>
+                        "JTunnel settings…"
+                    </button>
+                })}
             }
             .into_any();
         }

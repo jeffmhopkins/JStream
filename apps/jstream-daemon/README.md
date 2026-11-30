@@ -71,6 +71,8 @@ Contents (a first cut, the M1a host of [ROADMAP › M1](../../ROADMAP.md#m1)):
   a terminal is attributed to the terminal app, which then needs the grant.
 - **Log files** (`logs.rs`): the data directory, and the size-capped rotating log files
   ([Design](#design)).
+- **Heap counters** (`heap.rs`, feature `heap-stats`, for perf runs only): counts the
+  heap's allocations and writes the totals to a file ([Design](#design)).
 - **Crash reports**: `jstream-crash`'s panic hook, which writes a redacted report into
   the log directory, and on Windows a minidump for a native crash
   ([ADR-0258](../../docs/adr/0258-a-native-crash-writes-a-local-minidump-on-windows.md),
@@ -256,6 +258,9 @@ JSTREAM_TOKEN_FILE=~/.config/jstream/token jstream-cli --url ws://127.0.0.1:4460
 | `--unregister-vcam` | Windows: removes the virtual camera's registration and its copy, then exits (see **Virtual camera** below). Takes no other options. |
 | `-V`, `--version` | Prints the daemon and protocol versions. |
 | `-h`, `--help` | Prints the help. |
+
+A daemon built with the `heap-stats` feature, for perf runs only, also reads
+`JSTREAM_HEAP_STATS`: the file it keeps its heap counters in ([Design](#design)).
 
 - **The token file.** If it exists, its token (the file's text without surrounding
   whitespace) is reused, so clients keep working across restarts. If it doesn't, it is
@@ -874,6 +879,17 @@ folder another process is using, so the daemon couldn't start pages while the ap
   dumps are kept. Each dump gets the report file's protected DACL for SYSTEM and
   the user, built once at install, outside the filter
   ([ADR-0261](../../docs/adr/0261-a-native-crash-dump-is-user-only-on-windows.md)).
+- **Heap counters for perf runs** (`heap.rs`, feature `heap-stats`, off by default and
+  never in a build the app ships). Built with `--features jstream-daemon/heap-stats`, the
+  daemon's global allocator is `stats_alloc`'s counting wrapper around the system
+  allocator, and while `JSTREAM_HEAP_STATS` names a file, a `jstream-heap-stats` thread
+  rewrites it five times a second (through a `.partial` file renamed over it) with one
+  JSON object: the allocations, deallocations and reallocations since the start, the
+  bytes allocated and freed, and the bytes still allocated (`live_bytes`). A
+  reallocation's growth counts as bytes allocated and its shrinking as bytes freed.
+  Allocations by C libraries (a Vulkan driver, OpenH264) don't go through it. `cargo
+  xtask perf3d` builds the daemon this way and reads the file before and after each
+  window ([PERF-SUITE › The 3D benchmark](../../xtask/perf/README.md#models)).
 - **Argument parsing is hand-rolled**, for the reasons `jstream-cli` gives
   ([jstream-cli › Design](../jstream-cli/README.md#design)): a handful of options
   (`--token-file`, `--port`, `--output`, `--collection`, `--plugin-dir`, `--ui-dir`,
@@ -910,7 +926,9 @@ folder another process is using, so the daemon couldn't start pages while the ap
   `jstream-youtube` (feature `fake`), for the YouTube setup's test; `jstream-render`
   (the compositor on a software adapter), for the
   [real-receiver harness](#receiver-e2e). It is already in the tree through core, and
-  doesn't ship in the daemon binary.
+  doesn't ship in the daemon binary. With the `heap-stats` feature only, `stats_alloc` (MIT, no
+  dependencies or build script, unmaintained since 2022 but a few dozen lines over
+  `GlobalAlloc`): the counting allocator wrapper.
 
 <a id="open-questions"></a>
 ### Open questions

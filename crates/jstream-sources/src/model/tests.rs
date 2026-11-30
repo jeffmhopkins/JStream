@@ -431,3 +431,123 @@ fn a_texture_size_must_be_one_of_its_choices() {
     let err = super::texture_side(&ok).expect_err("refused");
     assert!(err.to_string().contains("`512`"), "{err}");
 }
+
+#[test]
+fn a_gltf_whose_buffer_file_is_missing_says_which_and_where_it_must_be() {
+    let temp = folder("missing");
+    write_triangle(&temp.0, "gone.bin");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let Err(err) = create(json!({ "file": file("set/tri.gltf") }), &ctx) else {
+        panic!("refused")
+    };
+    assert_eq!(
+        err.to_string(),
+        "asset `set/tri.gltf` is not a model JStream can draw: buffer 0 (`gone.bin`): asset \
+         `set/gone.bin` could not be read: no file is there (it may have been moved, renamed \
+         or deleted). A .gltf's .bin and image files must be beside it, at the paths it \
+         names; or export a .glb, which holds them inside it."
+    );
+}
+
+#[test]
+fn a_model_in_another_format_names_the_file_and_the_format() {
+    let temp = folder("fbx");
+    std::fs::write(temp.0.join("set/ship.glb"), b"Kaydara FBX Binary  \0").expect("written");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let Err(err) = create(json!({ "file": file("set/ship.glb") }), &ctx) else {
+        panic!("refused")
+    };
+    let text = err.to_string();
+    assert!(
+        text.starts_with(
+            "asset `set/ship.glb` is not a model JStream can draw: it is an FBX file, not glTF."
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_model_with_parts_it_doesnt_draw_warns() {
+    let temp = folder("warns");
+    write_triangle(&temp.0, "tri.bin");
+    let path = temp.0.join("set/tri.gltf");
+    let mut doc: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
+    doc["cameras"] = json!([{}]);
+    std::fs::write(&path, serde_json::to_vec(&doc).expect("json")).expect("written");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let source = create(json!({ "file": file("set/tri.gltf") }), &ctx).expect("loads");
+    assert_eq!(
+        source.warning().as_deref(),
+        Some("The file's cameras are not drawn: JStream doesn't read them.")
+    );
+    let shape = create(json!({ "shape": "cube" }), &Context::default()).expect("a cube");
+    assert_eq!(shape.warning(), None);
+}
+
+/// ADR-0268: `object_poses` moves a named object live, its offset in the pixels the
+/// stand-in reports the model in.
+#[test]
+fn an_object_pose_moves_a_named_object_live_in_the_models_pixels() {
+    let temp = folder("poses");
+    write_triangle(&temp.0, "tri.bin");
+    // Name the node, so the triangle is an object.
+    let path = temp.0.join("set/tri.gltf");
+    let mut doc: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
+    doc["nodes"][0]["name"] = json!("Tri");
+    std::fs::write(&path, serde_json::to_vec(&doc).expect("json")).expect("written");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let mut source = create(json!({ "file": file("set/tri.gltf") }), &ctx).expect("loads");
+    let rest = source.model().expect("a model");
+    assert_eq!(rest.model.objects()[0].name, "Tri");
+    let xs = |shown: &crate::ShownModel| -> Vec<f32> {
+        shown.model.primitives()[0]
+            .vertices
+            .iter()
+            .map(|v| v.position[0])
+            .collect()
+    };
+    // Two units wide is 512 px, so 256 px is one unit.
+    let moved = settings(json!({
+        "file": file("set/tri.gltf"),
+        "object_poses": { "Tri": { "offset": [256.0, 0.0, 0.0] } },
+    }));
+    source.update(&moved).expect("live");
+    let posed = source.model().expect("a model");
+    for (a, b) in xs(&rest).iter().zip(xs(&posed)) {
+        assert!((b - a - 1.0).abs() < 1e-5, "{a} -> {b}");
+    }
+    assert_eq!(posed.model.bounds(), rest.model.bounds());
+    // An unknown name moves nothing.
+    let other = settings(json!({
+        "file": file("set/tri.gltf"),
+        "object_poses": { "Nope": { "offset": [256.0, 0.0, 0.0] } },
+    }));
+    source.update(&other).expect("live");
+    assert_eq!(xs(&source.model().expect("a model")), xs(&rest));
+}

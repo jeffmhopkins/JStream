@@ -196,7 +196,7 @@ impl GpuInterop for LinuxGpu {
             })
             .min_by_key(|(r, _)| *r)
             .map(|(_, a)| a)
-            .ok_or(PlatformError::Unsupported {
+            .ok_or_else(|| PlatformError::Unsupported {
                 what: "GPU interop: no Vulkan hardware adapter".into(),
             })?;
         let imports = dma_buf(&adapter);
@@ -208,16 +208,20 @@ impl GpuInterop for LinuxGpu {
         if render_node.is_some() {
             required_features |= wgpu::Features::TEXTURE_FORMAT_NV12;
         }
-        // So the compositor can time effect-pack passes on this device (#349), draw
-        // models with every sample count the adapter can (ADR-0242), and upload a
-        // model's compressed textures as they are (ADR-0269).
+        // So the compositor can time effect-pack passes on this device (#349) and stamp a
+        // frame's spans without a pass (`spans.rs` in jstream-render), draw models with
+        // every sample count the adapter can (ADR-0242), and upload a model's compressed
+        // textures as they are (ADR-0269).
         required_features |= adapter.features()
             & (wgpu::Features::TIMESTAMP_QUERY
+                | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
                 | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                 | wgpu::Features::TEXTURE_COMPRESSION_BC);
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
             required_features,
+            // The engine's one allocator hint, as every device it opens takes (ADR-0272).
+            memory_hints: jstream_platform::memory_hints(),
             ..Default::default()
         }))
         .ok_or_else(|| not_ready("request_device"))?
@@ -234,7 +238,7 @@ impl GpuInterop for LinuxGpu {
         } else {
             (Vec::new(), Vec::new())
         };
-        let raw_queue = raw_queue(&queue).ok_or(PlatformError::Os {
+        let raw_queue = raw_queue(&queue).ok_or_else(|| PlatformError::Os {
             call: "wgpu::Queue::as_hal",
             code: None,
             message: "the queue is not Vulkan".into(),

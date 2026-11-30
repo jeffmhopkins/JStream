@@ -405,9 +405,11 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   `studio.set_rendering` (`invalid_argument` for a `screen_space_steps` that isn't one
   of `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
   `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
-  `MODEL_RESOLUTION_RANGE`, a `min_model_resolution` outside it, or a
-  `model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, or a 3D model limit outside
-  its choices, `RenderFeaturesChange::model_limit_refusal`; it only keeps the switches for `studio.get`, since the
+  `MODEL_RESOLUTION_RANGE`, a `min_model_resolution` outside it, a
+  `model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, an unknown
+  `model_post_antialiasing`, a `model_temporal_history` that isn't one of
+  `TEMPORAL_HISTORY`, or a 3D model limit outside its choices,
+  `RenderFeaturesChange::model_limit_refusal`; it only keeps the switches for `studio.get`, since the
   mock draws nothing), `item.show`,
   `item.hide` and `item.toggle` as the engine applies them (the `item.set_visible`, a
   `rev` and `state.changed`, logged for undo conflicts but no undo step, with no effect
@@ -448,7 +450,11 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   Bold and Regular) whose files don't exist;
 - `source.sizes`, answered with every source and no size, depth or `duration_ms`,
   since the mock makes no frames and plays no files, so it never sends
-  `source.size_changed`;
+  `source.size_changed`; a source `MockEngine::with_load_error` names reports that
+  `error`, so a client's handling of a failed load can be tested;
+- `filter.assets`, answered with the files `MockEngine::with_filter_asset` set (none
+  otherwise: the mock reads no files), so a client's handling of a filter's failed
+  file can be tested;
 - `activity.list`, answered with no entries and the host's clock as `now_ms`: the mock
   keeps no activity log ([ADR-0083](../../docs/adr/0083-activity-log-over-the-protocol.md));
 - the deprecated privacy calls, as from the engine

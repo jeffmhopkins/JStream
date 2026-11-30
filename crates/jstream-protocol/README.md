@@ -83,15 +83,17 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   steps since 0.172, with `SCREEN_SPACE_STEPS`, and its `model_resolution` since 0.178,
   with `MODEL_RESOLUTIONS`, and `min_model_resolution` since 0.194, with
   `MODEL_RESOLUTION_RANGE`, which a fixed `model_resolution` may be since then too, and
-  `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, and the 3D model limits
-  since 0.203, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
-  `MODEL_TEXTURE_SIDES`, and `model_compress_textures` since 0.207),
+  `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, the 3D model limits
+  since 0.207, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
+  `MODEL_TEXTURE_SIDES`, and `model_post_antialiasing` since 0.209, with
+  `PostAntialiasing`, `model_temporal_history` since 0.209, with `TEMPORAL_HISTORY`, and
+  `model_compress_textures` since 0.210),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store`, `ptz.focus`, `item.show`,
   `item.hide`, `item.toggle`, `privacy.set` (deprecated),
   `audio.reset_loudness`, `preview.subscribe`, `preview.unsubscribe`, `preview.show`,
-  `preview.request_keyframe`, `preview.report`,
+  `preview.request_keyframe`, `preview.set_view` (0.208), `preview.report`,
   `pairing.start`, `pairing.answer` (0.193), `device.revoke`, `youtube.sign_in`, `youtube.sign_out`,
   `youtube.create_broadcast`, `youtube.bind_broadcast`, `youtube.transition_broadcast`,
   `live.set`, `live.cancel`, `plugin.install`, `plugin.grant`, `plugin.enable`, `plugin.uninstall`,
@@ -198,7 +200,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `kind.describe`, `delete.plan` (with its `DeleteTarget`: a scene, a source, a bus, a
   folder or a label),
   `studio.get`, `privacy.get` (deprecated), `device.list`, `agent.approved`, `live.list`, `capture.targets`,
-  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
+  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `filter.assets` (since 0.205, with `FilterAsset` and `AssetLoad`), `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
   `pack.read`, `values.list`, `channel.values` (since 0.169, with `ChannelValueInfo` in `channel.rs`), `label.members` (since 0.100,
   [ADR-0133](../../docs/adr/0133-labels-on-hotkeys-and-timelines.md)) and `profile.get` (`profile.rs`, with `ProfileInfo` and the shapes it
   holds, `StreamProfile`, `ProfileStream`, `MixerProfile`, `ViewProfile` and, since
@@ -303,7 +305,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   (Transitions above).
 - **Events** (`event.rs`): `state.changed`, `output.state_changed`, `studio.changed`
   (program, preview and the transition a switch started), `privacy.changed` (deprecated),
-  `source.size_changed`, `events.dropped`,
+  `source.size_changed`, `filter.assets_changed` (with `FilterAsset`), `events.dropped`,
   `stats.tick` (with `DropCounts`, `EngineLoad`, `ChainCost` and each running output's
   `OutputStatsInfo` and `OutputHealth`), `meters.tick`,
   `youtube.status_changed`, `youtube.health_changed`,
@@ -347,7 +349,9 @@ covers = ["crates/jstream-protocol/src/error.rs", "crates/jstream-protocol/src/i
   form with a message.
 - **IDs and versions** (`id.rs`, `version.rs`): opaque string IDs (`BusId::master()` is
   the one fixed ID, `master`; a `GestureId`, a `TimelineId` and a `ShowId` are chosen by the client), `Rev`, and
-  `PROTOCOL_VERSION`.
+  `PROTOCOL_VERSION`. An ID's text is shared (`Arc<str>`), so a clone costs a reference
+  count and no allocation: the engine builds lookup keys from IDs many times a frame. Its
+  wire form is the plain string, serialized by hand rather than by serde's `rc` feature.
 - **Numbers** (`finite.rs`): `Finite32`, the only float type on the wire, which rejects
   NaN, infinity and out-of-range numbers at construction and deserialization. Computed
   results (`CanvasPoint`, `ContentRect`, `LegacyQuad`) use plain `f32`.
@@ -413,12 +417,29 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.207 because the 3D rendering settings carry whether a 3D model's
+`PROTOCOL_VERSION` is 0.210 because the 3D rendering settings carry whether a 3D model's
 textures are block compressed as its file loads (`model_compress_textures`, on by default,
-[ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)); 0.203 because the 3D rendering settings (`studio.set_rendering`,
+[ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)); 0.209 because the rendering switches gain `model_post_antialiasing`,
+a post-process anti-aliasing pass over 3D models (`off`, `fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
+or `temporal`, temporal anti-aliasing of the shared 3D pass), and `model_temporal_history`,
+how much of the frames before the temporal pass keeps (`TEMPORAL_HISTORY`,
+[ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)); 0.208 because `preview.set_view` shows a preview stream's 3D scene
+through an editor's view in place of the scene's camera, for that stream alone
+([Binary streams](#binary-streams),
+[ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)); 0.207 because the 3D rendering settings (`studio.set_rendering`,
 `studio.get`'s `rendering`) carry the limits a 3D model loaded from a file is held to:
 `model_max_mib`, `model_max_triangles`, `model_max_textures` and `model_max_texture_side`,
-each one of a few choices, defaulting to the limits that were fixed before; 0.201 because `output.status` names the file a recording
+each one of a few choices, defaulting to the limits that were fixed before; 0.206 because a `model` source's `object_poses` setting, of the new
+parameter type `object_poses` (`ParamType::ObjectPoses`), moves and turns each of the
+model's named objects on its own: an offset in the model's pixels and three angles about
+the object's centre, per name ([Kinds](#kinds),
+[ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)); 0.205 because a file a video filter reads (a LUT, a mask) reports
+how its load went (`filter.assets` and `filter.assets_changed`, each a `FilterAsset` with
+its `state` and, when it failed, `error`), and `pack.list` says why a pack failed to load
+(`PackInfo`'s `error`); 0.202 because `source.sizes` and `source.size_changed` say why a
+source failed to start (`SourceSize`'s `error`) and what of its file it doesn't show
+(`warning`), so a file that fails to load is never only a log line; 0.201 because
+`output.status` names the file a recording
 output writes while it runs (`recording_file`) and, for a `record` output, the engine's
 own recordings folder (`recordings_folder`), and `output.state_changed` names the file
 when a recording goes `active` ([Outputs](#outputs)); 0.200 because a `record` output can name a folder (`folder`) that
@@ -1263,7 +1284,15 @@ never a type per kind.
   `{"color", "brightness", "blink_hz"}`, each optional: `color` a `#rrggbb` or
   `LOOK_CELL_COLOR` (`"cell"`, the cell's own colour), `brightness` 0 to 1 and `blink_hz`
   0 to `MAX_BLINK_HZ`, any other field refused; `LOOK_ABSENT` (`"absent"`) names the look
-  of a cell the data doesn't have, for the `grid` kind's cells), a
+  of a cell the data doesn't have, for the `grid` kind's cells; `object_poses`, since
+  0.206: an object of at most `MAX_OBJECT_POSES` entries, each an object's name as
+  `source.sizes` lists a model's `objects` (1 to `MAX_OBJECT_NAME` bytes) set to a pose,
+  `{"offset": [x, y, z], "rotation": [x, y, z]}`, each optional for zeros: `offset` in the
+  model's own space and the pixels its size and depth are reported in, each within
+  ±`MAX_OBJECT_OFFSET`, and `rotation` degrees about the object's centre, about z, then
+  y, then x as an item's angles turn it, each within ±`MAX_OBJECT_ROTATION`, any other
+  field refused; a name the model lacks is kept and moves nothing, for the `model`
+  kind's objects), a
   `default`, a `label`, an
   optional `description`, an optional `warning` (since 0.93: one line a client shows
   beside the control, not only in a tooltip, saying what the setting gives away), the UI
@@ -1302,7 +1331,11 @@ never a type per kind.
   `absolute`, and `CON.png` and `media/nul` under `collection` or `app` (joined to the
   root folder, they still open the device), while `CONSOLE.png` or `COM10.png` is not.
   Earlier components may use these names: Win32 fails to open such a path, and elsewhere
-  they are ordinary folders. An asset that doesn't exist yet is accepted. A value that
+  they are ordinary folders. An asset whose extension isn't in its parameter's `accept`
+  is refused naming the file, its extension and what the setting takes (`` `ship.fbx`
+  is a .fbx file, which this setting doesn't read: it takes .glb or .gltf files ``). An
+  asset that doesn't exist yet is accepted: whether its file loads is runtime state,
+  which `source.sizes`' `error` reports. A value that
   isn't the reference a parameter takes (a bare path or id string, or another kind's
   reference) is refused with a reason that shows the reference's shape, such as
   `{"type": "asset", "root": "absolute", "path": "/path/to/file.png"}` (#1021).
@@ -2027,11 +2060,12 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   floor_reflections?, reflection_probes?, max_probe_resolution?,
   screen_space_reflections?, screen_space_steps?, model_resolution?,
   min_model_resolution?, model_antialiasing?, model_max_mib?, model_max_triangles?,
-  model_max_textures?, model_max_texture_side?, model_compress_textures?}` (0.147, the
-  four `model_max_` since 0.203, `model_compress_textures` since 0.207,
+  model_max_textures?, model_max_texture_side?, model_post_antialiasing?,
+  model_temporal_history?, model_compress_textures?}` (0.147, the four `model_max_` since
+  0.207, `model_compress_textures` since 0.210,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
-  `model_antialiasing` since 0.196, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
+  `model_antialiasing` since 0.196, `model_post_antialiasing` and `model_temporal_history` since 0.209, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 1) sets the 3D rendering switches (`RenderFeatures`): each one it names takes
   its value, and the rest keep theirs (`RenderFeaturesChange`). A switch that is off
   draws its effect in no scene, whatever a light (`shadows`) or a scene filter
@@ -2081,7 +2115,19 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   memory, which is what `model_max_mib` then counts; off keeps them as straight RGBA8. A
   GPU that samples no BC texture is given them decoded either way.
   A change to any of them loads every model source's file again under the new limits. Any other value is
-  `invalid_argument` on its field (`RenderFeaturesChange::model_limit_refusal`). All are on
+  `invalid_argument` on its field (`RenderFeaturesChange::model_limit_refusal`).
+  `model_post_antialiasing` is a full-screen pass that smooths 3D models after they are
+  drawn, on top of their samples or in place of them: `off` (the default), `fxaa`
+  (`PostAntialiasing`,
+  [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)) or
+  `temporal`: the scene's shared 3D pass drawn with one jittered sample and blended
+  along each model's motion into the frames before, a model in its own layer keeping its
+  samples ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
+  A value this server doesn't know parses as an unknown pass, which `studio.set_rendering`
+  refuses as `invalid_argument` on `model_post_antialiasing`. `model_temporal_history` is
+  how much of each frame `temporal` takes from the frames before: 70, 80, 90 (the
+  default) or 95 percent (`TEMPORAL_HISTORY`), and any other is `invalid_argument` on
+  `model_temporal_history`. All are on
   until set but `screen_space_reflections`, which is off (`RenderFeatures::DEFAULT`,
   [ADR-0185](../../docs/adr/0185-how-reflections-landed-off-by-default.md)). An application setting, like
   `studio.set_warm`: no `rev`, never undone, no event, whatever collection is open, and
@@ -2090,8 +2136,9 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   reads as on (`screen_space_reflections` as off), a cap it leaves out as 512, steps it
   leaves out as 16, a `model_resolution` it leaves out as 0, a
   `min_model_resolution` it leaves out as 50, a `model_antialiasing` it leaves out
-  as 4, a `model_max_` limit it leaves out as its default, and a
-  `model_compress_textures` it leaves out as on.
+  as 4, a `model_max_` limit it leaves out as its default, a `model_compress_textures` it
+  leaves out as on, a `model_post_antialiasing` it leaves out as `off`, and a
+  `model_temporal_history` it leaves out as 90.
 
 An `Easing` is `ease_in_out`, `ease_out`, `linear` or `spring`, and since 0.99
 ([ADR-0129](../../docs/adr/0129-keyframe-timing-and-more-easings.md)) `ease_in` (cubic),
@@ -2435,7 +2482,27 @@ Queries read and never change `rev`. Those that read the collection state carry 
   more named objects also lists them, as `objects` (`ModelObject`: its glTF node's name,
   else its mesh's, and its box as `min` and `max` fractions 0 to 1 of the model's own
   box, x right, y down, z toward the viewer as `depth` is), up to 256 in file order, so
-  an editor can list a model's parts and outline one. Omitted when it has none.
+  an editor can list a model's parts and outline one. Omitted when it has none. Since
+  0.202 a source whose last start failed reports why as `error`, a sentence for a person
+  that names the file and says what is wrong with it and what to do: missing, in a
+  format its kind doesn't read (a 3D model in FBX, OBJ or Blender's format names that
+  format and the glTF 2.0 the model source reads), corrupt or cut short, or past a limit
+  (the value and the limit both given). It shows nothing until a change of its settings
+  starts it again. A running source that shows nothing now reports why as `error` the
+  same way: a web page that didn't load (its host not found, the connection refused, a
+  certificate not trusted, an HTTP status of 400 or more), until it loads, or a video
+  that stopped decoding partway. A source that shows its file only in part (a model whose
+  cameras or lights JStream doesn't read) reports what it leaves out as `warning`. Both
+  are omitted when there is nothing to say, and `warning` while `error` is given.
+- `filter.assets` (since 0.205): every file the collection's video filters read (an
+  `apply_lut`'s table, a mask's image), on or off, as `FilterAsset`s ordered by path,
+  then root: its `root` and `path` as the filter's setting holds them, its `state`
+  (`loading`, `loaded` or `failed`) and, when it failed, `error`, a sentence for a
+  person that names the file and says what is wrong with it and, for a LUT, what a LUT
+  filter reads (a 3D `.cube` text file or a tiled PNG table). Filters that name the
+  same file for the same use share it, so it is listed once. A filter whose file
+  failed passes its input through until its setting changes. Runtime state, so no
+  `rev`; `filter.assets_changed` announces every change.
 - `activity.list {after_seq?, limit?}`: the engine's recent activity, newest first
   ([ADR-0083](../../docs/adr/0083-activity-log-over-the-protocol.md)): one
   `ActivityEntry` for each batch, undo, redo and action the audit log records (not
@@ -2810,7 +2877,7 @@ After `welcome`, the server pushes every event to every client.
 - `privacy.changed {on, client_id, request_id?}`: deprecated
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)), removed in
   1.0. JStream has no privacy screen, so the engine never sends it. Added in 0.33.
-- `source.size_changed {source_id, size?, depth?, duration_ms?, objects?}` says a source's size changed: it became
+- `source.size_changed {source_id, size?, depth?, duration_ms?, objects?, error?, warning?}` says a source's size changed: it became
   known (the first frame), changed, or became unknown (`size` omitted: the source
   stopped, failed or was deleted; a deletion's comes after its `state.changed`). The
   size is the one `source.sizes` reports, which a client reads once and then follows
@@ -2819,7 +2886,11 @@ After `welcome`, the server pushes every event to every client.
   `depth`, as `source.sizes` reports it, since 0.157; `duration_ms`, likewise, since
   0.177: a length becoming known (once a play reaches the end of a file whose container
   didn't say) is a change too, even when the size stays the same; `objects`, as
-  `source.sizes` reports them, since 0.198.
+  `source.sizes` reports them, since 0.198; `error` and `warning`, likewise, since
+  0.202: a source failing to start, or starting again after a failure, is a change too.
+- `filter.assets_changed {assets}` (since 0.205) says a file a video filter reads
+  started or finished loading, failed, or is no longer read by any filter: every such
+  file, as `filter.assets` would answer now. Runtime state, so no `rev`.
 - `events.dropped {count}` says that `count` of this connection's events were dropped
   because the client read too slowly. A WebSocket server keeps a bounded event buffer
   per connection; when it overflows, it drops the queued events and sends this one
@@ -3205,7 +3276,10 @@ actions and queries, not edits: undo doesn't reach the disk, and there is no `re
   `not_found` with `EntityKind::Pack`.
 - **`pack.list`** answers each pack's `PackInfo`: its `id`, `folder`, `kinds` while it
   loads, `loaded`, and `written_by`, the client name of the last `pack.write` of that
-  pack ID (omitted when it gave none).
+  pack ID (omitted when it gave none). Since 0.205 a pack whose latest load failed
+  says why as `error` (its file and line, paths relative to the packs folder);
+  `loaded` stays true beside it while the last good version still runs. A folder whose
+  `effect.toml` can't be read for its pack ID is listed by its folder name.
 - **`pack.read {pack, path?}`** answers `PackFileInfo`s: each file's `path`, `size` and
   BLAKE3 `digest`, the `text` of text files (up to 3 MiB of text in all; a text file
   over that read by `path` is `too_large`), and with `path` an image's `base64`.
@@ -3340,7 +3414,10 @@ after 1.0:
   counts as a minor bump is part of open question 8. A `record` output's `folder`
   (0.200, ADR-0262) is an added field, so a client older than 0.200 parses the output
   and reads its folder as a file's path; it never sends `folder`, so what it creates
-  still records to one file. 0.13 adds the `EntityKind` value
+  still records to one file. `model_post_antialiasing` and `model_temporal_history` (0.209,
+  ADR-0265, ADR-0266) are added fields that an older client ignores, and
+  `PostAntialiasing` parses a value it doesn't know as an unknown pass, so a later pass
+  doesn't break a 0.209 client's `studio.get`. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,
@@ -3973,6 +4050,20 @@ the JSON text messages of the same connection (0.20,
   a client whose decoder fell behind and dropped pictures resumes from it at once
   rather than at the stream's next regular keyframe, up to 2 s later. It succeeds for a
   channel that isn't open, and the activity log doesn't record it.
+- **Editor views.** `preview.set_view {channel, view?}` (0.208,
+  [ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md))
+  shows an open scene stream's 3D scene through `view`, a `SceneCamera`, in place of
+  the scene's own camera: what an editor's viewport shows while it looks around the
+  scene, apart from the camera the scene is seen through on program. The view is drawn
+  as it is: no camera motion, follow camera, live aim, 3D group, Move or autofocus moves
+  it, while the scene's own camera, wherever else it is drawn, goes on moving. Only that
+  stream changes: the program, outputs, other streams of the scene and
+  `scene.drawn_camera` are untouched, and nothing is stored, undone or logged. Omitted
+  `view` goes back to the scene's camera; `preview.show` to another picture drops the
+  view; a 2D scene keeps it but is drawn as it is, through no camera; a scene nested in
+  the shown one draws through its own camera. A channel not open, or a stream of the
+  program or of a source, fails with `invalid_argument` naming `channel`, and a camera
+  `scene.set_camera` would refuse names `view`.
 - **Draft sources.** A `source` stream (`PreviewDraft {kind, settings?}`, 0.49) shows a
   source the collection doesn't hold, alone, as an item covering the canvas would show
   it and with no filters: what a `display`, `window` or `webcam` source with those

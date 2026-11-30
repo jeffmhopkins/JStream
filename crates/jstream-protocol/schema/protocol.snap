@@ -410,6 +410,37 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Shows the scene one of this session's open preview streams of a 3D scene shows\nthrough `view`, an editor's view of it (since 0.208, ADR-0267), in place of the\nscene's camera, and with nothing moving it: no camera motion, follow camera, live\naim, 3D group, Move or autofocus. Only that stream's pictures change: the program,\nevery output, every other stream of the scene and `scene.drawn_camera` still show\nthe scene's own camera, and nothing is stored or undone. A scene nested in it is\ndrawn through its own camera. Omitted `view` shows the scene through its own\ncamera again. The view lasts until `preview.show` moves the stream to another\npicture, which shows that one through its own camera, and while the scene is 2D it\nis kept but the scene is drawn as it is. Setting the view it has already succeeds\nand changes nothing. Fails with `invalid_argument` on `channel` for a channel this\nsession doesn't have open, or a stream of the program or of a source, and on\n`view` for a camera `scene.set_camera` would refuse.",
+          "properties": {
+            "channel": {
+              "description": "The channel the stream was opened on.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "preview.set_view",
+              "type": "string"
+            },
+            "view": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SceneCamera"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The camera to show the stream's scene through. Omitted for the scene's own."
+            }
+          },
+          "required": [
+            "type",
+            "channel"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Asks one of this session's open preview streams for a keyframe as its next\npicture (since 0.188): a client whose decoder fell behind and dropped pictures\nresumes from it rather than waiting for the stream's next regular keyframe, up to\ntwo seconds later. Succeeds for a channel that is not open.",
           "properties": {
             "channel": {
@@ -636,14 +667,14 @@ source: crates/jstream-protocol/src/fixtures.rs
               ]
             },
             "model_compress_textures": {
-              "description": "Whether a 3D model's textures are block compressed as it loads, or left out to\nkeep it (since 0.207).",
+              "description": "Whether a 3D model's textures are block compressed as it loads, or left out to\nkeep it (since 0.210).",
               "type": [
                 "boolean",
                 "null"
               ]
             },
             "model_max_mib": {
-              "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.203).",
+              "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.207).",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -652,7 +683,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               ]
             },
             "model_max_texture_side": {
-              "description": "The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to\nkeep it (since 0.203).",
+              "description": "The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to\nkeep it (since 0.207).",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -661,7 +692,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               ]
             },
             "model_max_textures": {
-              "description": "The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left\nout to keep it (since 0.203).",
+              "description": "The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left\nout to keep it (since 0.207).",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -670,7 +701,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               ]
             },
             "model_max_triangles": {
-              "description": "The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out\nto keep it (since 0.203).",
+              "description": "The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out\nto keep it (since 0.207).",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -678,8 +709,28 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "model_post_antialiasing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PostAntialiasing"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The post-process anti-aliasing 3D models are smoothed with, or left out to keep\nit (since 0.209)."
+            },
             "model_resolution": {
               "description": "How many pixels 3D models are drawn with, 0 to let the engine choose or a whole\npercentage in [`MODEL_RESOLUTION_RANGE`] (one of [`MODEL_RESOLUTIONS`] until\n0.194), or left out to keep it (since 0.178). `studio.set_rendering` refuses any\nother value.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_temporal_history": {
+              "description": "The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to\nkeep it (since 0.209). `studio.set_rendering` refuses any other.",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -2521,6 +2572,46 @@ source: crates/jstream-protocol/src/fixtures.rs
         "transport"
       ],
       "type": "object"
+    },
+    "AssetLoad": {
+      "description": "How far a file's load has got (since 0.205).",
+      "oneOf": [
+        {
+          "const": "loading",
+          "description": "It is being read.",
+          "type": "string"
+        },
+        {
+          "const": "loaded",
+          "description": "It loaded, and its filters use it.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It failed to load: `error` says why.",
+          "type": "string"
+        }
+      ]
+    },
+    "AssetRoot": {
+      "description": "The folder an asset path is relative to.",
+      "oneOf": [
+        {
+          "const": "collection",
+          "description": "The collection file's folder.",
+          "type": "string"
+        },
+        {
+          "const": "app",
+          "description": "The app's asset folder (inside the portable folder in portable mode).",
+          "type": "string"
+        },
+        {
+          "const": "absolute",
+          "description": "No root: `path` is absolute.",
+          "type": "string"
+        }
+      ]
     },
     "AudienceStatsInfo": {
       "description": "A running `youtube` output's audience, as YouTube last reported it (ADR-0041 §3,\n0.38): what the `youtube.stats` event sends and the `youtube.stats` query lists.\nThe engine reads it at a low fixed rate, about once a minute, while the output runs.\nA count YouTube doesn't report (the owner hides it, or the broadcast has no viewers\nnow or has ended) is omitted.",
@@ -8311,6 +8402,13 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "error": {
+              "description": "Why it shows nothing, as [`SourceSize::error`](crate::SourceSize::error)\nreports it (since 0.202): a source failing to start is a change too.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "objects": {
               "description": "Its objects, as [`SourceSize::objects`](crate::SourceSize::objects) reports\nthem (since 0.198): a model loaded with others is a size change too.",
               "items": {
@@ -8336,11 +8434,39 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type": {
               "const": "source.size_changed",
               "type": "string"
+            },
+            "warning": {
+              "description": "What of its file it doesn't show, as\n[`SourceSize::warning`](crate::SourceSize::warning) reports it (since 0.202).",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "type",
             "source_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A file the collection's video filters read started or finished loading, or\nfailed, or no filter reads it any more (since 0.205): every such file, as\n`filter.assets` would answer now. Runtime state, so it carries no `rev`.",
+          "properties": {
+            "assets": {
+              "description": "Every file a video filter reads, ordered by root and path.",
+              "items": {
+                "$ref": "#/$defs/FilterAsset"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "filter.assets_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "assets"
           ],
           "type": "object"
         },
@@ -9256,6 +9382,36 @@ source: crates/jstream-protocol/src/fixtures.rs
       },
       "required": [
         "event"
+      ],
+      "type": "object"
+    },
+    "FilterAsset": {
+      "description": "One file a video filter reads (a `lut`'s table, a mask's image), as `filter.assets`\nand `filter.assets_changed` report it (since 0.205). Every filter that names the\nsame file shares it, so it is listed once.",
+      "properties": {
+        "error": {
+          "description": "Why it failed to load, for a person to read: the file, what is wrong with it and\nwhat to do. A filter whose file failed passes its input through unchanged.\nOmitted unless `state` is `failed`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Its path, as the filter's setting holds it.",
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/$defs/AssetRoot",
+          "description": "The root its path is relative to, as the filter's setting holds it."
+        },
+        "state": {
+          "$ref": "#/$defs/AssetLoad",
+          "description": "Whether it is still loading, loaded, or failed to load."
+        }
+      },
+      "required": [
+        "root",
+        "path",
+        "state"
       ],
       "type": "object"
     },
@@ -12928,6 +13084,13 @@ source: crates/jstream-protocol/src/fixtures.rs
     "PackInfo": {
       "description": "One pack in the packs folder, as `pack.list` and `pack.write` report it.",
       "properties": {
+        "error": {
+          "description": "Why its latest load failed, for a person to read (since 0.205): its manifest's\nor a shader's error, naming the file (from the packs folder) and the line where it\nhas one. A pack that fails a reload keeps its last good version, so `loaded` can\nbe `true` beside it. Omitted while its latest load succeeded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "folder": {
           "description": "The folder it is in, within the packs folder. A pack written over the protocol is\nin the folder named by its ID; one a person installed may be in another.",
           "type": "string"
@@ -13328,6 +13491,19 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "Where a 3D model's named objects stand within it (since 0.206), so a UI can move\nand turn each one on its own. Its value is an object from an object's name, as\n`source.sizes` lists the model's `objects`, to a pose:\n`{\"offset\": [x, y, z], \"rotation\": [x, y, z]}`. `offset` moves the object in the\nmodel's own space (x right, y down, z toward the viewer), in the pixels\n`source.sizes` reports the model's size and depth in, each at most\n[`MAX_OBJECT_OFFSET`] either way; `rotation` turns it about the centre of its box\nby degrees about z, then y, then x, as an item's `rotation_deg`, `turn_deg` and\n`tilt_deg` turn it (x is its tilt, y its turn, z its roll), each from −360 to 360.\nEither may be omitted for zeros. At most [`MAX_OBJECT_POSES`] entries, each name\n1 to [`MAX_OBJECT_NAME`] bytes. A name the model doesn't have is kept and draws\nnothing. Its default, `{}`, leaves every object where the file puts it.",
+          "properties": {
+            "type": {
+              "const": "object_poses",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -13701,6 +13877,26 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "const": "disabled",
           "description": "It doesn't run, until a person re-enables it (`plugin.enable`).",
+          "type": "string"
+        }
+      ]
+    },
+    "PostAntialiasing": {
+      "description": "A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.209).",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No pass: the models' edges are as their samples leave them.",
+          "type": "string"
+        },
+        {
+          "const": "fxaa",
+          "description": "Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on\na modest GPU. It softens stepped edges, and a little of fine texture with them.",
+          "type": "string"
+        },
+        {
+          "const": "temporal",
+          "description": "Temporal anti-aliasing (ADR-0266, since 0.209): the scene's shared 3D pass drawn\nwith one sample whose position moves a little each frame, blended along each\nmodel's motion into the frames before. The smoothest edges for the least GPU time,\nat the cost of a little softness, and a trace behind fast motion that\n`model_temporal_history` trades against steadiness. A model drawn into its own\nlayer keeps its samples instead.",
           "type": "string"
         }
       ]
@@ -14894,6 +15090,19 @@ source: crates/jstream-protocol/src/fixtures.rs
           "properties": {
             "type": {
               "const": "source.sizes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every file the collection's video filters read, such as a LUT or a mask image,\nand whether it loaded (since 0.205): runtime state, so the result carries no\n`rev`. `filter.assets_changed` reports each change after this.",
+          "properties": {
+            "type": {
+              "const": "filter.assets",
               "type": "string"
             }
           },
@@ -16551,6 +16760,27 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "The result of `filter.assets` (since 0.205). Runtime state, so it carries no\n`rev`.",
+          "properties": {
+            "assets": {
+              "description": "Every file a video filter of the collection reads, ordered by root and path.",
+              "items": {
+                "$ref": "#/$defs/FilterAsset"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "filter.assets",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "assets"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The result of `capture.targets`.",
           "properties": {
             "targets": {
@@ -17388,40 +17618,52 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         "model_compress_textures": {
           "default": true,
-          "description": "Whether a 3D model's textures are block compressed as its file is loaded (since\n0.207, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as\nBC5, a quarter to an eighth of the memory, which is what\n[`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,\nevery texel as the file has it, at up to eight times the memory. A GPU that\nsamples no BC texture is given them decoded either way. Absent means `true`.",
+          "description": "Whether a 3D model's textures are block compressed as its file is loaded (since\n0.210, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as\nBC5, a quarter to an eighth of the memory, which is what\n[`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,\nevery texel as the file has it, at up to eight times the memory. A GPU that\nsamples no BC texture is given them decoded either way. Absent means `true`.",
           "type": "boolean"
         },
         "model_max_mib": {
           "default": 512,
-          "description": "The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex\nand index data and its textures with their mips (since 0.203). One of\n[`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model whose\ntextures take it past this loads with its largest textures halved until it fits;\none past it without them, or past the triangle or texture count, doesn't load, and\nits source says which.",
+          "description": "The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex\nand index data and its textures with their mips (since 0.207). One of\n[`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model whose\ntextures take it past this loads with its largest textures halved until it fits;\none past it without them, or past the triangle or texture count, doesn't load, and\nits source says which.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "model_max_texture_side": {
           "default": 4096,
-          "description": "The longest side, in texels, a 3D model's texture keeps, one of\n[`MODEL_TEXTURE_SIDES`] (since 0.203): a longer one is halved until it fits, and a\nsource's own `texture_size` may keep it smaller. A GPU that can't hold a side\nthis long draws it smaller.",
+          "description": "The longest side, in texels, a 3D model's texture keeps, one of\n[`MODEL_TEXTURE_SIDES`] (since 0.207): a longer one is halved until it fits, and a\nsource's own `texture_size` may keep it smaller. A GPU that can't hold a side\nthis long draws it smaller.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "model_max_textures": {
           "default": 64,
-          "description": "The most textures a 3D model loaded from a file may have, one of\n[`MODEL_TEXTURE_COUNTS`] (since 0.203).",
+          "description": "The most textures a 3D model loaded from a file may have, one of\n[`MODEL_TEXTURE_COUNTS`] (since 0.207).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "model_max_triangles": {
           "default": 2000000,
-          "description": "The most triangles a 3D model loaded from a file may have, one of\n[`MODEL_TRIANGLES`] (since 0.203).",
+          "description": "The most triangles a 3D model loaded from a file may have, one of\n[`MODEL_TRIANGLES`] (since 0.207).",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
+        "model_post_antialiasing": {
+          "$ref": "#/$defs/PostAntialiasing",
+          "default": "off",
+          "description": "The post-process anti-aliasing 3D models are smoothed with after they are drawn\n(ADR-0265, since 0.209), on top of `model_antialiasing` or in place of it: a\nfull-screen pass that finds edges by contrast and blends across them. `off`, the\ndefault, adds no pass."
+        },
         "model_resolution": {
           "default": 0,
           "description": "How many pixels 3D models are drawn with, as a percentage of their canvas's width\nand of its height (ADR-0197, since 0.178): 0, the default, lets the engine choose,\nlowering it through [`MODEL_RESOLUTIONS`] while the GPU is short of time; 100\nalways draws them whole; a smaller one always draws them at that size. Until\n0.194 a fixed size was one of [`MODEL_RESOLUTIONS`]; since, it is any whole\npercentage in [`MODEL_RESOLUTION_RANGE`].",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_temporal_history": {
+          "default": 90,
+          "description": "How much of each frame the `temporal` pass takes from the frames before, a\npercentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.209): more is smoother\nand steadier, less ghosts less behind fast motion. 90, the default, is what a file\nor client that leaves it out reads as.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -18727,6 +18969,13 @@ source: crates/jstream-protocol/src/fixtures.rs
             "null"
           ]
         },
+        "error": {
+          "description": "Why it shows nothing, for a source whose last start failed (since 0.202): its\nfile is missing, in a format its kind doesn't read, corrupt, or past a limit,\nsaid for a person to read, naming the file. A source that fails shows nothing\nuntil a change of its settings starts it again. A running source that shows\nnothing now says why the same way (a web page that didn't load, until it loads; a\nvideo that stopped decoding). Omitted while it hasn't failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "objects": {
           "description": "The named objects of a 3D model, in the order its file draws them (since 0.198):\neach node, or a mesh with no node name, and the box around it, at most 256.\nOmitted for every other source, a model with no names, and while `size` is.",
           "items": {
@@ -18748,6 +18997,13 @@ source: crates/jstream-protocol/src/fixtures.rs
         "source_id": {
           "$ref": "#/$defs/SourceId",
           "description": "The source."
+        },
+        "warning": {
+          "description": "What of its file it loaded but doesn't show (since 0.202), such as a 3D\nmodel's parts that JStream doesn't read, said for a person to read. Omitted when\nit shows the whole file, and while `error` is given.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -21166,5 +21422,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.207"
+  "title": "JStream protocol 0.210"
 }

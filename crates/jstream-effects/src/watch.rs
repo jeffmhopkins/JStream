@@ -60,6 +60,9 @@ struct Folder {
     watched: Vec<PathBuf>,
     stamp: Stamp,
     pack: Option<Pack>,
+    /// Why its latest load failed, with the root folder's path taken off, while it
+    /// failed: [`PackWatcher::error`].
+    error: Option<String>,
 }
 
 /// Watches `root`, a folder of pack folders, for packs to load, reload and drop.
@@ -170,6 +173,7 @@ impl PackWatcher {
             watched: Vec::new(),
             stamp: Vec::new(),
             pack: None,
+            error: None,
         });
         folder.watched = watched;
         folder.stamp = now;
@@ -187,10 +191,12 @@ impl PackWatcher {
                     .as_ref()
                     .is_some_and(|old| old.id() != pack.id());
                 folder.pack = Some(pack);
+                folder.error = None;
                 released
             }
             Err(error) => {
                 tracing::warn!(%error, "effect pack not loaded");
+                folder.error = Some(within(&self.root, &error.to_string()));
                 changes.errors.push(error);
                 false
             }
@@ -204,6 +210,13 @@ impl PackWatcher {
         if let Some(folder) = self.folders.get_mut(dir) {
             folder.stamp.clear();
         }
+    }
+
+    /// Why the pack in folder `dir` failed its latest load, while it failed: the error's
+    /// text with paths shown from the root folder, so it names no host path. A pack that
+    /// failed a reload keeps its last good version, so it can be loaded and have one.
+    pub fn error(&self, dir: &Path) -> Option<&str> {
+        self.folders.get(dir)?.error.as_deref()
     }
 
     /// The packs loaded now, by folder.
@@ -351,4 +364,12 @@ fn diff(old: Option<&Pack>, new: Option<&Pack>, out: &mut Vec<KindChange>) {
     for id in old.keys().filter(|id| !new.contains_key(*id)) {
         out.push(KindChange::Removed(id.clone()));
     }
+}
+
+/// `text` with `root`'s path, and the separator after it, taken off wherever it names a
+/// file below it.
+fn within(root: &Path, text: &str) -> String {
+    let root = root.display().to_string();
+    text.replace(&format!("{root}/"), "")
+        .replace(&format!("{root}\\"), "")
 }

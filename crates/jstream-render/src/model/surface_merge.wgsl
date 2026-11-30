@@ -48,3 +48,18 @@ fn fs(in: VsOut) -> Merged {
     out.depth = normal.w / (1.0 + normal.w);
     return out;
 }
+
+// The buffer's own depth, from what a shared scene pass wrote into it as it shaded its
+// models (ADR-0263): each texel's 1 / w, squeezed as `fs` squeezes it, so a model merged
+// or drawn into the buffer afterwards is kept only where it is nearer. The pass binds the
+// buffer itself and has no colour target.
+@fragment
+fn fs_depth(in: VsOut) -> @builtin(frag_depth) f32 {
+    let size = vec2<i32>(textureDimensions(normal_layer));
+    let texel = clamp(vec2<i32>(in.uv * vec2<f32>(size)), vec2<i32>(0), size - vec2<i32>(1));
+    let normal = textureLoad(normal_layer, texel, 0);
+    if normal.w <= 0.0 {
+        discard;
+    }
+    return normal.w / (1.0 + normal.w);
+}

@@ -2903,6 +2903,7 @@ impl<'a> Planner<'a, '_> {
             supplied,
             moves: None,
             family,
+            scene: id.clone(),
             anchor: groups::anchor_of(self.state, scene),
             glide,
         })
@@ -4548,14 +4549,135 @@ pub(crate) enum GpuKey {
     /// One of the six square faces a scene's probe captures, before they are resampled
     /// into its [`GpuKey::ProbeMap`].
     ProbeFace(SceneId, u8),
-    /// A model item drawn through a probe's face camera, for that face.
-    ProbeModel(SceneId, ItemId),
     /// A 3D model item's own view depth, through its scene's camera (ADR-0107 decision
     /// 7): what the scene's pass tests the items after it against.
     ModelDepth(SceneId, ItemId),
 }
 
 /// A shadow map drawn for a scene in this run of the chains (ADR-0151 decision 3).
+impl GpuKey {
+    /// The names of the kinds [`Self::kind`] numbers, for the GPU memory log, and last
+    /// the slot retired images count under.
+    pub(crate) const KINDS: [&'static str; 24] = [
+        "frame",
+        "capture",
+        "layer",
+        "program",
+        "under_show",
+        "filtered",
+        "chain",
+        "composite",
+        "item_box",
+        "mixed",
+        "view_depth",
+        "shadow_map",
+        "reflection",
+        "reflection_depth",
+        "surface",
+        "model_surface",
+        "reflected_model",
+        "unlit_box",
+        "sky",
+        "sky_leaving",
+        "probe_map",
+        "probe_face",
+        "model_depth",
+        "retired",
+    ];
+
+    /// The slot of [`Self::KINDS`] that retired images count under.
+    pub(crate) const RETIRED: usize = 23;
+
+    /// Which of [`Self::KINDS`] this key is.
+    pub(crate) fn kind(&self) -> usize {
+        match self {
+            Self::Frame(_) => 0,
+            Self::Capture(_) => 1,
+            Self::Layer(..) => 2,
+            Self::Program => 3,
+            Self::UnderShow => 4,
+            Self::Filtered(_) => 5,
+            Self::Chain(..) => 6,
+            Self::Composite(_) => 7,
+            Self::ItemBox(..) => 8,
+            Self::Mixed(_) => 9,
+            Self::ViewDepth(_) => 10,
+            Self::ShadowMap(..) => 11,
+            Self::Reflection(_) => 12,
+            Self::ReflectionDepth(_) => 13,
+            Self::Surface(..) => 14,
+            Self::ModelSurface(..) => 15,
+            Self::ReflectedModel(..) => 16,
+            Self::UnlitBox(..) => 17,
+            Self::Sky(_) => 18,
+            Self::SkyLeaving(_) => 19,
+            Self::ProbeMap(..) => 20,
+            Self::ProbeFace(..) => 21,
+            Self::ModelDepth(..) => 22,
+        }
+    }
+}
+
+/// What the stage's cache and chains hold, by kind, in MiB, for the GPU memory log:
+/// written as `kind=textures+attached` for each kind that holds any.
+pub(crate) struct HeldBreakdown {
+    pub(crate) textures: [u64; GpuKey::KINDS.len()],
+    pub(crate) attached: [u64; GpuKey::KINDS.len()],
+}
+
+impl HeldBreakdown {
+    pub(crate) fn of(cache: &ResourceCache<GpuKey>) -> Self {
+        let mut held = Self {
+            textures: [0; GpuKey::KINDS.len()],
+            attached: [0; GpuKey::KINDS.len()],
+        };
+        cache.bytes_by(
+            GpuKey::kind,
+            GpuKey::RETIRED,
+            &mut held.textures,
+            &mut held.attached,
+        );
+        held
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_held_breakdown_names_only_the_kinds_that_hold_memory() {
+    let mut held = HeldBreakdown {
+        textures: [0; GpuKey::KINDS.len()],
+        attached: [0; GpuKey::KINDS.len()],
+    };
+    held.textures[GpuKey::Program.kind()] = 16 << 20;
+    held.textures[GpuKey::RETIRED] = 3 << 20;
+    held.attached[GpuKey::Sky(SceneId::new("s")).kind()] = 5 << 20;
+    assert_eq!(held.to_string(), "program=16+0 sky=0+5 retired=3+0");
+    assert_eq!(
+        GpuKey::KINDS[GpuKey::ModelDepth(SceneId::new("s"), ItemId::new("i")).kind()],
+        "model_depth"
+    );
+}
+
+impl std::fmt::Display for HeldBreakdown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut first = true;
+        for (name, (textures, attached)) in GpuKey::KINDS
+            .iter()
+            .zip(self.textures.iter().zip(&self.attached))
+        {
+            if *textures == 0 && *attached == 0 {
+                continue;
+            }
+            if !first {
+                f.write_str(" ")?;
+            }
+            first = false;
+            write!(f, "{name}={}+{}", textures >> 20, attached >> 20)?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DrawnShadow {
     /// Which of the scene's lights, as [`scene_lights`] lists them, casts it.
@@ -4788,6 +4910,8 @@ struct PassCamera {
     moves: Option<Arc<CameraMoves>>,
     /// Its scene family: whose live aim turns it (ADR-0152).
     family: SceneId,
+    /// The scene whose pass it is, which an editor's view names (ADR-0267).
+    scene: SceneId,
     /// The 3D group its family's camera rides with (ADR-0164 §5): its numbers are in
     /// that group's space, placed through the group item as each frame is drawn.
     /// `None` for a camera in the scene's own space.
@@ -5590,7 +5714,7 @@ fn placement(placement: &GraphPlacement) -> Placement {
 /// shows only where that keyframe draws the item. Where a keyframe draws the item and
 /// holds no live value of a field, the item's own live value shows if the keyframe
 /// doesn't override that field, since the field follows the parent there (ADR-0049 §1).
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct LiveParams {
     items: BTreeMap<ItemId, LiveItem>,
     /// Live cameras (ADR-0094), by the scene whose `scene.set_camera` set them: `None`
@@ -5604,6 +5728,10 @@ pub(crate) struct LiveParams {
     /// `scene.drive_camera` and `scene.aim_camera` gave its camera, drawn on top of the
     /// camera and its moves. A family without one draws its camera as it is.
     aims: BTreeMap<SceneId, crate::aim::Aim>,
+    /// An editor's view of one scene (`preview.set_view`, ADR-0267): that scene's pass
+    /// is drawn through this camera as it is, nothing moving it. Only the preview
+    /// thread sets it, on its own copy, for the one stream that shows the view.
+    view: Option<(SceneId, SceneCamera)>,
 }
 
 /// One item's live values: its own, and those addressed to each keyframe scene.
@@ -5732,7 +5860,37 @@ impl LiveParams {
             cameras,
             zooms: BTreeMap::new(),
             aims: BTreeMap::new(),
+            view: None,
         }
+    }
+
+    /// These values with `scene` drawn through the editor's view `camera`
+    /// (ADR-0267), for one preview stream's pictures.
+    pub(crate) fn with_view(&self, scene: SceneId, camera: SceneCamera) -> Self {
+        Self {
+            view: Some((scene, camera)),
+            ..self.clone()
+        }
+    }
+
+    /// The editor's view these values draw, with the scene it is of, for tests.
+    #[cfg(test)]
+    pub(crate) fn view(&self) -> Option<&(SceneId, SceneCamera)> {
+        self.view.as_ref()
+    }
+
+    /// The editor's view `planned`'s scene is drawn through, if it has one.
+    fn view_of(&self, planned: Option<&PassCamera>) -> Option<SceneCamera> {
+        match (&self.view, planned) {
+            (Some((scene, camera)), Some(planned)) if *scene == planned.scene => Some(*camera),
+            _ => None,
+        }
+    }
+
+    /// Whether `pass` is drawn through an editor's view: its camera isn't the scene's,
+    /// so `scene.drawn_camera` doesn't note it.
+    fn views(&self, pass: &Pass) -> bool {
+        self.view_of(pass.camera.as_ref()).is_some()
     }
 
     /// With `zooms` as the zoom steps asked for each scene family's follow camera.
@@ -6386,6 +6544,7 @@ fn prime(shot: &Shot, at: MediaTime, compositor: &mut Compositor) {
         // At the samples its models will draw with, so the multisampled pipelines are
         // made too though no model has loaded yet.
         compositor.set_model_antialiasing(shot.features.model_antialiasing);
+        compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
         compositor.warm_3d();
     }
     let Ok(canvas) = shot.canvas() else { return };
@@ -6942,6 +7101,7 @@ pub(crate) fn compose_metered(
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
     // for (ADR-0242), and one while the GPU is short of time (`Chains::economy`).
+    compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
     compositor.set_model_antialiasing(if chains.economy {
         1
     } else {
@@ -7297,7 +7457,9 @@ pub(crate) fn compose_metered(
                 (at, canvas),
                 (live, captures),
             );
-            meter.drew_camera(&pass.scene, camera);
+            if !live.views(pass) {
+                meter.drew_camera(&pass.scene, camera);
+            }
             under_sky(&mut items, (cache, chains), pass, canvas, camera);
             // A layer with fewer pixels than the canvas, for a nested scene shown small
             // (ADR-0249), is drawn at its own size.
@@ -7374,7 +7536,9 @@ pub(crate) fn compose_metered(
                     (at, canvas),
                     (live, captures),
                 );
-                meter.drew_camera(&root.scene, camera);
+                if !live.views(root) {
+                    meter.drew_camera(&root.scene, camera);
+                }
                 under_sky(&mut items, (cache, chains), root, canvas, camera);
                 (root.background, Some(root), camera)
             }
@@ -7405,7 +7569,9 @@ pub(crate) fn compose_metered(
                 (at, canvas),
                 (live, captures),
             );
-            meter.drew_camera(&show_root.scene, camera);
+            if !live.views(show_root) {
+                meter.drew_camera(&show_root.scene, camera);
+            }
             under_sky(&mut over, (cache, chains), show_root, canvas, camera);
             items.clear();
             items.push(fitted(under, canvas, canvas));
@@ -7430,7 +7596,7 @@ pub(crate) fn compose_metered(
                 meter.composite(took);
             }
             // Only a pass whose models share one depth needs a layer of its own to draw
-            // them into first (ADR-0259). Every other frame the size of the canvas is
+            // them into first (ADR-0263). Every other frame the size of the canvas is
             // composited straight to the output.
             None if direct
                 && drawn_pass.is_none_or(|pass| !scene_shares(shot, &pass.scene, drawn_camera)) =>
@@ -7671,7 +7837,9 @@ fn run_chains(
                     (at, canvas),
                     (live, captures),
                 );
-                meter.drew_camera(&pass.scene, camera);
+                if !live.views(pass) {
+                    meter.drew_camera(&pass.scene, camera);
+                }
                 under_sky(&mut items, (&*cache, &*chains), pass, canvas, camera);
                 let Some(layer) = cache.get(&pass.key) else {
                     continue;
@@ -7692,6 +7860,10 @@ fn run_chains(
                     live,
                 )?;
                 let drawn = scene(size, pass.background, &items);
+                // The scene depth the pass wrote is folded into the view depth only at
+                // the canvas's size, which a 3D scene's layer always has. What is folded
+                // in is not drawn there again, so both go by this one answer.
+                let folded = shared && size == canvas;
                 profile::gpu_part(compositor, Some(profile::GpuPart::ViewDepth));
                 let view = match (&pass.view_depth, camera) {
                     (Some(depth), Some(camera)) => draw_view_depth(
@@ -7700,17 +7872,16 @@ fn run_chains(
                         (shot, pass, &drawn),
                         depth,
                         (at, canvas, camera),
-                        // The scene depth is folded in below only at the canvas's size.
-                        (live, None, shared && size == canvas),
+                        (live, None, folded),
                     )?,
                     _ => None,
                 };
-                if shared
+                if folded
                     && let Some(depth) = &pass.view_depth
                     && let Some(image) = cache.get(depth)
                 {
                     // The shared pass wrote geometric depth. Fold it into the view
-                    // depth under the cards `draw_view_depth` just placed (ADR-0259).
+                    // depth under the cards `draw_view_depth` just placed (ADR-0263).
                     compositor.blend_scene_depth(image)?;
                 }
                 profile::gpu_part(compositor, None);
@@ -8089,10 +8260,11 @@ fn track_camera(
     transition.camera(&cameras, (key, track, *seen), elapsed)
 }
 
-/// Whether `owner`'s model is drawn into its scene's shared colour and depth (ADR-0259)
-/// rather than a layer of its own. A model with item filters, source filters, depth of
-/// field, or a screen-space reflection keeps its layer: those passes need an image of
-/// the model alone. A 2D scene has no shared depth.
+/// Whether `owner`'s model is drawn into its scene's shared colour and depth (ADR-0263)
+/// rather than a layer of its own. A model with item filters, source filters or depth
+/// of field keeps its layer: those passes need an image of the model alone. One that
+/// reflects its scene shares, and the pass writes its surface. A 2D scene has no
+/// shared depth.
 /// Whether the model `image` places is drawn into the shared pass, so its private
 /// depth must not be copied into the view depth.
 fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) -> bool {
@@ -8106,24 +8278,20 @@ fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) 
     let SourceRef::Frame(source) = &boxed.source else {
         return false;
     };
-    let Some(shown) = shot
+    if shot
         .frames
         .get(source)
         .and_then(|frame| frame.model.as_ref())
-    else {
+        .is_none()
+    {
         return false;
-    };
-    // A model alone in its scene keeps its layer and its depth (ADR-0259 decision 1):
+    }
+    // A model alone in its scene keeps its layer and its depth (ADR-0263 decision 1):
     // only two or more share.
-    model_shares(shot, &owner, camera, shown) && scene_shares(shot, scene, camera)
+    model_shares(shot, &owner, camera) && scene_shares(shot, scene, camera)
 }
 
-fn model_shares(
-    shot: &Shot,
-    owner: &ChainOwner,
-    camera: Option<SceneCamera>,
-    shown: &jstream_sources::ShownModel,
-) -> bool {
+fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) -> bool {
     let Some(camera) = camera else {
         return false;
     };
@@ -8137,25 +8305,20 @@ fn model_shares(
         return false;
     }
     // The shared pass draws `normal` source-over and `additive` added. Any other blend
-    // reads the picture under the whole model, so it keeps its layer (ADR-0259).
+    // reads the picture under the whole model, so it keeps its layer (ADR-0263).
     let blend = scene_pass(shot, scene).and_then(|pass| {
         pass.layers
             .iter()
             .find(|layer| layer.image.boxed_item().is_some_and(|(_, id)| id == item))
             .map(|layer| layer.blend)
     });
-    if blend.is_some_and(|blend| !matches!(blend, BlendMode::Normal | BlendMode::Additive)) {
-        return false;
-    }
-    let reflects = shown.lighting == Lighting::Scene && shown.reflections;
-    if reflects && scene_pass(shot, scene).is_some_and(|pass| pass.surface) {
-        return false;
-    }
-    true
+    // A model that reflects its scene shares too: the pass writes the scene's surface
+    // buffer as it shades it (ADR-0263 decision 9).
+    !blend.is_some_and(|blend| !matches!(blend, BlendMode::Normal | BlendMode::Additive))
 }
 
 /// Whether two or more models of scene `scene` [`model_shares`], so they share the
-/// scene depth (ADR-0259). One model keeps its own layer, which may be only the part of
+/// scene depth (ADR-0263). One model keeps its own layer, which may be only the part of
 /// the canvas it covers (ADR-0251). It stops at the second: every model's draw and
 /// every layer's pose asks this each frame, so counting them all would cost each frame
 /// the square of the scene's models, and their cube over a pass.
@@ -8176,14 +8339,15 @@ fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bo
             let SourceRef::Frame(source) = &boxed.source else {
                 return false;
             };
-            let Some(shown) = shot
+            if shot
                 .frames
                 .get(source)
                 .and_then(|frame| frame.model.as_ref())
-            else {
+                .is_none()
+            {
                 return false;
-            };
-            model_shares(shot, &owner, camera, shown)
+            }
+            model_shares(shot, &owner, camera)
         })
         .nth(1)
         .is_some()
@@ -8241,7 +8405,7 @@ fn warm_shared_lights(
         else {
             return false;
         };
-        model_shares(shot, &owner, Some(camera), shown) && shown.lighting == Lighting::Scene
+        model_shares(shot, &owner, Some(camera)) && shown.lighting == Lighting::Scene
     });
     if !needs {
         return;
@@ -8304,7 +8468,7 @@ fn render_models<'a>(
         else {
             continue;
         };
-        if !model_shares(shot, &owner, Some(camera), model_shown) {
+        if !model_shares(shot, &owner, Some(camera)) {
             continue;
         }
         let Some(posed) = layer_pose(
@@ -8339,8 +8503,12 @@ fn render_models<'a>(
             owner,
         });
     }
-    // One model keeps its windowed layer (ADR-0251). Sharing starts at two.
-    if poses.len() < 2 {
+    // One model keeps its windowed layer (ADR-0251). Sharing starts at two that can
+    // (`scene_shares`), which is what `draw_model` went by when it left these models'
+    // layers undrawn: so they are drawn here even when only one of them has a pose this
+    // frame, its neighbour's upload refused. Counting the poses instead would composite
+    // the one model left from the layer nothing drew.
+    if poses.is_empty() || !scene_shares(shot, &pass.scene, Some(camera)) {
         compositor.render_into(&scene(size, background, items), layer)?;
         return Ok(false);
     }
@@ -8421,43 +8589,76 @@ fn render_models<'a>(
             pose(compositor, model, placed.shown);
         }
     }
-    let shared: Vec<jstream_render::SharedModel<'_>> = poses
+    let (drawn_poses, shared): (Vec<usize>, Vec<jstream_render::SharedModel<'_>>) = poses
         .iter()
         .enumerate()
         .filter_map(|(i, pose)| {
             let model = *uploaded.get(i)?;
-            Some(jstream_render::SharedModel {
-                draw: jstream_render::ModelDraw {
-                    model: model?,
-                    geometry: pose.geometry,
-                    camera: Some(camera),
-                    lighting: pose.shown.lighting,
-                    lights: (pose.shown.lighting == Lighting::Scene).then_some(lights.as_slice()),
-                    shadows: if pose.shown.receives_shadows {
-                        &maps
-                    } else {
-                        &[]
+            Some((
+                i,
+                jstream_render::SharedModel {
+                    reflects: pose.shown.lighting == Lighting::Scene && pose.shown.reflections,
+                    draw: jstream_render::ModelDraw {
+                        model: model?,
+                        geometry: pose.geometry,
+                        camera: Some(camera),
+                        lighting: pose.shown.lighting,
+                        lights: (pose.shown.lighting == Lighting::Scene)
+                            .then_some(lights.as_slice()),
+                        shadows: if pose.shown.receives_shadows {
+                            &maps
+                        } else {
+                            &[]
+                        },
+                        environment: environment
+                            .as_ref()
+                            .filter(|_| pose.shown.lighting == Lighting::Scene)
+                            .copied(),
+                        floor: None,
+                        materials: &drives[i].0[..drives[i].1],
+                        textures: &pictures[i].0,
+                        reflection: pictures[i].1,
+                        probe: probes[i],
                     },
-                    environment: environment
-                        .as_ref()
-                        .filter(|_| pose.shown.lighting == Lighting::Scene)
-                        .copied(),
-                    floor: None,
-                    materials: &drives[i].0[..drives[i].1],
-                    textures: &pictures[i].0,
-                    reflection: pictures[i].1,
-                    probe: probes[i],
+                    opacity: pose.opacity,
+                    blend: pose.blend,
                 },
-                opacity: pose.opacity,
-                blend: pose.blend,
-            })
+            ))
         })
-        .collect();
+        .unzip();
     #[cfg(test)]
     chains
         .scene_model_draws
         .set(chains.scene_model_draws.get() + shared.len() as u64);
-    let drawn = compositor.draw_shared_models_over(layer, &shared);
+    // A scene whose chain reads its surface buffer has the pass write it as it shades
+    // (ADR-0170 decision 4, ADR-0263): each opaque item that reflects the scene, whose
+    // surface the buffer then holds without drawing it again.
+    let surface = pass
+        .surface
+        .then(|| {
+            let [Some(a), Some(b), Some(c)] = surface_keys(&pass.scene).map(|key| cache.get(&key))
+            else {
+                return None;
+            };
+            (a.width(), a.height())
+                .eq(&(layer.width(), layer.height()))
+                .then_some([a, b, c])
+        })
+        .flatten();
+    // The items whose surface that writes: drawn opaque, so their shading reaches it.
+    let written: Vec<ItemId> = drawn_poses
+        .iter()
+        .zip(&shared)
+        .filter(|(_, model)| model.reflects && !model.is_transparent())
+        .filter_map(|(&i, _)| match poses.get(i).map(|pose| &pose.owner) {
+            Some(ChainOwner::Item(_, item)) => Some(item.clone()),
+            _ => None,
+        })
+        .collect();
+    let drawn = match surface {
+        Some(targets) => compositor.draw_shared_models_over_with_surface(layer, &shared, targets),
+        None => compositor.draw_shared_models_over(layer, &shared),
+    };
     if let Err(err) = drawn {
         restore(compositor);
         return Err(err);
@@ -8469,15 +8670,66 @@ fn render_models<'a>(
         return Err(err);
     }
     restore(compositor);
+    if surface.is_some() {
+        chains
+            .shared_surface
+            .entry(pass.scene.clone())
+            .or_default()
+            .extend(written);
+    }
     // The cards' composite records only their own box. The models are in the layer
     // too, so a scene filter must read the whole picture, not a rectangle of one item.
     layer.mark_everywhere();
     Ok(true)
 }
 
-/// Empties the layer and depth image of a model the shared pass draws instead. The
-/// images stay allocated. Their texels are transparent, and the layer names an empty
-/// content box, so a composite trims it away.
+/// The size of the layer and depth image a model keeps while the shared pass draws it
+/// instead (ADR-0259): one texel. Its item still names the layer, so there is one, but
+/// nothing draws it or reads more of it than that it is empty.
+const STUB: [u32; 2] = [1, 1];
+
+/// Whether `image` is such a stub, emptied and not written since.
+fn is_stub(image: &jstream_render::Image) -> bool {
+    [image.width(), image.height()] == STUB && image.content_is_empty()
+}
+
+/// Holds the layer `key` and the depth image of `owner`'s model, which the shared pass
+/// draws instead, at [`STUB`]'s size, placed as `extent` with no window, and empties
+/// them when they are not that already. A model that stops sharing has both made again
+/// at its own size by its draw.
+///
+/// # Errors
+/// What the compositor reports for making or emptying them.
+fn stub_skipped_model(
+    compositor: &mut Compositor,
+    cache: &mut ResourceCache<GpuKey>,
+    (key, owner): (&GpuKey, &ChainOwner),
+    extent: Option<FrameSize>,
+) -> Result<(), RenderError> {
+    let ChainOwner::Item(scene_id, item_id) = owner else {
+        return Ok(());
+    };
+    let depth_key = GpuKey::ModelDepth(scene_id.clone(), item_id.clone());
+    let held = [key, &depth_key]
+        .iter()
+        .all(|key| cache.get(key).is_some_and(is_stub));
+    cache.layer(compositor, key, STUB[0], STUB[1])?;
+    cache.depth_layer(compositor, &depth_key, STUB[0], STUB[1])?;
+    for key in [key, &depth_key] {
+        if let Some(extent) = extent {
+            cache.set_extent(key, extent);
+        }
+        cache.set_window(key, None);
+    }
+    if held {
+        return Ok(());
+    }
+    clear_skipped_model(compositor, cache, key, scene_id, owner)
+}
+
+/// Empties the layer and depth image of a model the shared pass draws instead. Their
+/// texels are transparent, and the layer names an empty content box, so a composite
+/// trims it away.
 fn clear_skipped_model(
     compositor: &mut Compositor,
     cache: &mut ResourceCache<GpuKey>,
@@ -8612,7 +8864,7 @@ fn draw_model(
     // A model a transition's track draws is seen through that track's camera, which a
     // Move moves, so both sides of a glide draw it the same (ADR-0180).
     // A transition's track composites this layer, so it is drawn even when the scene
-    // pass draws the model into the shared depth instead (ADR-0259).
+    // pass draws the model into the shared depth instead (ADR-0263).
     let tracked = track_camera(shot, owner, at, chains, (live, captures));
     let camera = tracked.or_else(|| {
         moved_camera(
@@ -8631,7 +8883,7 @@ fn draw_model(
         pose(compositor, model, shown);
     }
     if tracked.is_none()
-        && model_shares(shot, owner, camera, shown)
+        && model_shares(shot, owner, camera)
         && scene_shares(shot, scene_id, camera)
     {
         // The shadow maps are drawn now, before a later chain replaces the pictures
@@ -8650,13 +8902,14 @@ fn draw_model(
             chains.lights = lights;
             chains.shadowed = shadowed;
         }
-        // The pass draws this model. Its private layer and depth are allocated and
-        // not drawn. Clear them: a composite that still samples the layer, or a copy
-        // of the depth, must read transparent texels. An undefined rectangle there is
-        // what a scene bloom shows over the ship on a device that does not zero new
-        // images. A window from a frame when the model was alone would place that
-        // rectangle, which is why the window was cleared above.
-        clear_skipped_model(compositor, cache, key, scene_id, owner)?;
+        // The pass draws this model. Nothing draws its private layer or depth, so
+        // they are held at one texel each, not the canvas's size. They are cleared: a
+        // composite that still samples the layer, or a copy of the depth, must read
+        // transparent texels. An undefined rectangle there is what a scene bloom
+        // shows over the ship on a device that does not zero new images. A window
+        // from a frame when the model was alone would place that rectangle, which is
+        // why the window was cleared above.
+        stub_skipped_model(compositor, cache, (key, owner), boxed.boxed.extent())?;
         return Ok(());
     }
     // A `scene`-lit model in a 3D scene is lit by the scene's lights (ADR-0143
@@ -9213,6 +9466,9 @@ struct PassModel<'s> {
     shown: &'s jstream_sources::ShownModel,
     /// Where it is placed in the scene now.
     geometry: ItemGeometry,
+    /// Its item's opacity and blend now.
+    opacity: f32,
+    blend: BlendMode,
     /// The source that shows it.
     source: &'s SourceId,
 }
@@ -9234,14 +9490,21 @@ fn pass_models<'s>(
         let Some((scene_id, item_id)) = layer.image.boxed_item() else {
             continue;
         };
-        let Some(geometry) =
-            layer_item(layer, (cache, chains), shot, (at, size), live, Some(camera)).and_then(
-                |item| match item.placement {
-                    Placement::Layer(geometry) => Some(geometry),
-                    _ => None,
-                },
-            )
-        else {
+        // Placed as its layer would be, whether or not that layer is there: a model the
+        // scene pass draws with others has none (ADR-0263).
+        let extent = cache.get(&layer.image).map(jstream_render::Image::extent);
+        let Some((geometry, opacity, blend)) = layer_pose(
+            layer,
+            (cache, chains),
+            shot,
+            (at, size),
+            (live, extent),
+            Some(camera),
+        )
+        .and_then(|posed| match posed.placement {
+            Placement::Layer(geometry) => Some((geometry, posed.opacity, posed.blend)),
+            _ => None,
+        }) else {
             continue;
         };
         let Some((model, shown, source)) =
@@ -9268,6 +9531,8 @@ fn pass_models<'s>(
             model,
             shown,
             geometry,
+            opacity,
+            blend,
             source,
         });
     }
@@ -9306,7 +9571,14 @@ fn draw_reflection(
     // pass places for it.
     let size = [width as f32, height as f32];
     let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
+    // The models the scene pass draws together are drawn together in the mirror too, in
+    // one mirrored pass with one depth, rather than into a layer each (ADR-0263).
+    let mut sharing: Vec<PassModel<'_>> = Vec::new();
     for shown in pass_models((&*cache, chains), shot, pass, (at, size), live, camera) {
+        if model_layer_shares(shot, shown.layer, Some(camera)) {
+            sharing.push(shown);
+            continue;
+        }
         pose(compositor, shown.model, shown.shown);
         let (drives, driving) = crate::sourced::materials(
             shot.source_drives(shown.item),
@@ -9356,6 +9628,14 @@ fn draw_reflection(
         let Some(_) = item.camera else {
             continue;
         };
+        // A sharing model is in the mirror's shared pass, not its (empty) layer.
+        if sharing.iter().any(|shown| {
+            cache
+                .get(shown.layer)
+                .is_some_and(|image| image.texture() == item.image.texture())
+        }) {
+            continue;
+        }
         // A card lying in the floor, or below it, would hide what stands on it from the
         // mirrored camera, which looks up at the floor from under it.
         if let Placement::Geometry(geometry) = item.placement
@@ -9387,16 +9667,116 @@ fn draw_reflection(
         return Ok(None);
     };
     let seen = scene(canvas, Color::TRANSPARENT, &mirror);
-    compositor.render_into(&seen, target)?;
+    let folded = !sharing.is_empty();
+    if folded {
+        draw_mirrored_shared(
+            compositor,
+            (&*cache, chains),
+            (shot, at),
+            pass,
+            &sharing,
+            (mirrored, floor, lights),
+            (live, &seen),
+        )?;
+    } else {
+        compositor.render_into(&seen, target)?;
+    }
+    // The mirrored shared pass left its depth in the scene depth, cut at the floor as
+    // the depth draws cut it, so its models aren't drawn again for the mirror's view
+    // depth: it is folded in under the cards, as the scene's own is (ADR-0263).
     draw_view_depth(
         compositor,
         (&*cache, chains),
         (shot, pass, &seen),
         &depth_key,
         (at, canvas, camera),
-        (live, Some((mirrored, false, Some(floor))), false),
+        (live, Some((mirrored, false, Some(floor))), folded),
     )?;
+    if folded && let Some(depth) = cache.get(&depth_key) {
+        compositor.blend_scene_depth(depth)?;
+    }
     Ok(Some((image_key, depth_key, floor)))
+}
+
+/// Draws `shown`, the sharing models of `pass`, with their items' opacity and blend,
+/// through the `mirrored` camera into the scene's
+/// [`GpuKey::Reflection`] in one shared pass (ADR-0263), cut at the floor and lit as
+/// each is but unshadowed, as [`draw_reflection`] draws a model of its own. The pass
+/// clears the picture, and the mirror's cards `seen` are composited over it, tested
+/// against its depth. Like the scene's own shared pass it draws in linear light,
+/// whatever the canvas blends in.
+///
+/// # Errors
+/// What the compositor reports for the pass.
+fn draw_mirrored_shared(
+    compositor: &mut Compositor,
+    (cache, chains): (&ResourceCache<GpuKey>, &Chains),
+    (shot, at): (&Shot, MediaTime),
+    pass: &Pass,
+    shown: &[PassModel<'_>],
+    (mirrored, floor, lights): (SceneCamera, f32, &[jstream_render::SceneLight]),
+    (live, seen): (&LiveParams, &Scene<'_>),
+) -> Result<(), RenderError> {
+    let Some(target) = cache.get(&GpuKey::Reflection(pass.scene.clone())) else {
+        return Ok(());
+    };
+    let environment = scene_environment((shot, cache, chains), &pass.scene, at, live).0;
+    let mut drives = Vec::with_capacity(shown.len());
+    let mut pictures = Vec::with_capacity(shown.len());
+    for model in shown {
+        pose(compositor, model.model, model.shown);
+        drives.push(crate::sourced::materials(
+            shot.source_drives(model.item),
+            |m, own| shot.source_value(model.item, m, at, own),
+            |m| shot.tint(model.item, m),
+        ));
+        pictures.push(model_maps(shot, cache, model.source, model.shown));
+    }
+    let shared: Vec<jstream_render::SharedModel<'_>> = shown
+        .iter()
+        .enumerate()
+        .map(|(i, model)| {
+            let lit = model.shown.lighting == Lighting::Scene;
+            jstream_render::SharedModel {
+                draw: jstream_render::ModelDraw {
+                    model: model.model,
+                    geometry: model.geometry,
+                    camera: Some(mirrored),
+                    lighting: model.shown.lighting,
+                    lights: lit.then_some(lights),
+                    shadows: &[],
+                    environment,
+                    // Only what stands above the floor is reflected in it.
+                    floor: Some(floor),
+                    materials: &drives[i].0[..drives[i].1],
+                    textures: &pictures[i].0,
+                    reflection: pictures[i].1,
+                    probe: None,
+                },
+                opacity: model.opacity,
+                blend: model.blend,
+                reflects: false,
+            }
+        })
+        .collect();
+    #[cfg(test)]
+    chains
+        .mirrored_model_draws
+        .set(chains.mirrored_model_draws.get() + shared.len() as u64);
+    let encoded = compositor.blending() == Blending::Srgb;
+    if encoded {
+        compositor.set_blending(Blending::Linear);
+    }
+    let drawn = compositor
+        .draw_shared_models(target, &shared)
+        .and_then(|()| compositor.render_over(seen, target));
+    if encoded {
+        compositor.set_blending(Blending::Srgb);
+    }
+    drawn?;
+    // The models can cover any texel, so a filter reads the whole picture.
+    target.mark_everywhere();
+    Ok(())
 }
 
 /// `camera` mirrored in the floor `y = floor` (ADR-0151 decision 4), as a right-handed
@@ -10212,9 +10592,12 @@ pub(crate) fn claim_layers(
                     // is kept at its own size, with its depth. Claimed at the box's
                     // size, it would be replaced by a blank layer of the whole canvas
                     // after the model was drawn, and the model would vanish (#1834).
+                    // So is the one texel of a model the shared pass draws (ADR-0259):
+                    // claimed at the box's size it would be a canvas-sized layer and
+                    // depth for every such model, which nothing draws or reads.
                     let windowed = cache
                         .get(&key)
-                        .filter(|layer| layer.window().is_some())
+                        .filter(|layer| layer.window().is_some() || is_stub(layer))
                         .map(|layer| [layer.width(), layer.height()]);
                     let [width, height] =
                         windowed.unwrap_or_else(|| boxed.boxed.pixels(chains.model_percent.get()));
@@ -10256,7 +10639,7 @@ pub(crate) fn claim_layers(
         )?;
     }
     // Program's layer: for an output of another size, or for a 3D scene whose models
-    // share one depth and are drawn into it before it is placed (ADR-0259).
+    // share one depth and are drawn into it before it is placed (ADR-0263).
     let shares = || {
         let program = shot
             .show_of(mix)
@@ -10880,7 +11263,7 @@ fn layer_pose<'a>(
     })
 }
 
-/// Whether the model `image` places writes depth (ADR-0259): it has an opaque or
+/// Whether the model `image` places writes depth (ADR-0263): it has an opaque or
 /// masked material. A canopy does not stop the hull writing depth. A missing model
 /// is treated as solid. A model whose every material is blended only tests.
 fn model_occludes(shot: &Shot, image: &GpuKey) -> bool {
@@ -10943,7 +11326,7 @@ type DepthFrom = (SceneCamera, bool, Option<f32>);
 /// canvas.
 ///
 /// `folded` says the pass's shared models were just drawn into the scene depth, which
-/// the caller folds into `key` after this (ADR-0259 decision 5). The opaque and masked
+/// the caller folds into `key` after this (ADR-0263 decision 5). The opaque and masked
 /// primitives of a fully drawn model are there already, so only its blended primitives
 /// are drawn here. A faded or additive item wrote no scene depth and is drawn whole.
 ///
@@ -10988,24 +11371,26 @@ fn draw_view_depth(
         }
         // What the shared pass wrote of it into the scene depth is not drawn again.
         let in_scene_depth = folded
-            && from.is_none()
             && opacity >= 1.0
             && blend == BlendMode::Normal
             && model_shares(
                 shot,
                 &ChainOwner::Item(scene_id.clone(), item_id.clone()),
                 Some(camera),
-                shown,
             );
         if in_scene_depth && !model.has_blended() {
             continue;
         }
         pose(compositor, model, shown);
         #[cfg(test)]
-        if from.is_none() {
-            chains
+        match from {
+            None => chains
                 .scene_model_draws
-                .set(chains.scene_model_draws.get() + 1);
+                .set(chains.scene_model_draws.get() + 1),
+            Some((_, false, Some(_))) => chains
+                .mirror_depth_draws
+                .set(chains.mirror_depth_draws.get() + 1),
+            Some(_) => {}
         }
         let draw = jstream_render::ModelDraw {
             model,
@@ -11063,6 +11448,9 @@ fn draw_surface(
         return Ok(None);
     };
     let targets = [normal, brdf, reflected];
+    // The models the shared pass wrote into the buffer as it shaded them (ADR-0263),
+    // when it wrote it: the buffer holds them already.
+    let shared = chains.shared_surface.get(&pass.scene);
     // Only a model that reflects its scene has a surface: one that doesn't, in front, is
     // nearer in the view depth, which the pass checks.
     let models: Vec<_> = depth_models(
@@ -11074,10 +11462,18 @@ fn draw_surface(
     )
     .into_iter()
     .filter(|drawn| drawn.shown.lighting == Lighting::Scene && drawn.shown.reflections)
+    .filter(|drawn| !shared.is_some_and(|written| written.contains(drawn.item.1)))
     .collect();
-    // One model alone, its surface drawn with its layer this frame at the buffer's size:
-    // merging it would copy it, so its own layers are the buffer.
-    if let [only] = models.as_slice() {
+    if shared.is_some() {
+        // The rest (a faded or additive item of the pass, a model with its own layer)
+        // go in only where they are nearer than what the pass wrote.
+        if models.is_empty() {
+            return Ok(Some(keys));
+        }
+        compositor.seed_surface(targets)?;
+    } else if let [only] = models.as_slice() {
+        // One model alone, its surface drawn with its layer this frame at the buffer's
+        // size: merging it would copy it, so its own layers are the buffer.
         let (scene, item) = only.item;
         let own = model_surface_keys(scene, item);
         let fits = own
@@ -11092,8 +11488,10 @@ fn draw_surface(
         if fits && chains.surfaced.contains(&(scene.clone(), item.clone())) {
             return Ok(Some(own));
         }
+        compositor.clear_surface(targets)?;
+    } else {
+        compositor.clear_surface(targets)?;
     }
-    compositor.clear_surface(targets)?;
     for drawn in models {
         // Its surface drawn with its layer this frame, merged; else drawn again here.
         let (scene, item) = drawn.item;
@@ -11269,6 +11667,11 @@ fn moved_camera(
         Some(glide) => glide.camera(at).or(base)?,
         None => base?,
     };
+    // An editor's view of the scene is drawn as it is (ADR-0267): what moves the scene's
+    // camera doesn't move it.
+    if let Some(view) = live.view_of(planned) {
+        return Some(view);
+    }
     let moved = match planned.and_then(|camera| camera.moves.as_deref()) {
         Some(moves) => moves.apply(
             base,
@@ -11889,6 +12292,23 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
     )
 }
 
+/// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
+fn post_antialiasing(
+    features: jstream_protocol::RenderFeatures,
+) -> jstream_render::PostAntialiasing {
+    match features.model_post_antialiasing {
+        jstream_protocol::PostAntialiasing::Fxaa => jstream_render::PostAntialiasing::Fxaa,
+        jstream_protocol::PostAntialiasing::Temporal => {
+            jstream_render::PostAntialiasing::Temporal {
+                history: u8::try_from(features.model_temporal_history.min(100)).unwrap_or(90),
+            }
+        }
+        jstream_protocol::PostAntialiasing::Off | jstream_protocol::PostAntialiasing::Unknown => {
+            jstream_render::PostAntialiasing::Off
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
@@ -12435,6 +12855,100 @@ pub(crate) mod tests {
         let live = LiveParams::from_values([(None, &live_flat)]);
         assert_eq!(seen(&live, "flat"), Some(moved(300.0)));
         assert_eq!(seen(&live, "kf"), Some(moved(300.0)));
+    }
+
+    /// An editor's view (ADR-0267) is what a pass of the scene it names draws through,
+    /// as it is: its camera motion doesn't move it, though it moves the scene's own
+    /// camera; a view of another scene, or of a 2D scene, changes nothing; and a pass
+    /// seen through a view is not noted as the scene's drawn camera.
+    #[test]
+    fn an_editors_view_draws_its_scene_as_it_is() {
+        use super::{FilterAssets, LiveParams, NoCaptures, moved_camera, plan_scene};
+        use jstream_graph::Graph;
+        use jstream_protocol::{
+            CameraMotionModifier, CameraProperty, Canvas, Edit, Finite32, MappingMode, MotionClock,
+            MotionKind, SceneCamera, Vec3,
+        };
+
+        let framing = SceneCamera::framing(Canvas::DEFAULT);
+        let view = SceneCamera {
+            position: Vec3::new(-400.0, 100.0, 900.0).expect("finite"),
+            roll_deg: Finite32::new(10.0).expect("finite"),
+            ..framing
+        };
+        let slide = CameraMotionModifier {
+            mode: MappingMode::Add,
+            modifier_id: "slide".into(),
+            property: CameraProperty::PositionX,
+            kind: MotionKind::Drift {
+                rate_per_s: Finite32::new(100.0).expect("finite"),
+                wrap: None,
+            },
+            clock: MotionClock::Engine,
+            enabled: true,
+            amount: None,
+        };
+        let mut graph = Graph::default();
+        graph
+            .apply(
+                &[
+                    Edit::SceneCreate {
+                        scene_id: SceneId::new("main"),
+                        name: "Main".into(),
+                        role: None,
+                    },
+                    Edit::SceneCreate {
+                        scene_id: SceneId::new("flat"),
+                        name: "Flat".into(),
+                        role: None,
+                    },
+                    Edit::SceneSetCamera {
+                        scene_id: SceneId::new("main"),
+                        camera: Some(framing),
+                    },
+                    Edit::SceneSetCameraMotion {
+                        scene_id: SceneId::new("main"),
+                        motion: vec![slide],
+                    },
+                ],
+                None,
+            )
+            .expect("edits");
+        let at = MediaTime::new(2_000, Timebase::new(1, 1000).expect("valid"));
+        let seen = |live: &LiveParams, program: &str| {
+            let planned = plan_scene(
+                &graph,
+                &SceneId::new(program),
+                &mut |_| None,
+                &FilterAssets::default(),
+            );
+            let pass = planned.shot.passes.last().expect("a pass");
+            let camera = moved_camera(
+                live.camera(pass),
+                pass.camera.as_ref(),
+                (&planned.shot, at, None),
+                (live, &NoCaptures),
+                &Chains::default(),
+            );
+            (camera, live.views(pass))
+        };
+        let none = LiveParams::default();
+        let (moved, viewed) = seen(&none, "main");
+        let moved = moved.expect("3D");
+        assert!(
+            (moved.position.x.get() - (framing.position.x.get() + 200.0)).abs() < 0.5,
+            "the scene's camera slides: {moved:?}"
+        );
+        assert!(!viewed);
+        let viewing = none.with_view(SceneId::new("main"), view);
+        assert_eq!(seen(&viewing, "main"), (Some(view), true), "drawn as it is");
+        let elsewhere = none.with_view(SceneId::new("flat"), view);
+        assert_eq!(seen(&elsewhere, "main"), (Some(moved), false));
+        assert_eq!(
+            seen(&elsewhere, "flat"),
+            (None, false),
+            "a 2D scene is drawn as it is"
+        );
     }
 
     /// A Move between two 3D scenes moves the camera with the preset's timing; a Fade

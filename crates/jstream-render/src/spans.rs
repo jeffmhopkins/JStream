@@ -4,11 +4,17 @@
 //! The drawer opens a frame ([`Compositor::begin_gpu_frame`](crate::Compositor::begin_gpu_frame))
 //! and names the unit each stretch of its work belongs to
 //! ([`Compositor::gpu_unit`](crate::Compositor::gpu_unit)). While a frame is open and a
-//! unit named, every submit of the compositor's own work goes with two empty compute
-//! passes, one in a command buffer before the work and one after, each writing a
-//! timestamp ([`Gpu::submit_work`](crate::gpu::Gpu::submit_work)): the GPU runs a submit's
-//! command buffers in order, so the span between them is the GPU running that work,
-//! without the time it sat idle waiting for the drawing thread. Closing the frame
+//! unit named, every submit of the compositor's own work is bracketed by two timestamp
+//! writes in its own command buffer, one before the work and one after
+//! ([`Gpu::work_encoder`](crate::gpu::Gpu::work_encoder) opens the encoder with the
+//! first, [`Gpu::submit_work`](crate::gpu::Gpu::submit_work) closes it with the second).
+//! Each is a bare write where the device has `TIMESTAMP_QUERY_INSIDE_ENCODERS`, else an
+//! empty compute pass that writes it, which costs wgpu-core a pass's resource trackers
+//! ([`Span::stamp`]). The GPU runs the buffer in order, so the span between them is the
+//! GPU running that work, without the time it sat idle waiting for the drawing thread.
+//! They ride in the work's buffer rather than in buffers of their own because each
+//! command buffer takes an encoder, and wgpu keeps every encoder it made in a pool that
+//! never shrinks, each holding the most commands it once recorded (#1916). Closing the frame
 //! ([`Compositor::end_gpu_frame`](crate::Compositor::end_gpu_frame)) resolves its
 //! timestamps into a buffer, copies them to a mappable one in the same submit and maps
 //! it; they are read a frame or two on, without waiting
@@ -84,8 +90,9 @@ struct FrameSet {
     queries: wgpu::QuerySet,
     resolve: wgpu::Buffer,
     readback: wgpu::Buffer,
-    /// The unit of each span recorded, in order.
-    units: Vec<u32>,
+    /// The unit of each span recorded, in order; `None` for one let go unsubmitted
+    /// ([`Spans::abandon`]), whose slots may hold an earlier frame's stamps.
+    units: Vec<Option<u32>>,
     /// The drawer's tag for the frame.
     tag: u64,
     state: Arc<AtomicU8>,
@@ -97,25 +104,35 @@ struct FrameSet {
 pub(crate) struct Span {
     queries: wgpu::QuerySet,
     first: u32,
+    /// The frame set it was taken from.
+    frame: usize,
 }
 
 impl Span {
     /// Records the write of its `which` (0, before the work, or 1, after it) timestamp
-    /// into a command buffer of its own.
-    pub(crate) fn stamp(&self, device: &wgpu::Device, which: u32) -> wgpu::CommandBuffer {
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("jstream-render span"),
-        });
-        drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("jstream-render span"),
-            timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
-                query_set: &self.queries,
-                beginning_of_pass_write_index: Some(self.first + which),
-                end_of_pass_write_index: None,
-            }),
-        }));
-        encoder.finish()
+    /// into `encoder`, the work's own (`Gpu::work_encoder`): a bare write when `bare`
+    /// ([`stamps_without_pass`]), else an empty compute pass that writes it.
+    pub(crate) fn stamp(&self, encoder: &mut wgpu::CommandEncoder, bare: bool, which: u32) {
+        if bare {
+            encoder.write_timestamp(&self.queries, self.first + which);
+        } else {
+            drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("jstream-render span"),
+                timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+                    query_set: &self.queries,
+                    beginning_of_pass_write_index: Some(self.first + which),
+                    end_of_pass_write_index: None,
+                }),
+            }));
+        }
     }
+}
+
+/// Whether [`Span::stamp`] writes its timestamp without a pass on `device`.
+pub(crate) fn stamps_without_pass(device: &wgpu::Device) -> bool {
+    device
+        .features()
+        .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
 }
 
 impl Spans {
@@ -200,11 +217,25 @@ impl Spans {
         if index >= SPANS {
             return None;
         }
-        set.units.push(unit);
+        set.units.push(Some(unit));
         Some(Span {
             queries: set.queries.clone(),
             first: index * 2,
+            frame: inner.open?,
         })
+    }
+
+    /// Lets go of `span`, whose work was never submitted: its slots were never written
+    /// this frame, so they may hold an earlier frame's stamps, which must not count.
+    pub(crate) fn abandon(&self, span: &Span) {
+        if let Some(inner) = self.lock().as_mut()
+            && inner.open == Some(span.frame)
+            && let Some(unit) = inner.frames[span.frame]
+                .units
+                .get_mut((span.first / 2) as usize)
+        {
+            *unit = None;
+        }
     }
 
     /// Closes the open frame: resolves its timestamps and maps them. The caller holds
@@ -275,6 +306,9 @@ impl Spans {
                     let count = set.units.len().min(SPANS as usize);
                     if let Ok(view) = set.readback.slice(..count as u64 * 16).get_mapped_range() {
                         for (span, unit) in view.chunks_exact(16).zip(&set.units) {
+                            let Some(unit) = unit else {
+                                continue;
+                            };
                             let tick = |at: usize| {
                                 span.get(at..at + 8)
                                     .and_then(|b| b.try_into().ok())
@@ -348,6 +382,59 @@ mod tests {
     use crate::filter::testing::{filter, image};
     use crate::tests::open;
 
+    /// A work encoder dropped unsubmitted counts no time for its unit, even when its
+    /// slots hold an earlier frame's stamps (wgpu zero-fills only slots never written).
+    #[test]
+    fn an_encoder_dropped_unsubmitted_counts_no_time() {
+        let Some(mut opened) = open() else {
+            return;
+        };
+        if !opened.compositor.times_gpu() {
+            return;
+        }
+        let input = image(&opened, 64, &[[255, 0, 0, 255]; 64 * 64]);
+        let mut sharpen = filter("sharpen", serde_json::json!({}));
+        let clock = FilterClock::default();
+        let read = |opened: &mut crate::tests::Opened| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut times = Vec::new();
+            while times.is_empty() && Instant::now() < deadline {
+                let _ = opened
+                    .compositor
+                    .device()
+                    .poll(wgpu::PollType::wait_indefinitely());
+                opened
+                    .compositor
+                    .gpu_units(|tag, unit, _| times.push((tag, unit)));
+            }
+            times
+        };
+        // Each frame set is written once with unit 5's work, so its first slots hold
+        // stamps an abandoned span would otherwise read back.
+        for tag in 0..3 {
+            assert!(opened.compositor.begin_gpu_frame(tag));
+            opened.compositor.gpu_unit(Some(5));
+            opened
+                .compositor
+                .apply_filter(&mut sharpen, &input, clock)
+                .expect("drawn");
+            opened.compositor.end_gpu_frame();
+            assert_eq!(read(&mut opened), vec![(tag, 5)]);
+        }
+        for tag in 3..6 {
+            assert!(opened.compositor.begin_gpu_frame(tag));
+            opened.compositor.gpu_unit(Some(9));
+            drop(opened.compositor.work_encoder("abandoned"));
+            opened.compositor.gpu_unit(Some(5));
+            opened
+                .compositor
+                .apply_filter(&mut sharpen, &input, clock)
+                .expect("drawn");
+            opened.compositor.end_gpu_frame();
+            assert_eq!(read(&mut opened), vec![(tag, 5)]);
+        }
+    }
+
     /// The work submitted while a unit is named comes back as that unit's GPU time, a
     /// frame or so late, once per unit per frame; work outside any unit, and work
     /// outside a timed frame, doesn't.
@@ -400,6 +487,20 @@ mod tests {
         opened
             .compositor
             .gpu_units(|tag, unit, _| panic!("frame {tag} unit {unit} came back twice"));
+    }
+
+    /// A device whose adapter can write a timestamp outside a pass is opened with that
+    /// feature, so a span's stamps are bare writes, not empty compute passes (#1896).
+    #[test]
+    fn a_device_that_can_stamps_without_a_pass() {
+        let Some(opened) = open() else {
+            return;
+        };
+        let device = opened.compositor.device();
+        let can = opened.compositor.adapter().features().contains(
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS,
+        );
+        assert_eq!(super::stamps_without_pass(device), can);
     }
 
     /// A part named inside a unit comes back under the unit's id with the part in its

@@ -237,26 +237,26 @@ impl GpuInterop for WindowsGpu {
             .iter()
             .position(|a| dxgi_adapter(a).is_some_and(|d| d3d::adapter_drives_monitor(&d, primary)))
             .unwrap_or(0);
-        let adapter = candidates
-            .into_iter()
-            .nth(index)
-            .ok_or(PlatformError::Unsupported {
-                what: "GPU interop: no DX12 hardware adapter with NV12 textures".into(),
-            })?;
+        let adapter =
+            candidates
+                .into_iter()
+                .nth(index)
+                .ok_or_else(|| PlatformError::Unsupported {
+                    what: "GPU interop: no DX12 hardware adapter with NV12 textures".into(),
+                })?;
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
-            // Small allocator blocks: a texture over 64 MiB (a multisampled or surface
-            // target) gets its own heap, freed with it, and a freed one leaves at most a
-            // small block behind that a live allocation pins (#1864).
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            // The engine's one allocator hint, as every device it opens takes (ADR-0272).
+            memory_hints: jstream_platform::memory_hints(),
             // Timestamp queries where the adapter has them, so the compositor can time
-            // effect-pack passes on this device (#349), the adapter's own format
-            // features, so it draws models with every sample count it can (ADR-0242),
-            // and BC textures, so a model's compressed textures go up as they are
-            // (ADR-0269).
+            // effect-pack passes on this device (#349) and stamp a frame's spans without
+            // a pass (`spans.rs` in jstream-render), the adapter's own format features,
+            // so it draws models with every sample count it can (ADR-0242), and BC
+            // textures, so a model's compressed textures go up as they are (ADR-0269).
             required_features: wgpu::Features::TEXTURE_FORMAT_NV12
                 | (adapter.features()
                     & (wgpu::Features::TIMESTAMP_QUERY
+                        | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
                         | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                         | wgpu::Features::TEXTURE_COMPRESSION_BC)),
             ..Default::default()
@@ -267,7 +267,7 @@ impl GpuInterop for WindowsGpu {
             code: None,
             message: e.to_string(),
         })?;
-        let dxgi = dxgi_adapter(&adapter).ok_or(PlatformError::Os {
+        let dxgi = dxgi_adapter(&adapter).ok_or_else(|| PlatformError::Os {
             call: "wgpu::Adapter::as_hal",
             code: None,
             message: "the adapter is not DX12".into(),
@@ -277,7 +277,7 @@ impl GpuInterop for WindowsGpu {
         // its own reference. `Shared` releases the clone before its wgpu device clone.
         let d3d12 = unsafe { device.as_hal::<Dx12>() }
             .map(|d| d.raw_device().clone())
-            .ok_or(PlatformError::Os {
+            .ok_or_else(|| PlatformError::Os {
                 call: "wgpu::Device::as_hal",
                 code: None,
                 message: "the device is not DX12".into(),
@@ -286,7 +286,7 @@ impl GpuInterop for WindowsGpu {
         // COM identity; it is never used to submit.
         let raw_queue = unsafe { queue.as_hal::<Dx12>() }
             .map(|q| q.as_raw().clone())
-            .ok_or(PlatformError::Os {
+            .ok_or_else(|| PlatformError::Os {
                 call: "wgpu::Queue::as_hal",
                 code: None,
                 message: "the queue is not DX12".into(),

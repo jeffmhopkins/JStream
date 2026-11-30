@@ -48,6 +48,7 @@ mod helper;
     )
 ))]
 mod link;
+mod load;
 mod page;
 mod page_api;
 #[cfg(any(
@@ -89,6 +90,7 @@ pub use cef::{CefBackend, CefConfig};
     feature = "helper"
 ))]
 pub use helper::run_helper;
+pub use load::{LoadOutcome, load_outcome};
 pub use page::{
     DEFAULT_CSS, HTML_PAGE_DOMAIN, MAX_CSS_BYTES, MAX_FPS, MAX_HTML_BYTES, PageLocation, PageSpec,
     css_script,
@@ -181,6 +183,13 @@ pub trait BrowserPage: Send {
     /// Empty for a backend that doesn't describe them (the default).
     fn refused_requests(&self) -> Vec<RefusedRequest> {
         Vec::new()
+    }
+
+    /// Why the page's main document didn't load, if its last load failed or the server
+    /// refused it ([`load_outcome`]): kept until a load succeeds. `None` for a backend
+    /// that doesn't report loads (the default).
+    fn load_failure(&self) -> Option<String> {
+        None
     }
 
     /// Sends the page an update to its `window.jstream` (ADR-0102), split as

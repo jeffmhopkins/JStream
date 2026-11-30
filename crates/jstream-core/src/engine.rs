@@ -496,6 +496,23 @@ impl Engine {
                 ),
             )));
         }
+        if change.model_post_antialiasing == Some(jstream_protocol::PostAntialiasing::Unknown) {
+            return Some(Err(ProtocolError::invalid_argument(
+                "model_post_antialiasing",
+                "3D models are smoothed with off, fxaa or temporal".to_owned(),
+            )));
+        }
+        if let Some(percent) = change.model_temporal_history
+            && !jstream_protocol::TEMPORAL_HISTORY.contains(&percent)
+        {
+            return Some(Err(ProtocolError::invalid_argument(
+                "model_temporal_history",
+                format!(
+                    "the temporal pass keeps {:?} percent of its history, not {percent}",
+                    jstream_protocol::TEMPORAL_HISTORY
+                ),
+            )));
+        }
         if let Some(samples) = change.model_antialiasing
             && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
         {
@@ -1015,8 +1032,10 @@ impl Engine {
     /// is older, and checked as edits are, against this engine's kinds. When there is
     /// no file at `path`, it is created with the current collection, given the
     /// prototype's four sample labels if it has none
-    /// ([`Graph::with_sample_labels`](jstream_graph::Graph::with_sample_labels)), still
-    /// at its `rev`, so a path that can't be written fails here rather than at the first
+    /// ([`Graph::with_sample_labels`](jstream_graph::Graph::with_sample_labels)), the
+    /// default recording output and the default microphone and desktop audio sources
+    /// ([`Graph::with_default_audio`](jstream_graph::Graph::with_default_audio),
+    /// ADR-0276) when it has none of their kinds, still at its `rev`, so a path that can't be written fails here rather than at the first
     /// change.
     ///
     /// Every applied batch, undo and redo then replaces the file atomically before its
@@ -1169,7 +1188,10 @@ impl Engine {
             if fs_exists(&target) {
                 return Err(file_exists(path));
             }
-            empty.with_sample_labels().with_default_recording()
+            empty
+                .with_sample_labels()
+                .with_default_recording()
+                .with_default_audio()
         } else {
             CollectionFile::read(&target, empty).map_err(|err| ProtocolError::ActionFailed {
                 reason: err.to_string(),
@@ -1680,12 +1702,13 @@ impl Engine {
         };
         // One waiting message stands for any number of changes (`Receiver::start`).
         let (changed, heard) = std::sync::mpsc::sync_channel(1);
-        let receiver = Arc::new(crate::jtunnel::Receiver::start(
+        let receiver = Arc::new(crate::jtunnel::Receiver::start_raised(
             setup,
             clock,
             midi.clone(),
             self.shared.data.clone(),
             Some(changed),
+            self.thread_priority(),
         )?);
         spawn_jtunnel_events(Arc::downgrade(&self.shared), heard);
         // Only a sender with "Use this sender's MIDI" on runs action bindings
@@ -1958,7 +1981,9 @@ impl Engine {
         drops::lock_ledger(&self.drops).remove(id);
     }
 
-    /// Sums every drop source and emits one `stats.tick` to every subscriber.
+    /// Sums every drop source and emits one `stats.tick` to every subscriber, and brings
+    /// `source.sizes` up to date (a `source.size_changed` for each source whose state
+    /// changed since the last plan, such as a page that didn't load).
     ///
     /// Totals are running sums since the engine started. `seq` starts at 1. The
     /// running pipeline calls this about once a second from its own sampler thread,
@@ -2714,6 +2739,7 @@ impl Engine {
                 action @ (Action::PreviewSubscribe { .. }
                 | Action::PreviewUnsubscribe { .. }
                 | Action::PreviewShow { .. }
+                | Action::PreviewSetView { .. }
                 | Action::PreviewRequestKeyframe { .. }),
         } = call
         {
@@ -2921,8 +2947,9 @@ impl Engine {
         Ok(CallResult::Action { result: None })
     }
 
-    /// `preview.subscribe` and `preview.unsubscribe`, on the calling session's
-    /// previews. Nothing here holds the collection lock past reading `rev`.
+    /// `preview.subscribe`, `preview.unsubscribe`, `preview.show`, `preview.set_view` and
+    /// `preview.request_keyframe`, on the calling session's previews. Nothing here holds
+    /// the collection lock past reading `rev`.
     fn preview_action(
         &self,
         previews: &SessionPreviews,
@@ -3045,6 +3072,10 @@ impl Engine {
                     // the old one unless another stream shows it.
                     self.shared.replan_and_sync();
                 }
+                Ok(CallResult::Action { result: None })
+            }
+            Action::PreviewSetView { channel, view } => {
+                previews.set_view(&self.shared.previews, channel, view)?;
                 Ok(CallResult::Action { result: None })
             }
             Action::PreviewRequestKeyframe { channel } => {
@@ -4888,6 +4919,10 @@ fn emit_sampled(shared: &Shared, ledger: &Mutex<DropLedger>) {
         let mut state = lock(&shared.state);
         let load = shared.load.load(state.render.drawn(), cpu);
         state.emit_stats(sampled, load, outputs, &mut wake);
+        // A running source can stop showing with no plan to notice (a page that didn't
+        // load, a file that stopped decoding: `Source::failure`), so each tick also
+        // brings `source.sizes` up to date. Sends nothing when nothing changed.
+        state.sync_sizes(&mut wake);
     }
     for waker in wake {
         waker.wake();
@@ -5445,6 +5480,12 @@ struct State {
     /// Each source's length in milliseconds as `source.size_changed` last announced it,
     /// for a source with a known length (a `media` file): runtime state like `sizes`.
     durations: BTreeMap<SourceId, u64>,
+    /// Each source's failure or warning as `source.size_changed` last announced it
+    /// (protocol 0.202), for a source that has one: runtime state like `sizes`.
+    problems: BTreeMap<SourceId, crate::live::Problem>,
+    /// Every file a video filter reads and how its load went, as `filter.assets`
+    /// reports it and `filter.assets_changed` last announced it (protocol 0.205).
+    filter_assets: Vec<jstream_protocol::FilterAsset>,
     /// The size of each capture the program stage runs, as its render thread reports
     /// it: what a `display`, `window` or `webcam` source's size comes from.
     capture_sizes: BTreeMap<CaptureKey, FrameSize>,
@@ -6938,6 +6979,9 @@ impl State {
                 Query::ValuesList { prefix } => QueryResult::ValuesList {
                     values: self.values.list(prefix.as_deref()),
                 },
+                Query::FilterAssets => QueryResult::FilterAssets {
+                    assets: self.filter_assets.clone(),
+                },
                 Query::SourceSizes => QueryResult::SourceSizes {
                     sources: self
                         .graph
@@ -6945,6 +6989,7 @@ impl State {
                         .sources()
                         .map(|source| {
                             let known = self.sizes.get(source.id());
+                            let problem = self.problems.get(source.id());
                             SourceSize {
                                 source_id: source.id().clone(),
                                 size: known.map(|(size, _, _)| pixel_size(*size)),
@@ -6953,6 +6998,8 @@ impl State {
                                 objects: known
                                     .map(|(_, _, objects)| model_objects(objects))
                                     .unwrap_or_default(),
+                                error: problem.and_then(|p| p.error.clone()),
+                                warning: problem.and_then(|p| p.warning.clone()),
                             }
                         })
                         .collect(),
@@ -7487,12 +7534,16 @@ impl State {
             live,
             sizes,
             durations,
+            problems,
             capture_sizes,
             subscribers,
             ..
         } = self;
         let state = graph.state();
-        let mut emit = |source_id: &SourceId, known: Option<&Known>, duration_ms: Option<u64>| {
+        let mut emit = |source_id: &SourceId,
+                        known: Option<&Known>,
+                        duration_ms: Option<u64>,
+                        problem: &crate::live::Problem| {
             subscribers.emit(
                 &Event::SourceSizeChanged {
                     source_id: source_id.clone(),
@@ -7502,6 +7553,8 @@ impl State {
                     objects: known
                         .map(|(_, _, objects)| model_objects(objects))
                         .unwrap_or_default(),
+                    error: problem.error.clone(),
+                    warning: problem.warning.clone(),
                 },
                 wake,
             );
@@ -7509,13 +7562,15 @@ impl State {
         let gone: BTreeSet<SourceId> = sizes
             .keys()
             .chain(durations.keys())
+            .chain(problems.keys())
             .filter(|id| state.source(id).is_none())
             .cloned()
             .collect();
         for source_id in &gone {
             sizes.remove(source_id);
             durations.remove(source_id);
-            emit(source_id, None, None);
+            problems.remove(source_id);
+            emit(source_id, None, None, &crate::live::Problem::default());
         }
         for source in state.sources() {
             let source_id = source.id();
@@ -7532,12 +7587,19 @@ impl State {
                 },
             };
             let duration_ms = live.duration_ms(source_id);
+            let problem = live.problem(source_id);
             if sizes.get(source_id) == now.as_ref()
                 && durations.get(source_id).copied() == duration_ms
+                && problems.get(source_id).cloned().unwrap_or_default() == problem
             {
                 continue;
             }
-            emit(source_id, now.as_ref(), duration_ms);
+            emit(source_id, now.as_ref(), duration_ms, &problem);
+            if problem == crate::live::Problem::default() {
+                problems.remove(source_id);
+            } else {
+                problems.insert(source_id.clone(), problem);
+            }
             match now {
                 Some(size) => sizes.insert(source_id.clone(), size),
                 None => sizes.remove(source_id),
@@ -7547,6 +7609,24 @@ impl State {
                 None => durations.remove(source_id),
             };
         }
+        self.sync_filter_assets(wake);
+    }
+
+    /// Brings `filter_assets` in line with the video filters' files now and sends a
+    /// `filter.assets_changed` when any started or finished loading, failed, or is no
+    /// longer read (protocol 0.205).
+    fn sync_filter_assets(&mut self, wake: &mut Vec<Waker>) {
+        let now = self.live.asset_states();
+        if now == self.filter_assets {
+            return;
+        }
+        self.filter_assets = now;
+        self.subscribers.emit(
+            &Event::FilterAssetsChanged {
+                assets: self.filter_assets.clone(),
+            },
+            wake,
+        );
     }
 
     /// `scene_id`'s scene planned alone now, as its preview stream plans it, with the open
@@ -8733,6 +8813,9 @@ impl LiveHost for Shared {
                 state.publish_render();
                 state.sync_sizes(&mut wake);
                 state.feed_pages();
+            } else {
+                // A failed load changes no plan, but `filter.assets` reports it.
+                state.sync_filter_assets(&mut wake);
             }
         }
         wake_all(wake);

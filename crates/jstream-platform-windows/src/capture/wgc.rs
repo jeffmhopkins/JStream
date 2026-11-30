@@ -572,7 +572,7 @@ impl Converter {
                 .CreateTexture2D(&desc, None, Some(&mut texture))
         }
         .os("ID3D11Device::CreateTexture2D (staging)")?;
-        let texture = texture.ok_or(PlatformError::Os {
+        let texture = texture.ok_or_else(|| PlatformError::Os {
             call: "ID3D11Device::CreateTexture2D",
             code: None,
             message: "returned no texture".into(),

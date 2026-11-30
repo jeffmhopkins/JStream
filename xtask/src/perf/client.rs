@@ -27,10 +27,16 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Starts `bin` with everything it writes under `dir`. On Linux its data folder,
-    /// where it looks for a downloaded OpenH264, is `data_home`/jstream.
-    pub fn start(bin: &Path, dir: &Path, data_home: &Path) -> Result<Daemon> {
+    /// Starts `bin` with everything it writes under `dir`, and `env` set. On Linux its
+    /// data folder, where it looks for a downloaded OpenH264, is `data_home`/jstream.
+    pub fn start(
+        bin: &Path,
+        dir: &Path,
+        data_home: &Path,
+        env: &[(&str, &Path)],
+    ) -> Result<Daemon> {
         let mut command = Command::new(bin);
+        command.envs(env.iter().copied());
         command
             .env("XDG_DATA_HOME", data_home)
             .arg("--token-file")
@@ -267,12 +273,20 @@ fn find_key<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     }
 }
 
-/// The daemon's resident memory, threads, open handles and child processes, from
-/// `/proc`. `None` off Linux.
+/// The daemon's resident memory, threads, open handles and child processes: from
+/// `/proc` on Linux, from PowerShell's `Get-Process` and `Win32_Process` on Windows.
+/// `None` elsewhere, or when the process can't be read.
 pub fn process(pid: u32) -> Option<Value> {
-    if !cfg!(target_os = "linux") {
-        return None;
+    if cfg!(target_os = "linux") {
+        process_linux(pid)
+    } else if cfg!(windows) {
+        process_windows(pid)
+    } else {
+        None
     }
+}
+
+fn process_linux(pid: u32) -> Option<Value> {
     let proc_dir = Path::new("/proc").join(pid.to_string());
     let status = std::fs::read_to_string(proc_dir.join("status")).ok()?;
     let rss_kb: u64 = status
@@ -303,6 +317,45 @@ pub fn process(pid: u32) -> Option<Value> {
     }))
 }
 
+/// One PowerShell call (about half a second) per sample, which a perf run takes only
+/// after a settle and a window, so it never lands inside a measurement. Reading the
+/// counters through PowerShell keeps xtask free of `unsafe` and of a Windows API crate.
+fn process_windows(pid: u32) -> Option<Value> {
+    let script = format!(
+        "$p = Get-Process -Id {pid} -ErrorAction Stop; \
+         $c = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId={pid}').Count; \
+         \"$($p.WorkingSet64) $($p.Threads.Count) $($p.HandleCount) $c\""
+    );
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_windows(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// `"<working set bytes> <threads> <handles> <children>"`, as `process_windows` prints it.
+fn parse_windows(line: &str) -> Option<Value> {
+    let n: Vec<u64> = line
+        .split_whitespace()
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .ok()?;
+    let [bytes, threads, handles, children] = n[..] else {
+        return None;
+    };
+    Some(json!({
+        "rss_mb": bytes / (1024 * 1024),
+        "threads": threads,
+        "handles": handles,
+        "children": children,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,12 +371,24 @@ mod tests {
 
     #[test]
     fn reads_this_process() {
-        if cfg!(target_os = "linux") {
-            let p = process(std::process::id()).expect("our own /proc entry");
+        if cfg!(any(target_os = "linux", windows)) {
+            let p = process(std::process::id()).expect("our own process counters");
             assert!(p["rss_mb"].as_u64().is_some());
             assert!(p["threads"].as_u64().unwrap_or(0) >= 1);
         } else {
             assert!(process(std::process::id()).is_none());
         }
+    }
+
+    #[test]
+    fn parses_the_windows_counters() {
+        let p = parse_windows("734003200 41 912 3\r\n").expect("four numbers");
+        assert_eq!(
+            p,
+            json!({"rss_mb": 700, "threads": 41, "handles": 912, "children": 3})
+        );
+        assert!(parse_windows("").is_none());
+        assert!(parse_windows("1 2 3").is_none());
+        assert!(parse_windows("1 2 x 4").is_none());
     }
 }
