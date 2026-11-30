@@ -154,3 +154,64 @@ fn a_glow_stops_at_something_in_front_of_it() {
         glow(&shot, 20)
     );
 }
+
+/// A `W` x `H` picture of linear `level`, opaque, but for the texel at (8, `H` / 2),
+/// which is `odd`.
+fn one_odd_texel(opened: &Opened, level: f32, odd: f32) -> Image {
+    let texels: Vec<[f32; 4]> = (0..H)
+        .flat_map(|y| {
+            (0..W).map(move |x| {
+                let v = if (x, y) == (8, H / 2) { odd } else { level };
+                [v, v, v, 1.0]
+            })
+        })
+        .collect();
+    image::upload_raw_f16(&opened.compositor.maker(), W, H, &texels).expect("the picture uploads")
+}
+
+/// A texel that isn't a finite number (a highlight a GPU shaded as NaN or overflowed)
+/// gives no glow. Blurred, it turned the glow over a square around it to NaN, which
+/// showed as black over a bright picture.
+#[test]
+fn a_texel_that_isnt_finite_gives_no_black_square() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let settings = json!({"threshold": 0.5, "radius_px": 8.0});
+    for odd in [f32::NAN, f32::INFINITY] {
+        let picture = one_odd_texel(&opened, 0.8, odd);
+        let mut bloom = filter(KIND, settings.clone());
+        let shot = apply(&mut opened, &mut bloom, &picture);
+        for x in [4, 12, 14] {
+            let p = shot.pixel(x, H / 2).expect("inside")[0];
+            assert!(p > 200, "{odd}: x {x} is {p}");
+        }
+    }
+}
+
+/// A lone texel far brighter than its neighbours (a sub-pixel highlight that lands on a
+/// pixel one frame and misses it the next) glows about as much as a few ordinary bright
+/// texels, not hundreds of times as much, so the glow doesn't flash with it.
+#[test]
+fn a_lone_very_bright_texel_glows_softly() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let settings = json!({"threshold": 0.5, "radius_px": 8.0});
+    let glow = |shot: &Snapshot| shot.pixel(12, H / 2).expect("inside")[0];
+    let (lone_picture, plain_picture) = (
+        one_odd_texel(&opened, 0.0, 1000.0),
+        one_odd_texel(&opened, 0.0, 1.0),
+    );
+    let mut bloom = filter(KIND, settings.clone());
+    let lone = apply(&mut opened, &mut bloom, &lone_picture);
+    let mut bloom = filter(KIND, settings);
+    let plain = apply(&mut opened, &mut bloom, &plain_picture);
+    assert!(
+        glow(&lone) > glow(&plain),
+        "it still glows: {} against {}",
+        glow(&lone),
+        glow(&plain)
+    );
+    assert!(glow(&lone) < 160, "{}", glow(&lone));
+}
