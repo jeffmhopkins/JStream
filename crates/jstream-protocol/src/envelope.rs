@@ -250,7 +250,7 @@ pub enum ActionResult {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         network: Option<NetworkAccess>,
     },
-    /// The answer to `camera.attach` (0.206, ADR-0283): the channel to send the
+    /// The answer to `camera.attach` (0.210, ADR-0283): the channel to send the
     /// device's frames on, and what the source asks the device to send.
     #[serde(rename = "camera.attach")]
     CameraAttach {

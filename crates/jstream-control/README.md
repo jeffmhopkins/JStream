@@ -77,7 +77,7 @@ envelope ([jstream-protocol › Design](../jstream-protocol/README.md#design)):
   reads decodes. The default implementation is a stream that ends at once, for an
   implementation with no binary channel (the mock, MCP).
 - `send_binary(frame)`: one binary frame from the client to the engine, a phone's camera
-  picture or sound for a `remote_camera` source (protocol 0.206,
+  picture or sound for a `remote_camera` source (protocol 0.210,
   [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
   It answers at once and never waits on a decoder: a refused frame (an unknown kind, a
   codec or size the engine refuses) is an error, and one on a channel the session
@@ -413,8 +413,11 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   `studio.set_rendering` (`invalid_argument` for a `screen_space_steps` that isn't one
   of `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
   `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
-  `MODEL_RESOLUTION_RANGE`, a `min_model_resolution` outside it, or a
-  `model_antialiasing` that isn't one of `MODEL_ANTIALIASING`; it only keeps the switches for `studio.get`, since the
+  `MODEL_RESOLUTION_RANGE`, a `min_model_resolution` outside it, a
+  `model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, an unknown
+  `model_post_antialiasing`, a `model_temporal_history` that isn't one of
+  `TEMPORAL_HISTORY`, or a 3D model limit outside its choices,
+  `RenderFeaturesChange::model_limit_refusal`; it only keeps the switches for `studio.get`, since the
   mock draws nothing), `item.show`,
   `item.hide` and `item.toggle` as the engine applies them (the `item.set_visible`, a
   `rev` and `state.changed`, logged for undo conflicts but no undo step, with no effect

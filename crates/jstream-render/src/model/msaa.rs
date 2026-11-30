@@ -153,8 +153,8 @@ impl Targets {
     /// Lets go of the targets no draw has used for more than `idle` ticks before `now`,
     /// and of a surface buffer's (a scene whose screen-space reflections were turned
     /// off) the same way, so turning anti-aliasing down or a pass off frees its memory
-    /// within a bounded time. Targets of a count other than `samples`, the one set, go
-    /// at once: only that count draws again.
+    /// within a bounded time. Targets of a count other than `samples`, the one set as the
+    /// tick ends, go at once: only that count draws again.
     pub(super) fn trim(&mut self, now: u64, idle: u64, samples: u32) {
         let fresh = |used: u64| now.saturating_sub(used) <= idle;
         self.kept
@@ -329,4 +329,154 @@ impl SurfaceResolve {
         pass.set_bind_group(0, bind, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// The pass of `msaa_seed.wgsl`, one pipeline a sample count: what a shared scene pass
+/// draws over copied into every sample of its multisampled colour (ADR-0264).
+pub(super) struct Seed {
+    layout: wgpu::BindGroupLayout,
+    shader: wgpu::ShaderModule,
+    pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+}
+
+const SEED_SOURCE: &str = include_str!("msaa_seed.wgsl");
+
+impl Seed {
+    pub(super) fn new(gpu: &Gpu) -> Self {
+        let device = &gpu.device;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("jstream-render-model-msaa-seed"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("jstream-render-model-msaa-seed"),
+            source: wgpu::ShaderSource::Wgsl(SEED_SOURCE.into()),
+        });
+        Self {
+            layout,
+            shader,
+            pipelines: Vec::new(),
+        }
+    }
+
+    fn pipeline(&mut self, gpu: &Gpu, samples: u32) -> &wgpu::RenderPipeline {
+        let at = match self.pipelines.iter().position(|(n, _)| *n == samples) {
+            Some(at) => at,
+            None => {
+                let device = &gpu.device;
+                let pipeline_layout =
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("jstream-render-model-msaa-seed"),
+                        bind_group_layouts: &[Some(&self.layout)],
+                        immediate_size: 0,
+                    });
+                let desc = wgpu::RenderPipelineDescriptor {
+                    label: Some("jstream-render-model-msaa-seed"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &self.shader,
+                        entry_point: Some("vs"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState {
+                        count: samples,
+                        ..Default::default()
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &self.shader,
+                        entry_point: Some("fs"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: LAYER_FORMAT,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                };
+                let made = gpu.built.render(device, SEED_SOURCE, &samples, &desc);
+                self.pipelines.push((samples, made));
+                self.pipelines.len() - 1
+            }
+        };
+        &self.pipelines[at].1
+    }
+
+    /// Records the copy of `under`, a single-sampled layer, into every sample of
+    /// `colour`, a multisampled target of its size drawn with `samples`.
+    pub(super) fn record(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        under: &wgpu::TextureView,
+        (colour, samples): (&wgpu::TextureView, u32),
+    ) {
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("jstream-render-model-msaa-seed"),
+            layout: &self.layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(under),
+            }],
+        });
+        let pipeline = self.pipeline(gpu, samples);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("jstream-render-model-msaa-seed"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: colour,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// Records the resolve of a shared pass's multisampled colour into `target`, a
+/// single-sampled layer of its size: a pass that draws nothing, its colour's samples
+/// averaged into `target` as it ends (ADR-0264).
+pub(super) fn record_colour_resolve(
+    encoder: &mut wgpu::CommandEncoder,
+    colour: &wgpu::TextureView,
+    target: &wgpu::TextureView,
+) {
+    let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("jstream-render-model-msaa-resolve"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: colour,
+            depth_slice: None,
+            resolve_target: Some(target),
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Discard,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
 }

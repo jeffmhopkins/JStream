@@ -153,7 +153,8 @@ covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/au
   slows and then stops the audience reads as it runs low. A refresh token Google
   refuses signs the engine out.
 - **Audit log** (`audit.rs`): one `AuditEntry` per executed batch, undo, redo and action
-  (but `live.set`, `live.cancel`, `values.set`, `preview.report` and `preview.request_keyframe`),
+  (but `live.set`, `live.cancel`, `values.set`, `preview.report`, `preview.request_keyframe`
+  and `preview.set_view`),
   and one per gesture that ends without a commit, sent to
   the `AuditSink` the host injects with `with_audit` (none by default). `AuditMemory`
   keeps entries in memory; `AuditFile` writes them as JSON lines to a size-capped
@@ -224,7 +225,9 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   built with the program's base rate (`Context.frame_rate`), and a `browser` page with
   an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes
   it (#1405), as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for
-  the base rate (see [Runtime](#runtime)). The program
+  the base rate (see [Runtime](#runtime)). A `model` source is built under the 3D model
+  limits the rendering settings set (`Context.limits.model`), and again when they change
+  (`LiveSources::set_features`). The program
   mix shows their frames and advances animations and videos on the media clock, and
   tells a source when it shows it again, unless `source.seek` played it on from a point
   since (`LiveSources::seek`, see *Timelines*); a `timer` countdown or stopwatch
@@ -454,7 +457,10 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   starts. A family with a follow camera ignores its anchor. Each colour pass a frame
   draws through a camera (a nested scene's, the root's, the show scene's and a chain
   phase's) notes that camera in the frame's meter by the pass's scene
-  (`DrawMeter::drew_camera`), which `scene.drawn_camera` reads.
+  (`DrawMeter::drew_camera`), which `scene.drawn_camera` reads, unless it draws through
+  an editor's view (`LiveParams::with_view`, ADR-0267): `moved_camera` then gives the
+  view itself, for the pass of the scene the view names (`PassCamera::scene`), with no
+  glide, motion, aim, group or autofocus applied.
   `Shot::chain_cost` is what its
   scene chains, item effects and, for the running outputs, output stage add to each
   frame, for `stats.tick`'s `chains`.
@@ -678,7 +684,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
 -->
 
 - **Preview** (`preview/`): `preview.subscribe`, `preview.unsubscribe`, `preview.show`
-  (another scene on an open stream) and `preview.request_keyframe`, the program
+  (another scene on an open stream), `preview.set_view` (a 3D scene's stream through an
+  editor's view, ADR-0267) and `preview.request_keyframe`, the program
   mix, one scene, one of the collection's sources alone (`snapshot::plan_source`) or a
   draft source the collection doesn't hold as small pictures sent to the session that asked as binary frames
   (`Control::binary`), in H.264 on a `jstream-encode` session (software, or for up to four pictures the program stage draws the hardware encoder, fed the stage's encode targets on the GPU where it takes them, #1831) when the
@@ -1164,7 +1171,10 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   scene, and a hub stream to another scene, each going on with a keyframe and its times,
   and refusing a channel not open, a source's stream and a missing scene;
   `preview.request_keyframe` making the next picture a keyframe, and succeeding on a channel not
-  open), the
+  open; `preview.set_view` moving a staged scene stream to the preview thread, which draws
+  it with the view, the view going with `preview.show` and the stream back to the stage,
+  and refusing a channel not open, the program's or a source's stream and a camera
+  `scene.set_camera` would refuse), the
   collection file (`src/tests/collection.rs`: created when missing with the sample
   labels at `rev` 0, batches, an undo
   and a redo each saved, a saved collection loaded by a new engine with its `rev` and
@@ -1480,7 +1490,7 @@ path, before the queries the graph answers: it takes the collection lock only to
 the MIDI inputs, and reads each one's latest control change under `MidiInputs`' leaf
 lock. `midi.last_notes` (ADR-0202) is answered the same way, reading each input's
 latest note-on.
-`camera.attach` and `camera.detach` (0.206, ADR-0283) are answered on the session, which
+`camera.attach` and `camera.detach` (0.210, ADR-0283) are answered on the session, which
 holds its own camera channels: an attach reads the source under the collection lock,
 then attaches outside it ([Device cameras](#device-cameras)).
 `scene.drawn_camera` (0.192) takes the collection lock only to check that the scene
@@ -1881,11 +1891,16 @@ decision 1) are an application setting too, answered before the collection lock
 (`Engine::rendering_call`): a `screen_space_steps` that isn't one of
 `SCREEN_SPACE_STEPS`, a `max_probe_resolution` that isn't one of
 `PROBE_RESOLUTIONS`, a `model_resolution` that is neither 0 nor in
-`MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, or a
-`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, is `invalid_argument` and changes nothing; otherwise each switch the
+`MODEL_RESOLUTION_RANGE` (50 to 100), a `min_model_resolution` outside it, a
+`model_antialiasing` that isn't one of `MODEL_ANTIALIASING`, a `model_post_antialiasing`
+this version doesn't know, a `model_temporal_history` that isn't one of
+`TEMPORAL_HISTORY`, or a 3D model limit that isn't one of its choices
+(`RenderFeaturesChange::model_limit_refusal`), is `invalid_argument` and changes nothing; otherwise each switch the
 call names takes its value
 (`RenderFeatures::with`), the live sources' `FilterAssets` take them
-(`LiveSources::set_features`), and the engine re-plans when one changed and, with the
+(`LiveSources::set_features`), and the 3D model limits become the `ModelLimits` the
+sources' `Context` loads model files under (`live::model_limits`), every `model` source
+built again when they changed, and the engine re-plans when one changed and, with the
 collection lock released, saves them in the file the host named with
 `Engine::with_rendering_file` (`rendering_file.rs`, `rendering.json` in the data folder
 for the desktop app and the daemon), which the next start reads back. A file that can't
@@ -2272,7 +2287,7 @@ The engine keeps the keyframe each placed scene is switched to
 ## Snapshots
 <!-- @section
 covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0263-reflections-draw-models-in-one-shared-pass.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md"]
+depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md"]
 -->
 
 `video.snapshot` returns the program mix as a PNG
@@ -2784,7 +2799,7 @@ fails or is skipped in a frame leaves no window on its layer or depth
 (`a_model_that_fails_keeps_no_window_on_its_layer`).
 A scene with two or more models that can share one depth draws those into the scene
 instead of into those layers
-([ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)); a model alone keeps
+([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)); a model alone keeps
 its window. That draw stays in linear light even when the canvas blends in sRGB. An sRGB
 pass decodes its target when it finishes, and decoding the models' linear texels would
 darken the scene under a bloom
@@ -2844,7 +2859,7 @@ down, `a_camera_mirrors_in_the_floor`) into a `GpuKey::Reflection` layer. The mo
 share the scene pass are drawn through that camera in one shared pass into it
 (`draw_mirrored_shared`, `Compositor::draw_shared_models`, in linear light, with their
 items' opacity and blend,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision
 10), placed as `pass_models` poses them whether or not they have a layer, and the cards
 are composited over them tested against its depth (`Compositor::render_over`,
 `a_floor_mirrors_shared_models_in_one_pass`); each other model it shows is drawn again
@@ -3095,10 +3110,10 @@ scene's space, `centre_of`) through six 90° cameras along ±x, ±y and ±z
 capped by `max_probe_resolution` (`RenderFeatures::probe_face`). Every model it shows is
 drawn again through each face camera, all of them in one shared pass into the face with one
 depth (`Compositor::draw_shared_models`,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md)), so a nearer
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)), so a nearer
 model hides a farther one, with its item's opacity and blend, lit by the scene's
 lights as that face sees them and its environment, unshadowed, with one sample
-(ADR-0242 decision 4) and with no probe, so a capture never reads itself. Each model is
+(ADR-0242 decision 4), no post-process or temporal pass (ADR-0265, ADR-0266) and no probe, so a capture never reads itself. Each model is
 placed as its layer would be whether or not the scene pass drew that layer
 (`pass_models`): a model that shares the scene pass has none. The cards are then
 composited over the models through the face camera, tested against that depth
@@ -3128,7 +3143,7 @@ draws a view depth. Such a chain reads the scene's surface buffer too
 (`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
 scene pass, that pass writes the scene's three `GpuKey::Surface` layers as it shades
 them (`Compositor::draw_shared_models_over_with_surface`,
-[ADR-0263](../../docs/adr/0263-reflections-draw-models-in-one-shared-pass.md) decision 9):
+[ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision 9):
 each opaque item that reflects the scene writes its surface where it is nearest, one that
 doesn't writes none there, and the items it wrote are noted in `Chains::shared_surface`
 for the frame. `draw_surface` then neither clears the buffer nor draws those again; a
@@ -4024,6 +4039,23 @@ hub's own streams draw the new scene as a keyframe.
 `a_cut_preview_tap_goes_and_its_new_tap_stays`. `preview.request_keyframe` sets a stream's
 keyframe flag and wakes the hub (`preview_keyframe_asks_for_a_keyframe_at_once`); the
 audit log leaves it out, as it does `preview.report`.
+
+**Editor views** (`preview.set_view`, 0.208,
+[ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
+`SessionPreviews::set_view` keeps the view on the stream with the scene it was set for
+(`PreviewStream::view`), so a view never shows another scene, and `show` clears it; a
+channel not open, or a stream of the program, a source or a draft, is `invalid_argument`
+naming `channel`, and a camera `SceneCamera::validate` refuses names `view`. A stream
+with a view isn't `stageable`: the hub draws it, with its scene's snapshot and
+`LiveParams::with_view`, a copy of the channel's live values naming the scene and the
+view, kept in its `Work` (`Work::values`) while neither changes so a still view isn't
+drawn again. `moved_camera` draws the view, for the pass of the scene it names, in place
+of the scene's camera and before its glide, camera motion, live aim, 3D group and
+autofocus, and the compositor doesn't note that pass with `DrawMeter::drew_camera`, so
+`scene.drawn_camera` keeps the scene's own. Once the view goes the stream is staged
+again (`an_editors_view_is_drawn_by_the_preview_thread`,
+`preview_set_view_is_checked`, `an_editors_view_draws_its_scene_as_it_is`); the audit
+log leaves it out, as an editor's view moves many times a second.
 
 A scene stream's session is handed over the same way, with its scene: a **monitored
 scene**. The engine publishes the scenes it plans for streams (`RenderHub::publish_scenes`,
@@ -5381,7 +5413,10 @@ for pages, not a change to the studio, and may be set many times a second (ADR-0
 decision 7, [Shared values](#shared-values)). Nor does `preview.report`: it carries
 a client view's counts once a second, and only `profile.get` reads them
 ([ADR-0132](../../docs/adr/0132-bench-gates-views-and-quality-probe.md)). Nor does
-`preview.request_keyframe`, a client's decoder catching up, which changes nothing in the studio.
+`preview.request_keyframe`, a client's decoder catching up, which changes nothing in the studio,
+nor `preview.set_view`, an editor's view of a scene, which changes nothing in the studio
+either and may move many times a second
+([ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)).
 
 `AuditSink` is a trait because the host chooses the sink (a file in the data
 directory, memory in tests, its own view in a UI), the same kind of host-injection
@@ -5620,7 +5655,11 @@ filters (`ViewDepth::economy`), where `ambient_occlusion` takes Low's samples an
 switches' `model_antialiasing` samples otherwise (`Compositor::set_model_antialiasing`,
 set with the blending space as the frame starts), and a probe's capture draws them with
 one, setting the frame's back after it
-([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). A drawer whose meter has no budget
+([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). The switches'
+`model_post_antialiasing` is set the same way, economy or not
+(`Compositor::set_model_post_antialiasing`), `temporal` with the switches'
+`model_temporal_history` ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)), and a probe's capture turns it off while it
+draws ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
 (not the program's) never lowers it itself. The size goes to the meter each tick
 (`DrawMeter::model_percent`), and `profile.get` reports it as the drawer's
 `model_resolution`, with the frames of the window drawn below 100 as

@@ -90,13 +90,16 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   steps since 0.172, with `SCREEN_SPACE_STEPS`, and its `model_resolution` since 0.178,
   with `MODEL_RESOLUTIONS`, and `min_model_resolution` since 0.194, with
   `MODEL_RESOLUTION_RANGE`, which a fixed `model_resolution` may be since then too, and
-  `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`),
+  `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, the 3D model limits
+  since 0.207, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
+  `MODEL_TEXTURE_SIDES`, and `model_post_antialiasing` since 0.209, with
+  `PostAntialiasing`, and `model_temporal_history` since 0.209, with `TEMPORAL_HISTORY`),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store`, `ptz.focus`, `item.show`,
   `item.hide`, `item.toggle`, `privacy.set` (deprecated),
   `audio.reset_loudness`, `preview.subscribe`, `preview.unsubscribe`, `preview.show`,
-  `preview.request_keyframe`, `preview.report`,
+  `preview.request_keyframe`, `preview.set_view` (0.208), `preview.report`,
   `pairing.start`, `pairing.answer` (0.193), `device.revoke`, `youtube.sign_in`, `youtube.sign_out`,
   `youtube.create_broadcast`, `youtube.bind_broadcast`, `youtube.transition_broadcast`,
   `live.set`, `live.cancel`, `plugin.install`, `plugin.grant`, `plugin.enable`, `plugin.uninstall`,
@@ -104,7 +107,7 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `item.trigger_motion`, `timeline.play`, `timeline.stop`, `timeline.seek`,
   `source.restart`, `source.seek`, `scene.set_keyframe`, `collection.open`, `collection.new`,
   `collection.save_as`, `clock.hold`, `clock.step`, `clock.release`, since 0.187
-  `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`, and since 0.206
+  `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`, and since 0.210
   `camera.attach` and `camera.detach`, which only the sending device's own session may
   send, so no hotkey, cue or plugin carries them), with
   `Action::named_objects`, `Action::bind_problem` and `Action::takes_steps` (whether a
@@ -322,7 +325,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `KindsCause`, 0.107), `agent.approval_requested` and `agent.approval_resolved`
   (0.108), `jtunnel.senders_changed` (0.114), and `pairing.asked` (with `PairingAsk`) and
   `pairing.ask_ended` (with `PairingAskOutcome`, 0.193, `pairing_ask.rs`), and
-  `camera.keyframe` and `camera.detached` (0.206), which every session hears and the
+  `camera.keyframe` and `camera.detached` (0.210), which every session hears and the
   sending device acts on by its channel.
 - **Plugins** (`plugin.rs`, [ADR-0069](../../docs/adr/0069-wasm-plugin-limits-and-capabilities.md)): `PluginClass` (`read`,
   `edit`, `live`, `outputs`), `PLUGIN_SCOPES`, the table that places every command in
@@ -340,7 +343,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   their defaults and range checks, which the engine applies), `PreviewDraft` (its
   `source`, a draft source the collection doesn't hold), and the binary
   frame: `BinaryFrame`, its fixed `BinaryHeader` with `StreamKind` (`preview`, and
-  since 0.206 the client's `camera_video` and `camera_audio`), the byte layout's
+  since 0.210 the client's `camera_video` and `camera_audio`), the byte layout's
   `to_bytes`/`parse` and `BinaryError`, and `KeyframeGate`, the drop rule every hop that
   queues frames applies ([Binary streams](#binary-streams)); and `ViewCounts`, what a
   client's view did with its pictures, with `check_view_label`, `MAX_VIEW_LABEL_CHARS`
@@ -425,9 +428,23 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.206 because a phone or tablet can feed a `remote_camera` source over its
+`PROTOCOL_VERSION` is 0.210 because a phone or tablet can feed a `remote_camera` source over its
 protocol connection (`camera.attach`, `camera.detach`, the `camera_video` and `camera_audio`
-binary stream kinds, and `camera.keyframe` and `camera.detached`, ADR-0283); 0.205 because a file a video filter reads (a LUT, a mask) reports
+binary stream kinds, and `camera.keyframe` and `camera.detached`, ADR-0283); 0.209 because the rendering switches gain `model_post_antialiasing`,
+a post-process anti-aliasing pass over 3D models (`off`, `fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
+or `temporal`, temporal anti-aliasing of the shared 3D pass), and `model_temporal_history`,
+how much of the frames before the temporal pass keeps (`TEMPORAL_HISTORY`,
+[ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)); 0.208 because `preview.set_view` shows a preview stream's 3D scene
+through an editor's view in place of the scene's camera, for that stream alone
+([Binary streams](#binary-streams),
+[ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md)); 0.207 because the 3D rendering settings (`studio.set_rendering`,
+`studio.get`'s `rendering`) carry the limits a 3D model loaded from a file is held to:
+`model_max_mib`, `model_max_triangles`, `model_max_textures` and `model_max_texture_side`,
+each one of a few choices, defaulting to the limits that were fixed before; 0.206 because a `model` source's `object_poses` setting, of the new
+parameter type `object_poses` (`ParamType::ObjectPoses`), moves and turns each of the
+model's named objects on its own: an offset in the model's pixels and three angles about
+the object's centre, per name ([Kinds](#kinds),
+[ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md)); 0.205 because a file a video filter reads (a LUT, a mask) reports
 how its load went (`filter.assets` and `filter.assets_changed`, each a `FilterAsset` with
 its `state` and, when it failed, `error`), and `pack.list` says why a pack failed to load
 (`PackInfo`'s `error`); 0.202 because `source.sizes` and `source.size_changed` say why a
@@ -1014,7 +1031,7 @@ of two classes ([R-ARCH-006](../../docs/RULES.md#R-ARCH-006)):
   batchable. The response says the action was accepted, and carries an
   `ActionResult` only for an action that answers with data (`pairing.start`'s code,
   0.21; `youtube.sign_in`'s consent URL and the broadcast a YouTube broadcast action
-  made or changed, 0.23; `camera.attach`'s channel and format, 0.206; every other
+  made or changed, 0.23; `camera.attach`'s channel and format, 0.210; every other
   action omits `result`); progress arrives as events
   (`output.state_changed`).
 
@@ -1279,7 +1296,15 @@ never a type per kind.
   `{"color", "brightness", "blink_hz"}`, each optional: `color` a `#rrggbb` or
   `LOOK_CELL_COLOR` (`"cell"`, the cell's own colour), `brightness` 0 to 1 and `blink_hz`
   0 to `MAX_BLINK_HZ`, any other field refused; `LOOK_ABSENT` (`"absent"`) names the look
-  of a cell the data doesn't have, for the `grid` kind's cells), a
+  of a cell the data doesn't have, for the `grid` kind's cells; `object_poses`, since
+  0.206: an object of at most `MAX_OBJECT_POSES` entries, each an object's name as
+  `source.sizes` lists a model's `objects` (1 to `MAX_OBJECT_NAME` bytes) set to a pose,
+  `{"offset": [x, y, z], "rotation": [x, y, z]}`, each optional for zeros: `offset` in the
+  model's own space and the pixels its size and depth are reported in, each within
+  ±`MAX_OBJECT_OFFSET`, and `rotation` degrees about the object's centre, about z, then
+  y, then x as an item's angles turn it, each within ±`MAX_OBJECT_ROTATION`, any other
+  field refused; a name the model lacks is kept and moves nothing, for the `model`
+  kind's objects), a
   `default`, a `label`, an
   optional `description`, an optional `warning` (since 0.93: one line a client shows
   beside the control, not only in a tooltip, saying what the setting gives away), the UI
@@ -2046,10 +2071,12 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
 - `studio.set_rendering {shadows?, ambient_occlusion?, volumetric_fog?,
   floor_reflections?, reflection_probes?, max_probe_resolution?,
   screen_space_reflections?, screen_space_steps?, model_resolution?,
-  min_model_resolution?, model_antialiasing?}` (0.147,
+  min_model_resolution?, model_antialiasing?, model_max_mib?, model_max_triangles?,
+  model_max_textures?, model_max_texture_side?, model_post_antialiasing?,
+  model_temporal_history?}` (0.147, the four `model_max_` since 0.207,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
-  `model_antialiasing` since 0.196, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
+  `model_antialiasing` since 0.196, `model_post_antialiasing` and `model_temporal_history` since 0.209, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 1) sets the 3D rendering switches (`RenderFeatures`): each one it names takes
   its value, and the rest keep theirs (`RenderFeaturesChange`). A switch that is off
   draws its effect in no scene, whatever a light (`shadows`) or a scene filter
@@ -2080,7 +2107,33 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   multisampled anti-aliasing resolved into the layer before any filter runs over it: 1
   (off), 2, 4 (the default) or 8 (`MODEL_ANTIALIASING`), and any other is
   `invalid_argument` on `model_antialiasing`; a count the GPU can't draw draws with the
-  most it can below it ([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). All are on
+  most it can below it ([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)).
+  The four `model_max_` limits hold a 3D model a `model` source loads from a file:
+  `model_max_mib` its GPU memory (vertex and index data and textures with their mips),
+  256, 512 (the default), 1024, 2048, 4096 or 8192 MiB (`MODEL_MEMORY_MIB`), which a model
+  file may also be read up to; `model_max_triangles` its triangles, 500 thousand, 1, 2
+  (the default), 5, 10 or 20 million (`MODEL_TRIANGLES`); `model_max_textures` its
+  textures, 32, 64 (the default), 128, 256 or 512 (`MODEL_TEXTURE_COUNTS`); and
+  `model_max_texture_side` the longest side a texture keeps, 2048, 4096 (the default),
+  8192 or 16384 texels (`MODEL_TEXTURE_SIDES`), a longer one halved until it fits. A
+  model whose textures take it past `model_max_mib` loads with its largest textures
+  halved until it fits, with a warning in the log (unless they take four times it); one
+  past it with its shape alone, or past the triangle or texture count, doesn't load and
+  its source's error names the limit;
+  a change loads every model source's file again under the new limits. Any other value is
+  `invalid_argument` on its field (`RenderFeaturesChange::model_limit_refusal`).
+  `model_post_antialiasing` is a full-screen pass that smooths 3D models after they are
+  drawn, on top of their samples or in place of them: `off` (the default), `fxaa`
+  (`PostAntialiasing`,
+  [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)) or
+  `temporal`: the scene's shared 3D pass drawn with one jittered sample and blended
+  along each model's motion into the frames before, a model in its own layer keeping its
+  samples ([ADR-0266](../../docs/adr/0266-temporal-anti-aliasing-of-the-shared-3d-pass.md)).
+  A value this server doesn't know parses as an unknown pass, which `studio.set_rendering`
+  refuses as `invalid_argument` on `model_post_antialiasing`. `model_temporal_history` is
+  how much of each frame `temporal` takes from the frames before: 70, 80, 90 (the
+  default) or 95 percent (`TEMPORAL_HISTORY`), and any other is `invalid_argument` on
+  `model_temporal_history`. All are on
   until set but `screen_space_reflections`, which is off (`RenderFeatures::DEFAULT`,
   [ADR-0185](../../docs/adr/0185-how-reflections-landed-off-by-default.md)). An application setting, like
   `studio.set_warm`: no `rev`, never undone, no event, whatever collection is open, and
@@ -2088,8 +2141,9 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   a hotkey, and no plugin is granted it. A switch an older file or server leaves out
   reads as on (`screen_space_reflections` as off), a cap it leaves out as 512, steps it
   leaves out as 16, a `model_resolution` it leaves out as 0, a
-  `min_model_resolution` it leaves out as 50, and a `model_antialiasing` it leaves out
-  as 4.
+  `min_model_resolution` it leaves out as 50, a `model_antialiasing` it leaves out
+  as 4, a `model_max_` limit it leaves out as its default, a `model_post_antialiasing`
+  it leaves out as `off`, and a `model_temporal_history` it leaves out as 90.
 
 An `Easing` is `ease_in_out`, `ease_out`, `linear` or `spring`, and since 0.99
 ([ADR-0129](../../docs/adr/0129-keyframe-timing-and-more-easings.md)) `ease_in` (cubic),
@@ -2843,7 +2897,7 @@ After `welcome`, the server pushes every event to every client.
   started or finished loading, failed, or is no longer read by any filter: every such
   file, as `filter.assets` would answer now. Runtime state, so no `rev`.
 - `camera.keyframe {source_id, channel}` and `camera.detached {source_id, channel,
-  reason}` (since 0.206, [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md))
+  reason}` (since 0.210, [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md))
   tell the device sending a `remote_camera` source on `channel` to send a keyframe next,
   or that its channel ended (another device took the source over, or it was deleted)
   and to stop sending. Every session hears them; only the one with that channel acts.
@@ -3372,7 +3426,10 @@ after 1.0:
   counts as a minor bump is part of open question 8. A `record` output's `folder`
   (0.200, ADR-0262) is an added field, so a client older than 0.200 parses the output
   and reads its folder as a file's path; it never sends `folder`, so what it creates
-  still records to one file. 0.13 adds the `EntityKind` value
+  still records to one file. `model_post_antialiasing` and `model_temporal_history` (0.209,
+  ADR-0265, ADR-0266) are added fields that an older client ignores, and
+  `PostAntialiasing` parses a value it doesn't know as an unknown pass, so a later pass
+  doesn't break a 0.209 client's `studio.get`. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,
@@ -3428,8 +3485,8 @@ after 1.0:
   JSON, so they break no older client's reads.
   0.199 adds the `ValueTarget` type `filter_enabled` on the same terms: a client older
   than 0.199 can't parse `state.get` once a value binding switches a filter.
-  0.206's `CameraFacing` (`back`, `front`) has no `Unknown` either, but it travels only
-  in `camera.attach`'s answer, which only a 0.206 client asks for; its new binary
+  0.210's `CameraFacing` (`back`, `front`) has no `Unknown` either, but it travels only
+  in `camera.attach`'s answer, which only a 0.210 client asks for; its new binary
   stream kinds go only from a client to the engine, so an older client never reads one.
 - **Major (breaking):** removing or renaming anything, changing a field's type or
   meaning, or making an optional field required. It needs an ADR and one minor release
@@ -4008,6 +4065,20 @@ the JSON text messages of the same connection (0.20,
   a client whose decoder fell behind and dropped pictures resumes from it at once
   rather than at the stream's next regular keyframe, up to 2 s later. It succeeds for a
   channel that isn't open, and the activity log doesn't record it.
+- **Editor views.** `preview.set_view {channel, view?}` (0.208,
+  [ADR-0267](../../docs/adr/0267-an-editor-views-a-3d-scene-apart-from-its-camera.md))
+  shows an open scene stream's 3D scene through `view`, a `SceneCamera`, in place of
+  the scene's own camera: what an editor's viewport shows while it looks around the
+  scene, apart from the camera the scene is seen through on program. The view is drawn
+  as it is: no camera motion, follow camera, live aim, 3D group, Move or autofocus moves
+  it, while the scene's own camera, wherever else it is drawn, goes on moving. Only that
+  stream changes: the program, outputs, other streams of the scene and
+  `scene.drawn_camera` are untouched, and nothing is stored, undone or logged. Omitted
+  `view` goes back to the scene's camera; `preview.show` to another picture drops the
+  view; a 2D scene keeps it but is drawn as it is, through no camera; a scene nested in
+  the shown one draws through its own camera. A channel not open, or a stream of the
+  program or of a source, fails with `invalid_argument` naming `channel`, and a camera
+  `scene.set_camera` would refuse names `view`.
 - **Draft sources.** A `source` stream (`PreviewDraft {kind, settings?}`, 0.49) shows a
   source the collection doesn't hold, alone, as an item covering the canvas would show
   it and with no filters: what a `display`, `window` or `webcam` source with those
@@ -4048,7 +4119,7 @@ the JSON text messages of the same connection (0.20,
   | Offset | Size | Field |
   |---|---|---|
   | 0 | 1 | version, 1 |
-  | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.206) |
+  | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.210) |
   | 2 | 1 | codec: 0 = none (an end frame), 1 = H.264, 2 = JPEG, 3 = PNG (0.71) |
   | 3 | 1 | flags: bit 0 keyframe, bit 1 end of stream |
   | 4 | 4 | channel |
@@ -4065,7 +4136,7 @@ the JSON text messages of the same connection (0.20,
   1, codec 0) says the engine ended the stream; its payload is the reason as UTF-8, and
   the channel is free again. A client ignores a frame whose version, kind or codec it
   doesn't know, and the reserved bytes and spare flag bits.
-- **Camera frames** (0.206,
+- **Camera frames** (0.210,
   [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
   The one stream that goes the other way: a client sends a `remote_camera` source its
   picture and sound. `camera.attach {source_id, audio_channels?}` (0, 1 or 2, default 0)

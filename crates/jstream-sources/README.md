@@ -162,7 +162,10 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   injects its backends), the injected `BrowserBackend` that `browser` and
   `youtube_chat` sources open their pages in (`browser`; none by default), and `Limits`
   on what a file may decode to: 256 MiB files, 16384 px
-  sides and 1 GiB of decoded memory by default. The image's size is checked before
+  sides and 1 GiB of decoded memory by default, and the `ModelLimits` a `model` file is
+  built under (`jstream-media`'s `DEFAULT` until the engine's 3D rendering settings set
+  them; a model file and its buffers may be read up to the larger of 256 MiB and its
+  memory limit). The image's size is checked before
   anything is allocated for it, and the decoded-memory cap counts the frames kept plus
   the working buffers held while decoding: a GIF's canvas and its "restore to
   previous" copy, the PNG and WebP output buffers, and the pixel buffers `image-webp`
@@ -468,27 +471,35 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   so; a required extension it doesn't know names every one missing and those it reads;
   a buffer or image file that isn't there names the part, the file and where it must
   be. A cap error gives the value, the limit and `gltf::cap_hint()`, one place for what
-  to do about it; a texture that pushes the model over its memory says instead to set
-  the source's Texture size a step lower than it keeps now (`texture_hint`), or, at
-  512 px already, to shrink the file's textures. A URL is an error too.
+  to do about it: raise the limit in Settings › 3D rendering › 3D model limits, or make
+  the model smaller. Textures past four times the memory limit say instead to set the
+  source's Texture size a step lower than it keeps now or raise Model memory
+  (`texture_hint`), or, at 512 px already, to raise it or shrink the file's textures. A
+  URL is an error too.
   Sparse accessors are read, over their base view or zeros, their indices strictly
   increasing and below the accessor's count
   (`a_sparse_accessor_replaces_the_elements_it_names`). A
   file the model names must pass `check_asset_path` as a relative path (no `..`, no
   absolute or drive path, no `:`, no device name), whatever root the model is under, so
   it stays below the model's folder. Every attribute must have one element per vertex,
-  and a `TANGENT` must be a VEC4. ADR-0107's caps are checked while the model is built,
-  not after: triangles and bytes as each primitive is added, textures before each image
-  is decoded, an accessor's count (at most 3 × 2,000,000 + 2) before it is read, a
+  and a `TANGENT` must be a VEC4. The `Context`'s `ModelLimits` (ADR-0107's caps, settable since protocol 0.207)
+  are checked while the model is built, not after, and a refusal names the limit: triangles and bytes as each primitive is added, textures before each image
+  is decoded (the memory limit holds the vertices and indices as they are built; the
+  textures may take up to four times it while the file is read, and are then fitted:
+  the largest, by bytes, is halved, dropping its top mip level, until the model fits,
+  logged at `warn` with the number of halvings,
+  `textures_past_the_memory_limit_are_halved_until_the_model_fits`; a model whose
+  vertices and indices alone don't fit is refused), an accessor's count (at most 3 × 20,000,000 + 2, the ceiling) before it is read, a
   primitive's vertex count before anything is built from it, and at most 100,000 node
   and primitive instances together, so a hierarchy that names the same children many
   times stops early even when its primitives are empty (those are skipped). Buffers that
   name the same file (once percent-decoded) share one read, and all buffers together, a
-  `.glb`'s binary chunk included, hold at most 512 MiB. Images decode as the `image` kind decodes them, within the same
-  `Limits`, and over 4096 px are shrunk, or over the side `texture_size` asks
+  `.glb`'s binary chunk included, hold at most the memory limit (512 MiB by default). Images decode as the `image` kind decodes them, within the same
+  `Limits`, and over the limit's side (4096 px by default) are shrunk, or over the side `texture_size` asks
   (`full`, the default, `2048`, `1024` or `512`; not live, so a change loads the file
   again): halved, each texel the mean of four, until it fits
-  (`a_texture_past_the_side_asked_is_halved_until_it_fits`). `color` (multiplying a file's own), `metallic`, `roughness`,
+  (`a_texture_past_the_side_asked_is_halved_until_it_fits`,
+  `a_model_past_the_limits_set_is_refused`). `color` (multiplying a file's own), `metallic`, `roughness`,
   `double_sided` (the last three for a shape only), `lighting` (`studio`, `unlit`,
   or `scene`, lit by the `light` sources of its 3D scene), and `casts_shadows` and
   `receives_shadows` (both default on,
@@ -508,7 +519,13 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `next_change` asks for the next program frame while it moves. `Source::describe` (a
   no-op by default) lets a running source add to its kind's descriptor; a model's adds
   its file's animation names to `animation`'s description, which `kind.describe` with
-  its `source_id` returns (#1497). Its frame is a transparent stand-in at the model's bounds, the
+  its `source_id` returns (#1497). `object_poses` (live, advanced, in the group
+  `Objects`, [ADR-0268](../../docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md))
+  moves and turns the file's named objects, each by its name as `source.sizes` lists
+  it: an offset in the stand-in's pixels below, which the model's look converts to model
+  units, and degrees about the object's own centre; settings saved without it move
+  nothing, and a rigged model's objects stay where its skeleton puts them
+  (`media::Model::with_object_poses`). Its frame is a transparent stand-in at the model's bounds, the
   longer side 512 px (`NATURAL_SIDE`), which is the size a new item takes, and
   `Source::model` hands the engine the model, which an item draws in the stand-in's
   place (`jstream-core`'s README).

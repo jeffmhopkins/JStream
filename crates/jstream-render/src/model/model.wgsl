@@ -69,6 +69,11 @@ struct Frame {
     cut: vec4<f32>,
     probe: Probe,
     item: ItemFade,
+    // The model's clip transform without the temporal pass's jitter, now and on the
+    // frame before (ADR-0266): where a vertex is on screen and where it was. Both are the
+    // unjittered `clip` when nothing moves or no temporal pass reads the motion.
+    motion_now: mat4x4<f32>,
+    motion_prev: mat4x4<f32>,
 }
 
 // The reflection probe a surface reads (ADR-0170 decision 3), in the viewing frame.
@@ -208,6 +213,10 @@ struct VsOut {
     // The first texture coordinates in xy, the second in zw.
     @location(3) uv: vec4<f32>,
     @location(4) color: vec4<f32>,
+    // The vertex through `motion_now` and `motion_prev`, for the motion `fs_velocity`
+    // writes (ADR-0266).
+    @location(5) now: vec4<f32>,
+    @location(6) prev: vec4<f32>,
 }
 
 @vertex
@@ -260,6 +269,8 @@ fn vs(
     }
     var out: VsOut;
     out.clip = frame.clip * vec4<f32>(position, 1.0);
+    out.now = frame.motion_now * vec4<f32>(position, 1.0);
+    out.prev = frame.motion_prev * vec4<f32>(position, 1.0);
     out.seen = (frame.view * vec4<f32>(position, 1.0)).xyz;
     out.normal = frame.normal * normal;
     let linear = mat3x3<f32>(frame.view[0].xyz, frame.view[1].xyz, frame.view[2].xyz);
@@ -774,6 +785,12 @@ fn fs(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4
 // surfaces cover it.
 @fragment
 fn fs_prepass(in: VsOut, @builtin(front_facing) front_facing: bool) {
+    prepass_test(in, front_facing);
+}
+
+// What the prepass discards: a fragment below the floor, a back face of a one-sided
+// material, and a masked texel under its cutoff.
+fn prepass_test(in: VsOut, front_facing: bool) {
     if below_floor(in.seen) {
         discard;
     }
@@ -789,6 +806,18 @@ fn fs_prepass(in: VsOut, @builtin(front_facing) front_facing: bool) {
             discard;
         }
     }
+}
+
+// The opaque primitives' depth prepass of a shared pass a temporal pass reads
+// (ADR-0266): what `fs_prepass` keeps, writing where the fragment was on the frame before
+// as it goes, the screen motion from then to now in texture coordinates (x right, y
+// down). The nearest fragment's motion is the one left, as its depth is.
+@fragment
+fn fs_velocity(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    prepass_test(in, front_facing);
+    let now = in.now.xy / in.now.w;
+    let prev = in.prev.xy / in.prev.w;
+    return vec4<f32>((now - prev) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
 }
 
 // The model's view depth (ADR-0143 decision 4): red holds 1 / w, the viewer's distance

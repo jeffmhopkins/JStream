@@ -410,6 +410,37 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Shows the scene one of this session's open preview streams of a 3D scene shows\nthrough `view`, an editor's view of it (since 0.208, ADR-0267), in place of the\nscene's camera, and with nothing moving it: no camera motion, follow camera, live\naim, 3D group, Move or autofocus. Only that stream's pictures change: the program,\nevery output, every other stream of the scene and `scene.drawn_camera` still show\nthe scene's own camera, and nothing is stored or undone. A scene nested in it is\ndrawn through its own camera. Omitted `view` shows the scene through its own\ncamera again. The view lasts until `preview.show` moves the stream to another\npicture, which shows that one through its own camera, and while the scene is 2D it\nis kept but the scene is drawn as it is. Setting the view it has already succeeds\nand changes nothing. Fails with `invalid_argument` on `channel` for a channel this\nsession doesn't have open, or a stream of the program or of a source, and on\n`view` for a camera `scene.set_camera` would refuse.",
+          "properties": {
+            "channel": {
+              "description": "The channel the stream was opened on.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "preview.set_view",
+              "type": "string"
+            },
+            "view": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SceneCamera"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The camera to show the stream's scene through. Omitted for the scene's own."
+            }
+          },
+          "required": [
+            "type",
+            "channel"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Asks one of this session's open preview streams for a keyframe as its next\npicture (since 0.188): a client whose decoder fell behind and dropped pictures\nresumes from it rather than waiting for the stream's next regular keyframe, up to\ntwo seconds later. Succeeds for a channel that is not open.",
           "properties": {
             "channel": {
@@ -679,8 +710,64 @@ source: crates/jstream-protocol/src/fixtures.rs
                 "null"
               ]
             },
+            "model_max_mib": {
+              "description": "The most GPU memory a 3D model loaded from a file may take, one of\n[`MODEL_MEMORY_MIB`], or left out to keep it (since 0.207).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_max_texture_side": {
+              "description": "The longest side its textures keep, one of [`MODEL_TEXTURE_SIDES`], or left out to\nkeep it (since 0.207).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_max_textures": {
+              "description": "The most textures such a model may have, one of [`MODEL_TEXTURE_COUNTS`], or left\nout to keep it (since 0.207).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_max_triangles": {
+              "description": "The most triangles such a model may have, one of [`MODEL_TRIANGLES`], or left out\nto keep it (since 0.207).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_post_antialiasing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PostAntialiasing"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The post-process anti-aliasing 3D models are smoothed with, or left out to keep\nit (since 0.209)."
+            },
             "model_resolution": {
               "description": "How many pixels 3D models are drawn with, 0 to let the engine choose or a whole\npercentage in [`MODEL_RESOLUTION_RANGE`] (one of [`MODEL_RESOLUTIONS`] until\n0.194), or left out to keep it (since 0.178). `studio.set_rendering` refuses any\nother value.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "model_temporal_history": {
+              "description": "The temporal pass's history weight, one of [`TEMPORAL_HISTORY`], or left out to\nkeep it (since 0.209). `studio.set_rendering` refuses any other.",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -2227,7 +2314,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "The answer to `camera.attach` (0.206, ADR-0283): the channel to send the\ndevice's frames on, and what the source asks the device to send.",
+          "description": "The answer to `camera.attach` (0.210, ADR-0283): the channel to send the\ndevice's frames on, and what the source asks the device to send.",
           "properties": {
             "channel": {
               "description": "The channel, for the binary frames' header.",
@@ -9414,7 +9501,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `remote_camera` source's feed should send a keyframe next (0.206, ADR-0283):\nthe engine couldn't decode what it got, or its first picture is still to come.\nThe device that feeds `channel` encodes its next picture as a keyframe; every\nother client ignores it. Runtime state, so no `rev`.",
+          "description": "A `remote_camera` source's feed should send a keyframe next (0.210, ADR-0283):\nthe engine couldn't decode what it got, or its first picture is still to come.\nThe device that feeds `channel` encodes its next picture as a keyframe; every\nother client ignores it. Runtime state, so no `rev`.",
           "properties": {
             "channel": {
               "description": "The feed's channel, as `camera.attach` gave it.",
@@ -9439,7 +9526,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `remote_camera` source's feed ended (0.206, ADR-0283): another session took\nit over, the session detached, or the source was deleted. The device that fed\n`channel` stops sending and says why. Runtime state, so no `rev`.",
+          "description": "A `remote_camera` source's feed ended (0.210, ADR-0283): another session took\nit over, the session detached, or the source was deleted. The device that fed\n`channel` stops sending and says why. Runtime state, so no `rev`.",
           "properties": {
             "channel": {
               "description": "The feed's channel, as `camera.attach` gave it.",
@@ -13589,6 +13676,19 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "Where a 3D model's named objects stand within it (since 0.206), so a UI can move\nand turn each one on its own. Its value is an object from an object's name, as\n`source.sizes` lists the model's `objects`, to a pose:\n`{\"offset\": [x, y, z], \"rotation\": [x, y, z]}`. `offset` moves the object in the\nmodel's own space (x right, y down, z toward the viewer), in the pixels\n`source.sizes` reports the model's size and depth in, each at most\n[`MAX_OBJECT_OFFSET`] either way; `rotation` turns it about the centre of its box\nby degrees about z, then y, then x, as an item's `rotation_deg`, `turn_deg` and\n`tilt_deg` turn it (x is its tilt, y its turn, z its roll), each from −360 to 360.\nEither may be omitted for zeros. At most [`MAX_OBJECT_POSES`] entries, each name\n1 to [`MAX_OBJECT_NAME`] bytes. A name the model doesn't have is kept and draws\nnothing. Its default, `{}`, leaves every object where the file puts it.",
+          "properties": {
+            "type": {
+              "const": "object_poses",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -13962,6 +14062,26 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "const": "disabled",
           "description": "It doesn't run, until a person re-enables it (`plugin.enable`).",
+          "type": "string"
+        }
+      ]
+    },
+    "PostAntialiasing": {
+      "description": "A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.209).",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No pass: the models' edges are as their samples leave them.",
+          "type": "string"
+        },
+        {
+          "const": "fxaa",
+          "description": "Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on\na modest GPU. It softens stepped edges, and a little of fine texture with them.",
+          "type": "string"
+        },
+        {
+          "const": "temporal",
+          "description": "Temporal anti-aliasing (ADR-0266, since 0.209): the scene's shared 3D pass drawn\nwith one sample whose position moves a little each frame, blended along each\nmodel's motion into the frames before. The smoothest edges for the least GPU time,\nat the cost of a little softness, and a trace behind fast motion that\n`model_temporal_history` trades against steadiness. A model drawn into its own\nlayer keeps its samples instead.",
           "type": "string"
         }
       ]
@@ -17681,9 +17801,49 @@ source: crates/jstream-protocol/src/fixtures.rs
           "minimum": 0,
           "type": "integer"
         },
+        "model_max_mib": {
+          "default": 512,
+          "description": "The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex\nand index data and its textures with their mips (since 0.207). One of\n[`MODEL_MEMORY_MIB`]; a model file may be read up to this size too. A model whose\ntextures take it past this loads with its largest textures halved until it fits;\none past it without them, or past the triangle or texture count, doesn't load, and\nits source says which.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_max_texture_side": {
+          "default": 4096,
+          "description": "The longest side, in texels, a 3D model's texture keeps, one of\n[`MODEL_TEXTURE_SIDES`] (since 0.207): a longer one is halved until it fits, and a\nsource's own `texture_size` may keep it smaller. A GPU that can't hold a side\nthis long draws it smaller.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_max_textures": {
+          "default": 64,
+          "description": "The most textures a 3D model loaded from a file may have, one of\n[`MODEL_TEXTURE_COUNTS`] (since 0.207).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_max_triangles": {
+          "default": 2000000,
+          "description": "The most triangles a 3D model loaded from a file may have, one of\n[`MODEL_TRIANGLES`] (since 0.207).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_post_antialiasing": {
+          "$ref": "#/$defs/PostAntialiasing",
+          "default": "off",
+          "description": "The post-process anti-aliasing 3D models are smoothed with after they are drawn\n(ADR-0265, since 0.209), on top of `model_antialiasing` or in place of it: a\nfull-screen pass that finds edges by contrast and blends across them. `off`, the\ndefault, adds no pass."
+        },
         "model_resolution": {
           "default": 0,
           "description": "How many pixels 3D models are drawn with, as a percentage of their canvas's width\nand of its height (ADR-0197, since 0.178): 0, the default, lets the engine choose,\nlowering it through [`MODEL_RESOLUTIONS`] while the GPU is short of time; 100\nalways draws them whole; a smaller one always draws them at that size. Until\n0.194 a fixed size was one of [`MODEL_RESOLUTIONS`]; since, it is any whole\npercentage in [`MODEL_RESOLUTION_RANGE`].",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_temporal_history": {
+          "default": 90,
+          "description": "How much of each frame the `temporal` pass takes from the frames before, a\npercentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.209): more is smoother\nand steadier, less ghosts less behind fast motion. 90, the default, is what a file\nor client that leaves it out reads as.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -21442,5 +21602,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.206"
+  "title": "JStream protocol 0.210"
 }

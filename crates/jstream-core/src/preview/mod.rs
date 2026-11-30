@@ -106,7 +106,7 @@ use jstream_platform::{
 };
 use jstream_protocol::{
     BinaryFrame, BinaryHeader, KeyframeGate, PreviewCodec, PreviewSettings, ProfileStream,
-    ProtocolError, Rev, SceneId, SourceId, StreamKind,
+    ProtocolError, Rev, SceneCamera, SceneId, SourceId, StreamKind,
 };
 use jstream_render::{Compositor, OpenOptions, ResourceCache};
 
@@ -414,6 +414,7 @@ impl SessionPreviews {
             codec,
             settings,
             scene: Mutex::new(opening.scene),
+            view: Mutex::new(None),
             source_id: opening.source_id,
             draft: opening.draft,
             codecs: opening.codecs,
@@ -495,6 +496,8 @@ impl SessionPreviews {
             if changed {
                 tracing::debug!(channel, scene = ?scene, "preview stream shows another picture");
                 *shown = scene;
+                // The new picture is seen through its own camera (ADR-0267).
+                *lock(&stream.view) = None;
             }
             changed
         };
@@ -503,6 +506,48 @@ impl SessionPreviews {
             hub.wake();
         }
         Ok(changed)
+    }
+
+    /// `preview.set_view` (ADR-0267): the scene the stream on `channel` shows is drawn
+    /// through `view` from its next picture, or through its own camera again for `None`,
+    /// until [`show`](Self::show) moves the stream to another picture.
+    ///
+    /// # Errors
+    /// `invalid_argument` on `channel` for a channel not open or a stream of the program
+    /// or of a source, and on `view` for a camera `scene.set_camera` would refuse.
+    pub(crate) fn set_view(
+        &self,
+        hub: &PreviewHub,
+        channel: u32,
+        view: Option<SceneCamera>,
+    ) -> Result<(), ProtocolError> {
+        let stream = self.open(channel)?;
+        let scene = match (&stream.source_id, &stream.draft, stream.scene()) {
+            (None, None, Some(scene)) => scene,
+            _ => {
+                return Err(ProtocolError::invalid_argument(
+                    "channel",
+                    format!(
+                        "preview channel {channel} doesn't show a scene, so it has no view to set"
+                    ),
+                ));
+            }
+        };
+        if let Some(view) = view {
+            view.validate()
+                .map_err(|err| ProtocolError::invalid_argument("view", err.to_string()))?;
+        }
+        let view = view.map(|view| (scene, view));
+        let changed = {
+            let mut shown = lock(&stream.view);
+            let changed = *shown != view;
+            *shown = view;
+            changed
+        };
+        if changed {
+            hub.wake();
+        }
+        Ok(())
     }
 
     /// `preview.request_keyframe`: the next picture on `channel` is a keyframe. Nothing for a
@@ -560,6 +605,9 @@ pub(crate) struct PreviewStream {
     settings: PreviewSettings,
     /// The scene it shows, or `None` for the program mix; `preview.show` changes it.
     scene: Mutex<Option<SceneId>>,
+    /// The editor's view it shows its scene through (`preview.set_view`, ADR-0267), with
+    /// the scene it was set for; `preview.show` clears it.
+    view: Mutex<Option<(SceneId, SceneCamera)>>,
     /// The collection's source it shows alone instead.
     source_id: Option<SourceId>,
     /// The draft source it shows instead, planned once at the subscription.
@@ -673,6 +721,15 @@ impl PreviewStream {
         lock(&self.scene).clone()
     }
 
+    /// The editor's view it shows its scene through now, with that scene, if it has one
+    /// for the scene it shows (ADR-0267).
+    fn view(&self) -> Option<(SceneId, SceneCamera)> {
+        let scene = self.scene()?;
+        lock(&self.view)
+            .clone()
+            .filter(|(viewed, _)| *viewed == scene)
+    }
+
     /// Whether it shows the program mix.
     fn shows_program(&self) -> bool {
         !self.planned() && self.draft.is_none()
@@ -737,7 +794,15 @@ struct Work {
     /// rather than ask again on every pass. It lasts for the stream's life, so after a
     /// one-off failure the hub keeps drawing it until the client subscribes again.
     unstaged: bool,
+    /// The live values its editor's view was last drawn with (ADR-0267): the channel's,
+    /// the view, and the copy with the view, kept while neither changes so a still view
+    /// is not drawn again.
+    viewed: Option<Viewed>,
 }
+
+/// A viewed stream's live values ([`Work::values`]): the channel's, the view with its
+/// scene, and the copy that draws the view.
+type Viewed = (Arc<LiveParams>, (SceneId, SceneCamera), Arc<LiveParams>);
 
 /// An H.264 stream's encoder session, its input and its packets.
 struct H264 {
@@ -768,6 +833,31 @@ impl Work {
             slots: 0,
             staged: None,
             unstaged: false,
+            viewed: None,
+        }
+    }
+
+    /// The live values to draw the stream with: the channel's `live`, with `view` when
+    /// the stream shows its scene through an editor's view (ADR-0267), the same copy
+    /// while neither changes.
+    fn values(
+        &mut self,
+        live: &Arc<LiveParams>,
+        view: Option<(SceneId, SceneCamera)>,
+    ) -> Arc<LiveParams> {
+        let Some(view) = view else {
+            self.viewed = None;
+            return Arc::clone(live);
+        };
+        match &self.viewed {
+            Some((base, viewed, values)) if Arc::ptr_eq(base, live) && *viewed == view => {
+                Arc::clone(values)
+            }
+            _ => {
+                let values = Arc::new(live.with_view(view.0.clone(), view.1));
+                self.viewed = Some((Arc::clone(live), view, Arc::clone(&values)));
+                values
+            }
         }
     }
 }
@@ -1602,12 +1692,14 @@ fn send_pictures(
 }
 
 /// Whether `stream` is one the program stage draws for, given its `work` so far: a
-/// stream of the program or of a scene, in H.264 when the engine has an encoder, or in
-/// JPEG or PNG (ADR-0117 §6).
+/// stream of the program or of a scene not seen through an editor's view (ADR-0267), in
+/// H.264 when the engine has an encoder, or in JPEG or PNG (ADR-0117 §6).
 fn stageable(stream: &PreviewStream, work: Option<&Work>, can_stage: bool) -> bool {
     can_stage
         && stream.source_id.is_none()
         && stream.draft.is_none()
+        // The stage draws each scene once, through its own camera (ADR-0267).
+        && stream.view().is_none()
         && work.is_none_or(|work| !work.unstaged)
         && match work.map_or(stream.codec, |work| work.codec) {
             PreviewCodec::H264 => stream.codecs.is_some(),
@@ -2046,11 +2138,12 @@ fn run(
                     }
                 },
             };
+            let values = work.values(&live, stream.view());
             let result = panic::catch_unwind(AssertUnwindSafe(|| {
                 serve(
                     stream,
                     work,
-                    (snapshot, &live, shown, captures.frames(snapshot)),
+                    (snapshot, &values, shown, captures.frames(snapshot)),
                     rev,
                     (now, at),
                     &mut canvas,

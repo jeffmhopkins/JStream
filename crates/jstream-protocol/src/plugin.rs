@@ -271,6 +271,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("preview.report", N),
     ("preview.show", N),
     ("preview.request_keyframe", N),
+    ("preview.set_view", N),
     // A device's own camera feed (ADR-0283): a plugin sends no pictures.
     ("camera.attach", N),
     ("camera.detach", N),

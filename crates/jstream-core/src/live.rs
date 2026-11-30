@@ -706,7 +706,23 @@ impl LiveSources {
             return false;
         }
         self.loaded = Arc::new((*self.loaded).clone().with_features(features));
+        self.sync_model_limits(model_limits(features));
         true
+    }
+
+    /// Takes the limits a 3D model loaded from a file is held to. Every `model` source
+    /// is built again under new ones, so a file past the old limits loads and one past
+    /// the new ones says so.
+    fn sync_model_limits(&mut self, limits: jstream_media::model::ModelLimits) {
+        if self.ctx.limits.model == limits {
+            return;
+        }
+        self.ctx.limits.model = limits;
+        for entry in self.entries.values_mut() {
+            if entry.kind == "model" {
+                entry.settings = Settings::new();
+            }
+        }
     }
 
     /// Installs a loaded asset if it is still the one wanted. Returns whether a plan
@@ -2101,6 +2117,19 @@ impl MediaClock for SystemClock {
 /// Whether a source of `kind` built from `settings` follows the program's frame rate: a
 /// `browser` page with an `fps` of 0 paints at it, and a `webcam` with an `fps` of 0 (or
 /// none) opens its device at a rate chosen for it.
+/// The limits the 3D rendering settings hold a model loaded from a file to.
+pub(crate) fn model_limits(
+    features: jstream_protocol::RenderFeatures,
+) -> jstream_media::model::ModelLimits {
+    jstream_media::model::ModelLimits {
+        bytes: u64::from(features.model_max_mib) << 20,
+        triangles: features.model_max_triangles as usize,
+        textures: features.model_max_textures as usize,
+        texture_side: features.model_max_texture_side,
+    }
+    .capped()
+}
+
 fn follows_program_rate(kind: &str, settings: &Settings) -> bool {
     let fps = settings.get("fps");
     match kind {

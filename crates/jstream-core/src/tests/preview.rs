@@ -13,8 +13,9 @@ use crate::{Engine, InProcessControl};
 use jstream_control::{BinaryStream, Control, ControlError};
 use jstream_platform::fake::{self, FakeClock};
 use jstream_protocol::{
-    Action, Batch, BinaryFrame, Call, Edit, ItemId, PreviewCodec, PreviewDraft, ProtocolError,
-    Query, QueryResult, Rev, SceneId, Settings, SourceId, SourceKind, WireError,
+    Action, Batch, BinaryFrame, Call, Canvas, Edit, Finite32, ItemId, PreviewCodec, PreviewDraft,
+    ProtocolError, Query, QueryResult, Rev, SceneCamera, SceneId, Settings, SourceId, SourceKind,
+    Vec3, WireError,
 };
 use jstream_sources::{CaptureSpec, DeviceFormatWant};
 use std::collections::BTreeMap;
@@ -1651,4 +1652,140 @@ fn preview_show_is_checked() {
     act(&control, subscribe_source(2, "webcam")).expect("a source's stream");
     let source = act(&control, show(2, Some("main"))).expect_err("a source's stream");
     assert_eq!(field(source), "channel");
+}
+
+fn set_view(channel: u32, view: Option<SceneCamera>) -> Call {
+    Call::Action {
+        action: Action::PreviewSetView { channel, view },
+    }
+}
+
+/// A 3D scene `main` and a scene `other`.
+fn cameras() -> Vec<Edit> {
+    vec![
+        create("main"),
+        create("other"),
+        Edit::SceneSetCamera {
+            scene_id: SceneId::new("main"),
+            camera: Some(SceneCamera::framing(Canvas::DEFAULT)),
+        },
+    ]
+}
+
+/// An editor's view (`preview.set_view`, ADR-0267): a scene stream the program stage
+/// draws moves to the preview thread, which draws the scene with the view; the view
+/// goes with `preview.show`, and a stream with none goes back to the stage.
+#[test]
+fn an_editors_view_is_drawn_by_the_preview_thread() {
+    let clock = FakeClock::new(jstream_media::Timebase::MICROS);
+    let (seen_tx, seen) = mpsc::channel();
+    let draw: OpenPreviewDraw = Arc::new(move || {
+        let seen = seen_tx.clone();
+        let draw: PreviewDraw = Box::new(
+            move |_: &Shot, live: &LiveParams, _: &dyn Captures, size, _, out, _| {
+                let _ = seen.send(live.view().cloned());
+                out.clear();
+                out.resize(size.width() as usize * size.height() as usize * 4, 0);
+                Ok(())
+            },
+        );
+        Ok(draw)
+    });
+    let engine = Engine::new()
+        .with_backends(fake::backends(&clock).expect("fake backends"))
+        .with_cpu_compositor()
+        .with_preview_draw(draw);
+    let control = connected(&engine);
+    let mut frames = control.binary();
+    batch(&control, edits(cameras())).expect("scenes");
+    let ticking = Arc::new(());
+    let pump = {
+        let alive = Arc::downgrade(&ticking);
+        let clock = clock.clone();
+        thread::spawn(move || {
+            while alive.upgrade().is_some() {
+                clock.advance(33_333);
+                thread::sleep(Duration::from_millis(5));
+            }
+        })
+    };
+    act(&control, subscribe_scene(2, "main")).expect("subscribed");
+    for _ in 0..3 {
+        assert!(!frame(&mut frames).header.end);
+    }
+    assert!(engine.stage_running(), "the stage draws the scene");
+    assert!(seen.try_recv().is_err(), "the preview thread drew it");
+
+    let view = SceneCamera {
+        position: Vec3::new(-400.0, 100.0, 900.0).expect("finite"),
+        ..SceneCamera::framing(Canvas::DEFAULT)
+    };
+    act(&control, set_view(2, Some(view))).expect("a view");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let drawn = seen
+            .recv_timeout(WAIT)
+            .expect("the preview thread draws it");
+        if drawn == Some((SceneId::new("main"), view)) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "never drawn with the view");
+    }
+    act(&control, set_view(2, Some(view))).expect("the same view again");
+
+    // Another scene is seen through its own camera: the view went with the move.
+    act(&control, show(2, Some("other"))).expect("shown");
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        match seen.recv_timeout(Duration::from_millis(300)) {
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("the preview thread drew a stream without a view"),
+            Err(_) => break,
+        }
+    }
+    while seen.try_recv().is_ok() {}
+    for _ in 0..3 {
+        assert!(!frame(&mut frames).header.end);
+    }
+    assert!(seen.try_recv().is_err(), "the stage draws it again");
+    drop(ticking);
+    pump.join().expect("pump");
+}
+
+/// `preview.set_view` names what it can't do: a channel not open, a stream of the
+/// program or of a source, and a camera `scene.set_camera` would refuse. Omitted, it
+/// goes back to the scene's camera.
+#[test]
+fn preview_set_view_is_checked() {
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    let _frames = control.binary();
+    let mut scenes = cameras();
+    scenes.push(webcam());
+    batch(&control, edits(scenes)).expect("scenes");
+    let field = |error: ControlError| match error {
+        ControlError::Protocol(WireError {
+            error: ProtocolError::InvalidArgument { field, .. },
+            ..
+        }) => field,
+        other => panic!("expected invalid_argument, got {other:?}"),
+    };
+    let view = SceneCamera::framing(Canvas::DEFAULT);
+    let closed = act(&control, set_view(1, Some(view))).expect_err("not open");
+    assert_eq!(field(closed), "channel");
+    act(&control, subscribe(1, Some(1), Vec::new())).expect("the program's stream");
+    let program = act(&control, set_view(1, Some(view))).expect_err("the program");
+    assert_eq!(field(program), "channel");
+    act(&control, subscribe_source(2, "webcam")).expect("a source's stream");
+    let source = act(&control, set_view(2, Some(view))).expect_err("a source");
+    assert_eq!(field(source), "channel");
+    act(&control, subscribe_scene(3, "main")).expect("a scene's stream");
+    let wide = SceneCamera {
+        fov_deg: Finite32::new(200.0).expect("finite"),
+        ..view
+    };
+    let refused = act(&control, set_view(3, Some(wide))).expect_err("too wide");
+    assert_eq!(field(refused), "view");
+    act(&control, set_view(3, Some(view))).expect("a view");
+    act(&control, set_view(3, None)).expect("the scene's own camera");
 }

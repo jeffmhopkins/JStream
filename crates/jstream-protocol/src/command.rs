@@ -1768,6 +1768,27 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scene_id: Option<SceneId>,
     },
+    /// Shows the scene one of this session's open preview streams of a 3D scene shows
+    /// through `view`, an editor's view of it (since 0.208, ADR-0267), in place of the
+    /// scene's camera, and with nothing moving it: no camera motion, follow camera, live
+    /// aim, 3D group, Move or autofocus. Only that stream's pictures change: the program,
+    /// every output, every other stream of the scene and `scene.drawn_camera` still show
+    /// the scene's own camera, and nothing is stored or undone. A scene nested in it is
+    /// drawn through its own camera. Omitted `view` shows the scene through its own
+    /// camera again. The view lasts until `preview.show` moves the stream to another
+    /// picture, which shows that one through its own camera, and while the scene is 2D it
+    /// is kept but the scene is drawn as it is. Setting the view it has already succeeds
+    /// and changes nothing. Fails with `invalid_argument` on `channel` for a channel this
+    /// session doesn't have open, or a stream of the program or of a source, and on
+    /// `view` for a camera `scene.set_camera` would refuse.
+    #[serde(rename = "preview.set_view")]
+    PreviewSetView {
+        /// The channel the stream was opened on.
+        channel: u32,
+        /// The camera to show the stream's scene through. Omitted for the scene's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view: Option<SceneCamera>,
+    },
     /// Asks one of this session's open preview streams for a keyframe as its next
     /// picture (since 0.188): a client whose decoder fell behind and dropped pictures
     /// resumes from it rather than waiting for the stream's next regular keyframe, up to
@@ -2738,6 +2759,7 @@ impl Action {
             Action::PreviewSubscribe { .. } => "preview.subscribe",
             Action::PreviewUnsubscribe { .. } => "preview.unsubscribe",
             Action::PreviewShow { .. } => "preview.show",
+            Action::PreviewSetView { .. } => "preview.set_view",
             Action::PreviewRequestKeyframe { .. } => "preview.request_keyframe",
             Action::CameraAttach { .. } => "camera.attach",
             Action::CameraDetach { .. } => "camera.detach",
@@ -2911,6 +2933,7 @@ impl Action {
             | Action::PreviewSubscribe { .. }
             | Action::PreviewUnsubscribe { .. }
             | Action::PreviewShow { .. }
+            | Action::PreviewSetView { .. }
             | Action::PreviewRequestKeyframe { .. }
             | Action::PreviewReport { .. }
             | Action::PairingStart
@@ -2972,6 +2995,7 @@ impl Action {
             Action::PreviewSubscribe { .. }
             | Action::PreviewUnsubscribe { .. }
             | Action::PreviewShow { .. }
+            | Action::PreviewSetView { .. }
             | Action::PreviewRequestKeyframe { .. }
             | Action::PreviewReport { .. } => Some((
                 "type",
@@ -3193,6 +3217,7 @@ impl Action {
             | Action::PreviewSubscribe { .. }
             | Action::PreviewUnsubscribe { .. }
             | Action::PreviewShow { .. }
+            | Action::PreviewSetView { .. }
             | Action::PreviewRequestKeyframe { .. }
             | Action::SceneSwitch { .. }
             | Action::SceneSwitchAndWatch { .. }
