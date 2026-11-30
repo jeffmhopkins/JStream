@@ -1499,8 +1499,8 @@ they are drawn into it together
 such model at full opacity with the `normal` blend, depth tested and written, then
 transparent primitives far to near (blended materials, and all of a faded or additive
 model), tested and not written, each fragment at the depth the rasterizer gives it. One
-model, and a model that keeps a layer (filters, depth of field, a blend that reads the
-picture under it), still
+model, and a model that keeps a layer (filters, a blend that reads the picture under
+it), still
 carries its view depth
 ([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
 half-opacity limit [ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md) records.
@@ -1514,7 +1514,10 @@ single-sample scene depth the cards test. With temporal anti-aliasing on, it dra
 sample moved by a sub-pixel offset each frame instead, its prepass writes each model's
 screen motion, and a pass blends the picture into the frames before along it, a still
 texel keeping most of its history so it doesn't shimmer
-([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)). A card is tested against the same depth, so one that sorts in front of a model but
+([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
+Under the camera's depth of field the pass draws its models apart from the sky, and one
+depth-of-field blur over all of them is placed under the cards
+([ADR-0287](adr/0287-depth-of-field-blurs-a-scenes-shared-models-once.md)). A card is tested against the same depth, so one that sorts in front of a model but
 passes behind it is hidden where the model is nearer. A scene with no model has no depth
 target. In a Fade between
 two scenes each side's items keep their own camera, a Move between two 3D scenes

@@ -2855,7 +2855,11 @@ pass decodes its target when it finishes, and decoding the models' linear texels
 darken the scene under a bloom
 (`a_depth_bloom_does_not_darken_a_rectangle_over_shared_models`). A faded or additive
 model in that draw writes no depth, and a model whose blend reads the picture under it
-keeps its layer. Program's own layer is used for that draw only when its scene shares. A model that shares does not carry `Item::depth`, so the view depth is not a
+keeps its layer. A camera with depth of field doesn't stop the models sharing: the pass
+draws them apart from the sky, blurs them once, and `render_models` places that blurred
+layer flat over the scene layer before the cards
+([ADR-0287](../../docs/adr/0287-depth-of-field-blurs-a-scenes-shared-models-once.md),
+`depth_of_field_blurs_shared_models_once`). Program's own layer is used for that draw only when its scene shares. A model that shares does not carry `Item::depth`, so the view depth is not a
 copy of its private depth image. When the view depth is the canvas's size (one of another size has every model drawn into it instead), `Compositor::blend_scene_depth` max-blends the scene
 depth into it, which holds the opaque and masked primitives of every fully
 drawn model that shared, so `draw_view_depth` does not draw those again: such a model

@@ -287,5 +287,6 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0284](0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md) | Temporal anti-aliasing steadies still texels and multisamples what it leaves | accepted | agent |  |
 | [ADR-0285](0285-a-websocket-handshake-uses-the-device-cookie-by-its-origin.md) | A WebSocket handshake uses the device cookie by its own Origin | accepted | maintainer |  |
 | [ADR-0286](0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md) | A multisampled scene pass leaves its surface buffer to a batch | accepted | agent |  |
+| [ADR-0287](0287-depth-of-field-blurs-a-scenes-shared-models-once.md) | Depth of field blurs a scene's shared models once | accepted | agent |  |
 | [ADR-0289](0289-a-phone-cameras-controls-are-a-setting-of-its-source.md) | A phone camera's controls are a setting of its source | accepted | agent |  |
 <!-- @generated end adr-index -->
