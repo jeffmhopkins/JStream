@@ -5682,7 +5682,7 @@ fn a_shared_pass_submits_its_steps_together() {
     }
 }
 
-/// ADR-0284: a surface buffer's model draws between `begin_model_surfaces` and
+/// ADR-0286: a surface buffer's model draws between `begin_model_surfaces` and
 /// `end_model_surfaces` are one submit and give the buffer that drawing them one by one
 /// gives; a merge in the middle of them still lands in its place.
 #[test]

@@ -1271,7 +1271,7 @@ impl Compositor {
         errors.close(self.models.clear_surface(&self.gpu, &self.owner, targets))
     }
 
-    /// Opens a batch of surface draws (ADR-0284): the [`Self::draw_model_surface`] calls
+    /// Opens a batch of surface draws (ADR-0286): the [`Self::draw_model_surface`] calls
     /// until [`Self::end_model_surfaces`] are recorded into one command buffer and
     /// submitted together, in their order. Clearing, seeding or merging a surface
     /// submits what the batch holds first, so it still runs in its place.

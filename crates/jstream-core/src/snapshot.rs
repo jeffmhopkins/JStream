@@ -8633,7 +8633,7 @@ fn render_models<'a>(
     // A scene whose chain reads its surface buffer has the pass write it as it shades
     // (ADR-0170 decision 4, ADR-0263): each opaque item that reflects the scene, whose
     // surface the buffer then holds without drawing it again. A pass drawn at more than
-    // one sample doesn't (ADR-0284): its models' surfaces are drawn after it, single
+    // one sample doesn't (ADR-0286): its models' surfaces are drawn after it, single
     // sampled, in one batch, which costs less than resolving three multisampled layers.
     let surface = (pass.surface && compositor.shared_pass_samples() <= 1)
         .then(|| {
@@ -11493,7 +11493,7 @@ fn draw_surface(
     } else {
         compositor.clear_surface(targets)?;
     }
-    // Their draws are one batch, its merges each submitted in their place (ADR-0284).
+    // Their draws are one batch, its merges each submitted in their place (ADR-0286).
     compositor.begin_model_surfaces();
     let drawn = draw_surface_models(
         compositor,

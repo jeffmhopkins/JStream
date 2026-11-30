@@ -3123,7 +3123,7 @@ before the scene's own filters, and the whole chain when it has none), so its co
 draws a view depth. Such a chain reads the scene's surface buffer too
 (`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
 scene pass and it draws one sample (`Compositor::shared_pass_samples`,
-[ADR-0284](../../docs/adr/0284-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)),
+[ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)),
 that pass writes the scene's three `GpuKey::Surface` layers as it shades
 them (`Compositor::draw_shared_models_over_with_surface`,
 [ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision 9):

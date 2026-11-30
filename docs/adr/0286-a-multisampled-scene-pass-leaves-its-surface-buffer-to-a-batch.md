@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0284"
+id = "ADR-0286"
 title = "A multisampled scene pass leaves its surface buffer to a batch"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0284: A multisampled scene pass leaves its surface buffer to a batch
+# ADR-0286: A multisampled scene pass leaves its surface buffer to a batch
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted

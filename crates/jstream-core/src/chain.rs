@@ -6793,7 +6793,7 @@ mod tests {
                 ))
             };
         let under = |small_reflects, features| under_in(&graph, small_reflects, features);
-        // The pass writes the buffer when it draws single-sampled (ADR-0284).
+        // The pass writes the buffer when it draws single-sampled (ADR-0286).
         let all = jstream_protocol::RenderFeatures {
             model_antialiasing: 1,
             ..jstream_protocol::RenderFeatures::ALL
