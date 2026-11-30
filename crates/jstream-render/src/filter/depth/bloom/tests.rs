@@ -105,16 +105,19 @@ fn scene(opened: &Opened, (left, right): (f32, f32)) -> (Image, ViewDepth) {
 }
 
 fn apply(opened: &mut Opened, bloom: &mut crate::VideoFilter, input: &Image) -> Snapshot {
+    apply_at(opened, bloom, input, 0.0)
+}
+
+/// [`apply`] at the clock's `seconds`.
+fn apply_at(
+    opened: &mut Opened,
+    bloom: &mut crate::VideoFilter,
+    input: &Image,
+    seconds: f64,
+) -> Snapshot {
     let output = opened
         .compositor
-        .apply_filter(
-            bloom,
-            input,
-            FilterClock {
-                seconds: 0.0,
-                beat: 0.0,
-            },
-        )
+        .apply_filter(bloom, input, FilterClock { seconds, beat: 0.0 })
         .expect("apply_filter");
     read(opened, &output)
 }
@@ -254,5 +257,42 @@ fn a_steady_glow_rises_slowly_and_falls_at_once() {
     assert!(
         last.abs_diff(full) <= 3,
         "glow that stays builds up: {last} of {full}"
+    );
+}
+
+/// A steadied glow with no frame just before it (its first, as a snapshot draws, or one
+/// after a gap longer than a few frames) has nothing to rise from: it glows in full at
+/// once, rather than at a fifth.
+#[test]
+fn a_steady_glow_drawn_afresh_glows_in_full() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let glow = |shot: &Snapshot| shot.pixel(12, H / 2).expect("inside")[0];
+    let (column, _) = scene(&opened, (1000.0, 1000.0));
+    let dark = one_odd_texel(&opened, 0.0, 0.0);
+    let settings = json!({"threshold": 0.5, "radius_px": 8.0, "strength": 2.0});
+    let mut plain = filter(KIND, settings);
+    let full = glow(&apply(&mut opened, &mut plain, &column));
+    let steadied = json!({"threshold": 0.5, "radius_px": 8.0, "strength": 2.0, "steady": 1.0});
+    let mut first = filter(KIND, steadied.clone());
+    let at_once = glow(&apply_at(&mut opened, &mut first, &column, 10.0));
+    assert!(
+        at_once.abs_diff(full) <= 2,
+        "its first frame: {at_once} of {full}"
+    );
+    let mut gapped = filter(KIND, steadied);
+    apply_at(&mut opened, &mut gapped, &dark, 10.0);
+    let next = glow(&apply_at(&mut opened, &mut gapped, &column, 10.04));
+    let later = glow(&apply_at(&mut opened, &mut gapped, &dark, 10.08));
+    assert!(
+        next < full / 2,
+        "the next frame still rises: {next} of {full}"
+    );
+    assert_eq!(later, 0);
+    let after_gap = glow(&apply_at(&mut opened, &mut gapped, &column, 12.0));
+    assert!(
+        after_gap.abs_diff(full) <= 2,
+        "after a gap: {after_gap} of {full}"
     );
 }
