@@ -87,7 +87,7 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   since 0.207, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
   `MODEL_TEXTURE_SIDES`, and `model_post_antialiasing` since 0.209, with
   `PostAntialiasing`, `model_temporal_history` since 0.209, with `TEMPORAL_HISTORY`, and
-  `model_compress_textures` since 0.211),
+  `model_compress_textures` since 0.211, and `compact_textures` since 0.212),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store`, `ptz.focus`, `item.show`,
@@ -417,7 +417,9 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.211 because the 3D rendering settings carry whether a 3D model's
+`PROTOCOL_VERSION` is 0.212 because the 3D rendering settings carry whether the engine holds
+the textures it makes from frames compact (`compact_textures`, on by default,
+[ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md)); 0.211 because the 3D rendering settings carry whether a 3D model's
 textures are block compressed as its file loads (`model_compress_textures`, on by default,
 [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)); 0.210 because an output can play the program on a Google Cast
 device on the LAN (`OutputKind::Cast`, the `cast.devices` query with `CastDeviceInfo`,
@@ -2080,8 +2082,9 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   screen_space_reflections?, screen_space_steps?, model_resolution?,
   min_model_resolution?, model_antialiasing?, model_max_mib?, model_max_triangles?,
   model_max_textures?, model_max_texture_side?, model_post_antialiasing?,
-  model_temporal_history?, model_compress_textures?}` (0.147, the four `model_max_` since
-  0.207, `model_compress_textures` since 0.211,
+  model_temporal_history?, model_compress_textures?,
+  compact_textures?}` (0.147, the four `model_max_` since
+  0.207, `model_compress_textures` since 0.211, `compact_textures` since 0.212,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
   `model_antialiasing` since 0.196, `model_post_antialiasing` and `model_temporal_history` since 0.209, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
@@ -2147,7 +2150,14 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   refuses as `invalid_argument` on `model_post_antialiasing`. `model_temporal_history` is
   how much of each frame `temporal` takes from the frames before: 70, 80, 90 (the
   default) or 95 percent (`TEMPORAL_HISTORY`), and any other is `invalid_argument` on
-  `model_temporal_history`. All are on
+  `model_temporal_history`. `compact_textures` (on by default) holds the textures the
+  engine makes from frames in half the GPU memory ([ADR-0270](../../docs/adr/0270-frame-textures-are-held-compact.md)):
+  uploaded pictures and CPU frames, and the mip chains of what is placed in 3D, drawn small
+  or shown on a model, in 8-bit sRGB rather than half floats, and a sky's baked nebulae
+  packed into three small floats where the GPU can draw them. A chain made from a scene
+  then holds light past 1 as 1; a reflected panorama's chain is always kept whole. A
+  change makes chains and bakes again as they next draw, and each picture as it is next
+  uploaded. All are on
   until set but `screen_space_reflections`, which is off (`RenderFeatures::DEFAULT`,
   [ADR-0185](../../docs/adr/0185-how-reflections-landed-off-by-default.md)). An application setting, like
   `studio.set_warm`: no `rev`, never undone, no event, whatever collection is open, and
@@ -2157,8 +2167,8 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   leaves out as 16, a `model_resolution` it leaves out as 0, a
   `min_model_resolution` it leaves out as 50, a `model_antialiasing` it leaves out
   as 4, a `model_max_` limit it leaves out as its default, a `model_compress_textures` it
-  leaves out as on, a `model_post_antialiasing` it leaves out as `off`, and a
-  `model_temporal_history` it leaves out as 90.
+  leaves out as on, a `model_post_antialiasing` it leaves out as `off`, a
+  `model_temporal_history` it leaves out as 90, and a `compact_textures` it leaves out as on.
 
 An `Easing` is `ease_in_out`, `ease_out`, `linear` or `spring`, and since 0.99
 ([ADR-0129](../../docs/adr/0129-keyframe-timing-and-more-easings.md)) `ease_in` (cubic),
@@ -3453,7 +3463,8 @@ after 1.0:
   ADR-0265, ADR-0266) are added fields that an older client ignores, and
   `PostAntialiasing` parses a value it doesn't know as an unknown pass, so a later pass
   doesn't break a 0.209 client's `studio.get`. `model_compress_textures` (0.211, ADR-0269)
-  is one more, which a file or client that leaves it out reads as on. 0.13 adds the `EntityKind` value
+  is one more, which a file or client that leaves it out reads as on, and so is
+  `compact_textures` (0.212, ADR-0270). 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,

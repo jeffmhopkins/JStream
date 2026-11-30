@@ -383,7 +383,9 @@ impl Gpu {
                     | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                     // A model's textures are block compressed where it can (`model/bc.rs`).
-                    | wgpu::Features::TEXTURE_COMPRESSION_BC),
+                    | wgpu::Features::TEXTURE_COMPRESSION_BC
+                    // A compact sky bake is packed where it can (`sky.rs`).
+                    | wgpu::Features::RG11B10UFLOAT_RENDERABLE),
             ..Default::default()
         }))
         .ok_or_else(|| RenderError::Device {

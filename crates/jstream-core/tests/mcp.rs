@@ -136,7 +136,8 @@ fn an_mcp_agent_drives_the_engine_in_process() {
                 "model_max_texture_side": 4096,
                 "model_compress_textures": true,
                 "model_post_antialiasing": "off",
-                "model_temporal_history": 90
+                "model_temporal_history": 90,
+                "compact_textures": true
             }
         })
     );

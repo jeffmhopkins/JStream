@@ -12,6 +12,7 @@ use super::three_d::{
     LARGE_SOURCE, Texels, check, draw, error, geometry, gpu, interior, pattern, reference,
 };
 use crate::Crop;
+use std::io::Write;
 
 /// Boxes of a 512² source at a half to a thirteenth of its size, straight and rotated,
 /// each close to the box-filtered reference over its interior.
@@ -148,4 +149,128 @@ fn golden_2d_a_source_with_odd_mip_levels_is_box_filtered() {
             check(&name, error(&got, &want, interior), 5.0, 20.0);
         }
     }
+}
+
+/// Compact chains (`Compositor::set_compact_textures`): 8-bit sRGB at half the memory of
+/// half floats, and as close to the box-filtered reference as a full chain, for a 2D
+/// item drawn small and a 3D floor minified along its depth. The limits are the full
+/// chains' own. A chain made the other way is made again when the setting changes.
+#[test]
+fn golden_compact_chains_are_as_close_as_full_ones() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    compositor.set_compact_textures(true);
+    assert!(compositor.compact_textures());
+    let rgba = pattern(LARGE_SOURCE);
+    let texels = Texels::new(&rgba, LARGE_SOURCE);
+    for side in [256.0, 90.0] {
+        let items = [geometry(
+            (120.0, 68.0),
+            (side, side * 0.5),
+            20.0,
+            0.0,
+            0.0,
+            0.0,
+            None,
+        )];
+        let got = gpu(compositor, &items, &rgba, LARGE_SOURCE, Crop::NONE);
+        let want = reference(&items, &texels, 16, Crop::NONE);
+        check(
+            &format!("compact 2D {side} px"),
+            error(&got, &want, interior),
+            10.0,
+            50.0,
+        );
+    }
+    let floor = [geometry(
+        (120.0, 75.0),
+        (225.0, 225.0),
+        0.0,
+        75.0,
+        0.0,
+        0.0,
+        Some(250.0),
+    )];
+    let got = gpu(compositor, &floor, &rgba, LARGE_SOURCE, Crop::NONE);
+    let want = reference(&floor, &texels, 16, Crop::NONE);
+    check(
+        "compact C interior",
+        error(&got, &want, interior),
+        8.0,
+        40.0,
+    );
+
+    let image = compositor
+        .upload_rgba8(LARGE_SOURCE, LARGE_SOURCE, &rgba)
+        .expect("the pattern uploads");
+    draw(compositor, &floor, &image, Crop::NONE);
+    assert_eq!(image.chain_formats(), [wgpu::TextureFormat::Rgba8UnormSrgb]);
+    compositor.set_compact_textures(false);
+    draw(compositor, &floor, &image, Crop::NONE);
+    assert_eq!(
+        image.chain_formats(),
+        [
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        ]
+    );
+}
+
+/// What compact textures save, measured from the device's allocator where it reports
+/// one: a 1920×1080 picture uploaded and placed in 3D, so it has a chain, held full and
+/// then compact. The upload and its chain each take half.
+#[test]
+fn compact_textures_take_half_the_memory() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let (width, height) = (1920, 1080);
+    let rgba = vec![200u8; (width * height * 4) as usize];
+    let floor = [geometry(
+        (120.0, 75.0),
+        (225.0, 225.0),
+        0.0,
+        60.0,
+        0.0,
+        0.0,
+        Some(250.0),
+    )];
+    // Each image is kept, so each measurement is what its upload and chain added.
+    let mut held = Vec::new();
+    let mut images = Vec::new();
+    let mut before = (0, 0);
+    for compact in [false, true] {
+        compositor.set_compact_textures(compact);
+        let image = compositor
+            .upload_rgba8(width, height, &rgba)
+            .expect("the picture uploads");
+        draw(compositor, &floor, &image, Crop::NONE);
+        images.push(image);
+        let (Some(upload), Some(chain)) = (
+            super::allocated(compositor, "jstream-render-image"),
+            super::allocated(compositor, "jstream-render-mips"),
+        ) else {
+            return;
+        };
+        held.push((upload - before.0, chain - before.1));
+        before = (upload, chain);
+        let mib = |bytes: u64| bytes as f64 / f64::from(1 << 20);
+        let _ = writeln!(
+            std::io::stderr(),
+            "compact {compact}: upload {:.1} MiB, chain {:.1} MiB",
+            mib(held[held.len() - 1].0),
+            mib(held[held.len() - 1].1)
+        );
+    }
+    let [(full_upload, full_chain), (upload, chain)] = held[..] else {
+        panic!("two measurements")
+    };
+    assert!(
+        upload * 100 <= full_upload * 55,
+        "{upload} of {full_upload}"
+    );
+    assert!(chain * 100 <= full_chain * 55, "{chain} of {full_chain}");
 }

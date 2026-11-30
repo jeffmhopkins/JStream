@@ -16,8 +16,9 @@ struct Sky {
     forward: vec4<f32>,
     // rgb: straight up, linear light times intensity; w: the backdrop's opacity.
     sky: vec4<f32>,
-    // rgb: at the horizon; w: unused. The camera's axes above are already in the sky's
-    // own frame, its orientation undone (ADR-0182).
+    // rgb: at the horizon; w: 1 when the nebulae's bake is packed (`sky_deep.wgsl`'s
+    // `fs_packed`), else 0. The camera's axes above are already in the sky's own frame,
+    // its orientation undone (ADR-0182).
     horizon: vec4<f32>,
     // rgb: below the horizon; w: how the picture stores alpha, or -1 for none.
     ground: vec4<f32>,
@@ -158,7 +159,12 @@ fn deep_sky(d: vec3<f32>) -> vec3<f32> {
     var c = vec3<f32>(0.0);
     let nebula = u.nebula.w;
     if nebula > 0.0 {
-        let w = textureSampleLevel(nebula_tex, deep_sampler, d, 0.0);
+        var w = textureSampleLevel(nebula_tex, deep_sampler, d, 0.0);
+        if u.horizon.w > 0.5 {
+            // Packed: each colour's light and how pale its heart is, made into the four
+            // weights a full bake holds.
+            w = vec4<f32>(w.xy * (1.0 - w.z), w.xy * w.z);
+        }
         let grey = dot(u.nebula.rgb, vec3<f32>(1.0)) * w.z + dot(u.nebula_2.rgb, vec3<f32>(1.0)) * w.w;
         c += (u.nebula.rgb * w.x + u.nebula_2.rgb * w.y + vec3<f32>(grey)) * nebula;
     }

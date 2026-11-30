@@ -1,10 +1,11 @@
-// CPU frames into premultiplied linear `Rgba16Float` on the GPU (ADR-0117 §2).
+// CPU frames into premultiplied linear `Rgba16Float` on the GPU (ADR-0117 §2), or into
+// `Rgba8UnormSrgb`, the same light encoded as sRGB, for a compact upload (`fs_compact`).
 //
 // The bytes arrive as written, in a storage buffer: a 16-word header, then the planes.
 // Each invocation converts one texel with the same arithmetic the CPU conversions used:
 // the sRGB decode and the alpha are read from tables the CPU built (`lut`), so the
 // floats multiplied are the CPU's, and NV12 is converted in the same 16.16 fixed point.
-// Only the final rounding to half precision is the GPU's.
+// Only the final rounding to half precision, or the sRGB encode, is the GPU's.
 //
 // The texture written can be smaller than the frame (#1139): each texel is then the
 // mean of the frame's texels under it, in premultiplied linear light.
@@ -95,9 +96,31 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= h.to_width || id.y >= h.to_height) {
         return;
     }
+    textureStore(dst, vec2<u32>(id.xy), converted(h, id.xy));
+}
+
+// A compact upload (`Rgba8UnormSrgb`): the same texels drawn by a triangle over the
+// whole target, whose format encodes each as sRGB as it is written.
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    var p = vec2<f32>(-1.0, 3.0);
+    if (index == 0u) {
+        p = vec2<f32>(-1.0, -1.0);
+    } else if (index == 1u) {
+        p = vec2<f32>(3.0, -1.0);
+    }
+    return vec4<f32>(p, 0.0, 1.0);
+}
+
+@fragment
+fn fs_compact(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    return converted(header(), vec2<u32>(floor(p.xy)));
+}
+
+// Texel `id` of the texture written, premultiplied linear.
+fn converted(h: Header, id: vec2<u32>) -> vec4<f32> {
     if (h.to_width == h.width && h.to_height == h.height) {
-        textureStore(dst, vec2<u32>(id.xy), texel(h, id.x, id.y));
-        return;
+        return texel(h, id.x, id.y);
     }
     // The frame texels under this one, at least one each way. A side is at most the
     // adapter's texture limit, so the products fit a `u32`.
@@ -111,5 +134,5 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             sum += texel(h, x, y);
         }
     }
-    textureStore(dst, vec2<u32>(id.xy), sum / f32((x1 - x0) * (y1 - y0)));
+    return sum / f32((x1 - x0) * (y1 - y0));
 }
