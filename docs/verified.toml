@@ -1803,7 +1803,7 @@ stamp = { hash = "b3:2ccc3f8531437402", by = "agent:claude-cast", note = "New cr
 stamp = { hash = "b3:953a3f45353ce085", by = "agent:claude-cast", note = "New crate: each bullet re-read against frame.rs, session.rs, dnssd.rs and hls.rs (limits 64 KiB, 5 s ping, 15 s silence, 20 s start, 128-byte text, 128 labels, 256 records, playlist window and discontinuity tags)" }
 
 ["CRATE-jstream-cast#purpose"."file:crates/jstream-cast/src/dnssd.rs"]
-stamp = { hash = "b3:5caa6d1d75076f0a", by = "agent:claude-cast", note = "New crate: each bullet re-read against frame.rs, session.rs, dnssd.rs and hls.rs (limits 64 KiB, 5 s ping, 15 s silence, 20 s start, 128-byte text, 128 labels, 256 records, playlist window and discontinuity tags)" }
+stamp = { hash = "b3:621e0f5da9cb7286", by = "agent:claude-cast", note = "Re-read after the TooManyRecords doc fix: the section's 256-record limit matches dnssd.rs; only rustdoc text changed." }
 
 ["CRATE-jstream-cast#purpose"."file:crates/jstream-cast/src/frame.rs"]
 stamp = { hash = "b3:adbdfe52c8376deb", by = "agent:claude-cast", note = "New crate: each bullet re-read against frame.rs, session.rs, dnssd.rs and hls.rs (limits 64 KiB, 5 s ping, 15 s silence, 20 s start, 128-byte text, 128 labels, 256 records, playlist window and discontinuity tags)" }
