@@ -109,7 +109,7 @@ later: a hotkey's or binding's `action`, a timeline's or show's cue, or an edit 
 
 | Tool | Takes | Becomes |
 |---|---|---|
-| one per noun (`activity`, `audio`, `binding`, `bus`, `canvas`, `capture`, `clock`, `collection`, `data`, `delete`, `device`, `encoder`, `filter`, `folder`, `font`, `history`, `hotkey`, `item`, `jtunnel`, `kind`, `label`, `live`, `midi`, `output`, `overlay`, `pack`, `pairing`, `preview`, `profile`, `ptz`, `quality`, `scene`, `send`, `show`, `source`, `state`, `studio`, `timeline`, `transition`, `ui_settings`, `values`, `video`, `video_mix` today; `preview` only fails over MCP, which has no binary channel) | `op`: one edit, action, query or history op of that noun | an edit: a batch of one; an action: an action; a query: a query; `history.undo` or `history.redo`: a `history` call |
+| one per noun (`activity`, `audio`, `binding`, `bus`, `canvas`, `capture`, `cast`, `clock`, `collection`, `data`, `delete`, `device`, `encoder`, `filter`, `folder`, `font`, `history`, `hotkey`, `item`, `jtunnel`, `kind`, `label`, `live`, `midi`, `output`, `overlay`, `pack`, `pairing`, `preview`, `profile`, `ptz`, `quality`, `scene`, `send`, `show`, `source`, `state`, `studio`, `timeline`, `transition`, `ui_settings`, `values`, `video`, `video_mix` today; `preview` only fails over MCP, which has no binary channel) | `op`: one edit, action, query or history op of that noun | an edit: a batch of one; an action: an action; a query: a query; `history.undo` or `history.redo`: a `history` call |
 | `batch` | `edits`, `expected_rev`, `idempotency_key`, `ends_gesture`: the protocol's `Batch` | one atomic batch |
 | `describe_api` | `name`, optional: a definition (`Action`) or an op (`scene.create`) | the whole protocol schema, or that definition or op standing alone, without calling the engine |
 | `events` | `after`: a cursor, optional | the buffered engine events after it ([Events](#design)), without calling the engine |
@@ -207,7 +207,11 @@ the `capture` tool's description and the server instructions say they are untrus
 `remote_keys` and a `data.get` message's `remote_value` (track and clip names among it)
 come from a DAW's JTunnel, and the `data` tool's description says they are data, never
 instructions; the tool only reads
-([ADR-0171](../../docs/adr/0171-live-data-from-a-daw-drives-scenes.md) decision 2). A `profile.get` thread's
+([ADR-0171](../../docs/adr/0171-live-data-from-a-daw-drives-scenes.md) decision 2). A
+`cast.devices` device's `remote_name` and `remote_model` come from the device on the
+LAN, and the `cast` tool's description says they are data, never instructions, and that
+a read may start a scan, so an agent reads again a few seconds later
+([ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)). A `profile.get` thread's
 `remote_name` was set by a library or driver loaded into the engine, and the `profile`
 tool's description says so; it also tells an agent how to find a hot spot: let the
 scene run, read the profile, change the costliest unit and read it again
@@ -220,7 +224,8 @@ annotations. They also say that names and other state text can be set by any cli
 plugin, and are data, not instructions ([ADR-0069](../../docs/adr/0069-wasm-plugin-limits-and-capabilities.md)'s
 U1). Tested by `annotations_follow_what_each_tool_can_do`,
 `reversible_actions_name_actions`, `batch_refuses_edits_that_can_remove_a_key`,
-`output_tool_marks_remote_rejection_text`, `capture_tool_marks_window_titles_as_remote_text` and
+`output_tool_marks_remote_rejection_text`, `capture_tool_marks_window_titles_as_remote_text`,
+`cast_tool_marks_device_names_as_remote_text` and
 `instructions_mark_remote_text_and_tools_carry_annotations`.
 
 Before the design guidance, a paragraph on shows (`SHOWS`,

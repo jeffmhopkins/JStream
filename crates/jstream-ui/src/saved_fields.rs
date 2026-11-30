@@ -231,8 +231,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
     (
         "OutputKind",
         "Outputs panel",
-        "[record] [record].container [record].folder [record].path [rtmp] \
-         [rtmp].target [virtual_cam]",
+        "[cast] [cast].device_id [cast].remote_device_name [record] [record].container \
+         [record].folder [record].path [rtmp] [rtmp].target [virtual_cam]",
     ),
     (
         "OverlayClip",

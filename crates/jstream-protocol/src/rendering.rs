@@ -96,6 +96,14 @@ pub struct RenderFeatures {
     /// this long draws it smaller.
     #[serde(default = "model_max_texture_side")]
     pub model_max_texture_side: u32,
+    /// Whether a 3D model's textures are block compressed as its file is loaded (since
+    /// 0.211, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as
+    /// BC5, a quarter to an eighth of the memory, which is what
+    /// [`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,
+    /// every texel as the file has it, at up to eight times the memory. A GPU that
+    /// samples no BC texture is given them decoded either way. Absent means `true`.
+    #[serde(default = "model_compress_textures")]
+    pub model_compress_textures: bool,
     /// The post-process anti-aliasing 3D models are smoothed with after they are drawn
     /// (ADR-0265, since 0.209), on top of `model_antialiasing` or in place of it: a
     /// full-screen pass that finds edges by contrast and blends across them. `off`, the
@@ -182,6 +190,10 @@ pub const MODEL_TEXTURE_COUNTS: [u32; 5] = [32, 64, 128, 256, 512];
 /// ([`RenderFeatures::model_max_texture_side`]), in texels.
 pub const MODEL_TEXTURE_SIDES: [u32; 4] = [2048, 4096, 8192, 16_384];
 
+fn model_compress_textures() -> bool {
+    RenderFeatures::DEFAULT.model_compress_textures
+}
+
 fn model_max_mib() -> u32 {
     RenderFeatures::DEFAULT.model_max_mib
 }
@@ -250,6 +262,7 @@ impl RenderFeatures {
         model_max_triangles: 2_000_000,
         model_max_textures: 64,
         model_max_texture_side: 4096,
+        model_compress_textures: true,
         model_post_antialiasing: PostAntialiasing::Off,
         model_temporal_history: 90,
     };
@@ -295,6 +308,9 @@ impl RenderFeatures {
             model_max_texture_side: change
                 .model_max_texture_side
                 .unwrap_or(self.model_max_texture_side),
+            model_compress_textures: change
+                .model_compress_textures
+                .unwrap_or(self.model_compress_textures),
             model_post_antialiasing: change
                 .model_post_antialiasing
                 .unwrap_or(self.model_post_antialiasing),
@@ -380,6 +396,10 @@ pub struct RenderFeaturesChange {
     /// keep it (since 0.207).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_texture_side: Option<u32>,
+    /// Whether a 3D model's textures are block compressed as it loads, or left out to
+    /// keep it (since 0.211).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_compress_textures: Option<bool>,
     /// The post-process anti-aliasing 3D models are smoothed with, or left out to keep
     /// it (since 0.209).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -488,6 +508,10 @@ mod tests {
             ),
             (512, 2_000_000, 64, 4096),
             "the 3D model limits before 0.207"
+        );
+        assert!(
+            read.model_compress_textures,
+            "a model's textures compressed before 0.211"
         );
         assert_eq!(
             read.model_post_antialiasing,

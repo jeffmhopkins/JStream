@@ -220,6 +220,16 @@ its button. **Delete** beside it removes it again.
 Signing in to YouTube (choosing a broadcast, chat, viewer counts) is not in this alpha:
 create the broadcast in YouTube Studio and stream to it with its key.
 
+To show the program on a TV, add an output and pick **Cast**: the dialog lists the
+Google Cast devices (a Chromecast, or a TV with Google Cast built in) on the same network
+as the engine's machine. Pick one and press **Add**, then **Start** on its row; the TV
+shows the program a few seconds behind, which suits a second screen in the room rather
+than a monitor to run the show from. The picture and sound cross your local network
+unencrypted, as the dialog warns, so cast only on a network you trust. **Stop** returns
+the TV to its idle screen. The first cast can raise the firewall's prompt, since the TV
+fetches the picture from JStream: allow it on private networks. If the device isn't listed, check that it is on and on the
+same network, then press **Scan again**.
+
 <a id="record"></a>
 ## Recording
 <!-- @section

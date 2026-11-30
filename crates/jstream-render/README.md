@@ -863,7 +863,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another, and let go once idle (below) |
 | Temporal anti-aliasing (ADR-0284): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
-| `GpuModel` vertex and index buffers, textures with their mips (BC1 or BC3 where the device samples them, a normal map RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
+| `GpuModel` vertex and index buffers, textures with their mips (BC1, BC3 or BC5 as the loader compressed them where the device samples BC, else RGBA8), material uniforms and bind groups | The returned `GpuModel`, shared by its clones; made once per `Model` version |
 | `Nv12Converter` pipelines and layout | The converter |
 | `Nv12Pass` bind group, source view, uniform and plane views | The pass; made again by `bind` when the source or target is replaced |
 | `Nv12Planes` textures | The planes value |
@@ -1158,20 +1158,20 @@ submits nothing, so what it wrote goes with the queue's next submit, before any 
 the model. Each texture level is written from the model's own bytes in bands of at most
 4 MiB (`TEXTURE_BAND_BYTES`), since wgpu holds the queue's lock while a write is copied
 in: a thread that submits meanwhile waits for one band
-(`golden_model_one_uploaded_on_another_thread_draws_the_same`). On a device that
-samples BC textures (`TEXTURE_COMPRESSION_BC`, every desktop GPU) each texture is block
-compressed as it is uploaded (`model/bc.rs`), level by level: BC1 when every texel is
-opaque, else BC3, in 4 × 4 blocks of 8 or 16 bytes, an eighth or a quarter of RGBA8's
-memory (a 2048² texture with its mips from 22 MB to 2.8 or 5.6 MB), at about 0.1 s of
-the uploading thread's time for a 2048² level in a release build. A block's colour is
-fit along the main axis its texels spread on, its ends at their furthest projections in
-5:6:5, each texel the nearest of the four colours they give; BC3's alpha is its least
-and greatest and the nearest of their eight steps. A normal map stays RGBA8, since
-four colours a block would bend its normals into steps, and so does a texture whose
-sides aren't whole blocks of 4 (wgpu takes a compressed texture only so), and every
-texture on a device without BC
-(`golden_model_textures_are_block_compressed_but_normal_maps`,
-`a_compressed_block_decodes_near_its_texels`). A texture the GPU has no memory for (an
+(`golden_model_one_uploaded_on_another_thread_draws_the_same`). A texture goes up as the
+loader holds it ([ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)):
+straight RGBA8, or block compressed as BC1 (opaque), BC3 (with alpha) or BC5 (a normal
+map's red and green), an eighth or a quarter of RGBA8's memory (a 2048² texture with its
+mips from 22 MB to 2.8 or 5.6 MB). The loader compresses (`jstream-media`'s
+`model/bc.rs`), so an upload copies blocks and compresses nothing. On a device without
+BC (`TEXTURE_COMPRESSION_BC`, which every desktop GPU has and the engine's devices ask
+for), or when a retry short of memory leaves a level 0 that isn't whole blocks of 4
+(wgpu takes a compressed texture only so), each level is decoded to RGBA8 as it is
+uploaded, as a GPU would sample it
+(`golden_model_textures_go_up_as_the_loader_compressed_them`). The shader reads a normal
+map's red and green and makes its z, `sqrt(1 − x² − y²)`, since BC5 holds no blue; a
+BC5 map lights as its RGBA8 one does
+(`golden_model_a_normal_map_tilts_the_same_way_mirrored_and_from_behind`). A texture the GPU has no memory for (an
 out-of-memory error from making it, caught in a scope of its own) is made again without
 its largest level, then the next, until it fits, and a warning says so: the model draws
 a little softer rather than not at all. When not even its 1 × 1 level fits, the upload
@@ -1446,7 +1446,8 @@ then `RenderError::NoAdapter`. The device asks for `TIMESTAMP_QUERY` and
 frame units' GPU time, the second so a timestamp is a bare write and not an empty
 compute pass, [Filters](#filters)),
 `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES` and `TEXTURE_COMPRESSION_BC` (a model's
-textures block compressed, **Models**) likewise, and no other optional feature.
+compressed textures uploaded as they are, **Models**) likewise, as the engine's devices
+on Windows, Linux and macOS do too, and no other optional feature.
 A hardware adapter whose device refuses to open (limits
 below the defaults, a removed or hung GPU) falls back to the software adapter too, and
 the error names both when that fails as well. When the pick already was the software

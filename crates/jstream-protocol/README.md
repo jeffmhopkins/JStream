@@ -86,7 +86,8 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `model_antialiasing` since 0.196, with `MODEL_ANTIALIASING`, the 3D model limits
   since 0.207, with `MODEL_MEMORY_MIB`, `MODEL_TRIANGLES`, `MODEL_TEXTURE_COUNTS` and
   `MODEL_TEXTURE_SIDES`, and `model_post_antialiasing` since 0.209, with
-  `PostAntialiasing`, and `model_temporal_history` since 0.209, with `TEMPORAL_HISTORY`),
+  `PostAntialiasing`, `model_temporal_history` since 0.209, with `TEMPORAL_HISTORY`, and
+  `model_compress_textures` since 0.211),
   `scene.zoom_camera`, `scene.drive_camera` and `scene.aim_camera` (0.118, with
   `CameraAim` in `camera_aim.rs`), `ptz.drive`, `ptz.aim`, `ptz.home`, `ptz.recall`,
   `ptz.store`, `ptz.focus`, `item.show`,
@@ -125,7 +126,7 @@ covers = ["crates/jstream-protocol/src/filter.rs", "crates/jstream-protocol/src/
   chain), and `MAX_CHAIN_FILTERS` (8). `MasterInfo` (`query.rs`) is the
   master stage as `state.get` reports it
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)).
-- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, and `virtual_cam` so far), `RtmpTarget`
+- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, `virtual_cam` and `cast` so far), `CastDeviceInfo` and `MAX_CAST_TEXT` (128), `RtmpTarget`
   (a generic `url`, or a `youtube` broadcast), `RecordContainer` (only `mp4`), `OutputInfo` (with the `video_mix` it shows), and `SecretString`, the write-only stream key, which
   never prints and never comes back from the engine
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)). `OutputKind::key_server` names the
@@ -199,7 +200,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `kind.describe`, `delete.plan` (with its `DeleteTarget`: a scene, a source, a bus, a
   folder or a label),
   `studio.get`, `privacy.get` (deprecated), `device.list`, `agent.approved`, `live.list`, `capture.targets`,
-  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `filter.assets` (since 0.205, with `FilterAsset` and `AssetLoad`), `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
+  `ptz.list`, `scene.camera_aim` (since 0.118, with `CameraAimInfo`), `scene.drawn_camera` (since 0.192), `jtunnel.senders` (since 0.114, with `JtunnelSenderInfo` in `profile.rs`), `cast.devices` (since 0.210, with `CastDeviceInfo` in `output.rs`), `data.list` and `data.get` (since 0.140, with `DataInputInfo` in `data.rs`), `midi.last_controls` (since 0.168, with `MidiControlInfo` in `binding.rs`), `midi.last_notes` (since 0.189, with `MidiNoteInfo` in `binding.rs`), `font.list`, `source.sizes`, `filter.assets` (since 0.205, with `FilterAsset` and `AssetLoad`), `activity.list`, `plugin.list`, `plugin.clap_scan`, `codec.downloads`, `pack.list`,
   `pack.read`, `values.list`, `channel.values` (since 0.169, with `ChannelValueInfo` in `channel.rs`), `label.members` (since 0.100,
   [ADR-0133](../../docs/adr/0133-labels-on-hotkeys-and-timelines.md)) and `profile.get` (`profile.rs`, with `ProfileInfo` and the shapes it
   holds, `StreamProfile`, `ProfileStream`, `MixerProfile`, `ViewProfile` and, since
@@ -314,7 +315,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   and `timeline.cue_fired` (0.87), `scene.keyframe_changed` (0.88), and
   `collection.file_changed` (with `CollectionCause`, 0.94), `kinds.changed` (with
   `KindsCause`, 0.107), `agent.approval_requested` and `agent.approval_resolved`
-  (0.108), `jtunnel.senders_changed` (0.114), and `pairing.asked` (with `PairingAsk`) and
+  (0.108), `jtunnel.senders_changed` (0.114), `cast.devices_changed` (0.210), and `pairing.asked` (with `PairingAsk`) and
   `pairing.ask_ended` (with `PairingAskOutcome`, 0.193, `pairing_ask.rs`).
 - **Plugins** (`plugin.rs`, [ADR-0069](../../docs/adr/0069-wasm-plugin-limits-and-capabilities.md)): `PluginClass` (`read`,
   `edit`, `live`, `outputs`), `PLUGIN_SCOPES`, the table that places every command in
@@ -416,7 +417,13 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.209 because the rendering switches gain `model_post_antialiasing`,
+`PROTOCOL_VERSION` is 0.211 because the 3D rendering settings carry whether a 3D model's
+textures are block compressed as its file loads (`model_compress_textures`, on by default,
+[ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)); 0.210 because an output can play the program on a Google Cast
+device on the LAN (`OutputKind::Cast`, the `cast.devices` query with `CastDeviceInfo`,
+the `cast.devices_changed` event, and `output.status`'s `cleartext` for it;
+[Outputs](#outputs), [ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md));
+0.209 because the rendering switches gain `model_post_antialiasing`,
 a post-process anti-aliasing pass over 3D models (`off`, `fxaa`, [ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md),
 or `temporal`, temporal anti-aliasing of the shared 3D pass), and `model_temporal_history`,
 how much of the frames before the temporal pass keeps (`TEMPORAL_HISTORY`,
@@ -1497,7 +1504,22 @@ size it has when it starts and 30 fps. `output.start` fails with `action_failed`
 the engine has no virtual camera, the camera isn't registered on the machine, or it
 can't offer that size. It has no target either, so `output.set_target` refuses it too,
 and it encodes nothing, so its encoder profile is stored but unused. A 0.9 to 0.17
-client reads it as `Unknown`. The
+client reads it as `Unknown`. A `cast` output (0.210,
+[ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md))
+plays the program on a Google Cast device on the LAN. It names the device by
+`device_id`, the ID `cast.devices` lists, which survives a change of the device's
+address or name, and keeps `remote_device_name`, the name the device had when it was
+picked (text from the LAN); both are at most 128 bytes (`MAX_CAST_TEXT`), and the ID
+can't be empty. Each `output.start` finds the device on mDNS again and fails with
+`action_failed` when none with that ID answers within 3 s, when it can't be reached or
+refuses Cast's Default Media Receiver, or when the output's encoder profile isn't H.264.
+The engine serves the device the program as live HLS over plain HTTP, which it fetches
+itself, and the picture shows a few seconds late
+([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
+A cast output with no encoder profile encodes H.264 with a 1 s keyframe interval, so the
+device's buffer stays short. It has no stream key and no target, so `output.set_target`
+refuses it; casting to another device is another `cast` output. A client older than 0.210
+reads it as `Unknown`. The
 stream key is not collection state: it is a secret held in the OS credential store,
 so it is set with the `output.set_key` action and removed with `output.clear_key`. A
 `youtube` target (0.23) names a broadcast instead of a URL: its ingest and key come
@@ -2058,7 +2080,8 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   screen_space_reflections?, screen_space_steps?, model_resolution?,
   min_model_resolution?, model_antialiasing?, model_max_mib?, model_max_triangles?,
   model_max_textures?, model_max_texture_side?, model_post_antialiasing?,
-  model_temporal_history?}` (0.147, the four `model_max_` since 0.207,
+  model_temporal_history?, model_compress_textures?}` (0.147, the four `model_max_` since
+  0.207, `model_compress_textures` since 0.211,
   `reflection_probes` and `max_probe_resolution` since 0.165, the two screen-space ones
   since 0.172, `model_resolution` since 0.178, `min_model_resolution` since 0.194,
   `model_antialiasing` since 0.196, `model_post_antialiasing` and `model_temporal_history` since 0.209, [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
@@ -2104,8 +2127,13 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   model whose textures take it past `model_max_mib` loads with its largest textures
   halved until it fits, with a warning in the log (unless they take four times it); one
   past it with its shape alone, or past the triangle or texture count, doesn't load and
-  its source's error names the limit;
-  a change loads every model source's file again under the new limits. Any other value is
+  its source's error names the limit. `model_compress_textures` (on by default) block
+  compresses a model's textures as its file loads
+  ([ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)): colour
+  and data as BC1, or BC3 with alpha, and normal maps as BC5, a quarter to an eighth of the
+  memory, which is what `model_max_mib` then counts; off keeps them as straight RGBA8. A
+  GPU that samples no BC texture is given them decoded either way.
+  A change to any of them loads every model source's file again under the new limits. Any other value is
   `invalid_argument` on its field (`RenderFeaturesChange::model_limit_refusal`).
   `model_post_antialiasing` is a full-screen pass that smooths 3D models after they are
   drawn, on top of their samples or in place of them: `off` (the default), `fxaa`
@@ -2128,8 +2156,9 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
   reads as on (`screen_space_reflections` as off), a cap it leaves out as 512, steps it
   leaves out as 16, a `model_resolution` it leaves out as 0, a
   `min_model_resolution` it leaves out as 50, a `model_antialiasing` it leaves out
-  as 4, a `model_max_` limit it leaves out as its default, a `model_post_antialiasing`
-  it leaves out as `off`, and a `model_temporal_history` it leaves out as 90.
+  as 4, a `model_max_` limit it leaves out as its default, a `model_compress_textures` it
+  leaves out as on, a `model_post_antialiasing` it leaves out as `off`, and a
+  `model_temporal_history` it leaves out as 90.
 
 An `Easing` is `ease_in_out`, `ease_out`, `linear` or `spring`, and since 0.99
 ([ADR-0129](../../docs/adr/0129-keyframe-timing-and-more-easings.md)) `ease_in` (cubic),
@@ -2236,7 +2265,9 @@ Queries read and never change `rev`. Those that read the collection state carry 
   stream's session too while it is a hardware one. `cleartext` says whether
   publishing sends the stream key across the network unencrypted: a generic RTMP
   target whose URL is plain `rtmp://` to a host other than `localhost` or a loopback
-  address (`OutputKind::sends_key_in_cleartext`; 0.37, missing it parses as `false`).
+  address (`OutputKind::sends_key_in_cleartext`; 0.37, missing it parses as `false`),
+  and since 0.210 a `cast` output, which sends the program to its device unencrypted
+  (`OutputKind::sends_media_in_cleartext`).
   The engine still publishes; a client shows it as a warning. While a recording
   output runs, `recording_file` is the absolute path of the file it writes, by its
   finished name (a folder output's start picks a new `JStream_<date>_<time>.<ext>`
@@ -2303,6 +2334,16 @@ Queries read and never change `rev`. Those that read the collection state carry 
   address). Listing a sender trusts it with nothing. `on` false and no senders while
   the receiver is off, the default. Runtime state, so no `rev`. A plugin can't read it
   (the person's LAN addresses).
+- `cast.devices` (0.210, [ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)):
+  the Google Cast devices that answered the engine's latest mDNS scan for
+  `_googlecast._tcp.local`, ordered by name, then ID, each a `CastDeviceInfo`: its
+  `id` (what a `cast` output's `device_id` names), `remote_name` and `remote_model`
+  (text from the LAN, so `remote_`) and the `address` it answered from. Reading it
+  starts a 3 s scan when none ran in the last 10 s and answers at once, with
+  `scanning` true while one runs; `cast.devices_changed` follows when it ends. Nothing
+  is announced ([ADR-0281](../../docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
+  Listing a device trusts it with nothing. Runtime state, so no `rev`. A plugin can't
+  read it (the person's LAN, and it sends a query).
 - `channel.values` (0.169,
   [ADR-0183](../../docs/adr/0183-virtual-control-channels.md) decision 6): each channel's
   live level, ordered by ID, as `ChannelValueInfo {channel_id, value, on, driver?}`:
@@ -3004,6 +3045,9 @@ After `welcome`, the server pushes every event to every client.
   35 s, or the host turned receiving on, off or started it again with other senders.
   A sender answering again sends nothing. Runtime state, so no `rev`: a client
   that shows them reads `jtunnel.senders` again.
+- `cast.devices_changed {}` (0.210, ADR-0282) says a scan for Cast devices ended, so
+  `cast.devices` lists what it found. Runtime state, so no `rev`: a client that shows
+  them reads `cast.devices` again.
 
 <a id="youtube"></a>
 ## YouTube
@@ -3087,7 +3131,7 @@ the engine. This crate holds the wire half; the host is `jstream-plugin-wasm`.
   `overlay.toggle`, ADR-0210) and `outputs` (`output.start`, `output.stop`, `output.toggle`). Everything else is
   never granted: the `ptz.*` actions and `ptz.list` (ADR-0146: a plugin moves no
   physical camera), the `clock.*` actions (ADR-0172: holding the clock stops every
-  client's animation), `jtunnel.senders` (the LAN's addresses), `data.list` and `data.get` (a DAW's state from the person's network), `midi.last_controls` (what the person plays, ADR-0178), `midi.last_notes` (what the person plays, ADR-0202), `channel.values` (what the person plays, ADR-0183), `scene.drawn_camera` (its camera motion follows what the person plays), creating, deleting and retargeting outputs, their encoders and stream
+  client's animation), `jtunnel.senders` and `cast.devices` (the LAN's addresses), `data.list` and `data.get` (a DAW's state from the person's network), `midi.last_controls` (what the person plays, ADR-0178), `midi.last_notes` (what the person plays, ADR-0202), `channel.values` (what the person plays, ADR-0183), `scene.drawn_camera` (its camera motion follows what the person plays), creating, deleting and retargeting outputs, their encoders and stream
   keys, video mixes, `video.snapshot`, `video.frames`, `scene.switch_and_watch` and
   previews (a capture's pixels could leave through a granted host), `audio.reset_loudness`, `studio.set_warm` and `studio.set_rendering` (application settings), folders and labels themselves
   (`folder.*`, `label.*`), which ADR-0069 names in no class, the deprecated
@@ -3408,7 +3452,8 @@ after 1.0:
   still records to one file. `model_post_antialiasing` and `model_temporal_history` (0.209,
   ADR-0265, ADR-0266) are added fields that an older client ignores, and
   `PostAntialiasing` parses a value it doesn't know as an unknown pass, so a later pass
-  doesn't break a 0.209 client's `studio.get`. 0.13 adds the `EntityKind` value
+  doesn't break a 0.209 client's `studio.get`. `model_compress_textures` (0.211, ADR-0269)
+  is one more, which a file or client that leaves it out reads as on. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,

@@ -2126,6 +2126,7 @@ pub(crate) fn model_limits(
         triangles: features.model_max_triangles as usize,
         textures: features.model_max_textures as usize,
         texture_side: features.model_max_texture_side,
+        compress_textures: features.model_compress_textures,
     }
     .capped()
 }
