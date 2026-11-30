@@ -198,3 +198,124 @@ fn a_rig_refuses_a_parent_after_its_child_and_keys_that_do_not_match() {
         Err(RigError::Node { node: 3, .. })
     ));
 }
+
+fn weights_on(node: usize, rest: &[f32]) -> MorphWeights {
+    MorphWeights {
+        node,
+        rest: rest.to_vec(),
+    }
+}
+
+/// ADR-0278: a rig's morph weights follow its slots in the palette, sixteen to a
+/// matrix, at their rest values until a clip's weights channel moves them, one value a
+/// target each key.
+#[test]
+fn morph_weights_follow_the_slots_and_a_clip_moves_them() {
+    let blink = Channel {
+        node: 0,
+        path: Path::Weights,
+        interpolation: Interpolation::Linear,
+        times: vec![0.0, 2.0],
+        values: vec![0.0, 1.0, 1.0, 0.0],
+    };
+    let rig = Rig::with_morphs(
+        vec![root()],
+        vec![slot(0)],
+        vec![weights_on(0, &[0.25, 0.5])],
+        vec![clip(vec![blink])],
+    )
+    .unwrap();
+    assert_eq!(rig.slots(), 1);
+    assert_eq!(rig.palette_len(), 2);
+    assert_eq!(rig.weight_count(), 2);
+    assert_eq!(rig.weight_base(0), Some(16));
+    assert_eq!(rig.weight_base(1), None);
+    assert_eq!(rig.clips()[0].duration, 2.0);
+    let rest = rig.rest();
+    assert_eq!(rest.len(), 2);
+    assert_eq!((weight(&rest, 16), weight(&rest, 17)), (0.25, 0.5));
+    let mid = rig.pose(0, 1.0);
+    assert_eq!((weight(&mid, 16), weight(&mid, 17)), (0.5, 0.5));
+    let end = rig.pose(0, 2.0);
+    assert_eq!((weight(&end, 16), weight(&end, 17)), (1.0, 0.0));
+    // The slot itself is untouched, and past the palette a weight is 0.
+    close(origin(&end[0]), [0.0; 3]);
+    assert_eq!(weight(&end, 99), 0.0);
+}
+
+/// A cubic spline of weights holds a tangent, a value and a tangent a target each key,
+/// and a step holds each key.
+#[test]
+fn morph_weights_step_and_spline_like_any_channel() {
+    let step = Channel {
+        node: 0,
+        path: Path::Weights,
+        interpolation: Interpolation::Step,
+        times: vec![0.0, 1.0],
+        values: vec![0.2, 0.8],
+    };
+    let spline = Channel {
+        node: 0,
+        path: Path::Weights,
+        interpolation: Interpolation::CubicSpline,
+        times: vec![0.0, 1.0],
+        values: vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+    };
+    let rig = Rig::with_morphs(
+        vec![root()],
+        vec![slot(0)],
+        vec![weights_on(0, &[0.0])],
+        vec![clip(vec![step]), clip(vec![spline])],
+    )
+    .unwrap();
+    assert_eq!(weight(&rig.pose(0, 0.9), 16), 0.2);
+    // Flat tangents: the smoothstep, a half at half time.
+    assert!((weight(&rig.pose(1, 0.5), 16) - 0.5).abs() < 1e-6);
+}
+
+/// A weights channel on a node with no weights, keys of another width, a second set on
+/// one node, a weight that isn't finite and too many targets are each refused.
+#[test]
+fn morph_weights_that_dont_fit_are_refused() {
+    let channel = |values: Vec<f32>| Channel {
+        node: 0,
+        path: Path::Weights,
+        interpolation: Interpolation::Linear,
+        times: vec![0.0],
+        values,
+    };
+    let build = |morphs: Vec<MorphWeights>, values: Vec<f32>| {
+        Rig::with_morphs(
+            vec![root()],
+            vec![slot(0)],
+            morphs,
+            vec![clip(vec![channel(values)])],
+        )
+    };
+    assert!(matches!(
+        build(vec![], vec![1.0]),
+        Err(RigError::Weights { node: 0, .. })
+    ));
+    assert!(matches!(
+        build(vec![weights_on(0, &[0.0, 0.0])], vec![1.0]),
+        Err(RigError::Keys { .. })
+    ));
+    assert!(matches!(
+        build(
+            vec![weights_on(0, &[0.0]), weights_on(0, &[0.0])],
+            vec![1.0]
+        ),
+        Err(RigError::Weights { node: 0, .. })
+    ));
+    assert!(matches!(
+        build(vec![weights_on(0, &[f32::NAN])], vec![1.0]),
+        Err(RigError::Weights { node: 0, .. })
+    ));
+    assert!(matches!(
+        build(
+            vec![weights_on(0, &[0.0; MAX_MORPH_TARGETS + 1])],
+            vec![0.0; MAX_MORPH_TARGETS + 1]
+        ),
+        Err(RigError::TooLarge { .. })
+    ));
+}

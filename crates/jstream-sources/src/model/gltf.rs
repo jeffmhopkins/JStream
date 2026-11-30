@@ -8,7 +8,8 @@
 //! is swapped to match). A file with skins or animations is rigged instead (ADR-0151
 //! decision 7): its meshes stay in their nodes' or skins' own space, placed by a
 //! [`Rig`]'s palette, with its animations as the rig's clips. Morph targets take their
-//! default weights (ADR-0275), and an animation of them, cameras and lights are ignored
+//! default weights (ADR-0275), but those of a node an animation moves the weights of,
+//! which the rig's clips blend in as they play (ADR-0278). Cameras and lights are ignored
 //! (each kind logged once); a required extension the loader lacks is an error naming it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,12 +17,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use jstream_media::model::rig::{
-    self, Channel, Clip, Interpolation, Path, Rest, Rig, RigNode, Slot,
+    self, Channel, Clip, Interpolation, MorphWeights, Path, Rest, Rig, RigNode, Slot,
 };
 use jstream_media::model::{
-    AlphaMode, MAX_MODEL_BYTES, MAX_TEXTURE_SIDE, MAX_TEXTURES, MAX_TRIANGLES, Material, Model,
-    ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef, UV_IDENTITY, VERTEX_BYTES,
-    compute_tangents,
+    AlphaMode, MAX_MODEL_BYTES, MAX_TEXTURE_SIDE, MAX_TEXTURES, MAX_TRIANGLES, MORPH_DELTA_BYTES,
+    Material, Model, ModelTexture, ModelVertex, Morph, Primitive, TextureColor, TextureRef,
+    UV_IDENTITY, VERTEX_BYTES, compute_tangents,
 };
 use jstream_protocol::{AssetRoot, check_asset_path};
 use serde::Deserialize;
@@ -667,7 +668,17 @@ pub(crate) fn load_within(
     let rig = if doc.skins.is_empty() && doc.animations.is_empty() {
         None
     } else {
-        let tree = tree(&doc, &roots);
+        let mut tree = tree(&doc, &roots);
+        if let Some(tree) = &mut tree {
+            // The nodes whose morph weights a clip moves (ADR-0278).
+            tree.animated = doc
+                .animations
+                .iter()
+                .flat_map(|a| &a.channels)
+                .filter(|c| c.target.path == "weights")
+                .filter_map(|c| c.target.node)
+                .collect();
+        }
         if tree.is_none() {
             ignored
                 .0
@@ -753,6 +764,11 @@ struct Tree {
     node_slot: BTreeMap<usize, u16>,
     /// The first slot of each skin's joints, by the skin's index.
     skin_base: BTreeMap<usize, u16>,
+    /// The glTF nodes an animation moves the morph weights of (ADR-0278).
+    animated: BTreeSet<usize>,
+    /// The weight sets handed out so far, one for each of those nodes that draws a mesh
+    /// with morph targets.
+    morphs: Vec<MorphWeights>,
 }
 
 /// The scene's nodes as a rig's tree, parents first: `None` when a node is reached
@@ -789,6 +805,8 @@ fn tree(doc: &Document, roots: &[usize]) -> Option<Tree> {
         slots: Vec::new(),
         node_slot: BTreeMap::new(),
         skin_base: BTreeMap::new(),
+        animated: BTreeSet::new(),
+        morphs: Vec::new(),
     })
 }
 
@@ -1107,7 +1125,8 @@ impl Builder<'_> {
             let placed = self.placed(index, node.skin)?;
             let name = node.name.clone();
             let weights = node.weights.clone();
-            self.mesh(mesh, &world, placed, name, weights)?;
+            let morph = self.morph_set(index, mesh, weights.as_deref())?;
+            self.mesh(mesh, &world, placed, name, (weights, morph))?;
         }
         for &child in &node.children {
             self.node(child, world, depth + 1)?;
@@ -1212,6 +1231,56 @@ impl Builder<'_> {
         Ok(Placed::Rigid(slot))
     }
 
+    /// The weight set node `index`, drawing mesh `mesh` with its own `weights` if it
+    /// has them, has for its morph targets (ADR-0278), handed out now: its index and
+    /// how many targets it weighs. `None` when no animation moves the node's weights,
+    /// the file isn't rigged, or the mesh has no targets: its targets then take their
+    /// default weights at load.
+    fn morph_set(
+        &mut self,
+        index: usize,
+        mesh: usize,
+        weights: Option<&[f64]>,
+    ) -> Result<Option<(usize, usize)>> {
+        let Some(tree) = &mut self.rig else {
+            return Ok(None);
+        };
+        let (true, Some(node), Some(m)) = (
+            tree.animated.contains(&index),
+            tree.rig_of.get(index).copied().flatten(),
+            self.doc.meshes.get(mesh),
+        ) else {
+            return Ok(None);
+        };
+        let targets = m
+            .primitives
+            .iter()
+            .map(|p| p.targets.len())
+            .max()
+            .unwrap_or(0);
+        if targets == 0 {
+            return Ok(None);
+        }
+        if targets > rig::MAX_MORPH_TARGETS {
+            return Err(LoadError::new(format!(
+                "mesh {mesh} has {targets} morph targets an animation moves, more than the {} a model may",
+                rig::MAX_MORPH_TARGETS
+            )));
+        }
+        let given = weights.or(m.weights.as_deref()).unwrap_or(&[]);
+        if given.iter().any(|w| !w.is_finite()) {
+            return Err(LoadError::new(format!(
+                "mesh {mesh} has a morph weight that isn't finite"
+            )));
+        }
+        // A target past the weights given weighs nothing at rest.
+        let rest = (0..targets)
+            .map(|t| given.get(t).map_or(0.0, |&w| w as f32))
+            .collect();
+        tree.morphs.push(MorphWeights { node, rest });
+        Ok(Some((tree.morphs.len() - 1, targets)))
+    }
+
     /// The rig, with the file's animations as its clips.
     fn finish_rig(&mut self, tree: Tree) -> Result<Rig> {
         let mut clips = Vec::new();
@@ -1222,10 +1291,7 @@ impl Builder<'_> {
                     "translation" => Path::Translation,
                     "rotation" => Path::Rotation,
                     "scale" => Path::Scale,
-                    "weights" => {
-                        self.ignored.0.insert("morph target animations".into());
-                        continue;
-                    }
+                    "weights" => Path::Weights,
                     _ => continue,
                 };
                 // A channel on a node outside the scene moves nothing drawn.
@@ -1236,6 +1302,10 @@ impl Builder<'_> {
                 else {
                     continue;
                 };
+                // Weights of a node that draws no morph targets move nothing.
+                if path == Path::Weights && !tree.morphs.iter().any(|m| m.node == node) {
+                    continue;
+                }
                 let sampler = animation.samplers.get(c.sampler).ok_or_else(|| {
                     LoadError::new(format!(
                         "animation {a} names sampler {} it doesn't have",
@@ -1252,7 +1322,12 @@ impl Builder<'_> {
                         )));
                     }
                 };
-                let width = if path == Path::Rotation { 4 } else { 3 };
+                // A weights key holds one value a target, which the rig checks.
+                let width = match path {
+                    Path::Rotation => 4,
+                    Path::Weights => 1,
+                    _ => 3,
+                };
                 channels.push(Channel {
                     node,
                     path,
@@ -1271,18 +1346,20 @@ impl Builder<'_> {
                 duration: 0.0,
             });
         }
-        Rig::new(tree.nodes, tree.slots, clips).map_err(|err| LoadError::new(err.to_string()))
+        Rig::with_morphs(tree.nodes, tree.slots, tree.morphs, clips)
+            .map_err(|err| LoadError::new(err.to_string()))
     }
 
     /// Adds the primitives of mesh `index`, drawn for the node named `node` with that
-    /// node's morph `weights`, if it has its own.
+    /// node's morph `weights`, if it has its own, or with its weight set `morph` (its
+    /// index and target count) when a clip moves them (ADR-0278).
     fn mesh(
         &mut self,
         index: usize,
         world: &Mat4,
         placed: Placed,
         node: Option<String>,
-        weights: Option<Vec<f64>>,
+        (weights, morph): (Option<Vec<f64>>, Option<(usize, usize)>),
     ) -> Result<()> {
         let mesh = self
             .doc
@@ -1351,17 +1428,25 @@ impl Builder<'_> {
                 Some(&a) => Some(self.floats(a, 4)?),
                 None => None,
             };
-            // The node's weights, else the mesh's; none weighs nothing.
-            let weights = weights
-                .as_deref()
-                .or(mesh.weights.as_deref())
-                .unwrap_or(&[]);
-            self.morph(
-                index,
-                &p.targets,
-                weights,
-                (&mut positions, &mut normal_data, &mut tangent_data),
-            )?;
+            // Animated weights keep the targets apart, for the clip to blend in
+            // (ADR-0278); else the node's weights, else the mesh's, are blended in now,
+            // and none weighs nothing.
+            let deltas = match morph {
+                Some((_, targets)) => Some(self.morph_deltas(index, &p.targets, targets, count)?),
+                None => {
+                    let weights = weights
+                        .as_deref()
+                        .or(mesh.weights.as_deref())
+                        .unwrap_or(&[]);
+                    self.morph(
+                        index,
+                        &p.targets,
+                        weights,
+                        (&mut positions, &mut normal_data, &mut tangent_data),
+                    )?;
+                    None
+                }
+            };
             let uv_data = match p.attributes.get("TEXCOORD_0") {
                 Some(&a) => Some(self.floats(a, 2)?),
                 None => None,
@@ -1416,7 +1501,10 @@ impl Builder<'_> {
             let triangles = order.len() / 3;
             // Flat normals give each corner its own vertex, so count the larger.
             let vertices = count.max(order.len());
-            let bytes = vertices as u64 * VERTEX_BYTES + order.len() as u64 * 4;
+            let targets = morph.map_or(0, |(_, t)| t) as u64;
+            let bytes = vertices as u64 * VERTEX_BYTES
+                + order.len() as u64 * 4
+                + vertices as u64 * targets * MORPH_DELTA_BYTES;
             self.triangles = self.triangles.saturating_add(triangles);
             self.bytes = self.bytes.saturating_add(bytes);
             if self.triangles > MAX_TRIANGLES {
@@ -1514,7 +1602,16 @@ impl Builder<'_> {
                     indices.extend([t[0], t[2], t[1]]);
                 }
             }
+            // The deltas in the scene's axes (y down), as the vertices are.
+            let mut deltas = deltas.map(|d| {
+                d.into_iter()
+                    .map(|parts| parts.map(|v| [v[0], -v[1], v[2]]))
+                    .collect::<Vec<_>>()
+            });
             if normal_data.is_none() {
+                if let (Some(d), Some((_, targets))) = (&mut deltas, morph) {
+                    *d = flat_deltas(d, targets, count, &indices);
+                }
                 (vertices, indices) = flat(vertices, &indices);
             }
             let material = self.material(p.material)?;
@@ -1523,6 +1620,11 @@ impl Builder<'_> {
                 indices,
                 material,
                 names: names.clone(),
+                morph: deltas.zip(morph).map(|(deltas, (set, targets))| Morph {
+                    set,
+                    targets,
+                    deltas,
+                }),
             };
             if tangent_data.is_none() {
                 compute_tangents(&mut primitive);
@@ -1596,6 +1698,43 @@ impl Builder<'_> {
             )));
         }
         Ok(())
+    }
+
+    /// A primitive's morph `targets` of mesh `mesh` kept apart for a clip to blend in
+    /// (ADR-0278): for each of the set's `weighed` targets, each of its `count` vertices'
+    /// position, normal and tangent deltas, in glTF's axes. A target the primitive lacks,
+    /// or an attribute a target lacks, moves nothing.
+    fn morph_deltas(
+        &self,
+        mesh: usize,
+        targets: &[BTreeMap<String, usize>],
+        weighed: usize,
+        count: usize,
+    ) -> Result<Vec<[[f32; 3]; 3]>> {
+        let mut out = vec![[[0.0f32; 3]; 3]; weighed * count];
+        for (t, target) in targets.iter().take(weighed).enumerate() {
+            for (part, name) in ["POSITION", "NORMAL", "TANGENT"].into_iter().enumerate() {
+                let Some(&accessor) = target.get(name) else {
+                    continue;
+                };
+                // A tangent's delta has no w: it moves the direction, not the handedness.
+                let deltas = self.floats(accessor, 3)?;
+                if deltas.len() != count * 3 {
+                    return Err(LoadError::new(format!(
+                        "a morph target of mesh {mesh} has a {name} of another length than its POSITION"
+                    )));
+                }
+                if deltas.iter().any(|d| !d.is_finite()) {
+                    return Err(LoadError::new(format!(
+                        "a morph target of mesh {mesh} has a {name} that isn't finite"
+                    )));
+                }
+                for (i, d) in deltas.chunks_exact(3).enumerate() {
+                    out[t * count + i][part] = [d[0], d[1], d[2]];
+                }
+            }
+        }
+        Ok(out)
     }
 
     fn accessor_count(&self, accessor: Option<&usize>) -> Result<usize> {
@@ -2041,6 +2180,25 @@ fn flat(vertices: Vec<ModelVertex>, indices: &[u32]) -> (Vec<ModelVertex>, Vec<u
     }
     let count = out.len() as u32;
     (out, (0..count).collect())
+}
+
+/// The morph deltas of a primitive [`flat`] gives a vertex for each corner of: each
+/// corner takes its vertex's position and tangent deltas, and no normal delta, as its
+/// normal is its face's.
+fn flat_deltas(
+    deltas: &[[[f32; 3]; 3]],
+    targets: usize,
+    count: usize,
+    indices: &[u32],
+) -> Vec<[[f32; 3]; 3]> {
+    let mut out = Vec::with_capacity(targets * indices.len());
+    for t in 0..targets {
+        for &i in indices {
+            let [p, _, tangent] = deltas[t * count + i as usize];
+            out.push([p, [0.0; 3], tangent]);
+        }
+    }
+    out
 }
 
 /// Halves a texture until neither side is past `max_side`.

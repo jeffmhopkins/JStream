@@ -81,7 +81,7 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `reflection` name
   (decision 5). Only the `model` kind has one.
   `warning()` (default `None`) says, for a person, what of its file a running source
-  doesn't show (a model's morph targets or cameras), which `source.sizes` reports as
+  doesn't show (a model's cameras or lights), which `source.sizes` reports as
   `warning` so a partial load isn't silent. Only the `model` kind has one.
   `failure()` (default `None`) says why a running source shows nothing now, which
   `source.sizes` reports as `error` in place of the warning: a `browser` page that
@@ -448,7 +448,11 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   are blended in at load by the node's weights, else the mesh's (position, normal and
   tangent deltas; at most 64 weighted a primitive;
   [ADR-0275](../../docs/adr/0275-a-model-takes-its-morph-targets-default-weights.md),
-  `morph_targets_take_their_default_weights`). An animation of morph weights, cameras,
+  `morph_targets_take_their_default_weights`), but a rigged node's whose weights an
+  animation moves: its targets are kept apart, its weights join the rig's palette, and
+  the clip blends them in on the GPU as it plays (at most 64 targets a node;
+  [ADR-0278](../../docs/adr/0278-a-model-plays-its-animated-morph-weights.md),
+  `an_animation_of_morph_weights_blends_the_targets_as_it_plays`). Cameras,
   lights and the rest it doesn't read are left out with a `warn` log and
   `Source::warning` ("The file's cameras are not drawn: …"), which `source.sizes`
   reports, so a partial load is never silent. Each optional extension it doesn't read
