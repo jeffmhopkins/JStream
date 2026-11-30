@@ -70,12 +70,16 @@ and calls this crate.
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
   One that keeps
   the layer is tested when the scene composites it, as that record describes. The shared
-  pass is drawn at the same samples: its steps draw into one multisampled colour, depth
-  and surface buffer of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
+  pass is drawn at the same samples: its steps draw into one multisampled colour and depth
+  of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
   what the target held, `msaa_seed.wgsl`), resolved once after the last step, the depth
   into the scene depth as the farthest of each texel's samples (`fs_scene` in
   `depth_resolve.wgsl`)
-  ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
+  ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)). The engine
+  asks it for a surface buffer only when it draws single-sampled
+  (`Compositor::shared_pass_samples`); above that it draws the models' surfaces after
+  it, single-sampled
+  ([ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)).
   `Compositor::set_model_post_antialiasing` adds a post-process pass after either
   (`PostAntialiasing::Fxaa`, `model/fxaa.wgsl`, `model/smooth.rs`): the shared pass's
   colour resolves into a scratch target the pass reads back into the scene target before
@@ -860,7 +864,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Sky bake pipeline, and each seed's two cube maps (1024² faces, `Rgba16Float` and `R16Float`, about 63 MB) | Compositor: the pipeline made on the first sky with nebulae or a band, or by `warm_3d`; a seed's maps on its first such sky, kept for the 4 seeds drawn last and dropped when no sky has read them for 900 draws of any sky; a compositor that draws no sky at all keeps what it has |
 | Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, which a shared scene pass uses too, the merge, and its depth-only seed) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another, and let go once idle (below); a bind group per merge |
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |
-| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, and a surface buffer's three with their resolve bind group once a model is drawn with one, shared by the private layers and the shared scene pass (ADR-0264); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go as the tick ends (a count changed and back within one, as a probe's capture does, keeps them), and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
+| Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, shared by the private layers and the shared scene pass (ADR-0264), and a surface buffer's three with their resolve bind group once a private layer is drawn with one (the shared pass draws none, ADR-0286); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go as the tick ends (a count changed and back within one, as a probe's capture does, keeps them), and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another, and let go once idle (below) |
 | Temporal anti-aliasing (ADR-0284): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
@@ -1355,7 +1359,12 @@ shaded twice for it. The layers may be smaller than the buffer, for a model draw
 fewer pixels than its canvas (ADR-0197): each of the buffer's texels takes the layers'
 texel it falls in, unfiltered, and the box is grown to the buffer's texels it covers. `Compositor::draw_model_surface(draw, targets)` draws a model
 straight into the buffer instead (`fs_surface`, writing the same depth), for one whose
-layer drew no surface. `fs`, `fs_with_surface` and `fs_surface` share `shade`, so the
+layer drew no surface. Between `Compositor::begin_model_surfaces` and
+`end_model_surfaces` those draws are one batch, as a shared pass's steps are: one command
+buffer, a frame-uniform slot each, one submit; a clear, seed or merge submits what the
+batch holds first, so it runs in its place
+(`a_batch_of_surface_draws_is_one_submit_and_draws_the_same`,
+[ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). `fs`, `fs_with_surface` and `fs_surface` share `shade`, so the
 buffer holds what the model's layer was shaded with: the shading normal in the viewing frame and `1 / w`;
 the split-sum BRDF its environment's reflection was weighed by, times the occlusion,
 and the roughness; and that reflection as `fs` added it (its probe's where it has one),

@@ -3168,7 +3168,9 @@ switch is on, a 3D scene whose `reflections` is on starts its video chain with t
 before the scene's own filters, and the whole chain when it has none), so its composite
 draws a view depth. Such a chain reads the scene's surface buffer too
 (`Chain::reads_surface`, `Pass::surface`). When two or more of its models share the
-scene pass, that pass writes the scene's three `GpuKey::Surface` layers as it shades
+scene pass and it draws one sample (`Compositor::shared_pass_samples`,
+[ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)),
+that pass writes the scene's three `GpuKey::Surface` layers as it shades
 them (`Compositor::draw_shared_models_over_with_surface`,
 [ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md) decision 9):
 each opaque item that reflects the scene writes its surface where it is nearest, one that
@@ -3177,6 +3179,10 @@ for the frame. `draw_surface` then neither clears the buffer nor draws those aga
 reflecting model the pass did not write (faded or additive there, or one with its own
 layer) is merged or drawn after `Compositor::seed_surface` sets the buffer's depth from
 what the pass wrote (`shared_models_write_the_surface_buffer_and_reflect_a_card`).
+A pass drawn at more samples writes none, and its reflecting models are drawn into the
+cleared buffer after it like any other, their draws one batch
+(`Compositor::begin_model_surfaces`, `draw_surface_models`), which costs less GPU than a
+multisampled buffer and its resolve.
 Otherwise, each model item in such a scene that
 reflects it (`scene`-lit, its source's `reflections` on) draws its surface with its layer, into three `GpuKey::ModelSurface` layers of its layer's size
 (`Compositor::draw_model_with_surface`, noted in `Chains::surfaced` for the frame), so
