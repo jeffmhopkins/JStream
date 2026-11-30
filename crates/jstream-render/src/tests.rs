@@ -69,6 +69,70 @@ pub(crate) fn open() -> Option<Opened> {
     }
 }
 
+/// The `Rgba16Float` texels of `image` as floats, row by row, infinities and NaNs as
+/// they are held.
+pub(crate) fn read_linear(compositor: &Compositor, image: &Image) -> Vec<[f32; 4]> {
+    let (width, height) = (image.width(), image.height());
+    let row = width * 8;
+    let stride =
+        row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let device = compositor.device();
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("linear test readback"),
+        size: u64::from(stride * height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    encoder.copy_texture_to_buffer(
+        image.texture().as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(stride),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    crate::gpu::count_submit();
+    compositor.queue().submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |result| {
+        result.expect("the readback maps");
+    });
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the device polls");
+    let view = buffer.slice(..).get_mapped_range().expect("mapped");
+    let mut texels = Vec::with_capacity((width * height) as usize);
+    for y in 0..height as usize {
+        let at = y * stride as usize;
+        texels.extend(view[at..at + row as usize].chunks_exact(8).map(|t| {
+            let half = |i: usize| half_to_f32(u16::from_le_bytes([t[2 * i], t[2 * i + 1]]));
+            [half(0), half(1), half(2), half(3)]
+        }));
+    }
+    texels
+}
+
+/// The value of IEEE 754 binary16 `bits`, infinities and NaN included.
+pub(crate) fn half_to_f32(bits: u16) -> f32 {
+    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exponent = i32::from((bits >> 10) & 0x1f);
+    let mantissa = f32::from(bits & 0x3ff);
+    match exponent {
+        0 => sign * mantissa * 2f32.powi(-24),
+        31 if mantissa == 0.0 => sign * f32::INFINITY,
+        31 => f32::NAN,
+        _ => sign * (1.0 + mantissa / 1024.0) * 2f32.powi(exponent - 15),
+    }
+}
+
 fn gpu_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
