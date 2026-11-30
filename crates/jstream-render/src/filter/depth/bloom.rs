@@ -42,6 +42,10 @@ const STEADY: Shader = Shader {
 /// The least of the way the glow rises in a frame, at `steady` 1.
 const SLOWEST_RISE: f32 = 0.2;
 
+/// The longest gap, in seconds, between two frames of a steadied glow for the later to
+/// rise from the earlier's (a few frames at the slowest rate a stream runs).
+const STALE_S: f64 = 0.25;
+
 const ADD: Shader = Shader {
     label: "filter-depth-bloom-add",
     source: include_str!("bloom/add.wgsl"),
@@ -196,6 +200,9 @@ pub(super) struct DepthBloom {
     /// With `steady`, the glow shown the frame before and a picture for this frame's,
     /// swapped each frame; dropped when `steady` is 0 or the glow's size changes.
     shown: Option<[Image; 2]>,
+    /// The clock's seconds at the frame `shown` last drew, so a glow that wasn't drawn
+    /// the frame before (a snapshot, a scene shown again) starts at its full light.
+    shown_at: Option<f64>,
 }
 
 impl DepthBloom {
@@ -204,6 +211,7 @@ impl DepthBloom {
             values: values(settings),
             depth: None,
             shown: None,
+            shown_at: None,
         }
     }
 }
@@ -285,13 +293,25 @@ impl Pass for DepthBloom {
             if !sized {
                 self.shown = Some([ctx.layer(size.0, size.1)?, ctx.layer(size.0, size.1)?]);
             }
+            // A glow with no frame just before this one (new, or last drawn longer ago
+            // than STALE_S, or the clock went back) has no history to rise from: it
+            // takes this frame's light whole.
+            let now_s = ctx.clock().seconds;
+            let fresh = !sized
+                || self
+                    .shown_at
+                    .is_none_or(|then| now_s < then || now_s - then > STALE_S);
+            self.shown_at = Some(now_s);
             let Some([before, now]) = self.shown.as_mut() else {
                 unreachable!("the shown glow was just made");
             };
             std::mem::swap(before, now);
-            let params = Uniforms::new()
-                .f32(1.0 - (1.0 - SLOWEST_RISE) * v.steady)
-                .finish();
+            let rise = if fresh {
+                1.0
+            } else {
+                1.0 - (1.0 - SLOWEST_RISE) * v.steady
+            };
+            let params = Uniforms::new().f32(rise).finish();
             ctx.draw(&Draw {
                 shader: STEADY,
                 input: &down,
@@ -302,6 +322,7 @@ impl Pass for DepthBloom {
             now.clone()
         } else {
             self.shown = None;
+            self.shown_at = None;
             down
         };
         let params = Uniforms::new().f32(v.strength).finish();
