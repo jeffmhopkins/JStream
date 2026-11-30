@@ -2,14 +2,14 @@
 id = "ADR-0285"
 title = "A WebSocket handshake uses the device cookie by its own Origin"
 kind = "adr"
-status = "proposed"
+status = "accepted"
 tier = "maintainer"
 -->
 
 # ADR-0285: A WebSocket handshake uses the device cookie by its own Origin
 
 <!-- @generated begin adr-status -->
-> **Status:** proposed
+> **Status:** accepted
 <!-- @generated end adr-status -->
 
 <a id="context"></a>

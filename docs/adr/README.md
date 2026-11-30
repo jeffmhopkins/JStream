@@ -285,6 +285,6 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0282](0282-cast-output-plays-live-hls-on-the-default-media-receiver.md) | The cast output plays live HLS on the Default Media Receiver | accepted | agent |  |
 | [ADR-0283](0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md) | A phone's camera reaches a scene over the paired network listener | accepted | agent |  |
 | [ADR-0284](0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md) | Temporal anti-aliasing steadies still texels and multisamples what it leaves | accepted | agent |  |
-| [ADR-0285](0285-a-websocket-handshake-uses-the-device-cookie-by-its-origin.md) | A WebSocket handshake uses the device cookie by its own Origin | proposed | maintainer |  |
+| [ADR-0285](0285-a-websocket-handshake-uses-the-device-cookie-by-its-origin.md) | A WebSocket handshake uses the device cookie by its own Origin | accepted | maintainer |  |
 | [ADR-0286](0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md) | A multisampled scene pass leaves its surface buffer to a batch | accepted | agent |  |
 <!-- @generated end adr-index -->
