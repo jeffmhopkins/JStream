@@ -2815,8 +2815,13 @@ more, so fog and the other filters see such a fragment
 ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
 (`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
-every model's draw and every layer's pose, so `scene_shares` stops at the second model
-that can rather than counting them all. The private
+every model's draw, every layer's pose and the view depth, so the shot works out once
+which models of each scene's pass can share (`SceneModels`, kept on the shot the first
+time a frame asks, `a_shots_shared_models_are_planned_once_and_leave_the_governor_be`),
+and each of those asks reads that one answer with the frame's camera. A model a running
+transition's track draws through the track's camera keeps its own layer, so the pass
+leaves it out, while it still counts towards the two that make the scene share
+(`a_tracked_model_is_left_out_of_the_shared_pass_but_still_counts`). The private
 layer and depth, which the item still names and nothing draws, are held at one texel
 each (`stub_skipped_model`) rather than at the canvas's size, placed as the canvas with
 any window they had dropped, and cleared to transparent once: the layer names an empty
@@ -5612,7 +5617,9 @@ Before a frame is given up that way, 3D models give up pixels
 `resolution::Governor` runs once a tick in the program's draw, after the poll: it takes
 the GPU time of the latest timed frame that came back (`DrawMeter::take_gpu_frame`, the
 units of one frame of every four added up), whether the conversions are behind and
-whether a model's layer was drawn since the last tick (`Chains::model_drawn`), and
+whether a model was drawn into a layer of its own since the last tick
+(`Chains::model_drawn`; a model the shared scene pass draws is drawn at its scene's size,
+so it gives nothing to gain), and
 sets `Chains::model_percent` to one of 100, 85, 75, 67 and 50. It steps down at once
 when the GPU is behind while the last frame timed at this size took over 88% of the
 frame's budget (so a hitch that frames with room show is not the models', and one step
