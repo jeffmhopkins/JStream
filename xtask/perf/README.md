@@ -230,15 +230,21 @@ another file) and exits non-zero on a regression, naming each:
   on the runner;
 - `[leak]`: the live heap grown by more than `max_heap_growth_mb` (16) from `bare` to
   `bare_after` or from `bare_after` to `bare_again`; resident memory grown by more than
-  `max_rss_retained_mb` (128) from `bare` to `bare_after`, what the extras held that
+  `max_rss_retained_mb` (224) from `bare` to `bare_after`, what the extras held that
   turning them off didn't give back; or by more than `max_rss_growth_mb` (128) from
   `bare_after` to `bare_again`, what a second cycle kept on top of the first's. A leak
   grows with every cycle; memory an allocator keeps once (glibc's heap, the GPU
   allocator's blocks) doesn't. With the allocator's 8 to 16 MiB blocks
   ([ADR-0277](../../docs/adr/0277-gpu-allocator-blocks-of-8-to-16-mib.md)) the first cycle
   keeps about 20 MB resident on lavapipe and the second a few MB more, against about
-  215 MB with wgpu's `MemoryUsage` blocks, so `max_rss_retained_mb` catches a return to
-  those with room for the runner.
+  215 MB with wgpu's `MemoryUsage` blocks. Since the shared scene pass draws at the
+  models' samples ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)), `aa4`
+  and `aa8` really draw multisampled on lavapipe, and resident memory steps up about
+  70 MB at each as they first draw and isn't given back: the first cycle keeps 150 to
+  166 MB (#1957), while the live heap grows under 3 MB and the second cycle keeps a few
+  MB more, so it is held once, not leaked. `max_rss_retained_mb` sits above that with
+  room for the runner, and still catches a return to the `MemoryUsage` blocks on top of
+  it.
 
 An unknown key or state fails, so a typo can't turn a check off. `--write-baseline
 <file>` writes the run's times and allocations as the file's `[state.*]` tables and

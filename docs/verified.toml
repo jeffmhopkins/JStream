@@ -9123,13 +9123,13 @@ stamp = { hash = "b3:335639140afddd29", by = "agent:claude", note = "Switch scen
 stamp = { hash = "b3:deafc942594334d1", by = "agent:streamdeck-thread", note = "new section: re-read against the plugin's manifest, inspector, actions, client and tests; the daemon and plugin tests pass against jstream-daemon --lan" }
 
 ["PERF-SUITE#models"."body"]
-stamp = { hash = "b3:6f0c596647a4f891", by = "agent:claude-perf3d", note = "Added --lone to the examples and the flags paragraph (one model, no floor or floor reflection, full_few hides nothing, not with --check or --write-baseline), matching parse, scene_edits and the visibility guard in models.rs" }
+stamp = { hash = "b3:ad96e036b3e8dfb2", by = "agent:claude", note = "Re-read the 3D benchmark section against the re-recorded lavapipe baseline (states from the perf-3d artifact of 80e1a4d) and the leak gate raised to 224 MB; the leak paragraph now says why aa4/aa8 hold ~150-166 MB once since ADR-0264, and that a return to MemoryUsage blocks is still caught" }
 
 ["PERF-SUITE#models"."file:.github/workflows/perf3d.yml"]
 stamp = { hash = "b3:133b49a9930dc55a", by = "agent:ci-backlog", note = "perf3d.yml now runs on a PR only with the bench label; the CI sentence says so, and the rest (scenes, switches, baseline, summary/report) is unchanged by the workflow edit | kept from the merged side: New section: re-read against models.rs (scene, nine states, row fields, checks and their defaults), the baseline file and perf3d.yml" }
 
 ["PERF-SUITE#models"."file:xtask/perf/models/baseline-lavapipe.toml"]
-stamp = { hash = "b3:e03961802be525c2", by = "agent:claude", note = "Re-read the [leak] list: max_rss_retained_mb is now 128 (baseline-lavapipe.toml), since with 8 to 16 MiB blocks (ADR-0277) a 640x360 lavapipe run kept +22 MB resident after the extras against ~215 MB before; numbers in the text match that run." }
+stamp = { hash = "b3:45ad7bd77405b36b", by = "agent:claude", note = "Re-read the 3D benchmark section against the re-recorded lavapipe baseline (states from the perf-3d artifact of 80e1a4d) and the leak gate raised to 224 MB; the leak paragraph now says why aa4/aa8 hold ~150-166 MB once since ADR-0264, and that a return to MemoryUsage blocks is still caught" }
 
 ["PERF-SUITE#models"."file:xtask/src/perf/models.rs"]
 stamp = { hash = "b3:704c7233de9e427e", by = "agent:claude-perf3d", note = "Added --lone to the examples and the flags paragraph (one model, no floor or floor reflection, full_few hides nothing, not with --check or --write-baseline), matching parse, scene_edits and the visibility guard in models.rs" }
