@@ -7,7 +7,8 @@ use crate::lock;
 use crate::preview::SessionPreviews;
 use jstream_control::{BinaryStream, BoxFuture, Control, ControlError, EventStream};
 use jstream_protocol::{
-    Call, ClientId, Hello, PROTOCOL_VERSION, ProtocolError, RequestId, Response, Welcome,
+    BinaryFrame, Call, ClientId, Hello, PROTOCOL_VERSION, ProtocolError, RequestId, Response,
+    Welcome,
 };
 use std::future;
 use std::sync::Mutex;
@@ -152,6 +153,15 @@ impl Control for InProcessControl {
     fn binary(&self) -> BinaryStream {
         Box::pin(self.previews.open_binary())
     }
+
+    fn send_binary(&self, frame: BinaryFrame) -> Result<(), ControlError> {
+        if self.client_id().is_none() {
+            return Err(ProtocolError::HandshakeRequired.into());
+        }
+        self.engine
+            .ingest_camera(&self.previews.cameras, &frame)
+            .map_err(ControlError::from)
+    }
 }
 
 impl Drop for InProcessControl {
@@ -161,6 +171,11 @@ impl Drop for InProcessControl {
         tracing::debug!("session closed");
         if let Some(client_id) = lock(&self.client_id).take() {
             self.engine.forget_client(&client_id);
+        }
+        // The camera feeds it sent end, with no event: it is gone.
+        for source_id in self.previews.cameras.sources() {
+            self.engine
+                .detach_camera(&self.previews.cameras, &source_id);
         }
         let mine = std::mem::take(&mut *lock(&self.subscriptions));
         events::close(mine);

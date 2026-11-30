@@ -14,6 +14,7 @@ pub fn path(name: &str) -> &'static str {
         "webcam" => {
             "M12 3a6 6 0 1 0 0 12a6 6 0 1 0 0-12z M12 7a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M7 21h10 M12 15v6"
         }
+        "phone" => "M7 2h10v20H7z M11 18h2",
         "mic" => {
             "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3 M8 21h8"
         }

@@ -275,6 +275,9 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("preview.show", N),
     ("preview.request_keyframe", N),
     ("preview.set_view", N),
+    // A device's own camera feed (ADR-0283): a plugin sends no pictures.
+    ("camera.attach", N),
+    ("camera.detach", N),
     ("audio.reset_loudness", N),
     // A studio edit (ADR-0069 S2): it puts a scene on preview, not on air.
     ("studio.set_preview", Class(E)),

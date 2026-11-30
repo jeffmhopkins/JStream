@@ -974,6 +974,13 @@ impl Compositor {
         self.readback_wait
     }
 
+    /// Whether a pipeline labelled `label` was made on this compositor's device and is
+    /// kept there for every compositor on it (`pipelines.rs`).
+    #[cfg(test)]
+    pub(crate) fn device_keeps_pipeline(&self, label: &str) -> bool {
+        self.gpu.built.keeps(label)
+    }
+
     /// Whether the last [`Self::render`] resolved its scene straight from a layer.
     #[cfg(test)]
     pub(crate) fn resolved_layer(&self) -> bool {
@@ -2064,7 +2071,7 @@ impl Compositor {
         let chain = self.built_chain(image, MipFormat::Full, "jstream-render-panorama-mips");
         let pipeline = self
             .panorama_blur
-            .get_or_init(|| BlurPipeline::new(&self.gpu.device));
+            .get_or_init(|| BlurPipeline::new(&self.gpu));
         let blurred = chain
             .blurred
             .get_or_init(|| Blurred::new(&self.gpu.device, &self.gpu.queue, pipeline, &chain));
@@ -3535,9 +3542,9 @@ impl Compositor {
 
     /// Makes what a 3D scene draws with and a 2D one never needs, which is otherwise made
     /// at the first draw that needs it: the sky's pipeline, its bake's, and the scene
-    /// passes' depth pipelines, the pipeline that blurs a reflected panorama, and a
-    /// model layer's pipelines at the samples [`Self::set_model_antialiasing`] set and
-    /// at one. The models' others are made with the compositor. Each is found if a
+    /// passes' depth pipelines, the pipelines that blur a reflected panorama and resample
+    /// a probe's faces, and a model layer's pipelines at the samples
+    /// [`Self::set_model_antialiasing`] set and at one. The models' others are made with the compositor. Each is found if a
     /// compositor on the device made it already (`pipelines.rs`), so a caller on a
     /// thread of its own makes them for every compositor on its device ahead of the
     /// first 3D frame, which would otherwise wait for their shaders to compile.
@@ -3547,7 +3554,9 @@ impl Compositor {
             .warm(&self.gpu, self.mip_format == MipFormat::Compact);
         self.ensure_depth_pipelines();
         self.panorama_blur
-            .get_or_init(|| BlurPipeline::new(&self.gpu.device));
+            .get_or_init(|| BlurPipeline::new(&self.gpu));
+        self.probe
+            .get_or_insert_with(|| crate::probe::ProbeRuntime::new(&self.gpu));
         self.models.warm(&self.gpu);
     }
 

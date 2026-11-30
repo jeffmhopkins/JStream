@@ -329,6 +329,20 @@ its size, questions and labels, and admits no one: a device it points somewhere 
 fingerprint and pairs with a code, so a spoofed answer can only send a device to an
 address the fingerprint check refuses.
 
+**Accepted** ([ADR-0283](../adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+a phone pairs as any device does to send its camera to a `remote_camera` source, so it
+holds a device token with the control token's power, not a camera-only one; narrowing
+what a device token may do is its own decision. The source's QR code carries the open
+pairing code in the URL's fragment, which a browser never sends, so the code reaches
+no request, log or `Referer`; the host's UI alone draws it, never a source's picture.
+The pair page follows its `next` only to a `/camera/<id>` path on its own origin. The
+camera page is behind the device token like any UI path, and an unpaired request gets
+the UI's `401`. What a phone sends is binary frames on its own session: only the two
+camera kinds, each within the request limit and 2 MiB, dropped on a channel the session
+doesn't feed, and H.264 decoded only by the OS decoder (Media Foundation, VideoToolbox;
+never OpenH264 or FFmpeg, per ADR-0140), so a hostile stream reaches the decoder the OS
+ships. `camera.*` reaches no MCP tool.
+
 **Gaps:** the devices file's Windows DACL, like the token file's, waits on a Windows
 hardware run (#546, for #344).
 

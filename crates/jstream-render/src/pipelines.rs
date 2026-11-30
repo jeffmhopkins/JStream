@@ -13,11 +13,56 @@
 //! treats two bind group layouts with the same entries as one, so a pipeline made with
 //! one compositor's layouts draws with another's bind groups.
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::{Debug, Write as _};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+
+thread_local! {
+    /// What [`waits_on_this_thread`] reads.
+    static WAITS: Cell<PipelineWaits> = const { Cell::new(PipelineWaits::NONE) };
+}
+
+/// What the calling thread spent on pipelines no compositor had ready
+/// ([`waits_on_this_thread`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PipelineWaits {
+    /// Pipelines this thread made, compiling their shaders.
+    pub made: u64,
+    /// Pipelines it waited for while another thread made them.
+    pub waited: u64,
+    /// The time it spent on both.
+    pub time: Duration,
+}
+
+impl PipelineWaits {
+    const NONE: Self = Self {
+        made: 0,
+        waited: 0,
+        time: Duration::ZERO,
+    };
+
+    /// What was spent since `earlier`, a reading of the same thread.
+    pub fn since(self, earlier: Self) -> Self {
+        Self {
+            made: self.made.saturating_sub(earlier.made),
+            waited: self.waited.saturating_sub(earlier.waited),
+            time: self.time.saturating_sub(earlier.time),
+        }
+    }
+}
+
+/// What the calling thread has spent, since it started, on render pipelines no
+/// compositor on its device had made: making them (compiling their shaders) or waiting
+/// for another thread that was. A drawing thread reads it after each frame: a frame
+/// whose reading moved stalled on a compile, which priming a scene
+/// ([`crate::Compositor::warm_3d`], the snapshot thread's prime) is meant to prevent.
+pub fn waits_on_this_thread() -> PipelineWaits {
+    WAITS.get()
+}
 
 /// What a pipeline was made from: every field of its descriptor, its shader's source,
 /// and what the caller says its layout is.
@@ -109,12 +154,36 @@ impl Built {
             }
             Arc::clone(made.entry(key).or_default())
         };
+        if let Some(made) = slot.get() {
+            return made.clone();
+        }
         // The map is not held while a pipeline is made: other keys go on.
-        slot.get_or_init(|| {
-            self.makes.fetch_add(1, Ordering::Relaxed);
-            make()
-        })
-        .clone()
+        let started = Instant::now();
+        let mut made_here = false;
+        let made = slot
+            .get_or_init(|| {
+                made_here = true;
+                self.makes.fetch_add(1, Ordering::Relaxed);
+                make()
+            })
+            .clone();
+        let mut waits = WAITS.get();
+        if made_here {
+            waits.made += 1;
+        } else {
+            waits.waited += 1;
+        }
+        waits.time += started.elapsed();
+        WAITS.set(waits);
+        made
+    }
+
+    /// Whether a pipeline labelled `label` is kept.
+    #[cfg(test)]
+    pub(crate) fn keeps(&self, label: &str) -> bool {
+        let prefix = format!("{:?} ", Some(label));
+        let made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        made.made.keys().any(|key| key.0.starts_with(&prefix))
     }
 
     /// Lets go of `key`'s pipeline or refusal, so the next ask makes it again. A
@@ -195,6 +264,50 @@ mod tests {
         assert_eq!(maker.join().expect("joins").err().as_deref(), Some("slow"));
         assert_eq!(waiter.join().expect("joins").err().as_deref(), Some("slow"));
         assert_eq!(built.makes.load(Ordering::Relaxed), 2);
+    }
+
+    /// A pipeline the thread makes counts as made, one it finds ready as nothing, and
+    /// one another thread is making as waited for.
+    #[test]
+    fn the_thread_counts_what_it_made_and_waited_for() {
+        let built = Arc::new(Built::default());
+        let before = super::waits_on_this_thread();
+        let _ = built.get(key("a"), || {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            Err(String::new())
+        });
+        let _ = built.get(key("a"), || panic!("made twice"));
+        let spent = super::waits_on_this_thread().since(before);
+        assert_eq!((spent.made, spent.waited), (1, 0));
+        assert!(spent.time >= std::time::Duration::from_millis(5));
+
+        let (started, finish) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+        let maker = {
+            let (built, started, finish) = (built.clone(), started.clone(), finish.clone());
+            std::thread::spawn(move || {
+                built.get(key("slow"), || {
+                    started.wait();
+                    finish.wait();
+                    Err(String::new())
+                })
+            })
+        };
+        started.wait();
+        let waiter = {
+            let built = built.clone();
+            std::thread::spawn(move || {
+                let before = super::waits_on_this_thread();
+                let _ = built.get(key("slow"), || panic!("made twice"));
+                super::waits_on_this_thread().since(before)
+            })
+        };
+        // Long enough for the waiter to reach the slot.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        finish.wait();
+        let _ = maker.join().expect("joins");
+        let waited = waiter.join().expect("joins");
+        // The waiter either found it made, or waited for it: never made it.
+        assert_eq!(waited.made, 0);
     }
 
     /// Past the most kept, the oldest key is let go and made again when asked for.

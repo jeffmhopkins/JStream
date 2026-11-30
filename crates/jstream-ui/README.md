@@ -467,6 +467,15 @@ Contents ([Design](#design) explains the choices):
   (list and revoke devices, and Pair a device…, whose `PairDialog` shows the code), `NetworkAccessSetting`, the desktop app's "Allow devices on my
   network" switch above it with "Let devices find JStream on my network" under it, and the calls behind them, tested natively against `MockEngine` and a
   stub that answers them as the server does.
+- **Phone camera** (`panels/phone_camera.rs`,
+  [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+  `PhoneCamera`, Connect a phone in a Phone camera source's Properties. It opens a
+  pairing code and draws a QR code (the `qrcode` crate's modules, as SVG) of the
+  pairing page going next to the source's camera page, with the code in the fragment
+  (`pairing_link`), the certificate's fingerprint, the code's countdown, and the
+  source's own link on each address (`camera_links`), which a paired phone keeps as a
+  bookmark. With no network access it says to turn on Allow devices on my network. The
+  link and QR building are tested natively.
 - **JTunnel** (`jtunnel.rs`): `JtunnelPage`, the Settings dialog's JTunnel page, and on
   it `JtunnelSettingView`, the desktop app's "Receive from
   JTunnel senders" switch with the connection under it, accepted senders (each with its "Use this sender's state"
@@ -804,7 +813,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   descriptions (Display capture's says "A whole monitor or screen.", naming no one
   platform's API; the engine's 3D `model`, beyond the prototype, under Media and web
   with a cube icon, and its `light` and `reflection_probe` after it with the sparkle
-  icon, placed at 64 × 64),
+  icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
+  capture device, with a phone icon, placed at 1280 × 720),
   plus the kinds of placed sources it didn't report, which can be
   placed again but not created, and Scene. A search box above the list narrows it by
   name, description or group (`type_matches`, tested natively), keeping the pick while
@@ -1390,7 +1400,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   (a webcam's `device`, a display's or window's `target` and `show_cursor`): a change
   closes the stream and opens the next on a new channel, and closing the dialog closes
   it. A window source with no window picked says to pick one; an engine that refuses or
-  ends the stream shows why.
+  ends the stream shows why. A Phone camera source's dialog has Connect a phone above
+  its settings (`panels/phone_camera.rs`, see *Phone camera* above).
 - **The scene Properties dialog** (`scene_properties.rs`) opens from a double click on a
   scene row, the row menu's Properties…, the canvas margin's Scene properties… and a
   nested scene's item. It edits a draft of the name, Transition in and out, the

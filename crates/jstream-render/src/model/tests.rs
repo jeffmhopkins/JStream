@@ -4865,6 +4865,24 @@ fn a_layer_still_holding_the_same_model_draw_is_kept() {
     assert_ne!(layer.generation(), was, "drawn without its depth");
 }
 
+/// `warm_3d` makes the probe's and the reflected panorama's pipelines among the
+/// device's, so a compositor that warms them on another thread (the snapshot thread's
+/// prime) makes them for the program stage too.
+#[test]
+fn warming_3d_makes_the_probe_and_blur_pipelines_for_the_device() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    for label in ["jstream-render-probe", "jstream-render-panorama-blur"] {
+        assert!(!compositor.device_keeps_pipeline(label), "{label} before");
+    }
+    compositor.warm_3d();
+    for label in ["jstream-render-probe", "jstream-render-panorama-blur"] {
+        assert!(compositor.device_keeps_pipeline(label), "{label} after");
+    }
+}
+
 /// `warm_3d` makes a model layer's pipelines at the samples set and at one, so a first
 /// draw at either compiles nothing, multisampled or not, with its view depth.
 #[test]

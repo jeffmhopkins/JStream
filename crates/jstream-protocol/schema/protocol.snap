@@ -461,6 +461,50 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Feeds a `remote_camera` source from this session (ADR-0283): the engine answers\nwith a channel (a `result` of type `camera.attach`), and the session then sends\nthe device's pictures and sound as binary frames on it, of the `camera_video` and\n`camera_audio` stream kinds. One session feeds a source at a time: a later\nattach takes over, and the engine ends the earlier one's feed with a\n`camera.detached` event. The feed ends when the session closes, with\n`camera.detach`, or when the source is deleted. Serves only the session that\nsends it, and can't be bound to a hotkey. Fails with `not_found` for a source\nthe collection doesn't have, and `invalid_argument` on `source_id` for one of\nanother kind, or on `audio_channels` past 2.",
+          "properties": {
+            "audio_channels": {
+              "default": 0,
+              "description": "How many channels the sound it sends has: 0 (no sound), 1 or 2.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "source_id": {
+              "$ref": "#/$defs/SourceId",
+              "description": "The `remote_camera` source to feed."
+            },
+            "type": {
+              "const": "camera.attach",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Ends this session's feed of a `remote_camera` source (ADR-0283). Succeeds when\nthe session doesn't feed it.",
+          "properties": {
+            "source_id": {
+              "$ref": "#/$defs/SourceId",
+              "description": "The source the session feeds."
+            },
+            "type": {
+              "const": "camera.detach",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Reports what one of this session's views of preview streams has done since it\nopened (0.103, ADR-0132): a client that shows preview pictures (a canvas, a\nprojector) sends it about once a second while its counts change, so\n`profile.get`'s `views` shows what a person saw. `view` is the client's own label\nfor it, 1 to 64 characters; `counts` are running totals over every stream the view\nhas shown, and a report whose counts fall below the view's last one starts it\nagain. Serves only the session that sends it, like `preview.subscribe`, and can't\nbe bound to a hotkey. Fails with `invalid_argument` on `view` for a bad label, or\nfor a 17th view of one session.",
           "properties": {
             "counts": {
@@ -2284,6 +2328,31 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "The answer to `camera.attach` (0.213, ADR-0283): the channel to send the\ndevice's frames on, and what the source asks the device to send.",
+          "properties": {
+            "channel": {
+              "description": "The channel, for the binary frames' header.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "format": {
+              "$ref": "#/$defs/CameraFormat",
+              "description": "What to capture and encode."
+            },
+            "type": {
+              "const": "camera.attach",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "channel",
+            "format"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `youtube.sign_in`.",
           "properties": {
             "type": {
@@ -3512,6 +3581,21 @@ source: crates/jstream-protocol/src/fixtures.rs
       ],
       "type": "object"
     },
+    "CameraFacing": {
+      "description": "Which of a device's cameras a feed starts with.",
+      "oneOf": [
+        {
+          "const": "back",
+          "description": "The camera on the back, facing away from the person holding the device.",
+          "type": "string"
+        },
+        {
+          "const": "front",
+          "description": "The camera on the front, facing the person.",
+          "type": "string"
+        }
+      ]
+    },
     "CameraFollow": {
       "description": "A camera that follows the pointer over a display or window capture (ADR-0113 §2).\nWhile a scene has one, the engine computes its camera's position and target every\nframe; the camera's field of view, roll, depth sorting and blur apply as always, and\nwith a blur its focus is where it looks.",
       "properties": {
@@ -3561,6 +3645,59 @@ source: crates/jstream-protocol/src/fixtures.rs
       },
       "required": [
         "item_id"
+      ],
+      "type": "object"
+    },
+    "CameraFormat": {
+      "description": "What a `remote_camera` source asks the device that feeds it to capture and send\n(`camera.attach`'s answer), from the source's settings.",
+      "properties": {
+        "bitrate_kbps": {
+          "description": "The video bit rate, in kilobits per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "facing": {
+          "$ref": "#/$defs/CameraFacing",
+          "description": "The camera to start with."
+        },
+        "fps": {
+          "description": "Frames per second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "height": {
+          "description": "The picture's height, in pixels, for the camera held in landscape.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "keyframe_ms": {
+          "description": "How often the device sends a keyframe unasked, in milliseconds.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "microphone": {
+          "description": "Whether to send the microphone's sound.",
+          "type": "boolean"
+        },
+        "width": {
+          "description": "The picture's width, in pixels, for the camera held in landscape. A device held\nupright sends it turned: as tall as this is wide.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "bitrate_kbps",
+        "keyframe_ms",
+        "facing",
+        "microphone"
       ],
       "type": "object"
     },
@@ -9415,6 +9552,61 @@ source: crates/jstream-protocol/src/fixtures.rs
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A `remote_camera` source's feed should send a keyframe next (0.213, ADR-0283):\nthe engine couldn't decode what it got, or its first picture is still to come.\nThe device that feeds `channel` encodes its next picture as a keyframe; every\nother client ignores it. Runtime state, so no `rev`.",
+          "properties": {
+            "channel": {
+              "description": "The feed's channel, as `camera.attach` gave it.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "source_id": {
+              "$ref": "#/$defs/SourceId",
+              "description": "The source."
+            },
+            "type": {
+              "const": "camera.keyframe",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "channel"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A `remote_camera` source's feed ended (0.213, ADR-0283): another session took\nit over, the session detached, or the source was deleted. The device that fed\n`channel` stops sending and says why. Runtime state, so no `rev`.",
+          "properties": {
+            "channel": {
+              "description": "The feed's channel, as `camera.attach` gave it.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reason": {
+              "description": "Why it ended, for a person to read.",
+              "type": "string"
+            },
+            "source_id": {
+              "$ref": "#/$defs/SourceId",
+              "description": "The source."
+            },
+            "type": {
+              "const": "camera.detached",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "channel",
+            "reason"
           ],
           "type": "object"
         }
@@ -21537,5 +21729,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.212"
+  "title": "JStream protocol 0.213"
 }

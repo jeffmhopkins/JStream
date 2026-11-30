@@ -344,12 +344,17 @@ and calls this crate.
   compositor of the context, and with `Compositor::warm_3d` for what a 3D scene alone
   draws with (the sky's two pipelines, its bake's, the scene passes' depth pipelines and
   a model layer's at the samples `set_model_antialiasing` set and at one, otherwise made
-  at the first draw that needs them, and the compositor's own panorama blur;
-  `warming_3d_makes_the_model_layers_pipelines_at_its_samples`). This covers the blend, depth,
-  model, sky, sky bake and filter pipelines; the mip, panorama blur, resolve, wipe, probe
-  resampling, NV12 and ingest ones are still each compositor's own. At most 1024 are kept, the oldest let go first (a pack's shader
+  at the first draw that needs them, and the panorama blur's and probe resampling's;
+  `warming_3d_makes_the_model_layers_pipelines_at_its_samples`,
+  `warming_3d_makes_the_probe_and_blur_pipelines_for_the_device`). This covers the blend, depth,
+  model, sky, sky bake, panorama blur, probe resampling and filter pipelines; the mip,
+  resolve, wipe, NV12 and ingest ones are still each compositor's own, all made with it. At most 1024 are kept, the oldest let go first (a pack's shader
   edited over and over keeps only the versions a compositor still holds, 4 a filter). `Compositor::pipelines_made` counts the
-  ones made on the device, so a draw that leaves it as it was waited for no compile.
+  ones made on the device, so a draw that leaves it as it was waited for no compile, and
+  `pipeline_waits_on_this_thread` (a `PipelineWaits`) what the calling thread spent on
+  pipelines none had ready: how many it made, how many it waited for while another
+  thread made them, and the time both took (`the_thread_counts_what_it_made_and_waited_for`).
+  A drawer reads it after each frame to log the frames that stalled on a compile.
   `Compositor::open` is the other
   path: no interop (the fakes, CI, a headless machine). It opens a device itself,
   a hardware adapter first by default (`OpenOptions::hardware`), with the software
@@ -882,7 +887,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Model pipelines (depth prepass, opaque and blended), sampler, frame uniform (`FRAME_SLOTS` slots, one for each step of a batched shared pass), 1x1 stand-in textures | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
-| Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe`; a uniform, six views and a bind group per resample |
+| Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe` or by `warm_3d`, the pipeline from the device's shared ones (`pipelines.rs`); a uniform, six views and a bind group per resample |
 | Sky bake pipelines (full and packed), and each seed's two cube maps (1024² faces, `Rgba16Float` and `R16Float`, about 63 MB, or packed, ADR-0270, `Rg11b10Ufloat` and `R16Float`, about 38 MB) | Compositor: the pipeline made on the first sky with nebulae or a band, or by `warm_3d`; a seed's maps on its first such sky, kept for the 4 seeds drawn last and dropped when no sky has read them for 900 draws of any sky; a compositor that draws no sky at all keeps what it has |
 | Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, which a shared scene pass uses too, the merge, and its depth-only seed) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another, and let go once idle (below); a bind group per merge |
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |

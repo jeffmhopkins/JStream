@@ -2185,9 +2185,10 @@ fn a_sources_capture_is_started_for_that_source() {
     let backends = crate::runtime::CaptureBackends {
         cpu: Arc::clone(&capture) as Arc<dyn jstream_platform::Capture>,
         gpu: None,
-        devices: Arc::new(jstream_platform::fake::FakeVideoDevices::new(clock)),
+        devices: Arc::new(jstream_platform::fake::FakeVideoDevices::new(clock.clone())),
         gpu_devices: None,
         codecs: Arc::new(jstream_platform::fake::FakeCodecs),
+        cameras: Arc::new(crate::cameras::Cameras::new(Arc::new(clock))),
     };
     let key = crate::snapshot::CaptureKey::for_source(
         CaptureSpec::Display(None),

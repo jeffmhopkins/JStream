@@ -26,10 +26,14 @@ pub(crate) struct BlurPipeline {
 }
 
 impl BlurPipeline {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    /// Made with its pipeline found among the device's (`pipelines.rs`), so one the
+    /// snapshot thread made priming a scene is ready for the program stage.
+    pub(crate) fn new(gpu: &crate::gpu::Gpu) -> Self {
+        const SOURCE: &str = include_str!("panorama_blur.wgsl");
+        let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("jstream-render-panorama-blur"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("panorama_blur.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jstream-render-panorama-blur"),
@@ -67,7 +71,7 @@ impl BlurPipeline {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let desc = wgpu::RenderPipelineDescriptor {
             label: Some("jstream-render-panorama-blur"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -91,7 +95,8 @@ impl BlurPipeline {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        };
+        let pipeline = gpu.built.render(device, SOURCE, &(), &desc);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("jstream-render-panorama-blur"),
             address_mode_u: wgpu::AddressMode::Repeat,
