@@ -354,7 +354,7 @@ struct GpuPrimitive {
     /// The box of its vertices, in the model's space.
     bounds: SolidBounds,
     /// Its own pose bind group, when its morph targets are blended in by its rig's
-    /// weights as a clip plays (ADR-0278): the model's palette and its deltas. `None`
+    /// weights as a clip plays (ADR-0284): the model's palette and its deltas. `None`
     /// draws with the model's.
     pose: Option<wgpu::BindGroup>,
 }
@@ -1212,7 +1212,7 @@ pub(crate) struct ModelRuntime {
     /// The palette of a model without a rig: one identity, which no vertex weighs, and
     /// no morph targets.
     rest_pose: wgpu::BindGroup,
-    /// A morph buffer of no targets (ADR-0278), which every pose bind group of a
+    /// A morph buffer of no targets (ADR-0284), which every pose bind group of a
     /// primitive without its own binds.
     no_morph: wgpu::Buffer,
     /// The frame bind group with the shadow maps and environment picture of the last
@@ -1388,7 +1388,7 @@ impl ModelRuntime {
             },
             count: None,
         };
-        // The palette, then a primitive's morph deltas (ADR-0278).
+        // The palette, then a primitive's morph deltas (ADR-0284).
         let pose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jstream-render-model-pose"),
             entries: &[storage(0, 64), storage(1, 16)],
@@ -1931,7 +1931,7 @@ impl UploadKit {
 
 impl UploadKit {
     /// The pose bind group of primitive `p` of `model` whose morph targets its rig's
-    /// weights blend in (ADR-0278): the model's palette `pose` and a buffer of its
+    /// weights blend in (ADR-0284): the model's palette `pose` and a buffer of its
     /// deltas, after a header of its target count, its vertex count and where its
     /// weights start in the palette. `None` for a primitive with no such targets.
     fn morph_bind(
@@ -1983,7 +1983,7 @@ impl UploadKit {
     }
 }
 
-/// The bytes a primitive's morph buffer takes (ADR-0278): a header, then three `vec4`s
+/// The bytes a primitive's morph buffer takes (ADR-0284): a header, then three `vec4`s
 /// for each vertex of each target.
 fn morph_bytes(morph: &jstream_media::model::Morph) -> u64 {
     16 + morph.deltas.len() as u64 * jstream_media::model::MORPH_DELTA_BYTES
@@ -2678,6 +2678,20 @@ impl ModelRuntime {
         self.batch = Some(Batch::new());
     }
 
+    /// Submits what the open batch holds and keeps it open: work submitted on its own
+    /// after this, such as merging a model's surface into its buffer, runs after the
+    /// steps drawn so far.
+    pub(crate) fn flush_batch(&mut self, gpu: &Gpu) {
+        if let Some(batch) = self.batch.as_mut()
+            && batch.encoder.is_some()
+        {
+            let lock = gpu.submit.clone();
+            let submitting = lock.lock();
+            batch.submit(gpu);
+            drop(submitting);
+        }
+    }
+
     /// Submits what the open batch holds and closes it.
     pub(crate) fn end_batch(&mut self, gpu: &Gpu) {
         if let Some(mut batch) = self.batch.take()
@@ -3008,9 +3022,11 @@ impl ModelRuntime {
         // into the batch's command buffer. The batch is submitted first when it is full,
         // or when this model's materials were written otherwise for an earlier step of it
         // (another item showing the same model), since every write lands before the
-        // whole batch runs. Any other draw submits on its own, after the batch.
+        // whole batch runs. A surface buffer's model draws are steps of a batch too
+        // (ADR-0284). Any other draw submits on its own, after the batch.
         let mut batch = self.batch.take();
         if share.is_none()
+            && !matches!(how, DrawAs::Surface(_))
             && let Some(mut open) = batch.take()
         {
             open.submit(gpu);
@@ -3072,8 +3088,9 @@ impl ModelRuntime {
                 gpu,
                 owner,
                 (model, &frame_bind, live_binds.as_deref()),
-                targets,
+                (targets, (batch.as_mut(), slot_offset)),
             );
+            self.batch = self.batch.take().or(batch);
             drop(submitting);
             return drawn;
         }
@@ -3628,18 +3645,23 @@ impl ModelRuntime {
 
     /// The surface pass of [`Self::draw_as`], which holds the submit lock and wrote the
     /// frame and the materials' drives: every primitive, the nearest kept, each bound as
-    /// the layer binds it (its live texture's group where it has one).
+    /// the layer binds it (its live texture's group where it has one). In an open batch
+    /// it records into the batch's buffer with the frame uniform at the batch's slot.
     fn draw_surface(
         &mut self,
         gpu: &Gpu,
         owner: &Owner,
         (model, frame_bind, live_binds): (&Uploaded, &wgpu::BindGroup, Option<&LiveSet>),
-        targets: [&Image; 3],
+        (targets, (batch, slot_offset)): ([&Image; 3], (Option<&mut Batch>, u32)),
     ) -> Result<(), RenderError> {
         let views = surface_views(owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
-        let mut encoder = gpu.work_encoder("jstream-render-model-surface");
+        let mut own = None;
+        let encoder = match batch {
+            Some(open) => open.encoder(gpu),
+            None => own.insert(gpu.work_encoder("jstream-render-model-surface")),
+        };
         {
             let keep = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -3668,7 +3690,7 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.surface);
-            pass.set_bind_group(0, frame_bind, &[0]);
+            pass.set_bind_group(0, frame_bind, &[slot_offset]);
             pass.set_bind_group(
                 2,
                 model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
@@ -3688,7 +3710,9 @@ impl ModelRuntime {
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
-        gpu.submit_work(encoder);
+        if let Some(own) = own {
+            gpu.submit_work(own);
+        }
         for target in targets {
             target.mark_changed();
         }
