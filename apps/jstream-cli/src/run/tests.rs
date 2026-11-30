@@ -886,6 +886,7 @@ fn program_scene_golden() {
         ok(concat!(
             r#"{"id":"req_1","result":{"kind":"query","result":{"type":"studio.get","#,
             r#""program_scene":"brb","preview_scene":"main","warm_scenes":3,"warm_gpu_mib":0,"#,
+            r#""warm":[{"scene_id":"main","by":"preview","ready":true}],"#,
             r#""rendering":{"shadows":true,"ambient_occlusion":true,"volumetric_fog":true,"#,
             r#""floor_reflections":true,"reflection_probes":true,"max_probe_resolution":512,"#,
             r#""screen_space_reflections":false,"screen_space_steps":16,"model_resolution":0,"min_model_resolution":50,"model_antialiasing":4,"#,
@@ -904,6 +905,49 @@ fn program_scene_golden() {
     assert_eq!(
         run_on(&MockEngine::new(), &["--mock", "studio", "get"]),
         ok("program: none (no scenes)\npreview: none (no scenes)\n")
+    );
+}
+
+/// `scene warm`, `scene cool` and `scene warm --wait` (ADR-0288): the mock draws
+/// nothing, so a warmed scene is ready at once; waiting on a scene that isn't warm (the
+/// program scene, which warming changes nothing for) exits 6.
+#[test]
+fn warm_scenes_golden() {
+    let engine = populated();
+    assert_eq!(
+        run_on(&engine, &["--mock", "scene", "warm", "brb"]),
+        ok("scene.warm accepted for brb (req_1)\n")
+    );
+    assert_eq!(
+        run_on(&engine, &["--mock", "studio", "get"]),
+        ok("program: main\npreview: main\nwarm: brb (request, ready)\n")
+    );
+    assert_eq!(
+        run_on(&engine, &["--mock", "scene", "warm", "brb", "--wait"]),
+        ok("brb is warm and ready\n")
+    );
+    assert_eq!(
+        run_on(
+            &engine,
+            &["--json", "--mock", "scene", "warm", "brb", "--wait"]
+        ),
+        ok("{\"ready\":true,\"scene_id\":\"brb\"}\n")
+    );
+    assert_eq!(
+        run_on(&engine, &["--mock", "scene", "cool", "brb"]),
+        ok("scene.cool accepted for brb (req_1)\n")
+    );
+    assert_eq!(
+        run_on(&engine, &["--mock", "studio", "get"]),
+        ok("program: main\npreview: main\n")
+    );
+    assert_eq!(
+        run_on(&engine, &["--mock", "scene", "warm", "main", "--wait"]),
+        failed(
+            exit::NOT_WARM,
+            "error: main stopped being warm before it was ready (it went on program, was \
+             cooled or deleted, or the warm scenes' GPU limit left it cold)\n"
+        )
     );
 }
 

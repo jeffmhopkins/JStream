@@ -14,7 +14,8 @@
 //! studio keeps it as [`Running`] until it ends, and the program mix draws it.
 //!
 //! The studio also names the scenes kept warm beside the program (ADR-0117 §7): the
-//! Preview scene, then the scenes kept warm by their `keep_warm` option, then those a
+//! Preview scene, then the show's upcoming scene and the scenes `scene.warm` warmed
+//! (ADR-0288), then the scenes kept warm by their `keep_warm` option, then those a
 //! hotkey or a trigger switches to, then the scenes most recently on program, at most
 //! the warm budget (`studio.set_warm`, [`DEFAULT_WARM_SCENES`] until it is set). The Preview scene is
 //! warm even past the budget, so a budget of 0 keeps only it. A running transition's
@@ -32,6 +33,7 @@ use jstream_graph::State;
 use jstream_media::MediaTime;
 use jstream_protocol::{
     Action, DEFAULT_WARM_SCENES, EntityKind, ItemId, MAX_WARM_SCENES, ProtocolError, SceneId,
+    WarmBy,
 };
 
 use crate::transition::{Running, ShowFade};
@@ -49,6 +51,10 @@ pub(crate) struct Studio {
     /// cued at its start and the cut to it is seamless (alpha.13 ST6). Set by the show
     /// runner; `None` while no show runs.
     upcoming: Option<SceneId>,
+    /// The scenes `scene.warm` warmed (ADR-0288), the longest warmed first, at most
+    /// [`RECENT`], never the program scene. Each is kept warm past the budget and the
+    /// GPU limit, as `upcoming` is, until it goes on program or `scene.cool` lets it go.
+    requested: Vec<SceneId>,
     running: Option<Running>,
     /// The show scene's items fading in or out on their own, by item, until each ends.
     fades: BTreeMap<ItemId, ShowFade>,
@@ -68,6 +74,7 @@ impl Default for Studio {
             program: None,
             preview: None,
             upcoming: None,
+            requested: Vec::new(),
             running: None,
             fades: BTreeMap::new(),
             recent: Vec::new(),
@@ -178,34 +185,53 @@ impl Studio {
         }
         self.recent.retain(|id| *id != scene_id);
         self.recent.truncate(RECENT);
+        // A warmed scene's request ends once it is on program (ADR-0288).
+        self.requested.retain(|id| *id != scene_id);
         self.program = Some(scene_id);
         self.running = running;
     }
 
-    /// The scenes kept warm beside the program, in priority order (ADR-0117 §7): the
-    /// Preview scene, even past the budget; then the upcoming scene a show runs to
-    /// next ([`Self::set_upcoming`]), past the budget too; then the scenes `collection` keeps warm
-    /// (`keep_warm`), in display order; then the scenes its hotkeys and its trigger
-    /// bindings switch to; then the scenes most recently on program. At most the budget
-    /// in all, the Preview scene counted, never the program scene, each once.
+    /// The scenes kept warm beside the program, in priority order (ADR-0117 §7), as
+    /// [`Self::warm_by`] names them.
     pub(crate) fn warm(&self, collection: &State) -> Vec<SceneId> {
-        let mut warm: Vec<SceneId> = Vec::with_capacity(self.budget.max(1));
+        self.warm_by(collection)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// The scenes kept warm beside the program, in priority order (ADR-0117 §7), each
+    /// with why: the Preview scene, even past the budget; then the upcoming scene a show
+    /// runs to next ([`Self::set_upcoming`]) and the scenes `scene.warm` warmed
+    /// ([`Self::request`], ADR-0288), the longest warmed first, past the budget too;
+    /// then the scenes `collection` keeps warm (`keep_warm`), in display order; then the
+    /// scenes its hotkeys and its trigger bindings switch to; then the scenes most
+    /// recently on program. At most the budget in all, the scenes before the kept-warm
+    /// ones counted, never the program scene, each once.
+    pub(crate) fn warm_by(&self, collection: &State) -> Vec<(SceneId, WarmBy)> {
+        let mut warm: Vec<(SceneId, WarmBy)> = Vec::with_capacity(self.budget.max(1));
         let program = self.program.as_ref();
+        let has = |warm: &[(SceneId, WarmBy)], id: &SceneId| warm.iter().any(|(w, _)| w == id);
         if let Some(preview) = self.preview.as_ref().filter(|id| Some(*id) != program) {
-            warm.push(preview.clone());
+            warm.push((preview.clone(), WarmBy::Preview));
         }
         if let Some(upcoming) = self
             .upcoming
             .as_ref()
-            .filter(|id| Some(*id) != program && !warm.contains(id))
+            .filter(|id| Some(*id) != program && !has(&warm, id))
         {
-            warm.push(upcoming.clone());
+            warm.push((upcoming.clone(), WarmBy::Upcoming));
+        }
+        for id in &self.requested {
+            if Some(id) != program && collection.scene(id).is_some() && !has(&warm, id) {
+                warm.push((id.clone(), WarmBy::Request));
+            }
         }
         let pinned = collection
             .scenes()
             .iter()
             .filter(|scene| scene.options().keep_warm)
-            .map(|scene| scene.id());
+            .map(|scene| (scene.id(), WarmBy::KeepWarm));
         let bound = collection
             .hotkeys()
             .map(|(_, action)| action)
@@ -214,16 +240,74 @@ impl Studio {
                 Action::SceneSwitch { scene_id, .. } => Some(scene_id),
                 _ => None,
             })
-            .filter(|id| collection.scene(id).is_some());
-        for id in pinned.chain(bound).chain(&self.recent) {
+            .filter(|id| collection.scene(id).is_some())
+            .map(|id| (id, WarmBy::Binding));
+        let recent = self.recent.iter().map(|id| (id, WarmBy::Recent));
+        for (id, by) in pinned.chain(bound).chain(recent) {
             if warm.len() >= self.budget {
                 break;
             }
-            if Some(id) != program && Some(id) != collection.show_scene() && !warm.contains(id) {
-                warm.push(id.clone());
+            if Some(id) != program && Some(id) != collection.show_scene() && !has(&warm, id) {
+                warm.push((id.clone(), by));
             }
         }
         warm
+    }
+
+    /// The scenes `scene.warm` warmed, which no budget leaves cold (ADR-0288).
+    pub(crate) fn requested(&self) -> &[SceneId] {
+        &self.requested
+    }
+
+    /// `scene.warm` (ADR-0288): keeps `scene_id` warm past the budget and the GPU limit
+    /// until it goes on program or [`Self::cool`] lets it go. Warming one more than
+    /// [`RECENT`] lets go of the one warmed longest ago. `true` when the warmed scenes
+    /// changed; the program scene, or one already warmed, changes nothing. `not_found`
+    /// for a scene the collection doesn't hold, `invalid_argument` for the show scene
+    /// and for a keyframe scene, which is warmed through its parent.
+    pub(crate) fn request(
+        &mut self,
+        collection: &State,
+        scene_id: &SceneId,
+    ) -> Result<bool, ProtocolError> {
+        exists(collection, scene_id)?;
+        if collection
+            .scene(scene_id)
+            .is_some_and(|scene| scene.variant_of().is_some())
+        {
+            return Err(ProtocolError::invalid_argument(
+                "scene_id",
+                format!(
+                    "scene `{scene_id}` is a keyframe scene, which is warmed through its parent"
+                ),
+            ));
+        }
+        if self.program.as_ref() == Some(scene_id) || self.requested.contains(scene_id) {
+            return Ok(false);
+        }
+        if self.requested.len() >= RECENT {
+            self.requested.remove(0);
+        }
+        self.requested.push(scene_id.clone());
+        Ok(true)
+    }
+
+    /// `scene.cool` (ADR-0288): lets go of a scene [`Self::request`] warmed. `true` when
+    /// it had been; `not_found` for a scene the collection doesn't hold.
+    pub(crate) fn cool(
+        &mut self,
+        collection: &State,
+        scene_id: &SceneId,
+    ) -> Result<bool, ProtocolError> {
+        if collection.scene(scene_id).is_none() {
+            return Err(ProtocolError::NotFound {
+                entity: EntityKind::Scene,
+                id: scene_id.as_str().to_owned(),
+            });
+        }
+        let before = self.requested.len();
+        self.requested.retain(|id| id != scene_id);
+        Ok(self.requested.len() != before)
     }
 
     /// The scene a show runs to next, kept warm past the budget beside Preview.
@@ -275,10 +359,11 @@ impl Studio {
     /// Follows the collection after it changed. A program or preview scene the
     /// collection no longer has gives way to its first scene, and an empty one takes the
     /// first scene once there is one. A transition toward a program scene that moved is
-    /// dropped: the new one shows at once. A recent scene the collection no longer has
-    /// is forgotten. `true` when program or preview changed.
+    /// dropped: the new one shows at once. A recent or warmed scene the collection no
+    /// longer has is forgotten. `true` when program or preview changed.
     pub(crate) fn reconcile(&mut self, collection: &State) -> bool {
         self.recent.retain(|id| collection.scene(id).is_some());
+        self.requested.retain(|id| collection.scene(id).is_some());
         if self
             .upcoming
             .as_ref()

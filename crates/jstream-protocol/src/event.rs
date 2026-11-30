@@ -118,6 +118,17 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<RequestId>,
     },
+    /// The scenes kept warm beside the program changed (ADR-0288, since 0.214): one
+    /// became warm or cold, moved in their order, or became ready or stopped being
+    /// ready. It carries all of them, as `studio.get`'s `warm` reports them, so a
+    /// client waiting for a scene `scene.warm` warmed watches for it with `ready`.
+    /// Studio state, so it carries no `rev`; it names no client, since what makes a
+    /// scene ready is the engine's own work.
+    #[serde(rename = "studio.warm_changed")]
+    StudioWarmChanged {
+        /// The warm scenes, in the order they rank. Empty when none is.
+        warm: Vec<crate::WarmScene>,
+    },
     /// The keyframe a scene's placements draw it through changed (ADR-0116, since 0.88):
     /// a `scene.set_keyframe` set it, or a batch, undo or redo deleted the scene or the
     /// keyframe scene (`keyframe_id` omitted). Studio state, so it carries no `rev`.
@@ -532,6 +543,7 @@ impl Event {
             Event::GpuDeviceLost { .. } => Some("gpu.device_lost"),
             Event::GpuEffectSlow { .. } => Some("gpu.effect_slow"),
             Event::StudioChanged { .. } => Some("studio.changed"),
+            Event::StudioWarmChanged { .. } => Some("studio.warm_changed"),
             Event::SceneKeyframeChanged { .. } => Some("scene.keyframe_changed"),
             Event::PrivacyChanged { .. } => Some("privacy.changed"),
             Event::ValuesChanged { .. } => Some("values.changed"),

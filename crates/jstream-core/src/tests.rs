@@ -267,7 +267,9 @@ pub(crate) fn check_stale_expected_rev_is_rejected() {
 
 /// A batch that makes a scene or gives one new items or effects marks it to be primed
 /// once the call's lock is released, so a switch to it compiles nothing; the program
-/// scene isn't (the stage draws it anyway), nor one an item only moved within.
+/// scene isn't (the stage draws it anyway), nor one an item only moved within, nor a
+/// warm scene, which asks for a prime of its own that says when it is ready
+/// (ADR-0288).
 #[test]
 fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
     let engine = Engine::new();
@@ -277,13 +279,16 @@ fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
         edits(vec![
             create("a"),
             create("b"),
+            create("c"),
             webcam(),
             add("a", "cam", "webcam"),
+            add("c", "cam_c", "webcam"),
         ]),
     )
     .expect("applies");
     block_on(control.call(switch_call("b"))).expect("switches");
-    assert_eq!(engine.take_primes(), [SceneId::new("a")]);
+    // a is Preview, so warm.
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
     assert!(engine.take_primes().is_empty(), "taken once");
     batch(
         &control,
@@ -1458,7 +1463,21 @@ fn scene_switch_changes_program_without_an_edit() {
     let switch = block_on(agent.call(switch_call("b"))).expect("switch");
     assert_eq!(switch.result, CallResult::action());
     assert_eq!(engine.rev(), Rev(1), "a switch is not an edit");
-    assert_eq!(drain(&mut events), vec![switched("b", &agent, switch.id)]);
+    // The old program scene is Preview now, so it is warm (ADR-0288).
+    assert_eq!(
+        drain(&mut events),
+        vec![
+            switched("b", &agent, switch.id),
+            Event::StudioWarmChanged {
+                warm: vec![jstream_protocol::WarmScene {
+                    scene_id: SceneId::new("a"),
+                    by: jstream_protocol::WarmBy::Preview,
+                    ready: true,
+                    cold: false,
+                }],
+            },
+        ]
+    );
     assert_eq!(program(&user), Some(SceneId::new("b")));
     // Switching to what is already on program succeeds and says nothing.
     block_on(user.call(switch_call("b"))).expect("same scene");
@@ -1496,7 +1515,14 @@ fn scene_switch_changes_program_without_an_edit() {
     .expect("delete");
     let seen = drain(&mut events);
     assert!(matches!(seen[0], Event::StateChanged { rev: Rev(3), .. }));
-    assert_eq!(seen[1..], [moved("a", &agent, deleted.id)]);
+    // `a` was warm as Preview; on program now, nothing is (ADR-0288).
+    assert_eq!(
+        seen[1..],
+        [
+            moved("a", &agent, deleted.id),
+            Event::StudioWarmChanged { warm: Vec::new() },
+        ]
+    );
     batch(
         &agent,
         Batch::single(Edit::SceneDelete {
@@ -2175,6 +2201,21 @@ fn the_engine_answers_like_the_mock() {
                     result: QueryResult::LiveList { gestures },
                 }
             }
+            // The mock keeps no warm budget, so it reports only the Preview and warmed
+            // scenes; the engine's kept-warm, bound and recent ones are tested in
+            // `tests/warm_scenes.rs` (ADR-0288).
+            CallResult::Query {
+                result: QueryResult::StudioGet { .. },
+            } => {
+                let mut result = result;
+                if let CallResult::Query {
+                    result: QueryResult::StudioGet { warm, .. },
+                } = &mut result
+                {
+                    warm.clear();
+                }
+                result
+            }
             other => other,
         });
         result.map_err(|error| match error.protocol() {
@@ -2358,7 +2399,13 @@ fn the_engine_answers_like_the_mock() {
     // Sizes and build failures are what building a source gives (protocol 0.202), which
     // the mock doesn't do: the parity script's capture sources fail to build here for
     // want of a `resolution`. `tests/source_sizes.rs` holds the engine to them.
-    let built = |event: &Event| !matches!(event, Event::SourceSizeChanged { .. });
+    // `studio.warm_changed` is left out for the reason `comparable` clears `warm`.
+    let built = |event: &Event| {
+        !matches!(
+            event,
+            Event::SourceSizeChanged { .. } | Event::StudioWarmChanged { .. }
+        )
+    };
     let real_events: Vec<Event> = drain(&mut real_events)
         .into_iter()
         .filter(built)

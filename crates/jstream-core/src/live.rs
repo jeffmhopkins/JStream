@@ -180,6 +180,9 @@ struct Entry {
     /// (`SourceKind::keeps_time`, a `timer`'s style); `None` starts it at its install.
     anchor: Option<MediaTime>,
     running: Option<Running>,
+    /// The ticket of the build installed last, whether it started or failed: the build
+    /// asked for last has settled once it is `ticket` (ADR-0288).
+    installed: Option<u64>,
     /// Why its last build failed, for a person to read (naming its file), while it
     /// failed: `source.sizes` reports it, so a failure is never only a log line.
     failed: Option<String>,
@@ -562,6 +565,7 @@ impl LiveSources {
                 ticket: 0,
                 anchor: None,
                 running: None,
+                installed: None,
                 failed: None,
             });
             let settings = built_from(kind, source.settings());
@@ -844,6 +848,7 @@ impl LiveSources {
         let plan = self.plan;
         self.audio_changed = true;
         self.installs += 1;
+        entry.installed = Some(built.ticket);
         // A kind described but with no builder here (`NotBuilt`, or one the registry
         // doesn't build) is not a file that failed: it shows nothing, as before.
         entry.failed = match &built.result {
@@ -1204,6 +1209,14 @@ impl LiveSources {
             .get(source_id)
             .and_then(|entry| entry.running.as_ref())
             .is_some_and(|running| running.looked == self.plan)
+    }
+
+    /// The build asked for last of `source_id`, by its ticket, and whether it has settled:
+    /// installed, started or failed, with no newer build in flight (ADR-0288). `None` for
+    /// a source with no live instance to build, which waits for nothing.
+    pub(crate) fn build_of(&self, source_id: &SourceId) -> Option<(u64, bool)> {
+        let entry = self.entries.get(source_id)?;
+        Some((entry.ticket, entry.installed == Some(entry.ticket)))
     }
 
     /// How many builds have been installed: it changes whenever a running source does.

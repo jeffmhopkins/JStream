@@ -677,6 +677,7 @@ textarea { width: 100%; min-height: 4rem; resize: vertical; }
 .tree-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tree-label.reference { font-style: italic; }
 .tree-badge { font-size: 11px; color: var(--problem); }
+.tree-badge.warm-badge { color: var(--muted); }
 .row.tree-row.hidden .row-main { opacity: 1; color: #6b717c; }
 .row.tree-row.hidden .row-main .icon { color: #4d535e; }
 .row.tree-row.dragging { opacity: 0.5; }
