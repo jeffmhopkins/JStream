@@ -130,6 +130,13 @@ fn known(kind: &str) -> Option<Known> {
             Capture,
             Some((1280.0, 720.0)),
         ),
+        "remote_camera" => (
+            "Phone camera",
+            "A phone's or tablet's camera and microphone, over your network.",
+            "phone",
+            Capture,
+            Some((1280.0, 720.0)),
+        ),
         "audio_input" => (
             "Audio input",
             "A microphone or line input.",
@@ -261,10 +268,11 @@ fn known(kind: &str) -> Option<Known> {
 }
 
 /// The prototype's order of the kinds it knows.
-const ORDER: [&str; 21] = [
+const ORDER: [&str; 22] = [
     "display",
     "window",
     "webcam",
+    "remote_camera",
     "audio_input",
     "desktop_audio",
     "app_audio",

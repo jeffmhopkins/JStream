@@ -49,6 +49,20 @@
     401: "No pairing code is open. Start pairing on the host, then try again.",
     415: "This browser sent the code in a form the server refused."
   };
+  // Where to go once paired: only a camera page on this origin (ADR-0283), else "/".
+  var next = "/";
+  var asked = new URLSearchParams(window.location.search).get("next");
+  if (asked && /^\/camera\/[A-Za-z0-9_-]{1,128}$/.test(asked)) {
+    next = asked;
+    document.getElementById("name").value = "Phone camera";
+  }
+  // A QR code from the host carries the code in the fragment, which the browser never
+  // sends to the server. Fill it in, then drop it from the address bar and history.
+  var fragment = window.location.hash.slice(1);
+  if (/^[A-Za-z0-9-]{1,16}$/.test(fragment)) {
+    document.getElementById("code").value = fragment;
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     var body = JSON.stringify({
@@ -67,7 +81,7 @@
     }).then(function (reply) {
       if (reply.ok) {
         status.textContent = "Paired. Opening JStream…";
-        window.location.replace("/");
+        window.location.replace(next);
         return;
       }
       return reply.text().then(function (text) {

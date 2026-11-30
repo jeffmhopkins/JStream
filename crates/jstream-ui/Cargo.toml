@@ -22,6 +22,8 @@ futures-util.workspace = true
 jstream-control = { workspace = true, features = ["ws"] }
 jstream-protocol.workspace = true
 leptos.workspace = true
+# The QR code of a phone camera's pairing link (ADR-0283), drawn as SVG.
+qrcode.workspace = true
 # Settings values in the properties form and the transition preset form, and the dock
 # kept in the browser's storage.
 serde_json.workspace = true

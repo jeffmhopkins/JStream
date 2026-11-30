@@ -103,8 +103,9 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   item places the source
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 3).
-  `capture()` is `Some` for a `display`, `window` or `webcam` source: what the platform
-  captures for it (a `CaptureSpec`), and `show_cursor()` whether the pointer shows in it
+  `capture()` is `Some` for a `display`, `window`, `webcam` or `remote_camera` source:
+  what the platform captures for it, or for a `remote_camera` that a device sends it
+  (a `CaptureSpec`), and `show_cursor()` whether the pointer shows in it
   (`true`, the default, for a webcam and every other source). Its frames come from the
   platform's capture or video-device backend on the engine's render thread, so its
   `frame` is `SourceError::Captured`.
@@ -957,6 +958,20 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`webcam_device(kind, settings)` says whose pair: `Some(Some(id))` for the `device`
   named, `Some(None)` for the first device listed, and `None` for any other kind). So a new webcam gets audio settings that follow `when_shown` and a
   master send, as ADR-0028 gives a source with video and audio.
+- `remote_camera` (`remote_camera.rs`, Phone camera,
+  [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
+  a phone's or tablet's camera and microphone, sent over the network listener from its
+  camera page. Its picture is `CaptureSpec::Remote`: the engine shows the newest picture
+  the device's H.264 decodes to, and keeps the last one when the device stops; before a
+  device first sends there is none. Its settings (the Camera group, all live) are what
+  the page asks the phone for: `resolution` (`480p`, `720p` by default, `1080p`), `fps`
+  (15, 24, 30 by default, 60), `bitrate_kbps` (300 to 20000, 4000 by default), `camera`
+  (`back` by default, or `front`) and `microphone` (on by default).
+  `remote_camera_format(kind, settings)` reads them as the `CameraFormat` that
+  `camera.attach` answers, and is `None` for any other kind. A new value reaches the
+  page the next time it attaches. Its sound is the device's microphone, which the engine
+  pushes into a `CameraSound` (`push_s16le`: 48 kHz 16-bit PCM, mono or stereo, stamped
+  as it arrives) and mixes as the source's own audio, the way a browser page's sound is.
 
 Every frame is packed `Rgba8` with straight alpha, sRGB, full range.
 

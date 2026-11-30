@@ -117,7 +117,9 @@ covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/events.r
   the values of committed gestures the render thread has not caught up with (see *Live
   values* in [Design](#design)).
 - **Session** (`session.rs`): `InProcessControl`, one client session. Its undo history
-  ends with it, and its open gestures expire.
+  ends with it, its open gestures expire, and the cameras it feeds detach
+  ([Device cameras](#device-cameras)). Its `send_binary` takes a device's camera
+  frames, after `hello`.
 - **Events** (`events.rs`): the per-subscription queues behind `Control::events`.
 
 <a id="contents-records"></a>
@@ -698,8 +700,9 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   *Preview streams* in [Design](#design)).
 - **Runtime** (`runtime/`): the `output.start` pipeline. Every running output shares
   one program stage: the render thread reads the platform capture mailbox of each
-  display, window and webcam the program mix, a video mix or a warm scene shows
-  (`runtime/captures.rs`, which starts and stops them on a `jstream-capture` thread),
+  display, window, webcam and phone camera the program mix, a video mix or a warm scene
+  shows (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
+  thread),
   composites each video
   mix the running outputs show, on its own ticks, then each monitored scene a preview
   stream shows, from the render snapshot the control
@@ -932,7 +935,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
 - **Tests** (`tests.rs`, `src/tests/history.rs`, `src/tests/live_values.rs`,
   `src/tests/audio.rs`, `src/tests/audio_routing.rs`, `src/tests/sources.rs`,
   `src/tests/transitions.rs`, `src/tests/fonts.rs`, `src/tests/cameras.rs`,
-  `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`, `src/tests/warm_scenes.rs`,
+  `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`,
+  `src/tests/remote_camera.rs`, `src/tests/warm_scenes.rs`,
   `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/clock.rs`,
   `src/tests/value_bindings.rs`, `src/tests/channels.rs`, `src/tests/mute.rs`,
   `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`, `tests/mcp.rs`,
@@ -1311,6 +1315,13 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   a pack that fails to load listed by `pack.list` with why, an unreadable manifest's
   folder by its name (`pack_list_says_why_a_pack_failed_to_load`). The parity
   tests add the fixture's `mic` kind, which no built-in kind matches.
+- **Device cameras** (`src/cameras.rs`, `src/tests/remote_camera.rs`): `camera.attach`
+  answers a channel and the source's format for a `remote_camera` source only, and
+  refuses another kind, a missing source and more than two audio channels; a second
+  session attaching takes the camera over and the first hears `camera.detached`; a
+  camera frame of another kind, codec or over the size limit is refused, and one before
+  a keyframe or on a channel the session doesn't feed is dropped; a feed's decoder
+  shows its newest picture and asks for a keyframe when it can't decode.
 - **PTZ** (`src/ptz/tests.rs`, `src/tests/ptz.rs`): a VISCA head emulator on loopback
   (`FakeHead`, VISCA over IP, raw UDP or raw TCP) that takes each command as a head
   does and answers inquiries with its pose; each transport aiming the head and its
@@ -1371,6 +1382,8 @@ WebSocket API does, minus serialization:
   (`client_1`, `client_2`, …, unique per engine). A second `hello` returns the same
   identity with the current `rev`, and its `client_name` replaces the first in the audit
   log. A refused `hello` opens nothing.
+- `send_binary` takes a device's camera frames (ADR-0283, [Device cameras](#device-cameras));
+  before `hello` it fails with `handshake_required`.
 - Every call before `hello` fails with `handshake_required`. `events()` does not need
   the handshake, as with the mock; `jstream-server` subscribes only after `welcome`.
 - Request IDs are `req_1`, `req_2`, … per session, as `WsControl` numbers them, and
@@ -1489,6 +1502,9 @@ path, before the queries the graph answers: it takes the collection lock only to
 the MIDI inputs, and reads each one's latest control change under `MidiInputs`' leaf
 lock. `midi.last_notes` (ADR-0202) is answered the same way, reading each input's
 latest note-on.
+`camera.attach` and `camera.detach` (0.213, ADR-0283) are answered on the session, which
+holds its own camera channels: an attach reads the source under the collection lock,
+then attaches outside it ([Device cameras](#device-cameras)).
 `scene.drawn_camera` (0.192) takes the collection lock only to check that the scene
 exists, then reads the drawers' published cameras with no lock (see *Profile* under
 [Contents: media](#contents-media)).
@@ -2257,7 +2273,10 @@ paired microphone opens only while its audio is on and the source has at least o
 while the program stage runs, and the stage runs while an H.264 preview stream of the
 program is open as well as while an output runs
 ([ADR-0117](../../docs/adr/0117-real-time-video-thread-model.md) §6), so a microphone
-the collection hears is open while the app shows the program, as in OBS.
+the collection hears is open while the app shows the program, as in OBS. A phone
+camera's microphone (ADR-0283) is the phone's, not the host's: the phone's page opens
+it while the person has the camera started there, unless the source's `microphone`
+setting is off, and the phone's browser shows that it records.
 
 <a id="keyframe-tracks"></a>
 ## Keyframe tracks
@@ -4230,6 +4249,47 @@ hardware one (`encoder`, `hardware`, protocol 0.185; `streams::encoder_of` reads
 `StatsHandle::codec`, which follows a first-frame fallback), an output's too.
 JPEG and PNG streams are not metered.
 
+<a id="device-cameras"></a>
+## Device cameras
+<!-- @section
+covers = ["crates/jstream-core/src/cameras.rs"]
+depends_on = ["crates/jstream-protocol/README.md#binary-streams"]
+-->
+
+A `remote_camera` source shows a phone's or tablet's camera
+([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+`Cameras` (`cameras.rs`, one per engine, on `Shared`) holds a feed for each such source a
+device has sent to: its newest picture, its sound and which session feeds it.
+
+- **Attach.** `camera.attach { source_id, audio_channels }` checks the source is a
+  `remote_camera` and answers a fresh channel number and the `CameraFormat` its
+  settings ask for (`jstream_sources::remote_camera_format`); with its `microphone` off,
+  the feed takes no sound. One session feeds a source at a time: another session's
+  attach takes it over, and the one it displaced gets `camera.detached` with the reason.
+  `camera.detach`, the session's end, and the source's deletion (`Cameras::forget`)
+  detach it.
+- **Frames.** The session's binary frames (`Control::send_binary`, which the server
+  calls for each binary WebSocket message) go to `Cameras::ingest`, which refuses any
+  kind but `camera_video` and `camera_audio`, any picture codec but H.264, and a payload
+  over `MAX_CAMERA_FRAME_BYTES`, and drops, without an error, a frame on a channel the
+  session doesn't feed now (one taken over, say). A picture goes to the feed's
+  `jstream-camera` decoder thread through a queue of 8; before the first keyframe, and
+  after the queue fills, pictures are dropped until a keyframe, and a full queue emits
+  `camera.keyframe` so the page sends one.
+- **Decode.** The thread opens `Codecs::received_video_decoder` on the first keyframe
+  and decodes each picture to NV12, stamped with the media clock's time when it
+  decoded, and keeps the newest. A decode error drops the decoder and asks for a
+  keyframe. A platform with no such decoder (Linux, for now) fails the source's capture
+  with that problem, which `source.sizes` reports.
+- **Picture.** The render thread opens the source's `CaptureSpec::Remote` on the capture
+  path (`runtime/captures.rs`), which reads the feed's newest picture as a capture
+  stream: nothing until a device first sends, then the last picture, kept when the
+  device stops.
+- **Sound.** Each `camera_audio` frame is 10 ms of 48 kHz 16-bit PCM pushed to the
+  feed's `CameraSound`, stamped on the media clock as it arrives. The engine adds each
+  `remote_camera` source's sound to the live sources' audio (`State::own_audio`), so it
+  mixes as the source's own, with a strip in the mixer.
+
 <a id="events"></a>
 ## Events
 <!-- @section
@@ -5215,6 +5275,14 @@ the `jstream-cast-scan` thread takes the scan state alone to store what it found
 after releasing it, the collection lock alone to emit `cast.devices_changed`. A cast's
 start clones the opener under the collection lock and opens it after the locks are
 released, as any start's open step.
+The device cameras (`Shared::cameras`, ADR-0283) come after the collection lock: their
+feed map's mutex, then a feed's attachment's, then a session's channel map's, each a
+leaf below the one before. `camera.attach` reads the source under the collection lock and
+attaches after releasing it, a source's deletion forgets its feed under it, and the
+mixer's audio sync reads each feed's sound under it. A camera frame from a session
+takes only the camera locks, and the `jstream-camera` decoder thread only its feed's
+picture lock; each releases them before it emits `camera.detached` or
+`camera.keyframe`, which takes the collection lock to send.
 The collection file's lock comes before the collection lock: a save holds it, takes the
 collection lock only to serialize, and writes with it released. An effect-pack update
 that moved filters through their renames (#1353) saves once the collection lock is
@@ -5359,7 +5427,10 @@ that didn't load a `warn` with CEF's error code, the HTTP status and the sentenc
 `source.sizes` reports, once each time the reason changes and never with its URL
 (`jstream-browser`). A video filter's file that
 fails to load logs a `warn` with its root, path and reason, the sentence `filter.assets`
-reports.
+reports. A device starting or stopping to feed a phone camera is an `info` with the
+source's ID (and the channel when it starts); a `jstream-camera` decoder thread that
+can't start is a `warn`, as is a decoder that won't open for its pictures, and a
+picture that doesn't decode is a `debug`. Frames are never logged.
 
 <a id="audit-log"></a>
 ## Audit log
@@ -5956,7 +6027,11 @@ it, else the fastest below it. A device faster than the canvas only captures fra
 program never shows: a 120 fps capture card on a 30 fps canvas cost about a third more
 CPU than at 30. Then NV12, which needs no conversion, over RGBA or BGRA, then YUY2, then
 MJPEG. An empty `device` is the first device
-listed, looked up when it starts. MJPEG is a candidate when the device offers it and the
+listed, looked up when it starts. A `remote_camera` source's capture
+(`CaptureSpec::Remote`, ADR-0283) is the stream of its device camera's newest decoded
+NV12 picture (`Cameras::capture`, [Device cameras](#device-cameras)), on the CPU path,
+started once however many sources show it, like a display or a window; it fails to
+start where the platform can't decode received video. MJPEG is a candidate when the device offers it and the
 platform's codecs make a decoder (`Codecs::capture_decoder`, Media Foundation's on
 Windows): one decoder per stream, passed to `VideoDevices::open`. Without a decoder (the default, and Linux and macOS
 for now), only uncompressed formats are chosen, so a device that offers only MJPEG
