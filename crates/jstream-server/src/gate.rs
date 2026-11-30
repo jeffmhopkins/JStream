@@ -37,7 +37,9 @@
 //!   ([`Refusal::CookieRepeated`]), and so is one admitted by it without
 //!   `Sec-Fetch-Site: same-origin` or `none` ([`Refusal::CookieSite`]), which keeps out
 //!   pages on another port of the host or on a sibling subdomain, to which the browser
-//!   also sends the cookie. A use that renews the device's lapse, at most once a day,
+//!   also sends the cookie. A WebSocket handshake with no `Sec-Fetch-Site` (Chromium
+//!   sends none on one) passes instead when its `Origin` is exactly the listener's own,
+//!   never a configured extra (ADR-0285). A use that renews the device's lapse, at most once a day,
 //!   says so (`renew_cookie` in [`Credential::Device`]), and the response re-sets the
 //!   cookie with a fresh `Max-Age` ([`renew_cookie`]).
 //! - **`POST /api/v1/pair`** and, on a TLS listener, **`GET /pair`** are the requests
@@ -574,8 +576,14 @@ impl Gate {
             Cookie::Repeated => return Err(Refusal::CookieRepeated),
             Cookie::One(token) => token,
         };
-        let same_origin =
-            single(headers, &SEC_FETCH_SITE).is_some_and(|site| COOKIE_FETCH_SITES.contains(&site));
+        let same_origin = if headers.contains_key(SEC_FETCH_SITE) {
+            single(headers, &SEC_FETCH_SITE).is_some_and(|site| COOKIE_FETCH_SITES.contains(&site))
+        } else {
+            // Chromium sends no `Sec-Fetch-Site` on a WebSocket handshake, but every
+            // browser sends `Origin` on one: there, `Origin` exactly the listener's own
+            // (never a configured extra) stands in for it (ADR-0285).
+            is_websocket_upgrade(headers) && self.own_origin(headers, side) == Some(true)
+        };
         if !same_origin {
             return Err(Refusal::CookieSite);
         }
@@ -619,14 +627,7 @@ impl Gate {
             let origin = single(headers, &header::ORIGIN)
                 .map(|value| value.to_ascii_lowercase())
                 .ok_or(Refusal::Origin)?;
-            let scheme = if side.tls { "https://" } else { "http://" };
-            let own = origin.strip_prefix(scheme).is_some_and(|rest| {
-                if has_port(rest) {
-                    rest == host
-                } else {
-                    format!("{rest}:{default_port}") == host
-                }
-            });
+            let own = own_origin(&origin, &host, side);
             // The configured extras are the host's own (a UI served from elsewhere on
             // this machine); the network listener takes its own origin only.
             if !own && !(side.control && self.extra_origins.contains(&origin)) {
@@ -635,6 +636,47 @@ impl Gate {
         }
         Ok(())
     }
+
+    /// Whether the request's one `Origin` is exactly the listener's own, for the `Host`
+    /// it names: `None` when either header is missing, repeated or unreadable. Called
+    /// after [`check_host_and_origin`](Gate::check_host_and_origin) passed.
+    fn own_origin(&self, headers: &HeaderMap, side: Side<'_>) -> Option<bool> {
+        let host = single(headers, &header::HOST)?.to_ascii_lowercase();
+        let default_port = if side.tls {
+            DEFAULT_TLS_PORT
+        } else {
+            DEFAULT_PORT
+        };
+        let host = if has_port(&host) {
+            host
+        } else {
+            format!("{host}:{default_port}")
+        };
+        let origin = single(headers, &header::ORIGIN)?.to_ascii_lowercase();
+        Some(own_origin(&origin, &host, side))
+    }
+}
+
+/// Whether `origin` (lowercased) is the listener's own for `host` (lowercased, with its
+/// port): the listener's scheme and exactly that authority.
+fn own_origin(origin: &str, host: &str, side: Side<'_>) -> bool {
+    let (scheme, default_port) = if side.tls {
+        ("https://", DEFAULT_TLS_PORT)
+    } else {
+        ("http://", DEFAULT_PORT)
+    };
+    origin.strip_prefix(scheme).is_some_and(|rest| {
+        if has_port(rest) {
+            rest == host
+        } else {
+            format!("{rest}:{default_port}") == host
+        }
+    })
+}
+
+/// Whether the request is a WebSocket handshake: `Upgrade: websocket` (any case).
+fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
+    single(headers, &header::UPGRADE).is_some_and(|value| value.eq_ignore_ascii_case("websocket"))
 }
 
 /// `Sec-Fetch-Site`, which browsers send to say where a request came from.
@@ -1076,6 +1118,75 @@ pub(crate) mod tests {
             HeaderValue::from_static("same-origin"),
         );
         assert_eq!(gate.check(&twice), Err(Refusal::CookieSite));
+    }
+
+    /// ADR-0285: Chromium sends no `Sec-Fetch-Site` on a WebSocket handshake, so there
+    /// `Origin` exactly the listener's own stands in for it. Not on any other request,
+    /// not without `Origin`, not for a configured extra origin, and never when a
+    /// `Sec-Fetch-Site` is present and says another site.
+    #[test]
+    fn a_websocket_handshake_uses_the_cookie_with_its_own_origin() {
+        let (gate, device) = tls_gate();
+        let cookie = format!("{DEVICE_COOKIE}={device}");
+        let upgrade = |site: Option<&str>| {
+            let mut headers = browser(&[&cookie], site);
+            headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+            headers
+        };
+        let admitted = gate.check(&upgrade(None));
+        assert!(
+            matches!(&admitted, Ok(Credential::Device { name, .. }) if name == "Browser"),
+            "{admitted:?}"
+        );
+        let mut capital = upgrade(None);
+        capital.insert(header::UPGRADE, HeaderValue::from_static("WebSocket"));
+        assert!(gate.check(&capital).is_ok());
+        // Not a handshake: still refused without `Sec-Fetch-Site`.
+        assert_eq!(
+            gate.check(&browser(&[&cookie], None)),
+            Err(Refusal::CookieSite)
+        );
+        // A handshake without `Origin` (no browser sends one) is refused.
+        let mut no_origin = upgrade(None);
+        no_origin.remove(header::ORIGIN);
+        assert_eq!(gate.check(&no_origin), Err(Refusal::CookieSite));
+        // A present `Sec-Fetch-Site` still decides.
+        for site in ["same-site", "cross-site"] {
+            assert_eq!(
+                gate.check(&upgrade(Some(site))),
+                Err(Refusal::CookieSite),
+                "{site}"
+            );
+        }
+        // Another port of the same host is another origin.
+        let mut other_port = upgrade(None);
+        other_port.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://127.0.0.1:8443"),
+        );
+        assert_eq!(gate.check(&other_port), Err(Refusal::Origin));
+    }
+
+    /// ADR-0285: a configured extra origin passes the `Origin` check on the host's own
+    /// listener, but never stands in for `Sec-Fetch-Site` on the cookie.
+    #[test]
+    fn an_extra_origin_never_carries_the_cookie_on_a_handshake() {
+        let Ok(token) = Token::new("t0ken") else {
+            panic!("a valid token");
+        };
+        let mut config = ServerConfig::new(token);
+        config.tls = true;
+        config.extra_origins = vec!["https://ui.example:9000".to_owned()];
+        let devices = devices();
+        let device = paired(&devices, "Browser");
+        let gate = Gate::new(&config, SocketAddr::from(([127, 0, 0, 1], 4455)), devices);
+        let mut headers = browser(&[&format!("{DEVICE_COOKIE}={device}")], None);
+        headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+        headers.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://ui.example:9000"),
+        );
+        assert_eq!(gate.check(&headers), Err(Refusal::CookieSite));
     }
 
     /// ADR-0047: a request carrying the cookie twice, on one line or two, is refused, so

@@ -29,7 +29,8 @@ use super::{BASE, RECORDING, Run};
 
 const USAGE: &str = "usage: cargo xtask perf3d [--models <10-50>] [--seconds <n>] [--settle <n>] \
 [--release-wait <n>] [--canvas <w>x<h>] [--openh264 <library>] [--out <dir>] \
-[--check [--baseline <file>]] [--write-baseline <file>] [--each-extra] [--no-build] [--debug]";
+[--check [--baseline <file>]] [--write-baseline <file>] [--each-extra] [--still] \
+[--post-aa <off|fxaa|temporal>] [--no-build] [--debug]";
 
 /// The models the scene holds unless `--models` says otherwise.
 const DEFAULT_MODELS: u32 = 24;
@@ -66,6 +67,11 @@ struct Options {
     build: bool,
     release: bool,
     each_extra: bool,
+    /// The camera holds still instead of swaying, so a frame changes nothing the last
+    /// one drew: what a scene that keeps its draw would save.
+    still: bool,
+    /// The post anti-aliasing every state draws with (`model_post_antialiasing`).
+    post_aa: &'static str,
 }
 
 fn parse(args: &[String]) -> Result<Options> {
@@ -83,6 +89,8 @@ fn parse(args: &[String]) -> Result<Options> {
         build: true,
         release: true,
         each_extra: false,
+        still: false,
+        post_aa: "off",
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -124,8 +132,19 @@ fn parse(args: &[String]) -> Result<Options> {
             "--no-build" => o.build = false,
             "--debug" => o.release = false,
             "--each-extra" => o.each_extra = true,
+            "--still" => o.still = true,
+            "--post-aa" => {
+                let v = value()?;
+                o.post_aa = ["off", "fxaa", "temporal"]
+                    .into_iter()
+                    .find(|post| *post == v)
+                    .with_context(|| format!("--post-aa is off, fxaa or temporal, not `{v}`"))?;
+            }
             _ => bail!("unknown argument `{arg}`\n{USAGE}"),
         }
+    }
+    if (o.still || o.post_aa != "off") && (o.check || o.write_baseline.is_some()) {
+        bail!("--still and --post-aa measure a scene no baseline has\n{USAGE}");
     }
     if o.each_extra && (o.check || o.write_baseline.is_some()) {
         bail!("--each-extra measures states no baseline has\n{USAGE}");
@@ -316,7 +335,7 @@ const STATES: [State; 9] = [
 /// The `studio.set_rendering` call for `state`. Models are always drawn whole
 /// (`model_resolution` 100), so the engine never lowers their size and the states
 /// compare like with like.
-fn rendering(state: &State) -> Value {
+fn rendering(state: &State, post_aa: &str) -> Value {
     json!({
         "type": "studio.set_rendering",
         "shadows": state.extras & SHADOWS != 0,
@@ -326,6 +345,7 @@ fn rendering(state: &State) -> Value {
         "screen_space_steps": 16,
         "model_antialiasing": state.samples,
         "model_resolution": 100,
+        "model_post_antialiasing": post_aa,
     })
 }
 
@@ -339,7 +359,7 @@ fn model_item(i: u32) -> String {
 /// even one a reflecting metal and every odd one a matte that doesn't reflect, the floor
 /// reflection filter, and a slow sway of the camera so no model's layer is kept from
 /// one frame to the next. Everything is generated here, from built-in kinds.
-fn scene_edits((cw, ch): (u32, u32), models: u32) -> Vec<Value> {
+fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool) -> Vec<Value> {
     let (w, h) = (f64::from(cw), f64::from(ch));
     let floor_y = h * 0.82;
     let at = |x: f64, y: f64| json!({"x": x, "y": y});
@@ -429,6 +449,9 @@ fn scene_edits((cw, ch): (u32, u32), models: u32) -> Vec<Value> {
         "filter_id": format!("{SCENE}_floor_reflection"), "kind": "floor_reflection",
         "settings": {"floor_y_px": floor_y, "strength": 0.45, "fade_px": h * 0.3},
     }));
+    if still {
+        return edits;
+    }
     edits.push(json!({
         "type": "scene.set_camera_motion", "scene_id": SCENE,
         "motion": [{"modifier_id": "sway", "property": "position_x", "kind": "oscillate",
@@ -512,7 +535,7 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
     run.build_base(o.canvas)?;
     run.record(&run_dir.join("program.mp4"))?;
     // Built in chunks, as the perf scenes are, so no one batch is huge.
-    for chunk in scene_edits(o.canvas, o.models).chunks(40) {
+    for chunk in scene_edits(o.canvas, o.models, o.still).chunks(40) {
         run.mcp.batch(chunk)?;
     }
     run.mcp.switch(SCENE)?;
@@ -538,7 +561,7 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
             few = state.few;
         }
         run.mcp
-            .call("studio", json!({"op": rendering(state)}))
+            .call("studio", json!({"op": rendering(state, o.post_aa)}))
             .with_context(|| format!("setting the rendering for {}", state.name))?;
         if state.after {
             thread::sleep(Duration::from_secs(u64::from(o.release_wait)));
@@ -1219,10 +1242,10 @@ mod tests {
 
     #[test]
     fn the_scene_is_fixed_and_mixes_reflecting_and_matte_models() {
-        let edits = scene_edits(DEFAULT_CANVAS, 24);
+        let edits = scene_edits(DEFAULT_CANVAS, 24, false);
         assert_eq!(
             edits,
-            scene_edits(DEFAULT_CANVAS, 24),
+            scene_edits(DEFAULT_CANVAS, 24, false),
             "generated the same each time"
         );
         let models: Vec<&Value> = edits
@@ -1270,7 +1293,7 @@ mod tests {
     #[test]
     fn each_extra_turns_on_one_extra_a_state() {
         let on = |s: &State| {
-            let r = rendering(s);
+            let r = rendering(s, "off");
             [
                 "shadows",
                 "floor_reflections",
