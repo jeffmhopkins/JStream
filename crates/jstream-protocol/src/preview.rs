@@ -258,20 +258,32 @@ impl PreviewSettings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StreamKind {
-    /// A preview stream's picture (`preview.subscribe`).
+    /// A preview stream's picture (`preview.subscribe`), engine to client.
     Preview,
+    /// A device camera's picture, client to engine, on a `camera.attach` channel
+    /// (ADR-0283): one H.264 access unit in Annex B form, with its size and keyframe
+    /// flag. The engine ends a feed with an end frame of this kind.
+    CameraVideo,
+    /// A device camera's sound, client to engine, on a `camera.attach` channel
+    /// (ADR-0283): interleaved signed 16-bit little-endian PCM at 48 kHz. The codec
+    /// byte is 0, and `width` holds the channel count `camera.attach` gave.
+    CameraAudio,
 }
 
 impl StreamKind {
     fn to_byte(self) -> u8 {
         match self {
             StreamKind::Preview => 1,
+            StreamKind::CameraVideo => 2,
+            StreamKind::CameraAudio => 3,
         }
     }
 
     fn from_byte(byte: u8) -> Option<Self> {
         match byte {
             1 => Some(StreamKind::Preview),
+            2 => Some(StreamKind::CameraVideo),
+            3 => Some(StreamKind::CameraAudio),
             _ => None,
         }
     }
@@ -295,11 +307,11 @@ const FLAG_END: u8 = 2;
 /// | Offset | Size | Field |
 /// |---|---|---|
 /// | 0 | 1 | version, [`BINARY_VERSION`] |
-/// | 1 | 1 | kind: 1 = preview |
-/// | 2 | 1 | codec: 0 = none (an end frame), 1 = H.264, 2 = JPEG, 3 = PNG (0.71) |
+/// | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.213, ADR-0283) |
+/// | 2 | 1 | codec: 0 = none (an end frame, or camera audio's PCM), 1 = H.264, 2 = JPEG, 3 = PNG (0.71) |
 /// | 3 | 1 | flags: bit 0 keyframe, bit 1 end of stream; the rest are 0 |
-/// | 4 | 4 | channel, as the client named it in `preview.subscribe` |
-/// | 8 | 2 | picture width, in pixels |
+/// | 4 | 4 | channel, as the client named it in `preview.subscribe`, or as `camera.attach` gave it |
+/// | 8 | 2 | picture width, in pixels (camera audio: its channel count) |
 /// | 10 | 2 | picture height, in pixels |
 /// | 12 | 4 | reserved, 0 |
 /// | 16 | 8 | presentation time, in microseconds since the stream opened (signed) |
@@ -510,6 +522,8 @@ impl fmt::Display for StreamKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             StreamKind::Preview => "preview",
+            StreamKind::CameraVideo => "camera_video",
+            StreamKind::CameraAudio => "camera_audio",
         })
     }
 }

@@ -106,6 +106,7 @@ fn the_registry_describes_every_builtin_kind_in_order() {
             "model",
             "network_audio",
             "reflection_probe",
+            "remote_camera",
             "shape",
             "spectrum",
             "text",

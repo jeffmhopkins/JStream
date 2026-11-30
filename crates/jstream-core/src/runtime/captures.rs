@@ -60,6 +60,8 @@ pub(crate) struct Backends {
     pub(crate) devices: Arc<dyn VideoDevices>,
     pub(crate) gpu_devices: Option<Arc<dyn VideoDevices>>,
     pub(crate) codecs: Arc<dyn Codecs>,
+    /// The device cameras that `remote_camera` sources show (ADR-0283).
+    pub(crate) cameras: Arc<crate::cameras::Cameras>,
 }
 
 /// The most pixels a webcam or capture card is opened at: 1920x1080. The render thread
@@ -183,6 +185,16 @@ pub(crate) fn start(
 /// starts, else on the CPU path. Fails with the reason when neither starts. A video
 /// device is opened as [`open_device`] says.
 fn start_on(backends: &Backends, spec: &CaptureKey) -> Result<Opened, String> {
+    if spec.spec == CaptureSpec::Remote {
+        let source = spec
+            .source
+            .as_ref()
+            .ok_or_else(|| "a device camera is captured for its source".to_owned())?;
+        return backends
+            .cameras
+            .capture(source)
+            .map(|stream| Opened { stream, gpu: false });
+    }
     if let CaptureSpec::Device(id, want) = &spec.spec {
         return open_device(
             backends.devices.as_ref(),
@@ -230,6 +242,7 @@ fn target(capture: &dyn Capture, spec: &CaptureSpec) -> Result<CaptureTarget, St
         CaptureSpec::Window(Some(id)) => Ok(CaptureTarget::Window(DeviceId::new(id.clone()))),
         CaptureSpec::Window(None) => Err("no window is chosen".into()),
         CaptureSpec::Device(..) => Err("a video device is not a capture target".into()),
+        CaptureSpec::Remote => Err("a device camera is not a capture target".into()),
         CaptureSpec::Display(None) => {
             let targets = capture
                 .targets()
@@ -957,7 +970,7 @@ fn once_per_device<'a>(found: impl Iterator<Item = (&'a CaptureKey, u64)>) -> u6
                     device = Some((target, drops));
                 }
             },
-            CaptureSpec::Display(_) | CaptureSpec::Window(_) => {
+            CaptureSpec::Display(_) | CaptureSpec::Window(_) | CaptureSpec::Remote => {
                 total = total.saturating_add(drops);
             }
         }
@@ -1360,6 +1373,7 @@ mod tests {
             devices: Arc::new(devices.clone()),
             gpu_devices: None,
             codecs,
+            cameras: Arc::new(crate::cameras::Cameras::new(Arc::new(clock.clone()))),
         }
     }
 

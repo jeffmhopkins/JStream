@@ -161,6 +161,9 @@ struct Shared {
     youtube: Mutex<Option<Arc<Youtube>>>,
     /// The preview thread, which draws and encodes every session's preview streams.
     previews: PreviewHub,
+    /// What feeds each `remote_camera` source (ADR-0283). Its lock is its own, a leaf:
+    /// sessions ingest into it without the collection lock.
+    cameras: Arc<crate::cameras::Cameras>,
     /// When the engine started, the process CPU time and the idle heartbeat, for
     /// `stats.tick`'s load. Its lock is its own, never taken with the collection's.
     load: LoadMeter,
@@ -244,6 +247,19 @@ impl Default for Engine {
                     .set_midi(Arc::new(jstream_sources::MidiInputs::new()));
                 state.live.set_data(data.clone());
                 let profile = Profiler::new(frame_budget(), state.live.meters());
+                let cameras = Arc::new(crate::cameras::Cameras::new(
+                    Arc::clone(state.live.clock()) as Arc<dyn jstream_platform::MediaClock>,
+                ));
+                {
+                    let shared = shared.clone();
+                    cameras.set_emit(Arc::new(move |event: &Event| {
+                        if let Some(shared) = shared.upgrade() {
+                            let mut wake = Vec::new();
+                            lock(&shared.state).subscribers.emit(event, &mut wake);
+                            wake_all(wake);
+                        }
+                    }));
+                }
                 Shared {
                     state: Mutex::new(state),
                     snapshots: SnapshotWorker::new(Arc::clone(&gpu)),
@@ -264,6 +280,7 @@ impl Default for Engine {
                     audio_scopes,
                     youtube: Mutex::new(None),
                     previews: PreviewHub::default(),
+                    cameras,
                     load: LoadMeter::default(),
                     output_meters: Arc::default(),
                     profile,
@@ -1078,7 +1095,9 @@ impl Engine {
                 .live
                 .set_collection_folder(opened.folder().map(Path::to_path_buf));
             state.live.sync(state.graph.state());
-            state.audio.sync(state.graph.state(), state.live.audio());
+            state
+                .audio
+                .sync(state.graph.state(), state.own_audio(state.graph.state()));
             state.camera_controls.sync(state.graph.state());
             state.route_audio();
             // The loaded collection is what the program mix draws now.
@@ -1614,6 +1633,9 @@ impl Engine {
                 .set_media(Arc::clone(&backends.media), state.graph.state());
             state.forget = ForgetSources::spawn(Arc::clone(&backends.capture));
         }
+        // Device cameras decode what they're sent with the platform's decoder for
+        // received video (ADR-0283).
+        self.shared.cameras.set_codecs(Arc::clone(&backends.codecs));
         // A webcam or capture card opens once, shared by the program stage's capture of
         // it and the preview's.
         backends.video_devices = Arc::new(SharedVideoDevices::new(backends.video_devices));
@@ -1670,6 +1692,7 @@ impl Engine {
             clock: backends.clock.timebase(),
             stage: Some(stage),
             gpu: Arc::clone(&self.shared.gpu),
+            cameras: Arc::clone(&self.shared.cameras),
         };
         // Snapshots capture what they show the same way as the preview, on their own
         // thread (#1184). The stage opener is the preview's alone.
@@ -2778,6 +2801,11 @@ impl Engine {
         {
             self.preview_action(previews, action)
         } else if let Call::Action {
+            action: action @ (Action::CameraAttach { .. } | Action::CameraDetach { .. }),
+        } = call
+        {
+            self.camera_action(previews, action)
+        } else if let Call::Action {
             action: Action::PreviewReport { view, counts },
         } = &call
         {
@@ -3117,6 +3145,81 @@ impl Engine {
             }
             other => Err(not_implemented(other.name())),
         }
+    }
+
+    /// `camera.attach` and `camera.detach` (ADR-0283): which session feeds a
+    /// `remote_camera` source. The collection lock is held only to read the source.
+    fn camera_action(
+        &self,
+        previews: &SessionPreviews,
+        action: Action,
+    ) -> Result<CallResult, ProtocolError> {
+        match action {
+            Action::CameraAttach {
+                source_id,
+                audio_channels,
+            } => {
+                if audio_channels > 2 {
+                    return Err(ProtocolError::invalid_argument(
+                        "audio_channels",
+                        "must be 0, 1 or 2",
+                    ));
+                }
+                let format = {
+                    let state = lock(&self.shared.state);
+                    let source = state.graph.state().source(&source_id).ok_or_else(|| {
+                        ProtocolError::NotFound {
+                            entity: EntityKind::Source,
+                            id: source_id.as_str().to_owned(),
+                        }
+                    })?;
+                    match source.kind() {
+                        jstream_protocol::SourceKind::Builtin { kind } => {
+                            jstream_sources::remote_camera_format(kind, source.settings())
+                        }
+                        _ => None,
+                    }
+                }
+                .ok_or_else(|| {
+                    ProtocolError::invalid_argument(
+                        "source_id",
+                        "a device camera feeds only a `remote_camera` source",
+                    )
+                })?;
+                let audio_channels = if format.microphone { audio_channels } else { 0 };
+                let channel =
+                    self.shared
+                        .cameras
+                        .attach(&previews.cameras, &source_id, audio_channels);
+                Ok(CallResult::Action {
+                    result: Some(ActionResult::CameraAttach { channel, format }),
+                })
+            }
+            Action::CameraDetach { source_id } => {
+                self.detach_camera(&previews.cameras, &source_id);
+                Ok(CallResult::Action { result: None })
+            }
+            other => Err(not_implemented(other.name())),
+        }
+    }
+
+    /// One of a session's camera frames (ADR-0283), outside any call: see
+    /// [`Cameras::ingest`](crate::cameras::Cameras::ingest).
+    pub(crate) fn ingest_camera(
+        &self,
+        session: &crate::cameras::SessionCameras,
+        frame: &jstream_protocol::BinaryFrame,
+    ) -> Result<(), ProtocolError> {
+        self.shared.cameras.ingest(session, frame)
+    }
+
+    /// Ends a session's feed of `source_id`, if it still feeds it.
+    pub(crate) fn detach_camera(
+        &self,
+        session: &crate::cameras::SessionCameras,
+        source_id: &SourceId,
+    ) {
+        self.shared.cameras.detach(session, source_id);
     }
 
     /// The key store, if the host gave one. The handle is cloned so the store is
@@ -3558,6 +3661,7 @@ impl Engine {
                 canvas_size(&state.graph),
                 state.graph.state().base_fps(),
             )
+            .with_cameras(Arc::clone(&self.shared.cameras))
         };
         let program = launch_program(self, parts)?;
         lock(&host.gate).set_program(&program);
@@ -3717,6 +3821,7 @@ impl Engine {
                     canvas_size(&state.graph),
                     state.graph.state().base_fps(),
                 )
+                .with_cameras(Arc::clone(&self.shared.cameras))
             };
             let generation = host.next_generation.fetch_add(1, Ordering::Relaxed);
             gate.pending = Some(Pending {
@@ -5810,6 +5915,27 @@ impl State {
     /// (unless the same edits made a new source under its id), live values on a deleted
     /// item and live settings of a deleted source go, `state.changed` is emitted, and the
     /// program scene is reconciled (ADR-0030).
+    /// The sound of every source that has its own, by source: the running sources'
+    /// (a page's, LiveSources::audio) and each `remote_camera` source's feed in `state`
+    /// (ADR-0283), whether or not a device feeds it yet.
+    fn own_audio(
+        &self,
+        state: &jstream_graph::State,
+    ) -> BTreeMap<SourceId, Arc<dyn jstream_sources::SourceAudio>> {
+        let mut own = self.live.audio();
+        if let Some(shared) = self.shared.upgrade() {
+            for source in state.sources() {
+                if matches!(source.kind(), jstream_protocol::SourceKind::Builtin { kind } if kind == jstream_sources::REMOTE_CAMERA)
+                {
+                    let sound: Arc<dyn jstream_sources::SourceAudio> =
+                        shared.cameras.sound(source.id());
+                    own.insert(source.id().clone(), sound);
+                }
+            }
+        }
+        own
+    }
+
     fn changed(
         &mut self,
         client_id: &ClientId,
@@ -5830,7 +5956,8 @@ impl State {
         {
             let drawn = self.shown.as_ref().unwrap_or(&self.graph);
             self.live.sync(drawn.state());
-            self.audio.sync(drawn.state(), self.live.audio());
+            self.audio
+                .sync(drawn.state(), self.own_audio(drawn.state()));
             self.camera_controls.sync(drawn.state());
         }
         for edit in edits {
@@ -5843,6 +5970,12 @@ impl State {
                 // runs, stops when the render thread takes the next snapshot.
                 if let Some(forget) = &self.forget {
                     forget.forget(source_id.clone());
+                }
+                // A device feeding it as a camera hears that it's gone (ADR-0283).
+                if let Some(shared) = self.shared.upgrade()
+                    && let Some(event) = shared.cameras.forget(source_id)
+                {
+                    self.subscribers.emit(&event, wake);
                 }
             }
         }
@@ -8856,7 +8989,9 @@ impl LiveHost for Shared {
         let mut wake = Vec::new();
         if state.live.install(built) {
             // A source built with audio of its own is recorded from now on.
-            state.audio.sync(state.graph.state(), state.live.audio());
+            state
+                .audio
+                .sync(state.graph.state(), state.own_audio(state.graph.state()));
             state.publish_render();
             state.sync_sizes(&mut wake);
             state.feed_pages();

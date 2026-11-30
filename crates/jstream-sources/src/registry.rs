@@ -54,6 +54,7 @@ impl Registry {
         add(Box::new(ImageKind::new()));
         add(Box::new(LightKind::new()));
         add(Box::new(MediaKind::new()));
+        add(Box::new(crate::remote_camera::RemoteCameraKind::new()));
         add(Box::new(KeyboardKind::new()));
         add(Box::new(PianoRollKind::new()));
         add(Box::new(PadsKind::new()));

@@ -30,6 +30,7 @@ mod admitted;
 pub mod announce;
 mod approvals;
 mod asks;
+mod camera_page;
 mod config;
 mod devices;
 mod envelope;
@@ -55,6 +56,7 @@ mod ui;
 mod ui_settings;
 
 pub use approvals::ASK_SETTING;
+pub use camera_page::{CAMERA_PAGE_PREFIX, camera_link};
 pub use config::{ServerConfig, Token};
 pub use error::ServerError;
 pub use jstream_control::WS_PATH;
@@ -367,7 +369,10 @@ impl Server {
             .route(PAIR_PATH, any(pair::handle))
             .route(PAIR_ASK_PATH, any(pair::ask))
             // Always routed, so the UI's fallback never serves it; 404 without TLS.
-            .route(PAIR_PAGE_PATH, any(pair_page::handle));
+            .route(PAIR_PAGE_PATH, any(pair_page::handle))
+            // A paired device's camera page (ADR-0283), behind the same gate as the UI.
+            .route(camera_page::CAMERA_PAGE_ROUTE, any(camera_page::handle))
+            .route(camera_page::WORKLET_PATH, any(camera_page::worklet));
         if app.mcp.is_some() {
             router = router.route(MCP_PATH, any(mcp::handle));
         }

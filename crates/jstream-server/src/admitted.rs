@@ -40,7 +40,7 @@ use crate::ui_settings::{Refused, SetError, UiSettings};
 use futures_util::StreamExt;
 use jstream_control::{BinaryStream, BoxFuture, Control, ControlError, EventStream};
 use jstream_protocol::{
-    Action, ActionResult, AgentTransport, Call, CallResult, EntityKind, Event, Hello,
+    Action, ActionResult, AgentTransport, BinaryFrame, Call, CallResult, EntityKind, Event, Hello,
     ProtocolError, Query, QueryResult, RequestId, Response, SecretString, Welcome,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -390,6 +390,10 @@ impl Control for Admitted {
 
     fn binary(&self) -> BinaryStream {
         self.inner.binary()
+    }
+
+    fn send_binary(&self, frame: BinaryFrame) -> Result<(), ControlError> {
+        self.inner.send_binary(frame)
     }
 }
 

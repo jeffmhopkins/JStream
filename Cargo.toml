@@ -242,6 +242,10 @@ dispatch2 = { version = "0.3", default-features = false, features = ["std", "obj
 # no `bit-set`.
 proptest = { version = "~1.11", default-features = false, features = ["std"] }
 pulldown-cmark = { version = "0.13", default-features = false }
+# The QR code a phone scans to pair and open its camera page (`jstream-ui`, ADR-0283).
+# Pure Rust, no dependencies with its default features off: no `image`, and the UI draws
+# the modules itself as SVG.
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
 # The FFT behind the spectrum source (C10): real-input, planned once per source, and
 # allocation-free per frame with caller-owned scratch. Pulls in `rustfft` and its small
 # `num-*`, `primal-check`, `strength_reduce` and `transpose` crates. No default features:

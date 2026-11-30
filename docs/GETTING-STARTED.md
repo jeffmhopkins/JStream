@@ -108,7 +108,9 @@ adds, which makes soft glows and veils brighter.
    then type its name.
 2. In **Sources**, click **+** under the list (or right-click and choose **Add source…**).
    Pick a type, or type in the search box to find one: display or window capture, a
-   webcam, an audio input (another microphone or interface: a new project already has a
+   webcam, a phone camera (a phone's or tablet's camera and microphone over your
+   network: its properties' **Connect a phone…** shows a QR code to scan, once **Allow
+   devices on my network** is on), an audio input (another microphone or interface: a new project already has a
    **Microphone** and a **Desktop audio** source on your system's default devices, which
    you can repoint, mute or delete in the **Mixer** and **Sources**), JTunnel audio (a DAW
    sending over JTunnel), a media file, an image, a 3D model (a glTF

@@ -2070,6 +2070,13 @@ pub(crate) fn actions() -> Vec<Action> {
             channel: 1,
             view: None,
         },
+        Action::CameraAttach {
+            source_id: SourceId::new("src_phone"),
+            audio_channels: 1,
+        },
+        Action::CameraDetach {
+            source_id: SourceId::new("src_phone"),
+        },
         Action::PreviewReport {
             view: "projector:program".into(),
             counts: crate::ViewCounts {
@@ -4827,6 +4834,15 @@ pub(crate) fn events() -> Vec<Event> {
     }
     events.push(Event::JtunnelSendersChanged {});
     events.push(Event::CastDevicesChanged {});
+    events.push(Event::CameraKeyframe {
+        source_id: SourceId::new("src_phone"),
+        channel: 1,
+    });
+    events.push(Event::CameraDetached {
+        source_id: SourceId::new("src_phone"),
+        channel: 1,
+        reason: "another device took over this camera".into(),
+    });
     events.push(Event::EventsDropped { count: 1500 });
     events.push(Event::PluginStateChanged {
         plugin_id: PluginId::new("plg_1"),
@@ -5297,6 +5313,25 @@ pub(crate) fn server_messages() -> Vec<ServerMessage> {
                         urls: vec!["https://studio.local:4456/".into()],
                         fingerprint: FINGERPRINT.into(),
                     }),
+                }),
+            },
+        }),
+        ServerMessage::Response(Response {
+            id: RequestId::new("r17"),
+            result: CallResult::Action {
+                result: Some(ActionResult::CameraAttach {
+                    channel: 1,
+                    format: crate::CameraFormat::new(1280, 720, 30, 4000)
+                        .facing(crate::CameraFacing::Front),
+                }),
+            },
+        }),
+        ServerMessage::Response(Response {
+            id: RequestId::new("r18"),
+            result: CallResult::Action {
+                result: Some(ActionResult::CameraAttach {
+                    channel: 2,
+                    format: crate::CameraFormat::new(1920, 1080, 60, 8000).microphone(false),
                 }),
             },
         }),
