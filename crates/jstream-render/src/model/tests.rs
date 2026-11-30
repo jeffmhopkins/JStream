@@ -5853,3 +5853,115 @@ fn a_model_back_on_its_target_starts_its_texels_again() {
     tick(compositor, &pair);
     assert_eq!(compositor.temporal_models_unseen(), 0, "then it carries on");
 }
+
+/// ADR-0286: a surface buffer's model draws between `begin_model_surfaces` and
+/// `end_model_surfaces` are one submit and give the buffer that drawing them one by one
+/// gives; a merge in the middle of them still lands in its place.
+#[test]
+fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = Some(SceneCamera::framing(canvas()));
+    let sphere = compositor
+        .upload_model(&grey_sphere())
+        .expect("the model uploads");
+    let lights = [ambient(1.0)];
+    let at = |geometry, lighting| ModelDraw {
+        model: &sphere,
+        geometry,
+        camera,
+        lighting,
+        lights: (lighting == Lighting::Scene).then_some(&lights[..]),
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    };
+    let make = |compositor: &mut Compositor| {
+        [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"))
+    };
+    let back = at(boxed(80.0, 50.0, 60.0), Lighting::Scene);
+    let mut near = boxed(80.0, 50.0, 30.0);
+    near.depth_px = finite(40.0);
+    let front = at(near, Lighting::Studio);
+    let side = at(boxed(30.0, 50.0, 30.0), Lighting::Scene);
+
+    // One by one, the side sphere merged from its own layers.
+    let beside = make(compositor);
+    let beside = [&beside[0], &beside[1], &beside[2]];
+    let colour = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .draw_model_with_surface(&side, &colour, beside)
+        .expect("the model draws");
+    let alone = make(compositor);
+    let alone = [&alone[0], &alone[1], &alone[2]];
+    compositor.clear_surface(alone).expect("it clears");
+    compositor
+        .draw_model_surface(&back, alone)
+        .expect("the surface draws");
+    compositor
+        .merge_model_surface(beside, alone)
+        .expect("it merges");
+    compositor
+        .draw_model_surface(&front, alone)
+        .expect("the surface draws");
+
+    // The same in a batch: the two draws record into one buffer.
+    let batched = make(compositor);
+    let batched = [&batched[0], &batched[1], &batched[2]];
+    compositor.clear_surface(batched).expect("it clears");
+    compositor.begin_model_surfaces();
+    let before = crate::submits_on_this_thread();
+    compositor
+        .draw_model_surface(&back, batched)
+        .expect("the surface draws");
+    compositor
+        .draw_model_surface(&front, batched)
+        .expect("the surface draws");
+    compositor.end_model_surfaces();
+    assert_eq!(crate::submits_on_this_thread() - before, 1, "one submit");
+    let merged = make(compositor);
+    let merged = [&merged[0], &merged[1], &merged[2]];
+    compositor.clear_surface(merged).expect("it clears");
+    compositor.begin_model_surfaces();
+    compositor
+        .draw_model_surface(&back, merged)
+        .expect("the surface draws");
+    compositor
+        .merge_model_surface(beside, merged)
+        .expect("it merges");
+    compositor
+        .draw_model_surface(&front, merged)
+        .expect("the surface draws");
+    compositor.end_model_surfaces();
+
+    for n in 0..3 {
+        let want = read_layer(compositor, alone[n]);
+        let got = read_layer(compositor, merged[n]);
+        for (x, y) in [(80, 50), (56, 50), (104, 50), (30, 50), (2, 2)] {
+            let (a, b) = (
+                want.pixel(x, y).expect("inside"),
+                got.pixel(x, y).expect("inside"),
+            );
+            assert_eq!(a, b, "layer {n} at ({x}, {y}): one by one, then batched");
+        }
+    }
+    let reflected = read_layer(compositor, merged[2]);
+    assert_eq!(
+        reflected.pixel(80, 50).expect("inside")[3],
+        0,
+        "the nearer wins"
+    );
+    assert_eq!(
+        reflected.pixel(30, 50).expect("inside")[3],
+        255,
+        "the merged one is there"
+    );
+    let only = read_layer(compositor, batched[2]);
+    assert_eq!(only.pixel(80, 50).expect("inside")[3], 0, "the nearer wins");
+}

@@ -2669,6 +2669,20 @@ impl ModelRuntime {
         self.batch = Some(Batch::new());
     }
 
+    /// Submits what the open batch holds and keeps it open: work submitted on its own
+    /// after this, such as merging a model's surface into its buffer, runs after the
+    /// steps drawn so far.
+    pub(crate) fn flush_batch(&mut self, gpu: &Gpu) {
+        if let Some(batch) = self.batch.as_mut()
+            && batch.encoder.is_some()
+        {
+            let lock = gpu.submit.clone();
+            let submitting = lock.lock();
+            batch.submit(gpu);
+            drop(submitting);
+        }
+    }
+
     /// Submits what the open batch holds and closes it.
     pub(crate) fn end_batch(&mut self, gpu: &Gpu) {
         if let Some(mut batch) = self.batch.take()
@@ -2999,9 +3013,11 @@ impl ModelRuntime {
         // into the batch's command buffer. The batch is submitted first when it is full,
         // or when this model's materials were written otherwise for an earlier step of it
         // (another item showing the same model), since every write lands before the
-        // whole batch runs. Any other draw submits on its own, after the batch.
+        // whole batch runs. A surface buffer's model draws are steps of a batch too
+        // (ADR-0286). Any other draw submits on its own, after the batch.
         let mut batch = self.batch.take();
         if share.is_none()
+            && !matches!(how, DrawAs::Surface(_))
             && let Some(mut open) = batch.take()
         {
             open.submit(gpu);
@@ -3063,8 +3079,9 @@ impl ModelRuntime {
                 gpu,
                 owner,
                 (model, &frame_bind, live_binds.as_deref()),
-                targets,
+                (targets, (batch.as_mut(), slot_offset)),
             );
+            self.batch = self.batch.take().or(batch);
             drop(submitting);
             return drawn;
         }
@@ -3619,18 +3636,23 @@ impl ModelRuntime {
 
     /// The surface pass of [`Self::draw_as`], which holds the submit lock and wrote the
     /// frame and the materials' drives: every primitive, the nearest kept, each bound as
-    /// the layer binds it (its live texture's group where it has one).
+    /// the layer binds it (its live texture's group where it has one). In an open batch
+    /// it records into the batch's buffer with the frame uniform at the batch's slot.
     fn draw_surface(
         &mut self,
         gpu: &Gpu,
         owner: &Owner,
         (model, frame_bind, live_binds): (&Uploaded, &wgpu::BindGroup, Option<&LiveSet>),
-        targets: [&Image; 3],
+        (targets, (batch, slot_offset)): ([&Image; 3], (Option<&mut Batch>, u32)),
     ) -> Result<(), RenderError> {
         let views = surface_views(owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
-        let mut encoder = gpu.work_encoder("jstream-render-model-surface");
+        let mut own = None;
+        let encoder = match batch {
+            Some(open) => open.encoder(gpu),
+            None => own.insert(gpu.work_encoder("jstream-render-model-surface")),
+        };
         {
             let keep = |view| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -3659,7 +3681,7 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.surface);
-            pass.set_bind_group(0, frame_bind, &[0]);
+            pass.set_bind_group(0, frame_bind, &[slot_offset]);
             pass.set_bind_group(
                 2,
                 model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
@@ -3679,7 +3701,9 @@ impl ModelRuntime {
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
-        gpu.submit_work(encoder);
+        if let Some(own) = own {
+            gpu.submit_work(own);
+        }
         for target in targets {
             target.mark_changed();
         }

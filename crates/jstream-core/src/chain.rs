@@ -6795,7 +6795,11 @@ mod tests {
                 ))
             };
         let under = |small_reflects, features| under_in(&graph, small_reflects, features);
-        let all = jstream_protocol::RenderFeatures::ALL;
+        // The pass writes the buffer when it draws single-sampled (ADR-0286).
+        let all = jstream_protocol::RenderFeatures {
+            model_antialiasing: 1,
+            ..jstream_protocol::RenderFeatures::ALL
+        };
         let off = jstream_protocol::RenderFeatures {
             screen_space_reflections: false,
             ..all
@@ -6803,6 +6807,40 @@ mod tests {
         let Some((reflected, draws, surfaced)) = under(true, all) else {
             return;
         };
+        // Multisampled, it writes none: both surfaces are drawn after it, single sampled
+        // in one batch, and the card is reflected as it is then.
+        let multi = jstream_protocol::RenderFeatures {
+            model_antialiasing: 4,
+            ..jstream_protocol::RenderFeatures::ALL
+        };
+        let (multi_reflected, multi_draws, multi_surfaced) =
+            under(true, multi).expect("an adapter");
+        let (multi_plain, ..) = under(
+            true,
+            jstream_protocol::RenderFeatures {
+                screen_space_reflections: false,
+                ..multi
+            },
+        )
+        .expect("an adapter");
+        assert_eq!(
+            multi_surfaced,
+            (0, 0),
+            "a multisampled pass writes no surface"
+        );
+        assert_eq!(multi_draws, 4, "the pass, then each block's surface");
+        assert!(
+            u16::from(multi_reflected[pixel(32, 35)][0])
+                > u16::from(multi_plain[pixel(32, 35)][0]) + 100,
+            "the card is reflected in the floor under it at 4x"
+        );
+        for (x, y) in [(32, 35), (24, 33), (40, 31), (16, 34)] {
+            let (got, want) = (multi_reflected[pixel(x, y)], reflected[pixel(x, y)]);
+            assert!(
+                got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 8),
+                "({x}, {y}) at 4x: {got:?}, single sampled {want:?}"
+            );
+        }
         let (plain, plain_draws, _) = under(true, off).expect("an adapter");
         let (lone, _, lone_surfaced) = under(false, all).expect("an adapter");
         let (lone_plain, ..) = under(false, off).expect("an adapter");
