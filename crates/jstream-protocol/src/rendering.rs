@@ -97,7 +97,7 @@ pub struct RenderFeatures {
     #[serde(default = "model_max_texture_side")]
     pub model_max_texture_side: u32,
     /// Whether a 3D model's textures are block compressed as its file is loaded (since
-    /// 0.210, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as
+    /// 0.211, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as
     /// BC5, a quarter to an eighth of the memory, which is what
     /// [`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,
     /// every texel as the file has it, at up to eight times the memory. A GPU that
@@ -397,7 +397,7 @@ pub struct RenderFeaturesChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_max_texture_side: Option<u32>,
     /// Whether a 3D model's textures are block compressed as it loads, or left out to
-    /// keep it (since 0.210).
+    /// keep it (since 0.211).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_compress_textures: Option<bool>,
     /// The post-process anti-aliasing 3D models are smoothed with, or left out to keep
@@ -511,7 +511,7 @@ mod tests {
         );
         assert!(
             read.model_compress_textures,
-            "a model's textures compressed before 0.210"
+            "a model's textures compressed before 0.211"
         );
         assert_eq!(
             read.model_post_antialiasing,

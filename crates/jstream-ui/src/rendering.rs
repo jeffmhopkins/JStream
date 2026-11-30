@@ -7,7 +7,7 @@
 //! reflections' switch and the steps their rays take (decision 4), and since 0.178 how
 //! many pixels 3D models are drawn with (ADR-0197), and since 0.196 the samples their
 //! edges are anti-aliased with (ADR-0242), and since 0.207 the limits a 3D model loaded
-//! from a file is held to ([`Limit`]), and since 0.210 whether its textures are
+//! from a file is held to ([`Limit`]), and since 0.211 whether its textures are
 //! compressed ([`compress_textures`], ADR-0269). An engine older than
 //! the version that added one reports it as on (screen-space reflections as off,
 //! ADR-0185), at the largest size or the fewest steps (models as Automatic, where it
@@ -303,7 +303,7 @@ impl Limit {
 }
 
 /// The change that turns compressing a 3D model's textures as it loads on or off (since
-/// 0.210, ADR-0269) and leaves the rest.
+/// 0.211, ADR-0269) and leaves the rest.
 pub fn compress_textures(on: bool) -> RenderFeaturesChange {
     RenderFeaturesChange {
         model_compress_textures: Some(on),

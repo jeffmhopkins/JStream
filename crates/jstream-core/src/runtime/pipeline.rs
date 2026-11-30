@@ -3317,7 +3317,7 @@ pub(crate) fn launch(
     let publishing = matches!(destination, Destination::Publish(_));
     let recording = match &destination {
         Destination::Record(path) => Some(path.clone()),
-        Destination::Publish(_) => None,
+        Destination::Publish(_) | Destination::Cast(_) => None,
     };
     let sink = Sink::open(destination, &info, Arc::clone(&keep))?;
     let stop = Arc::new(AtomicBool::new(false));
