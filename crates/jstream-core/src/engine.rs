@@ -6103,6 +6103,55 @@ impl State {
         own
     }
 
+    /// Marks for priming ([`Self::to_prime`]) the scenes an edit to a source's settings or
+    /// a filter chain changes what they draw with: each scene with an item of a source
+    /// whose settings or filters changed, the scene that owns a scene, item or keyframe
+    /// chain, and none for another owner's (the master's, an output's), which no scene
+    /// draws.
+    fn prime_scenes_showing(&mut self, edits: &[Edit]) {
+        let mut sources = BTreeSet::new();
+        let mut items = BTreeSet::new();
+        for edit in edits {
+            let owner = match edit {
+                Edit::SourceSetSettings { source_id, .. } => {
+                    sources.insert(source_id.clone());
+                    continue;
+                }
+                Edit::FilterAdd { owner, .. }
+                | Edit::FilterRemove { owner, .. }
+                | Edit::FilterSetEnabled { owner, .. }
+                | Edit::FilterSetSettings { owner, .. }
+                | Edit::FilterReorder { owner, .. } => owner,
+                _ => continue,
+            };
+            match owner {
+                jstream_protocol::FilterOwner::Source { source_id } => {
+                    sources.insert(source_id.clone());
+                }
+                jstream_protocol::FilterOwner::Scene { scene_id }
+                | jstream_protocol::FilterOwner::Keyframe { scene_id, .. } => {
+                    self.to_prime.insert(scene_id.clone());
+                }
+                jstream_protocol::FilterOwner::Item { item_id } => {
+                    items.insert(item_id.clone());
+                }
+                _ => {}
+            }
+        }
+        if sources.is_empty() && items.is_empty() {
+            return;
+        }
+        for scene in self.graph.state().scenes() {
+            if scene
+                .items()
+                .iter()
+                .any(|item| sources.contains(item.source_id()) || items.contains(item.id()))
+            {
+                self.to_prime.insert(scene.id().clone());
+            }
+        }
+    }
+
     fn changed(
         &mut self,
         client_id: &ClientId,
@@ -6138,6 +6187,7 @@ impl State {
                 _ => {}
             }
         }
+        self.prime_scenes_showing(edits);
         for edit in edits {
             if let Edit::SourceDelete { source_id } = edit
                 && self.graph.state().source(source_id).is_none()
