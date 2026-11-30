@@ -318,6 +318,13 @@ pub(crate) fn edits() -> Vec<Edit> {
             output_id: OutputId::new("out_cam"),
             kind: OutputKind::VirtualCam,
         },
+        Edit::OutputCreate {
+            output_id: OutputId::new("out_tv"),
+            kind: OutputKind::Cast {
+                device_id: "4f1e9c2a7b3d".into(),
+                remote_device_name: "Living Room TV".into(),
+            },
+        },
         Edit::EncoderCreate {
             profile_id: EncoderProfileId::new("enc_rec"),
             name: "Recording".into(),
@@ -2833,6 +2840,7 @@ pub(crate) fn queries() -> Vec<Query> {
             scene_id: SceneId::new("scn_1"),
         },
         Query::JtunnelSenders,
+        Query::CastDevices,
         Query::FontList,
         Query::ValuesList { prefix: None },
         Query::ValuesList {
@@ -4125,6 +4133,19 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             on: false,
             senders: Vec::new(),
         },
+        QueryResult::CastDevices {
+            scanning: false,
+            devices: vec![crate::CastDeviceInfo {
+                id: "4f1e9c2a7b3d".into(),
+                remote_name: "Living Room TV".into(),
+                remote_model: "Chromecast".into(),
+                address: "192.168.1.40:8009".into(),
+            }],
+        },
+        QueryResult::CastDevices {
+            scanning: true,
+            devices: Vec::new(),
+        },
         QueryResult::PtzList {
             cameras: vec![
                 crate::PtzCameraInfo {
@@ -4805,6 +4826,7 @@ pub(crate) fn events() -> Vec<Event> {
         });
     }
     events.push(Event::JtunnelSendersChanged {});
+    events.push(Event::CastDevicesChanged {});
     events.push(Event::EventsDropped { count: 1500 });
     events.push(Event::PluginStateChanged {
         plugin_id: PluginId::new("plg_1"),

@@ -148,8 +148,8 @@ pub use organise::{
     SourceMeta, check_color, check_icon, parse_rgba,
 };
 pub use output::{
-    OutputInfo, OutputKind, RecordContainer, RtmpTarget, SecretString,
-    rtmp_url_sends_key_in_cleartext,
+    CastDeviceInfo, MAX_CAST_TEXT, OutputInfo, OutputKind, RecordContainer, RtmpTarget,
+    SecretString, rtmp_url_sends_key_in_cleartext,
 };
 pub use pack::{
     MAX_PACK_FILES, MAX_PACK_IMAGE_BYTES, MAX_PACK_WRITE_BYTES, PackContent, PackFile,
