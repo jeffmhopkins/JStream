@@ -167,7 +167,8 @@ browser source page granted them may send off the machine), `timeline` (whose cu
 may set such a value, [ADR-0115](../../docs/adr/0115-timelines-on-the-wire.md)) and `show`
 (whose run actions fire such cues, [ADR-0210](../../docs/adr/0210-shows-a-run-order-with-bookmarks.md)). `history` stays
 destructive because an undo past an `output.create` or `output.set_target` removes a
-stream key that redo doesn't put back. Deletes are undoable edits, and `scene.switch` (and `scene.switch_and_watch`, which adds only a frame sheet), `studio.set_preview`, `live.set`,
+stream key that redo doesn't put back. Deletes are undoable edits, and `scene.switch` (and `scene.switch_and_watch`, which adds only a frame sheet), `studio.set_preview`, `scene.warm`
+and `scene.cool` (studio state that another call puts back, ADR-0288), `live.set`,
 `live.cancel`, `audio.reset_loudness`, `item.trigger_motion` (a shake that stills
 itself, #1107), the `preview` actions, `scene.zoom_camera`
 ([ADR-0113](../../docs/adr/0113-camera-motion-and-follow-pointer.md), which another zoom
@@ -339,7 +340,9 @@ first play for a cue whose item is gone
 effect's keyframe scenes, hotkeys and timelines, read back with `label.members` and
 changed together in one batch
 ([ADR-0133](../../docs/adr/0133-labels-on-hotkeys-and-timelines.md)), and checking
-each step with `video.snapshot` (building on preview when a scene is on air).
+each step with `video.snapshot` (building on preview when a scene is on air), and
+warming a scene that takes a moment to start with `scene.warm`, waiting for it to be
+`ready`, before switching to it (ADR-0288).
 It names engine kinds and settings, which this crate doesn't link, so a renamed setting
 must be renamed here too. Both are tested by `instructions_carry_the_design_guidance`.
 

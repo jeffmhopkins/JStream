@@ -171,7 +171,8 @@ Contents ([Design](#design) explains the choices):
   crop mode (which a switch of scene leaves), the source kinds
   and the kind descriptors read so far, the collection's shows (`Collection::shows`,
   ADR-0210) and the running show as `studio.get` and `show.changed` report it, with when
-  it was heard (`Studio::show`), the last failed call, the toast's confirmation
+  it was heard (`Studio::show`), the warm scenes and whether each is ready (`warm`, from
+  `studio.get` and `studio.warm_changed`, ADR-0288), the last failed call, the toast's confirmation
   (`notify`, `notify_with` for one with buttons, `apply_noting`), and `keys_changed`, which the outputs panel bumps when a stream key
   is set or cleared. `enable_effect` sends `effect.enable` for a quarantined effect-pack
   kind and reads `kind.list` again, as a `gpu.device_lost` or `gpu.effect_slow` that
@@ -735,7 +736,13 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   properties on its Filters segment (`SceneDialog::open_filters`), both first in the menu; Pop out opens the scene in a projector window, Show in
   multiview toggles the scene's flag (`scene.set_meta`), Keep warm toggles its
   `keep_warm` option (`scene.set_options` with its other options kept, disabled on a
-  keyframe scene, [ADR-0149](../../docs/adr/0149-where-warm-scenes-are-pinned.md)), Copy and Paste scene do what
+  keyframe scene, [ADR-0149](../../docs/adr/0149-where-warm-scenes-are-pinned.md)), Warm now sends
+  `scene.warm` and, once the scene is warmed, Stop warming sends `scene.cool` (disabled on
+  a keyframe scene and on the program scene,
+  [ADR-0288](../../docs/adr/0288-a-scene-is-warmed-on-request.md)), and a scene warmed
+  either way, and in studio mode the Preview scene, which the engine always keeps warm,
+  shows "warming", "ready" or "cold" from `studio.get`'s `warm` (the store's
+  `warm`, kept current by `studio.warm_changed`), Copy and Paste scene do what
   Ctrl+C and Ctrl+V do, and Duplicate scene sends `clipboard.rs`'s copy of it). A
   Sources row's menu for one item starts with Rename, as F2. The
   Transition in and out submenus,

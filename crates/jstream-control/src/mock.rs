@@ -423,6 +423,11 @@ struct State {
     warm_scenes: Option<u32>,
     /// The GPU-byte limit in MiB `studio.set_warm` set (ADR-0150), 0 for none.
     warm_gpu_mib: u32,
+    /// The scenes `scene.warm` warmed (ADR-0288), the longest warmed first. The mock runs
+    /// no sources and draws nothing, so each is ready at once.
+    warmed: Vec<SceneId>,
+    /// What `studio.warm_changed` last reported.
+    warm_sent: Vec<jstream_protocol::WarmScene>,
     /// The 3D rendering switches `studio.set_rendering` set (ADR-0170 decision 1). The
     /// mock draws nothing, so it only reports them.
     rendering: jstream_protocol::RenderFeatures,
@@ -1118,6 +1123,8 @@ impl State {
         if moved {
             self.emit_studio(client_id, request_id, None);
         }
+        // A deleted warmed scene leaves the warm scenes.
+        self.emit_warm();
         // A playing timeline the edits deleted stops, with `removed`.
         let gone: Vec<_> = self
             .playing
@@ -1176,6 +1183,42 @@ impl State {
         Ok(CallResult::action())
     }
 
+    /// The warm scenes as `studio.get`'s `warm` reports them: the Preview scene, unless
+    /// it is on program, then the scenes `scene.warm` warmed that the collection still
+    /// holds. The mock keeps no budget, so it reports no kept-warm, bound or recent
+    /// scenes, and each is ready at once.
+    fn warm_report(&self) -> Vec<jstream_protocol::WarmScene> {
+        let preview = self
+            .preview
+            .iter()
+            .filter(|id| self.program.as_ref() != Some(*id))
+            .map(|id| (id, jstream_protocol::WarmBy::Preview));
+        let warmed = self
+            .warmed
+            .iter()
+            .filter(|id| self.preview.as_ref() != Some(*id))
+            .map(|id| (id, jstream_protocol::WarmBy::Request));
+        preview
+            .chain(warmed)
+            .filter(|(id, _)| self.collection.scene_index(id).is_some())
+            .map(|(id, by)| jstream_protocol::WarmScene {
+                scene_id: id.clone(),
+                by,
+                ready: true,
+                cold: false,
+            })
+            .collect()
+    }
+
+    /// Sends `studio.warm_changed` when the warm scenes changed.
+    fn emit_warm(&mut self) {
+        let warm = self.warm_report();
+        if warm != self.warm_sent {
+            self.warm_sent.clone_from(&warm);
+            self.emit(Event::StudioWarmChanged { warm });
+        }
+    }
+
     fn emit_studio(
         &mut self,
         client_id: &ClientId,
@@ -1189,6 +1232,7 @@ impl State {
             client_id: client_id.clone(),
             request_id: Some(request_id.clone()),
         });
+        self.emit_warm();
     }
 
     /// The outputs that are running: every state but `stopped` and `failed`.
@@ -1338,6 +1382,8 @@ impl State {
                     return Err(not_found(EntityKind::Transition, id.as_str()));
                 }
                 if self.program.as_ref() != Some(&scene_id) {
+                    // A warmed scene's request ends when it goes on program (ADR-0288).
+                    self.warmed.retain(|id| *id != scene_id);
                     self.program = Some(scene_id);
                     let started = TransitionStarted {
                         preset_id: initial,
@@ -1480,6 +1526,29 @@ impl State {
                     self.preview = Some(scene_id);
                     self.emit_studio(client_id, request_id, None);
                 }
+                return Ok(CallResult::action());
+            }
+            Action::SceneWarm { scene_id } => {
+                let index = self.collection.existing_scene(&scene_id)?;
+                if self.collection.scenes[index].variant_of.is_some() {
+                    return Err(ProtocolError::invalid_argument(
+                        "scene_id",
+                        "a keyframe scene is warmed through its parent",
+                    ));
+                }
+                if self.program.as_ref() != Some(&scene_id) && !self.warmed.contains(&scene_id) {
+                    if self.warmed.len() >= jstream_protocol::MAX_WARM_SCENES as usize {
+                        self.warmed.remove(0);
+                    }
+                    self.warmed.push(scene_id);
+                    self.emit_warm();
+                }
+                return Ok(CallResult::action());
+            }
+            Action::SceneCool { scene_id } => {
+                self.collection.existing_scene(&scene_id)?;
+                self.warmed.retain(|id| *id != scene_id);
+                self.emit_warm();
                 return Ok(CallResult::action());
             }
             Action::StudioSetWarm { scenes, gpu_mib } => {
@@ -1950,6 +2019,7 @@ impl State {
                         .unwrap_or(jstream_protocol::DEFAULT_WARM_SCENES),
                 ),
                 warm_gpu_mib: Some(self.warm_gpu_mib),
+                warm: self.warm_report(),
                 rendering: Some(self.rendering),
                 // The mock runs no show (ADR-0210).
                 show: None,

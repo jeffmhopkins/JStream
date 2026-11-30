@@ -2156,6 +2156,13 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::StudioSetPreview {
             scene_id: SceneId::new("scn_1"),
         },
+        // Warming a scene ahead of a switch, and letting it go (ADR-0288).
+        Action::SceneWarm {
+            scene_id: SceneId::new("scn_2"),
+        },
+        Action::SceneCool {
+            scene_id: SceneId::new("scn_2"),
+        },
         Action::StudioSetWarm {
             scenes: 2,
             gpu_mib: Some(1024),
@@ -3987,6 +3994,44 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             }],
             warm_scenes: Some(3),
             warm_gpu_mib: Some(2048),
+            warm: vec![
+                crate::WarmScene {
+                    scene_id: SceneId::new("scn_1"),
+                    by: crate::WarmBy::Preview,
+                    ready: true,
+                    cold: false,
+                },
+                crate::WarmScene {
+                    scene_id: SceneId::new("scn_panels"),
+                    by: crate::WarmBy::Request,
+                    ready: false,
+                    cold: false,
+                },
+                crate::WarmScene {
+                    scene_id: SceneId::new("scn_show_next"),
+                    by: crate::WarmBy::Upcoming,
+                    ready: true,
+                    cold: false,
+                },
+                crate::WarmScene {
+                    scene_id: SceneId::new("scn_3d"),
+                    by: crate::WarmBy::KeepWarm,
+                    ready: true,
+                    cold: false,
+                },
+                crate::WarmScene {
+                    scene_id: SceneId::new("scn_hotkeyed"),
+                    by: crate::WarmBy::Binding,
+                    ready: true,
+                    cold: false,
+                },
+                crate::WarmScene {
+                    scene_id: SceneId::new("scn_brb"),
+                    by: crate::WarmBy::Recent,
+                    ready: false,
+                    cold: true,
+                },
+            ],
             rendering: Some(crate::RenderFeatures {
                 shadows: false,
                 model_post_antialiasing: crate::PostAntialiasing::Temporal,
@@ -4014,6 +4059,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             keyframes: Vec::new(),
             warm_scenes: None,
             warm_gpu_mib: None,
+            warm: Vec::new(),
             rendering: None,
             show: Some(Box::new(crate::RunningShow {
                 show_id: crate::ShowId::new("evening"),
@@ -4037,6 +4083,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             keyframes: Vec::new(),
             warm_scenes: None,
             warm_gpu_mib: None,
+            warm: Vec::new(),
             rendering: None,
             show: Some(Box::new(crate::RunningShow {
                 show_id: crate::ShowId::new("evening"),
@@ -4060,6 +4107,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             keyframes: Vec::new(),
             warm_scenes: None,
             warm_gpu_mib: None,
+            warm: Vec::new(),
             rendering: None,
             show: None,
             overlays: Vec::new(),
@@ -4748,6 +4796,23 @@ pub(crate) fn events() -> Vec<Event> {
         client_id: ClientId::new("cli_7"),
         request_id: Some(RequestId::new("r2")),
     });
+    events.push(Event::StudioWarmChanged {
+        warm: vec![
+            crate::WarmScene {
+                scene_id: SceneId::new("scn_1"),
+                by: crate::WarmBy::Preview,
+                ready: true,
+                cold: false,
+            },
+            crate::WarmScene {
+                scene_id: SceneId::new("scn_panels"),
+                by: crate::WarmBy::Request,
+                ready: true,
+                cold: false,
+            },
+        ],
+    });
+    events.push(Event::StudioWarmChanged { warm: Vec::new() });
     events.push(Event::SceneKeyframeChanged {
         scene_id: SceneId::new("scn_panels"),
         keyframe_id: Some(SceneId::new("scn_panels_wide")),

@@ -664,6 +664,42 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Warms a scene now (ADR-0288, since 0.214), so a later `scene.switch` to it starts\nnothing and waits for no shader: its sources start and stay running, its models\nand stills stay uploaded, and it is drawn once ahead on the snapshot thread with\nwhat it draws now. It ranks right after the Preview scene and the show's upcoming\nscene, past the warm count and the GPU-byte limit (`studio.set_warm`), until it\ngoes on program, `scene.cool` names it or it is deleted. At most\n[`MAX_WARM_SCENES`] scenes are warmed this way: warming one more lets go of the\none warmed longest ago. Studio state, like `studio.set_preview`: it changes no\n`rev` and is never undone. `studio.warm_changed` follows, and again when the\nscene is ready (`studio.get`'s `warm`). Warming the program scene, or a scene\nalready warmed this way, succeeds and changes nothing; the latter draws it ahead\nagain if it changed. `not_found` for a scene not in the collection, and\n`invalid_argument` for a keyframe scene, which is warmed through its parent.",
+          "properties": {
+            "scene_id": {
+              "$ref": "#/$defs/SceneId",
+              "description": "The scene to warm."
+            },
+            "type": {
+              "const": "scene.warm",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "scene_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Lets go of a scene `scene.warm` warmed (ADR-0288, since 0.214). It stays warm only\nif something else keeps it so: Preview, `keep_warm`, a binding or the warm\ncount's recent scenes (ADR-0149). A scene `scene.warm` didn't warm succeeds and\nchanges nothing. `not_found` for a scene not in the collection.",
+          "properties": {
+            "scene_id": {
+              "$ref": "#/$defs/SceneId",
+              "description": "The scene to let go of."
+            },
+            "type": {
+              "const": "scene.cool",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "scene_id"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Sets how many scenes besides the program the studio keeps warm (0.115, ADR-0117\n§7): their sources keep running, so showing one starts nothing. The Preview scene\nis always warm, even past `scenes`; the rest are the scenes most recently on\nprogram, the most recent first. An application setting, not collection state: it\nchanges no `rev`, is never undone, emits no event, holds whatever collection is\nopen, and is kept across restarts when the engine's host names a file for it.\n`studio.get` reports it. Since 0.117 it also sets a limit on the GPU bytes the\nwarm scenes are estimated to hold (ADR-0150): the scenes are walked in order,\nand the first that would pass the limit is left cold with every scene after it.\nThe Preview scene is never left cold. Fails with `invalid_argument` on `scenes`\nabove [`MAX_WARM_SCENES`], or on `gpu_mib` above [`MAX_WARM_GPU_MIB`].",
           "properties": {
             "gpu_mib": {
@@ -8732,6 +8768,27 @@ source: crates/jstream-protocol/src/fixtures.rs
           "required": [
             "type",
             "client_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The scenes kept warm beside the program changed (ADR-0288, since 0.214): one\nbecame warm or cold, moved in their order, or became ready or stopped being\nready. It carries all of them, as `studio.get`'s `warm` reports them, so a\nclient waiting for a scene `scene.warm` warmed watches for it with `ready`.\nStudio state, so it carries no `rev`; it names no client, since what makes a\nscene ready is the engine's own work.",
+          "properties": {
+            "type": {
+              "const": "studio.warm_changed",
+              "type": "string"
+            },
+            "warm": {
+              "description": "The warm scenes, in the order they rank. Empty when none is.",
+              "items": {
+                "$ref": "#/$defs/WarmScene"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "warm"
           ],
           "type": "object"
         },
@@ -16821,6 +16878,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               },
               "type": "array"
             },
+            "warm": {
+              "description": "The scenes kept warm beside the program now (ADR-0288, since 0.214), in the\norder they rank, each with why and whether it is ready. Omitted when none is,\nand by an older server.",
+              "items": {
+                "$ref": "#/$defs/WarmScene"
+              },
+              "type": "array"
+            },
             "warm_gpu_mib": {
               "description": "The limit on the warm scenes' estimated GPU memory in MiB, 0 for none, which\n`studio.set_warm` sets (ADR-0150, since 0.117). Omitted by an older server.",
               "format": "uint32",
@@ -21394,6 +21458,68 @@ source: crates/jstream-protocol/src/fixtures.rs
         "timeline_id",
         "scene_id",
         "due_in_ms"
+      ],
+      "type": "object"
+    },
+    "WarmBy": {
+      "description": "Why the studio keeps a scene warm (ADR-0117 §7, ADR-0149, ADR-0288), in the order the\nwarm scenes rank.",
+      "oneOf": [
+        {
+          "const": "preview",
+          "description": "It is the Preview scene.",
+          "type": "string"
+        },
+        {
+          "const": "upcoming",
+          "description": "It is the scene a running show goes to next.",
+          "type": "string"
+        },
+        {
+          "const": "request",
+          "description": "`scene.warm` warmed it.",
+          "type": "string"
+        },
+        {
+          "const": "keep_warm",
+          "description": "Its `keep_warm` option is on.",
+          "type": "string"
+        },
+        {
+          "const": "binding",
+          "description": "A hotkey's or a trigger's `scene.switch` names it.",
+          "type": "string"
+        },
+        {
+          "const": "recent",
+          "description": "It was on program recently.",
+          "type": "string"
+        }
+      ]
+    },
+    "WarmScene": {
+      "description": "A scene the studio keeps warm beside the program (ADR-0288), in the order they rank.",
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/WarmBy",
+          "description": "Why it is warm."
+        },
+        "cold": {
+          "description": "Whether the GPU-byte limit (`studio.set_warm`'s `gpu_mib`, ADR-0150) leaves it\ncold: its sources rest as any cold scene's do, and it is never ready. Omitted for\n`false`.",
+          "type": "boolean"
+        },
+        "ready": {
+          "description": "Whether a switch to it now waits for nothing: every source it draws has started\n(a model has loaded, a page has been built), and it has been drawn ahead on the\nsnapshot thread with what it draws now, so its shaders are made. It turns false\nagain while a change to the scene, or to what it draws, is drawn ahead.",
+          "type": "boolean"
+        },
+        "scene_id": {
+          "$ref": "#/$defs/SceneId",
+          "description": "The scene."
+        }
+      },
+      "required": [
+        "scene_id",
+        "by",
+        "ready"
       ],
       "type": "object"
     },

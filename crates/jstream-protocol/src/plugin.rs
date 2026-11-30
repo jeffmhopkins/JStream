@@ -284,6 +284,9 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("audio.reset_loudness", N),
     // A studio edit (ADR-0069 S2): it puts a scene on preview, not on air.
     ("studio.set_preview", Class(E)),
+    // Studio edits too (ADR-0288): they ready a scene off air, as Preview does.
+    ("scene.warm", Class(E)),
+    ("scene.cool", Class(E)),
     // An application setting a person changes in Settings.
     ("studio.set_warm", N),
     ("studio.set_rendering", N),

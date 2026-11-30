@@ -83,7 +83,8 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `ItemTransform` (deprecated), `Crop`, `SourceKind`, `SceneRole`, `BlendMode` and `Blending`;
   `Action` (`output.start`, `output.stop`, `output.toggle` (0.181, ADR-0208), `output.set_key`, `output.clear_key`,
   `scene.switch` with its optional `preset_id` and `via` (0.138, with `MAX_VIA`),
-  `scene.switch_and_watch`, `studio.set_preview`,
+  `scene.switch_and_watch`, `studio.set_preview`, `scene.warm` and `scene.cool` (0.214,
+  ADR-0288, with `WarmScene` and `WarmBy` in `warm.rs`),
   `studio.set_warm` (0.115, with `MAX_WARM_SCENES` and `DEFAULT_WARM_SCENES`; its
   `gpu_mib` since 0.117, with `MAX_WARM_GPU_MIB`), `studio.set_rendering` (0.147, with
   `RenderFeatures` and `RenderFeaturesChange` in `rendering.rs`; its probe switch and
@@ -235,7 +236,8 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `camera_anchor` (since 0.127, ADR-0164, omitted while absent), and `studio.get`
   the timelines playing (`PlayingTimeline`) and since 0.88 the keyframes placed scenes
   are drawn through (`PlacedKeyframe`, ADR-0116) and since 0.115 the warm budget
-  (`warm_scenes`, with `warm_gpu_mib` since 0.117), `ItemInfo` its `transition` and `state.get` the presets, and
+  (`warm_scenes`, with `warm_gpu_mib` since 0.117) and since 0.214 the warm scenes
+  (`warm`), `ItemInfo` its `transition` and `state.get` the presets, and
   since 0.180 `state.get` the `shows` and `studio.get` the running `show` and the
   `overlays` up ([Shows](#shows)). `video.snapshot`
   returns the program mix as a PNG, and `video.frames` a frame sheet ([Frame
@@ -323,7 +325,8 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `youtube.stats`, `live.changed`, `live.ended`, `plugin.state_changed`,
   `plugin.uninstalled` (0.163),
   `gpu.device_lost`, `gpu.effect_slow` (0.102), `values.changed`, `show.changed` (with `ShowChange`, since 0.180), and `timeline.changed` (with `TimelineChange`)
-  and `timeline.cue_fired` (0.87), `scene.keyframe_changed` (0.88), and
+  and `timeline.cue_fired` (0.87), `scene.keyframe_changed` (0.88),
+  `studio.warm_changed` (0.214), and
   `collection.file_changed` (with `CollectionCause`, 0.94), `kinds.changed` (with
   `KindsCause`, 0.107), `agent.approval_requested` and `agent.approval_resolved`
   (0.108), `jtunnel.senders_changed` (0.114), `cast.devices_changed` (0.210), and `pairing.asked` (with `PairingAsk`) and
@@ -436,7 +439,13 @@ covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src
 controls and follows the source's setting for them (`camera.report_controls`, the `camera.controls`
 query, the `camera.controls_changed` and `camera.apply_controls` events, `camera.attach`'s
 `controls`, and `ParamType::RemoteCameraControls`,
-[ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md)); 0.213 because a phone or tablet can feed a `remote_camera` source over its
+[ADR-0289](../../docs/adr/0289-a-phone-cameras-controls-are-a-setting-of-its-source.md));
+0.214 because `scene.warm` warms a scene ahead of a switch and
+`scene.cool` lets it go, both bindable and timeline cues, `studio.get` lists the warm
+scenes (`warm`: each with why it is warm and whether it is `ready`) and
+`studio.warm_changed` reports each change to them
+([ADR-0288](../../docs/adr/0288-a-scene-is-warmed-on-request.md));
+0.213 because a phone or tablet can feed a `remote_camera` source over its
 protocol connection (`camera.attach`, `camera.detach`, the `camera_video` and `camera_audio`
 binary stream kinds, and `camera.keyframe` and `camera.detached`, ADR-0283); 0.212 because the 3D rendering settings carry whether the engine holds
 the textures it makes from frames compact (`compact_textures`, on by default,
@@ -2086,6 +2095,18 @@ cut), `cut_ms`, when the picture under it cuts (default 500, at most the duratio
 - `studio.set_preview {scene_id}` puts a scene on preview, studio mode's next scene.
   Like a switch it changes no `rev` and is never undone; a switch leaves preview where
   it is.
+- `scene.warm {scene_id}` (0.214,
+  [ADR-0288](../../docs/adr/0288-a-scene-is-warmed-on-request.md)) warms a scene ahead
+  of a switch to it: its sources start and stay running, its models and stills stay
+  uploaded, and it is drawn once ahead on the snapshot thread with what it draws now.
+  It ranks after Preview and the show's upcoming scene, past the warm count and the
+  GPU-byte limit, until it goes on program, `scene.cool {scene_id}` lets it go, or it is
+  deleted; at most `MAX_WARM_SCENES` are warmed this way, and one more lets go of the
+  one warmed longest ago. Studio state like `studio.set_preview`: no `rev`, never undone,
+  `studio.warm_changed` follows. Warming the program scene changes nothing, and warming
+  a warmed scene draws it ahead again. `not_found` for a missing scene,
+  `invalid_argument` on `scene_id` for a keyframe scene, warmed through its parent. Both
+  can be bound and are timeline cues; a plugin with the edit class may run them.
 - `studio.set_warm {scenes}` (0.115, [ADR-0117](../../docs/adr/0117-real-time-video-thread-model.md) §7)
   sets how many scenes besides the program the studio keeps warm, 0 to
   `MAX_WARM_SCENES` (8; `invalid_argument` on `scenes` past it), `DEFAULT_WARM_SCENES`
@@ -2322,7 +2343,12 @@ Queries read and never change `rev`. Those that read the collection state carry 
   scenes where it is placed ([Keyframe tracks](#keyframe-tracks)), ordered by scene,
   omitted while none is. Since 0.115 `warm_scenes` is the warm budget
   `studio.set_warm` sets, and since 0.117 `warm_gpu_mib` its GPU-memory limit (0 for
-  none). Since 0.147 `rendering` holds the 3D rendering switches `studio.set_rendering`
+  none). Since 0.214 `warm` lists the scenes kept warm beside the program, in their
+  order, each a `WarmScene` ([ADR-0288](../../docs/adr/0288-a-scene-is-warmed-on-request.md)):
+  its `scene_id`, `by` (`preview`, `upcoming`, `request`, `keep_warm`, `binding` or
+  `recent`), `ready` (every source it draws has settled and, with a GPU context the
+  snapshot thread shares, it has been drawn ahead with what it draws now) and `cold`
+  (the byte limit leaves it cold; omitted when false), omitted while none is. Since 0.147 `rendering` holds the 3D rendering switches `studio.set_rendering`
   sets, since 0.165 the probe switch and face-size cap, since 0.172 the screen-space
   reflection switch and steps, since 0.178 `model_resolution`, and since 0.194
   `min_model_resolution`. Since 0.180 `show` is the running show (`RunningShow`:
@@ -3088,6 +3114,12 @@ After `welcome`, the server pushes every event to every client.
   `off_script`, `ended` or `stopped`. Runtime state, so no `rev`, and never once a frame.
 - `scene.keyframe_changed {scene_id, keyframe_id?, client_id, request_id?}` (0.88) is
   described under [Keyframe tracks](#keyframe-tracks).
+- `studio.warm_changed {warm}` (0.214,
+  [ADR-0288](../../docs/adr/0288-a-scene-is-warmed-on-request.md)) carries every warm
+  scene, as `studio.get`'s `warm` lists them, whenever one became warm or cold, moved
+  in the order, or became ready or stopped being so: a client that warmed a scene waits
+  for it with `ready`. Studio state, so no `rev`; it names no client, since what makes a
+  scene ready is the engine's own work. Never once a frame.
 - `kinds.changed {cause}` (0.107, #1328) says the kinds `kind.list` and `kind.describe`
   answer changed without an edit. `cause` is `clap_scan` (a CLAP scan found a new
   effect, or one described differently; a rescan that finds the same ones sends
@@ -3173,7 +3205,8 @@ the engine. This crate holds the wire half; the host is `jstream-plugin-wasm`.
   `edit` (scene, item, source, filter, transition, bus, send, canvas, hotkey, binding, channel and studio
   edits, among them a scene's folder, metadata and transitions, a source's metadata, a
   hotkey binding's labels (ADR-0133), an
-  item's transition settings, the `transition.*` presets and `studio.set_preview`, the
+  item's transition settings, the `transition.*` presets and `studio.set_preview`,
+  `scene.warm` and `scene.cool` (ADR-0288, which ready a scene off air as Preview does), the
   `source.mute` and `bus.mute` actions (ADR-0207, as `source.set_audio` and
   `bus.set_fader`),
   a camera's motion and follow camera, the group it rides with (ADR-0164), a scene's PTZ shots (ADR-0146), `live.set` and `live.cancel`, and `undo`/`redo` on
@@ -3766,9 +3799,10 @@ Since 0.87 a scene holds timelines
   It only organises the scene's rows.
 - **Cue actions** are a closed set (`Action::cue_problem`): `scene.switch`,
   `scene.set_keyframe` (since 0.88, [Keyframe tracks](#keyframe-tracks)), `item.show`, `item.hide`, `item.toggle`, `item.trigger_motion`, `values.set`,
-  `source.restart`, `timeline.play`, `timeline.stop` and `timeline.seek`, and since 0.169
-  `channel.set_value`, `channel.switch` and `channel.nudge`. None is an
-  edit, so playing a timeline adds nothing to an undo history.
+  `source.restart`, `timeline.play`, `timeline.stop` and `timeline.seek`, since 0.169
+  `channel.set_value`, `channel.switch` and `channel.nudge`, and since 0.214
+  `scene.warm` and `scene.cool` (one state per scene, "warmth of" it, for a seek). None
+  is an edit, so playing a timeline adds nothing to an undo history.
 - **Lanes** (since 0.170, [ADR-0184](../../docs/adr/0184-sequences-lanes-and-triggers.md)):
   a timeline with `lanes` is a sequence. Each `TimelineLane` moves one channel
   (`target: {channel}`) through `points` (`LanePoint {at_ms, value, curve}`, at most 256,

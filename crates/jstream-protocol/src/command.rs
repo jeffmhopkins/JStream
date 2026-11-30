@@ -1919,6 +1919,33 @@ pub enum Action {
         /// The scene to put on preview.
         scene_id: SceneId,
     },
+    /// Warms a scene now (ADR-0288, since 0.214), so a later `scene.switch` to it starts
+    /// nothing and waits for no shader: its sources start and stay running, its models
+    /// and stills stay uploaded, and it is drawn once ahead on the snapshot thread with
+    /// what it draws now. It ranks right after the Preview scene and the show's upcoming
+    /// scene, past the warm count and the GPU-byte limit (`studio.set_warm`), until it
+    /// goes on program, `scene.cool` names it or it is deleted. At most
+    /// [`MAX_WARM_SCENES`] scenes are warmed this way: warming one more lets go of the
+    /// one warmed longest ago. Studio state, like `studio.set_preview`: it changes no
+    /// `rev` and is never undone. `studio.warm_changed` follows, and again when the
+    /// scene is ready (`studio.get`'s `warm`). Warming the program scene, or a scene
+    /// already warmed this way, succeeds and changes nothing; the latter draws it ahead
+    /// again if it changed. `not_found` for a scene not in the collection, and
+    /// `invalid_argument` for a keyframe scene, which is warmed through its parent.
+    #[serde(rename = "scene.warm")]
+    SceneWarm {
+        /// The scene to warm.
+        scene_id: SceneId,
+    },
+    /// Lets go of a scene `scene.warm` warmed (ADR-0288, since 0.214). It stays warm only
+    /// if something else keeps it so: Preview, `keep_warm`, a binding or the warm
+    /// count's recent scenes (ADR-0149). A scene `scene.warm` didn't warm succeeds and
+    /// changes nothing. `not_found` for a scene not in the collection.
+    #[serde(rename = "scene.cool")]
+    SceneCool {
+        /// The scene to let go of.
+        scene_id: SceneId,
+    },
     /// Sets how many scenes besides the program the studio keeps warm (0.115, ADR-0117
     /// §7): their sources keep running, so showing one starts nothing. The Preview scene
     /// is always warm, even past `scenes`; the rest are the scenes most recently on
@@ -2794,6 +2821,8 @@ impl Action {
             Action::AgentForget { .. } => "agent.forget",
             Action::UiSettingsSet { .. } => "ui_settings.set",
             Action::StudioSetPreview { .. } => "studio.set_preview",
+            Action::SceneWarm { .. } => "scene.warm",
+            Action::SceneCool { .. } => "scene.cool",
             Action::StudioSetWarm { .. } => "studio.set_warm",
             Action::StudioSetRendering { .. } => "studio.set_rendering",
             Action::ItemShow { .. } => "item.show",
@@ -2885,6 +2914,8 @@ impl Action {
                 named
             }
             Action::StudioSetPreview { scene_id }
+            | Action::SceneWarm { scene_id }
+            | Action::SceneCool { scene_id }
             | Action::SceneZoomCamera { scene_id, .. }
             | Action::SceneDriveCamera { scene_id, .. }
             | Action::SceneAimCamera { scene_id, .. } => {
@@ -3132,6 +3163,8 @@ impl Action {
             | Action::AudioResetLoudness {}
             | Action::SceneSwitch { .. }
             | Action::StudioSetPreview { .. }
+            | Action::SceneWarm { .. }
+            | Action::SceneCool { .. }
             | Action::ItemShow { .. }
             | Action::ItemHide { .. }
             | Action::ItemToggle { .. }
@@ -3247,6 +3280,8 @@ impl Action {
             | Action::SceneSwitch { .. }
             | Action::SceneSwitchAndWatch { .. }
             | Action::StudioSetPreview { .. }
+            | Action::SceneWarm { .. }
+            | Action::SceneCool { .. }
             | Action::ItemShow { .. }
             | Action::ItemHide { .. }
             | Action::ItemToggle { .. }
@@ -3294,9 +3329,9 @@ impl Action {
     /// reason, or `None` if it can (ADR-0099 decision 4, ADR-0115). A cue runs one of a
     /// closed set: `scene.switch`, `scene.set_keyframe` (ADR-0116), `item.show`,
     /// `item.hide`, `item.toggle`, `item.trigger_motion`, `values.set`,
-    /// `source.restart`, `timeline.play`, `timeline.stop` and `timeline.seek`, and
-    /// since 0.169 `channel.set_value`, `channel.switch` and `channel.nudge`
-    /// (ADR-0183). Each is an action a hotkey can run too, and none is an edit, so
+    /// `source.restart`, `timeline.play`, `timeline.stop` and `timeline.seek`, since
+    /// 0.169 `channel.set_value`, `channel.switch` and `channel.nudge` (ADR-0183), and
+    /// since 0.214 `scene.warm` and `scene.cool` (ADR-0288). Each is an action a hotkey can run too, and none is an edit, so
     /// playing a timeline adds nothing to an undo history. The `values.set` checks are
     /// `bind_problem`'s and the channel ones `channel_problem`'s.
     pub fn cue_problem(&self) -> Option<(&'static str, &'static str)> {
@@ -3327,7 +3362,9 @@ impl Action {
             | Action::ItemTriggerMotion { .. }
             | Action::SourceRestart { .. }
             | Action::TimelineStop { .. }
-            | Action::TimelineSeek { .. } => None,
+            | Action::TimelineSeek { .. }
+            | Action::SceneWarm { .. }
+            | Action::SceneCool { .. } => None,
             Action::TimelinePlay { .. } => self.play_problem(),
             Action::ValuesSet { .. } => self.bind_problem(),
             Action::ChannelSetValue { .. }
@@ -3335,10 +3372,10 @@ impl Action {
             | Action::ChannelNudge { .. } => self.channel_problem(),
             _ => Some((
                 "type",
-                "a cue runs scene.switch, scene.set_keyframe, item.show, item.hide, \
-                 item.toggle, item.trigger_motion, values.set, source.restart, timeline.play, \
-                 timeline.stop, timeline.seek, channel.set_value, channel.switch or \
-                 channel.nudge",
+                "a cue runs scene.switch, scene.set_keyframe, scene.warm, scene.cool, \
+                 item.show, item.hide, item.toggle, item.trigger_motion, values.set, \
+                 source.restart, timeline.play, timeline.stop, timeline.seek, \
+                 channel.set_value, channel.switch or channel.nudge",
             )),
         }
     }
@@ -3346,8 +3383,8 @@ impl Action {
     /// What a cue running this action sets, for `timeline.seek`, or `None` for an
     /// event: seeking runs only the last cue before the seek for each key (ADR-0099
     /// decision 4). The program scene, the keyframe one scene's placements draw through,
-    /// one placement's visibility (an item in the scene a show or hide names), and one
-    /// shared value are states; a toggle, a fired motion,
+    /// one placement's visibility (an item in the scene a show or hide names), one
+    /// shared value and whether `scene.warm` warms a scene are states; a toggle, a fired motion,
     /// a restart and a timeline's play, stop or seek are events.
     pub fn cue_state(&self) -> Option<String> {
         match self {
@@ -3360,6 +3397,9 @@ impl Action {
                 ))
             }
             Action::ValuesSet { name, .. } => Some(format!("value {name}")),
+            Action::SceneWarm { scene_id } | Action::SceneCool { scene_id } => {
+                Some(format!("warmth of {scene_id}"))
+            }
             Action::ChannelSetValue { channel_id, .. } => Some(format!("channel {channel_id}")),
             Action::ChannelSwitch {
                 channel_id,
