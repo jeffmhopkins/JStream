@@ -8685,9 +8685,10 @@ fn render_models<'a>(
         .set(chains.scene_model_draws.get() + shared.len() as u64);
     // A scene whose chain reads its surface buffer has the pass write it as it shades
     // (ADR-0170 decision 4, ADR-0263): each opaque item that reflects the scene, whose
-    // surface the buffer then holds without drawing it again.
-    let surface = pass
-        .surface
+    // surface the buffer then holds without drawing it again. A pass drawn at more than
+    // one sample doesn't (ADR-0286): its models' surfaces are drawn after it, single
+    // sampled, in one batch, which costs less than resolving three multisampled layers.
+    let surface = (pass.surface && compositor.shared_pass_samples() <= 1)
         .then(|| {
             let [Some(a), Some(b), Some(c)] = surface_keys(&pass.scene).map(|key| cache.get(&key))
             else {
@@ -11544,6 +11545,30 @@ fn draw_surface(
     } else {
         compositor.clear_surface(targets)?;
     }
+    // Their draws are one batch, its merges each submitted in their place (ADR-0286).
+    compositor.begin_model_surfaces();
+    let drawn = draw_surface_models(
+        compositor,
+        (cache, chains),
+        (shot, pass),
+        (at, camera),
+        (lights, live),
+        (models, targets),
+    );
+    compositor.end_model_surfaces();
+    drawn.map(|()| Some(keys))
+}
+
+/// Draws `models` into `targets`, `pass`'s surface buffer, for [`draw_surface`]: each
+/// one's surface drawn with its layer this frame merged, any other drawn again.
+fn draw_surface_models(
+    compositor: &mut Compositor,
+    (cache, chains): (&ResourceCache<GpuKey>, &Chains),
+    (shot, pass): (&Shot, &Pass),
+    (at, camera): (MediaTime, SceneCamera),
+    (lights, live): (&[jstream_render::SceneLight], &LiveParams),
+    (models, targets): (Vec<DepthModel<'_>>, [&jstream_render::Image; 3]),
+) -> Result<(), RenderError> {
     for drawn in models {
         // Its surface drawn with its layer this frame, merged; else drawn again here.
         let (scene, item) = drawn.item;
@@ -11607,7 +11632,7 @@ fn draw_surface(
             targets,
         )?;
     }
-    Ok(Some(keys))
+    Ok(())
 }
 
 /// The models `pass` shows that write a view depth at `at`, each with what it shows and

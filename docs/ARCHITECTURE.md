@@ -1492,7 +1492,10 @@ carries its view depth
 ([ADR-0107](adr/0107-3d-models.md) decision 7) and the composite tests that layer, with the
 half-opacity limit [ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md) records.
 A model that reflects its scene shares as well: when the scene's screen-space reflections
-read a surface buffer, the shared pass writes it as it shades. The shared pass draws at the
+read a surface buffer, the shared pass writes it as it shades when it draws one sample;
+drawn at more, it leaves the buffer to the reflecting models' surfaces, drawn after it,
+single-sampled, in one batch
+([ADR-0286](adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). The shared pass draws at the
 models' anti-aliasing samples and resolves once after its last model, its depth into the
 single-sample scene depth the cards test. With temporal anti-aliasing on, it draws one
 sample moved by a sub-pixel offset each frame instead, its prepass writes each model's

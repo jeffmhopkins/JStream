@@ -957,6 +957,16 @@ impl Compositor {
         self.models.samples()
     }
 
+    /// The samples [`Self::draw_shared_models_over`] draws with: the models' (ADR-0264),
+    /// or one under the temporal pass (ADR-0284).
+    pub fn shared_pass_samples(&self) -> u32 {
+        if self.models.post_antialiasing().is_temporal() {
+            1
+        } else {
+            self.models.samples()
+        }
+    }
+
     /// How long the last [`Self::render`] spent waiting for its readback: the GPU
     /// finishing the frame and the copy to the CPU. Zero for a render with no readback.
     /// A profile counts it apart from the composite it follows (ADR-0103).
@@ -1302,7 +1312,22 @@ impl Compositor {
     /// three aren't one size.
     pub fn clear_surface(&mut self, targets: [&Image; 3]) -> Result<(), RenderError> {
         let errors = self.errors();
+        self.models.flush_batch(&self.gpu);
         errors.close(self.models.clear_surface(&self.gpu, &self.owner, targets))
+    }
+
+    /// Opens a batch of surface draws (ADR-0286): the [`Self::draw_model_surface`] calls
+    /// until [`Self::end_model_surfaces`] are recorded into one command buffer and
+    /// submitted together, in their order. Clearing, seeding or merging a surface
+    /// submits what the batch holds first, so it still runs in its place.
+    pub fn begin_model_surfaces(&mut self) {
+        self.models.begin_batch(&self.gpu);
+    }
+
+    /// Submits the surface draws since [`Self::begin_model_surfaces`] and closes the
+    /// batch.
+    pub fn end_model_surfaces(&mut self) {
+        self.models.end_batch(&self.gpu);
     }
 
     /// Draws what a screen-space reflection reads of `draw`'s model (ADR-0170 decision
@@ -1529,6 +1554,7 @@ impl Compositor {
     /// As for [`Self::clear_surface`].
     pub fn seed_surface(&mut self, targets: [&Image; 3]) -> Result<(), RenderError> {
         let errors = self.errors();
+        self.models.flush_batch(&self.gpu);
         errors.close(self.models.seed_surface(&self.gpu, &self.owner, targets))
     }
 
@@ -1960,6 +1986,7 @@ impl Compositor {
         targets: [&Image; 3],
     ) -> Result<(), RenderError> {
         let errors = self.errors();
+        self.models.flush_batch(&self.gpu);
         errors.close(
             self.models
                 .merge_surface(&self.gpu, &self.owner, layers, targets),
