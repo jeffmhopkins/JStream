@@ -665,3 +665,205 @@ fn the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit() {
         "a deleted scene is upcoming no more"
     );
 }
+
+/// The warm scenes `studio.get` reports (ADR-0288), as (scene, why, ready).
+fn warm_report(control: &dyn Control) -> Vec<(String, jstream_protocol::WarmBy, bool)> {
+    match super::query(control, Query::StudioGet) {
+        Ok(QueryResult::StudioGet { warm, .. }) => warm
+            .into_iter()
+            .map(|scene| (scene.scene_id.as_str().to_owned(), scene.by, scene.ready))
+            .collect(),
+        other => panic!("studio.get answered {other:?}"),
+    }
+}
+
+/// `scene.warm` (ADR-0288) keeps a scene warm past the count and the GPU limit until it
+/// goes on program or `scene.cool` lets it go, reports it with why and once it is ready,
+/// and sends `studio.warm_changed` for each change. Without a GPU context to share
+/// there is nothing to draw ahead, so a scene is ready once its sources have settled.
+#[test]
+fn a_warmed_scene_is_warm_past_both_limits_until_it_goes_on_program() {
+    use jstream_protocol::{Event, WarmBy};
+    let engine = Engine::new().with_cpu_compositor();
+    let hub = engine.render_hub();
+    let control = connected(&engine);
+    let scenes = vec![
+        create("main"),
+        create("b"),
+        create("c"),
+        screen(),
+        add("b", "shown", "screen"),
+    ];
+    batch(&control, edits(scenes)).expect("scenes");
+    assert!(engine.settle_sources(), "the capture sources were built");
+    act(
+        &control,
+        Action::StudioSetWarm {
+            scenes: 0,
+            gpu_mib: Some(4),
+        },
+    );
+    assert_eq!(hub.load_warm().len(), 0, "b is neither preview nor shown");
+    assert!(
+        warm_report(&control).is_empty(),
+        "main is preview and program"
+    );
+
+    let mut events = control.events();
+    act(
+        &control,
+        Action::SceneWarm {
+            scene_id: SceneId::new("b"),
+        },
+    );
+    assert_eq!(hub.load_warm().len(), 1, "warmed, b is warm past both");
+    assert_eq!(
+        warm_report(&control),
+        [("b".to_owned(), WarmBy::Request, true)]
+    );
+    let changes: Vec<_> = super::drain(&mut events)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::StudioWarmChanged { warm } => Some(warm),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changes.len(), 1, "one change: b warm and ready");
+    assert!(changes[0][0].ready);
+
+    // Warming it again, or the program scene, changes nothing.
+    act(
+        &control,
+        Action::SceneWarm {
+            scene_id: SceneId::new("b"),
+        },
+    );
+    act(
+        &control,
+        Action::SceneWarm {
+            scene_id: SceneId::new("main"),
+        },
+    );
+    assert_eq!(warm_report(&control).len(), 1);
+    assert!(
+        !super::drain(&mut events)
+            .iter()
+            .any(|event| matches!(event, Event::StudioWarmChanged { .. })),
+        "nothing changed"
+    );
+
+    // On program, its request ends; leaving it, it is recent, which the count of 0
+    // leaves cold.
+    switch(&control, "b");
+    assert_eq!(
+        warm_report(&control),
+        [("main".to_owned(), WarmBy::Preview, true)],
+        "b is the program, and main is Preview"
+    );
+    switch(&control, "main");
+    assert!(warm_report(&control).is_empty(), "b's request ended");
+
+    act(
+        &control,
+        Action::SceneWarm {
+            scene_id: SceneId::new("c"),
+        },
+    );
+    assert_eq!(warm_report(&control).len(), 1);
+    act(
+        &control,
+        Action::SceneCool {
+            scene_id: SceneId::new("c"),
+        },
+    );
+    assert!(warm_report(&control).is_empty(), "cooled");
+    // Cooling a scene not warmed changes nothing.
+    act(
+        &control,
+        Action::SceneCool {
+            scene_id: SceneId::new("c"),
+        },
+    );
+
+    for action in [
+        Action::SceneWarm {
+            scene_id: SceneId::new("ghost"),
+        },
+        Action::SceneCool {
+            scene_id: SceneId::new("ghost"),
+        },
+    ] {
+        let refused = block_on(control.call(Call::Action { action })).expect_err("no ghost");
+        assert!(
+            matches!(refused.protocol(), Some(ProtocolError::NotFound { .. })),
+            "{refused:?}"
+        );
+    }
+
+    // A deleted scene's request goes with it.
+    act(
+        &control,
+        Action::SceneWarm {
+            scene_id: SceneId::new("c"),
+        },
+    );
+    batch(
+        &control,
+        edits(vec![Edit::SceneDelete {
+            scene_id: SceneId::new("c"),
+        }]),
+    )
+    .expect("deleted");
+    assert!(warm_report(&control).is_empty());
+}
+
+/// A keyframe scene is warmed through its parent, so `scene.warm` refuses it; warming
+/// one more than the most lets go of the one warmed longest ago.
+#[test]
+fn warming_refuses_a_keyframe_and_keeps_the_most_recent_requests() {
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    let mut scenes = vec![create("main")];
+    let names: Vec<String> = (0..=MAX_WARM_SCENES).map(|n| format!("s{n}")).collect();
+    scenes.extend(names.iter().map(|name| create(name)));
+    scenes.push(Edit::SceneCreateVariant {
+        scene_id: SceneId::new("s0_wide"),
+        variant_of: SceneId::new("s0"),
+        name: "Wide".into(),
+    });
+    batch(&control, edits(scenes)).expect("scenes");
+
+    let refused = block_on(control.call(Call::Action {
+        action: Action::SceneWarm {
+            scene_id: SceneId::new("s0_wide"),
+        },
+    }))
+    .expect_err("a keyframe scene");
+    assert!(
+        matches!(
+            refused.protocol(),
+            Some(ProtocolError::InvalidArgument { field, .. }) if field == "scene_id"
+        ),
+        "{refused:?}"
+    );
+
+    for name in &names {
+        act(
+            &control,
+            Action::SceneWarm {
+                scene_id: SceneId::new(name),
+            },
+        );
+    }
+    let warm: Vec<String> = warm_report(&control)
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    assert_eq!(warm.len(), MAX_WARM_SCENES as usize);
+    assert_eq!(
+        warm.first().map(String::as_str),
+        Some("s1"),
+        "s0 was let go"
+    );
+    assert_eq!(warm.last(), names.last());
+}

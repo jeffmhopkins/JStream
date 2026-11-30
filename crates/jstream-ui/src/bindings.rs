@@ -169,6 +169,8 @@ pub fn describe(action: &Action, c: &Collection) -> String {
     match action {
         Action::SceneSwitch { scene_id, .. } => format!("Switch to {}", scene(scene_id)),
         Action::StudioSetPreview { scene_id } => format!("Preview {}", scene(scene_id)),
+        Action::SceneWarm { scene_id } => format!("Warm {}", scene(scene_id)),
+        Action::SceneCool { scene_id } => format!("Stop warming {}", scene(scene_id)),
         Action::OutputStart { output_id } => format!("Start {}", output(output_id)),
         Action::OutputStop { output_id } => format!("Stop {}", output(output_id)),
         Action::OutputToggle { output_id } => format!("Start or stop {}", output(output_id)),
@@ -337,6 +339,10 @@ pub enum Pick {
     SceneSwitch,
     /// A scene to preview.
     ScenePreview,
+    /// A scene warmed ahead of a switch (ADR-0288).
+    SceneWarm,
+    /// A warmed scene let go of.
+    SceneCool,
     /// An item shown or hidden in turn.
     ItemToggle,
     /// An item shown.
@@ -414,7 +420,7 @@ pub enum Needs {
 
 impl Pick {
     /// Every pick, grouped as the picker lists them.
-    pub const ALL: [Pick; 30] = [
+    pub const ALL: [Pick; 32] = [
         Pick::GoLive,
         Pick::Record,
         Pick::OutputToggle,
@@ -422,6 +428,8 @@ impl Pick {
         Pick::OutputStop,
         Pick::SceneSwitch,
         Pick::ScenePreview,
+        Pick::SceneWarm,
+        Pick::SceneCool,
         Pick::ItemToggle,
         Pick::ItemShow,
         Pick::ItemHide,
@@ -455,7 +463,7 @@ impl Pick {
             | Pick::OutputToggle
             | Pick::OutputStart
             | Pick::OutputStop => "Go live and record",
-            Pick::SceneSwitch | Pick::ScenePreview => "Scenes",
+            Pick::SceneSwitch | Pick::ScenePreview | Pick::SceneWarm | Pick::SceneCool => "Scenes",
             Pick::ItemToggle | Pick::ItemShow | Pick::ItemHide => "Items",
             Pick::ChannelToggle
             | Pick::ChannelOn
@@ -486,6 +494,8 @@ impl Pick {
             Pick::OutputStop => "Stop an output",
             Pick::SceneSwitch => "Switch to a scene",
             Pick::ScenePreview => "Preview a scene",
+            Pick::SceneWarm => "Warm a scene",
+            Pick::SceneCool => "Stop warming a scene",
             Pick::ItemToggle => "Show or hide an item",
             Pick::ItemShow => "Show an item",
             Pick::ItemHide => "Hide an item",
@@ -522,6 +532,8 @@ impl Pick {
             Pick::OutputStop => "output_stop",
             Pick::SceneSwitch => "scene_switch",
             Pick::ScenePreview => "scene_preview",
+            Pick::SceneWarm => "scene_warm",
+            Pick::SceneCool => "scene_cool",
             Pick::ItemToggle => "item_toggle",
             Pick::ItemShow => "item_show",
             Pick::ItemHide => "item_hide",
@@ -569,7 +581,9 @@ impl Pick {
             Pick::ShowGoToNumber => Needs::BookmarkNumber,
             Pick::OverlayToggle | Pick::OverlayShow | Pick::OverlayHide => Needs::Scene,
             Pick::OutputToggle | Pick::OutputStart | Pick::OutputStop => Needs::Output,
-            Pick::SceneSwitch | Pick::ScenePreview => Needs::Scene,
+            Pick::SceneSwitch | Pick::ScenePreview | Pick::SceneWarm | Pick::SceneCool => {
+                Needs::Scene
+            }
             Pick::ItemToggle | Pick::ItemShow | Pick::ItemHide => Needs::Item,
             Pick::ChannelToggle | Pick::ChannelOn | Pick::ChannelOff => Needs::Channel,
             Pick::ChannelSet | Pick::ChannelNudge => Needs::ChannelAmount,
@@ -604,6 +618,12 @@ impl Pick {
             }),
             Pick::SceneSwitch => one(crate::hotkeys::switch_to(&SceneId::new(target))),
             Pick::ScenePreview => one(Action::StudioSetPreview {
+                scene_id: SceneId::new(target),
+            }),
+            Pick::SceneWarm => one(Action::SceneWarm {
+                scene_id: SceneId::new(target),
+            }),
+            Pick::SceneCool => one(Action::SceneCool {
                 scene_id: SceneId::new(target),
             }),
             Pick::ItemToggle => one(Action::ItemToggle {

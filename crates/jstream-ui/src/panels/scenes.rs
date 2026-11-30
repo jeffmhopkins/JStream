@@ -139,6 +139,27 @@ impl Node {
 /// The rows a row moves among (ADR-0222): `Some(None)` for the scene list, or
 /// `Some(Some(scene))` for what sits under `scene`: its folders, keyframes and
 /// sequences. `None` for a row naming nothing.
+/// A warmed scene's badge in the list (ADR-0288), and its tooltip: whether a switch to
+/// it waits for nothing yet.
+fn warm_badge(ready: bool, cold: bool) -> (&'static str, &'static str) {
+    if cold {
+        (
+            "cold",
+            "The warm scenes' GPU limit leaves this scene cold (Settings › General)",
+        )
+    } else if ready {
+        (
+            "ready",
+            "Warm: a switch to this scene starts nothing and waits for no shader",
+        )
+    } else {
+        (
+            "warming",
+            "Warming: its sources are starting and it is being drawn ahead",
+        )
+    }
+}
+
 fn space_of(collection: &Collection, node: &Node) -> Option<Option<SceneId>> {
     match node {
         Node::Scene(id) => Some(collection.scene(id)?.variant_of.clone()),
@@ -937,6 +958,28 @@ pub fn Scenes() -> impl IntoView {
             let id = scene_id.clone();
             Memo::new(move |_| studio.program.with(|p| p.as_ref() == Some(&id)))
         };
+        // A scene warmed on purpose, by "Warm now" or "Keep warm", and in studio mode
+        // the Preview scene, which the engine always keeps warm (ADR-0288), shows
+        // whether a switch to it is ready.
+        let warmth = {
+            let id = scene_id.clone();
+            Memo::new(move |_| {
+                let studio_mode = studio.studio_mode.get();
+                studio.warm.with(|warm| {
+                    warm.iter()
+                        .find(|w| {
+                            w.scene_id == id
+                                && match w.by {
+                                    jstream_control::protocol::WarmBy::Request
+                                    | jstream_control::protocol::WarmBy::KeepWarm => true,
+                                    jstream_control::protocol::WarmBy::Preview => studio_mode,
+                                    _ => false,
+                                }
+                        })
+                        .map(|w| warm_badge(w.ready, w.cold))
+                })
+            })
+        };
         let is_renaming = {
             let key = key.clone();
             move || renaming.with(|r| r.as_deref() == Some(key.as_str()))
@@ -1200,6 +1243,39 @@ pub fn Scenes() -> impl IntoView {
                     .checked(on)
                     .disabled_if(keyframe)
                 };
+                // "Warm now" (ADR-0288): ready it for the next switch without keeping it
+                // warm for good; once warmed, "Stop warming" lets it go.
+                let warm_now = {
+                    let id = id.clone();
+                    let requested = studio.warm.with_untracked(|warm| {
+                        warm.iter().any(|w| {
+                            w.scene_id == id && w.by == jstream_control::protocol::WarmBy::Request
+                        })
+                    });
+                    let on_program = studio.program.get_untracked().as_ref() == Some(&id);
+                    let keyframe = studio.collection.with_untracked(|c| {
+                        c.as_ref()
+                            .and_then(|c| c.scene(&id))
+                            .is_none_or(|s| s.variant_of.is_some())
+                    });
+                    let label = if requested {
+                        "Stop warming"
+                    } else {
+                        "Warm now"
+                    };
+                    Entry::item(label, move || {
+                        if let Some(s) = session.get() {
+                            let scene_id = id.clone();
+                            let action = if requested {
+                                Action::SceneCool { scene_id }
+                            } else {
+                                Action::SceneWarm { scene_id }
+                            };
+                            studio.act(&s, action);
+                        }
+                    })
+                    .disabled_if(keyframe || on_program)
+                };
                 let copy_id = id.clone();
                 menus.open(
                     &event,
@@ -1248,6 +1324,7 @@ pub fn Scenes() -> impl IntoView {
                         ),
                         multiview,
                         keep_warm,
+                        warm_now,
                         Entry::Sep,
                         Entry::item("New scene", move || new_scene(scene_folder.clone())),
                         Entry::item("New keyframe", move || {
@@ -1377,6 +1454,17 @@ pub fn Scenes() -> impl IntoView {
                                 <Show when=move || on_program.get()>
                                     <span class="tree-badge">"program"</span>
                                 </Show>
+                                {move || {
+                                    warmth
+                                        .get()
+                                        .map(|(text, title)| {
+                                            view! {
+                                                <span class="tree-badge warm-badge" title=title>
+                                                    {text}
+                                                </span>
+                                            }
+                                        })
+                                }}
                             </button>
                         }
                     }

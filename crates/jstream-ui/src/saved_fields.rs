@@ -35,8 +35,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
          [preview.show] \
          [preview.subscribe] [preview.unsubscribe] [privacy.set] [ptz.aim] \
          [ptz.drive] [ptz.focus] [ptz.home] [ptz.recall] [ptz.store] \
-         [scene.aim_camera] [scene.drive_camera] [scene.set_keyframe] \
-         [scene.switch] [scene.switch_and_watch] [scene.zoom_camera] [show.arm] \
+         [scene.aim_camera] [scene.cool] [scene.drive_camera] [scene.set_keyframe] \
+         [scene.switch] [scene.switch_and_watch] [scene.warm] [scene.zoom_camera] [show.arm] \
          [show.back] [show.continue] [show.go_to] [show.go_to_number] \
          [show.pause] [show.play] [show.seek] [show.skip] [show.stop] \
          [source.mute] [source.restart] [source.seek] [studio.set_preview] \

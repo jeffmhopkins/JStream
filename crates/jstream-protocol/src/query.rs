@@ -792,6 +792,11 @@ pub enum QueryResult {
         /// `studio.set_warm` sets (ADR-0150, since 0.117). Omitted by an older server.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warm_gpu_mib: Option<u32>,
+        /// The scenes kept warm beside the program now (ADR-0288, since 0.214), in the
+        /// order they rank, each with why and whether it is ready. Omitted when none is,
+        /// and by an older server.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        warm: Vec<crate::WarmScene>,
         /// The 3D rendering switches, which `studio.set_rendering` sets (ADR-0170
         /// decision 1, since 0.147). Omitted by an older server, which draws every effect.
         #[serde(default, skip_serializing_if = "Option::is_none")]
