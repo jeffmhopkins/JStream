@@ -625,8 +625,12 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    target can't show is left out of every step (`model::off_target`): the box of its
    bounds' corners, projected as its draw projects them, lies wholly off the target, or
    every corner is at or behind the viewer. A 2D placement or a rigged model is always
-   drawn, and with every model left out one empty step still clears what the first step
-   would have (`a_model_off_the_target_is_told`,
+   drawn, and with every model left out one empty step, on a model left out, still
+   clears what the first step would have. A model left out records no size its live
+   textures are needed at on that target
+   ([ADR-0249](../../docs/adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)),
+   so its first frame back may draw a picture sized for a smaller need
+   (`a_model_off_the_target_is_told`,
    `the_shared_pass_leaves_out_a_model_off_its_target`). The layer
    then names no content box (`Image::mark_everywhere`): the models can cover any texel,
    so a filter reads the whole picture rather than the cards drawn over them. A model that
