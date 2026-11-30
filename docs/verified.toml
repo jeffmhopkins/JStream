@@ -3510,10 +3510,10 @@ stamp = { hash = "b3:f372f4393411319f", by = "agent:claude", note = "New crate: 
 stamp = { hash = "b3:70b18ef3f311952a", by = "agent:claude", note = "wire gains PacketType::Names, MOD_SLOTS, MAX_MOD_NAME, is_mod_name and write_names, and the layout test; README lists them" }
 
 ["CRATE-jstream-mcp#design"."body"]
-stamp = { hash = "b3:b9fd396889f9e9ae", by = "agent:claude", note = "Files that fail to load now says a web page's load isn't waited for (a browser url is no asset reference, and a page takes as long as its server does), and that the instructions tell the agent to read source.sizes for a page that didn't load or a video that stopped decoding; checked against server.rs instructions() and file_sources, which only waits on asset references." }
+stamp = { hash = "b3:1f64bd5a7f701b63", by = "agent:claude-cast", note = "Re-read design: added cast to the noun list and a sentence that the cast tool marks remote_name and remote_model as device text and says a read may start a scan, with its test." }
 
 ["CRATE-jstream-mcp#design"."dep:docs/ARCHITECTURE.md#mcp"]
-stamp = { hash = "b3:da520c64641953f5", by = "agent:claude", note = "Files that fail to load now says a web page's load isn't waited for (a browser url is no asset reference, and a page takes as long as its server does), and that the instructions tell the agent to read source.sizes for a page that didn't load or a video that stopped decoding; checked against server.rs instructions() and file_sources, which only waits on asset references." }
+stamp = { hash = "b3:4d156a3cb1f7390c", by = "agent:claude-cast", note = "Re-read design: added cast to the noun list and a sentence that the cast tool marks remote_name and remote_model as device text and says a read may start a scan, with its test." }
 
 ["CRATE-jstream-mcp#design"."dep:docs/adr/0006-mcp-full-access.md"]
 stamp = { hash = "b3:fbe7c61707faa7bd" }
@@ -3549,10 +3549,10 @@ stamp = { hash = "b3:c1e495bf49ce43fe", by = "agent:claude", note = "Files that 
 stamp = { hash = "b3:c8ffb4cb6fdf8595" }
 
 ["CRATE-jstream-mcp#design"."file:crates/jstream-mcp/src/tests.rs"]
-stamp = { hash = "b3:d8c3c00810d4c99d", by = "agent:claude", note = "Added the filter_files paragraph: waits on filter.assets until loaded or failed, filter_loads with path and error or still_loading; checked against server.rs and its test | kept from the merged side: Added Files that fail to load: file_sources, the 3 s wait re-reading source.sizes, source_loads entries, not isError, and the warn log." }
+stamp = { hash = "b3:1f0af84c9d42ec80", by = "agent:claude-cast", note = "Re-read design: added cast to the noun list and a sentence that the cast tool marks remote_name and remote_model as device text and says a read may start a scan, with its test." }
 
 ["CRATE-jstream-mcp#design"."file:crates/jstream-mcp/src/tools.rs"]
-stamp = { hash = "b3:bfa973e45abbebf9", by = "agent:claude-audio-picker", note = "Re-read the untrusted-name paragraph: an audio device's name is a device's name set by its driver, already covered; the capture tool text now names the audio device targets" }
+stamp = { hash = "b3:7ef4d7ce4e8451b6", by = "agent:claude-cast", note = "Re-read design: added cast to the noun list and a sentence that the cast tool marks remote_name and remote_model as device text and says a read may start a scan, with its test." }
 
 ["CRATE-jstream-mcp#purpose"."body"]
 stamp = { hash = "b3:191a30611fc08381", by = "agent:claude", note = "Server bullet now says the instructions carry the SHOWS paragraph (show actions, binding show.continue and show.go_to_number, rehearse before live) ahead of design.rs | merge: Train merge touched none of this section's inputs (it brought macOS GPU docs, a toast text-selection fix and HD-01/CM-09 wording); re-read, still holds | kept from the merged side: Tools bullet: refusal of people-only or deprecated ops nested in a tool's arguments (#1758) on top of the train's #1718 text | kept from the merged side: Tools bullet names SHARED_UNIONS stubs and Tools::describe answering describe_api whole or by name (#1718); rest unchanged" }
@@ -3582,10 +3582,10 @@ stamp = { hash = "b3:c1e495bf49ce43fe", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:c8ffb4cb6fdf8595" }
 
 ["CRATE-jstream-mcp#purpose"."file:crates/jstream-mcp/src/tests.rs"]
-stamp = { hash = "b3:d8c3c00810d4c99d", by = "agent:claude", note = "server.rs adds the filter_files wait and filter_loads result; the purpose holds | kept from the merged side: server.rs gains the load wait; the module list here still holds." }
+stamp = { hash = "b3:1f0af84c9d42ec80", by = "agent:claude-cast", note = "Re-read purpose against tools.rs: the new cast tool is generated from cast.devices like the other noun tools, read-only and not open-world; OPEN_WORLD and the refusals are unchanged." }
 
 ["CRATE-jstream-mcp#purpose"."file:crates/jstream-mcp/src/tools.rs"]
-stamp = { hash = "b3:bfa973e45abbebf9", by = "agent:claude-audio-picker", note = "Re-read: tools.rs only adds capture.targets guidance for audio_input and desktop_audio device targets" }
+stamp = { hash = "b3:7ef4d7ce4e8451b6", by = "agent:claude-cast", note = "Re-read purpose against tools.rs: the new cast tool is generated from cast.devices like the other noun tools, read-only and not open-world; OPEN_WORLD and the refusals are unchanged." }
 
 ["CRATE-jstream-media#purpose"."body"]
 stamp = { hash = "b3:9de7957dfb241e00", by = "agent:gltf-gaps", note = "Added the UV mirror seam line (a shared vertex keeps the last face's MikkTSpace tangent; deferred #1891 N1); checked against compute_tangents, which writes per corner into shared vertices" }
