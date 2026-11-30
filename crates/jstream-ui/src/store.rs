@@ -469,6 +469,48 @@ pub type SourceDepths = HashMap<SourceId, u32>;
 /// and `source.size_changed` list them (protocol 0.198). Every other source is absent.
 pub type SourceObjects = HashMap<SourceId, Vec<ModelObject>>;
 
+/// Why a source shows nothing, or what of its file it leaves out, as `source.sizes`
+/// and `source.size_changed` report it (protocol 0.202).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SourceProblem {
+    /// Its last start failed: it shows nothing.
+    Failed(String),
+    /// It shows its file without some of it.
+    Partial(String),
+}
+
+impl SourceProblem {
+    /// The problem a source's `error` and `warning` say, the error first.
+    pub fn of(error: Option<&String>, warning: Option<&String>) -> Option<Self> {
+        match (error, warning) {
+            (Some(error), _) => Some(Self::Failed(error.clone())),
+            (None, Some(warning)) => Some(Self::Partial(warning.clone())),
+            (None, None) => None,
+        }
+    }
+
+    /// What it says.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Failed(text) | Self::Partial(text) => text,
+        }
+    }
+}
+
+/// Each source with a problem. Every other source is absent.
+pub type SourceProblems = HashMap<SourceId, SourceProblem>;
+
+/// The problems a `source.sizes` result reports.
+pub fn problems_of(sources: &[SourceSize]) -> SourceProblems {
+    sources
+        .iter()
+        .filter_map(|s| {
+            let problem = SourceProblem::of(s.error.as_ref(), s.warning.as_ref())?;
+            Some((s.source_id.clone(), problem))
+        })
+        .collect()
+}
+
 /// The objects a `source.sizes` result lists, for the models with two or more.
 pub fn objects_of(sources: &[SourceSize]) -> SourceObjects {
     sources
@@ -838,9 +880,19 @@ pub struct Studio {
     /// The named objects of each model source with two or more, as the engine last
     /// listed them: the Sources panel lists them under the model's item.
     pub objects: RwSignal<SourceObjects>,
+    /// Each source that failed to start, or shows its file only in part, as the engine
+    /// last reported it: Sources marks its row and the Inspector says why.
+    pub problems: RwSignal<SourceProblems>,
+    /// Every file a video filter reads and how its load went, as the engine last
+    /// reported it (protocol 0.205): a filter whose file failed says why.
+    pub filter_assets: RwSignal<Vec<jstream_protocol::FilterAsset>>,
     /// The object of a model item the pointer is over in the Sources panel, by its
     /// index in [`Self::objects`]: the canvas shows that object's box.
     pub hovered_object: RwSignal<Option<(ItemId, usize)>>,
+    /// The object of a model item picked in the Sources panel (ADR-0268), by its name:
+    /// while that item is the one selected, the Inspector edits the object's pose and
+    /// the canvas's gizmo moves it. Any other selection lets it go.
+    pub selected_object: RwSignal<Option<(ItemId, String)>>,
     /// Whether the canvas is in crop mode, where every handle crops (CV-08). The canvas
     /// and the item menu toggle it.
     pub crop_mode: RwSignal<bool>,
@@ -952,7 +1004,10 @@ impl Studio {
             sizes: RwSignal::new(Sizes::new()),
             depths: RwSignal::new(SourceDepths::new()),
             objects: RwSignal::new(SourceObjects::new()),
+            problems: RwSignal::new(SourceProblems::new()),
+            filter_assets: RwSignal::new(Vec::new()),
             hovered_object: RwSignal::new(None),
+            selected_object: RwSignal::new(None),
             crop_mode: RwSignal::new(false),
             kinds: RwSignal::new(None),
             descriptors: RwSignal::new(HashMap::new()),
@@ -981,6 +1036,7 @@ impl Studio {
         self.sizes.set(Sizes::new());
         self.depths.set(SourceDepths::new());
         self.objects.set(SourceObjects::new());
+        self.selected_object.set(None);
         self.crop_mode.set(false);
         self.kinds.set(None);
         self.descriptors.set(HashMap::new());
@@ -1000,6 +1056,7 @@ impl Studio {
             // scene on program.
             studio.refresh(&first);
             studio.read_sizes(&first).await;
+            studio.read_filter_assets(&first).await;
         });
         let kinds = session.clone();
         spawn_local(async move {
@@ -1160,16 +1217,34 @@ impl Studio {
                 spawn_local(async move {
                     studio.read_studio(&session).await;
                     studio.read_sizes(&session).await;
+                    studio.read_filter_assets(&session).await;
                     studio.relist_kinds(&session).await;
                 });
+            }
+            Event::FilterAssetsChanged { assets } => {
+                if self.filter_assets.with_untracked(|known| known != assets) {
+                    self.filter_assets.set(assets.clone());
+                }
             }
             Event::SourceSizeChanged {
                 source_id,
                 size,
                 depth,
                 objects,
+                error,
+                warning,
                 ..
             } => {
+                let problem = SourceProblem::of(error.as_ref(), warning.as_ref());
+                if self
+                    .problems
+                    .with_untracked(|p| p.get(source_id) != problem.as_ref())
+                {
+                    self.problems.update(|problems| match problem {
+                        Some(problem) => _ = problems.insert(source_id.clone(), problem),
+                        None => _ = problems.remove(source_id),
+                    });
+                }
                 let listed = objects.len() >= 2;
                 let same = self
                     .objects
@@ -1285,10 +1360,21 @@ impl Studio {
             Ok(QueryResult::SourceSizes { sources }) => {
                 self.depths.set(depths_of(&sources));
                 self.objects.set(objects_of(&sources));
+                self.problems.set(problems_of(&sources));
                 self.sizes.set(sizes_of(sources));
             }
             Ok(other) => self.report(&unexpected(other.name())),
             Err(error) => self.report(&error),
+        }
+    }
+
+    /// Reads how the video filters' files loaded with `filter.assets`;
+    /// `filter.assets_changed` keeps it current after it. A server older than 0.205
+    /// doesn't answer it: then no file is known to have failed, as before.
+    async fn read_filter_assets(&self, session: &Session) {
+        if let Ok(QueryResult::FilterAssets { assets }) = query(session, Query::FilterAssets).await
+        {
+            self.filter_assets.set(assets);
         }
     }
 
@@ -1373,6 +1459,9 @@ impl Studio {
 
     /// Selects these items of the selected scene, the first as the primary one.
     pub fn select_items(&self, items: impl IntoIterator<Item = ItemId>) {
+        if self.selected_object.with_untracked(Option::is_some) {
+            self.selected_object.set(None);
+        }
         let next = self.selection.with_untracked(|s| s.with_items(items));
         if self.selection.with_untracked(|s| *s != next) {
             self.selection.set(next);
@@ -1381,8 +1470,27 @@ impl Studio {
 
     /// Adds an item to the selection, or removes it if it was selected.
     pub fn toggle_item(&self, item_id: &ItemId) {
+        if self.selected_object.with_untracked(Option::is_some) {
+            self.selected_object.set(None);
+        }
         let next = self.selection.with_untracked(|s| s.toggled(item_id));
         self.selection.set(next);
+    }
+
+    /// Selects the model item `item_id` alone and its object `name` (ADR-0268).
+    pub fn select_object(&self, item_id: ItemId, name: String) {
+        self.select_items([item_id.clone()]);
+        self.selected_object.set(Some((item_id, name)));
+    }
+
+    /// The object picked of the one selected item, while it is still the selection.
+    pub fn picked_object(&self) -> Option<(ItemId, String)> {
+        let picked = self.selected_object.get()?;
+        let alone = self.selection.with(|s| {
+            let mut items = s.items();
+            items.next() == Some(&picked.0) && items.next().is_none()
+        });
+        alone.then_some(picked)
     }
 
     /// A new ID with this prefix, unused in the current collection.
@@ -1772,6 +1880,8 @@ mod tests {
             depth: Some(100),
             duration_ms: None,
             objects,
+            error: None,
+            warning: None,
         };
         let listed = objects_of(&[
             size("ship", vec![object("hull"), object("canopy")]),
@@ -1799,6 +1909,8 @@ mod tests {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
             SourceSize {
                 source_id: SourceId::new("dark"),
@@ -1806,6 +1918,8 @@ mod tests {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                error: None,
+                warning: None,
             },
         ]);
         assert_eq!(sizes.len(), 1, "a source with no size is left out");

@@ -1741,6 +1741,24 @@ fn Row(
             }
         }
     };
+    // A file the filter reads that failed to load (protocol 0.205): the filter passes
+    // its input through, so its row says so and why.
+    let file_failed = Memo::new(move |_| {
+        settings.with(|s| {
+            studio
+                .filter_assets
+                .with(|assets| failed_file(s, assets).map(str::to_owned))
+        })
+    });
+    let failed_view = move || {
+        file_failed.get().map(|error| {
+            view! {
+                <span class="badge filter-file-failed" title=error.clone() role="status">
+                    "File failed"
+                </span>
+            }
+        })
+    };
     let reenable_label = format!("Re-enable {name}");
     let held_view = move || {
         held.get().then(|| {
@@ -1969,6 +1987,7 @@ fn Row(
                     view! { <span class="filter-name">{name.clone()}</span> }.into_any()
                 }}
                 {held_view}
+                {failed_view}
                 {summary_view}
                 {move || caret().map(|c| view! { <span class="filter-caret" aria-hidden="true">{c}</span> })}
                 <button
@@ -1985,6 +2004,23 @@ fn Row(
             {editor}
         </li>
     }
+}
+
+/// Why a file `settings` names failed to load, from the engine's `filter.assets`
+/// (protocol 0.205): `None` when every file it reads loaded, is loading or none is named.
+pub(crate) fn failed_file<'a>(
+    settings: &Settings,
+    assets: &'a [jstream_control::protocol::FilterAsset],
+) -> Option<&'a str> {
+    settings.0.values().find_map(|value| {
+        let Some(Reference::Asset { root, path }) = Reference::from_value(value) else {
+            return None;
+        };
+        assets
+            .iter()
+            .find(|asset| asset.root == root && asset.path == path)
+            .and_then(|asset| asset.error.as_deref())
+    })
 }
 
 /// A filter's settings, sent one at a time as `filter.set_settings` patches, with each
@@ -3935,6 +3971,46 @@ fn AddBody(owner: FilterOwner, close: impl Fn() + Copy + Send + Sync + 'static) 
 
 #[cfg(test)]
 mod tests {
+
+    /// A filter whose file failed to load finds the engine's reason by the file it names;
+    /// one whose file loaded, or that names none, has none (protocol 0.205).
+    #[test]
+    fn a_filter_finds_why_its_file_failed() {
+        use jstream_control::protocol::{AssetLoad, AssetRoot, FilterAsset};
+        let lut = |path: &str| {
+            let mut settings = Settings::new();
+            settings.insert(
+                "lut",
+                Reference::Asset {
+                    root: AssetRoot::Collection,
+                    path: path.into(),
+                }
+                .to_value(),
+            );
+            settings
+        };
+        let assets = [
+            FilterAsset {
+                root: AssetRoot::Collection,
+                path: "bad.cube".into(),
+                state: AssetLoad::Failed,
+                error: Some("`bad.cube` is not a LUT JStream can read".into()),
+            },
+            FilterAsset {
+                root: AssetRoot::Collection,
+                path: "good.cube".into(),
+                state: AssetLoad::Loaded,
+                error: None,
+            },
+        ];
+        assert_eq!(
+            super::failed_file(&lut("bad.cube"), &assets),
+            Some("`bad.cube` is not a LUT JStream can read")
+        );
+        assert_eq!(super::failed_file(&lut("good.cube"), &assets), None);
+        assert_eq!(super::failed_file(&lut("other.cube"), &assets), None);
+        assert_eq!(super::failed_file(&Settings::new(), &assets), None);
+    }
 
     /// Save as pack… moves a filter to the new kind in its place, with its settings
     /// and off when it was off (#1295).

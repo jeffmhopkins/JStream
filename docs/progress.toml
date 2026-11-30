@@ -31,6 +31,8 @@
 # undecided: true while the maintainer hasn't placed it in this release or the next; it
 #            doesn't count toward the release's progress.
 # Item IDs are the roadmap board's; PR titles name them in parentheses, e.g. "(A5)".
+# unrelated: merged PRs whose title names an item's ID for something else (another board's
+#            row of the same name); the sweep doesn't ask to add them to `prs`.
 
 [[release]]
 id = "alpha.1"
@@ -389,6 +391,7 @@ title = "Spike S4: CEF browser source"
 status = "done"
 release = "alpha.1"
 prs = [178, 190]
+unrelated = [1603]
 
 [[item]]
 id = "I3"

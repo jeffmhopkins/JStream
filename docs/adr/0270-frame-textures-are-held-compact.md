@@ -69,7 +69,7 @@ Other ways were weighed:
    own group; each further level reads the one above through a group with its texture
    alone.
 5. **It is a rendering setting, on by default.** `RenderFeatures::compact_textures`
-   (protocol 0.208) is "Compact textures" in Settings › 3D rendering › Texture memory.
+   (protocol 0.211) is "Compact textures" in Settings › 3D rendering › Texture memory.
    The engine sets it on each frame's compositor (`Compositor::set_compact_textures`).
    A chain or bake made the other way is made again as it next draws, and an upload is
    uploaded again rather than rewritten when its pixels are at hand. A new compositor

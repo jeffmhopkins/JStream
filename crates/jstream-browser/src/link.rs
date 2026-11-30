@@ -62,7 +62,10 @@ use jstream_media::{FrameSize, MediaTime, VideoFrame};
 use jstream_platform::{GpuFrame, MediaClock, PlatformError};
 
 use crate::wire::{self, ToEngine, ToHelper};
-use crate::{BrowserError, BrowserPage, PageAudio, PageData, PageSpec, RefusedLog, RefusedRequest};
+use crate::{
+    BrowserError, BrowserPage, LoadOutcome, PageAudio, PageData, PageSpec, RefusedLog,
+    RefusedRequest, load_outcome,
+};
 
 /// How long the helper may take to answer an open.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -234,6 +237,8 @@ struct PageLink {
     denied: AtomicU64,
     /// The first refused requests, as the helper described them.
     refused: RefusedLog,
+    /// Why the page's last load failed, until one succeeds ([`load_outcome`]).
+    load_failure: Mutex<Option<String>>,
     /// Answered when the helper confirms or refuses the open.
     opened: Mutex<Option<SyncSender<Result<(), String>>>>,
     /// The reload hold. A paint holds it while it stores its frame, so a reload can't
@@ -407,6 +412,7 @@ impl Link {
             frames: self.frames.page(spec.size),
             denied: AtomicU64::new(0),
             refused: RefusedLog::default(),
+            load_failure: Mutex::new(None),
             opened: Mutex::new(Some(tx)),
             hold: Mutex::new(Hold {
                 reloads: 0,
@@ -605,6 +611,26 @@ impl Link {
             ToEngine::Warning { message } => {
                 tracing::warn!(%message, "the browser helper");
             }
+            ToEngine::Loaded {
+                page,
+                error,
+                status,
+            } => {
+                if let Some(state) = self.page(page) {
+                    let mut failure = lock(&state.load_failure);
+                    match load_outcome(error, status) {
+                        LoadOutcome::Failed(why) => {
+                            // No URL: the page's setting names it (ADR-0048).
+                            if failure.as_deref() != Some(why.as_str()) {
+                                tracing::warn!(error, status, reason = %why, "a browser page didn't load");
+                            }
+                            *failure = Some(why);
+                        }
+                        LoadOutcome::Loaded => *failure = None,
+                        LoadOutcome::Unchanged => {}
+                    }
+                }
+            }
             ToEngine::Paints {
                 page,
                 millis,
@@ -730,6 +756,10 @@ impl BrowserPage for LinkPage {
 
     fn refused_requests(&self) -> Vec<RefusedRequest> {
         self.page.refused.list()
+    }
+
+    fn load_failure(&self) -> Option<String> {
+        lock(&self.page.load_failure).clone()
     }
 
     fn send_data(&mut self, data: PageData) {
@@ -1014,6 +1044,30 @@ mod tests {
         assert_eq!(refused[1].kind, "image (redirect)");
         assert_eq!(refused[1].scheme, "file");
         assert_eq!(refused[1].reason, "unknown");
+        // A load that fails says why until one succeeds; a load end with no status (the
+        // error page) changes nothing.
+        assert_eq!(page.load_failure(), None);
+        helper.say(&ToEngine::Loaded {
+            page: 1,
+            error: -105,
+            status: 0,
+        });
+        eventually(|| page.load_failure().is_some());
+        assert!(
+            page.load_failure()
+                .is_some_and(|why| why.contains("host name wasn't found"))
+        );
+        helper.say(&ToEngine::Loaded {
+            page: 1,
+            error: 0,
+            status: 0,
+        });
+        helper.say(&ToEngine::Loaded {
+            page: 1,
+            error: 0,
+            status: 200,
+        });
+        eventually(|| page.load_failure().is_none());
         {
             let heard = lock(&heard);
             assert_eq!(heard.samples, vec![0.5; 960]);

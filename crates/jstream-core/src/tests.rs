@@ -2221,8 +2221,20 @@ fn the_engine_answers_like_the_mock() {
         }
     }
     assert_eq!(engine.rev(), mock_engine.rev());
-    let real_events: Vec<Event> = drain(&mut real_events).into_iter().map(normalize).collect();
-    let mock_events: Vec<Event> = drain(&mut mock_events).into_iter().map(normalize).collect();
+    // Sizes and build failures are what building a source gives (protocol 0.202), which
+    // the mock doesn't do: the parity script's capture sources fail to build here for
+    // want of a `resolution`. `tests/source_sizes.rs` holds the engine to them.
+    let built = |event: &Event| !matches!(event, Event::SourceSizeChanged { .. });
+    let real_events: Vec<Event> = drain(&mut real_events)
+        .into_iter()
+        .filter(built)
+        .map(normalize)
+        .collect();
+    let mock_events: Vec<Event> = drain(&mut mock_events)
+        .into_iter()
+        .filter(built)
+        .map(normalize)
+        .collect();
     assert_eq!(real_events, mock_events);
     assert!(real_events.len() >= 5);
     let programs: Vec<_> = real_events
@@ -2709,8 +2721,9 @@ fn output_start_returns_after_a_panicking_teardown() {
     // Armed only once the first start has succeeded: without an adapter that start
     // fails, drops the streams, and the test must skip, not panic there.
     let armed = Arc::new(AtomicBool::new(false));
+    let fake_audio = FakeAudioIo::new(clock.clone(), 48_000, ChannelLayout::Stereo).expect("audio");
     let audio = PanicAudio {
-        inner: FakeAudioIo::new(clock.clone(), 48_000, ChannelLayout::Stereo).expect("audio"),
+        inner: fake_audio.clone(),
         armed: Arc::clone(&armed),
     };
     let size = FrameSize::new(320, 180).expect("size");
@@ -2733,6 +2746,14 @@ fn output_start_returns_after_a_panicking_teardown() {
             fail: Arc::clone(&fail),
         }));
     let control = connected(&engine);
+    // A microphone source, so the pipeline has an input stream to drop: a collection
+    // records only the devices its sources name (ADR-0276).
+    block_on(control.call(Call::Batch(Batch::single(audio::audio_source(
+        "mic",
+        "audio_input",
+        None,
+    )))))
+    .expect("a microphone");
     let started = block_on(control.call(output_call("yt", true)));
     if let Err(err) = &started
         && err.protocol().is_some_and(|error| {
@@ -2749,6 +2770,10 @@ fn output_start_returns_after_a_panicking_teardown() {
         return;
     }
     started.expect("output.start");
+    assert!(
+        audio::eventually(|| !fake_audio.input_targets().is_empty()),
+        "the microphone never opened"
+    );
     armed.store(true, Ordering::Release);
 
     fail.store(true, Ordering::Relaxed);
@@ -2850,6 +2875,14 @@ fn dropping_the_engine_stops_the_pipeline() {
             finished: Arc::clone(&finished),
         }));
     let control = connected(&engine);
+    // A microphone source, so the pipeline has an input stream to drop: a collection
+    // records only the devices its sources name (ADR-0276).
+    block_on(control.call(Call::Batch(Batch::single(audio::audio_source(
+        "mic",
+        "audio_input",
+        None,
+    )))))
+    .expect("a microphone");
     let started = block_on(control.call(output_call("yt", true)));
     if let Err(err) = &started
         && err.protocol().is_some_and(|error| {
@@ -3187,6 +3220,8 @@ fn video_snapshot_reads_the_program_mix_back_as_png() {
             depth: None,
             duration_ms: None,
             objects: Vec::new(),
+            error: None,
+            warning: None,
         }]
     );
 
@@ -4733,6 +4768,15 @@ mod cpu_pipeline {
         }
     }
 
+    /// Adds a microphone source, so a started output opens an input stream: a
+    /// collection records only the devices its sources name (ADR-0276).
+    fn with_microphone(control: &InProcessControl) {
+        block_on(control.call(jstream_protocol::Call::Batch(
+            jstream_protocol::Batch::single(super::audio::audio_source("mic", "audio_input", None)),
+        )))
+        .expect("a microphone");
+    }
+
     /// A start that fails after `launch` returned a pipeline emits `failed` and then
     /// joins that pipeline. A second start in that window waits for the join instead
     /// of opening devices over the teardown.
@@ -4755,6 +4799,7 @@ mod cpu_pipeline {
         });
         let engine = engine(share(&fakes.backends), cpu_draw(), Box::new(FailFirstTag));
         let status = connected(&engine);
+        with_microphone(&status);
         let mut events = status.events();
         let first = connected(&engine);
         let first = thread::spawn(move || block_on(first.call(output_call("yt", true))));
@@ -4882,8 +4927,13 @@ mod cpu_pipeline {
             Box::new(RecordingPublish::new()),
         );
         let control = connected(&engine);
+        with_microphone(&control);
         let mut events = control.events();
         start(&control, &mut events);
+        assert!(
+            wait_until(|| !fakes.audio.input_targets().is_empty()),
+            "the microphone never opened"
+        );
         armed.store(true, Ordering::Release);
 
         let stopped = panic::catch_unwind(AssertUnwindSafe(|| {

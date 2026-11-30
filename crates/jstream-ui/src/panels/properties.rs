@@ -559,6 +559,7 @@ fn input_for(
             camera_controls_input(value, send, target.clone(), settings)
         }
         ParamType::Looks => super::looks::looks_input(value, send),
+        ParamType::ObjectPoses => object_poses_input(value, send),
         ParamType::Scene => reference_select(value, send, move || {
             studio.collection.with(|c| {
                 c.iter()
@@ -606,6 +607,46 @@ fn input_for(
         // A type this UI doesn't know: shown, not editable.
         _ => view! { <code class="readonly">{text}</code> }.into_any(),
     }
+}
+
+/// A model's object poses (ADR-0268), which the Inspector and the canvas's gizmo edit
+/// one object at a time: here, the names of the objects moved and a button that puts
+/// them all back where the file has them.
+fn object_poses_input(
+    value: impl Fn() -> Value + Send + Sync + 'static,
+    send: impl Fn(Result<Value, String>) + Send + Sync + 'static,
+) -> AnyView {
+    let names = Memo::new(move |_| match value() {
+        Value::Object(poses) => {
+            let mut names: Vec<String> = poses.keys().cloned().collect();
+            names.sort();
+            names
+        }
+        _ => Vec::new(),
+    });
+    let moved = move || {
+        names.with(|n| {
+            if n.is_empty() {
+                "None moved".to_owned()
+            } else {
+                n.join(", ")
+            }
+        })
+    };
+    let none = move || names.with(Vec::is_empty);
+    view! {
+        <span>{moved}</span>
+        <button
+            type="button"
+            class="sm"
+            title="Put every object back where the model's file has it"
+            disabled=none
+            on:click=move |_| send(Ok(Value::Object(serde_json::Map::new())))
+        >
+            "Reset all"
+        </button>
+    }
+    .into_any()
 }
 
 /// Whether a source reference parameter restricted to `media` offers `source`. An

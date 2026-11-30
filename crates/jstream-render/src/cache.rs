@@ -764,6 +764,34 @@ impl<K: Ord + Clone> ResourceCache<K> {
                 .sum::<u64>()
     }
 
+    /// [`Self::bytes`] by kind of key, for the GPU memory log: each live and retired
+    /// image's own texture adds to `textures[kind(key)]` and what was made for it (its
+    /// mip chains and blurred panoramas) to `attached[kind(key)]`; a retired image counts
+    /// under `retired`, and a kind past either slice's end isn't counted. Allocates
+    /// nothing.
+    pub fn bytes_by(
+        &self,
+        kind: impl Fn(&K) -> usize,
+        retired: usize,
+        textures: &mut [u64],
+        attached: &mut [u64],
+    ) {
+        let mut add = |index: usize, image: &Image| {
+            if let Some(slot) = textures.get_mut(index) {
+                *slot += crate::image::texture_bytes(image.texture());
+            }
+            if let Some(slot) = attached.get_mut(index) {
+                *slot += image.attached_bytes();
+            }
+        };
+        for (key, entry) in &self.live {
+            add(kind(key), &entry.image);
+        }
+        for old in &self.retired {
+            add(retired, &old.image);
+        }
+    }
+
     /// How many images are live (referenced by a recent frame).
     pub fn live(&self) -> usize {
         self.live.len()

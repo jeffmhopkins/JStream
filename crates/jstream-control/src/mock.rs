@@ -219,6 +219,26 @@ impl MockEngine {
         self
     }
 
+    /// Has `source.sizes` report that `source_id`'s file failed to load with `error`, as
+    /// the engine does for a source whose start failed (protocol 0.202). The mock reads
+    /// no files, so this is the only way a mock source fails.
+    #[must_use]
+    pub fn with_load_error(self, source_id: &str, error: &str) -> Self {
+        lock(&self.shared)
+            .load_errors
+            .insert(SourceId::new(source_id), error.to_owned());
+        self
+    }
+
+    /// Has `filter.assets` list `asset`, as the engine does for a file a video filter
+    /// reads (protocol 0.205). The mock reads no files, so this is the only way a mock
+    /// filter's file loads or fails.
+    #[must_use]
+    pub fn with_filter_asset(self, asset: jstream_protocol::FilterAsset) -> Self {
+        lock(&self.shared).filter_assets.push(asset);
+        self
+    }
+
     /// The stream key `output.set_key` stored for `output_id`, if one is set. Lets client
     /// tests check what reached the engine; the protocol itself never returns a key.
     pub fn stream_key(&self, output_id: &OutputId) -> Option<SecretString> {
@@ -361,6 +381,12 @@ struct Removed {
 #[derive(Default)]
 struct State {
     collection: Collection,
+    /// The load failures [`MockEngine::with_load_error`] set, which `source.sizes`
+    /// reports as each source's `error`.
+    load_errors: BTreeMap<SourceId, String>,
+    /// The filter files [`MockEngine::with_filter_asset`] set, which `filter.assets`
+    /// reports.
+    filter_assets: Vec<jstream_protocol::FilterAsset>,
     /// The PTZ cameras [`MockEngine::with_ptz_cameras`] lists, which `ptz.list` reports
     /// and `ptz.*` actions move, and the actions they took, in order (ADR-0146).
     ptz_cameras: Vec<jstream_protocol::PtzCameraInfo>,
@@ -1508,6 +1534,25 @@ impl State {
                 if let Some((field, why)) = change.model_limit_refusal() {
                     return Err(ProtocolError::invalid_argument(field, why));
                 }
+                if change.model_post_antialiasing
+                    == Some(jstream_protocol::PostAntialiasing::Unknown)
+                {
+                    return Err(ProtocolError::invalid_argument(
+                        "model_post_antialiasing",
+                        "3D models are smoothed with off, fxaa or temporal".to_owned(),
+                    ));
+                }
+                if let Some(percent) = change.model_temporal_history
+                    && !jstream_protocol::TEMPORAL_HISTORY.contains(&percent)
+                {
+                    return Err(ProtocolError::invalid_argument(
+                        "model_temporal_history",
+                        format!(
+                            "the temporal pass keeps {:?} percent of its history, not {percent}",
+                            jstream_protocol::TEMPORAL_HISTORY
+                        ),
+                    ));
+                }
                 if let Some(samples) = change.model_antialiasing
                     && !jstream_protocol::MODEL_ANTIALIASING.contains(&samples)
                 {
@@ -1779,7 +1824,8 @@ impl State {
                 rev: self.collection.rev,
                 sources: self.collection.source_infos(),
             },
-            // The mock makes no frames, so no source has a size.
+            // The mock makes no frames, so no source has a size; one may have failed
+            // (`MockEngine::with_load_error`).
             Query::SourceSizes => QueryResult::SourceSizes {
                 sources: self
                     .collection
@@ -1791,8 +1837,14 @@ impl State {
                         depth: None,
                         duration_ms: None,
                         objects: Vec::new(),
+                        error: self.load_errors.get(source_id).cloned(),
+                        warning: None,
                     })
                     .collect(),
+            },
+            // The mock reads no files: its filters' files are the ones a test set.
+            Query::FilterAssets => QueryResult::FilterAssets {
+                assets: self.filter_assets.clone(),
             },
             Query::ItemList { scene_id } => {
                 let index = self.collection.existing_scene(&scene_id)?;

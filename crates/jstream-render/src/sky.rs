@@ -435,9 +435,7 @@ impl Baker {
         }
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("jstream-render-sky-bake"),
-        });
+        let mut encoder = gpu.work_encoder("jstream-render-sky-bake");
         for (face, [right, down, forward]) in (0u32..).zip(FACES) {
             let values = [
                 right[0],
@@ -455,10 +453,7 @@ impl Baker {
             ];
             let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-sky-bake"),
-                contents: &values
-                    .iter()
-                    .flat_map(|value| value.to_le_bytes())
-                    .collect::<Vec<u8>>(),
+                contents: bytemuck::cast_slice(&values),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -482,7 +477,7 @@ impl Baker {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         drop(submitting);
         let whole = |texture: &wgpu::Texture| {
             texture.create_view(&wgpu::TextureViewDescriptor {
@@ -816,10 +811,7 @@ impl SkyRuntime {
         let device = &gpu.device;
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("jstream-render-sky"),
-            contents: &values
-                .iter()
-                .flat_map(|value| value.to_le_bytes())
-                .collect::<Vec<u8>>(),
+            contents: bytemuck::cast_slice(&values),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let picture = image.map(|image| {
@@ -900,9 +892,7 @@ impl SkyRuntime {
         });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("jstream-render-sky"),
-        });
+        let mut encoder = gpu.work_encoder("jstream-render-sky");
         let passes = [
             writing
                 .as_ref()
@@ -931,7 +921,7 @@ impl SkyRuntime {
             pass.set_bind_group(0, bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.submit_work(encoder.finish());
+        gpu.submit_work(encoder);
         target.mark_changed();
         drop(submitting);
         let same = std::sync::Arc::as_ptr(target.identity());

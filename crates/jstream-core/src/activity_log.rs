@@ -193,6 +193,7 @@ fn describe_action(action: &Action, state: &State) -> String {
         Action::PreviewUnsubscribe { .. } => "Closed a preview stream".to_owned(),
         Action::PreviewShow { .. } => "Changed what a preview stream shows".to_owned(),
         Action::PreviewRequestKeyframe { .. } => "Asked a preview stream for a keyframe".to_owned(),
+        Action::PreviewSetView { .. } => "Changed the view a preview stream shows".to_owned(),
         Action::YoutubeSignIn => "Started a YouTube sign-in".to_owned(),
         Action::YoutubeSignOut => "Signed out of YouTube".to_owned(),
         Action::YoutubeCreateBroadcast { .. } => "Created a YouTube broadcast".to_owned(),

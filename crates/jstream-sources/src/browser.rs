@@ -539,6 +539,12 @@ impl Source for BrowserSource {
         Painter::next_change(&*self.page, at)
     }
 
+    /// Why the page didn't load, as its backend reports its last load
+    /// ([`BrowserPage::load_failure`]): an unknown host, no network, a 404.
+    fn failure(&self) -> Option<String> {
+        self.page.lock().load_failure()
+    }
+
     /// A page that paints on the CPU's: the host takes each new paint on its own
     /// thread, without a plan. One that paints on the GPU has none.
     fn painter(&self) -> Option<Arc<dyn Painter>> {

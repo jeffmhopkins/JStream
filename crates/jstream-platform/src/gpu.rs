@@ -13,6 +13,21 @@ use jstream_media::{FrameSize, VideoFrameInfo};
 
 use crate::PlatformError;
 
+/// The allocator hint every wgpu device the engine opens takes: the render device and
+/// each platform's (README › GPU frames, ADR-0272, ADR-0277).
+///
+/// The allocator suballocates from blocks of 8 to 16 MiB (half that for memory the CPU
+/// can see; wgpu derives it), so a target larger than a block gets memory of its own,
+/// released when it is freed, and the blocks a few live textures pin once the 3D extras
+/// are off hold little. wgpu's `MemoryUsage` lets blocks grow to 64 MiB, and its default
+/// takes 256 MiB ones.
+pub fn memory_hints() -> wgpu::MemoryHints {
+    const MIB: u64 = 1 << 20;
+    wgpu::MemoryHints::Manual {
+        suballocated_device_memory_block_size: 8 * MIB..16 * MIB,
+    }
+}
+
 /// Which GPU a device is on, so encoders can be matched to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AdapterId {

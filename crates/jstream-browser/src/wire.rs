@@ -122,6 +122,12 @@ pub(crate) enum ToEngine {
         /// Of `took_us`, the time spent finding or opening CEF's textures.
         open_us: u64,
     },
+    /// How a page's main document last loaded: `error` is CEF's error code for a load
+    /// that failed (never `ERR_ABORTED`, a load another replaced), 0 for one that ended,
+    /// and `status` the HTTP status it ended with (0 for a page with none, such as a
+    /// file). Numbers only, so the helper sends no text and no URL (ADR-0048); the engine
+    /// words them ([`crate::load_failure`]).
+    Loaded { page: u32, error: i32, status: u32 },
 }
 
 /// Why a message couldn't be read.
@@ -566,6 +572,16 @@ impl ToEngine {
                     out.u64(*n);
                 }
             }
+            Self::Loaded {
+                page,
+                error,
+                status,
+            } => {
+                out.u8(12);
+                out.u32(*page);
+                out.u32(u32::from_le_bytes(error.to_le_bytes()));
+                out.u32(*status);
+            }
         }
         Ok(())
     }
@@ -628,6 +644,11 @@ impl ToEngine {
                 took_us: body.u64()?,
                 took_max_us: body.u64()?,
                 open_us: body.u64()?,
+            },
+            12 => Self::Loaded {
+                page: body.u32()?,
+                error: i32::from_le_bytes(body.u32()?.to_le_bytes()),
+                status: body.u32()?,
             },
             _ => return Err(WireError::Malformed("an unknown message to the engine")),
         };
@@ -880,6 +901,21 @@ mod tests {
             },
             ToEngine::Warning {
                 message: "a paint could not be copied".into(),
+            },
+            ToEngine::Loaded {
+                page: 4,
+                error: -105,
+                status: 0,
+            },
+            ToEngine::Loaded {
+                page: 4,
+                error: 0,
+                status: 404,
+            },
+            ToEngine::Loaded {
+                page: 4,
+                error: i32::MIN,
+                status: u32::MAX,
             },
         ]);
     }
