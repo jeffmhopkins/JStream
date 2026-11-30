@@ -47,7 +47,7 @@ pub enum DnsError {
     Truncated,
     /// A name loops, is too long, or uses a label type DNS doesn't define.
     BadName,
-    /// The header declares more records than [`MAX_RECORDS`].
+    /// The header declares more than 256 records.
     TooManyRecords,
 }
 
