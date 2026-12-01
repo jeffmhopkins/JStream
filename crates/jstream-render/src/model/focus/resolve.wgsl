@@ -12,7 +12,8 @@
 // of each of the 3 x 3 pixels around it (all of one whose blur is under the gather's tap
 // spacing), spread over up to those 3 x 3 by its own radius, a farther one no farther
 // than this pixel's own radius. The narrow layer goes under the wide one, into the
-// alpha the wide one left.
+// alpha the wide one left. Where the model covers the whole disc the blur reaches over,
+// the two are made at least as opaque as the pixel itself.
 
 struct Params {
     focus_w: f32,
@@ -55,6 +56,29 @@ fn chosen(texel: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
     return min(texel * 2 + vec2<i32>(corner), size - vec2<i32>(1));
 }
 
+// How many points `covered` reads, on a spiral as the gather's.
+const COVER_TAPS: u32 = 16u;
+const GOLDEN: f32 = 2.39996323;
+
+// Whether the model covers every pixel within `reach` of `px`, by COVER_TAPS points over
+// that disc: no pixel there is one the layer is transparent at, so nothing behind the
+// layer can show through it.
+fn covered(px: vec2<i32>, reach: f32, size: vec2<i32>) -> bool {
+    for (var i = 0u; i < COVER_TAPS; i = i + 1u) {
+        let d = reach * sqrt((f32(i) + 0.5) / f32(COVER_TAPS));
+        let a = f32(i) * GOLDEN;
+        let at = clamp(
+            px + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * d)),
+            vec2<i32>(0),
+            size - vec2<i32>(1),
+        );
+        if textureLoad(packed_tex, at, 0).r <= 0.0 {
+            return false;
+        }
+    }
+    return true;
+}
+
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let px = vec2<i32>(in.pos.xy);
@@ -72,10 +96,8 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     var narrow = vec4<f32>(0.0);
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = -1; x <= 1; x = x + 1) {
-            let at = px + vec2<i32>(x, y);
-            if any(at < vec2<i32>(0)) || any(at >= size) {
-                continue;
-            }
+            // A neighbour past the layer's edge is the edge pixel, as the gather reads it.
+            let at = clamp(px + vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1));
             var colour = own;
             var inverse_w = here.r;
             if x != 0 || y != 0 {
@@ -140,5 +162,15 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     if narrow.a > room {
         narrow = narrow * (room / narrow.a);
     }
-    return spread + narrow;
+    // The two layers are estimates, a percent or so short of the model's coverage here
+    // and there. Where the model covers the whole disc the blur reaches over, nothing
+    // behind the layer is seen through it, so the blur is made as opaque as the pixel
+    // itself: a short estimate would let a bright backdrop, such as a sky's stars,
+    // speckle an opaque out-of-focus surface (ADR-0287 places the layer over it).
+    // Near a silhouette, what the blur spreads over nothing keeps its fade.
+    var blurred = spread + narrow;
+    if blurred.a > 0.0 && blurred.a < own.a && covered(px, reach, size) {
+        blurred = blurred * (own.a / blurred.a);
+    }
+    return blurred;
 }
