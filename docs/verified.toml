@@ -2355,7 +2355,7 @@ stamp = { hash = "b3:d99fc78658a04b8a", by = "agent:claude", note = "ST5: the li
 stamp = { hash = "b3:d489098c04568ebf", by = "agent:claude", note = "Added the source_sizes test of a model whose file is FBX or missing reporting why and recovering." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/cpu_pipeline/cast.rs"]
-stamp = { hash = "b3:839ef3b41fc91be6", by = "agent:claude", note = "src/tests/cpu_pipeline/cast.rs is still listed; two tests were renamed and their assertions updated (full playlist, 2 s at 8 Mbps), which this section doesn't name" }
+stamp = { hash = "b3:d8cd3fd8596fa91c", by = "agent:claude", note = "src/tests/cpu_pipeline/cast.rs is still listed; only one test now sets a 1 s keyframe profile on its output so a full playlist is 4 s of stream, and its module doc says the load waits for a full playlist; the section names neither" }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/cpu_pipeline/hardware_sessions.rs"]
 stamp = { hash = "b3:4a35d9c05a9c58fd", by = "agent:claude", note = "Added the folder recording tests: a new file each start, an empty folder into the engine's own folder or failing without one, the last recording's encoding taken and saved." }

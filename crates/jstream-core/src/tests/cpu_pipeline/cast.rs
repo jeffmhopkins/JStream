@@ -1,7 +1,8 @@
 //! A cast output (ADR-0282) through the engine, with the device faked: `output.start`
 //! opens the cast, the output thread cuts a segment into the live stream at each
-//! keyframe and tells the device to load it once two are there, a cast that ends on the
-//! device's side fails the output with its reason, and `output.stop` stops the device.
+//! keyframe and tells the device to load it once the playlist is full, a cast that
+//! ends on the device's side fails the output with its reason, and `output.stop` stops
+//! the device.
 //! `cast.devices` scans once and says when it is done.
 
 use super::super::{
@@ -103,6 +104,26 @@ fn cast_engine(
 fn a_cast_output_streams_segments_and_loads_once_the_playlist_is_full() {
     let fakes = fakes();
     let (engine, control, mut events, windows, seen) = cast_engine(&fakes, None);
+    // A 1 s keyframe profile, so a full playlist is 4 s of stream rather than the
+    // default's 8 s: the CPU pipeline on a loaded macOS runner can't encode 8 s of it
+    // within `pump_until`'s bound.
+    let mut profile = crate::cast::DEFAULT_PROFILE;
+    profile.video.keyframe_interval_s = 1;
+    batch(
+        &control,
+        edits(vec![
+            Edit::EncoderCreate {
+                profile_id: jstream_protocol::EncoderProfileId::new("short"),
+                name: "1 s keyframes".into(),
+                profile,
+            },
+            Edit::OutputSetEncoder {
+                output_id: OutputId::new("tv"),
+                profile_id: Some(jstream_protocol::EncoderProfileId::new("short")),
+            },
+        ]),
+    )
+    .expect("encoder edits");
     drain(&mut events);
     block_on(control.call(output_call("tv", true))).expect("output.start");
     assert_eq!(
