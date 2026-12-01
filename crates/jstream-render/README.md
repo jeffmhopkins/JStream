@@ -72,7 +72,11 @@ and calls this crate.
   the layer is tested when the scene composites it, as that record describes. The shared
   pass is drawn at the same samples: its steps draw into one multisampled colour and depth
   of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
-  what the target held, `msaa_seed.wgsl`), resolved once after the last step, the depth
+  what the target held, `msaa_seed.wgsl`, unless the pass draws its sky itself:
+  `draw_shared_models_under_sky` clears the samples and draws the sky's layers after
+  the opaque models' depth, a triangle at the far plane where no model covers a sample,
+  `sky_fill.wgsl`, #1989; a temporal pass still composites its sky first),
+  resolved once after the last step, the depth
   into the scene depth as the farthest of each texel's samples (`fs_scene` in
   `depth_resolve.wgsl`)
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)). The engine

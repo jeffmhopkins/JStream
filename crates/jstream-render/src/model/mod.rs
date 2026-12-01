@@ -1393,6 +1393,8 @@ pub(crate) struct ModelRuntime {
     /// What a multisampled shared scene pass draws over, copied into its samples first
     /// (ADR-0264).
     seed: msaa::Seed,
+    /// A shared pass's sky backdrop, drawn over its opaque models' depth (#1989).
+    sky_fill: sky_fill::SkyFill,
     /// The post-process anti-aliasing models are smoothed with after they are drawn
     /// (ADR-0265), and its passes.
     post: PostAntialiasing,
@@ -1756,6 +1758,7 @@ impl ModelRuntime {
             msaa: msaa::Targets::default(),
             surface_resolve: msaa::SurfaceResolve::new(gpu),
             seed: msaa::Seed::new(gpu),
+            sky_fill: sky_fill::SkyFill::new(gpu),
             post: PostAntialiasing::Off,
             smoothing: smooth::Smoothing::new(gpu),
             motion: std::collections::HashMap::new(),
@@ -2962,17 +2965,22 @@ impl ModelRuntime {
                 detail: "the target is not a layer this compositor made".into(),
             });
         };
-        if let Some(step) = steps.iter().find(|step| step.model() >= models.len()) {
+        if let Some(model) = steps
+            .iter()
+            .filter_map(SharedStep::model)
+            .find(|&model| model >= models.len())
+        {
             return Err(RenderError::Invalid {
                 what: "model",
-                detail: format!(
-                    "a shared step names model {} of {}",
-                    step.model(),
-                    models.len()
-                ),
+                detail: format!("a shared step names model {model} of {}", models.len()),
             });
         }
-        let at = self.pipelines_at(gpu, pass.multi.map_or(1, |(_, samples)| samples));
+        let samples = pass.multi.map_or(1, |(_, samples)| samples);
+        let at = self.pipelines_at(gpu, samples);
+        let sky_at = (!pass.sky.is_empty()).then(|| {
+            self.sky_fill
+                .pipeline(gpu, (samples, pass.surface.is_some()))
+        });
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
         let opened = self.batch.is_none();
@@ -2987,7 +2995,10 @@ impl ModelRuntime {
                 .map_or(SharePhase::Transparent, SharedStep::phase);
             let mut to = from;
             while let Some(step) = steps.get(to).filter(|step| step.phase() == phase) {
-                let index = step.model();
+                let Some(index) = step.model() else {
+                    to += 1;
+                    continue;
+                };
                 if slots[index].is_none() {
                     let model = &models[index];
                     if batch.used + 1 >= FRAME_SLOTS as u32
@@ -3014,9 +3025,9 @@ impl ModelRuntime {
                 continue;
             }
             self.record_shared(
-                batch.encoder(gpu),
+                (gpu, batch.encoder(gpu)),
                 (pass, view),
-                (at, first, phase),
+                (at, sky_at, first, phase),
                 (models, &slots),
                 &steps[from..to],
             );
@@ -3040,9 +3051,9 @@ impl ModelRuntime {
     /// its colour when the pass says.
     fn record_shared(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        (gpu, encoder): (&Gpu, &mut wgpu::CommandEncoder),
         (pass, view): (&SharedPass<'_>, &wgpu::TextureView),
-        (at, first, phase): (usize, bool, SharePhase),
+        (at, sky_at, first, phase): (usize, Option<usize>, bool, SharePhase),
         (models, slots): (&[SharedPrepared<'_>], &[Option<u32>]),
         steps: &[SharedStep<'_>],
     ) {
@@ -3135,12 +3146,20 @@ impl ModelRuntime {
         match phase {
             SharePhase::Prepass => render.set_pipeline(prepass),
             SharePhase::Shade => render.set_pipeline(opaque),
-            SharePhase::Transparent => {}
+            SharePhase::Transparent | SharePhase::Sky => {}
         }
         let mut drawing_additive = None;
         for step in steps {
-            let model = &models[step.model()];
-            let Some(slot) = slots[step.model()] else {
+            let Some(index) = step.model() else {
+                if let Some(sky_at) = sky_at {
+                    for layer in pass.sky {
+                        self.sky_fill.record(gpu, &mut render, sky_at, layer);
+                    }
+                }
+                continue;
+            };
+            let model = &models[index];
+            let Some(slot) = slots[index] else {
                 continue;
             };
             let uploaded = model.model;
@@ -3201,6 +3220,7 @@ impl ModelRuntime {
                         }
                     }
                 }
+                SharedStep::Sky => {}
             }
         }
     }
@@ -4845,6 +4865,8 @@ pub(crate) enum SharePhase {
     Shade,
     /// Transparent primitives, depth tested and not written.
     Transparent,
+    /// The sky backdrop, where no opaque model covers a sample (#1989).
+    Sky,
 }
 
 /// What a shared scene pass draws into (ADR-0263): the scene's colour and depth, shared
@@ -4867,6 +4889,9 @@ pub(crate) struct SharedPass<'a> {
     /// The temporal pass this shared pass is drawn for (ADR-0266): the frame's jitter,
     /// the motion buffer the prepass writes, and the target's own pass count.
     pub(crate) temporal: Option<([f32; 2], &'a wgpu::TextureView, u64)>,
+    /// The sky backdrop's layers, bottom first, each the target's size: drawn by a
+    /// [`SharedStep::Sky`] where no opaque model covers a sample (#1989).
+    pub(crate) sky: &'a [wgpu::TextureView],
 }
 
 /// A model of a shared scene pass, made ready once for all its steps
@@ -4901,12 +4926,16 @@ pub(crate) enum SharedStep<'a> {
     Shade(usize),
     /// These of its primitives, far to near, blended.
     Transparent(usize, &'a [usize]),
+    /// The pass's sky backdrop ([`SharedPass::sky`]), after every opaque model and
+    /// before any transparent one.
+    Sky,
 }
 
 impl SharedStep<'_> {
-    fn model(&self) -> usize {
+    fn model(&self) -> Option<usize> {
         match *self {
-            Self::Prepass(model) | Self::Shade(model) | Self::Transparent(model, _) => model,
+            Self::Prepass(model) | Self::Shade(model) | Self::Transparent(model, _) => Some(model),
+            Self::Sky => None,
         }
     }
 
@@ -4915,6 +4944,7 @@ impl SharedStep<'_> {
             Self::Prepass(_) => SharePhase::Prepass,
             Self::Shade(_) => SharePhase::Shade,
             Self::Transparent(..) => SharePhase::Transparent,
+            Self::Sky => SharePhase::Sky,
         }
     }
 }
@@ -5711,6 +5741,7 @@ fn refused_in_test(width: u32, height: u32) -> Option<String> {
 mod depth_resolve;
 pub(crate) mod focus;
 mod msaa;
+mod sky_fill;
 mod smooth;
 pub use smooth::PostAntialiasing;
 

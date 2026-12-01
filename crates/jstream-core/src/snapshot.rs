@@ -8818,7 +8818,26 @@ fn render_models<'a>(
             compositor.set_blending(Blending::Srgb);
         }
     };
-    if let Err(err) = compositor.render_into(&scene(size, background, &items[..split]), layer) {
+    // A sky backdrop alone under the models, over nothing, is drawn by the shared pass
+    // itself where no opaque model covers it (#1989), rather than composited into the
+    // layer first and copied into the pass's samples.
+    let sky: Vec<&jstream_render::Image> = sky_layers(&pass.scene, (cache, chains), canvas)
+        .into_iter()
+        .filter(|image| (image.width(), image.height()) == (layer.width(), layer.height()))
+        .collect();
+    let in_pass_sky = !sky.is_empty()
+        && !has_depth_of_field(camera)
+        && background.a == 0.0
+        && split == sky.len()
+        && items[..split].iter().zip(&sky).all(|(item, image)| {
+            std::ptr::eq(item.image, *image)
+                && item.opacity == OPAQUE
+                && item.blend == BlendMode::Normal
+                && item.placement == Placement::Legacy(LegacyTransform::IDENTITY)
+        });
+    if !in_pass_sky
+        && let Err(err) = compositor.render_into(&scene(size, background, &items[..split]), layer)
+    {
         restore(compositor);
         return Err(err);
     }
@@ -8943,6 +8962,9 @@ fn render_models<'a>(
         compositor.draw_shared_models_focused(layer, &shared, surface, camera)
     } else {
         match surface {
+            _ if in_pass_sky => {
+                compositor.draw_shared_models_under_sky(layer, &shared, surface, &sky)
+            }
             Some(targets) => {
                 compositor.draw_shared_models_over_with_surface(layer, &shared, targets)
             }
