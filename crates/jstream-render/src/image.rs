@@ -38,14 +38,77 @@ pub(crate) const COMPACT_UPLOAD_FORMAT: wgpu::TextureFormat = wgpu::TextureForma
 /// premultiplied linear light, the same as an upload.
 pub(crate) const LAYER_FORMAT: wgpu::TextureFormat = UPLOAD_FORMAT;
 
-/// The formats of a surface buffer's three layers (ADR-0170 decision 4, #1990): the
-/// shading normal and `1 / w`, and the reflected light, in half floats; the BRDF and the
-/// roughness, which lie in 0 to 1, in 8-bit unorm. 20 bytes a pixel rather than 24.
-pub(crate) const SURFACE_FORMATS: [wgpu::TextureFormat; 3] = [
-    wgpu::TextureFormat::Rgba16Float,
-    wgpu::TextureFormat::Rgba8Unorm,
-    wgpu::TextureFormat::Rgba16Float,
-];
+/// The formats of a surface buffer's three layers on `gpu` (ADR-0170 decision 4,
+/// ADR-0311): the shading normal folded into two half floats (octahedral), `1 / w` and
+/// the flag that its reflection may be replaced, in half floats; the BRDF and the
+/// roughness, which lie in 0 to 1, in 8-bit unorm; the reflected light in three small
+/// floats (`Rg11b10Ufloat`) where the device can draw and multisample into them, else in
+/// half floats. 16 bytes a pixel, or 20, rather than 24.
+pub(crate) fn surface_formats(gpu: &Gpu) -> [wgpu::TextureFormat; 3] {
+    [
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureFormat::Rgba8Unorm,
+        if packs_reflected(gpu) {
+            PACKED_LAYER_FORMAT
+        } else {
+            wgpu::TextureFormat::Rgba16Float
+        },
+    ]
+}
+
+/// Whether `gpu` draws a surface buffer's reflected light packed (`Rg11b10Ufloat`):
+/// where it can render into the format and, wherever it multisamples a colour layer,
+/// multisample and resolve that format too, so a multisampled surface is drawn at the
+/// same samples.
+fn packs_reflected(gpu: &Gpu) -> bool {
+    if !packs_layers(gpu) {
+        return false;
+    }
+    if !gpu
+        .device
+        .features()
+        .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+    {
+        return true;
+    }
+    let colour = gpu.adapter.get_texture_format_features(LAYER_FORMAT).flags;
+    let packed = gpu
+        .adapter
+        .get_texture_format_features(wgpu::TextureFormat::Rg11b10Ufloat)
+        .flags;
+    [2, 4, 8]
+        .into_iter()
+        .filter(|&count| colour.sample_count_supported(count))
+        .all(|count| packed.sample_count_supported(count))
+}
+
+/// The format of a packed layer (ADR-0311): three small floats in four bytes a texel,
+/// half of [`LAYER_FORMAT`]'s eight, and no alpha, which reads as 1. Six bits of mantissa
+/// hold each colour to within about 1.6 % of its value, and none is negative. Only a
+/// picture opaque everywhere goes in one: a fully opaque sky backdrop.
+pub(crate) const PACKED_LAYER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg11b10Ufloat;
+
+/// Whether `gpu` can draw into a packed layer ([`PACKED_LAYER_FORMAT`]).
+pub(crate) fn packs_layers(gpu: &Gpu) -> bool {
+    gpu.device
+        .features()
+        .contains(wgpu::Features::RG11B10UFLOAT_RENDERABLE)
+}
+
+/// A new packed layer ([`PACKED_LAYER_FORMAT`]), where the device can draw one, else a
+/// [`layer`].
+pub(crate) fn packed_layer(
+    maker: &Maker<'_>,
+    width: u32,
+    height: u32,
+) -> Result<Image, RenderError> {
+    let format = if packs_layers(maker.gpu) {
+        PACKED_LAYER_FORMAT
+    } else {
+        LAYER_FORMAT
+    };
+    layer_of(maker, width, height, format)
+}
 
 /// The format of a depth layer: one channel, red, holding `1 / w` as a half
 /// float, the same bits a colour layer's red held. It blends, so the larger value wins,
@@ -908,20 +971,21 @@ pub(crate) fn layer(maker: &Maker<'_>, width: u32, height: u32) -> Result<Image,
 
 /// A new layer of a surface buffer: layer `n` (0 to 2) of the three
 /// [`crate::Compositor::draw_model_surface`] and the shared pass write, in
-/// [`SURFACE_FORMATS`]`[n]`.
+/// [`surface_formats`]`[n]`.
 pub(crate) fn surface_layer(
     maker: &Maker<'_>,
     width: u32,
     height: u32,
     n: usize,
 ) -> Result<Image, RenderError> {
-    let format = SURFACE_FORMATS
-        .get(n)
-        .copied()
-        .ok_or_else(|| RenderError::Invalid {
-            what: "layer",
-            detail: format!("a surface buffer has three layers, not layer {n}"),
-        })?;
+    let format =
+        surface_formats(maker.gpu)
+            .get(n)
+            .copied()
+            .ok_or_else(|| RenderError::Invalid {
+                what: "layer",
+                detail: format!("a surface buffer has three layers, not layer {n}"),
+            })?;
     layer_of(maker, width, height, format)
 }
 

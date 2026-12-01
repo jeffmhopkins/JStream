@@ -10,7 +10,7 @@
 //! sample of each texel.
 
 use crate::gpu::Gpu;
-use crate::image::{LAYER_FORMAT, SURFACE_FORMATS};
+use crate::image::{LAYER_FORMAT, surface_formats};
 
 use super::DEPTH_FORMAT;
 
@@ -79,6 +79,9 @@ struct Set {
     drawn: Drawn,
     used: u64,
     surface_used: u64,
+    /// The bytes a texel of each sample of its surface buffer's three takes, in their
+    /// formats on this device ([`surface_formats`]).
+    surface_texel: u64,
 }
 
 impl Targets {
@@ -125,6 +128,10 @@ impl Targets {
                         drawn,
                         used: now,
                         surface_used: now,
+                        surface_texel: surface_formats(gpu)
+                            .iter()
+                            .map(|&format| super::texel_bytes(format))
+                            .sum(),
                     },
                 );
             }
@@ -140,7 +147,7 @@ impl Targets {
                         "jstream-render-model-msaa-surface",
                         size,
                         samples,
-                        SURFACE_FORMATS[n],
+                        surface_formats(gpu)[n],
                     )
                 });
                 let bind = resolve.bind(gpu, &views);
@@ -184,8 +191,8 @@ impl Targets {
             .iter()
             .map(|set| {
                 let texels = u64::from(set.size.0) * u64::from(set.size.1) * u64::from(set.samples);
-                let surface: u64 = if set.drawn.surface.is_some() {
-                    SURFACE_FORMATS.iter().map(|&f| super::texel_bytes(f)).sum()
+                let surface = if set.drawn.surface.is_some() {
+                    set.surface_texel
                 } else {
                     0
                 };
@@ -258,7 +265,7 @@ impl SurfaceResolve {
             label: Some("jstream-render-model-surface-resolve"),
             source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
         });
-        let plain = SURFACE_FORMATS.map(|format| {
+        let plain = surface_formats(gpu).map(|format| {
             Some(wgpu::ColorTargetState {
                 format,
                 blend: None,

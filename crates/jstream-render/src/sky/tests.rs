@@ -1138,3 +1138,64 @@ fn a_packed_bake_takes_half_the_memory() {
     );
     assert!(packed * 100 <= full * 55, "{packed} of {full}");
 }
+
+/// ADR-0311: a fully opaque sky drawn into a packed layer, where the device can draw
+/// one, looks as it does in a plain layer, within the packed format's precision, at half
+/// the memory; one under full opacity is refused there, since the layer holds no alpha.
+#[test]
+fn an_opaque_sky_draws_packed_as_it_does_plain() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = looking([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+    let mut draw = sky(gradient(), camera);
+    draw.stars = 0.6;
+    let place = |compositor: &mut Compositor, layer: &Image| {
+        let items = [crate::tests::item(
+            layer,
+            Placement::Legacy(LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        let scene = Scene {
+            canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
+            background: Color::rgb(1.0, 0.0, 0.0),
+            items: &items,
+        };
+        compositor
+            .render(&scene, true)
+            .expect("the scene renders")
+            .pixels()
+            .expect("readback was requested")
+            .clone()
+    };
+    let plain = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor.draw_sky(&draw, &plain).expect("the sky draws");
+    let packed = compositor.packed_layer(WIDTH, HEIGHT).expect("a layer");
+    if packed.texture().format() != crate::image::PACKED_LAYER_FORMAT {
+        return;
+    }
+    assert_eq!(
+        crate::image::texture_bytes(packed.texture()) * 2,
+        crate::image::texture_bytes(plain.texture()),
+        "half the memory"
+    );
+    compositor.draw_sky(&draw, &packed).expect("the sky draws");
+    let (plain, packed_shot) = (place(compositor, &plain), place(compositor, &packed));
+    let mut worst = 0;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let (a, b) = (rgb(&plain, x, y), rgb(&packed_shot, x, y));
+            for c in 0..3 {
+                worst = worst.max(a[c].abs_diff(b[c]));
+            }
+        }
+    }
+    assert!(worst <= 3, "within {worst} levels of the plain layer");
+    draw.opacity = 0.5;
+    assert!(
+        compositor.draw_sky(&draw, &packed).is_err(),
+        "a faded sky is refused"
+    );
+}

@@ -4243,7 +4243,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
     compositor
         .draw_model_surface(&at(boxed(80.0, 50.0, 60.0), Lighting::Scene), surface)
         .expect("the surface draws");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         255,
@@ -4254,10 +4254,12 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
         0,
         "no model there"
     );
+    // Its normal, folded onto the octahedron (ADR-0311), is (0, 0) facing the viewer,
+    // with its 1 / w beside it.
     let normal = read_layer(compositor, &targets[0]);
     let centre = normal.pixel(80, 50).expect("inside");
     assert!(
-        centre[3] > 0 && centre[2] > 200,
+        centre[0] < 40 && centre[1] < 40 && centre[2] > 0,
         "faces the viewer: {centre:?}"
     );
 
@@ -4267,7 +4269,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
     compositor
         .draw_model_surface(&at(front, Lighting::Studio), surface)
         .expect("the surface draws");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -4280,7 +4282,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
     );
     // Cleared, nothing is marked.
     compositor.clear_surface(surface).expect("it clears");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(reflected.pixel(80, 50).expect("inside")[3], 0, "cleared");
 }
 
@@ -4365,7 +4367,7 @@ fn a_surface_drawn_with_the_layer_merges_as_a_second_draw_would() {
             );
         }
     }
-    let reflected = read_layer(compositor, merged[2]);
+    let reflected = read_layer(compositor, merged[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -6169,7 +6171,7 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
             assert_eq!(a, b, "layer {n} at ({x}, {y}): one by one, then batched");
         }
     }
-    let reflected = read_layer(compositor, merged[2]);
+    let reflected = read_layer(compositor, merged[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -6180,7 +6182,7 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
         255,
         "the merged one is there"
     );
-    let only = read_layer(compositor, batched[2]);
+    let only = read_layer(compositor, batched[0]);
     assert_eq!(only.pixel(80, 50).expect("inside")[3], 0, "the nearer wins");
 }
 

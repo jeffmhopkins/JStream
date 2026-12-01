@@ -112,7 +112,12 @@ and calls this crate.
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the
   `Environment`, the camera, the stars, the deep sky, the warp and travel, and an opacity) into a canvas-sized layer, every
-  texel written by one triangle (`sky.wgsl`). A layer that still holds the sky asked for is
+  texel written by one triangle (`sky.wgsl`). A fully opaque sky may go in a **packed
+  layer** (`Compositor::packed_layer`, `ResourceCache::layer_packed`): `Rg11b10Ufloat`,
+  half a layer's memory and no alpha, where the device can draw one, else a plain layer;
+  a sky under full opacity drawn into a packed layer is `RenderError::Invalid`
+  ([ADR-0311](../../docs/adr/0311-3d-render-target-formats.md),
+  `an_opaque_sky_draws_packed_as_it_does_plain`). A layer that still holds the sky asked for is
   left as it is: the compositor remembers, for the last 4 layers it drew a sky into, the
   shader's values, the layer's change count after the draw and the picture's, and draws only
   when one of them differs, so a camera that holds still pays for its sky once
@@ -1469,12 +1474,17 @@ the ambient light (`golden_model_a_probe_replaces_the_environment_inside_its_box
 A scene's **surface buffer**, for its screen-space reflections (ADR-0170 decision 4):
 `Compositor::clear_surface(targets)` clears three canvas-sized layers and a depth of
 their size. The three are **surface layers** (`Compositor::surface_layer(width, height,
-n)`, `ResourceCache::surface_layer`), each in its own format (`SURFACE_FORMATS`, #1990):
-the normal and `1 / w` and the reflected light in `Rgba16Float`, the BRDF and the
-roughness, which lie in 0 to 1, in `Rgba8Unorm`, so the buffer is 20 bytes a pixel, not
-24 (about 41 MB at 1080p rather than 50), and so are a multisampled draw's three per
-sample. The pipelines that write them name those formats, and a colour layer given in
-their place is `RenderError::Invalid`. `Compositor::draw_model_with_surface(draw, target, surface)` draws a model's
+n)`, `ResourceCache::surface_layer`), each in its own format on the device
+([ADR-0311](../../docs/adr/0311-3d-render-target-formats.md)): the first holds the
+normal folded onto the octahedron (`oct_encode` in `model.wgsl`, two values in -1..1),
+`1 / w` and the flag that the reflection may be replaced, in `Rgba16Float`; the second
+the BRDF and the roughness in `Rgba8Unorm`; the third the environment's reflection in
+`Rg11b10Ufloat`, or `Rgba16Float` on a device that can't draw and multisample into it.
+That is 16 bytes a pixel (20 without), not 24, and the same for each sample of a
+multisampled draw's three. Every pipeline that writes them names those formats, the
+readers (`surface_resolve.wgsl`, `surface_merge.wgsl`, the screen-space reflection's
+passes) read `1 / w` and the flag from the first layer and unfold its normal, and a
+layer of another format given in their place is `RenderError::Invalid`. `Compositor::draw_model_with_surface(draw, target, surface)` draws a model's
 layer and, from the same shading (`fs_with_surface`, its opaque primitives only), its
 surface into three layers of the layer's size, cleared first (multisampled, the
 surface is drawn at the layer's samples and `surface_resolve.wgsl` keeps each texel's

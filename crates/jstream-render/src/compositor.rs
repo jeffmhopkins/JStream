@@ -1071,6 +1071,32 @@ impl Compositor {
         errors.close(image::surface_layer(&self.maker(), width, height, n))
     }
 
+    /// A new packed layer of `width` by `height` (ADR-0311): three small floats a texel
+    /// and no alpha, half a [`Self::layer`]'s memory, where the device can draw one, else
+    /// a [`Self::layer`]. Only a picture opaque everywhere goes in one: [`Self::draw_sky`]
+    /// draws a fully opaque sky into it, and refuses any other.
+    ///
+    /// # Errors
+    /// As for [`Self::layer`].
+    pub fn packed_layer(&self, width: u32, height: u32) -> Result<Image, RenderError> {
+        let errors = self.errors();
+        errors.close(image::packed_layer(&self.maker(), width, height))
+    }
+
+    /// The format [`Self::packed_layer`] makes on this device.
+    pub(crate) fn packed_layer_format(&self) -> wgpu::TextureFormat {
+        if image::packs_layers(&self.gpu) {
+            image::PACKED_LAYER_FORMAT
+        } else {
+            image::LAYER_FORMAT
+        }
+    }
+
+    /// The formats of a surface buffer's three layers on this device (ADR-0311).
+    pub(crate) fn surface_formats(&self) -> [wgpu::TextureFormat; 3] {
+        image::surface_formats(&self.gpu)
+    }
+
     /// A new depth layer of `width` by `height`: an [`Image`] of one channel
     /// that [`Self::render_view_depth`] and [`Self::draw_model_depth`] draw `1 / w` into,
     /// for a scene's view depth, a model's own depth and a light's shadow map. It is

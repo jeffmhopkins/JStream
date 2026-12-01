@@ -16,7 +16,7 @@ use wgpu::util::DeviceExt;
 
 use crate::error::RenderError;
 use crate::gpu::Gpu;
-use crate::image::{DEPTH_LAYER_FORMAT, Image, LAYER_FORMAT, Owner, SURFACE_FORMATS, Window};
+use crate::image::{DEPTH_LAYER_FORMAT, Image, LAYER_FORMAT, Owner, Window, surface_formats};
 use crate::mips::{Mips, Region};
 use crate::scene::Color;
 
@@ -1579,7 +1579,7 @@ impl ModelRuntime {
         let depth_only = gpu.built.render(device, SOURCE, &(), &depth_only);
         // What a screen-space reflection reads (ADR-0170 decision 4): three targets, and
         // a depth test of its own so the nearest surface of every model drawn wins.
-        let plain = SURFACE_FORMATS.map(|format| {
+        let plain = surface_formats(gpu).map(|format| {
             Some(wgpu::ColorTargetState {
                 format,
                 blend: None,
@@ -2225,9 +2225,9 @@ impl ModelRuntime {
         layers: [&Image; 3],
         targets: [&Image; 3],
     ) -> Result<(), RenderError> {
-        let views = surface_views(owner, targets)?;
+        let views = surface_views(gpu, owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
-        let sources = surface_views(owner, layers)?;
+        let sources = surface_views(gpu, owner, layers)?;
         // The layers' size, which is the buffer's unless the model was drawn with fewer
         // pixels than its canvas (ADR-0197).
         let from = (layers[0].width(), layers[0].height());
@@ -2304,7 +2304,7 @@ impl ModelRuntime {
         owner: &Owner,
         targets: [&Image; 3],
     ) -> Result<(), RenderError> {
-        let views = surface_views(owner, targets)?;
+        let views = surface_views(gpu, owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
         let (layout, _) = &self.with_surface.merge;
@@ -3119,7 +3119,7 @@ impl ModelRuntime {
             (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
         let beside = match how {
             DrawAs::LayerWithSurface(layers) => {
-                let views = surface_views(owner, layers)?;
+                let views = surface_views(gpu, owner, layers)?;
                 if (layers[0].width(), layers[0].height()) != (width, height) {
                     return Err(RenderError::Invalid {
                         what: "layer",
@@ -3923,7 +3923,7 @@ impl ModelRuntime {
         owner: &Owner,
         targets: [&Image; 3],
     ) -> Result<(), RenderError> {
-        let views = surface_views(owner, targets)?;
+        let views = surface_views(gpu, owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
         let lock = gpu.submit.clone();
@@ -4005,7 +4005,7 @@ impl ModelRuntime {
         (targets, (batch, slot_offset)): ([&Image; 3], (Option<&mut Batch>, u32)),
         mirrored: bool,
     ) -> Result<(), RenderError> {
-        let views = surface_views(owner, targets)?;
+        let views = surface_views(gpu, owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
         let mut own = None;
@@ -4527,7 +4527,7 @@ fn layer_pipelines_culled(
     // With `surface`, the pass also has a surface buffer's three targets, which only
     // the opaque shading writes (`fs_with_surface`, ADR-0170 decision 4).
     let pipeline = |kind: Kind, surface: bool, velocity: bool| {
-        let beside = SURFACE_FORMATS.map(|format| {
+        let beside = surface_formats(gpu).map(|format| {
             Some(wgpu::ColorTargetState {
                 format,
                 blend: None,
@@ -4707,7 +4707,7 @@ fn merge_pipeline(
         label: Some("jstream-render-model-surface-merge"),
         source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
     });
-    let plain = SURFACE_FORMATS.map(|format| {
+    let plain = surface_formats(gpu).map(|format| {
         Some(wgpu::ColorTargetState {
             format,
             blend: None,
@@ -4943,17 +4943,19 @@ pub(crate) enum DrawAs<'a> {
 /// The views of a surface buffer's three `targets`: layers `owner`'s compositor made, all
 /// one size.
 fn surface_views<'t>(
+    gpu: &Gpu,
     owner: &Owner,
     targets: [&'t Image; 3],
 ) -> Result<[&'t wgpu::TextureView; 3], RenderError> {
     let size = (targets[0].width(), targets[0].height());
+    let formats = surface_formats(gpu);
     // Each in its own layer's format (#1990), which the pipelines that write them name.
     let view = |n: usize| {
         let target = targets[n];
         target
             .target()
             .filter(|_| target.owner().is(owner) && (target.width(), target.height()) == size)
-            .filter(|_| target.texture().format() == SURFACE_FORMATS[n])
+            .filter(|_| target.texture().format() == formats[n])
             .ok_or_else(|| RenderError::Invalid {
                 what: "layer",
                 detail: "a surface target is not a surface layer this compositor made, of one size"
