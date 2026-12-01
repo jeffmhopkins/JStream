@@ -14,7 +14,9 @@
 //! scripts and frames as mixed content. The custom CSS (at most 64 KiB) goes into the page as
 //! one `<style id="jstream-custom-css">` that every change replaces, through a script
 //! that quotes it as a JavaScript string (`css_script`). The default CSS makes the page's
-//! background transparent, as OBS does.
+//! background transparent, as OBS does. A kind built on a browser source can add a
+//! built-in script (`PageSpec::script`, at most 32 KiB, `MAX_SCRIPT_BYTES`) that runs
+//! after the CSS on every load: JStream's own code, never a setting's.
 
 use std::path::{Path, PathBuf};
 
@@ -32,6 +34,9 @@ pub const MAX_CSS_BYTES: usize = 64 * 1024;
 /// and no scroll bars, so an overlay shows only what it draws (OBS's default too).
 pub const DEFAULT_CSS: &str =
     "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }";
+
+/// The longest built-in script a page takes ([`PageSpec::script`]), in bytes.
+pub const MAX_SCRIPT_BYTES: usize = 32 * 1024;
 
 /// The longest HTML a page given as text takes ([`PageLocation::Html`]), in bytes.
 pub const MAX_HTML_BYTES: usize = 128 * 1024;
@@ -62,6 +67,12 @@ pub struct PageSpec {
     pub fps: u32,
     /// Custom CSS applied on every load ([`css_script`]).
     pub css: String,
+    /// A built-in script run in the main frame after the custom CSS on every load,
+    /// whatever document the frame shows then, at most [`MAX_SCRIPT_BYTES`]; empty runs
+    /// nothing. Only JStream's own code goes here, for a kind built on a browser source
+    /// (the `youtube_chat` views and channel follow): never text from a setting, so a
+    /// page runs no script but its own and this one.
+    pub script: String,
     /// Whether a page from the internet may make requests to this computer and the local
     /// network, for widgets that talk to a local app. Off, they are refused
     /// ([`RequestPolicy`](crate::RequestPolicy), #347). On, for a page from a URL it

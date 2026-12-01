@@ -277,6 +277,7 @@ mod tests {
                 size: FrameSize::new(64, 36).expect("size"),
                 fps: 30,
                 css: String::new(),
+                script: String::new(),
                 local_network: false,
                 page_api: None,
             })
