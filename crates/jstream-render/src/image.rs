@@ -38,6 +38,15 @@ pub(crate) const COMPACT_UPLOAD_FORMAT: wgpu::TextureFormat = wgpu::TextureForma
 /// premultiplied linear light, the same as an upload.
 pub(crate) const LAYER_FORMAT: wgpu::TextureFormat = UPLOAD_FORMAT;
 
+/// The formats of a surface buffer's three layers (ADR-0170 decision 4, #1990): the
+/// shading normal and `1 / w`, and the reflected light, in half floats; the BRDF and the
+/// roughness, which lie in 0 to 1, in 8-bit unorm. 20 bytes a pixel rather than 24.
+pub(crate) const SURFACE_FORMATS: [wgpu::TextureFormat; 3] = [
+    wgpu::TextureFormat::Rgba16Float,
+    wgpu::TextureFormat::Rgba8Unorm,
+    wgpu::TextureFormat::Rgba16Float,
+];
+
 /// The format of a depth layer: one channel, red, holding `1 / w` as a half
 /// float, the same bits a colour layer's red held. It blends, so the larger value wins,
 /// and it can be sampled as any float texture; green and blue read 0 and alpha 1.
@@ -895,6 +904,25 @@ pub(crate) fn import_frame(maker: &Maker<'_>, frame: &GpuFrame) -> Result<Image,
 /// an image. Its contents are undefined until the first composite.
 pub(crate) fn layer(maker: &Maker<'_>, width: u32, height: u32) -> Result<Image, RenderError> {
     layer_of(maker, width, height, LAYER_FORMAT)
+}
+
+/// A new layer of a surface buffer: layer `n` (0 to 2) of the three
+/// [`crate::Compositor::draw_model_surface`] and the shared pass write, in
+/// [`SURFACE_FORMATS`]`[n]`.
+pub(crate) fn surface_layer(
+    maker: &Maker<'_>,
+    width: u32,
+    height: u32,
+    n: usize,
+) -> Result<Image, RenderError> {
+    let format = SURFACE_FORMATS
+        .get(n)
+        .copied()
+        .ok_or_else(|| RenderError::Invalid {
+            what: "layer",
+            detail: format!("a surface buffer has three layers, not layer {n}"),
+        })?;
+    layer_of(maker, width, height, format)
 }
 
 /// A new depth layer: a one-channel texture

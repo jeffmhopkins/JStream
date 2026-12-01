@@ -8064,8 +8064,13 @@ fn run_chains(
                     cache.depth_layer(compositor, depth, canvas.width(), canvas.height())?;
                 }
                 if pass.surface {
-                    for key in surface_keys(&pass.scene) {
-                        cache.layer(compositor, &key, canvas.width(), canvas.height())?;
+                    for (n, key) in surface_keys(&pass.scene).iter().enumerate() {
+                        cache.surface_layer(
+                            compositor,
+                            key,
+                            (canvas.width(), canvas.height()),
+                            n,
+                        )?;
                     }
                 }
                 draw_sky(
@@ -9304,8 +9309,8 @@ fn draw_model(
         ChainOwner::Item(scene, item) if depth_key.is_some() && surfaces => {
             let keys = model_surface_keys(scene, item);
             let [width, height] = boxed.boxed.pixels(chains.model_percent.get());
-            for key in &keys {
-                cache.layer(compositor, key, width, height)?;
+            for (n, key) in keys.iter().enumerate() {
+                cache.surface_layer(compositor, key, (width, height), n)?;
                 if let Some(extent) = boxed.boxed.extent() {
                     cache.set_extent(key, extent);
                 }

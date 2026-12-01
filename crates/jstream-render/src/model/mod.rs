@@ -16,7 +16,7 @@ use wgpu::util::DeviceExt;
 
 use crate::error::RenderError;
 use crate::gpu::Gpu;
-use crate::image::{DEPTH_LAYER_FORMAT, Image, LAYER_FORMAT, Owner, Window};
+use crate::image::{DEPTH_LAYER_FORMAT, Image, LAYER_FORMAT, Owner, SURFACE_FORMATS, Window};
 use crate::mips::{Mips, Region};
 use crate::scene::Color;
 
@@ -1579,10 +1579,12 @@ impl ModelRuntime {
         let depth_only = gpu.built.render(device, SOURCE, &(), &depth_only);
         // What a screen-space reflection reads (ADR-0170 decision 4): three targets, and
         // a depth test of its own so the nearest surface of every model drawn wins.
-        let plain = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
+        let plain = SURFACE_FORMATS.map(|format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })
         });
         let surface = |cull: Cull| {
             let desc = wgpu::RenderPipelineDescriptor {
@@ -1625,7 +1627,7 @@ impl ModelRuntime {
                     module: &shader,
                     entry_point: Some("fs_surface"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[plain.clone(), plain.clone(), plain.clone()],
+                    targets: &plain,
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -4525,21 +4527,17 @@ fn layer_pipelines_culled(
     // With `surface`, the pass also has a surface buffer's three targets, which only
     // the opaque shading writes (`fs_with_surface`, ADR-0170 decision 4).
     let pipeline = |kind: Kind, surface: bool, velocity: bool| {
-        let unwritten = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::empty(),
+        let beside = SURFACE_FORMATS.map(|format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: if kind == Kind::Opaque {
+                    wgpu::ColorWrites::ALL
+                } else {
+                    wgpu::ColorWrites::empty()
+                },
+            })
         });
-        let written = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        });
-        let beside = if kind == Kind::Opaque {
-            written
-        } else {
-            unwritten
-        };
         let blend = match kind {
             Kind::Prepass => None,
             Kind::Additive => Some(wgpu::BlendState {
@@ -4569,9 +4567,9 @@ fn layer_pipelines_culled(
                     wgpu::ColorWrites::ALL
                 },
             }),
-            beside.clone(),
-            beside.clone(),
-            beside,
+            beside[0].clone(),
+            beside[1].clone(),
+            beside[2].clone(),
         ];
         let velocity_target = [Some(wgpu::ColorTargetState {
             format: VELOCITY_FORMAT,
@@ -4709,10 +4707,12 @@ fn merge_pipeline(
         label: Some("jstream-render-model-surface-merge"),
         source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
     });
-    let plain = Some(wgpu::ColorTargetState {
-        format: LAYER_FORMAT,
-        blend: None,
-        write_mask: wgpu::ColorWrites::ALL,
+    let plain = SURFACE_FORMATS.map(|format| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })
     });
     let desc = wgpu::RenderPipelineDescriptor {
         label: Some("jstream-render-model-surface-merge"),
@@ -4736,7 +4736,7 @@ fn merge_pipeline(
             module: &shader,
             entry_point: Some("fs"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[plain.clone(), plain.clone(), plain],
+            targets: &plain,
         }),
         multiview_mask: None,
         cache: None,
@@ -4947,16 +4947,20 @@ fn surface_views<'t>(
     targets: [&'t Image; 3],
 ) -> Result<[&'t wgpu::TextureView; 3], RenderError> {
     let size = (targets[0].width(), targets[0].height());
-    let view = |target: &'t Image| {
+    // Each in its own layer's format (#1990), which the pipelines that write them name.
+    let view = |n: usize| {
+        let target = targets[n];
         target
             .target()
             .filter(|_| target.owner().is(owner) && (target.width(), target.height()) == size)
+            .filter(|_| target.texture().format() == SURFACE_FORMATS[n])
             .ok_or_else(|| RenderError::Invalid {
                 what: "layer",
-                detail: "a surface target is not a layer this compositor made, of one size".into(),
+                detail: "a surface target is not a surface layer this compositor made, of one size"
+                    .into(),
             })
     };
-    Ok([view(targets[0])?, view(targets[1])?, view(targets[2])?])
+    Ok([view(0)?, view(1)?, view(2)?])
 }
 
 fn placement(err: jstream_protocol::GeometryError) -> RenderError {

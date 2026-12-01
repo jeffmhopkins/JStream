@@ -1468,7 +1468,13 @@ the diffuse light still comes from the environment, and the capture is not scale
 the ambient light (`golden_model_a_probe_replaces_the_environment_inside_its_box`).
 A scene's **surface buffer**, for its screen-space reflections (ADR-0170 decision 4):
 `Compositor::clear_surface(targets)` clears three canvas-sized layers and a depth of
-their size. `Compositor::draw_model_with_surface(draw, target, surface)` draws a model's
+their size. The three are **surface layers** (`Compositor::surface_layer(width, height,
+n)`, `ResourceCache::surface_layer`), each in its own format (`SURFACE_FORMATS`, #1990):
+the normal and `1 / w` and the reflected light in `Rgba16Float`, the BRDF and the
+roughness, which lie in 0 to 1, in `Rgba8Unorm`, so the buffer is 20 bytes a pixel, not
+24 (about 41 MB at 1080p rather than 50), and so are a multisampled draw's three per
+sample. The pipelines that write them name those formats, and a colour layer given in
+their place is `RenderError::Invalid`. `Compositor::draw_model_with_surface(draw, target, surface)` draws a model's
 layer and, from the same shading (`fs_with_surface`, its opaque primitives only), its
 surface into three layers of the layer's size, cleared first (multisampled, the
 surface is drawn at the layer's samples and `surface_resolve.wgsl` keeps each texel's

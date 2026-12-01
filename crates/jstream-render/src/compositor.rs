@@ -1059,6 +1059,18 @@ impl Compositor {
         errors.close(image::layer(&self.maker(), width, height))
     }
 
+    /// A new layer `n` (0 to 2) of a scene's or a model's surface buffer (ADR-0170
+    /// decision 4) of `width` by `height`, in that layer's own format (#1990): what
+    /// [`Self::draw_model_surface`], [`Self::clear_surface`] and the shared pass
+    /// take as `targets`. A colour [`Self::layer`] in its place is refused.
+    ///
+    /// # Errors
+    /// As for [`Self::layer`], and for an `n` past 2.
+    pub fn surface_layer(&self, width: u32, height: u32, n: usize) -> Result<Image, RenderError> {
+        let errors = self.errors();
+        errors.close(image::surface_layer(&self.maker(), width, height, n))
+    }
+
     /// A new depth layer of `width` by `height`: an [`Image`] of one channel
     /// that [`Self::render_view_depth`] and [`Self::draw_model_depth`] draw `1 / w` into,
     /// for a scene's view depth, a model's own depth and a light's shadow map. It is

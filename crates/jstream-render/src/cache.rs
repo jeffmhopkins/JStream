@@ -601,6 +601,35 @@ impl<K: Ord + Clone> ResourceCache<K> {
         Ok(self.replace(key, image, 0))
     }
 
+    /// [`Self::layer`] for layer `n` of a surface buffer
+    /// ([`Compositor::surface_layer`]): kept while its size and format hold.
+    ///
+    /// # Errors
+    /// As for [`Compositor::surface_layer`].
+    pub fn surface_layer(
+        &mut self,
+        compositor: &Compositor,
+        key: &K,
+        (width, height): (u32, u32),
+        n: usize,
+    ) -> Result<&Image, RenderError> {
+        let frame = self.frame;
+        let format = crate::image::SURFACE_FORMATS.get(n).copied();
+        let reuse = self.live.get(key).is_some_and(|entry| {
+            entry.image.target().is_some()
+                && entry.image.width() == width
+                && entry.image.height() == height
+                && Some(entry.image.texture().format()) == format
+        });
+        if reuse {
+            let entry = self.live.get_mut(key).ok_or_else(|| missing("a layer"))?;
+            entry.used = frame;
+            return Ok(&entry.image);
+        }
+        let image = compositor.surface_layer(width, height, n)?;
+        Ok(self.replace(key, image, 0))
+    }
+
     /// [`Self::layer`] for a picture of `canvas`, held at the size the items that place
     /// it drew it at over the frames before, once [`Self::draw_uploads_small`] allows it
     /// (ADR-0249): a nested scene shown as a small picture is drawn into a layer with

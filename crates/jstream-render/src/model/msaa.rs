@@ -10,7 +10,7 @@
 //! sample of each texel.
 
 use crate::gpu::Gpu;
-use crate::image::LAYER_FORMAT;
+use crate::image::{LAYER_FORMAT, SURFACE_FORMATS};
 
 use super::DEPTH_FORMAT;
 
@@ -134,13 +134,13 @@ impl Targets {
         if let Some(resolve) = surface {
             set.surface_used = now;
             if set.drawn.surface.is_none() {
-                let views = std::array::from_fn(|_| {
+                let views = std::array::from_fn(|n| {
                     target(
                         gpu,
                         "jstream-render-model-msaa-surface",
                         size,
                         samples,
-                        LAYER_FORMAT,
+                        SURFACE_FORMATS[n],
                     )
                 });
                 let bind = resolve.bind(gpu, &views);
@@ -184,9 +184,15 @@ impl Targets {
             .iter()
             .map(|set| {
                 let texels = u64::from(set.size.0) * u64::from(set.size.1) * u64::from(set.samples);
-                let layers = if set.drawn.surface.is_some() { 4 } else { 1 };
+                let surface: u64 = if set.drawn.surface.is_some() {
+                    SURFACE_FORMATS.iter().map(|&f| super::texel_bytes(f)).sum()
+                } else {
+                    0
+                };
                 texels
-                    * (layers * super::texel_bytes(LAYER_FORMAT) + super::texel_bytes(DEPTH_FORMAT))
+                    * (super::texel_bytes(LAYER_FORMAT)
+                        + surface
+                        + super::texel_bytes(DEPTH_FORMAT))
             })
             .sum()
     }
@@ -252,10 +258,12 @@ impl SurfaceResolve {
             label: Some("jstream-render-model-surface-resolve"),
             source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
         });
-        let plain = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
+        let plain = SURFACE_FORMATS.map(|format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })
         });
         let desc = wgpu::RenderPipelineDescriptor {
             label: Some("jstream-render-model-surface-resolve"),
@@ -273,7 +281,7 @@ impl SurfaceResolve {
                 module: &shader,
                 entry_point: Some("fs"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[plain.clone(), plain.clone(), plain],
+                targets: &plain,
             }),
             multiview_mask: None,
             cache: None,
