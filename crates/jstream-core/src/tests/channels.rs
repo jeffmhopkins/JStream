@@ -78,6 +78,7 @@ fn a_loaded_collections_channels_are_followed_at_once() {
         let mut lit = ChannelInfo::new("power");
         lit.default = Finite32::ONE;
         batch(&control, edits(vec![Edit::ChannelSet { channel: lit }])).expect("sets");
+        engine.save_collection_file().expect("saved");
     }
     let engine = Engine::new().with_collection_file(&path).expect("loads");
     let control = connected(&engine);
