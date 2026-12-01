@@ -370,6 +370,10 @@ pub fn Canvas() -> impl IntoView {
     Effect::new(move |_| store_camera_controls(camera_controls.get()));
     // What a drag on an item does in a 3D scene besides sliding it on its depth plane.
     let item_pose = RwSignal::new(None::<camera::Pose>);
+    // Whether the Move tool is picked in a 3D scene. Without it, or the Depth or Turn
+    // tool, or camera mode, a 3D scene's canvas is in Select: a click selects, and no
+    // drag, gizmo or arrow key moves an item (#1962). A 2D scene always has the Move tool.
+    let move_3d = RwSignal::new(false);
     // The gizmo handle under the pointer, and the one dragged with how far it has gone,
     // for its highlight and readout.
     let gizmo_over = RwSignal::new(None::<gizmo::Handle>);
@@ -449,6 +453,25 @@ pub fn Canvas() -> impl IntoView {
             fly_keys.set_value(fly::Keys::default());
             fly_look.set_value(false);
             release_pointer();
+        }
+    });
+    // Each scene the canvas comes to starts in Select, so an item moves only after a
+    // tool that moves it is picked there (`Layout::selects_only`). Camera mode stays,
+    // since a camera move is unsaved until Save.
+    let came_to = StoredValue::new(None::<SceneId>);
+    Effect::new(move |_| {
+        let Some(scene) = layout.with(|l| l.as_ref()?.scene.as_ref().map(|s| s.0.clone())) else {
+            return;
+        };
+        if came_to.with_value(|c| c.as_ref() == Some(&scene)) {
+            return;
+        }
+        came_to.set_value(Some(scene));
+        if move_3d.get_untracked() {
+            move_3d.set(false);
+        }
+        if item_pose.get_untracked().is_some() {
+            item_pose.set(None);
         }
     });
     // A 2D scene has neither: leave them when the canvas stops showing a 3D scene, so
@@ -865,6 +888,18 @@ pub fn Canvas() -> impl IntoView {
             }
             return;
         };
+        // A drag that first gives items a placement of their own in a keyframe says so,
+        // with a way back: every glide to and from the keyframe moves them now (#1962).
+        let note = studio.collection.with_untracked(|c| {
+            let c = c.as_ref()?;
+            let ids: Vec<ItemId> = placed.iter().map(|(id, _)| id.clone()).collect();
+            let fresh = crate::store::newly_placed(c, &scene_id, &ids);
+            let keyframe = c.scene(&scene_id)?.name.clone();
+            (!fresh.is_empty()).then(|| {
+                let text = crate::store::newly_placed_note(c, &fresh, &keyframe);
+                (text, crate::store::unplace_edits(&scene_id, &fresh))
+            })
+        });
         show(placed.clone());
         show_crops(crops.clone());
         awaiting.update_value(|a| a.in_flight += 1);
@@ -879,7 +914,17 @@ pub fn Canvas() -> impl IntoView {
             .await;
             awaiting.update_value(|a| a.in_flight = a.in_flight.saturating_sub(1));
             match result {
-                Ok(rev) => awaiting.update_value(|a| a.last = a.last.max(Some(rev))),
+                Ok(rev) => {
+                    awaiting.update_value(|a| a.last = a.last.max(Some(rev)));
+                    if let Some((text, back)) = note {
+                        let put_back = crate::store::ToastAction::new("Put back", move || {
+                            if let Some(open) = session.and_then(|s| s.get()) {
+                                studio.apply(&open, back.clone());
+                            }
+                        });
+                        studio.notify_with(text, vec![put_back]);
+                    }
+                }
                 Err(error) => {
                     problem(&error);
                     if let Some(gesture) = gesture {
@@ -1175,6 +1220,14 @@ pub fn Canvas() -> impl IntoView {
             .collect()
     };
 
+    // Whether a press on the canvas only selects: a 3D scene in Select.
+    let selects_only = move |current: &Layout| {
+        current.selects_only(
+            move_3d.get_untracked(),
+            item_pose.get_untracked().is_some(),
+            camera_mode.get_untracked(),
+        )
+    };
     // The gizmo the selection shows in a 3D scene: the move arrows with the Move tool,
     // the rings with the Turn tool, none in camera mode, with the Depth tool, in crop
     // mode or while a locked item is selected.
@@ -1189,6 +1242,7 @@ pub fn Canvas() -> impl IntoView {
             return None;
         }
         match item_pose.get_untracked() {
+            None if !move_3d.get_untracked() => None,
             None => Some(gizmo::Kind::Move),
             Some(camera::Pose::Turn) => Some(gizmo::Kind::Rotate),
             Some(camera::Pose::Depth) => None,
@@ -1653,6 +1707,15 @@ pub fn Canvas() -> impl IntoView {
             studio.toggle_item(&hit);
             return;
         }
+        // In Select a press selects the item, or with Shift adds it, and drags nothing.
+        if selects_only(&current) {
+            if shift {
+                studio.toggle_item(&hit);
+            } else if !was_selected {
+                studio.select_item(Some(hit.clone()));
+            }
+            return;
+        }
         let mut moving: Vec<(ItemId, ItemGeometry)> = if was_selected {
             selection
         } else if shift {
@@ -1754,7 +1817,7 @@ pub fn Canvas() -> impl IntoView {
             None if alt && current.camera.is_some() => "grab",
             Some((_, true)) => "crosshair",
             Some((handle, false)) => handle_cursor(handle),
-            None if on_selected => "move",
+            None if on_selected && !selects_only(&current) => "move",
             None if under.is_some() => "pointer",
             None => "default",
         };
@@ -2221,6 +2284,14 @@ pub fn Canvas() -> impl IntoView {
                 crop_mode.set(false);
                 camera_mode.set(false);
                 item_pose.set(None);
+                move_3d.set(true);
+            }
+            // Q picks Select in a 3D scene (in fly mode Q rolls the camera, above).
+            "q" | "Q" if !command && !event.alt_key() && in_3d() => {
+                crop_mode.set(false);
+                camera_mode.set(false);
+                item_pose.set(None);
+                move_3d.set(false);
             }
             // A 3D scene's tools: camera mode, and the items' Depth and Turn drags.
             "k" | "K" if !command && !event.alt_key() && in_3d() => {
@@ -2258,6 +2329,9 @@ pub fn Canvas() -> impl IntoView {
                 let Some(current) = layout.get_untracked() else {
                     return;
                 };
+                if selects_only(&current) {
+                    return;
+                }
                 let distance = if event.shift_key() { 10.0 } else { 1.0 };
                 let (dx, dy) = match key.as_str() {
                     "ArrowLeft" => (-distance, 0.0),
@@ -3233,12 +3307,36 @@ pub fn Canvas() -> impl IntoView {
                     event.stop_propagation();
                 }
             >
+                {move || shows_3d().then(|| view! {
+                    <button
+                        class="canvas-tool"
+                        aria-label="Select"
+                        aria-pressed=move || pressed(
+                            !crop_mode.get()
+                                && !camera_mode.get()
+                                && item_pose.get().is_none()
+                                && !move_3d.get(),
+                        )
+                        title="Select (Q) · a click selects an item, Shift-click adds or takes it out, and nothing moves: pick Move, Depth, Turn or camera mode to move items or the camera"
+                        on:click=move |_| {
+                            crop_mode.set(false);
+                            camera_mode.set(false);
+                            item_pose.set(None);
+                            move_3d.set(false);
+                        }
+                    >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M4 7V4h3M10 4h4M17 4h3v3M20 10v4M20 17v3h-3M14 20h-4M7 20H4v-3M4 14v-4" />
+                        </svg>
+                    </button>
+                })}
                 <button
                     class="canvas-tool"
                     aria-label="Move and resize"
                     aria-pressed=move || {
                         let plain = !crop_mode.get()
-                            && !(shows_3d() && (camera_mode.get() || item_pose.get().is_some()));
+                            && !(shows_3d()
+                                && (camera_mode.get() || item_pose.get().is_some() || !move_3d.get()));
                         if plain { "true" } else { "false" }
                     }
                     title=move || if shows_3d() {
@@ -3250,6 +3348,7 @@ pub fn Canvas() -> impl IntoView {
                         crop_mode.set(false);
                         camera_mode.set(false);
                         item_pose.set(None);
+                        move_3d.set(true);
                     }
                 >
                     <svg viewBox="0 0 24 24" aria-hidden="true">

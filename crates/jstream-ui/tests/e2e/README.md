@@ -729,8 +729,10 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   `scrollWidth` stays within its `clientWidth` at the dialog's width and when a
   720-wide viewport clamps the dialog; the Nearest on top check sits in front of its
   text, and the Roll field keeps room for its number.
-- **3D gizmos** (`gizmos.spec.js`): in Main given the framing camera, selecting Backdrop
-  with the Move tool shows a gizmo of three arrows; dragging the x arrow right commits one
+- **3D gizmos** (`gizmos.spec.js`): in Main given the framing camera, the canvas starts
+  in Select (#1962): a click selects Backdrop with no gizmo, and a drag on it sends no
+  `item.set_geometry` and makes no revision. With the Move tool (V) it shows a gizmo of
+  three arrows; dragging the x arrow right commits one
   revision whose `item.set_geometry` moves the centre's x past 1000 and keeps y at 540
   and the depth at 0; R swaps the arrows for three rings, and dragging the roll ring a
   quarter round from its right to its bottom reads `Roll +8x–9x°` while it moves and

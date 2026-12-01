@@ -139,11 +139,16 @@ adds, which makes soft glows and veils brighter.
 3. Drag the source on the canvas to move it, and its handles to resize it. To crop it,
    hold Alt on a handle, or press C for crop mode (V leaves it). The **Inspector** holds
    the exact numbers, and the **Arrange** panel aligns and fits what you select.
-   In a 3D scene (one with a camera) a drag slides an item on its depth plane; the
+   A 3D scene (one with a camera) starts in **Select** (Q): a click selects an item and
+   nothing moves until you pick a tool. With **Move** (V) a drag slides an item on its depth plane; the
    tool bar's **Depth** (D) pushes it away or brings it closer, and **Turn** (R) turns
    and tilts it. Press K, or the camera button, for camera mode: a left drag orbits
    (or looks around, or moves, as its buttons pick), a right drag moves, the wheel zooms,
-   and **◆ Save view** keeps the shot as a new keyframe scene. Beside it, the arrow and
+   and **◆ Save view** keeps the shot as a new keyframe scene. To reframe a keyframe's
+   own shot, drag in camera mode there and press **Save** on the bar that says the
+   camera moved. Moving an item in a keyframe moves it
+   in that keyframe only, and every glide to and from it then carries it; the notice
+   that says so has **Put back**. Beside it, the arrow and
    **−** **+** buttons pan, tilt and zoom the camera live while you hold them (or hold Space or Enter on
    one), as a camera operator would, and **⌂ Home** brings it back; nothing of that is saved.
    To look around as in a game, press F (or **Fly**): W A S D move, Space goes up and

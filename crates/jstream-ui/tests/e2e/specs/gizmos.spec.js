@@ -1,5 +1,5 @@
-// 3D scenes' move and rotate gizmos (canvas/gizmo.rs): the selected item's arrows with
-// the Move tool slide it along a scene axis, and its rings with the Turn tool turn it by
+// 3D scenes' move and rotate gizmos (canvas/gizmo.rs): none in Select, the selected
+// item's arrows with the Move tool slide it along a scene axis, and its rings with the Turn tool turn it by
 // one of its angles, each drag one undoable edit.
 import { test, expect, connect, recordCalls, rev } from '../fixtures.js';
 
@@ -53,9 +53,20 @@ test('the move arrows slide an item along one axis, the rings turn it', async ({
   const gizmo = page.locator('.stage-overlay .gizmo');
   await expect(gizmo).toHaveCount(0);
 
-  // Selected with the Move tool, the item shows three arrows.
+  // A 3D scene starts in Select (#1962): a click selects the item, shows no gizmo, and a
+  // drag on it moves nothing.
   const centre = await onScreen(page, 960, 540);
   await page.mouse.click(centre.x + 30, centre.y + 25);
+  await expect(page.getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(gizmo).toHaveCount(0);
+  const selectRev = await rev(page);
+  await drag(page, [990, 565], 80, 40);
+  await page.waitForTimeout(300);
+  expect(await rev(page)).toBe(selectRev);
+  expect(calls.sent('item.set_geometry')).toHaveLength(0);
+
+  // With the Move tool (V), the selected item shows three arrows.
+  await page.keyboard.press('v');
   await expect(gizmo).toHaveCount(1);
   await expect(gizmo.locator('.gizmo-handle')).toHaveCount(3);
 

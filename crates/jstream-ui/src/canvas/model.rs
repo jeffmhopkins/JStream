@@ -96,6 +96,18 @@ pub struct Layout {
     pub camera: Option<SceneCamera>,
 }
 
+impl Layout {
+    /// Whether a press on the canvas only selects (#1962): a 3D scene with none of the
+    /// tools that move something picked, the Move tool (`moving`), Depth or Turn
+    /// (`posing`), or camera mode. A drag there would move an item that may fill the
+    /// frame, and in a keyframe give that keyframe alone a placement of it that every
+    /// glide to and from the keyframe moves, so it moves nothing. A 2D scene always has
+    /// the Move tool.
+    pub fn selects_only(&self, moving: bool, posing: bool, camera_mode: bool) -> bool {
+        self.camera.is_some() && !moving && !posing && !camera_mode
+    }
+}
+
 impl CanvasItem {
     /// Whether the canvas picture shows anything of it: it is visible and not fully
     /// transparent. Only such an item takes a click where something else is drawn.
@@ -653,6 +665,33 @@ mod tests {
         }))
         .expect("switch");
         control
+    }
+
+    /// A 3D scene only selects until a tool that moves something is picked; a 2D
+    /// scene always moves (#1962).
+    #[test]
+    fn a_3d_scene_selects_until_a_tool_moves() {
+        let canvas = Canvas {
+            width: 1920,
+            height: 1080,
+        };
+        let layout = |camera: bool| Layout {
+            rev: Rev(1),
+            canvas,
+            scene: Some(("k".into(), "View".into())),
+            keyframe_of: Some("Set".to_owned()),
+            items: Vec::new(),
+            camera: camera.then(|| SceneCamera::framing(canvas)),
+        };
+        let three_d = layout(true);
+        assert!(three_d.selects_only(false, false, false));
+        assert!(!three_d.selects_only(true, false, false), "the Move tool");
+        assert!(!three_d.selects_only(false, true, false), "Depth or Turn");
+        assert!(!three_d.selects_only(false, false, true), "camera mode");
+        assert!(
+            !layout(false).selects_only(false, false, false),
+            "a 2D scene"
+        );
     }
 
     #[test]

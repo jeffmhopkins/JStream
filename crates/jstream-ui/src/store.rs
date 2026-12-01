@@ -790,6 +790,52 @@ pub fn reset_edits(scene: &SceneInfo) -> Vec<Edit> {
         .collect()
 }
 
+/// The items of `moved` that a placement edit of keyframe scene `scene` gives a
+/// placement of their own for the first time, so they stop following the parent there
+/// and every glide to and from the keyframe moves them. Empty when `scene` is not a
+/// keyframe scene, or each item already had its own placement there.
+pub fn newly_placed(collection: &Collection, scene: &SceneId, moved: &[ItemId]) -> Vec<ItemId> {
+    let Some(keyframe) = collection.scene(scene).filter(|s| s.variant_of.is_some()) else {
+        return Vec::new();
+    };
+    let placed = |id: &ItemId| {
+        keyframe
+            .overrides
+            .iter()
+            .any(|o| o.item_id == *id && (o.geometry.is_some() || o.transform.is_some()))
+    };
+    moved.iter().filter(|id| !placed(id)).cloned().collect()
+}
+
+/// The toast after a canvas drag first places `items` in keyframe scene `keyframe` on
+/// their own (#1962): what moved, that it moved only there, and that glides carry it.
+pub fn newly_placed_note(collection: &Collection, items: &[ItemId], keyframe: &str) -> String {
+    let what = match items {
+        [one] => collection.item_in(None, one).map_or_else(
+            || "The item".to_owned(),
+            |(_, i)| format!("“{}”", collection.source_name(&i.source_id)),
+        ),
+        many => format!("{} items", many.len()),
+    };
+    format!(
+        "{what} moved in “{keyframe}” only: glides to and from it move {} too",
+        if items.len() == 1 { "it" } else { "them" }
+    )
+}
+
+/// The `item.clear_override`s that put `items` back where keyframe scene `scene`'s
+/// parent places them.
+pub fn unplace_edits(scene: &SceneId, items: &[ItemId]) -> Vec<Edit> {
+    items
+        .iter()
+        .map(|item_id| Edit::ItemClearOverride {
+            scene_id: scene.clone(),
+            item_id: item_id.clone(),
+            field: OverrideField::Geometry,
+        })
+        .collect()
+}
+
 /// A short account of what a `delete.plan` does beyond deleting its target, for the
 /// confirmation: `None` when it deletes the target alone.
 pub fn plan_summary(edits: &[Edit]) -> Option<String> {
@@ -1745,9 +1791,9 @@ fn unexpected(what: &str) -> ControlError {
 #[cfg(test)]
 mod tests {
     use super::{
-        Collection, Selection, Studio, apply, followed_scene, fresh_id, list_kinds, objects_of,
-        optimistic_program, optimistic_timeline, plan_summary, query, reset_edits, scene_click,
-        sizes_of,
+        Collection, Selection, Studio, apply, followed_scene, fresh_id, list_kinds, newly_placed,
+        newly_placed_note, objects_of, optimistic_program, optimistic_timeline, plan_summary,
+        query, reset_edits, scene_click, sizes_of, unplace_edits,
     };
     use crate::session::Session;
     use jstream_control::protocol::{
@@ -2014,6 +2060,91 @@ mod tests {
                 also: Vec::new(),
             },
             "the next selected item in the scene becomes the primary one"
+        );
+    }
+
+    /// A drag in a keyframe scene that first gives an item a placement of its own is
+    /// noted, with the edits that put it back; one the keyframe already placed, or a
+    /// drag in the parent, isn't (#1962).
+    #[test]
+    fn a_keyframe_notes_items_it_places_for_the_first_time() {
+        let engine = MockEngine::new();
+        let session = now(Session::open(Rc::new(engine.connect())))
+            .unwrap_or_else(|e| panic!("hello failed: {e}"));
+        let at = |x: f32| {
+            jstream_control::protocol::ItemGeometry::try_new(
+                jstream_control::protocol::Vec2::new(x, 100.0).unwrap_or_else(|| panic!("finite")),
+                jstream_control::protocol::Size::try_new(200.0, 100.0)
+                    .unwrap_or_else(|e| panic!("size: {e:?}")),
+            )
+            .unwrap_or_else(|e| panic!("geometry: {e:?}"))
+        };
+        let item = |id: &str| Edit::ItemAdd {
+            scene_id: "a".into(),
+            item_id: id.into(),
+            source_id: "red".into(),
+            transform: None,
+            geometry: Some(at(100.0)),
+            opacity: None,
+            blend: None,
+        };
+        let edits = vec![
+            Edit::SceneCreate {
+                scene_id: "a".into(),
+                name: "Set".into(),
+                role: None,
+            },
+            Edit::SourceCreate {
+                source_id: "red".into(),
+                name: "Red".into(),
+                kind: SourceKind::Builtin {
+                    kind: "color".into(),
+                },
+                settings: Settings::new(),
+                duplicated_from: None,
+            },
+            item("i1"),
+            item("i2"),
+            Edit::SceneCreateVariant {
+                scene_id: "k".into(),
+                variant_of: "a".into(),
+                name: "Wide".into(),
+            },
+            Edit::ItemSetGeometry {
+                item_id: "i2".into(),
+                scene_id: Some("k".into()),
+                geometry: at(300.0),
+            },
+        ];
+        now(apply(&session, edits, None)).unwrap_or_else(|e| panic!("batch failed: {e}"));
+        let c = now(query(&session, Query::StateGet))
+            .ok()
+            .and_then(Collection::from_result)
+            .unwrap_or_else(|| panic!("no state"));
+        let (a, k) = (SceneId::new("a"), SceneId::new("k"));
+        let (i1, i2) = (ItemId::new("i1"), ItemId::new("i2"));
+        let both = [i1.clone(), i2.clone()];
+        assert_eq!(newly_placed(&c, &k, &both), vec![i1.clone()]);
+        assert!(newly_placed(&c, &k, std::slice::from_ref(&i2)).is_empty());
+        assert!(
+            newly_placed(&c, &a, &both).is_empty(),
+            "the parent has no overrides"
+        );
+        assert_eq!(
+            newly_placed_note(&c, std::slice::from_ref(&i1), "Wide"),
+            "“Red” moved in “Wide” only: glides to and from it move it too"
+        );
+        assert_eq!(
+            newly_placed_note(&c, &both, "Wide"),
+            "2 items moved in “Wide” only: glides to and from it move them too"
+        );
+        assert_eq!(
+            unplace_edits(&k, std::slice::from_ref(&i1)),
+            vec![Edit::ItemClearOverride {
+                scene_id: k,
+                item_id: i1,
+                field: OverrideField::Geometry,
+            }]
         );
     }
 

@@ -2171,7 +2171,10 @@ each time its scene changes.
   parent's items at its overrides under a banner, "◆ Keyframe of “<parent>”: only
   placement and visibility can change", and its edits are addressed to it, so they
   write its overrides (ADR-0049). Its drags send the keyframe's live values, addressed
-  to it as the commit is, which the engine takes from protocol 0.53 (#846).
+  to it as the commit is, which the engine takes from protocol 0.53 (#846). A drag
+  that first gives items a placement of their own in a keyframe toasts what moved and
+  that glides to and from the keyframe move it too, with Put back, which clears those
+  items' geometry overrides (`store::newly_placed`, `store::unplace_edits`, #1962).
 - **Locked items** (`Layout::is_locked`, ADR-0096). A click selects a locked item as
   any other, but no drag, handle or arrow key moves it: a selection holding one shows
   its outline and readout, which ends “· locked”, with no handles or knob, and a drag
@@ -2370,7 +2373,13 @@ each time its scene changes.
   down axes, scaled by the target's distance over the focal length so its plane follows
   the pointer. The wheel goes through `camera::wheel`: `zoom` scales `fov_deg` by
   `exp(0.001 × deltaY)` within 1° to 170°, or a dolly of `0.2 × deltaY`, unsaved as an
-  orbit is. Camera mode and the item tool are left when the canvas shows a 2D scene. The bindings are kept in
+  orbit is. Camera mode and the item tool are left when the canvas shows a 2D scene.
+  A 3D scene starts in Select (Q, `move_3d` off), and each scene the canvas comes to
+  starts there again: `Layout::selects_only` holds while none of Move (V), Depth, Turn
+  or camera mode is picked, and a press then selects (Shift adds or takes out) and
+  drags nothing, with no gizmo and no arrow-key nudge, so a drag can't move a model that
+  fills the frame by accident, which in a keyframe would give that keyframe alone a
+  placement every glide carries (#1962). Alt-drag still orbits there, unsaved. The bindings are kept in
   `localStorage` (`CameraControls::stored`). Save view batches `scene.create_variant`
   and `scene.set_camera` for a new keyframe scene with the shown camera, and selecting it
   leaves the shown scene's unsaved move behind. After it, the
