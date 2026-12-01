@@ -23,14 +23,14 @@ where all five agreed. Each sample read the one map texel under it.
 
 A directional light's map covers every caster in the scene, so on a large model one map
 texel spans several screen pixels close up. Two things then show on flat surfaces near
-small casters, such as switches and bezels on a console:
+small casters, such as switches and bezels on a panel:
 
 - **The shortcut misses small shadows.** A shadow narrower than the disc can lie between
   the middle and the rim. Where it does, the five agree on "lit" and the pixel is fully
   lit, while its neighbour, whose turned rim touches the shadow, reads all 12 and is
   darkened. A soft shadow beside a thin caster became a scatter of fully lit and darkened
   pixels, which read as blotches and changed as the camera moved, since the disc's turn
-  follows the screen pixel. Measured in the cockpit scene that showed it, turning shadows
+  follows the screen pixel. Measured in a scene that showed it, turning shadows
   off removed the blotches and the light's softness changed them; no other rendering
   switch did.
 - **A texel is a step.** Each sample was lit or not, so a hard shadow's edge was a

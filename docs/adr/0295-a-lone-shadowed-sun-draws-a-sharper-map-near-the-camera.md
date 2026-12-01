@@ -17,9 +17,9 @@ tier = "agent"
 A directional light's shadow map is one 2048-texel view along its aim, fitted to the
 sphere around every caster in the scene
 ([ADR-0151](0151-the-rest-of-richer-3d-scenes.md) decision 3). Over a large model seen
-from inside, such as a room or a cabin a few thousand scene pixels across, one map texel
+from inside, such as a room a few thousand scene pixels across, one map texel
 is several scene pixels, and close up it spans several screen pixels. The shadows of
-small casters, such as switches, bezels and armrests on a console, then fall as coarse,
+small casters, such as switches, bezels and ledges on a panel, then fall as coarse,
 stepped patches over flat surfaces, softened by the filter into blotches, and they move
 whenever the light's direction does.
 
