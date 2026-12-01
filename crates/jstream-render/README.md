@@ -1748,7 +1748,10 @@ input (the source's stand-in frame) and reports the program's size as its output
 so the chain runtime keeps, updates and retires it like any filter. Each pass is one
 replacing draw of its WGSL appended to `PROGRAM_PRELUDE` (its own `prelude.wgsl`, then
 the shared `colour.wgsl` helpers the filter prelude also ends with, then `noise.wgsl`'s
-`hash12`, `hash22`, `noise` and `fbm`). Its bindings: the `sys` uniform at 0 (the
+`hash12`, `hash22`, `noise` and `fbm`, then `sky.wgsl`'s `sky_dir` and `sky_uv`, which
+take a pixel of an equirectangular panorama to the direction it shows and back, as the
+sky backdrop and a model's reflections read one: a program drawn that way is a 3D
+scene's sky when an environment light reads it as its picture, ADR-0307). Its bindings: the `sys` uniform at 0 (the
 source's and the pass's sizes, `time` since the program last started, `clock` as
 media-clock seconds wrapped to an hour, the frame count, the audio levels and each
 input's alpha mode), a linear clamp sampler at 1, a linear repeating one at 2, `Params`

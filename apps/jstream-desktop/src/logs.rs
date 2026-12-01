@@ -1,10 +1,12 @@
-//! The app's log file: `logs/jstream-desktop.log` in the data folder, replaced at each
+//! The app's log file: `logs/jstream-desktop.log` in the data folder, a new one at each
 //! start and capped at [`MAX_BYTES`], so it can't fill the disk. A windowed app has no
-//! console to log to. As the daemon's logs, it is user-only (#780): the old file is
-//! deleted and a new one created, mode `0600` in a `0700` folder on Unix, and with a
-//! protected DACL for SYSTEM and the user on Windows
-//! (`jstream_platform_windows::create_private_file`), so it never inherits a shared
-//! folder's access.
+//! console to log to. The last [`KEPT`] starts' logs are kept beside it, the newest as
+//! `jstream-desktop.1.log`, so a log that shows a problem survives reopening the app to
+//! look at it; the oldest is deleted. As the daemon's logs, the new file is user-only
+//! (#780): created anew, mode `0600` in a `0700` folder on Unix, and with a protected DACL
+//! for SYSTEM and the user on Windows (`jstream_platform_windows::create_private_file`),
+//! so it never inherits a shared folder's access. A kept log is renamed, which keeps its
+//! access; on Unix it is also set to `0600`, in case an older build left it readable.
 //!
 //! Docs: apps/jstream-desktop/README.md#usage
 
@@ -19,6 +21,14 @@ pub const MAX_BYTES: u64 = 10 << 20;
 /// The log file's name in the log folder.
 pub const FILE_NAME: &str = "jstream-desktop.log";
 
+/// The earlier starts' logs kept beside the current one.
+pub const KEPT: usize = 4;
+
+/// The name of the `n`th earlier start's log, 1 the newest.
+pub fn kept_name(n: usize) -> String {
+    format!("jstream-desktop.{n}.log")
+}
+
 /// The log file. `&LogFile` is a writer, for `tracing-subscriber`.
 pub struct LogFile {
     path: PathBuf,
@@ -27,8 +37,9 @@ pub struct LogFile {
 }
 
 impl LogFile {
-    /// Creates `dir` (with its parents; user-only on Unix) and replaces the log file in
-    /// it with a new, user-only one.
+    /// Creates `dir` (with its parents; user-only on Unix), moves the last start's log
+    /// file to the kept ones (deleting the oldest past [`KEPT`]) and creates a new,
+    /// user-only log file.
     pub fn create(dir: &Path) -> io::Result<LogFile> {
         Self::with_limit(dir, MAX_BYTES)
     }
@@ -37,6 +48,7 @@ impl LogFile {
     pub fn with_limit(dir: &Path, max: u64) -> io::Result<LogFile> {
         create_dir(dir)?;
         let path = dir.join(FILE_NAME);
+        rotate(dir)?;
         // A new file, never the old one reopened: truncating would keep its access.
         match fs::remove_file(&path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -54,6 +66,37 @@ impl LogFile {
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+/// Moves each log in `dir` one place older: the oldest kept one is deleted, each kept one
+/// takes the next number, and the current one becomes `jstream-desktop.1.log`. A missing
+/// file is skipped. On Unix a moved log is set to user-only, as a new one is created.
+fn rotate(dir: &Path) -> io::Result<()> {
+    remove_if_there(&dir.join(kept_name(KEPT)))?;
+    for n in (1..KEPT).rev() {
+        move_if_there(&dir.join(kept_name(n)), &dir.join(kept_name(n + 1)))?;
+    }
+    move_if_there(&dir.join(FILE_NAME), &dir.join(kept_name(1)))
+}
+
+fn remove_if_there(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+fn move_if_there(from: &Path, to: &Path) -> io::Result<()> {
+    match fs::rename(from, to) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(to, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
 }
 
 /// Creates `dir` and its parents, a new one user-only (mode 0700) on Unix. An existing
@@ -104,11 +147,11 @@ impl Write for &LogFile {
 
 #[cfg(test)]
 mod tests {
-    use super::{FILE_NAME, LogFile};
+    use super::{FILE_NAME, KEPT, LogFile, kept_name};
     use std::io::Write;
 
     #[test]
-    fn the_file_is_replaced_at_start_and_capped() {
+    fn a_new_file_at_each_start_and_capped() {
         let root =
             std::env::temp_dir().join(format!("jstream-desktop-logs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -129,13 +172,46 @@ mod tests {
         drop(log);
 
         let log = LogFile::with_limit(&dir, 10).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(read(), "", "replaced at the next start");
+        assert_eq!(read(), "", "a new file at the next start");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(kept_name(1))).unwrap_or_default(),
+            "12345\nabc\n",
+            "the last start's log is kept"
+        );
         drop(log);
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The log file is user-only, a replaced one too, and so is a log folder the app
-    /// creates (#780).
+    /// The last [`KEPT`] starts' logs are kept, newest first, and no more.
+    #[test]
+    fn the_last_starts_logs_are_kept() {
+        let root =
+            std::env::temp_dir().join(format!("jstream-desktop-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("logs");
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+
+        for start in 0..KEPT + 3 {
+            let log = LogFile::with_limit(&dir, 100).unwrap_or_else(|e| panic!("{e}"));
+            let mut writer = &log;
+            assert!(writeln!(writer, "start {start}").is_ok());
+            drop(log);
+        }
+        let last = KEPT + 2;
+        assert_eq!(read(FILE_NAME), Some(format!("start {last}\n")));
+        for n in 1..=KEPT {
+            assert_eq!(read(&kept_name(n)), Some(format!("start {}\n", last - n)));
+        }
+        assert_eq!(read(&kept_name(KEPT + 1)), None, "the oldest is deleted");
+        let count = std::fs::read_dir(&dir)
+            .map(|d| d.count())
+            .unwrap_or_default();
+        assert_eq!(count, KEPT + 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The log file is user-only, a new one at each start and a kept one too, and so is
+    /// a log folder the app creates (#780).
     #[cfg(unix)]
     #[test]
     fn the_file_and_a_new_folder_are_user_only() {
@@ -155,13 +231,18 @@ mod tests {
         assert_eq!(mode(log.path()), 0o600);
         drop(log);
 
-        // A file left readable by others, as an older build's was, is replaced by a new
+        // A file left readable by others, as an older build's was, is moved aside for a new
         // user-only one rather than reopened.
         let path = dir.join(FILE_NAME);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
             .unwrap_or_else(|e| panic!("{e}"));
         let log = LogFile::with_limit(&dir, 10).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(mode(&path), 0o600);
+        assert_eq!(
+            mode(&dir.join(kept_name(1))),
+            0o600,
+            "a kept log is user-only too"
+        );
         drop(log);
         let _ = std::fs::remove_dir_all(&root);
     }
