@@ -351,7 +351,9 @@ on, and hazing into the backdrop's horizon far away, so no edge ever shows. \
 `ground_scale_px` (default 300) is about a metre of the surface or one grid cell, \
 `ground_tint` colours it (and the grid's lines), and `ground_fade_px` is how far it \
 reaches. It draws under every item and hides nothing below it, so keep items above it. \
-Water and the studio floor reflect the sky and lights, not the items. \
+Water, the studio floor and the grid mirror the items above them; \
+`ground_reflection` (0 to 1, default 1) sets how strongly, and 0 saves drawing the \
+scene a second time each frame. \
 A group placed in a 3D scene is one flat card unless it shares the space: \
 `scene.set_options` with `share_space` on the group draws each of its children in the \
 scene, placed through the group item's pose (its centre, `depth_px`, rotation, tilt, \

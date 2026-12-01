@@ -3287,6 +3287,21 @@ source: crates/jstream-core/src/kinds.rs
           "equals": "environment"
         },
         "live": true
+      },
+      {
+        "id": "ground_reflection",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+        "default": 1.0,
+        "label": "Ground reflection",
+        "description": "How strongly a glossy ground (water, the studio floor or the grid) mirrors the scene's items standing above it, rippled and blurred as its surface is. Mirroring draws the scene a second time each frame; 0 mirrors only the sky and skips that.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
       }
     ]
   },
