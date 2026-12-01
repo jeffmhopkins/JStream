@@ -2646,7 +2646,7 @@ stamp = { hash = "b3:772c633d7c8e969b", by = "agent:claude-cast", note = "Re-rea
 stamp = { hash = "b3:e3579adece7896ed", by = "agent:claude", note = "Re-read: lib.rs only adds mod warm_ready; purpose unchanged. | merge: Re-read: lib.rs keeps mod warm_ready beside main's new cameras and cast modules; the purpose paragraph holds. Merge brought in, none contradicting it: #1935 phone camera source; #1936 cast output. | kept from the merged side: Re-read: lib.rs only adds mod cameras and its Docs line; the crate's role, layer and area list are unchanged. | merge: Main's #1936 (Cast output: OutputKind::Cast, cast.devices, cast.devices_changed, protocol 0.210) merged in; the camera moved to 0.211; re-read: lib.rs has both mod cameras and mod cast; purpose holds | kept from the merged side: Re-read purpose: added that a cast output needs no publish target, finding its device itself; module areas list unchanged." }
 
 ["CRATE-jstream-core#runtime"."body"]
-stamp = { hash = "b3:51d44afe46fbd64f", by = "agent:claude", note = "Added the listed_ms/opened_ms/first_frame_ms info logs; the open, format choice and retry text still matches captures.rs." }
+stamp = { hash = "b3:75d18911580a5657", by = "agent:claude", note = "Rewrote the temporal-fallback sentence: a model in its own layer keeps 4 samples at least under temporal; a floor's mirror, like a probe's capture, draws with one and no post AA (ADR-0310). | merge: The wave brought capture and source changes (kinds, captures) and other HD-01 header edits; re-read: the floor mirror's one-sample note (ADR-0310) still sits right in the merged text. | kept from the merged side: Added the listed_ms/opened_ms/first_frame_ms info logs; the open, format choice and retry text still matches captures.rs." }
 
 ["CRATE-jstream-core#runtime"."dep:docs/ARCHITECTURE.md#threading"]
 stamp = { hash = "b3:265cc716fca78aa0", by = "agent:issues-thread", note = "Render thread still reads parameter-channel values for placement/crop/camera; live gains reach the mixer through route_audio, no new thread or lock; holds" }
@@ -8940,7 +8940,7 @@ stamp = { hash = "b3:0eb0bfc40e0007d4", by = "agent:claude", note = "Added that 
 stamp = { hash = "b3:4deba4fbcb94880f", by = "agent:claude", note = "#1974: usage only gained the webview-profile bullet; this section's steps and paths are unaffected" }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:6e740452667b0904", by = "agent:claude", note = "HD-01 changed only in the 3D rendering profiles' sharing between clients, which this section doesn't describe" }
+stamp = { hash = "b3:593fdd8bcb40ff6a", by = "agent:claude", note = "Re-read: depends on UI-FEATURES#header for the menu row; the only header change is the 3D rendering page's note on a floor mirror's samples, which this walkthrough doesn't mention. | merge: The wave brought capture and source changes (kinds, captures) and other HD-01 header edits; re-read: the floor mirror's one-sample note (ADR-0310) still sits right in the merged text. | kept from the merged side: HD-01 changed only in the 3D rendering profiles' sharing between clients, which this section doesn't describe" }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:a19eff8da8a7949f", by = "agent:claude", note = "Added that a failed output row says why under its name (#1939)" }
@@ -8952,7 +8952,7 @@ stamp = { hash = "b3:b0c30ed930416f76", by = "agent:recordings-thread", note = "
 stamp = { hash = "b3:4deba4fbcb94880f", by = "agent:claude", note = "#1974: usage only gained the webview-profile bullet; this section's steps and paths are unaffected" }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:6e740452667b0904", by = "agent:claude", note = "HD-01 changed only in the 3D rendering profiles' sharing between clients, which this section doesn't describe" }
+stamp = { hash = "b3:593fdd8bcb40ff6a", by = "agent:claude", note = "Re-read: depends on UI-FEATURES#header for the menu row; the only header change is the 3D rendering page's note on a floor mirror's samples, which this walkthrough doesn't mention. | merge: The wave brought capture and source changes (kinds, captures) and other HD-01 header edits; re-read: the floor mirror's one-sample note (ADR-0310) still sits right in the merged text. | kept from the merged side: HD-01 changed only in the 3D rendering profiles' sharing between clients, which this section doesn't describe" }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:a19eff8da8a7949f", by = "agent:claude", note = "Re-read: recording steps unchanged; a failed recording's row now says why, covered under Live" }
@@ -8982,7 +8982,7 @@ stamp = { hash = "b3:6f0c0ff191865937", by = "agent:claude", note = "Add source'
 stamp = { hash = "b3:a626a35cd0d7a0b1", by = "agent:claude-seq-names", note = "Re-read the first-scene walkthrough against the docking change (DK-10 now notes the Sequence panel's sizes ride with the dock): the walkthrough never touches the Sequence panel or layouts' persistence, so it still holds" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:6e740452667b0904", by = "agent:claude", note = "HD-01 changed only in the 3D rendering profiles' sharing between clients, which this section doesn't describe" }
+stamp = { hash = "b3:593fdd8bcb40ff6a", by = "agent:claude", note = "Re-read: depends on UI-FEATURES#header for the menu row; the only header change is the 3D rendering page's note on a floor mirror's samples, which this walkthrough doesn't mention. | merge: The wave brought capture and source changes (kinds, captures) and other HD-01 header edits; re-read: the floor mirror's one-sample note (ADR-0310) still sits right in the merged text. | kept from the merged side: HD-01 changed only in the 3D rendering profiles' sharing between clients, which this section doesn't describe" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#inspector"]
 stamp = { hash = "b3:03279c0edba828e0", by = "agent:claude", note = "Re-read against the Inspector change: it says the Inspector holds the exact numbers, which stays true with − and + on each field" }
@@ -9981,7 +9981,7 @@ stamp = { hash = "b3:bfd4be7f3c095278", by = "agent:hologram", note = "FL-11 now
 stamp = { hash = "b3:32acc60835408ca0", by = "agent:claude", note = "added FL-14 for the File failed badge" }
 
 ["UI-FEATURES#header"."body"]
-stamp = { hash = "b3:6e740452667b0904", by = "agent:claude", note = "HD-01's 3D rendering profiles text now says edits are made on the profiles as kept at that moment, and the chosen profile is each client's own" }
+stamp = { hash = "b3:593fdd8bcb40ff6a", by = "agent:claude", note = "HD-01's 3D rendering page: under Temporal, a model drawn on its own still gets at least 4x; a floor's mirror now draws with one sample whatever the settings (ADR-0310). | merge: The wave brought capture and source changes (kinds, captures) and other HD-01 header edits; re-read: the floor mirror's one-sample note (ADR-0310) still sits right in the merged text. | kept from the merged side: HD-01's 3D rendering profiles text now says edits are made on the profiles as kept at that moment, and the chosen profile is each client's own" }
 
 ["UI-FEATURES#header"."file:crates/jstream-ui/src/about.rs"]
 stamp = { hash = "b3:ac16cb6f337012da", by = "agent:claude", note = "HD-10's About now says the facts sit on the property grid's columns in plain text with one muted row of links (C22); the outputs change doesn't touch the header's Go Live or stats" }
