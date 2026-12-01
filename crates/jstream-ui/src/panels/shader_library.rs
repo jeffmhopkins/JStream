@@ -280,7 +280,10 @@ pub const ENTRIES: &[Entry] = entries! {
         "audio-plasma", "audio-orb",
     ]
     Music "music" ["beat-pulse", "bar-steps", "mod-bars", "piano-roll", "note-sparks"]
-    Sky "sky" ["sunset", "night-sky", "aurora", "volumetric-clouds"]
+    Sky "sky" [
+        "sunset", "night-sky", "aurora", "volumetric-clouds", "night-sky-360",
+        "cloudy-sky-360", "sunset-sky-360", "rainy-sky-360", "storm-sky-360",
+    ]
     Ground "ground" ["tiles", "planks", "pavers", "panels"]
     Utility "utility" ["color-bars", "grid", "checkerboard", "linear-gradient", "countdown"]
     Scenes "scenes" [
