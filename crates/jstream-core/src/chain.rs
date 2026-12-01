@@ -1053,6 +1053,19 @@ pub(crate) struct Chains {
     /// The frame of the cache the chains last ran in. Every mix a tick draws shares one
     /// frame, and the chains run once in it, so a stateful filter sees each tick once.
     ran: Option<u64>,
+    /// The owners whose filters were synced with a shot in the frame `ran` names: a
+    /// later shot of that frame (a monitored scene the program stage draws after the
+    /// mixes) syncs only the chains no earlier shot had.
+    synced: BTreeSet<ChainOwner>,
+    /// The chains run, and the item boxes drawn, in the frame `ran` names, so a later
+    /// shot of that frame runs and draws only the ones no earlier shot did.
+    stepped: BTreeSet<(bool, ChainOwner)>,
+    /// The owners every shot drawn in the frame `wanted_in` names has, as the caller
+    /// said before drawing them ([`Self::want`]): the frame's first shot keeps their
+    /// filters for the later ones instead of retiring them.
+    wanted: BTreeSet<ChainOwner>,
+    /// The frame [`Self::wanted`] is for.
+    wanted_in: Option<u64>,
     /// The output stage's images drawn in the frame `ran` names: each mix's
     /// [`GpuKey::Mixed`] once its master chain ran, and each output's chain output, so
     /// a mix two outputs draw at different sizes is composited and filtered once.
@@ -1179,9 +1192,11 @@ impl Chains {
     /// Starts a frame of the chains in `chains`, between the caller's
     /// [`ResourceCache::begin_frame`] and [`ResourceCache::end_frame`]: keeps a
     /// [`VideoFilter`] for each of their filters, retiring the ones no chain runs any
-    /// more. Returns `false` when they already ran in the cache's current frame, so the
-    /// caller runs none of them again: every mix a tick draws shares one frame, and a
-    /// stateful filter sees each tick once. Each chain then runs with [`Self::run_one`].
+    /// more. Returns `false` when a shot already began the cache's current frame: every
+    /// mix a tick draws shares one frame, and a stateful filter sees each tick once. The
+    /// chains of this shot that no earlier shot of the frame had are synced then too, so
+    /// the caller runs those ([`Self::first_step`]) and reads the others' output. Each
+    /// chain runs with [`Self::run_one`].
     /// `stages` are the output stage's chains (ADR-0080), kept the same way, which
     /// [`Self::stage`] runs once each per frame. `blended` holds, for a chain whose item
     /// a Move blends between two looks (ADR-0127), the settings each of its filters
@@ -1196,6 +1211,11 @@ impl Chains {
     ) -> bool {
         let frame = cache.frame();
         if self.ran == Some(frame) {
+            // A later shot of the frame: the chains no earlier shot had join it.
+            self.sync_all(compositor, chains, stages, blended);
+            for filter in self.retired.drain(..) {
+                cache.retire_filter(filter);
+            }
             return false;
         }
         // A view depth the last run didn't draw is let go with the cache's images.
@@ -1238,33 +1258,76 @@ impl Chains {
                 },
             );
         }
+        self.synced.clear();
+        self.stepped.clear();
+        // A chain a later shot of this frame has is kept for it, not retired here and
+        // made again there (which would lose a stateful filter's frames every tick).
+        let wanted = (self.wanted_in == Some(frame)).then_some(&self.wanted);
         let retired = &mut self.retired;
         self.running.retain(|source, running| {
-            let keep = chains.contains_key(source) || stages.contains_key(source);
+            let keep = chains.contains_key(source)
+                || stages.contains_key(source)
+                || wanted.is_some_and(|wanted| wanted.contains(source));
             if !keep {
                 retired.extend(running.drain(..).map(|r| r.filter));
             }
             keep
         });
-        for (source, chain) in chains.iter().chain(stages) {
-            if !self.running.contains_key(source) {
-                self.running.insert(source.clone(), Vec::new());
-            }
-            if let Some(running) = self.running.get_mut(source) {
-                let blend = blended
-                    .iter()
-                    .find(|(owner, _)| *owner == source)
-                    .map(|(_, settings)| settings.as_slice());
-                sync(source, running, &chain.filters, blend, &mut self.retired);
-                for (r, f) in running.iter_mut().zip(&chain.filters) {
-                    refer(compositor, source, r, f, &mut self.retired);
-                }
-            }
-        }
+        self.sync_all(compositor, chains, stages, blended);
         for filter in self.retired.drain(..) {
             cache.retire_filter(filter);
         }
         true
+    }
+
+    /// Syncs each chain of `chains` and `stages` that no shot has synced in this frame
+    /// yet ([`sync`]), with `blended`'s settings where it has some, and hands it the
+    /// assets and scene layers it reads ([`refer`]).
+    fn sync_all(
+        &mut self,
+        compositor: &mut Compositor,
+        chains: &BTreeMap<ChainOwner, Chain>,
+        stages: &BTreeMap<ChainOwner, Chain>,
+        blended: &[(&ChainOwner, Vec<Settings>)],
+    ) {
+        for (source, chain) in chains.iter().chain(stages) {
+            if !self.synced.insert(source.clone()) {
+                continue;
+            }
+            let running = self.running.entry(source.clone()).or_default();
+            let blend = blended
+                .iter()
+                .find(|(owner, _)| *owner == source)
+                .map(|(_, settings)| settings.as_slice());
+            sync(source, running, &chain.filters, blend, &mut self.retired);
+            for (r, f) in running.iter_mut().zip(&chain.filters) {
+                refer(compositor, source, r, f, &mut self.retired);
+            }
+        }
+    }
+
+    /// Says that a shot drawn in cache frame `frame` has the chains of `owners`, before
+    /// any shot of that frame is drawn: the frame's first [`Self::begin`] keeps their
+    /// filters for it. The program stage calls this for every picture of a tick, since
+    /// a monitored scene's shot is drawn after the mixes' in the same frame and has
+    /// chains of its own (ADR-0117 §6).
+    pub(crate) fn want<'o>(
+        &mut self,
+        frame: u64,
+        owners: impl IntoIterator<Item = &'o ChainOwner>,
+    ) {
+        if self.wanted_in != Some(frame) {
+            self.wanted.clear();
+            self.wanted_in = Some(frame);
+        }
+        self.wanted.extend(owners.into_iter().cloned());
+    }
+
+    /// Whether `owner`'s chain (`boxed` false) or item box (`boxed` true) is still to
+    /// run in this frame, marking it run: an earlier shot of the frame that had it ran
+    /// it already, and the later one reads its output.
+    pub(crate) fn first_step(&mut self, owner: &ChainOwner, boxed: bool) -> bool {
+        self.stepped.insert((boxed, owner.clone()))
     }
 
     /// Runs `source`'s `chain` at `at`, after [`Self::begin`] started the frame, once its
@@ -2241,6 +2304,49 @@ mod tests {
         let pixel = draw(&mut compositor, (&mut cache, &mut chains), &plain, 1);
         assert_eq!(pixel, WHITE);
         assert_eq!((chains.runs, chains.len()), (2, 0), "the filter is retired");
+    }
+
+    /// A shot drawn after another in the same frame of the cache (a monitored scene,
+    /// after the program's mixes) runs the chains only it has, so its filters show
+    /// rather than an empty layer, and once wanted for the frame they are kept from
+    /// frame to frame instead of retired by the first shot and made again.
+    #[test]
+    fn a_later_shot_of_the_frame_runs_its_own_chains() {
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let plain = shot(&graph(&[]));
+        let filtered = shot(&graph(&[("cam", true)]));
+        let canvas = filtered.canvas().expect("canvas");
+        let at = MediaTime::zero(Timebase::MILLIS);
+        for frame in 0..3 {
+            cache.begin_frame();
+            snapshot::want_chains(&mut chains, &cache, &plain);
+            snapshot::want_chains(&mut chains, &cache, &filtered);
+            let mut pixels = Vec::new();
+            for shot in [&plain, &filtered] {
+                let output = snapshot::compose(
+                    &mut compositor,
+                    (&mut cache, &mut chains),
+                    (shot, at),
+                    snapshot::View::default(),
+                    &LiveParams::default(),
+                    &NoCaptures,
+                    snapshot::DrawAt::read(canvas),
+                )
+                .expect("compose");
+                pixels.push(output.pixels().expect("read back").pixel(1, 1));
+            }
+            drop(cache.end_frame(&compositor));
+            assert_eq!(
+                pixels,
+                [Some(WHITE), Some(RED)],
+                "frame {frame}: the program plain, the later shot filtered"
+            );
+            assert_eq!(chains.len(), 1, "frame {frame}: the chain is kept");
+        }
+        assert_eq!(chains.runs, 3, "one run per frame");
     }
 
     /// A filter of an effect pack's kind is bypassed until its pack loads, then draws
