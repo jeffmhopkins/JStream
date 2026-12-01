@@ -22,6 +22,7 @@ pub mod bootstrap;
     feature = "cef"
 ))]
 pub mod browser;
+pub mod closing;
 pub mod folders;
 pub mod host;
 pub mod hotkeys;

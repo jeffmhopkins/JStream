@@ -209,11 +209,13 @@ fn a_reload_moves_live_filters_through_the_renames() {
     let control = connected(&engine);
     write(&control, MUL).expect("written");
     tinted(&control);
+    engine.save_collection_file().expect("saved");
     assert_eq!(saved_filter(&path)["kind_version"], 1);
     let before = engine.rev();
 
     write_renamed(&control);
     assert_eq!(engine.rev(), before.next().expect("rev"), "one revision");
+    engine.save_collection_file().expect("saved");
     let filter = saved_filter(&path);
     assert_eq!(filter["kind_version"], 2);
     assert_eq!(
@@ -227,6 +229,7 @@ fn a_reload_moves_live_filters_through_the_renames() {
         undo.err().as_ref().and_then(super::code),
         Some("undo_conflict")
     );
+    engine.save_collection_file().expect("saved");
     assert_eq!(
         saved_filter(&path)["settings"],
         serde_json::json!({ "colour": "#ff0000" })
@@ -273,6 +276,7 @@ fn undoing_a_delete_from_before_the_renames_is_an_undo_conflict() {
         undo.err().as_ref().and_then(super::code),
         Some("undo_conflict")
     );
+    engine.save_collection_file().expect("saved");
     assert!(saved_filter(&path).is_null(), "the filter stays deleted");
 }
 
@@ -291,6 +295,7 @@ fn a_loaded_filter_follows_the_renames_once_its_pack_loads() {
         let control = connected(&engine);
         write(&control, MUL).expect("written");
         tinted(&control);
+        engine.save_collection_file().expect("saved");
     }
     // The pack moves on while the collection is closed.
     let pack = temp.0.join("effects").join("tint");
@@ -303,6 +308,7 @@ fn a_loaded_filter_follows_the_renames_once_its_pack_loads() {
     let loaded = engine.rev();
     engine.watch_effect_packs(temp.0.join("effects"));
     assert_eq!(engine.rev(), loaded.next().expect("rev"), "one revision");
+    engine.save_collection_file().expect("saved");
     let filter = saved_filter(&path);
     assert_eq!(filter["kind_version"], 2);
     assert_eq!(
@@ -376,6 +382,7 @@ fn a_shader_source_loads_before_its_pack_and_follows_its_renames() {
             },
         )
         .expect("a shader source");
+        engine.save_collection_file().expect("saved");
     }
     assert_eq!(saved_source(&path)["kind_version"], 1);
     wave_pack(&pack, 2, "gain", "renames = { level = \"gain\" }");
@@ -387,6 +394,7 @@ fn a_shader_source_loads_before_its_pack_and_follows_its_renames() {
     let loaded = engine.rev();
     engine.watch_effect_packs(&effects);
     assert_eq!(engine.rev(), loaded.next().expect("rev"), "one revision");
+    engine.save_collection_file().expect("saved");
     let source = saved_source(&path);
     assert_eq!(source["kind_version"], 2);
     assert_eq!(source["settings"]["gain"], 0.25);
@@ -425,6 +433,7 @@ fn a_shader_source_loads_before_its_pack_and_follows_its_renames() {
         },
     }))
     .expect("the pack is rewritten");
+    engine.save_collection_file().expect("saved");
     let source = saved_source(&path);
     assert_eq!(source["kind_version"], 3);
     assert_eq!(source["settings"]["amount"], 0.25);

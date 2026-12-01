@@ -1001,6 +1001,11 @@ The wire format, versioning, error codes and compatibility policy are designed i
   collection's, with `state.changed` so an older client reads the state again. A path is
   absolute and follows the `absolute` asset path rules. They answer `unsupported` when
   the host named no collection file; no plugin is granted them and no hotkey binds them.
+  Since protocol 0.220 ([ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md))
+  the file changes only when it is saved: `collection.save` writes it,
+  `collection.revert` drops the unsaved changes, `collection.info` and the event
+  `collection.unsaved_changed` say whether there are any, and an open or a new refuses
+  to drop them unless `discard_unsaved` says so.
 - **UI settings** (protocol 0.52, [ADR-0084](adr/0084-ui-settings-kept-by-the-server.md)):
   the action `ui_settings.set` keeps an opaque JSON value under a key and the query
   `ui_settings.get` reads it back, so the web UI's dock follows the person from the
@@ -1348,7 +1353,9 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **Annotations and third-party text:** every tool carries MCP tool annotations derived
   from its ops (`readOnlyHint` for queries only; `destructiveHint` for a tool with an
   action undo can't take back or a history call, today `collection` (an open stops
-  every output and clears undo, [ADR-0121](adr/0121-projects-open-new-and-save-as.md)),
+  every output and clears undo, [ADR-0121](adr/0121-projects-open-new-and-save-as.md), and
+  a save writes over the project file,
+  [ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)),
   `device`, `history`, `output`,
   `pack` (writes and deletes files undo never reaches), `pairing`, `ptz` (moves physical
   cameras, [ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md)), `timeline` (its cues
@@ -1617,7 +1624,13 @@ and procedural stars laid out about the direction of travel,
 which at warp streak away from it as the render thread's per-scene travel advances, and
 its layer is placed under every item, through no camera, so it sorts with nothing and
 has no view depth. The pass is skipped while the layer still holds the sky asked for, so a
-still camera pays for it once. Its
+still camera pays for it once. The same light can lay a ground
+([ADR-0308](adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)): one more full-canvas
+pass meets each pixel's ray with a level plane and shades a procedural surface there
+(grass, sand, water, rock, snow, a studio floor or a grid) with the scene's lights,
+shadow maps and sky, hazing into the horizon and fading out far away, into a layer placed
+over the sky and under every item, with no view depth either; it too is skipped while
+its layer holds the ground asked for, and water redraws each frame. Its
 model-to-clip map is composed in `f64` relative to the camera, so a far camera doesn't
 jitter, and the GPU's own near clip is ADR-0050's near plane. A scene filter that reads depth
 ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md), `depth_fog` first)
@@ -2003,14 +2016,21 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   bump: an older file loads as before, and an older engine refuses a newer file that
   repeats a chord with `already_exists`, as it does any collection it can't rebuild.
   `jstream-core`
-  loads the file the host names and replaces it atomically after every change. A
-  project is one such file: `collection.open`, `collection.new` and
-  `collection.save_as` switch the file it saves to
+  loads the file the host names and replaces it atomically only when it is saved
+  (`collection.save`, [ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)).
+  A project is one such file: `collection.open`, `collection.new` and
+  `collection.save_as` switch the open project
   ([ADR-0121](adr/0121-projects-open-new-and-save-as.md)), and a save as rewrites
   asset references so they keep naming the same files. New and save as only ever make
   a new file. Nothing in the file says where its outputs' stream keys are stored: the
   engine scopes them by the file's path on this machine, so two projects that share an
   output ID never share a key, and a shared file reaches no one's keys.
+- **Unsaved changes:** `recovery/<scope>.json` in the data directory, one per project
+  with unsaved changes, named by the hash of the project's path, written after each
+  change while the collection differs from the project file and removed once it doesn't
+  ([ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)). The next open of that
+  project restores it, unsaved, so a crash loses nothing that wasn't saved. The desktop
+  app and the daemon both keep it there.
 - **Recent projects:** `recent-collections.json` (version 1) in the data directory, up
   to ten project files, most recent first, which `jstream-core` updates on every open,
   new and save as. The desktop app opens the first at startup if it still loads, and
