@@ -305,4 +305,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0307](0307-a-shader-source-can-draw-a-3d-scenes-sky.md) | A shader source can draw a 3D scene's sky, as the panorama an environment light reads | accepted | agent |  |
 | [ADR-0308](0308-a-3d-scenes-environment-can-lay-a-ground.md) | A 3D scene's environment light can lay a procedural ground under it | accepted | agent |  |
 | [ADR-0312](0312-a-glossy-ground-mirrors-the-scene.md) | A glossy ground mirrors the scene's items | accepted | agent |  |
+| [ADR-0313](0313-the-ground-is-in-the-view-depth.md) | A 3D scene's ground is in its view depth | accepted | agent |  |
 <!-- @generated end adr-index -->
