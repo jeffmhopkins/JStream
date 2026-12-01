@@ -222,7 +222,7 @@ stamp = { hash = "b3:24d871a723779e92", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:eb23ae8b9161e1e2", by = "agent:gltf-gaps", note = "Uniform and buffer bytes are now bytemuck casts of the same f32 arrays (model frame, materials, palette, sky, probe, mips, downscale, NV12 params) instead of per-value to_le_bytes copies; same bytes on every little-endian target. Re-read: nothing in this section names how uniform bytes are built, layouts and sizes are unchanged." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/README.md"]
-stamp = { hash = "b3:d2b692546f91983a", by = "agent:claude", note = "Re-read the 3D scene pass paragraphs against #1865: the shared pass still draws every model's opaque prepass and shading, then transparent primitives far to near, into the scene's colour and depth; only how many render passes and how much per-model setup it takes changed, which this section doesn't state." }
+stamp = { hash = "b3:858a33a5c44540d4", by = "agent:claude", note = "Re-read against #1986: culling primitives off a view and 16-bit indices change no step of the GPU pipeline this section states." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/composite.rs"]
 stamp = { hash = "b3:180ad23d23def296", by = "agent:grok", note = "Two or more sharing models draw into the scene depth; one model and a filtered model keep a layer and its view depth. | kept from the merged side: Model texture text now says each slot's source goes on the parts it names by material, node or mesh (ADR-0250)" }
@@ -633,7 +633,7 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: re
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Re-read after the FXAA addition: the render README's model-layer paragraph now describes the post-process pass; this section's shared-pass multisampling sentence still holds, and post AA is described in the render README and ADR-0265" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:50f05b8e35a0a6a2", by = "agent:claude", note = "Re-read the 3D scene pass paragraphs against #1865: the shared pass still draws every model's opaque prepass and shading, then transparent primitives far to near, into the scene's colour and depth; only how many render passes and how much per-model setup it takes changed, which this section doesn't state." }
+stamp = { hash = "b3:9120396fd61d70a8", by = "agent:claude", note = "Re-read against #1986: culling primitives off a view and 16-bit indices change no step of the GPU pipeline this section states." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:3915fbdd1d81f260", by = "agent:claude-panel-shading", note = "3D lighting sentence now also says a lone shadowed sun takes a second, sharper map near the camera (ADR-0295)" }
@@ -657,7 +657,7 @@ stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited t
 stamp = { hash = "b3:7ebad98effca3818", by = "agent:claude-warp-glitch-thread", note = "High-level GPU pipeline (capture, import, FP16 composite, convert, models with metallic-roughness under scene lights) still holds; the shading and bloom details changed here live in the render crate README." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:5ebc24fb21a9ae64", by = "agent:claude", note = "Re-read the 3D scene pass paragraphs against #1865: the shared pass still draws every model's opaque prepass and shading, then transparent primitives far to near, into the scene's colour and depth; only how many render passes and how much per-model setup it takes changed, which this section doesn't state." }
+stamp = { hash = "b3:9f28b3365d9f4562", by = "agent:claude", note = "Re-read against #1986: culling primitives off a view and 16-bit indices change no step of the GPU pipeline this section states." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "Re-read against jstream-render's change (probe and blur pipelines shared on the device, a thread's pipeline wait counter): the GPU pipeline steps don't describe pipeline sharing, so they hold." }
@@ -5520,7 +5520,7 @@ stamp = { hash = "b3:83fd3bbd406c7796", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to youtube.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-render#design"."body"]
-stamp = { hash = "b3:2caf4b7c4bbe5cb7", by = "agent:claude", note = "Rewrote the shared-pass batching paragraph for #1865: each model prepared once (prepare_shared), steps drawn by draw_shared as one render pass a phase, a frame-uniform slot a model per batch, conflict/full submits end the render pass; draw_as keeps the own-layer path. Re-read the rest of the shared-pass and behind-layer text against the diff." }
+stamp = { hash = "b3:a61f04dd2ba46d46", by = "agent:claude", note = "Added the per-primitive culling (culled/box_outside, #1986) and 16-bit index paragraphs to the model drawing text; re-read the shared pass, own-layer, depth and behind-draw paragraphs against the diff: they still hold, the draws now skip primitives wholly off their view." }
 
 ["CRATE-jstream-render#design"."dep:docs/RULES.md#R-RT-002"]
 stamp = { hash = "b3:24c0e2f735f7e770" }
@@ -5931,7 +5931,7 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: th
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Edited: resource table gains the FXAA pipeline, sampler and scratch target row" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:50f05b8e35a0a6a2", by = "agent:claude", note = "Rewrote the shared-pass batching paragraph for #1865: each model prepared once (prepare_shared), steps drawn by draw_shared as one render pass a phase, a frame-uniform slot a model per batch, conflict/full submits end the render pass; draw_as keeps the own-layer path. Re-read the rest of the shared-pass and behind-layer text against the diff." }
+stamp = { hash = "b3:9120396fd61d70a8", by = "agent:claude", note = "Added the per-primitive culling (culled/box_outside, #1986) and 16-bit index paragraphs to the model drawing text; re-read the shared pass, own-layer, depth and behind-draw paragraphs against the diff: they still hold, the draws now skip primitives wholly off their view." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:3915fbdd1d81f260", by = "agent:claude-panel-shading", note = "shadow paragraph now names map_point and map_disc, and says a light with two maps (ADR-0295) reads the first that holds the whole disc (map_covers) and its last otherwise" }
@@ -5955,7 +5955,7 @@ stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited: 
 stamp = { hash = "b3:7ebad98effca3818", by = "agent:claude-warp-glitch-thread", note = "Model shading paragraph now states the clamped Schlick term, filtered_roughness (geometric specular AA, 0.25/0.18), and the MAX_RADIANCE 8192 / non-finite guard; the temporal AA paragraph states that non-finite current or history texels read as nothing." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:5ebc24fb21a9ae64", by = "agent:claude", note = "Rewrote the shared-pass batching paragraph for #1865: each model prepared once (prepare_shared), steps drawn by draw_shared as one render pass a phase, a frame-uniform slot a model per batch, conflict/full submits end the render pass; draw_as keeps the own-layer path. Re-read the rest of the shared-pass and behind-layer text against the diff." }
+stamp = { hash = "b3:9f28b3365d9f4562", by = "agent:claude", note = "Added the per-primitive culling (culled/box_outside, #1986) and 16-bit index paragraphs to the model drawing text; re-read the shared pass, own-layer, depth and behind-draw paragraphs against the diff: they still hold, the draws now skip primitives wholly off their view." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "Re-read against the probe/blur pipelines moving into pipelines.rs's Built and the per-thread wait counter; the design text (tables, resources) holds: the panorama blur row still says its pipeline is the compositor's to make, made on first use or by warm_3d." }
@@ -6780,7 +6780,7 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: th
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Edited: the model-layer paragraph describes set_model_post_antialiasing, the scratch target and where the FXAA pass runs" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:50f05b8e35a0a6a2", by = "agent:claude", note = "Re-read against #1865's refactor of the shared 3D pass (prepare once, one render pass a phase): the crate's purpose, layering and scene description are unchanged." }
+stamp = { hash = "b3:9120396fd61d70a8", by = "agent:claude", note = "Re-read against #1986's primitive culling and 16-bit indices in model/mod.rs: the crate's purpose and scope are unchanged." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:3915fbdd1d81f260", by = "agent:claude-panel-shading", note = "purpose names shadow maps generally; the near map (ADR-0295) and filtered taps (ADR-0294) change no responsibility of the crate" }
@@ -6804,7 +6804,7 @@ stamp = { hash = "b3:69e2f84aa82d0b71", by = "agent:aa-thread", note = "Edited: 
 stamp = { hash = "b3:7ebad98effca3818", by = "agent:claude-warp-glitch-thread", note = "Purpose unchanged: the crate still renders and composites; this change fixes NaN in model shading and bloom and adds specular AA." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:5ebc24fb21a9ae64", by = "agent:claude", note = "Re-read against #1865's refactor of the shared 3D pass (prepare once, one render pass a phase): the crate's purpose, layering and scene description are unchanged." }
+stamp = { hash = "b3:9f28b3365d9f4562", by = "agent:claude", note = "Re-read against #1986's primitive culling and 16-bit indices in model/mod.rs: the crate's purpose and scope are unchanged." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "The probe resampling and panorama blur pipelines now go through Built (device-shared) and warm_3d makes both; added pipeline_waits_on_this_thread/PipelineWaits; moved them off the per-compositor list; the rest holds." }
