@@ -1053,7 +1053,8 @@ fn events_golden_dropped_notice() {
          encode_frames 4 encode_blocks 0 output_packets 3\n"
     );
 
-    // The engine's load follows the drops, `cpu_ms` only when the host reads it.
+    // The engine's load follows the drops, `cpu_ms` and `gpu_permille` only when the host
+    // reads them.
     let events = control.events();
     engine.emit(Event::StatsTick {
         seq: 3,
@@ -1063,6 +1064,7 @@ fn events_golden_dropped_notice() {
             program_frames: 60,
             cpu_ms: Some(40),
             cpus: 8,
+            gpu_permille: Some(125),
         }),
         chains: None,
         outputs: Vec::new(),
@@ -1073,7 +1075,7 @@ fn events_golden_dropped_notice() {
         String::from_utf8_lossy(&out),
         "stats.tick seq 3 capture_frames 0 audio_frames 0 render_ticks 0 \
          encode_frames 0 encode_blocks 0 output_packets 0 \
-         elapsed_ms 2000 program_frames 60 cpus 8 cpu_ms 40\n"
+         elapsed_ms 2000 program_frames 60 cpus 8 cpu_ms 40 gpu_permille 125\n"
     );
 
     // Then each running output's stats (protocol 0.57).

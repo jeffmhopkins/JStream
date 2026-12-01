@@ -1163,7 +1163,8 @@ The wire format, versioning, error codes and compatibility policy are designed i
   `source.size_changed` (protocol 0.40), …).
   `stats.tick` (protocol 0.6) carries the pipeline's running drop totals
   ([R-RT-004](RULES.md#R-RT-004)) and, since 0.48, the engine's load (program frames
-  drawn and process CPU time, from which a client derives the frame rate and CPU use;
+  drawn and process CPU time, from which a client derives the frame rate and CPU use,
+  and since 0.216 the share of the GPU the process kept busy, where the host reads it;
   the daemon and the desktop app also tick about once a second while idle); since 0.54
   it also carries what scene filter chains and item effects add to each frame
   ([ADR-0065](adr/0065-scene-chains-and-item-effects.md) §7), and since 0.66 what the

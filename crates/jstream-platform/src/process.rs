@@ -1,4 +1,5 @@
-//! The engine process's own CPU time, for `stats.tick`'s load (protocol 0.48), each
+//! The engine process's own CPU time, for `stats.tick`'s load (protocol 0.48), the
+//! share of the GPU it keeps busy, for the same load (protocol 0.216), each
 //! of its threads' CPU time, for `profile.get` (protocol 0.73, ADR-0103), and the OS
 //! scheduling class of its real-time threads (ADR-0117 §8).
 
@@ -15,6 +16,23 @@ pub trait ProcessCpu: Send + Sync {
     /// user and kernel mode, or `None` if the OS refused to say. Never decreases
     /// between calls that return `Some`.
     fn cpu_time(&self) -> Option<Duration>;
+}
+
+/// Reads how busy the current process keeps the GPU.
+///
+/// A platform crate implements it on the OS's GPU accounting (on Windows the `GPU Engine`
+/// performance counters, which Task Manager's GPU column reads, for every vendor's
+/// GPU), and the host hands it to the engine. Where the OS keeps no such accounting
+/// the host hands none, and `stats.tick`'s load leaves the GPU out. The engine's stats
+/// thread calls it about once a second, never a real-time thread, so it may make system
+/// calls and allocate.
+pub trait ProcessGpu: Send + Sync {
+    /// The share of time the process kept its busiest GPU engine busy since the
+    /// previous call (or since the reader was made, for the first), in thousandths:
+    /// from 0 to 1000. An engine is one of a GPU's queues (3D, compute, copy, video
+    /// encode, video decode and the like), and the busiest is the one the process used
+    /// most, as Task Manager's GPU column counts it. `None` if the OS refused to say.
+    fn busy_permille(&self) -> Option<u32>;
 }
 
 /// One thread of the process and the CPU time it has used, as [`ThreadCpu`] reads it.

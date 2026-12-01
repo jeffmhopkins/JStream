@@ -1,8 +1,10 @@
 //! The engine's load for `stats.tick` (protocol 0.48): when the engine started, the
-//! process CPU time the host lets it read, and the idle heartbeat.
+//! process CPU time the host lets it read, the share of the GPU the process keeps busy
+//! (protocol 0.216) where the host reads it, and the idle heartbeat.
 //!
 //! The program frames come from the [`RenderHub`](crate::runtime::RenderHub), which the
-//! render thread counts into; this module adds the clock and the CPU time beside them.
+//! render thread counts into; this module adds the clock, the CPU time and the GPU use
+//! beside them.
 //! While an output runs, the program stage's `jstream-stats` thread emits the ticks.
 //! While none runs, the heartbeat a host starts ([`Engine::start_stats_heartbeat`])
 //! emits one about once a second, so a client sees the engine's CPU use when idle too.
@@ -13,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jstream_platform::ProcessCpu;
+use jstream_platform::{ProcessCpu, ProcessGpu};
 use jstream_protocol::EngineLoad;
 
 use crate::lock;
@@ -22,6 +24,7 @@ use crate::lock;
 pub(crate) struct LoadMeter {
     started: Instant,
     cpu: Mutex<Option<Arc<dyn ProcessCpu>>>,
+    gpu: Mutex<Option<Arc<dyn ProcessGpu>>>,
     cpus: u32,
     /// How many program stages' `jstream-stats` threads run: while any does, the
     /// heartbeat leaves the ticks to it.
@@ -39,6 +42,7 @@ impl Default for LoadMeter {
         Self {
             started: Instant::now(),
             cpu: Mutex::new(None),
+            gpu: Mutex::new(None),
             cpus,
             tickers: AtomicUsize::new(0),
             heartbeat: AtomicBool::new(false),
@@ -59,13 +63,34 @@ impl LoadMeter {
         cpu.cpu_time()
     }
 
-    /// The load with `program_frames` and the CPU time `cpu`, read now.
-    pub(crate) fn load(&self, program_frames: u64, cpu: Option<Duration>) -> EngineLoad {
+    /// Reads the process's GPU use from `gpu` from now on.
+    pub(crate) fn set_gpu(&self, gpu: Arc<dyn ProcessGpu>) {
+        *lock(&self.gpu) = Some(gpu);
+    }
+
+    /// The share of its busiest GPU engine the process kept busy since the last
+    /// reading, in thousandths up to 1000, or `None` with no reader or when the OS
+    /// refused. Like [`cpu_time`](Self::cpu_time), the call runs outside this meter's
+    /// lock.
+    pub(crate) fn gpu_busy(&self) -> Option<u32> {
+        let gpu = lock(&self.gpu).clone()?;
+        gpu.busy_permille().map(|permille| permille.min(1000))
+    }
+
+    /// The load with `program_frames`, the CPU time `cpu` and the GPU share `gpu`,
+    /// read now.
+    pub(crate) fn load(
+        &self,
+        program_frames: u64,
+        cpu: Option<Duration>,
+        gpu: Option<u32>,
+    ) -> EngineLoad {
         EngineLoad {
             elapsed_ms: millis(self.started.elapsed()),
             program_frames,
             cpu_ms: cpu.map(millis),
             cpus: self.cpus,
+            gpu_permille: gpu,
         }
     }
 
@@ -100,7 +125,7 @@ fn millis(duration: Duration) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::LoadMeter;
-    use jstream_platform::fake::FakeCpu;
+    use jstream_platform::fake::{FakeCpu, FakeGpu};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -111,12 +136,31 @@ mod tests {
         let cpu = FakeCpu::new();
         meter.set_cpu(Arc::new(cpu.clone()));
         cpu.set(Some(Duration::from_micros(1_500_900)));
-        let load = meter.load(42, meter.cpu_time());
+        let load = meter.load(42, meter.cpu_time(), None);
         assert_eq!(load.program_frames, 42);
         assert_eq!(load.cpu_ms, Some(1_500));
         assert!(load.cpus >= 1, "this machine has a CPU");
         cpu.set(None);
-        assert_eq!(meter.load(42, meter.cpu_time()).cpu_ms, None);
+        assert_eq!(meter.load(42, meter.cpu_time(), None).cpu_ms, None);
+    }
+
+    #[test]
+    fn the_load_reads_the_hosts_gpu_use_capped_at_all_of_it() {
+        let meter = LoadMeter::default();
+        assert_eq!(meter.gpu_busy(), None, "no reader yet");
+        let gpu = FakeGpu::new();
+        meter.set_gpu(Arc::new(gpu.clone()));
+        gpu.set(Some(415));
+        assert_eq!(meter.gpu_busy(), Some(415));
+        assert_eq!(
+            meter.load(0, None, meter.gpu_busy()).gpu_permille,
+            Some(415)
+        );
+        // A reader that overshoots reads as all of the engine.
+        gpu.set(Some(1_200));
+        assert_eq!(meter.gpu_busy(), Some(1_000));
+        gpu.set(None);
+        assert_eq!(meter.gpu_busy(), None);
     }
 
     #[test]

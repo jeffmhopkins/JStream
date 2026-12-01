@@ -435,7 +435,10 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.215 because the device feeding a `remote_camera` source reports its camera
+`PROTOCOL_VERSION` is 0.216 because `stats.tick`'s load carries the share of its busiest GPU engine
+the engine's process kept busy since the last tick (`EngineLoad::gpu_permille`), where the host
+can read it;
+0.215 because the device feeding a `remote_camera` source reports its camera
 controls and follows the source's setting for them (`camera.report_controls`, the `camera.controls`
 query, the `camera.controls_changed` and `camera.apply_controls` events, `camera.attach`'s
 `controls`, and `ParamType::RemoteCameraControls`,
@@ -3036,7 +3039,12 @@ After `welcome`, the server pushes every event to every client.
   the engine's process has used on every thread (left out where the host can't read
   it; the daemon reads it on Windows and macOS) and `cpus`, the logical CPUs. A client
   takes two ticks for a rate: frames over the elapsed time for the frame rate, and CPU
-  time over the elapsed time times `cpus` for the share of every CPU. An older engine
+  time over the elapsed time times `cpus` for the share of every CPU. Since 0.216 it
+  may also carry `gpu_permille`, which is no total: the share of its busiest GPU engine
+  (3D, compute, copy, video encode, video decode and the like) the engine's process
+  kept busy since the last tick, in thousandths, as Task Manager's GPU column counts it,
+  left out where the host can't read it (the daemon and the desktop app read it on
+  Windows). An older engine
   leaves `load` out, and a missing field in it parses as 0 or absent. A render tick that falls a whole period or more behind
   the clock is skipped rather than drawn late, and counted in `render_ticks`. A tick
   also carries `chains` (`ChainCost`), what scene filter chains and item effects add
