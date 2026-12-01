@@ -526,11 +526,11 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`an_image_read_opaque_and_blended_is_held_once_when_alike`). A texture's sampler
   wrap modes (`wrapS`, `wrapT`: clamp, mirror, else repeat) are read into its
   `TextureRef` (`a_textures_wrap_modes_are_read`), and only a blended or masked base
-  colour's mips weigh colour by alpha (ADR-0299). `color` (multiplying a file's own), `metallic`, `roughness`,
+  colour's mips weigh colour by alpha (ADR-0305). `color` (multiplying a file's own), `metallic`, `roughness`,
   `double_sided`, `transparency` (`opaque`, the default and what older settings read
   as, `blend` or `cutout`: the shape's material's alpha mode, so its colour's and its
   texture slots' alpha show;
-  [ADR-0299](../../docs/adr/0299-a-models-alpha-is-shown-as-its-material-says.md),
+  [ADR-0305](../../docs/adr/0305-a-models-alpha-is-shown-as-its-material-says.md),
   `a_shapes_transparency_is_its_alpha_mode`; the last four for a shape only), `lighting` (`studio`, `unlit`,
   or `scene`, lit by the `light` sources of its 3D scene), and `casts_shadows` and
   `receives_shadows` (both default on,

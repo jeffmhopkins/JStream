@@ -60,7 +60,7 @@ Contents:
   (`a_transparent_texel_takes_the_colour_that_shows_near_it`,
   `a_nearly_transparent_texel_mixes_its_colour_by_its_alpha`). A `TextureRef` carries
   its `Wrap` modes along u and v (`Repeat`, `Clamp`, `Mirror`;
-  [ADR-0299](../../docs/adr/0299-a-models-alpha-is-shown-as-its-material-says.md)). `Model::new` checks every index and reference and the ceilings: 20,000,000
+  [ADR-0305](../../docs/adr/0305-a-models-alpha-is-shown-as-its-material-says.md)). `Model::new` checks every index and reference and the ceilings: 20,000,000
   triangles, 512 textures, 16384 px a side, 8 GiB in all. A loader holds a model to
   `ModelLimits`, at most those (`ModelLimits::capped`): `DEFAULT` is 2,000,000
   triangles, 64 textures, 4096 px a side and 512 MiB, and the engine's 3D rendering

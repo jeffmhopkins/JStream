@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0299"
+id = "ADR-0305"
 title = "A model shows alpha as its material says, and reads its textures as the file wraps them"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0299: A model shows alpha as its material says, and reads its textures as the file wraps them
+# ADR-0305: A model shows alpha as its material says, and reads its textures as the file wraps them
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
@@ -45,8 +45,9 @@ ADR keeps to what the material already supports.
 1. **A shape has a `transparency` setting.** `opaque` (the default, and what settings
    saved before it read as) draws it as before. `blend` shows the alpha of its colour and
    of its texture slots' pictures, partial alpha too, as a blended material. `cutout`
-   shows a pixel where that alpha is at least a half and hides the rest, as a masked
-   material that sorts and casts shadows with the solid parts. It is live, as the shape's
+   makes it a masked material with a cutoff of a half, which sorts and casts shadows with
+   the solid parts. The setting only picks the material's alpha mode: how a masked or
+   blended material's edges are drawn is the renderer's, the same as for a file's. It is live, as the shape's
    other material settings are. A file's materials keep their own alpha mode.
 2. **A texture is read with its sampler's wrap modes.** The loader reads glTF's
    `wrapS` and `wrapT` (clamp to the edge, mirrored repeat, else repeat) into each
@@ -74,7 +75,7 @@ ADR keeps to what the material already supports.
   Scenes saved before keep drawing their shapes opaque.
 - A blended shape is drawn with the blended primitives. It writes no depth, autofocus
   sees through it, and two that cross may sort wrongly where their centres don't say
-  which is nearer. Cutout avoids that for pictures whose edges can be hard.
+  which is nearer. Cutout avoids that, at the cost of a cut edge.
 - A file's clamped and mirrored textures look as other glTF viewers show them. A
   material now binds five samplers where it bound two, from 18 the renderer makes once.
 - Models whose opaque textures hold alpha 0 keep their colour at a distance.
