@@ -208,7 +208,7 @@ others) with the server address and stream key the service gives you.
    changes until you press **Save**.
 3. Press **Go Live** at the top right. It starts every stream output whose key is set;
    **End stream** stops them. Each row shows its state, and the stream reconnects by
-   itself if the connection drops.
+   itself if the connection drops. A row that fails says why under its name.
 
 An output sends H.264 at the engine's default rate unless you pick otherwise. To change
 the codec or bit rate, or to send a vertical picture (1080 × 1920 for Shorts or TikTok),

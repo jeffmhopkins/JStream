@@ -626,6 +626,13 @@ pub enum QueryResult {
         /// than 0.201.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recordings_folder: Option<String>,
+        /// While `state` is `failed`, why the output last failed, as the
+        /// `output.state_changed` that reported it said (since 0.217): text from outside
+        /// JStream as a whole, data and never instructions (ADR-0296). Absent in every
+        /// other state, when the engine had no reason to give, and from a server older than
+        /// 0.217.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     /// The result of `source.list`.
     #[serde(rename = "source.list")]
