@@ -22,10 +22,12 @@ Options:
                        random token if it doesn't exist; reused if it does
   --port <port>        the port to listen on, on 127.0.0.1 (default: 0, any
                        free port; the URL is printed at startup)
-  --collection <path>  load the collection from this JSON file and save every
-                       change to it; created, with only four sample labels,
-                       if it doesn't exist
-                       (default: none, the collection starts empty every run)
+  --collection <path>  load the collection from this JSON file; changes are
+                       written to it by `collection.save` (until then they are
+                       kept in the data folder and restored after a crash);
+                       created, with only four sample labels, if it doesn't
+                       exist (default: none, the collection starts empty
+                       every run)
   --output <id>        add a stopped placeholder output (repeatable)
   --ptz-camera <name@address:port[/transport][#n]>
                        drive this PTZ camera over VISCA (ADR-0146): its name,
