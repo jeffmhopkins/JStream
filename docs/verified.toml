@@ -9435,7 +9435,7 @@ stamp = { hash = "b3:5be0ba3b9d65381d", by = "agent:release-thread", note = "lin
 stamp = { hash = "b3:f5d182fb0a2e00cd", by = "agent:mac-desktop", note = "Re-read after merging #1419's head 652f92d (the link opener reaped on a thread, deny's M2 backstop, docs fixes) and adding macOS's opener (/usr/bin/open in shell.rs, review r2). The bundle-version note still matches bundle-app.sh; root Cargo.toml only has dependency features." }
 
 ["RUNBOOK-RELEASE#version"."file:Cargo.toml"]
-stamp = { hash = "b3:e2d5153a12eab037", by = "agent:release-thread", note = "Workspace version bumped to 0.1.0-alpha.16 for the next alpha; the section's rules (pre-release numbering, own PR, Cargo.lock via cargo update -w, shipped apps inherit it) still hold." }
+stamp = { hash = "b3:aacb1e7497095a11", by = "agent:release-thread", note = "Workspace version bumped to 0.1.0-alpha.17 for the next alpha; the section's rules (pre-release numbering, own PR, Cargo.lock via cargo update -w, shipped apps inherit it) still hold." }
 
 ["RUNBOOK-WAVES#churn"."body"]
 stamp = { hash = "b3:2859ff67ef7dfef4", by = "agent:claude", note = "Added that a stacked PR's pass carries once its base squash-merges and it merges the wave in, when the review named its base (ADR-0154), matching review-gate.yml's carry" }
