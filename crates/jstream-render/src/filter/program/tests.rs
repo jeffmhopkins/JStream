@@ -314,3 +314,105 @@ fn a_program_over_its_memory_cap_draws_nothing() {
     let error = result.expect_err("over the cap").to_string();
     assert!(error.contains("MiB"), "{error}");
 }
+
+/// Colours the panorama by direction (ADR-0307): red straight up, green straight ahead
+/// (-z), blue to the right (+x), black elsewhere.
+const COMPASS: &str = "@fragment fn fs(in: VsOut) -> @location(0) vec4<f32> { \
+    let d = sky_dir(in.uv); \
+    let c = vec3<f32>(select(0.0, 1.0, d.y > 0.8), select(0.0, 1.0, d.z < -0.8), select(0.0, 1.0, d.x > 0.8)); \
+    return vec4<f32>(c, 1.0); }";
+
+/// `sky_dir` lays a panorama out as the sky backdrop reads one (ADR-0307): straight
+/// ahead at its centre, up at its top and right three quarters across, and a camera
+/// looking each way through an environment light showing it sees that colour.
+#[test]
+fn sky_dir_draws_the_panorama_a_backdrop_reads() {
+    use jstream_protocol::{Canvas, Finite32, SceneCamera, Vec3};
+    let Some(mut opened) = open() else { return };
+    let input = image(&opened, 1, &[[0, 0, 0, 0]]);
+    let mut filter = program(vec![pass(vec![], 1.0, COMPASS)], (64, 32));
+    let panorama = opened
+        .compositor
+        .apply_filter(&mut filter, &input, FilterClock::default())
+        .expect("draws");
+    let shot = read(&mut opened, &panorama);
+    near(&shot, 32, 16, [0, 255, 0, 255], 0);
+    near(&shot, 48, 16, [0, 0, 255, 255], 0);
+    near(&shot, 16, 16, [0, 0, 0, 255], 0);
+    near(&shot, 32, 0, [255, 0, 0, 255], 0);
+    near(&shot, 32, 31, [0, 0, 0, 255], 0);
+
+    let canvas = Canvas {
+        width: 32,
+        height: 20,
+    };
+    let v = |[x, y, z]: [f32; 3]| {
+        let f = |n: f32| Finite32::new(n).expect("finite");
+        Vec3 {
+            x: f(x),
+            y: f(y),
+            z: f(z),
+        }
+    };
+    // A 3D scene's y is down, so looking up is toward -y.
+    for (aim, expected) in [
+        ([0.0, 0.0, -1.0], [0, 255, 0, 255]),
+        ([0.0, -1.0, -0.05], [255, 0, 0, 255]),
+        ([1.0, 0.0, 0.05], [0, 0, 255, 255]),
+        ([-1.0, 0.0, 0.05], [0, 0, 0, 255]),
+    ] {
+        let camera = SceneCamera {
+            position: v([0.0; 3]),
+            target: v(aim.map(|a| a * 500.0)),
+            ..SceneCamera::framing(canvas)
+        };
+        let sky = crate::SkyDraw {
+            environment: crate::Environment {
+                sky: crate::Color::BLACK,
+                horizon: crate::Color::BLACK,
+                ground: crate::Color::BLACK,
+                intensity: 1.0,
+                turn_deg: 0.0,
+                tilt_deg: 0.0,
+                roll_deg: 0.0,
+                image: Some(&panorama),
+            },
+            camera,
+            stars: 0.0,
+            star_brightness: 1.0,
+            opacity: 1.0,
+            deep: crate::DeepSky::NONE,
+            warp: 0.0,
+            travel: 0.0,
+            dropping: 0.0,
+            pictures: [None; crate::MAX_SKY_PICTURES],
+        };
+        let layer = opened.compositor.layer(32, 20).expect("layer");
+        opened
+            .compositor
+            .draw_sky(&sky, &layer)
+            .expect("the sky draws");
+        let seen = read(&mut opened, &layer);
+        near(&seen, 16, 10, expected, 0);
+    }
+}
+
+/// `sky_uv` undoes `sky_dir` at every pixel (ADR-0307), and takes a zero direction to
+/// straight ahead.
+#[test]
+fn sky_uv_undoes_sky_dir() {
+    let Some(mut opened) = open() else { return };
+    let input = image(&opened, 1, &[[0, 0, 0, 0]]);
+    let body = "@fragment fn fs(in: VsOut) -> @location(0) vec4<f32> { \
+        let off = length(sky_uv(sky_dir(in.uv)) - in.uv); \
+        let zero = length(sky_uv(vec3<f32>(0.0)) - vec2<f32>(0.5)); \
+        return vec4<f32>(min(off * 100.0, 1.0), min(zero * 100.0, 1.0), 0.0, 1.0); }";
+    let mut filter = program(vec![pass(vec![], 1.0, body)], (64, 32));
+    let shot = run(&mut opened, &mut filter, &input, 0.0);
+    for y in 0..32 {
+        for x in 0..64 {
+            let p = shot.pixel(x, y).expect("in");
+            assert!(p[0] < 64 && p[1] == 0, "({x}, {y}): {p:?}");
+        }
+    }
+}
