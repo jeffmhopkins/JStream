@@ -7425,7 +7425,7 @@ stamp = { hash = "b3:b9ddc525356c79e5", by = "agent:automation-thread", note = "
 stamp = { hash = "b3:cba1aeedc1a01ab6", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/bindings.rs"]
-stamp = { hash = "b3:435eceea01ecc154", by = "agent:claude", note = """This branch: the store keeps warm from studio.get and studio.warm_changed; the scene row menu adds Warm now (scene.warm) and Stop warming (scene.cool), disabled on keyframe and program scenes; the warmth badge shows for Request and KeepWarm, and for Preview in studio mode, via the warm-badge class; bindings describe and pick Warm/Stop warming a scene; saved_fields SHOWN lists scene.cool and scene.warm (main's every-saved-field test needed them). Re-read design: the store/panel split it describes holds. The merge brought in, none touching the warm text: #1875 Automation tab shows what changes a scene by itself; #1877 file load errors (0.202); #1886 compressed textures (0.211); #1895 compact textures (0.212, ADR-0270); #1906 JTunnel receiver status and Mappings hint; #1913 filter and effect pack load errors (0.205); #1919 merge train (preview.set_view, post-AA, protocol 0.209); #1920 default audio devices as mixer sources; #1925 temporal AA; #1935 phone camera source; #1936 cast output in protocol, engine and Settings. | kept from the merged side: Re-read design against outputs.rs and bindings.rs: the cast dialog follows the existing dialog design; output_name names a cast as "cast <id>".""" }
+stamp = { hash = "b3:9c4bff72e84b3f40", by = "agent:claude", note = "Re-read against the B1/N1 fixes: the data trigger and channel field changes are behaviour inside components this section only names; it holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/browse.rs"]
 stamp = { hash = "b3:3017b6184ed2062d", by = "agent:claude", note = "#1566: full-res desktop preview now gated on host::own_engine (moved from browse.rs's local_engine), so a desktop app on a remote engine sizes to the stage; restage acts only on the newest resize timeout. Re-read against that" }
@@ -7554,7 +7554,7 @@ stamp = { hash = "b3:9ef894a936d3949b", by = "agent:release-alpha13", note = "Ma
 stamp = { hash = "b3:d7086ba31c019aeb", by = "agent:claude-seq-names", note = "Only rustdoc links in channel_path.rs changed: links to the private joins and file_like became plain code so cargo doc -D warnings passes; this section's claims still hold | kept from the merged side: Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:222ba547701679a5", by = "agent:claude", note = "Updated the number-field bullet: the box holds − and + that step once per press, and an inline caption sits just before the box and scrubs; the rest of the design section holds" }
+stamp = { hash = "b3:a43209cae0ef3c4d", by = "agent:claude", note = "Re-read against the B1/N1 fixes: the data trigger and channel field changes are behaviour inside components this section only names; it holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/codec_downloads.rs"]
 stamp = { hash = "b3:8ace88861c8cbeba", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
@@ -7728,7 +7728,7 @@ stamp = { hash = "b3:0958cbbabfe67a9a", by = "agent:ui-design", note = "cargo fm
 stamp = { hash = "b3:c4c082d984b5bb6d", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): the workspace bullet's bands and the chrome.rs bullet hold beside the train's design text; re-read. | kept from the merged side: Re-read: a new Design bullet explains chrome.rs (window contextmenu swallow, chrome::swallow, TEXT, selectstart and the captured pointerdown clear, Menus::open leaving text fields to the browser)." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/triggers.rs"]
-stamp = { hash = "b3:61d6a442e3eab3cf", by = "agent:claude", note = "Updated the number-field bullet: the box holds − and + that step once per press, and an inline caption sits just before the box and scrubs; the rest of the design section holds" }
+stamp = { hash = "b3:5769473787a072bc", by = "agent:claude", note = "Re-read against the B1/N1 fixes: the data trigger and channel field changes are behaviour inside components this section only names; it holds" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/plugins.rs"]
 stamp = { hash = "b3:21472b2516d7a36f", by = "agent:claude", note = "C18: the Install plugin passage now says it is a medium dialog on the property grid (Folder, ID); other design bullets unaffected by the project/plugin dialog restyle and the new .project-recent / .install-dialog CSS." }
@@ -7788,7 +7788,7 @@ stamp = { hash = "b3:9b9c233af41edbd2", by = "agent:claude", note = "Merged the 
 stamp = { hash = "b3:88df57f3c114bd3b", by = "agent:claude", note = "Updated the number-field bullet: the box holds − and + that step once per press, and an inline caption sits just before the box and scrubs; the rest of the design section holds" }
 
 ["CRATE-jstream-ui#purpose"."body"]
-stamp = { hash = "b3:5ce37b7c456fc4e3", by = "agent:claude", note = "Updated NumberField's entry (− and + on every field, caption before the box); re-read the triggers, channels, 3D rendering and PTZ entries, which still hold: Rendering's two percentage fields keep their range and the floor is still off while the size is fixed" }
+stamp = { hash = "b3:bdb1a80c6f685c07", by = "agent:claude", note = "Added fires_when to the triggers entry (a level starts at 0 when the value isn't a number); re-read the channels entry, which holds with a lost drag now putting the start back" }
 
 ["CRATE-jstream-ui#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-ui"]
 stamp = { hash = "b3:8b72f650cbef12f9" }
@@ -7806,7 +7806,7 @@ stamp = { hash = "b3:b9ddc525356c79e5", by = "agent:automation-thread", note = "
 stamp = { hash = "b3:cba1aeedc1a01ab6", by = "agent:claude", note = "Refactor only: the Sources rows share one Memo of automation::drivers through the new of_item_among, and the mapping_index test imports moved to the top; nothing a reader sees changes" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/bindings.rs"]
-stamp = { hash = "b3:435eceea01ecc154", by = "agent:claude", note = "This branch: the store keeps warm from studio.get and studio.warm_changed; the scene row menu adds Warm now (scene.warm) and Stop warming (scene.cool), disabled on keyframe and program scenes; the warmth badge shows for Request and KeepWarm, and for Preview in studio mode, via the warm-badge class; bindings describe and pick Warm/Stop warming a scene; saved_fields SHOWN lists scene.cool and scene.warm (main's every-saved-field test needed them). Re-read purpose: holds. The merge brought in, none touching the warm text: #1875 Automation tab shows what changes a scene by itself; #1877 file load errors (0.202); #1886 compressed textures (0.211); #1895 compact textures (0.212, ADR-0270); #1906 JTunnel receiver status and Mappings hint; #1913 filter and effect pack load errors (0.205); #1919 merge train (preview.set_view, post-AA, protocol 0.209); #1920 default audio devices as mixer sources; #1925 temporal AA; #1935 phone camera source; #1936 cast output in protocol, engine and Settings. | kept from the merged side: Re-read: the outputs.rs entry now says the dialog edits a cast too, with its device picked from cast.devices." }
+stamp = { hash = "b3:9c4bff72e84b3f40", by = "agent:claude", note = "Added fires_when to the triggers entry (a level starts at 0 when the value isn't a number); re-read the channels entry, which holds with a lost drag now putting the start back" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/browse.rs"]
 stamp = { hash = "b3:3017b6184ed2062d", by = "agent:claude", note = "#1566: full-res desktop preview now gated on host::own_engine (moved from browse.rs's local_engine), so a desktop app on a remote engine sizes to the stage; restage acts only on the newest resize timeout. Re-read against that" }
@@ -7935,7 +7935,7 @@ stamp = { hash = "b3:9ef894a936d3949b", by = "agent:release-alpha13", note = "Co
 stamp = { hash = "b3:d7086ba31c019aeb", by = "agent:claude-seq-names", note = "Only rustdoc links in channel_path.rs changed: links to the private joins and file_like became plain code so cargo doc -D warnings passes; this section's claims still hold | kept from the merged side: New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:222ba547701679a5", by = "agent:claude", note = "Updated NumberField's entry (− and + on every field, caption before the box); re-read the triggers, channels, 3D rendering and PTZ entries, which still hold: Rendering's two percentage fields keep their range and the floor is still off while the size is fixed" }
+stamp = { hash = "b3:a43209cae0ef3c4d", by = "agent:claude", note = "Added fires_when to the triggers entry (a level starts at 0 when the value isn't a number); re-read the channels entry, which holds with a lost drag now putting the start back" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/codec_downloads.rs"]
 stamp = { hash = "b3:8ace88861c8cbeba", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
@@ -8109,7 +8109,7 @@ stamp = { hash = "b3:0958cbbabfe67a9a", by = "agent:ui-design", note = "cargo fm
 stamp = { hash = "b3:c4c082d984b5bb6d", by = "agent:claude", note = "Merged into the alpha.13 train (claude/project-thread-zaejbd): the Dock bullet combines the bands with the train's Show layout; the Workspace bullet combines the ResizeObserver with the Show panel's Run view; the Menus bullet adds chrome.rs after the train's Keys and MIDI triggers bullet. | kept from the merged side: Re-read: the Menus bullet now lists chrome.rs; app.rs installs it, lib.rs declares it, tree.rs's tool bar and dialog.rs swallow with it." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/triggers.rs"]
-stamp = { hash = "b3:61d6a442e3eab3cf", by = "agent:claude", note = "Updated NumberField's entry (− and + on every field, caption before the box); re-read the triggers, channels, 3D rendering and PTZ entries, which still hold: Rendering's two percentage fields keep their range and the floor is still off while the size is fixed" }
+stamp = { hash = "b3:5769473787a072bc", by = "agent:claude", note = "Added fires_when to the triggers entry (a level starts at 0 when the value isn't a number); re-read the channels entry, which holds with a lost drag now putting the start back" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/plugins.rs"]
 stamp = { hash = "b3:21472b2516d7a36f", by = "agent:claude", note = "C18: project.rs ProjectDialog gains Open's Recent list (recent prop, header passes the recent projects other than the open one), a Location prop-grid row and the callout; plugins.rs InstallDialog moves Folder and ID onto the prop grid with a callout; icons.rs adds a file icon. Edited the Projects bullet to say so." }
@@ -8265,7 +8265,7 @@ stamp = { hash = "b3:6774ef5dca7bcc98", by = "agent:claude", note = "Re-read: th
 stamp = { hash = "b3:20b6435bb10e0c51", by = "agent:claude", note = "Re-read against the spec edits: connect, menus (new sub() submenu helper), keyframes and polish specs use the same harness, mock engine and fixtures; nothing in the harness changed." }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/keys-and-midi.spec.js"]
-stamp = { hash = "b3:1e9b963fb1f5ae33", by = "agent:claude", note = "Re-read: the fixtures and mock daemon are unchanged; the spec edits only look the new fields up as textboxes and add exact labels where a field's − and + share its name" }
+stamp = { hash = "b3:e28afc7c4ff59c0a", by = "agent:claude", note = "Re-read: the spec edit adds steps with existing locators; fixtures and daemon unchanged" }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/labels.spec.js"]
 stamp = { hash = "b3:9ecee40f1fed87c4", by = "agent:obs-ui-thread", note = "labels.spec.js: the funnel is found by name 'Filter' with exact: true, since the tool bars add 'Filters' and 'Scene filters' buttons; doc comments say Sources. Fixtures unchanged, so the harness holds." }
@@ -8364,7 +8364,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:55253a0e1772a0a2", by = "agent:claude", note = "Updated the Inspector, Keys & MIDI and PTZ entries for the − and + steppers, the stepped MIDI note and the Level field that puts back non-numbers; scene camera and outputs entries still hold" }
+stamp = { hash = "b3:105e1c9581a0de14", by = "agent:claude", note = "Added the Custom then Rises to step: its level starts at 0 and Next is on" }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
@@ -8433,7 +8433,7 @@ stamp = { hash = "b3:6774ef5dca7bcc98", by = "agent:claude", note = "Updated the
 stamp = { hash = "b3:20b6435bb10e0c51", by = "agent:claude", note = "Updated the connect, menus, keyframes and sharing descriptions for Connection details, the Order, Duplicate and Reference or clone submenus and the canvas menu's new order; re-read the rest against the specs." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/keys-and-midi.spec.js"]
-stamp = { hash = "b3:1e9b963fb1f5ae33", by = "agent:claude", note = "Updated the Inspector, Keys & MIDI and PTZ entries for the − and + steppers, the stepped MIDI note and the Level field that puts back non-numbers; scene camera and outputs entries still hold" }
+stamp = { hash = "b3:e28afc7c4ff59c0a", by = "agent:claude", note = "Added the Custom then Rises to step: its level starts at 0 and Next is on" }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/labels.spec.js"]
 stamp = { hash = "b3:9ecee40f1fed87c4", by = "agent:obs-ui-thread", note = "labels.spec.js: the funnel is found by name 'Filter' with exact: true, since the tool bars add 'Filters' and 'Scene filters' buttons; doc comments say Sources. Fixtures unchanged, and the Tests list, which names no Scene objects any more, holds." }
@@ -9837,7 +9837,7 @@ stamp = { hash = "b3:6691412b8aef6c48", by = "agent:claude", note = "Updated VC-
 stamp = { hash = "b3:d7086ba31c019aeb", by = "agent:claude-seq-names", note = "Only rustdoc links in channel_path.rs changed: links to the private joins and file_like became plain code so cargo doc -D warnings passes; this section's claims still hold | kept from the merged side: Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }
 
 ["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/channels.rs"]
-stamp = { hash = "b3:222ba547701679a5", by = "agent:claude", note = "Updated VC-02: the channel card's value has a number field beside its slider that also sets it by hand" }
+stamp = { hash = "b3:a43209cae0ef3c4d", by = "agent:claude", note = "Re-read VC-02: the channel card's field beside the slider still sets the value by hand; a lost drag now puts the start back, which the row does not claim otherwise" }
 
 ["UI-FEATURES#automation"."file:crates/jstream-ui/src/panels/seq_layout.rs"]
 stamp = { hash = "b3:e49f574cb398082a", by = "agent:claude-seq-names", note = "Added SQ-05 (path names, groups, folds, grips), path naming in VC-01 and SQ-01, and covers for channel_path.rs and seq_layout.rs" }

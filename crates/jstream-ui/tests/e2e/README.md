@@ -614,7 +614,8 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   next pad played (note 38 on channel 10 from Pads). + Data trigger's Bitwig preset
   for a scene launched, from Bitwig, equal to 2, reads itself back and is bound to
   Switch to Intro; the Mod preset reads Mod 20 as `values.19`, its level field puts back
-  text that isn't a number, and its − steps the level to 0.49 ([ADR-0202](../../../../docs/adr/0202-live-data-triggers-and-note-learn.md)).
+  text that isn't a number, and its − steps the level to 0.49; Any key and field on Rises to starts its level at
+  0 with Next on ([ADR-0202](../../../../docs/adr/0202-live-data-triggers-and-note-learn.md)).
 - **Keyframes and hotkeys** (`keyframes.spec.js`): New keyframe on Main's row nests
   "Keyframe 1" under it with the diamond, selected, under the canvas banner, and Main's
   caret folds it away and back; in the keyframe, the eye and the X field write its

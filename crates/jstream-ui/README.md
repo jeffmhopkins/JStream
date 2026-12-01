@@ -227,7 +227,8 @@ Contents ([Design](#design) explains the choices):
   `add_edits` skips actions a row runs already and `in_use` says what a chord runs.
   `DataPreset` and `data_trigger` turn the data trigger form into a `Trigger::Data`
   (ADR-0202): a Bitwig scene selected or launched, a Mod rising to a level, or any key
-  and field, checked as the engine checks it.
+  and field, checked as the engine checks it; `fires_when` sets when it fires, starting a
+  level at 0 when the value held isn't a number, so the level field shows what is sent.
   `panels/triggers.rs` holds the components: `KeysAndMidi`, Settings › Keys & MIDI;
   `TriggerList`, the rows with a chip per action; `ActionPicker`, which adds an action
   to a `When`; `MidiTriggerForm`, a typed trigger or one Learn fills from the next pad

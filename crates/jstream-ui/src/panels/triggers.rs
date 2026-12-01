@@ -575,7 +575,7 @@ pub fn DataTriggerForm(
                     on:input=move |event| set(|f, v| f.field = v, event)
                 />
             </Show>
-            <select aria-label="Fires when" on:change=move |event| set(|f, v| f.on = v, event)>
+            <select aria-label="Fires when" on:change=move |event| set(bindings::fires_when, event)>
                 {[("equals", "Equals"), ("changes", "Changes"), ("rises", "Rises to"), ("falls", "Falls below")].map(|(id, label)| view! {
                     <option value=id selected=move || form.with(|f| f.on == id)>{label}</option>
                 })}

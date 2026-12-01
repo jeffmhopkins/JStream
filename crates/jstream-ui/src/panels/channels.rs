@@ -531,7 +531,12 @@ fn ChannelCard(
     // or a typed value sets it once.
     let field_live = move |scrubbing: Scrubbing| match scrubbing {
         Scrubbing::Moved(v) => put_level(v as f32),
-        Scrubbing::Ended | Scrubbing::Cancelled(_) => hand.set(None),
+        Scrubbing::Ended => hand.set(None),
+        // A drag lost before its release puts the value it started from back.
+        Scrubbing::Cancelled(start) => {
+            put_level(start as f32);
+            hand.set(None);
+        }
     };
     let rename = move |e: leptos::ev::Event| {
         let text = event_target_value(&e);

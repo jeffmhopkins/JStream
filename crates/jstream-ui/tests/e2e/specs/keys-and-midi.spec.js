@@ -123,6 +123,14 @@ test('a Bitwig scene launched goes to a scene, as a data trigger', async ({ page
   await form.getByRole('button', { name: 'Decrease Level' }).click();
   await expect(form.getByText('Fires on data params values.19 rising to 0.49 from Bitwig.')).toBeVisible();
 
+  // Custom starts on Changes with no value; Rises to then starts its level at 0, so the
+  // level shown is the one sent and Next is on.
+  await form.getByRole('combobox', { name: 'Data trigger preset' }).selectOption('custom');
+  await form.getByRole('textbox', { name: 'Key' }).fill('transport');
+  await form.getByRole('combobox', { name: 'Fires when' }).selectOption('rises');
+  await expect(form.getByRole('textbox', { name: 'Level' })).toHaveValue('0');
+  await expect(form.getByRole('button', { name: 'Next' })).toBeEnabled();
+
   await form.getByRole('combobox', { name: 'Data trigger preset' }).selectOption('scene_launched');
   await form.getByRole('textbox', { name: 'Value' }).fill('2');
   await page.screenshot({ path: test.info().outputPath('data-trigger.png') });
