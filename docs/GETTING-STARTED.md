@@ -53,7 +53,8 @@ JStream saves your project in `Documents\JStream` (`My project.json` to start wi
 keeps its settings and logs in `%APPDATA%\JStream`. Screenshots go to your Downloads
 folder, and a message says where. To keep everything in the JStream folder instead (to
 run it from a USB stick), create an empty file named `portable`, with no extension, next
-to `jstream.exe`: it all then goes in its `data` folder.
+to `jstream.exe`: it all then goes in its `data` folder, including the window's own
+layout, so a portable copy beside an installed JStream keeps a layout of its own.
 
 **On macOS** (Apple Silicon, macOS 14 or later): download
 `jstream-v<version>-macos-arm64.dmg` from the same page, open it and drag JStream to
