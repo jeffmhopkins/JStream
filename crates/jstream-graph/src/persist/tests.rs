@@ -123,10 +123,14 @@ const V23: &str = include_str!("fixtures/v23.json");
 /// fixture's `rec` loads. It must keep loading as version 1 must.
 const V24: &str = include_str!("fixtures/v24.json");
 
-/// A collection file at schema version 25, the current one: version 24, whose
-/// audio-only sources (`desk`, `mic`) keep it from gaining the default audio
-/// (ADR-0276). The same rule applies once version 26 exists.
+/// A collection file at schema version 25: version 24, whose audio-only sources
+/// (`desk`, `mic`) keep it from gaining the default audio (ADR-0276). It must keep
+/// loading as version 1 must.
 const V25: &str = include_str!("fixtures/v25.json");
+
+/// A collection file at schema version 26, the current one: version 25, with no scene
+/// drawn at a resolution of its own (ADR-0298).
+const V26: &str = include_str!("fixtures/v26.json");
 
 /// The parity fixture's `webcam`, the follow camera's `follow_pointer` (ADR-0120),
 /// `audio_input`, the default microphone's kind (ADR-0276), and `color`, whose `follow`
@@ -1118,7 +1122,48 @@ fn v23_graph() -> Graph {
 
 #[test]
 fn the_fixture_is_what_the_collection_saves() {
-    assert_eq!(v23_graph().to_collection_json(), V25);
+    assert_eq!(v23_graph().to_collection_json(), V26);
+}
+
+#[test]
+fn the_v26_fixture_loads_exactly() {
+    let expected = v23_graph();
+    let loaded = load(V26);
+    assert_eq!(loaded.as_ref().map(Graph::rev), Ok(Rev(21)));
+    assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
+}
+
+/// Version 26 adds a scene's own resolution (ADR-0298): one in a version 25 file is
+/// refused, as version 25 refused it, and one saved loads back.
+#[test]
+fn a_scene_resolution_is_saved_from_version_26() {
+    let mut value: Value = serde_json::from_str(V26).expect("the v26 fixture");
+    let scene = value["scenes"]
+        .as_array_mut()
+        .and_then(|scenes| scenes.iter_mut().find(|s| s.get("variant_of").is_none()))
+        .expect("a scene");
+    scene["resolution"] = json!({"width": 512, "height": 512});
+    let id = SceneId::new(scene["id"].as_str().expect("an id"));
+    let loaded = load(&value.to_string()).expect("version 26 loads it");
+    assert_eq!(
+        loaded
+            .state()
+            .scene(&id)
+            .and_then(|s| s.options().resolution),
+        Some(jstream_protocol::PixelSize {
+            width: 512,
+            height: 512
+        })
+    );
+    assert_eq!(
+        load(&loaded.to_collection_json()).map(|g| g.state().clone()),
+        Ok(loaded.state().clone())
+    );
+    value["schema_version"] = json!(25);
+    assert!(matches!(
+        load(&value.to_string()),
+        Err(LoadError::Migration { from: 25, .. })
+    ));
 }
 
 #[test]
@@ -3202,6 +3247,7 @@ fn folders_labels_and_metadata_round_trip() {
                     keep_warm: false,
                     share_space: false,
                     reflections: false,
+                    resolution: None,
                 },
             },
             Edit::SourceSetMeta {

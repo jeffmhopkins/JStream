@@ -814,6 +814,10 @@ pub(crate) struct Shot {
     /// keyframe scene's is its parent's, and a group, or a group's view, has none. A
     /// scene without one isn't here, and is transparent.
     backgrounds: BTreeMap<SceneId, Color>,
+    /// The pixels each copied scene with a `resolution` of its own is drawn with where it
+    /// is nested (ADR-0298): a keyframe scene's is its parent's. A scene without one isn't
+    /// here.
+    resolutions: BTreeMap<SceneId, FrameSize>,
     /// The camera each copied 3D scene draws through (ADR-0094), by scene. A scene
     /// without one isn't here, and is 2D.
     cameras: BTreeMap<SceneId, PassCamera>,
@@ -1265,6 +1269,7 @@ impl Default for Shot {
             probes: BTreeMap::new(),
             reflective: BTreeSet::new(),
             backgrounds: BTreeMap::new(),
+            resolutions: BTreeMap::new(),
             cameras: BTreeMap::new(),
             frames: BTreeMap::new(),
             chains: BTreeMap::new(),
@@ -2144,6 +2149,7 @@ impl PartialEq for Shot {
             && self.probes == other.probes
             && self.reflective == other.reflective
             && self.backgrounds == other.backgrounds
+            && self.resolutions == other.resolutions
             && self.cameras == other.cameras
             && self.frames == other.frames
             && self.chains == other.chains
@@ -3211,6 +3217,18 @@ impl<'a> Planner<'a, '_> {
         scene.options().background_rgba().map(Color::from_rgba8)
     }
 
+    /// The pixels the planned scene `id` is drawn with where it is nested, if it has a
+    /// resolution of its own (ADR-0298): a keyframe scene's parent's.
+    fn resolution(&self, id: &SceneId) -> Option<FrameSize> {
+        let (scene, _) = self.drawn(id)?;
+        let scene = scene
+            .variant_of()
+            .and_then(|parent| self.state.scene(parent))
+            .unwrap_or(scene);
+        let size = scene.options().resolution?;
+        FrameSize::new(size.width, size.height).ok()
+    }
+
     /// Whether the planned scene `id`'s surfaces reflect each other (ADR-0170 decision
     /// 2): its parent's option for a keyframe scene.
     fn reflective(&self, id: &SceneId) -> bool {
@@ -4140,6 +4158,8 @@ impl<'a> Planner<'a, '_> {
                             .iter()
                             .all(|inner| inner.blend().is_normal())
                         && self.scene_chain(scene_id).is_none()
+                        // One drawn with pixels of its own is one picture (ADR-0298).
+                        && self.resolution(scene_id).is_none()
                         && !self.filters_scene(source)
                         && !item.effects().iter().any(|effect| {
                             effect.enabled()
@@ -4294,6 +4314,9 @@ impl<'a> Planner<'a, '_> {
         out.scenes.insert(id.clone(), placed);
         if let Some(background) = self.background(id) {
             out.backgrounds.insert(id.clone(), background);
+        }
+        if let Some(resolution) = self.resolution(id) {
+            out.resolutions.insert(id.clone(), resolution);
         }
         if self.reflective(id) {
             out.reflective.insert(id.clone());
@@ -5061,6 +5084,10 @@ struct Pass {
     /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
+    /// The pixels its scene asks to be drawn with where it is nested (ADR-0298), which
+    /// [`pinned`] says whether it gets; `None` for a scene without a resolution of its
+    /// own.
+    resolution: Option<FrameSize>,
 }
 
 /// The committed cameras a pass resolves its camera from (ADR-0094 §6), so that live
@@ -5441,6 +5468,7 @@ fn schedule(shot: &Shot, program: &SceneId) -> Vec<Pass> {
             reads_shadows: false,
             reflection: None,
             surface: false,
+            resolution: None,
         }];
     }
     let mut passes = Vec::new();
@@ -5796,6 +5824,7 @@ fn visit_into(
         reads_shadows,
         reflection,
         surface,
+        resolution: shot.resolutions.get(id).copied(),
     });
 }
 
@@ -11158,13 +11187,39 @@ fn claim_drawn_layer(
     pass: &Pass,
     canvas: FrameSize,
 ) -> Result<(), RenderError> {
-    if drawn_small(shot, pass) {
+    if let Some(size) = pinned(pass) {
+        // Drawn with the pixels its scene asks for, placed at the canvas's size
+        // (ADR-0298).
+        cache.layer(compositor, &pass.key, size.width(), size.height())?;
+        cache.set_extent(&pass.key, canvas);
+    } else if drawn_small(shot, pass) {
         let planned = layer_need(shot, Some(&*cache), &pass.key, MAX_NESTING);
         cache.layer_drawn(compositor, &pass.key, canvas, planned)?;
     } else {
         cache.layer(compositor, &pass.key, canvas.width(), canvas.height())?;
     }
     Ok(())
+}
+
+/// The pixels nested pass `pass` is drawn with when its scene has a resolution of its
+/// own (ADR-0298): a 2D scene's layer below the program that places no layer drawn in
+/// the canvas's own pixels ([`Placement::Layer`]), whatever reads it. A video chain or a
+/// model reads its texels as it reads any source's frame. A 3D scene's, and one that
+/// draws a view depth, a reflection, a surface buffer or shadow maps, keeps the canvas's
+/// pixels, as [`drawn_small`] says.
+fn pinned(pass: &Pass) -> Option<FrameSize> {
+    let size = pass.resolution?;
+    (matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)
+        && pass.camera.is_none()
+        && pass.view_depth.is_none()
+        && pass.reflection.is_none()
+        && !pass.surface
+        && !pass.reads_shadows
+        && !pass
+            .layers
+            .iter()
+            .any(|layer| matches!(layer.placement, Placement::Layer(_))))
+    .then_some(size)
 }
 
 /// Whether nested pass `pass` may draw into a layer with fewer pixels than the canvas
@@ -11175,7 +11230,8 @@ fn claim_drawn_layer(
 /// does a 3D scene's, and one that places a layer drawn in the canvas's own pixels
 /// ([`Placement::Layer`]).
 fn drawn_small(shot: &Shot, pass: &Pass) -> bool {
-    matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)
+    pinned(pass).is_none()
+        && matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)
         && pass.camera.is_none()
         && pass.view_depth.is_none()
         && pass.reflection.is_none()
@@ -11415,7 +11471,7 @@ fn layer_need(
         if placed == 0.0 {
             continue;
         }
-        let parent = if levels > 0 && drawn_small(shot, pass) {
+        let parent = if levels > 0 && (drawn_small(shot, pass) || pinned(pass).is_some()) {
             let held = cache
                 .and_then(|cache| cache.get(&pass.key))
                 .map(|layer| layer.width() as f32 / shot.canvas.width.max(1) as f32);
@@ -15763,6 +15819,93 @@ pub(crate) mod tests {
             })
             .expect("the chains draw it");
         assert!(!super::drawn_small(&chained, pass), "a chain reads it");
+    }
+
+    /// A nested scene with a resolution of its own (ADR-0298) is drawn with exactly those
+    /// pixels, of any shape, whether the cache draws small or not and whether a chain
+    /// reads it, placed at the canvas's size, and looks as it does drawn whole. Its
+    /// keyframe scenes have their parent's; the program scene keeps the canvas's.
+    #[test]
+    fn a_nested_scene_with_a_resolution_is_drawn_with_it() {
+        use serde_json::json;
+        let pinned = |shot: &Shot| {
+            let key = layer("monitor", 1);
+            shot.passes
+                .iter()
+                .chain(shot.chain_steps.iter().filter_map(|step| match step {
+                    super::ChainStep::Pass(pass) => Some(&**pass),
+                    _ => None,
+                }))
+                .find(|pass| pass.key == key)
+                .and_then(super::pinned)
+        };
+        let mut chained = chained_monitor();
+        assert_eq!(pinned(&chained), None, "none of its own");
+        let resolution = |scene: &str| {
+            serde_json::from_value::<Edit>(json!({"type": "scene.set_options",
+                "scene_id": scene, "resolution": {"width": 64, "height": 128}}))
+            .expect("an edit")
+        };
+        let planned = {
+            use jstream_graph::Graph;
+            let mut graph = Graph::new().with_kinds(crate::kinds::builtin());
+            let edits = [
+                json!({"type": "scene.create", "scene_id": "program", "name": "Program"}),
+                json!({"type": "scene.create", "scene_id": "monitor", "name": "Monitor"}),
+                json!({"type": "source.create", "source_id": "mon", "name": "Monitor",
+                       "kind": {"type": "scene", "scene_id": "monitor"}}),
+                json!({"type": "item.add", "scene_id": "program", "item_id": "mon",
+                       "source_id": "mon"}),
+                json!({"type": "source.create", "source_id": "red", "name": "Red",
+                       "kind": {"type": "builtin", "kind": "color"}}),
+                json!({"type": "item.add", "scene_id": "monitor", "item_id": "red",
+                       "source_id": "red"}),
+            ]
+            .into_iter()
+            .map(|edit| serde_json::from_value::<Edit>(edit).expect("an edit"))
+            .collect::<Vec<_>>();
+            graph.apply(&edits, None).expect("edits");
+            graph
+                .apply(&[resolution("monitor")], None)
+                .expect("a resolution");
+            graph
+                .apply(&[resolution("program")], None)
+                .expect("the program scene's too");
+            super::plan(&graph, &BTreeMap::new())
+        };
+        let size = FrameSize::new(64, 128).ok();
+        assert_eq!(pinned(&planned), size);
+        let program = planned
+            .passes
+            .iter()
+            .find(|pass| pass.depth == 0)
+            .expect("the program's pass");
+        assert_eq!(super::pinned(program), None, "the program keeps the canvas");
+
+        // Drawn with those pixels, a chain over the program reading it or not.
+        chained.resolutions.insert(
+            SceneId::new("monitor"),
+            FrameSize::new(64, 128).expect("a size"),
+        );
+        chained.chain_steps = super::schedule_chains(&chained);
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let canvas = FrameSize::new(1920, 1080).expect("invariant: non-zero");
+        let key = layer("monitor", 1);
+        for small in [true, false] {
+            let mut cache = ResourceCache::new();
+            cache.draw_uploads_small(small);
+            for _ in 0..2 {
+                let out = frame_at(&mut compositor, &mut cache, &chained, None, canvas);
+                assert_eq!(out.pixel(960 - 60, 540), Some(RED), "the monitor's left");
+                assert_eq!(out.pixel(960 + 60, 540), Some(GREEN), "the monitor's right");
+                let image = cache.get(&key).expect("a layer");
+                assert_eq!(
+                    (image.width(), image.height(), image.extent()),
+                    (64, 128, (1920, 1080))
+                );
+            }
+        }
     }
 
     /// Frame after frame of the same shot reuses every texture: the nested-scene layers
