@@ -2469,6 +2469,13 @@ the preview hold at the size those items draw it, down to a sixteenth of the can
 and up, placed at the canvas's size: its items are laid out on the canvas and scaled
 onto the layer (`snapshot::drawn_small`, `layer_need`, `scale_items`;
 [ADR-0249](../../docs/adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)).
+A nested 2D scene with a `resolution` of its own has a layer of exactly that size wherever
+it is drawn below the program, read as texels or not, placed at the canvas's size with
+its items scaled onto it the same way, unless it is 3D, draws a view depth, reflection,
+surface buffer or shadow maps, or places a layer drawn in the canvas's pixels; it is
+never drawn straight into the scene that places it nor passed through as its one
+picture (`Shot::resolutions`, `snapshot::pinned`;
+[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)).
 Such a scene that only shows one capture, or one picture over no background, covering
 its canvas this frame (to a hundredth of a pixel, unturned or turned a half turn) has
 no layer at all: its key holds that picture's image, placed at the canvas's size

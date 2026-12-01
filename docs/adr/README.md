@@ -296,4 +296,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0293](0293-youtube-chat-follows-a-channel-and-has-three-views.md) | The YouTube chat source follows a channel and has three views | accepted | agent |  |
 | [ADR-0294](0294-a-shadow-reads-every-filtered-tap-of-its-disc.md) | A shadow reads every filtered tap of its disc | accepted | agent |  |
 | [ADR-0295](0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md) | A lone shadowed sun draws a second, sharper map near the camera | accepted | agent |  |
+| [ADR-0298](0298-a-scene-can-be-drawn-with-pixels-of-its-own.md) | A nested scene can be drawn with pixels of its own | accepted | agent |  |
 <!-- @generated end adr-index -->

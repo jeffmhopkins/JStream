@@ -1669,7 +1669,10 @@ frame (a 1080p webcam shown as a small picture), and a nested 2D scene that only
 items or a model's texture show draws into a layer of the size they show it at, on a
 3D card or a model as the camera sees it, and one that only shows one capture over its
 canvas is placed as that capture with no layer
-([ADR-0249](adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)), and a still image keeps
+([ADR-0249](adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)), while a
+2D scene with a `resolution` of its own is drawn with exactly those pixels wherever it
+is nested, its filters included
+([ADR-0298](adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and a still image keeps
 no decoded copy once the program stage has uploaded it: the `jstream-stills` thread lets
 go of it then and decodes the file again when a draw needs it, so a render tick never
 decodes, and the program stage's cache keeps the still's texture while no mix draws it,
@@ -1988,6 +1991,7 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   Version 25 (ADR-0276) holds the default audio as sources: a file with no audio-only
   source gains the Microphone and Desktop audio sources a new collection starts with,
   which an older engine recorded with no source, so it sounds as it did.
+  Version 26 (ADR-0298) adds a scene's `resolution`, which a version 25 file refuses.
   A chord or trigger
   with several actions (ADR-0208) is stored as one entry per action with no version
   bump: an older file loads as before, and an older engine refuses a newer file that
