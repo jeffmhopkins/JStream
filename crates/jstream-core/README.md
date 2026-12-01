@@ -2733,7 +2733,10 @@ shadow map is drawn and nothing receives one. Every
 item that places a source with a chain shows the chain's output (`GpuKey::Filtered`)
 instead of its input, in every mix and in a transition's tracks, at the size the chain
 reports. A chain over a capture keeps that capture among the shot's captures. Each
-compositor that draws shots (render, snapshot, preview) keeps a `Chains`: one
+compositor that draws shots (render, snapshot, preview) keeps a `Chains` (the preview
+thread one per stream, with a cache of its own, `preview::StreamDraws`, so drawing one
+stream never retires another's uploads, layers or filters, and a stream that draws
+nothing for 10 s lets them go): one
 `VideoFilter` per running filter, made when it first draws, updated in place when its
 settings change and kept while the shot keeps it, so a stateful kind sees its frames
 in order. `compose` runs every chain once per frame of the cache, after the uploads and
