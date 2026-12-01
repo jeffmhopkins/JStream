@@ -51,12 +51,12 @@ pub use filter::{
     screen_reflections_descriptor,
 };
 pub use gpu::{OpenOptions, adapter_available, context_lost, submits_on_this_thread};
-pub use image::{Image, Seen, Window};
+pub use image::{Image, Outline, Seen, Window};
 pub use jstream_protocol::BlendMode;
 pub use model::{
     CardDraw, Environment, GpuModel, LightKind, Lighting, LiveTexture, MAX_EMISSIVE_STRENGTH,
-    MAX_SCENE_LIGHTS, MAX_SHADOW_MAPS, MaterialDrive, ModelDraw, PostAntialiasing, ProbeLookup,
-    SHADOW_MAP_PX, SceneLight, SeenModel, ShadowMap, SharedModel,
+    MAX_SCENE_LIGHTS, MAX_SHADOW_MAPS, MaterialDrive, ModelDepth, ModelDraw, PostAntialiasing,
+    ProbeLookup, SHADOW_MAP_PX, SceneLight, SeenModel, ShadowMap, SharedModel,
 };
 pub use pipelines::{PipelineWaits, waits_on_this_thread as pipeline_waits_on_this_thread};
 pub use probe::ProbeFace;

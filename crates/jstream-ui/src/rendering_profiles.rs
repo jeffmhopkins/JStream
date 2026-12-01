@@ -300,12 +300,14 @@ impl Profiles {
                 })
             })
             .collect();
-        json!({ "version": VERSION, "selected": self.selected, "profiles": saved })
+        json!({ "version": VERSION, "profiles": saved })
     }
 
     /// The profiles in a kept value, or `None` for one this UI can't read, such as a
     /// newer version's. A profile that is unreadable, unnamed, named twice or named as
-    /// a built-in one is skipped.
+    /// a built-in one is skipped. Which profile is chosen isn't kept with them: each
+    /// client keeps its own ([`Profiles::choose`]), and a `selected` an earlier build
+    /// kept there is ignored.
     pub fn from_value(value: &Value) -> Option<Self> {
         if value.get("version")?.as_u64()? != VERSION {
             return None;
@@ -329,17 +331,95 @@ impl Profiles {
                 });
             }
         }
-        profiles.selected = value
-            .get("selected")
-            .and_then(Value::as_str)
-            .filter(|name| profiles.find(name).is_some())
-            .map(str::to_owned);
         Some(profiles)
     }
+
+    /// Chooses `name`, if a profile has it; else chooses none.
+    pub fn choose(&mut self, name: Option<String>) {
+        self.selected = name.filter(|name| self.find(name).is_some());
+    }
+
+    /// The profiles kept as `kept` (`None` when nothing is), with `edit` made and
+    /// `selected`, this client's choice, carried over. Every edit is made on what is
+    /// kept now, read just before it is written, rather than on the copy the page read
+    /// when it opened, so a profile another client saved, renamed or deleted since
+    /// isn't undone.
+    ///
+    /// # Errors
+    /// [`Rebase::Unreadable`] for a kept value this UI can't read, or
+    /// [`Rebase::Refused`] with the refusal and the kept profiles when the edit no
+    /// longer applies to them, for example a name another client has taken since.
+    pub fn rebase(
+        kept: Option<&Value>,
+        selected: Option<String>,
+        edit: &Edit,
+    ) -> Result<Self, Rebase> {
+        let mut profiles = match kept {
+            Some(value) => Self::from_value(value).ok_or(Rebase::Unreadable)?,
+            None => Self::default(),
+        };
+        profiles.choose(selected);
+        let done = match edit {
+            Edit::SaveNew(name, features) => profiles.save_new(name, features),
+            Edit::Save(name, features) => profiles.save(name, features),
+            Edit::Rename(name, typed) => profiles.rename(name, typed),
+            Edit::Delete(name) => profiles.delete(name),
+        };
+        match done {
+            Ok(()) => Ok(profiles),
+            Err(refusal) => Err(Rebase::Refused(refusal, profiles)),
+        }
+    }
+}
+
+/// An edit of the person's own profiles, made on the kept ones with [`Profiles::rebase`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Edit {
+    /// Save these settings as a new profile of the typed name.
+    SaveNew(String, RenderFeatures),
+    /// Save these settings over the profile of this name.
+    Save(String, RenderFeatures),
+    /// Rename the profile of the first name to the typed second.
+    Rename(String, String),
+    /// Delete the profile of this name.
+    Delete(String),
+}
+
+/// Why [`Profiles::rebase`] made no edit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rebase {
+    /// What is kept is a value this UI can't read, such as a newer version's.
+    Unreadable,
+    /// The edit was refused on the kept profiles, which come with it.
+    Refused(Refusal, Profiles),
 }
 
 /// Where a session with no server in front keeps the profiles: the browser's storage.
 const BROWSER_KEY: &str = "jstream.rendering-profiles";
+
+/// Where this browser keeps the name of the profile it last chose: each client has its
+/// own, so choosing one on another client doesn't change what this one shows.
+const CHOSEN_KEY: &str = "jstream.rendering-profile";
+
+/// The profile this browser last chose, if storage holds one.
+fn kept_choice() -> Option<String> {
+    window()
+        .local_storage()
+        .ok()
+        .flatten()
+        .and_then(|storage| storage.get_item(CHOSEN_KEY).ok().flatten())
+}
+
+/// Keeps `name` as the profile this browser last chose, or forgets it, when the browser
+/// has storage.
+fn keep_choice(name: Option<&str>) {
+    if let Ok(Some(storage)) = window().local_storage() {
+        let _ = match name {
+            Some(name) => storage.set_item(CHOSEN_KEY, name),
+            None => storage.remove_item(CHOSEN_KEY),
+        };
+    }
+}
 
 /// Where the profiles are kept for this session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -412,27 +492,70 @@ pub fn ProfileRow(
                     (Profiles::default(), Keeper::Nowhere)
                 }
             };
+            let mut read = read;
+            read.choose(kept_choice());
             profiles.try_set(read);
             keeper.try_set(kept_by);
         });
     }
 
-    // Keeps the profiles where this session keeps them.
-    let keep = move || {
-        let value = profiles.get_untracked().to_value();
+    // Makes `edit` on the profiles as they are kept now, read again just before the
+    // write, so another client's change since the page opened is kept too. A refusal
+    // goes to `refused`; either way the page then shows the kept profiles.
+    let commit = move |edit: Edit, refused: RwSignal<Option<String>>, done: Box<dyn FnOnce()>| {
+        let selected = profiles.with_untracked(|profiles| profiles.selected.clone());
+        let land = move |result: Result<Profiles, Rebase>| -> Option<Value> {
+            match result {
+                Ok(next) => {
+                    keep_choice(next.selected.as_deref());
+                    let value = next.to_value();
+                    profiles.try_set(next);
+                    refused.try_set(None);
+                    done();
+                    Some(value)
+                }
+                Err(Rebase::Refused(why, kept)) => {
+                    profiles.try_set(kept);
+                    refused.try_set(Some(why.to_string()));
+                    None
+                }
+                Err(Rebase::Unreadable) => {
+                    keeper.try_set(Keeper::Nowhere);
+                    refused.try_set(Some(
+                        "A newer version of JStream has changed the profiles; this one leaves them alone."
+                            .to_owned(),
+                    ));
+                    None
+                }
+            }
+        };
         match keeper.get_untracked() {
             Keeper::Server => {
                 let Some(control) = control.get_value() else {
                     return;
                 };
                 spawn_local(async move {
-                    if let Err(message) = ui_settings::set(&*control, PROFILES_KEY, value).await {
+                    let kept = match ui_settings::get(&*control, PROFILES_KEY).await {
+                        Ok(Kept::Value(value)) => Some(value),
+                        Ok(Kept::Nothing | Kept::Unserved) => None,
+                        Err(message) => {
+                            refused.try_set(Some(message));
+                            return;
+                        }
+                    };
+                    let result = Profiles::rebase(kept.as_ref(), selected, &edit);
+                    if let Some(value) = land(result)
+                        && let Err(message) = ui_settings::set(&*control, PROFILES_KEY, value).await
+                    {
                         error.try_set(Some(message));
                     }
                 });
             }
             Keeper::Browser => {
-                if let Ok(Some(storage)) = window().local_storage() {
+                let result = Profiles::rebase(browser_kept().as_ref(), selected, &edit);
+                if let Some(value) = land(result)
+                    && let Ok(Some(storage)) = window().local_storage()
+                {
                     let _ = storage.set_item(BROWSER_KEY, &value.to_string());
                 }
             }
@@ -477,8 +600,8 @@ pub fn ProfileRow(
         };
         naming.set(None);
         deleting.set(None);
-        profiles.update(|profiles| profiles.selected = Some(name));
-        keep();
+        keep_choice(Some(&name));
+        profiles.update(|profiles| profiles.choose(Some(name)));
         apply(profile.settings);
     };
     let revert = move |_| {
@@ -490,14 +613,7 @@ pub fn ProfileRow(
         let (Some(now), Some(profile)) = (features.get_untracked(), shown.get_untracked()) else {
             return;
         };
-        let mut next = profiles.get_untracked();
-        match next.save(&profile.name, &now) {
-            Ok(()) => {
-                profiles.set(next);
-                keep();
-            }
-            Err(why) => error.set(Some(why.to_string())),
-        }
+        commit(Edit::Save(profile.name, now), error, Box::new(|| {}));
     };
     let begin = move |asked: Naming| {
         let start = match &asked {
@@ -514,37 +630,21 @@ pub fn ProfileRow(
         let Some(asked) = naming.get_untracked() else {
             return;
         };
-        let mut next = profiles.get_untracked();
-        let done = match &asked {
+        let edit = match asked {
             Naming::New => match features.get_untracked() {
-                Some(now) => next.save_new(&typed.get_untracked(), &now),
+                Some(now) => Edit::SaveNew(typed.get_untracked(), now),
                 None => return,
             },
-            Naming::Rename(name) => next.rename(name, &typed.get_untracked()),
+            Naming::Rename(name) => Edit::Rename(name, typed.get_untracked()),
         };
-        match done {
-            Ok(()) => {
-                profiles.set(next);
-                naming.set(None);
-                refusal.set(None);
-                keep();
-            }
-            Err(why) => refusal.set(Some(why.to_string())),
-        }
+        commit(edit, refusal, Box::new(move || naming.set(None)));
     };
     let delete = move |_| {
         let Some(name) = deleting.get_untracked() else {
             return;
         };
         deleting.set(None);
-        let mut next = profiles.get_untracked();
-        match next.delete(&name) {
-            Ok(()) => {
-                profiles.set(next);
-                keep();
-            }
-            Err(why) => error.set(Some(why.to_string())),
-        }
+        commit(Edit::Delete(name), error, Box::new(|| {}));
     };
 
     let option = move |profile: Profile| {
@@ -681,7 +781,7 @@ pub fn ProfileRow(
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_NAME, Profiles, Refusal, built_ins, capture};
+    use super::{Edit, MAX_NAME, Profiles, Rebase, Refusal, built_ins, capture};
     use jstream_protocol::{
         MODEL_MEMORY_MIB, PostAntialiasing, RenderFeatures, RenderFeaturesChange,
     };
@@ -848,7 +948,10 @@ mod tests {
         profiles.save_new("Mine", &features).expect("saved");
         let value = profiles.to_value();
         assert_eq!(value["version"], json!(1));
-        assert_eq!(Profiles::from_value(&value), Some(profiles));
+        let read = Profiles::from_value(&value).expect("readable");
+        assert_eq!(read.saved, profiles.saved);
+        // The choice stays with the client that made it.
+        assert_eq!(read.selected, None);
     }
 
     #[test]
@@ -862,7 +965,6 @@ mod tests {
         // Bad entries are skipped, and a selection naming nothing is dropped.
         let value = json!({
             "version": 1,
-            "selected": "Gone",
             "profiles": [
                 {"name": "Good", "settings": {"shadows": false}},
                 {"name": "Medium", "settings": {}},
@@ -875,14 +977,87 @@ mod tests {
         let read = Profiles::from_value(&value).expect("readable");
         let names: Vec<_> = read.saved.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Good"]);
-        assert_eq!(read.selected, None);
-        // A built-in may be the selection.
+        // Which profile is chosen is each client's own: a `selected` kept by an
+        // earlier build is ignored, and none is written.
         let value = json!({"version": 1, "selected": "Low", "profiles": []});
+        assert_eq!(Profiles::from_value(&value).and_then(|p| p.selected), None);
+        let mut chosen = Profiles::default();
+        chosen.choose(Some("Low".into()));
+        assert_eq!(chosen.selected.as_deref(), Some("Low"));
+        assert!(chosen.to_value().get("selected").is_none());
+        chosen.choose(Some("Gone".into()));
+        assert_eq!(chosen.selected, None);
+    }
+
+    /// Two clients open the page on the same profiles; each edit is made on what is
+    /// kept when it is written, so neither undoes the other's.
+    #[test]
+    fn an_edit_keeps_what_another_client_saved_since() {
+        let features = RenderFeatures::DEFAULT;
+        let mut first = Profiles::default();
+        first.save_new("Shared", &features).expect("saved");
+        let mut kept = first.to_value();
+
+        // Client A saves a new profile, then client B, who read the profiles before
+        // A's save, saves one too: both are kept.
+        kept = Profiles::rebase(Some(&kept), None, &Edit::SaveNew("A".into(), features))
+            .expect("A saves")
+            .to_value();
+        let b = Profiles::rebase(Some(&kept), None, &Edit::SaveNew("B".into(), features))
+            .expect("B saves");
+        let names: Vec<_> = b.saved.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Shared", "A", "B"]);
+        assert_eq!(b.selected.as_deref(), Some("B"));
+        kept = b.to_value();
+
+        // A deletes Shared; B, still showing it, renames it: refused, with the kept
+        // profiles to show instead.
+        kept = Profiles::rebase(
+            Some(&kept),
+            Some("A".into()),
+            &Edit::Delete("Shared".into()),
+        )
+        .expect("A deletes")
+        .to_value();
+        let refused = Profiles::rebase(
+            Some(&kept),
+            Some("Shared".into()),
+            &Edit::Rename("Shared".into(), "Mine".into()),
+        );
+        let Err(Rebase::Refused(why, shown)) = refused else {
+            panic!("refused: {refused:?}");
+        };
+        assert_eq!(why, Refusal::Missing("Shared".into()));
         assert_eq!(
-            Profiles::from_value(&value)
-                .and_then(|p| p.selected)
-                .as_deref(),
-            Some("Low")
+            shown.selected, None,
+            "the choice of a deleted profile is dropped"
+        );
+        assert_eq!(shown.saved.len(), 2);
+
+        // A name another client took since is refused too.
+        let taken = Profiles::rebase(Some(&kept), None, &Edit::SaveNew("a".into(), features));
+        assert!(matches!(taken, Err(Rebase::Refused(Refusal::Taken(name), _)) if name == "A"));
+    }
+
+    #[test]
+    fn an_edit_on_nothing_kept_or_a_newer_value() {
+        let features = RenderFeatures::DEFAULT;
+        let first = Profiles::rebase(
+            None,
+            Some("High".into()),
+            &Edit::Save("Low".into(), features),
+        );
+        assert!(matches!(
+            first,
+            Err(Rebase::Refused(Refusal::BuiltIn(_), _))
+        ));
+        let saved =
+            Profiles::rebase(None, None, &Edit::SaveNew("Mine".into(), features)).expect("saved");
+        assert_eq!(saved.saved.len(), 1);
+        let newer = json!({"version": 2, "profiles": []});
+        assert_eq!(
+            Profiles::rebase(Some(&newer), None, &Edit::SaveNew("Mine".into(), features)),
+            Err(Rebase::Unreadable)
         );
     }
 }

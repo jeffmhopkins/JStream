@@ -212,11 +212,22 @@ and calls this crate.
   ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)), less
   the back faces of one-sided surfaces, which that pass culls
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
-  `draw_model_shadow_depth(draw, target, blended_only)` is either of those drawn into a
-  light's shadow map: a blended fragment is kept where its alpha is above the map texel's
-  interleaved gradient noise rather than at half alpha or more, so the map's filtered
-  lookup shades about that fraction of a receiver and a faint window casts a light
-  shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+  `draw_models_depth(models, target)` adds many models' depth at once, each a
+  `ModelDepth` (its draw, whether only its blended primitives are drawn, and whether it
+  is `hashed`), in one
+  render pass of one submit, each with its own slot of the frame uniform, so a view depth
+  or a shadow map of many models is one submit, not one a model (#1983); more models
+  than the frame uniform's slots take a pass and a submit a slotful. The draws in that
+  pass (and `draw_model_depth`'s, which is it with one model) test a 16-bit depth buffer
+  of their own, kept per size like the layers' depth, so a fragment behind one already
+  drawn is rejected before it blends; the `Max` blend still decides what is written, so a
+  tie the buffer can't tell apart is resolved as before, and the result is the same as
+  one model at a time (`many_models_depth_draws_in_one_submit_as_one_at_a_time`). An
+  opaque material's `fs_depth` samples no texture, as its alpha is 1 whatever it holds.
+  A `hashed` model is drawn into a light's shadow map: a blended fragment is kept where its
+  alpha is above the map texel's interleaved gradient noise rather than at half alpha or
+  more, so the map's filtered lookup shades about that fraction of a receiver and a faint
+  window casts a light shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
   decision 4, `a_shadow_map_keeps_a_faint_caster_in_part`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
@@ -624,7 +635,10 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    the last one's, since a platform may reuse a hold for every frame it writes into a
    texture), not the same frame shown again. `Image::mark_changed` marks an import the
    caller keeps outside the cache, whose texture the platform rewrites. `Image::seen`
-   gives a caller that count with which image it is (`Seen`), and `GpuModel::seen` which
+   gives a caller that count with which image it is (`Seen`); `Image::outline` the same
+   without the count for an opaque image (`Outline`, `Image::is_opaque`: an
+   `import_opaque` import, or an upload last written from a CPU video frame), whose
+   coverage a new frame can't change; and `GpuModel::seen` which
    upload a model is (`SeenModel`), neither keeping it alive, to tell later whether what
    it drew from has changed (the engine keeps its shadow maps by them). So a source
    drawn in 3D by several items or calls (two mixes, a nested scene) is rebuilt once per
@@ -1420,7 +1434,7 @@ own for each slot, which is driven the same way
 3). `ModelDraw::shadows` holds up to `MAX_SHADOW_MAPS` (2) `ShadowMap`s: which of the
 lights casts it, the map, the light's view (`SceneCamera`) it was drawn through, and its
 softness. A map is a view depth drawn from the light, as `render_view_depth` draws cards
-and `draw_model_depth` draws models, into a square depth layer (`SHADOW_MAP_PX`, 2048, as
+and `draw_models_depth` draws models (one pass for all of them), into a square depth layer (`SHADOW_MAP_PX`, 2048, as
 the engine draws them: 8 MB a map), so its red is `1 / w` of the caster nearest the light. The draw
 takes each map's view into the model's viewing frame (`shadow_view`: the light's
 position and axes through `in_view` and `direction_in_view`, its focal length and
@@ -1428,13 +1442,19 @@ principal point, and a filter radius of 0.75 to 12 map pixels by softness) after
 lights in the frame uniform, and binds the maps beside it (the frame bind group's
 bindings 1 and 2; white stand-ins without, and one bind group kept per pair of maps, so
 a steady frame makes none). A map whose light isn't packed, or of another compositor, is
-left out. `visibility` in `model.wgsl` pushes the fragment off its surface by a map
+left out. A fragment reads a light's maps only where the light reaches it at all, facing
+it, within its range and inside its cone: elsewhere the light adds nothing however lit
+the map says the fragment is (#1984). `visibility` in `model.wgsl` pushes the fragment off its surface by a map
 pixel's size there, projects it into the light's view (`map_point`), and averages 12 disc samples
 (`map_disc`),
 rotated per pixel. Each sample (`shadow_tap`) compares the four map texels around it,
 each lit where its stored `1 / w` isn't nearer the light than the fragment's by more
 than 0.2%, and blends the four by where the sample lies between their centres, so a
-shadow's edge ramps across a texel; outside the map is lit. Every sample is read: a
+shadow's edge ramps across a texel; outside the map is lit. A sample whose four texels
+are all on the map reads them with one `textureGather` at the corner they share, through
+the frame bind group's binding 6 (a nearest, clamped sampler without anisotropy: the
+model sampler's anisotropy gathered other texels on lavapipe); one reaching past the
+edge reads them one by one. Every sample is read: a
 first pass of five, the disc's middle and rim, missed a shadow narrower than the disc
 lying between them, and left fully lit pixels beside darkened ones
 ([ADR-0294](../../docs/adr/0294-a-shadow-reads-every-filtered-tap-of-its-disc.md), replacing
@@ -1525,7 +1545,8 @@ buffer, a frame-uniform slot each, one submit; a clear, seed or merge submits wh
 batch holds first, so it runs in its place
 (`a_batch_of_surface_draws_is_one_submit_and_draws_the_same`,
 [ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). `fs`, `fs_with_surface` and `fs_surface` share `shade`, so the
-buffer holds what the model's layer was shaded with: the shading normal in the viewing frame and `1 / w`;
+buffer holds what the model's layer was shaded with (`fs_surface` passes `shade` no direct
+light, which the buffer doesn't hold, so its draw reads no shadow map): the shading normal in the viewing frame and `1 / w`;
 the split-sum BRDF its environment's reflection was weighed by, times the occlusion,
 and the roughness; and that reflection as `fs` added it (its probe's where it has one),
 with 1 where a `scene`-lit, not blended surface may have it replaced. Where the
@@ -1780,7 +1801,10 @@ input (the source's stand-in frame) and reports the program's size as its output
 so the chain runtime keeps, updates and retires it like any filter. Each pass is one
 replacing draw of its WGSL appended to `PROGRAM_PRELUDE` (its own `prelude.wgsl`, then
 the shared `colour.wgsl` helpers the filter prelude also ends with, then `noise.wgsl`'s
-`hash12`, `hash22`, `noise` and `fbm`). Its bindings: the `sys` uniform at 0 (the
+`hash12`, `hash22`, `noise` and `fbm`, then `sky.wgsl`'s `sky_dir` and `sky_uv`, which
+take a pixel of an equirectangular panorama to the direction it shows and back, as the
+sky backdrop and a model's reflections read one: a program drawn that way is a 3D
+scene's sky when an environment light reads it as its picture, ADR-0307). Its bindings: the `sys` uniform at 0 (the
 source's and the pass's sizes, `time` since the program last started, `clock` as
 media-clock seconds wrapped to an hour, the frame count, the audio levels and each
 input's alpha mode), a linear clamp sampler at 1, a linear repeating one at 2, `Params`

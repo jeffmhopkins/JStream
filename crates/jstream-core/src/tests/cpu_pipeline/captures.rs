@@ -736,6 +736,19 @@ fn an_output_opens_the_webcams_its_program_shows() {
         }]),
     )
     .expect("removed");
+    // Shown nowhere, the card stays open while its source keeps it open (`keep_open`).
+    for _ in 0..20 {
+        super::pump(&fakes.clock, &fakes.audio);
+    }
+    assert_eq!(devices.open_streams(), 2, "the card is kept open");
+    batch(
+        &control,
+        edits(vec![Edit::SourceSetSettings {
+            source_id: SourceId::new("card"),
+            patch: jstream_protocol::Settings([("keep_open".to_owned(), json!(false))].into()),
+        }]),
+    )
+    .expect("set");
     assert!(
         until(&mut || devices.open_streams() == 1),
         "the card was closed"
