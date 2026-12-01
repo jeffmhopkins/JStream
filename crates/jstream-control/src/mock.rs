@@ -1745,7 +1745,9 @@ impl State {
             | Action::PackDelete { .. }
             | Action::CollectionOpen { .. }
             | Action::CollectionNew { .. }
-            | Action::CollectionSaveAs { .. }) => {
+            | Action::CollectionSaveAs { .. }
+            | Action::CollectionSave
+            | Action::CollectionRevert) => {
                 return Err(ProtocolError::Unsupported {
                     call: action.name().into(),
                 });

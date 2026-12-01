@@ -166,6 +166,23 @@ and calls this crate.
   visits only the cells with a star, where a streak at warp would have it hash up to
   65 cells. The faint layer's streaks are at most 6 cells, and its chance varies with
   the band a pixel is in, so it still looks at each cell.
+- A **ground** ([ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)):
+  `Compositor::draw_ground(ground, target)` draws a 3D scene's ground (`GroundDraw`: a
+  `GroundSurface`, its height, pattern size, fade distance, tint and opacity, the time
+  its water moves by, whether it hazes into a backdrop, and the scene's camera, lights,
+  shadow maps and `Environment`) into a canvas-sized layer, every texel written by one
+  triangle (`ground.wgsl`). Each pixel's ray meets the plane `y = height_px`; where it
+  doesn't, or the camera is below the plane, the texel is transparent. The surface is
+  worked out from where on the plane the ray lands: value noise with its gradient, cells
+  and lines, each octave faded to its average by the pixel's footprint, giving a colour,
+  roughness, reflectance and a normal from the relief. It is shaded as `model.wgsl`
+  shades a scene-lit surface (the lights packed by `SceneLighting`, the maps by
+  `shadow_view`, the sky by `environment_values`), then hazed toward the sky just above
+  the horizon and faded out over the last part of the fade distance. As the sky's, a
+  layer that still holds the ground asked for (the same values, shadow maps and sky
+  picture) is left as it is; only water's values move with the time
+  (`golden_ground_a_still_ground_is_drawn_once`). The pipeline is made on the first
+  draw. `ground_previews` (ignored) writes each surface to `target/ground-previews/`.
 - A **reflection probe's capture**
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 3): `Compositor::resample_probe(faces, target)` turns six square faces
@@ -1743,7 +1760,10 @@ input (the source's stand-in frame) and reports the program's size as its output
 so the chain runtime keeps, updates and retires it like any filter. Each pass is one
 replacing draw of its WGSL appended to `PROGRAM_PRELUDE` (its own `prelude.wgsl`, then
 the shared `colour.wgsl` helpers the filter prelude also ends with, then `noise.wgsl`'s
-`hash12`, `hash22`, `noise` and `fbm`). Its bindings: the `sys` uniform at 0 (the
+`hash12`, `hash22`, `noise` and `fbm`, then `sky.wgsl`'s `sky_dir` and `sky_uv`, which
+take a pixel of an equirectangular panorama to the direction it shows and back, as the
+sky backdrop and a model's reflections read one: a program drawn that way is a 3D
+scene's sky when an environment light reads it as its picture, ADR-0307). Its bindings: the `sys` uniform at 0 (the
 source's and the pass's sizes, `time` since the program last started, `clock` as
 media-clock seconds wrapped to an hour, the frame count, the audio levels and each
 input's alpha mode), a linear clamp sampler at 1, a linear repeating one at 2, `Params`

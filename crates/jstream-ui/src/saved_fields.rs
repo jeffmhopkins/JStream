@@ -24,7 +24,7 @@ const SHOWN: &[(&str, &str, &str)] = &[
         "[agent.approve] [agent.forget] [audio.reset_loudness] [bus.mute] \
          [camera.attach] [camera.detach] [camera.report_controls] [channel.nudge] [channel.set_value] [channel.switch] [clock.hold] \
          [clock.release] [clock.step] [codec.delete] [codec.download] \
-         [collection.new] [collection.open] [collection.save_as] \
+         [collection.new] [collection.open] [collection.revert] [collection.save] [collection.save_as] \
          [device.revoke] [effect.enable] [item.hide] [item.show] [item.toggle] \
          [item.trigger_motion] [live.cancel] [live.set] [output.clear_key] \
          [output.set_key] [output.start] [output.stop] [output.toggle] \

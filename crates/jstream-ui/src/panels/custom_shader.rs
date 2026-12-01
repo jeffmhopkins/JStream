@@ -156,7 +156,9 @@ pub const SOURCE_TEMPLATE: &str = r#"// @name Shader source
 //
 // Built in: sys.size is the picture's size in pixels, sys.time the seconds since it was
 // last shown, sys.clock the media clock's, sys.frame the frames since, and in.uv this
-// pixel, (0, 0) top left. Return premultiplied linear light.
+// pixel, (0, 0) top left. Return premultiplied linear light. For a 3D scene's sky, size
+// it 2:1 and draw what sky_dir(in.uv) looks toward (y up, -z ahead); then pick it as an
+// environment light's Image.
 //
 // Or paste a Shadertoy shader (GLSL with mainImage) over all of this: it runs as is.
 // `// @iChannel<n> <name>` lines say what iChannel0 to 3 read: previous (its last

@@ -72,7 +72,7 @@ becomes WGSL that passes the same validation, contract and memory caps as any pa
    `// @iChannel<n> <name>` lines (0 to 3; `previous`, `audio` or a `scene` setting) set
    the channels in order; without them a GLSL source reads what a WGSL one would. Every
    other annotation means what it does for WGSL.
-5. **Protocol 0.220:** `pack.write` accepts, and `pack.read` returns as text, `.glsl`
+5. **Protocol 0.221:** `pack.write` accepts, and `pack.read` returns as text, `.glsl`
    files.
 
 <a id="consequences"></a>
