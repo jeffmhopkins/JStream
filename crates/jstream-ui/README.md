@@ -421,7 +421,8 @@ Contents ([Design](#design) explains the choices):
   are tested natively.
 - **3D rendering** (`rendering.rs`,
   [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
-  decisions 1, 3 and 4): `RenderingSettings`, the 3D rendering page, one toggle per
+  decisions 1, 3 and 4): `RenderingSettings`, the 3D rendering page, led by a Profile
+  section (`rendering_profiles.rs`, below), then one toggle per
   `Switch` (Shadows, Ambient occlusion, Volumetric fog, Floor reflections, Reflection
   probes, Screen-space reflections) in a property grid under Effects, each with one help
   line and an (i), then a Probe resolution select (Up to 128, 256 or 512 px,
@@ -458,6 +459,23 @@ Contents ([Design](#design) explains the choices):
   engine that reports no `rendering` (older than 0.147) gets a line saying it has none.
   `read`, `set`, each `Switch`'s change, the probe cap, the reflection steps and the model resolution are
   tested natively.
+- **3D rendering profiles** (`rendering_profiles.rs`): `ProfileRow`, the 3D rendering
+  page's Profile dropdown, which applies a profile's settings as one
+  `studio.set_rendering` (reading the engine's back if it refuses), with Modified shown
+  while a setting the profile names differs from the engine's, and Save, Revert, Save
+  as new…, Rename… and Delete (which asks first and leaves the settings as they are).
+  `built_ins` are Low, Medium (`RenderFeatures::DEFAULT`, so a new install shows
+  Medium) and High; they can't be saved over, renamed or deleted, and they leave the
+  texture memory and 3D model limits out, since those decide whether a model loads
+  rather than how it looks. A saved profile names every setting (`capture`). Names are
+  trimmed, at most `MAX_NAME` characters and unique ignoring case; a new one starts as
+  "My profile N". `Profiles`, the person's own with the one last chosen, is a UI
+  setting kept under `PROFILES_KEY` (`rendering.profiles`,
+  [ADR-0084](../../docs/adr/0084-ui-settings-kept-by-the-server.md)) as version 1, or in the
+  browser's storage when no server is in front; a value of another version is left
+  alone and the page then offers the built-ins only. The dropdown shows the profile last
+  chosen, or else the first that matches the engine's settings, or Custom. The
+  profiles' logic is tested natively, and the page in `rendering-profiles.spec.js`.
 - **Audio plugins** (`clap_plugins.rs`): `ClapPlugins`, the Audio plugins section of
   the Settings dialog's Audio page: the CLAP scan's folders, the effects found and the files that failed
   (`plugin.clap_scan`), and Rescan (`plugin.clap_rescan`, then `kind.list` again), with
