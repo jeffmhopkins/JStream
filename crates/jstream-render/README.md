@@ -929,6 +929,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
 | Model pipelines (depth prepass, opaque and blended, each for the three `Cull`s), sampler, frame uniform (`FRAME_SLOTS` slots, one for each model of a batched shared pass), 1x1 stand-in textures | Compositor |
+| The in-pass sky's bind-group layout, shader (`sky_fill.wgsl`) and one pipeline for each sample count and surface buffer drawn with (`SkyFill`, warmed with the model pipelines); a bind group for each sky layer each frame it draws | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe` or by `warm_3d`, the pipeline from the device's shared ones (`pipelines.rs`); a uniform, six views and a bind group per resample |
@@ -1227,7 +1228,10 @@ once a step, and its transparent primitives' order comes from the same view. The
 are then drawn by `ModelRuntime::draw_shared`, apart from a model's own layer
 (`draw_as`): every run of steps of one phase in one render pass, so a pass is three render
 passes (prepass, shading, transparent) whatever its models
-(`a_shared_pass_draws_each_phase_in_one_render_pass`), recorded into one command buffer and
+(`a_shared_pass_draws_each_phase_in_one_render_pass`), or four when it draws its scene's
+sky itself (`draw_shared_models_under_sky`): a `SharedStep::Sky` render pass between
+shading and transparent
+(`a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first`), recorded into one command buffer and
 submitted together (`ModelRuntime::begin_batch` and `end_batch`, around
 `paint_shared_models`'s call), not one submit a step: a submit is a fixed cost on the
 drawing thread, in the driver and on the GPU, and a pass of 25 models took about 50, a
