@@ -55,7 +55,11 @@ is refused. A multisampled draw's surface set follows them.
 (its item's opacity times any fade is 1) is drawn into a packed layer: `Rg11b10Ufloat`,
 4 bytes a texel and no alpha, which reads as 1. One drawn under full opacity, and the
 sky a warp cross-fades from, keep a plain layer. The engine draws only an opaque sky
-into a packed layer and refuses any other draw into one.
+into a packed layer and refuses any other draw into one. Like the sky's packed nebula
+bake ([ADR-0270](0270-frame-textures-are-held-compact.md)), it packs only while the
+`compact_textures` rendering switch is on: a smooth gradient in five or six bits of
+mantissa can show steps of two or three 8-bit levels, and turning the switch off gives
+the full-precision sky back.
 
 **3. The floor mirror keeps its format.** The floor reflection filter
 ([ADR-0151](0151-the-rest-of-richer-3d-scenes.md) decision 4) lays the mirrored picture

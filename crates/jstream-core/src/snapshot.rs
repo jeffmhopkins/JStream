@@ -10769,11 +10769,12 @@ fn draw_sky_of(
         *state
     };
     // A sky drawn fully opaque goes in a packed layer, half the memory, where the device
-    // can draw one (ADR-0311); one under full opacity keeps its alpha.
+    // can draw one and textures are compact (ADR-0311); one under full opacity keeps its
+    // alpha.
     let opaque = {
         let (_, _, opacity) = environment_at((shot, &*cache), (placed, light, sky), at, live);
         opacity * fade * state.faded_in(at.as_secs_f64()) >= 1.0
-    };
+    } && compositor.compact_textures();
     cache.layer_packed(compositor, &key, (canvas.width(), canvas.height()), opaque)?;
     // A warp aimed ahead that has just started cross-fades from the sky laid out before
     // it, still, drawn under this one (ADR-0187).

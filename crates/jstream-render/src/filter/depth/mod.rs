@@ -62,14 +62,17 @@ pub struct ViewDepth {
 /// depth by [`crate::Compositor::draw_model_surface`], each the scene's canvas size.
 #[derive(Clone, Debug)]
 pub struct DepthSurface {
-    /// rgb: the nearest model's shading normal in its camera's viewing frame; a: its
-    /// `1 / w`. 0 where no model is.
+    /// xy: the nearest model's shading normal in its camera's viewing frame, folded onto
+    /// the octahedron (`oct_encode` in `model.wgsl`; a reader unfolds it as
+    /// `oct_decode` in `screen/trace.wgsl` does); z: its `1 / w`; w: 1 where a
+    /// reflection found on screen may replace its environment's (ADR-0311). 0 where no
+    /// model is.
     pub normal: Image,
     /// rgb: the split-sum BRDF its environment's reflection was weighed by; a: its
     /// roughness.
     pub brdf: Image,
-    /// rgb: that reflection as it was added; a: 1 where one found on screen may replace
-    /// it.
+    /// rgb: that reflection as it was added. Its alpha carries nothing: the layer may be
+    /// `Rg11b10Ufloat`, which has none (ADR-0311).
     pub reflected: Image,
 }
 

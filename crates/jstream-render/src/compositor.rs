@@ -2252,11 +2252,13 @@ impl Compositor {
 
     /// Draws `draw` into `target` as [`Self::draw_model`] does, and what a screen-space
     /// reflection reads of it (ADR-0170 decision 4) into `surface`, three layers of
-    /// `target`'s size, cleared first, from the same shading: its shading normal in its
-    /// camera's viewing frame with `1 / w`, the split-sum BRDF its environment's
-    /// reflection was weighed by with its roughness, and that reflection as it was added
-    /// with 1 where a scene-lit, not blended surface may have it replaced; zero where its
-    /// opaque surfaces aren't or their alpha is under one half.
+    /// `target`'s size, cleared first, from the same shading, laid out as
+    /// [`crate::DepthSurface`] says (ADR-0311): its shading normal in its camera's viewing
+    /// frame folded onto the octahedron, with `1 / w` and 1 where a scene-lit, not
+    /// blended surface may have its reflection replaced; the split-sum BRDF its
+    /// environment's reflection was weighed by with its roughness; and that reflection as
+    /// it was added. Zero where its opaque surfaces aren't or their alpha is under one
+    /// half.
     /// [`Self::merge_model_surface`] then puts it in its scene's surface buffer, so the
     /// model isn't drawn a second time for it.
     ///
