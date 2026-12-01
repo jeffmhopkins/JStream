@@ -1498,7 +1498,12 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   Screen-space reflections turned on in Settings › 3D rendering models also reflect what
   is on screen
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
-  decisions 2 and 4). A group's dialog has a
+  decisions 2 and 4). Every dialog but a keyframe scene's has a Resolution row of two
+  number fields, placeholder Auto, sent as `resolution` in `scene.set_options` when both
+  are typed (16 to 4096, `SCENE_RESOLUTION_SIDES`) and cleared when both are blank, one
+  alone or a side out of range refused by `scene_edits`
+  ([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)). A
+  group's dialog has a
   Share the 3D space check, sent in `scene.set_options`, and a scene's own camera, when
   the scene places a group, a Moves with picker under Roll (`anchor_choices`: Nothing,
   or each item placing a group, "(flat)" while it doesn't share the space), sent after
