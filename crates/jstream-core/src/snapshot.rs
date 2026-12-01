@@ -11429,13 +11429,6 @@ fn pinned(pass: &Pass) -> Option<FrameSize> {
     .then_some(size)
 }
 
-/// Whether nested pass `pass` may draw into a layer with fewer pixels than the canvas
-/// (ADR-0249): a 2D scene's, below the program, whose layer only items (other scenes',
-/// an item's effects box) and a transition's tracks place, whether a mix or the chains
-/// draw it. A layer a video chain or a model's map reads as texels
-/// ([`Shot::reads_texels`]) keeps the canvas's pixels, as filters work in them, and so
-/// does a 3D scene's, and one that places a layer drawn in the canvas's own pixels
-/// ([`Placement::Layer`]).
 /// The canvas nested pass `pass`'s items are laid out on, its part that the pass's
 /// layer stands for, and that part's top-left in canvas pixels: the box of its scene's
 /// own size centred on the canvas when [`pinned`] lets it have one (ADR-0306), else the
@@ -11453,6 +11446,13 @@ fn layout_of(pass: &Pass, canvas: FrameSize) -> (FrameSize, [f32; 2]) {
     }
 }
 
+/// Whether nested pass `pass` may draw into a layer with fewer pixels than the canvas
+/// (ADR-0249): a 2D scene's, below the program, whose layer only items (other scenes',
+/// an item's effects box) and a transition's tracks place, whether a mix or the chains
+/// draw it. A layer a video chain or a model's map reads as texels
+/// ([`Shot::reads_texels`]) keeps the canvas's pixels, as filters work in them, and so
+/// does a 3D scene's, and one that places a layer drawn in the canvas's own pixels
+/// ([`Placement::Layer`]).
 fn drawn_small(shot: &Shot, pass: &Pass) -> bool {
     pinned(pass).is_none()
         && matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)

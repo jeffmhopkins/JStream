@@ -55,4 +55,9 @@ Without a size, nothing changes.
   outside the box is still seen there; a scene made only as a texture can leave the
   rest empty.
 - **3D scenes and models are not covered.** A nested 3D scene, and a 2D scene that shows
-  a 3D model in a layer of the canvas's own pixels, still show the whole canvas.
+  a 3D model in a layer of the canvas's own pixels, still show the whole canvas. The
+  editor neither outlines the box nor gives a 3D scene's source the box's shape.
+- **Its pixels are its own.** Without a resolution, a sized scene is drawn with its
+  size's pixels wherever it is nested, however small it is shown (ADR-0249's smaller
+  layers don't apply to it): a 4096 × 4096 size shown as a thumbnail still draws 4096²
+  pixels. A resolution sets fewer.

@@ -2604,6 +2604,10 @@ pub fn Canvas() -> impl IntoView {
                 Some(_) => c.parent_of(&scene.scene_id)?,
                 None => scene,
             };
+            // A 3D scene shows the whole canvas wherever it is nested (ADR-0306).
+            if scene.camera.is_some() || decides.camera.is_some() {
+                return None;
+            }
             decides.options.size.map(|size| (size.width, size.height))
         })?;
         let x = (f64::from(width) - f64::from(w)) / 2.0;
