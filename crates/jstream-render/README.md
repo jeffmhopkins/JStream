@@ -1326,9 +1326,14 @@ or mesh's (`Primitive::names`), else the first with no `on` (`slot_of`), read ov
 own texture had (the material uniform's sixth `vec4`,
 `live_values`, `a_live_texture_spans_its_region`). `draw_model` samples each through a mip chain of the whole
 image (`Region::whole`, kept on the image like a 3D item's and rebuilt only when the
-image changed), bound with the material's own repeating anisotropic sampler (16× for the
-base colour; the normal, surface, occlusion and emissive maps are read through a second
-sampler at 4×, binding 7, [ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md)), and the
+image changed), bound with the material's own base-colour sampler. Each of a material's
+five textures is read through a sampler of its `TextureRef`'s wrap modes (repeat, clamp
+or mirror along each axis; a material with no base-colour texture of its own reads a live
+picture clamped; `WrapSamplers`, made once, and `material_entries`,
+[ADR-0299](../../docs/adr/0299-a-models-alpha-is-shown-as-its-material-says.md)): 16×
+anisotropic for the base colour at binding 1, and 4× for the surface, normal, occlusion
+and emissive maps at bindings 7 to 10
+([ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md)), and the
 material's uniform marks it a premultiplied linear picture (`card.y`), which the shader
 divides by its alpha before multiplying. The material bind groups that carry it are
 (`LiveSet`, one per material and slot some part takes) are kept on the `GpuModel` while
