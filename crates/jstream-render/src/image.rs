@@ -8,7 +8,7 @@
 //! straight sRGB (a captured frame), or premultiplied sRGB code values (a browser page),
 //! which the shader converts to premultiplied linear after the filter.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use jstream_media::{FrameSize, VideoFrame, VideoFrameInfo};
@@ -155,6 +155,9 @@ pub struct Image {
     /// The part of a canvas a model's layer holds, when it holds only part of it
     /// ([`Self::window`]).
     window: Option<Window>,
+    /// Whether every texel's alpha is 1 whatever the image shows ([`Self::is_opaque`]).
+    /// Shared with its clones, as a rewrite can change it.
+    opaque: Arc<AtomicBool>,
 }
 
 /// Where a layer that holds only part of its canvas sits on it (ADR-0251): a model's
@@ -194,6 +197,35 @@ impl Seen {
 impl PartialEq for Seen {
     fn eq(&self, other: &Self) -> bool {
         Weak::ptr_eq(&self.image, &other.image) && self.generation == other.generation
+    }
+}
+
+/// What an image covered when it was looked at ([`Image::outline`]): which image, the
+/// sizes it is placed by, and how many times its texels had changed, unless it is
+/// opaque. Two are equal when a draw that keeps only where the image's alpha is at least
+/// one half, such as a shadow map's or a view depth's, would draw both the same: an
+/// opaque image covers its whole rectangle whatever it shows, so a new frame of a live
+/// picture doesn't change it.
+#[derive(Clone, Debug)]
+pub struct Outline {
+    /// The counter the image and its clones share, as [`Seen`] holds it.
+    image: Weak<AtomicU64>,
+    /// How many times the texels had changed; `None` for an opaque image.
+    generation: Option<u64>,
+    size: (u32, u32),
+    extent: (u32, u32),
+    full: (u32, u32),
+    window: Option<Window>,
+}
+
+impl PartialEq for Outline {
+    fn eq(&self, other: &Self) -> bool {
+        Weak::ptr_eq(&self.image, &other.image)
+            && self.generation == other.generation
+            && self.size == other.size
+            && self.extent == other.extent
+            && self.full == other.full
+            && self.window == other.window
     }
 }
 
@@ -321,6 +353,26 @@ impl Image {
         Seen {
             image: Arc::downgrade(&self.generation),
             generation: self.generation(),
+        }
+    }
+
+    /// Whether every texel's alpha is 1 whatever the image shows: an import of a captured
+    /// frame ([`crate::Compositor::import_opaque`]), or an upload last written from a CPU
+    /// video frame, which is read as opaque.
+    pub fn is_opaque(&self) -> bool {
+        self.alpha == Alpha::Opaque || self.opaque.load(Ordering::Relaxed)
+    }
+
+    /// What the image covers now ([`Outline`]): as [`Self::seen`], but new texels of an
+    /// opaque image don't change it.
+    pub fn outline(&self) -> Outline {
+        Outline {
+            image: Arc::downgrade(&self.generation),
+            generation: (!self.is_opaque()).then(|| self.generation()),
+            size: (self.width, self.height),
+            extent: self.extent,
+            full: self.full,
+            window: self.window,
         }
     }
 
@@ -600,6 +652,7 @@ fn upload_planes(
     image.ingest = Some(bind);
     image.full = full;
     image.extent = full;
+    image.opaque.store(planes.is_opaque(), Ordering::Relaxed);
     Ok(image)
 }
 
@@ -753,6 +806,7 @@ fn rewrite_planes(
         empty => empty.insert(Ingest::new(maker.gpu)?),
     };
     ingest.convert(maker.gpu, bind, planes, (image.width, image.height))?;
+    image.opaque.store(planes.is_opaque(), Ordering::Relaxed);
     image.mark_changed();
     Ok(())
 }
@@ -940,6 +994,7 @@ fn finish(
         content: Arc::new(Mutex::new(None)),
         drawn: Arc::new(Mutex::new(None)),
         window: None,
+        opaque: Arc::new(AtomicBool::new(false)),
     }
 }
 

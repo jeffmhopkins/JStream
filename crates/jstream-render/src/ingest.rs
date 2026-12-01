@@ -52,6 +52,11 @@ pub(crate) struct Planes<'a> {
 }
 
 impl<'a> Planes<'a> {
+    /// Whether the texels written from these planes all have alpha 1.
+    pub(crate) fn is_opaque(&self) -> bool {
+        self.mode != Mode::Straight
+    }
+
     /// Tightly packed straight-alpha sRGB RGBA8 (`width * height * 4` bytes, checked by
     /// the caller).
     pub(crate) fn straight(width: u32, height: u32, rgba: &'a [u8]) -> Self {
@@ -866,6 +871,45 @@ mod tests {
                 &format!("{format:?}"),
             );
         }
+    }
+
+    /// #1988: an upload written from a CPU video frame is opaque, so a new frame leaves
+    /// its outline as it was; one written from straight RGBA is not, so new texels
+    /// change it, as does a straight rewrite of a frame's upload.
+    #[test]
+    fn a_video_frames_upload_is_opaque_and_keeps_its_outline() {
+        let Some(opened) = open() else { return };
+        let compositor = &opened.compositor;
+        let video = |shade: u8| {
+            frame(
+                PixelFormat::Rgba8,
+                2,
+                2,
+                vec![Plane::new([shade, 0, 0, 0].repeat(4), 8)],
+                ColorInfo::default(),
+            )
+        };
+        let image = compositor.upload_frame(&video(10)).expect("uploads");
+        assert!(image.is_opaque());
+        let (before, seen) = (image.outline(), image.seen());
+        compositor
+            .rewrite_frame(&image, &video(200))
+            .expect("rewrites");
+        assert_ne!(image.seen(), seen, "the texels changed");
+        assert_eq!(image.outline(), before, "the outline didn't");
+        compositor
+            .rewrite_rgba8(&image, &[255, 0, 0, 0].repeat(4))
+            .expect("rewrites");
+        assert!(!image.is_opaque(), "straight texels can be transparent");
+        assert_ne!(image.outline(), before);
+
+        let straight = compositor.upload_rgba8(2, 2, &[255; 16]).expect("uploads");
+        assert!(!straight.is_opaque());
+        let before = straight.outline();
+        compositor
+            .rewrite_rgba8(&straight, &[0; 16])
+            .expect("rewrites");
+        assert_ne!(straight.outline(), before);
     }
 
     /// The CPU's NV12 conversion (`jstream-core`'s capture path), pixel by pixel.
