@@ -97,7 +97,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Whether a press on the canvas only selects (#1962): a 3D scene with none of the
+    /// Whether a press on the canvas only selects (#1967): a 3D scene with none of the
     /// tools that move something picked, the Move tool (`moving`), Depth or Turn
     /// (`posing`), or camera mode. A drag there would move an item that may fill the
     /// frame, and in a keyframe give that keyframe alone a placement of it that every
@@ -668,7 +668,7 @@ mod tests {
     }
 
     /// A 3D scene only selects until a tool that moves something is picked; a 2D
-    /// scene always moves (#1962).
+    /// scene always moves (#1967).
     #[test]
     fn a_3d_scene_selects_until_a_tool_moves() {
         let canvas = Canvas {

@@ -730,7 +730,7 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   720-wide viewport clamps the dialog; the Nearest on top check sits in front of its
   text, and the Roll field keeps room for its number.
 - **3D gizmos** (`gizmos.spec.js`): in Main given the framing camera, the canvas starts
-  in Select (#1962): a click selects Backdrop with no gizmo, and a drag on it sends no
+  in Select (#1967): a click selects Backdrop with no gizmo, and a drag on it sends no
   `item.set_geometry` and makes no revision. With the Move tool (V) it shows a gizmo of
   three arrows; dragging the x arrow right commits one
   revision whose `item.set_geometry` moves the centre's x past 1000 and keeps y at 540

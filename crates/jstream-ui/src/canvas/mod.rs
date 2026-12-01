@@ -372,7 +372,7 @@ pub fn Canvas() -> impl IntoView {
     let item_pose = RwSignal::new(None::<camera::Pose>);
     // Whether the Move tool is picked in a 3D scene. Without it, or the Depth or Turn
     // tool, or camera mode, a 3D scene's canvas is in Select: a click selects, and no
-    // drag, gizmo or arrow key moves an item (#1962). A 2D scene always has the Move tool.
+    // drag, gizmo or arrow key moves an item (#1967). A 2D scene always has the Move tool.
     let move_3d = RwSignal::new(false);
     // The gizmo handle under the pointer, and the one dragged with how far it has gone,
     // for its highlight and readout.
@@ -889,7 +889,7 @@ pub fn Canvas() -> impl IntoView {
             return;
         };
         // A drag that first gives items a placement of their own in a keyframe says so,
-        // with a way back: every glide to and from the keyframe moves them now (#1962).
+        // with a way back: every glide to and from the keyframe moves them now (#1967).
         let note = studio.collection.with_untracked(|c| {
             let c = c.as_ref()?;
             let ids: Vec<ItemId> = placed.iter().map(|(id, _)| id.clone()).collect();

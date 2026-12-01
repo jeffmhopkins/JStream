@@ -53,7 +53,7 @@ test('the move arrows slide an item along one axis, the rings turn it', async ({
   const gizmo = page.locator('.stage-overlay .gizmo');
   await expect(gizmo).toHaveCount(0);
 
-  // A 3D scene starts in Select (#1962): a click selects the item, shows no gizmo, and a
+  // A 3D scene starts in Select (#1967): a click selects the item, shows no gizmo, and a
   // drag on it moves nothing.
   const centre = await onScreen(page, 960, 540);
   await page.mouse.click(centre.x + 30, centre.y + 25);

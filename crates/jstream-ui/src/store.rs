@@ -808,7 +808,7 @@ pub fn newly_placed(collection: &Collection, scene: &SceneId, moved: &[ItemId]) 
 }
 
 /// The toast after a canvas drag first places `items` in keyframe scene `keyframe` on
-/// their own (#1962): what moved, that it moved only there, and that glides carry it.
+/// their own (#1967): what moved, that it moved only there, and that glides carry it.
 pub fn newly_placed_note(collection: &Collection, items: &[ItemId], keyframe: &str) -> String {
     let what = match items {
         [one] => collection.item_in(None, one).map_or_else(
@@ -2065,7 +2065,7 @@ mod tests {
 
     /// A drag in a keyframe scene that first gives an item a placement of its own is
     /// noted, with the edits that put it back; one the keyframe already placed, or a
-    /// drag in the parent, isn't (#1962).
+    /// drag in the parent, isn't (#1967).
     #[test]
     fn a_keyframe_notes_items_it_places_for_the_first_time() {
         let engine = MockEngine::new();
