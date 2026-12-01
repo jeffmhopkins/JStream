@@ -33,6 +33,8 @@ pub use source::{AUDIO_BANDS, DAW_MODS, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, ShaderS
 pub use watch::{Changes, DEFAULT_POLL_INTERVAL, KindChange, LOAD_THREAD, PackWatcher, load_pack};
 
 #[cfg(test)]
+mod library_tests;
+#[cfg(test)]
 mod source_tests;
 #[cfg(test)]
 mod tests;

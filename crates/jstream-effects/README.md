@@ -158,6 +158,12 @@ source kind changed when its descriptor, passes (WGSL, scale, inputs) or images 
 the manifest rules, errors naming their file and line, a bad image, the watcher, and a
 two-pass source with feedback, an image and a scene slot drawn on the test adapter, and a
 source that reads the DAW data image and the song drawn there.
+`library_tests.rs` loads every built-in shader of `jstream-ui`'s shader library
+(ADR-0302) from the manifests in `crates/jstream-ui/shaders/packs.snap` and draws each on
+the test adapter, a filter over a made-up photograph, an audio source hearing made-up
+music and a source reading the DAW data image a made-up arpeggio and Mods, all with a
+song playing at 120 BPM, failing on one that draws a single flat colour; `JSTREAM_LIBRARY_PREVIEWS` writes
+the library's previews again.
 
 `jstream-core` runs the watcher (`Engine::watch_effect_packs`) and lists pack kinds in
 `kind.list`. Not here yet: pack transitions (ADR-0037 §1), and shader sources in the
