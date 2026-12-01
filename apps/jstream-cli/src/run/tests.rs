@@ -989,6 +989,7 @@ fn events_golden_unknown_skipped_and_an_ended_stream_is_disconnected() {
         output_id: OutputId::new("out_1"),
         state: OutputState::Reconnecting,
         recording_file: None,
+        reason: None,
     });
     let mut out = Vec::new();
     stream_events(events, Some(2), false, &mut out).expect("two events");
@@ -1154,6 +1155,7 @@ fn events_command_waits_for_events_from_another_thread() {
                     output_id: OutputId::new("out_1"),
                     state: OutputState::Active,
                     recording_file: None,
+                    reason: None,
                 });
                 thread::sleep(Duration::from_millis(5));
             }
@@ -1929,6 +1931,7 @@ fn output_status_names_the_recording_file_and_folder() {
         cleartext: false,
         recording_file: Some("/home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4".into()),
         recordings_folder: Some("/home/me/Videos/JStream".into()),
+        reason: None,
     };
     let mut out = Vec::new();
     super::write_query(&mut out, &result).expect("writes");
@@ -1937,6 +1940,47 @@ fn output_status_names_the_recording_file_and_folder() {
         "rec: active, stream key not set\n  recording to \
          /home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4\n  engine's recordings \
          folder: /home/me/Videos/JStream\n"
+    );
+}
+
+/// `output status` and the events line say why a failed output failed (0.217, #1939),
+/// quoted so a device's or server's text can't write control characters to the terminal.
+#[test]
+fn a_failed_output_says_why() {
+    use jstream_control::protocol::{OutputId, OutputState, QueryResult};
+    let result = QueryResult::OutputStatus {
+        output_id: OutputId::new("tv"),
+        state: OutputState::Failed,
+        key_set: false,
+        encoder: None,
+        encoder_sessions: 0,
+        hardware_sessions: 0,
+        cleartext: false,
+        recording_file: None,
+        recordings_folder: None,
+        reason: Some("the device closed the cast".into()),
+    };
+    let mut out = Vec::new();
+    super::write_query(&mut out, &result).expect("writes");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "tv: failed, stream key not set\n  failed: \"the device closed the cast\"\n"
+    );
+
+    let engine = populated();
+    let control = session(&engine);
+    let events = control.events();
+    engine.emit(Event::OutputStateChanged {
+        output_id: OutputId::new("out_1"),
+        state: OutputState::Failed,
+        recording_file: None,
+        reason: Some("publishing: server said \u{1b}[2J".into()),
+    });
+    let mut out = Vec::new();
+    stream_events(events, Some(1), false, &mut out).expect("one event");
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "output.state_changed out_1 failed \"publishing: server said \\u{1b}[2J\"\n"
     );
 }
 

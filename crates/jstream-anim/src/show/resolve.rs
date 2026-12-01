@@ -78,8 +78,9 @@ pub fn spanning<K: ShowKeys>(plan: &Plan<K>, at_ms: u32, edge: Edge) -> Spanning
         }
         start = start.saturating_add(clip.length_ms);
     }
+    // An overlay clip is up until its fade out starts, so the fade ends with the clip.
     for (i, clip) in plan.overlays.iter().enumerate() {
-        if spans(clip.start_ms, clip.length_ms, at_ms, edge) {
+        if spans(clip.start_ms, clip.up_ms(), at_ms, edge) {
             out.overlays.insert(i, at_ms.saturating_sub(clip.start_ms));
         }
     }

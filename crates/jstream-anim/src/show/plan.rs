@@ -61,6 +61,20 @@ pub struct OverlayClip<K: ShowKeys> {
     pub timed: bool,
 }
 
+impl<K: ShowKeys> OverlayClip<K> {
+    /// How long it stays up before its fade out starts, in milliseconds: `length_ms` less
+    /// `fade_out_ms`, so the fade fits inside the clip and it is down by its end, as an
+    /// audio clip's is. At least 1, so a clip that is all fade out still comes up.
+    pub fn up_ms(&self) -> u32 {
+        self.length_ms.saturating_sub(self.fade_out_ms).max(1)
+    }
+
+    /// Its fade out while playing, in milliseconds: from [`OverlayClip::up_ms`] to its end.
+    pub fn fade_out_fit_ms(&self) -> u32 {
+        self.length_ms.saturating_sub(self.up_ms())
+    }
+}
+
 /// A clip on an audio track (A): brings its source up for its span, its fader rising to
 /// `gain_db` over `fade_in_ms` from its start and falling back over `fade_out_ms` before
 /// its end ([`AudioClip::gain_db_at`]).

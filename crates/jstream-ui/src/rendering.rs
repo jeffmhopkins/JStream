@@ -19,6 +19,7 @@
 use crate::app::SessionContext;
 use crate::dialog::Info;
 use crate::panels::number::NumberField;
+use crate::rendering_profiles::ProfileRow;
 use jstream_control::Control;
 use jstream_protocol::{
     Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE,
@@ -648,6 +649,7 @@ pub fn RenderingSettings() -> impl IntoView {
     };
     view! {
         <Show when=move || features.get().is_some()>
+            <ProfileRow features=features error=error />
             <section class="prop-section">
                 <h4 class="eyebrow">"Effects"</h4>
                 <div class="prop-grid">
@@ -868,7 +870,7 @@ pub fn RenderingSettings() -> impl IntoView {
                                 prop:checked=move || features.get().is_some_and(|now| now.compact_textures)
                                 on:change=move |event| compact(event_target_checked(&event))
                             />
-                            <Info text="Pictures, video frames and the mipmaps of anything placed in 3D, drawn small or shown on a model are held in 8-bit colour rather than half floats, and a sky's nebulae are baked into a smaller format, each in half the GPU memory. Off, a mipmap of a scene keeps light brighter than white. Pictures already loaded change as they next load." />
+                            <Info text="Pictures, video frames and the mipmaps of anything placed in 3D, drawn small or shown on a model are held in 8-bit colour rather than half floats, and a sky's nebulae are baked into a smaller format, each in half the GPU memory. On, a mipmap made from a scene holds light brighter than white as white, so a bloom-bright highlight on a scene placed in 3D or drawn small looks a little duller; turn this off to keep it. Pictures already loaded change as they next load." />
                             <p class="help">"Half the GPU memory for pictures, mipmaps and the sky."</p>
                         </div>
                     </div>

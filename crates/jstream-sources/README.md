@@ -500,7 +500,11 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`full`, the default, `2048`, `1024` or `512`; not live, so a change loads the file
   again): halved, each texel the mean of four, until it fits
   (`a_texture_past_the_side_asked_is_halved_until_it_fits`,
-  `a_model_past_the_limits_set_is_refused`). With `compress_textures` on (the default,
+  `a_model_past_the_limits_set_is_refused`). Several images decode at once, one per
+  core at most, starting in order, but only while those under way, each counted at twice
+  the RGBA size its header gives, fit the memory limit; one past it alone, or whose
+  header can't be read, decodes while no other does
+  (`decodes_at_once_hold_no_more_than_the_memory_limit`). With `compress_textures` on (the default,
   [ADR-0269](../../docs/adr/0269-model-textures-are-compressed-as-they-load.md)) each
   texture is then block compressed, once, while it loads: a normal map as BC5,
   a base colour, emissive, metallic-roughness or occlusion texture as BC1, or BC3 with
