@@ -65,7 +65,9 @@ depends_on = ["docs/ARCHITECTURE.md#packaging", "docs/adr/0066-portable-windows-
      and Windows's part of the release notes: the getting-started link, the unsigned
      warning, the CEF build from `browser\CEF-VERSION.txt`, the DXC release from
      `dxc\DXC-VERSION.txt` and the checksum;
-   - `linux` runs `cargo xtask dist-linux` on `ubuntu-latest` from a clean build, with the
+   - `linux` runs `cargo xtask dist-linux` on `ubuntu-24.04` from a clean build (pinned, as
+     `after-review`'s `dist-linux` is, so the packages need no newer glibc than Ubuntu
+     24.04's, the oldest release the notes offer them for), with the
      same pinned linuxdeploy, GTK plugin and AppImage runtime as `after-review`'s
      `dist-linux`, checks that `chrome-sandbox` is setuid root and that the AAC notice
      ([ADR-0062](../adr/0062-aac-lc-encoder-patent-check.md)) is in the `.deb`, renames
