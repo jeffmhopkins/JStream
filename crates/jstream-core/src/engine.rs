@@ -8885,7 +8885,12 @@ impl State {
         } else {
             Some(self.graph.with_values(&settings))
         };
-        had || self.shown.is_some()
+        let changed = had || self.shown.is_some();
+        if changed {
+            // The sources' previews are planned on copies of the collection as drawn.
+            self.source_copies.values_changed();
+        }
+        changed
     }
 
     /// Has the live sources, the audio mix and the render plan follow the collection as
