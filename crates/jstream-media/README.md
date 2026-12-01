@@ -47,14 +47,20 @@ Contents:
   `Model` of triangle `Primitive`s in a scene's axes (x right, y down, z toward the
   viewer), each with its node's and mesh's names from the file, which a live texture
   names it by ([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), metallic-roughness `Material`s and `ModelTexture`s, each with its mips built
-  on construction (in linear light for sRGB, weighted by alpha; a byte's linear value
+  on construction (in linear light for sRGB, weighted by alpha when it is coverage,
+  `TextureAlpha::Coverage` for `ModelTexture::new`, else each texel alike,
+  `ModelTexture::with_alpha` with `TextureAlpha::Ignored`; a byte's linear value
   and the byte of a linear value come from tables, which give what `powf` does,
   `an_srgb_byte_is_found_as_computed`), so the render thread
   only uploads them. `ModelTexture::fill_transparent`, for a base colour whose alpha
   is coverage, gives each fully transparent texel of every level the colour of the
-  texel over it one level smaller, so a sampler filtering straight colour adds no
-  hidden colour to the edges that show
-  (`a_transparent_texel_takes_the_colour_that_shows_near_it`). `Model::new` checks every index and reference and the ceilings: 20,000,000
+  texel over it one level smaller, and mixes it into one under `NEARLY_TRANSPARENT`
+  alpha by its alpha, so a sampler filtering straight colour adds no hidden colour to
+  the edges that show
+  (`a_transparent_texel_takes_the_colour_that_shows_near_it`,
+  `a_nearly_transparent_texel_mixes_its_colour_by_its_alpha`). A `TextureRef` carries
+  its `Wrap` modes along u and v (`Repeat`, `Clamp`, `Mirror`;
+  [ADR-0299](../../docs/adr/0299-a-models-alpha-is-shown-as-its-material-says.md)). `Model::new` checks every index and reference and the ceilings: 20,000,000
   triangles, 512 textures, 16384 px a side, 8 GiB in all. A loader holds a model to
   `ModelLimits`, at most those (`ModelLimits::capped`): `DEFAULT` is 2,000,000
   triangles, 64 textures, 4096 px a side and 512 MiB, and the engine's 3D rendering

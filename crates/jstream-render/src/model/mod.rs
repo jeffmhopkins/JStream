@@ -9,7 +9,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jstream_media::model::{
-    AlphaMode, Model, ModelTexture, TextureColor, TextureEncoding, TextureRef, UV_IDENTITY, rig,
+    AlphaMode, Model, ModelTexture, TextureColor, TextureEncoding, TextureRef, UV_IDENTITY, Wrap,
+    rig,
 };
 use jstream_protocol::{BlendMode, Canvas, ItemGeometry, SceneCamera, Solid, SolidBounds};
 use wgpu::util::DeviceExt;
@@ -53,6 +54,11 @@ pub const SHADOW_MAP_PX: u32 = 2048;
 /// Where a material's bind group holds the sampler of its normal, surface, occlusion and
 /// emissive maps, after its five textures.
 const DETAIL_SAMPLER_BINDING: u32 = 7;
+/// The samplers of a material's normal, occlusion and emissive maps; its surface map's is
+/// [`DETAIL_SAMPLER_BINDING`]. Each map is read with its own texture's wrap modes.
+const NORMAL_SAMPLER_BINDING: u32 = 8;
+const OCCLUSION_SAMPLER_BINDING: u32 = 9;
+const EMISSIVE_SAMPLER_BINDING: u32 = 10;
 /// That sampler's anisotropy: the base colour's is 16.
 const DETAIL_ANISOTROPY: u16 = 4;
 /// Bytes of one shadow map's view in the frame uniform: four `vec4`.
@@ -381,6 +387,8 @@ struct GpuMaterial {
     live_driven: std::sync::atomic::AtomicBool,
     /// Its textures' views, to bind it again with a live texture (ADR-0107 decision 5).
     views: [wgpu::TextureView; 5],
+    /// The samplers its textures are read with, in the order of `views`.
+    samplers: [wgpu::Sampler; 5],
 }
 
 /// How many `f32`s a material's uniform holds: six `vec4`, then two for each of its five
@@ -1364,6 +1372,8 @@ pub(crate) struct ModelRuntime {
     /// The sampler a shadow map's taps are gathered with: nearest, clamped and without
     /// anisotropy, so a gather returns the four texels a texel-by-texel read would.
     shadow_sampler: wgpu::Sampler,
+    /// The material samplers for each pair of wrap modes.
+    wrapped: Arc<WrapSamplers>,
     /// The frame uniforms, [`FRAME_SLOTS`] of them, each `frame_stride` bytes apart.
     frame: wgpu::Buffer,
     frame_stride: u64,
@@ -1467,6 +1477,24 @@ impl ModelRuntime {
                 texture_entry(6),
                 wgpu::BindGroupLayoutEntry {
                     binding: DETAIL_SAMPLER_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: NORMAL_SAMPLER_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: OCCLUSION_SAMPLER_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: EMISSIVE_SAMPLER_BINDING,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
@@ -1732,6 +1760,7 @@ impl ModelRuntime {
             surface,
             with_surface,
             surface_depth: None,
+            wrapped: Arc::new(WrapSamplers::new(device)),
             sampler,
             detail_sampler,
             shadow_sampler,
@@ -1761,8 +1790,7 @@ impl ModelRuntime {
             material_layout: self.material_layout.clone(),
             pose_layout: self.pose_layout.clone(),
             no_morph: self.no_morph.clone(),
-            sampler: self.sampler.clone(),
-            detail_sampler: self.detail_sampler.clone(),
+            wrapped: self.wrapped.clone(),
             white: self.white.clone(),
             flat_normal: self.flat_normal.clone(),
             bc_sampled: gpu
@@ -1773,8 +1801,89 @@ impl ModelRuntime {
     }
 }
 
+/// A material bind group's entries: its values, its five textures and the sampler each
+/// is read with (base colour, surface, normal, occlusion, emissive).
+fn material_entries<'a>(
+    uniform: &'a wgpu::Buffer,
+    samplers: &'a [wgpu::Sampler; 5],
+    views: [&'a wgpu::TextureView; 5],
+) -> Vec<wgpu::BindGroupEntry<'a>> {
+    let sampler_bindings = [
+        1,
+        DETAIL_SAMPLER_BINDING,
+        NORMAL_SAMPLER_BINDING,
+        OCCLUSION_SAMPLER_BINDING,
+        EMISSIVE_SAMPLER_BINDING,
+    ];
+    let mut entries = vec![wgpu::BindGroupEntry {
+        binding: 0,
+        resource: uniform.as_entire_binding(),
+    }];
+    for (binding, sampler) in sampler_bindings.into_iter().zip(samplers) {
+        entries.push(wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        });
+    }
+    for (i, view) in views.into_iter().enumerate() {
+        entries.push(wgpu::BindGroupEntry {
+            binding: 2 + i as u32,
+            resource: wgpu::BindingResource::TextureView(view),
+        });
+    }
+    entries
+}
+
+/// A model texture's samplers, one for each pair of wrap modes (a glTF sampler's
+/// `wrapS` and `wrapT`), for a base colour and for the maps that shape the light.
+pub(crate) struct WrapSamplers {
+    /// By `[u][v]`, each as [`wrap_index`] numbers it: base colour, then detail.
+    samplers: [[[wgpu::Sampler; 3]; 3]; 2],
+}
+
+fn wrap_index(wrap: Wrap) -> usize {
+    match wrap {
+        Wrap::Repeat => 0,
+        Wrap::Clamp => 1,
+        Wrap::Mirror => 2,
+    }
+}
+
+impl WrapSamplers {
+    fn new(device: &wgpu::Device) -> Self {
+        let mode = |at: usize| match at {
+            0 => wgpu::AddressMode::Repeat,
+            1 => wgpu::AddressMode::ClampToEdge,
+            _ => wgpu::AddressMode::MirrorRepeat,
+        };
+        let samplers = std::array::from_fn(|detail| {
+            std::array::from_fn(|u| {
+                std::array::from_fn(|v| {
+                    device.create_sampler(&wgpu::SamplerDescriptor {
+                        label: Some("jstream-render-model-wrapped-sampler"),
+                        address_mode_u: mode(u),
+                        address_mode_v: mode(v),
+                        address_mode_w: wgpu::AddressMode::Repeat,
+                        mag_filter: wgpu::FilterMode::Linear,
+                        min_filter: wgpu::FilterMode::Linear,
+                        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                        anisotropy_clamp: if detail == 1 { DETAIL_ANISOTROPY } else { 16 },
+                        ..Default::default()
+                    })
+                })
+            })
+        });
+        Self { samplers }
+    }
+
+    /// The sampler for `wrap` (u, then v): a detail map's when `detail`.
+    fn get(&self, [u, v]: [Wrap; 2], detail: bool) -> &wgpu::Sampler {
+        &self.samplers[usize::from(detail)][wrap_index(u)][wrap_index(v)]
+    }
+}
+
 /// What uploading a model takes of the compositor that draws it: its device's handles
-/// and the model pipelines' layouts, sampler and stand-in textures. It holds clones, so
+/// and the model pipelines' layouts, samplers and stand-in textures. It holds clones, so
 /// an upload can run on another thread than the compositor's
 /// ([`crate::ModelUploader`]). It writes buffers and textures and submits nothing, so
 /// what it wrote goes with the queue's next submit, before any draw of the model.
@@ -1788,8 +1897,7 @@ pub(crate) struct UploadKit {
     material_layout: wgpu::BindGroupLayout,
     pose_layout: wgpu::BindGroupLayout,
     no_morph: wgpu::Buffer,
-    sampler: wgpu::Sampler,
-    detail_sampler: wgpu::Sampler,
+    wrapped: Arc<WrapSamplers>,
     white: wgpu::TextureView,
     flat_normal: wgpu::TextureView,
     /// Whether the device samples BC textures, so a model's compressed textures go up
@@ -1915,26 +2023,20 @@ impl UploadKit {
                 view(m.occlusion_texture, &self.white),
                 view(m.emissive_texture, &self.white),
             ];
-            let mut entries = vec![
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: DETAIL_SAMPLER_BINDING,
-                    resource: wgpu::BindingResource::Sampler(&self.detail_sampler),
-                },
+            // A material with no base-colour texture of its own (a shape) reads a live
+            // texture's picture clamped: its coordinates span the picture once.
+            let base_wrap = m.base_color_texture.map_or([Wrap::Clamp; 2], |t| t.wrap);
+            let wrap = |t: Option<TextureRef>| t.map_or([Wrap::Repeat; 2], |t| t.wrap);
+            let samplers = [
+                self.wrapped.get(base_wrap, false).clone(),
+                self.wrapped
+                    .get(wrap(m.metallic_roughness_texture), true)
+                    .clone(),
+                self.wrapped.get(wrap(m.normal_texture), true).clone(),
+                self.wrapped.get(wrap(m.occlusion_texture), true).clone(),
+                self.wrapped.get(wrap(m.emissive_texture), true).clone(),
             ];
-            for (i, view) in views.iter().enumerate() {
-                entries.push(wgpu::BindGroupEntry {
-                    binding: 2 + i as u32,
-                    resource: wgpu::BindingResource::TextureView(view),
-                });
-            }
+            let entries = material_entries(&uniform, &samplers, views.each_ref());
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("jstream-render-model-material"),
                 layout: &self.material_layout,
@@ -1950,6 +2052,7 @@ impl UploadKit {
                 driven: std::sync::atomic::AtomicBool::new(false),
                 live_driven: std::sync::atomic::AtomicBool::new(false),
                 views,
+                samplers,
             });
         }
         let rest = model.rig().map(|r| r.rest()).unwrap_or_default();
@@ -2405,30 +2508,12 @@ impl ModelRuntime {
                         contents: f32_bytes(&values),
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     });
-                let mut entries = vec![
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniform.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: DETAIL_SAMPLER_BINDING,
-                        resource: wgpu::BindingResource::Sampler(&self.detail_sampler),
-                    },
-                ];
-                for (i, own) in m.views.iter().enumerate() {
-                    entries.push(wgpu::BindGroupEntry {
-                        binding: 2 + i as u32,
-                        resource: wgpu::BindingResource::TextureView(if i == 0 {
-                            view
-                        } else {
-                            own
-                        }),
-                    });
-                }
+                let [_, surface, normal, occlusion, emissive] = &m.views;
+                let entries = material_entries(
+                    &uniform,
+                    &m.samplers,
+                    [view, surface, normal, occlusion, emissive],
+                );
                 let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("jstream-render-model-live-material"),
                     layout: &self.material_layout,
@@ -2526,26 +2611,15 @@ impl ModelRuntime {
             &self.white,
             &picture,
         ];
-        let mut entries = vec![
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&self.sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: DETAIL_SAMPLER_BINDING,
-                resource: wgpu::BindingResource::Sampler(&self.detail_sampler),
-            },
+        // A card reads its picture as it always has, repeated.
+        let samplers = [
+            self.sampler.clone(),
+            self.detail_sampler.clone(),
+            self.detail_sampler.clone(),
+            self.detail_sampler.clone(),
+            self.detail_sampler.clone(),
         ];
-        for (i, view) in views.iter().enumerate() {
-            entries.push(wgpu::BindGroupEntry {
-                binding: 2 + i as u32,
-                resource: wgpu::BindingResource::TextureView(view),
-            });
-        }
+        let entries = material_entries(&uniform, &samplers, views);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("jstream-render-card-material"),
             layout: &self.material_layout,
@@ -2582,6 +2656,7 @@ impl ModelRuntime {
                     driven: std::sync::atomic::AtomicBool::new(false),
                     live_driven: std::sync::atomic::AtomicBool::new(false),
                     views,
+                    samplers,
                 }],
                 pose: None,
                 posed: Mutex::new((Vec::new(), 0)),
