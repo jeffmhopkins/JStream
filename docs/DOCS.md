@@ -727,7 +727,10 @@ It also generates one block from data rather than from docs:
   prints, as Markdown, the entries it contradicts, the `planned` and `review` items with
   no `needs` and the `done` items still listing it; the weekly `sweep` reports them. A PR
   whose title names an item's ID for something else goes in that item's `unrelated`, and
-  the report stops asking for it. It
+  the report stops asking for it. PRs that merged into another branch and reached `main`
+  inside a squash that doesn't name them, such as a thread branch carried by a release
+  train, go in a `[[landing]]` under the PR that carried them, and count as merged once it
+  is. It
   never fails a PR, because a PR's own merge commit doesn't exist yet.
 
 And one from the tables of a hand-written doc:

@@ -812,6 +812,7 @@ mod tests {
             output_id: OutputId::new("o"),
             state: OutputState::Stopped,
             recording_file: None,
+            reason: None,
         };
         ids.held.push_back(changed("me", "req_2"));
         ids.held.push_back(stopped.clone());
@@ -830,6 +831,7 @@ mod tests {
             output_id: OutputId::new(format!("o{n}")),
             state: OutputState::Active,
             recording_file: None,
+            reason: None,
         }
     }
 
