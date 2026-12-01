@@ -8367,7 +8367,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:7da3f856a699063e", by = "agent:claude", note = "Re-read: only the PR reference in comments changed (#1962 to #1967); the section still holds." }
+stamp = { hash = "b3:2d5ccee88fafb92e", by = "agent:claude", note = "Added the Custom then Rises to step: its level starts at 0 and Next is on | merge: Main's #1967 added the gizmos entry's Select-first steps; re-read it alongside this branch's Inspector, Keys & MIDI and PTZ entries, which it doesn't touch | kept from the merged side: Re-read: only the PR reference in comments changed (#1962 to #1967); the section still holds." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
