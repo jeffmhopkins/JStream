@@ -3005,10 +3005,15 @@ both and the floor to the filter in `ViewDepth::reflection`
 `a_floor_card_reflects_what_stands_on_it`).
 The mirror's models are drawn with one sample and no post-process anti-aliasing, as a
 probe's faces are, and the frame's settings are put back after
-([ADR-0297](../../docs/adr/0297-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md)).
+([ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md)).
 No mirror is drawn for a frame whose camera can't see the floor (`floor_in_view`: no
 ray through a corner of the canvas, four pixels out, heads towards the plane), and the
 filter then leaves the picture as it is (`the_floor_is_in_view_only_where_a_ray_reaches_it`).
+A blurred floor (`blur_px` 2 or more, `Chain::reflection`'s divisor) has its mirror, the
+mirror's depth and each mirrored model layer drawn on a canvas half the size each way:
+seen through a camera, a smaller canvas draws the same picture smaller, so the placed
+items keep their scene pixels (`a_floor_reflection_gets_its_scene_mirrored_in_its_floor`,
+`a_floor_card_reflects_what_stands_on_it`).
 
 In a transition the scene is one picture
 (ADR-0065 §6): one track over the canvas that pairs with nothing, so Fade crossfades
@@ -5870,10 +5875,12 @@ one, setting the frame's back after it
 ([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). The switches'
 `model_post_antialiasing` is set the same way, economy or not
 (`Compositor::set_model_post_antialiasing`), `temporal` with the switches'
-`model_temporal_history`, and under `temporal` the models it doesn't smooth (a model in
-its own layer, a mirror) are drawn with 4 samples at least, economy aside
-(`model_samples`, [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)), and a probe's capture turns it off while it
-draws ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
+`model_temporal_history`, and under `temporal` a model in its own layer, which it
+doesn't smooth, is drawn with 4 samples at least, economy aside
+(`model_samples`, [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)), and a probe's capture and a floor's mirror
+([ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md))
+turn it off and draw with one sample while they
+draw ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
 (not the program's) never lowers it itself. The size goes to the meter each tick
 (`DrawMeter::model_percent`), and `profile.get` reports it as the drawer's
 `model_resolution`, with the frames of the window drawn below 100 as

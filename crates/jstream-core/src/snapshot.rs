@@ -5054,8 +5054,10 @@ struct Pass {
     /// the pass draws them when no model that receives them has.
     reads_shadows: bool,
     /// The floor its chain mirrors the scene in (ADR-0151 decision 4), so the pass draws
-    /// the scene mirrored there; `None` without such a filter, or a view depth.
-    reflection: Option<f32>,
+    /// the scene mirrored there, with how many times smaller than the canvas, each way,
+    /// the mirror is drawn (ADR-0310 decision 3); `None` without such a filter, or a view
+    /// depth.
+    reflection: Option<(f32, u32)>,
     /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
@@ -5778,10 +5780,7 @@ fn visit_into(
         && chain.is_some_and(Chain::reads_depth))
     .then(|| GpuKey::ViewDepth(id.clone()));
     let reads_shadows = view_depth.is_some() && chain.is_some_and(Chain::reads_shadows);
-    let reflection = view_depth
-        .as_ref()
-        .and(chain)
-        .and_then(Chain::reflection_floor);
+    let reflection = view_depth.as_ref().and(chain).and_then(Chain::reflection);
     let surface = view_depth.is_some() && chain.is_some_and(Chain::reads_surface);
     passes.pass(Pass {
         scene: id.clone(),
@@ -7359,7 +7358,8 @@ pub(crate) fn compose_metered(
     let beat = shot.beat_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
-    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284), and
+    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284; a
+    // floor's mirror draws with one, ADR-0310), and
     // one while the GPU is short of time (`Chains::economy`).
     compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
     compositor.set_model_antialiasing(model_samples(shot.features, chains.economy));
@@ -8183,12 +8183,12 @@ fn run_chains(
                     }
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
-                        (Some(floor), Some(camera)) => draw_reflection(
+                        (Some(mirror), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
                             (shot, at),
                             pass,
-                            (floor, camera),
+                            (mirror, camera),
                             &lights,
                             (live, captures),
                         )
@@ -9895,7 +9895,7 @@ fn draw_reflection(
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
     (shot, at): (&Shot, MediaTime),
     pass: &Pass,
-    (floor, camera): (f32, SceneCamera),
+    ((floor, divisor), camera): ((f32, u32), SceneCamera),
     lights: &[jstream_render::SceneLight],
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
@@ -9911,7 +9911,7 @@ fn draw_reflection(
         return Ok(None);
     }
     // The mirror is read faded and blurred: its models are drawn single-sampled and not
-    // smoothed after, as a probe's faces are (ADR-0297), and the frame's are again after.
+    // smoothed after, as a probe's faces are (ADR-0310), and the frame's are again after.
     let samples = compositor.model_antialiasing();
     let post = compositor.model_post_antialiasing();
     compositor.set_model_antialiasing(1);
@@ -9921,7 +9921,7 @@ fn draw_reflection(
         (cache, chains),
         (shot, at),
         pass,
-        (floor, camera, mirrored),
+        ((floor, divisor), camera, mirrored),
         lights,
         (live, captures),
     );
@@ -9965,19 +9965,29 @@ fn draw_reflection_models(
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
     (shot, at): (&Shot, MediaTime),
     pass: &Pass,
-    (floor, camera, mirrored): (f32, SceneCamera, SceneCamera),
+    ((floor, divisor), camera, mirrored): ((f32, u32), SceneCamera, SceneCamera),
     lights: &[jstream_render::SceneLight],
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
     let canvas = shot.canvas()?;
-    let (width, height) = (canvas.width(), canvas.height());
+    let size = [canvas.width() as f32, canvas.height() as f32];
+    // A blurred mirror is drawn smaller (ADR-0310 decision 3). Seen through a camera, a
+    // canvas smaller each way draws the same picture smaller: a camera's focal length
+    // and centre follow the canvas. What is placed stays in the scene's own pixels.
+    let divisor = divisor.max(1);
+    let Ok(drawn) = FrameSize::new(
+        canvas.width().div_ceil(divisor),
+        canvas.height().div_ceil(divisor),
+    ) else {
+        return Ok(None);
+    };
+    let (width, height) = (drawn.width(), drawn.height());
     let image_key = GpuKey::Reflection(pass.scene.clone());
     let depth_key = GpuKey::ReflectionDepth(pass.scene.clone());
     cache.layer(compositor, &image_key, width, height)?;
     cache.depth_layer(compositor, &depth_key, width, height)?;
     // Each model the pass shows, drawn through the mirrored camera, by the layer the
     // pass places for it.
-    let size = [width as f32, height as f32];
     let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
     // The models the scene pass draws together are drawn together in the mirror too, in
     // one mirrored pass with one depth, rather than into a layer each (ADR-0263).
@@ -10074,7 +10084,7 @@ fn draw_reflection_models(
     let (Some(target), Some(_)) = (cache.get(&image_key), cache.get(&depth_key)) else {
         return Ok(None);
     };
-    let seen = scene(canvas, Color::TRANSPARENT, &mirror);
+    let seen = scene(drawn, Color::TRANSPARENT, &mirror);
     let folded = !sharing.is_empty();
     if folded {
         draw_mirrored_shared(
@@ -12843,7 +12853,8 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
 /// The samples a frame's models are drawn with: what `model_antialiasing` asks for, at
 /// least [`TEMPORAL_FALLBACK_SAMPLES`] under the temporal pass, which smooths only a shared
 /// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer and a
-/// mirror are multisampled instead. One while the GPU is short of time (`economy`).
+/// mirror are multisampled instead (the mirror then drops to one, ADR-0310). One while
+/// the GPU is short of time (`economy`).
 fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u32 {
     if economy {
         1
@@ -12980,7 +12991,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// ADR-0297 decision 2: the mirror is drawn only for a camera that sees some of the
+    /// ADR-0310 decision 2: the mirror is drawn only for a camera that sees some of the
     /// floor. A camera above the floor sees it looking level or down, not looking up
     /// steeply; one below it sees it only looking up.
     #[test]

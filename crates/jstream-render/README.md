@@ -2122,7 +2122,13 @@ it out; `filter::testing` reads both lists.
   pixel's own ray, so its height above the floor: at or under the footprint (under the
   floor, or the floor itself) it shows nothing. It is laid source-over the picture at
   `strength`, faded linearly to nothing at `fade_px` above the floor, and over a disc of
-  12 taps of radius `blur_px` when that is above 0. Without the view or a reflection it
+  12 taps of radius `blur_px` when that is above 0. With `blur_px` 2 or more the engine
+  draws the mirror at half the canvas each way (`video_filter_reflection_divisor`,
+  [ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md)):
+  the filter takes any mirror no larger than its input whose picture and depth are one
+  size, reads the mirror's texel under each picture position, and reads the mirror's
+  depth with the mirror's own focal length, which is smaller in proportion to its
+  height. Without the view or a reflection it
   copies its input (`the_floor_takes_the_reflection_of_what_is_above_it`).
 - `screen_space_reflections`
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
