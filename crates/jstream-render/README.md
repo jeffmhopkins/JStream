@@ -1348,12 +1348,18 @@ lights in the frame uniform, and binds the maps beside it (the frame bind group'
 bindings 1 and 2; white stand-ins without, and one bind group kept per pair of maps, so
 a steady frame makes none). A map whose light isn't packed, or of another compositor, is
 left out. `visibility` in `model.wgsl` pushes the fragment off its surface by a map
-pixel's size there, projects it into the light's view, and counts 12 disc samples,
-rotated per pixel, whose stored `1 / w` isn't nearer the light than the fragment's by
-more than 0.2%; outside the map is lit. It reads the disc's middle and four points of
-its rim first, and where those five agree, away from a shadow's edge, they answer for
-the disc ([ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md)). A shadowed light's light is scaled by that share
-(`golden_model_a_shadow_map_shadows_a_scene_lit_model`, a cube's and a card's map).
+pixel's size there, projects it into the light's view, and averages 12 disc samples,
+rotated per pixel. Each sample (`shadow_tap`) compares the four map texels around it,
+each lit where its stored `1 / w` isn't nearer the light than the fragment's by more
+than 0.2%, and blends the four by where the sample lies between their centres, so a
+shadow's edge ramps across a texel; outside the map is lit. Every sample is read: a
+first pass of five, the disc's middle and rim, missed a shadow narrower than the disc
+lying between them, and left fully lit pixels beside darkened ones
+([ADR-0294](../../docs/adr/0294-a-shadow-reads-every-filtered-tap-of-its-disc.md), replacing
+[ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md) decision 1). A shadowed light's light is scaled by that share
+(`golden_model_a_shadow_map_shadows_a_scene_lit_model`, a cube's and a card's map;
+`golden_model_a_thin_soft_shadow_darkens_every_pixel_its_disc_crosses`, a thin bar's soft
+shadow).
 
 **Environment** ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md)
 decision 9). `ModelDraw::environment` is the scene's sky (`Environment`: sky, horizon

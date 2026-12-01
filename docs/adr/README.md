@@ -293,4 +293,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0290](0290-a-lone-model-shares-where-its-own-layer-would-fill-the-canvas.md) | A lone model shares where its own layer would fill the canvas | accepted | agent |  |
 | [ADR-0291](0291-a-models-own-layer-is-drawn-behind-the-other-models.md) | A model's own layer is drawn behind its scene's other models | accepted | agent |  |
 | [ADR-0292](0292-a-cast-buffers-two-second-segments-at-full-rate.md) | A cast buffers two-second segments at full rate | accepted | agent |  |
+| [ADR-0294](0294-a-shadow-reads-every-filtered-tap-of-its-disc.md) | A shadow reads every filtered tap of its disc | accepted | agent |  |
 <!-- @generated end adr-index -->

@@ -600,12 +600,31 @@ fn shadow_texel(s: u32, px: vec2<i32>) -> f32 {
     return textureLoad(shadow1, px, 0).r;
 }
 
+// How lit the point at `at` (in map pixels, texel centres at .5) in map `s` is, 0 to 1:
+// the four texels around it each compared with the point's `inverse_w` (by a small
+// bias), blended by where `at` lies between them. So a shadow's edge is a ramp across
+// a texel, not a step, and a tap moving across the map changes its answer smoothly.
+fn shadow_tap(s: u32, at: vec2<f32>, inverse_w: f32) -> f32 {
+    let p = at - vec2<f32>(0.5);
+    let base = floor(p);
+    let f = p - base;
+    let b = vec2<i32>(base);
+    let stored = vec4<f32>(
+        shadow_texel(s, b),
+        shadow_texel(s, b + vec2<i32>(1, 0)),
+        shadow_texel(s, b + vec2<i32>(0, 1)),
+        shadow_texel(s, b + vec2<i32>(1, 1)),
+    );
+    let lit = select(vec4<f32>(0.0), vec4<f32>(1.0), stored <= vec4<f32>(inverse_w * 1.002));
+    return mix(mix(lit.x, lit.y, f.x), mix(lit.z, lit.w, f.x), f.y);
+}
+
 // How much of light slot `light` reaches `seen`, with the surface normal `n`
-// (ADR-0151 decision 3): 1 for a light that casts no shadow. The point is pushed off
-// the surface by a map pixel's size there, projected into the light's view, and
-// compared with the map over a disc of 12 samples rotated per pixel: a sample is lit
-// when nothing nearer to the light than the point (by a small bias) is stored there.
-// Where the disc's middle and four points of its rim agree, they answer for the disc.
+// (ADR-0151 decision 3, ADR-0294): 1 for a light that casts no shadow. The point is
+// pushed off the surface by a map pixel's size there, projected into the light's view,
+// and compared with the map over a disc of 12 filtered taps rotated per pixel. Every tap
+// is read: a shortcut that trusted the disc's middle and rim missed shadows smaller than
+// the disc inside it, and left blotches where it switched between the two answers.
 fn visibility(light: u32, seen: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
     for (var s = 0u; s < MAX_SHADOWS; s++) {
         let sh = frame.shadows[s];
@@ -628,29 +647,11 @@ fn visibility(light: u32, seen: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f3
         let inverse_w = focal / d;
         let spin = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))))
             * 6.2831853;
-        // Five samples first, the middle and four on the rim: where they agree the point
-        // is far from a shadow's edge, and the other samples would say the same.
-        var first = 0.0;
-        for (var k = 0u; k < 5u; k++) {
-            let angle = f32(k) * 1.5707963 + spin;
-            let r = select(sh.forward.w, 0.0, k == 4u);
-            let tap = at + vec2<f32>(cos(angle), sin(angle)) * r;
-            if shadow_texel(s, vec2<i32>(floor(tap))) <= inverse_w * 1.002 {
-                first += 1.0;
-            }
-        }
-        if first == 0.0 || first == 5.0 {
-            return first / 5.0;
-        }
         var lit = 0.0;
         for (var k = 0u; k < 12u; k++) {
             let r = sqrt((f32(k) + 0.5) / 12.0) * sh.forward.w;
             let angle = f32(k) * 2.3999632 + spin;
-            let tap = at + vec2<f32>(cos(angle), sin(angle)) * r;
-            let stored = shadow_texel(s, vec2<i32>(floor(tap)));
-            if stored <= inverse_w * 1.002 {
-                lit += 1.0;
-            }
+            lit += shadow_tap(s, at + vec2<f32>(cos(angle), sin(angle)) * r, inverse_w);
         }
         return lit / 12.0;
     }

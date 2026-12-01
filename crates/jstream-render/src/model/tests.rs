@@ -6182,3 +6182,128 @@ fn a_sun_straight_behind_the_camera_shades_no_nan() {
     }
     assert_eq!(bad, 0, "texels that aren't finite");
 }
+
+/// ADR-0294: a soft shadow narrower than its filter's disc darkens every pixel whose
+/// disc it crosses, though the disc's middle and rim miss it. The wall behind a thin
+/// upright bar, lit by a soft directional light, is darker than the light alone at every
+/// pixel of a band beside the bar's hard shadow, with no pixel left at full light.
+#[test]
+fn golden_model_a_thin_soft_shadow_darkens_every_pixel_its_disc_crosses() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let wall = compositor
+        .upload_model(
+            &Shape::Plane
+                .model(Material {
+                    base_color: [1.0; 4],
+                    roughness: 1.0,
+                    ..Material::default()
+                })
+                .expect("the shape builds"),
+        )
+        .expect("uploads");
+    let mut wall_at = boxed(80.0, 50.0, 200.0);
+    wall_at.fit_mode = jstream_protocol::FitMode::Stretch;
+    wall_at.depth_px = finite(-60.0);
+    // Straight into the scene: the bar's shadow falls on the wall right behind it.
+    let aim = [0.0f64, 0.0, -1.0];
+    let light = SceneLight {
+        kind: LightKind::Directional,
+        position: [0.0; 3],
+        aim,
+        color: Color::rgb(1.0, 1.0, 1.0),
+        intensity: 2.0,
+        range_px: 0.0,
+        cone_deg: 45.0,
+        softness: 1.0,
+    };
+    let lights = [light];
+    let centre = [80.0f32, 50.0, -30.0];
+    let light_camera = SceneCamera {
+        position: Vec3::new(centre[0], centre[1], centre[2] + 600.0).expect("finite"),
+        target: Vec3::new(centre[0], centre[1], centre[2]).expect("finite"),
+        fov_deg: finite(30.0),
+        roll_deg: Finite32::ZERO,
+        depth_sort: false,
+        focus_px: None,
+        blur_px: Finite32::ZERO,
+        autofocus: false,
+        fixed_aperture: false,
+    };
+    let bar = compositor
+        .upload_rgba8(1, 1, &[255, 255, 255, 255])
+        .expect("a pixel uploads");
+    let map = compositor.depth_layer(256, 256).expect("a map");
+    let mut bar_at = boxed(80.0, 50.0, 4.0);
+    bar_at.size = Size::try_new(4.0, 80.0).expect("positive");
+    bar_at.fit_mode = jstream_protocol::FitMode::Stretch;
+    let bars = [Item {
+        camera: Some(light_camera),
+        ..crate::tests::item(&bar, Placement::Geometry(bar_at), Crop::NONE, 1.0)
+    }];
+    compositor
+        .render_view_depth(
+            &Scene {
+                canvas: FrameSize::new(256, 256).expect("non-zero"),
+                background: Color::rgb(0.0, 0.0, 0.0),
+                items: &bars,
+            },
+            &map,
+        )
+        .expect("the bar casts");
+    let shadows = [super::ShadowMap {
+        light: 0,
+        image: &map,
+        camera: light_camera,
+        softness: 1.0,
+    }];
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let mut shot = |shadows: &[super::ShadowMap<'_>]| {
+        compositor
+            .draw_model(
+                &ModelDraw {
+                    model: &wall,
+                    geometry: wall_at,
+                    camera: Some(camera),
+                    lighting: Lighting::Scene,
+                    lights: Some(&lights),
+                    shadows,
+                    environment: None,
+                    floor: None,
+                    materials: &[],
+                    textures: &[],
+                    reflection: None,
+                    probe: None,
+                },
+                &layer,
+            )
+            .expect("the wall draws");
+        let items = [Item {
+            camera: Some(camera),
+            ..crate::tests::item(&layer, Placement::Layer(wall_at), Crop::NONE, 1.0)
+        }];
+        render(compositor, &items)
+    };
+    let lit = shot(&[]);
+    let shadowed = shot(&shadows);
+    let luma = |p: [u8; 3]| p.iter().map(|&c| u32::from(c)).sum::<u32>();
+    // The bar's shadow is about 5 px wide at x = 80, and the disc spreads it over about
+    // 10 px each side. Across the band beside it, the five-sample shortcut answered some
+    // pixels fully lit, next to pixels darkened by 75.
+    for x in (72..78).chain(83..89) {
+        for y in 40..60 {
+            let (open, under) = (luma(rgb(&lit, x, y)), luma(rgb(&shadowed, x, y)));
+            assert!(
+                under + 5 <= open,
+                "the soft shadow darkens ({x}, {y}): {under} against {open}"
+            );
+        }
+    }
+    // Well clear of the disc nothing changes.
+    for x in [62, 98] {
+        assert_eq!(luma(rgb(&lit, x, 50)), luma(rgb(&shadowed, x, 50)), "x {x}");
+    }
+}
