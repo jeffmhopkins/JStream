@@ -3180,6 +3180,113 @@ source: crates/jstream-core/src/kinds.rs
           "equals": "environment"
         },
         "live": true
+      },
+      {
+        "id": "ground_surface",
+        "type": "enum",
+        "options": [
+          {
+            "value": "none",
+            "label": "None"
+          },
+          {
+            "value": "grass",
+            "label": "Grass"
+          },
+          {
+            "value": "sand",
+            "label": "Sand"
+          },
+          {
+            "value": "water",
+            "label": "Water"
+          },
+          {
+            "value": "rock",
+            "label": "Rock"
+          },
+          {
+            "value": "snow",
+            "label": "Snow"
+          },
+          {
+            "value": "studio",
+            "label": "Studio floor"
+          },
+          {
+            "value": "grid",
+            "label": "Grid"
+          }
+        ],
+        "default": "none",
+        "label": "Ground surface",
+        "description": "A ground under a 3D scene: a level plane at the ground height, infinitely wide, covered with grass, sand, water, rock, snow, a glossy studio floor or a glowing grid. It is lit by the scene's lights and this sky, takes the shadows of lights that cast them, and far away hazes into the backdrop's horizon and fades out. It draws over the backdrop and under every item, so it hides nothing placed above it. None draws no ground.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_height_px",
+        "type": "float",
+        "min": -1000000.0,
+        "max": 1000000.0,
+        "step": 1.0,
+        "unit": "px",
+        "default": 1080.0,
+        "label": "Ground height",
+        "description": "Where the ground is: how far down the scene it lies, in scene pixels (y runs down), so the canvas height puts it along the canvas's bottom edge. A camera below it sees no ground.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_scale_px",
+        "type": "float",
+        "min": 10.0,
+        "max": 100000.0,
+        "step": 1.0,
+        "unit": "px",
+        "default": 300.0,
+        "label": "Ground pattern size",
+        "description": "How big the ground's pattern is: about a metre of grass, sand, water, rock or snow, or one cell of the grid, in scene pixels.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_tint",
+        "type": "color",
+        "alpha": false,
+        "default": "#ffffff",
+        "label": "Ground tint",
+        "description": "What the ground's colours are multiplied by: white leaves them as they are, and it colours the grid's lines too.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_fade_px",
+        "type": "float",
+        "min": 1000.0,
+        "max": 10000000.0,
+        "step": 100.0,
+        "unit": "px",
+        "default": 60000.0,
+        "label": "Ground distance",
+        "description": "How far away the ground reaches, in scene pixels: it hazes into the horizon on the way and has faded out by then.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
       }
     ]
   },
