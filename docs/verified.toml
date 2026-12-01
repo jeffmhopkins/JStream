@@ -7728,7 +7728,7 @@ stamp = { hash = "b3:256c96e747a4ac8a", by = "agent:claude-timeline-labels", not
 stamp = { hash = "b3:b726c6a9d02c21fa", by = "agent:claude-seq-names", note = "Added the dock's SequenceSizes and the channel_path.rs and seq_layout.rs entries; checked the Dock, Channels and Sequence entries against the diff" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/shader_library.rs"]
-stamp = { hash = "b3:93f0017bb3005882", by = "agent:shader-library", note = "Re-read the shader library paragraph after adding the Beat and DAW category and a Reads the DAW chip, and the merge of #2014's // @daw in custom_shader.rs: it describes categories generally and still holds." }
+stamp = { hash = "b3:dc3f4f146fa88e92", by = "agent:ground-thread", note = "Re-read the shader library paragraph: entries are still one file under shaders/library/<category>/<id>.wgsl plus an ENTRIES row with a preview; the Ground category and its four tileable floors fit it as written." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/panels/show/drop.rs"]
 stamp = { hash = "b3:b43a39b430d67e0b", by = "agent:scene-folders", note = "Edited: the scene list paragraph adds a scene's own folders, then its unfiled keyframes and sequences, moving only under the scene (space_of) by drag or Move to folder; the keyframe paragraph says they drag only under their scene. plan_summary's sequence count and Show media's list-only folder re-read: covered by existing text. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
@@ -8115,7 +8115,7 @@ stamp = { hash = "b3:256c96e747a4ac8a", by = "agent:claude-timeline-labels", not
 stamp = { hash = "b3:b726c6a9d02c21fa", by = "agent:claude-seq-names", note = "New channel_path.rs and seq_layout.rs panels modules, dock.rs SequenceSizes, new-channel naming: the crate's purpose is unchanged" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/shader_library.rs"]
-stamp = { hash = "b3:93f0017bb3005882", by = "agent:shader-library", note = "Re-read after adding the Beat and DAW category and the merge of #2014 (custom_shader.rs's // @daw line): the shader_library.rs and custom shader editor entries still hold." }
+stamp = { hash = "b3:dc3f4f146fa88e92", by = "agent:ground-thread", note = "Re-read: shader_library.rs gained Category::Ground (label Ground, folder ground, source mode, after Sky) and four entries; the crate's purpose is unchanged." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/panels/show/drop.rs"]
 stamp = { hash = "b3:b43a39b430d67e0b", by = "agent:scene-folders", note = "Re-read: scenes.rs (scene folders under a scene, drags and Move to folder, described in the design section), store.rs plan_summary now counting sequences moved up, show/drop.rs picking Show media only among the scene list's folders, and literal fields in labels.rs and sequence.rs; the purpose's module list holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }

@@ -74,6 +74,8 @@ pub enum Category {
     Music,
     /// Skies for 3D scenes and backdrops.
     Sky,
+    /// Tileable floors for a plane model or a card lying flat.
+    Ground,
     /// Colour bars, grids, countdowns.
     Utility,
     /// Shaders that read a scene's picture.
@@ -85,7 +87,7 @@ pub enum Category {
 impl Category {
     /// Every category, in the order the library lists them: the filters' first, then the
     /// sources', then User.
-    pub const ALL: [Category; 18] = [
+    pub const ALL: [Category; 19] = [
         Category::Color,
         Category::Blur,
         Category::Keying,
@@ -101,6 +103,7 @@ impl Category {
         Category::Audio,
         Category::Music,
         Category::Sky,
+        Category::Ground,
         Category::Utility,
         Category::Scenes,
         Category::User,
@@ -124,6 +127,7 @@ impl Category {
             Category::Audio => "Audio visualizers",
             Category::Music => "Beat and DAW",
             Category::Sky => "Sky",
+            Category::Ground => "Ground",
             Category::Utility => "Test patterns",
             Category::Scenes => "Scene effects",
             Category::User => "User",
@@ -148,6 +152,7 @@ impl Category {
             Category::Audio => "audio",
             Category::Music => "music",
             Category::Sky => "sky",
+            Category::Ground => "ground",
             Category::Utility => "utility",
             Category::Scenes => "scenes",
             Category::User => return None,
@@ -276,6 +281,7 @@ pub const ENTRIES: &[Entry] = entries! {
     ]
     Music "music" ["beat-pulse", "bar-steps", "mod-bars", "piano-roll", "note-sparks"]
     Sky "sky" ["sunset", "night-sky", "aurora", "volumetric-clouds"]
+    Ground "ground" ["tiles", "planks", "pavers", "panels"]
     Utility "utility" ["color-bars", "grid", "checkerboard", "linear-gradient", "countdown"]
     Scenes "scenes" [
         "scene-ripple", "scene-kaleidoscope", "scene-echo", "video-wall", "scene-dissolve",
