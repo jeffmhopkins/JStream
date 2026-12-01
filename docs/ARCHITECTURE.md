@@ -1515,8 +1515,9 @@ see-through surface draws by its kind of alpha
 ([ADR-0303](adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)): a
 cutout edge is soft (alpha to coverage, or a hashed cut at one sample) and writes depth,
 a faded `normal` item with opaque materials is one step drawn over a copy of the scene
-depth so only its nearest surface shows, and a double-sided blended primitive draws its
-back faces first. Any
+depth so only its nearest surface shows, a double-sided blended primitive draws its
+back faces first, and the scene's cards are drawn between the transparent steps by
+distance, after the pass is resolved, so a card behind glass is under it. Any
 other lone model, and a model that keeps a layer (filters, a blend that reads the picture under
 it), still
 carries its view depth

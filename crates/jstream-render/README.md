@@ -76,7 +76,9 @@ and calls this crate.
   `draw_shared_models_under_sky` clears the samples and draws the sky's layers after
   the opaque models' depth, a triangle at the far plane where no model covers a sample,
   `sky_fill.wgsl`, #1989; a temporal pass still composites its sky first),
-  resolved once after the last step, the depth
+  resolved once after the last step (when `draw_shared_models_with_cards` draws the
+  scene's cards between the transparent steps, ADR-0303 decision 5, those steps come
+  after the resolve, at one sample), the depth
   into the scene depth as the farthest of each texel's samples (`fs_scene` in
   `depth_resolve.wgsl`)
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)). The engine
@@ -678,7 +680,19 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    target clears the depth to 0. One that resumes over models already drawn into it
    (`Compositor::render_over`) loads the colour and the depth. Models that share the scene
    were drawn into both by `Compositor::draw_shared_models` before that resume (ADR-0264):
-   opaque primitives of every one, then transparent primitives far to near. A model the
+   opaque primitives of every one, then transparent primitives far to near. A scene's own
+   pass and its cards are drawn together by `Compositor::draw_shared_models_with_cards`
+   ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+   decision 5): the cards of the first run seen through the camera that sorts are keyed
+   by `place::depth` (an occluding model layer first, `card_order`), and the pass's
+   transparent steps by how far in front of the camera their centres are
+   (`SharedPrepared::transparent`). The pass draws its opaque steps and sky and is
+   resolved. Then runs of transparent steps (`transparent_steps`, drawn at one sample
+   into the target with the resolved scene depth loaded, `SharedPass::clear_depth`
+   false) and runs of cards (`render_over`) alternate, far to near, and the items after
+   that run follow (`cards_are_drawn_between_the_transparent_primitives`). Under the
+   temporal pass, or with no card or no transparent step, the pass is drawn whole and
+   the cards after it. A model the
    target can't show is left out of every step (`model::off_target`): the box of its
    bounds' corners, projected as its draw projects them, lies wholly off the target, or
    every corner is at or behind the viewer. A 2D placement or a rigged model is always

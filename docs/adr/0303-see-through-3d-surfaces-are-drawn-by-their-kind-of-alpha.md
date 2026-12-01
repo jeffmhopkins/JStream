@@ -92,7 +92,23 @@ for blending and fixes the faults above where it can.
    uncoloured. A view depth keeps ADR-0279's half-alpha rule, so fog, ambient occlusion,
    depth bloom, the floor reflection and depth of field see glass as they did.
 
-5. **What isn't used.** Depth peeling, per-pixel fragment lists, and hashed transparency
+5. **Cards are drawn between the transparent steps.** The cards after a scene's own
+   shared pass (not a floor's mirror or a probe's face), those of the first run seen
+   through the scene's camera that sorts, are sorted with
+   the pass's transparent primitives and faded items by how far in front of the camera
+   each is along its axis, a card by its origin as a run of cards sorts
+   ([ADR-0094](0094-scene-cameras.md) decision 4), a primitive by its centre. A model's own
+   layer that hides what is behind it (ADR-0256 decision 1) still goes first. The pass
+   then draws its opaque steps and its sky, is resolved, and draws the rest in that
+   order into the resolved target: each run of transparent steps at one sample,
+   testing the resolved scene depth as the cards do, and each run of cards as before.
+   Items after that run (another camera, a stinger's run, an item with no camera) are
+   drawn after all of them. A card behind glass is under it; one in front is over it. A
+   pass drawn for the temporal pass, whose steps carry its jitter, a pass under depth of
+   field, and a pass with no card or no transparent step to sort, draw as before, the
+   cards after the whole pass.
+
+6. **What isn't used.** Depth peeling, per-pixel fragment lists, and hashed transparency
    for glass. Weighted blended order-independent transparency is left for a scene that
    shows sorting is not enough; it would be a render switch, off by default.
 
@@ -101,21 +117,24 @@ for blending and fixes the faults above where it can.
 - **Easier:** a cut-out logo, leaves or a fence on a model have soft, steady edges at the
   default 4 samples at no cost, and are a solid surface to every depth reader and to
   shadows. A fading model fades as one picture. A closed glass shell layers its two
-  sides. A tinted window casts a partial shadow.
+  sides. A tinted window casts a partial shadow. A card behind glass is seen through it.
 - **Harder:** a faded item costs a render pass, a copy of the scene depth and a prepass
   of its own, for as long as it is faded (at 1080p, 8 MB copied at one sample and 33 MB
   at 4). A scene of N faded items has N more render passes than its opaque phases. A
   double-sided blended primitive is drawn twice. At one sample a cutout edge is dithered
   over one pixel, which shows without the temporal pass. A hashed shadow's edge is
-  grainy where the filter's disc is small.
+  grainy where the filter's disc is small. Where cards are drawn between them, the
+  transparent steps are drawn at one sample after the pass is resolved and smoothed:
+  a glass edge over an opaque one is stepped, a card between two runs of them costs a
+  render pass and a submit of its own, and under the temporal pass or depth of field a
+  card still draws over glass in front of it.
 - **Unchanged:** the scene depth a card tests (a blended or faded fragment writes none),
   the view depth's half-alpha rule, the surface buffer (blended fragments write none) and
   the temporal pass's motion (only the prepass writes it). Crossing glass panes are still
   wrong where they cross.
-- **Not decided here:** drawing cards between the transparent primitives, so a card behind
-  glass is under it (picture 5 above); it needs the transparent phase drawn after the
-  pass's resolve, and is left to its own record. Weighted blended transparency as a
-  switch.
+- **Not decided here:** weighted blended transparency as a switch; drawing cards between
+  the transparent steps under the temporal pass (it would need the steps drawn without
+  its jitter) or depth of field.
 - **Amends:** ADR-0264 decision 2 (how cutout and faded items are drawn in the shared
-  pass) and ADR-0151 decision 3 with ADR-0279 decision 1 (how a shadow map keeps a
+  pass) and decision 4 (cards no longer all follow the pass), and ADR-0151 decision 3 with ADR-0279 decision 1 (how a shadow map keeps a
   blended caster). Their other decisions stand.

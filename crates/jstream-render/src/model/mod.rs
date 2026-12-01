@@ -2936,14 +2936,22 @@ impl ModelRuntime {
             shared.opacity < 1.0 && shared.blend == BlendMode::Normal && draw.model.has_opaque();
         // A model placed without a camera has no depth to sort by: its transparent
         // primitives are left out, as they were.
+        // Each is keyed by how far in front of the camera it is, along its axis, as a
+        // card sorts (ADR-0303 decision 5): the viewer is at `z = perspective` of the
+        // viewing frame.
+        let ahead = |z: f64| solid.perspective_px().map_or(-z, |p| p - z);
         let transparent = if camera.is_some() {
             draw.model
                 .transparent_order(&solid, shared.is_transparent() && !faded)
+                .into_iter()
+                .map(|(z, prim)| (ahead(z), prim))
+                .collect()
         } else {
             Vec::new()
         };
         let bounds = model.bounds;
-        let centre = solid.in_view([0, 1, 2].map(|c| (bounds.min[c] + bounds.max[c]) * 0.5))[2];
+        let centre =
+            ahead(solid.in_view([0, 1, 2].map(|c| (bounds.min[c] + bounds.max[c]) * 0.5))[2]);
         Ok(SharedPrepared {
             model,
             identity: draw.model.identity(),
@@ -3208,7 +3216,7 @@ impl ModelRuntime {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: depth,
                 depth_ops: Some(wgpu::Operations {
-                    load: if first {
+                    load: if first && pass.clear_depth {
                         wgpu::LoadOp::Clear(0.0)
                     } else {
                         wgpu::LoadOp::Load
@@ -5144,6 +5152,9 @@ pub(crate) struct SharedPass<'a> {
     pub(crate) depth: &'a wgpu::TextureView,
     /// Whether the pass clears its colour first rather than drawing over it.
     pub(crate) clear_color: bool,
+    /// Whether the pass's first render pass clears `depth`. A pass of transparent steps
+    /// drawn between cards (ADR-0303 decision 5) keeps the depth the opaque steps left.
+    pub(crate) clear_depth: bool,
     /// The scene's surface buffer, which the pass writes as it shades the opaque
     /// primitives (ADR-0170 decision 4, ADR-0263): cleared with the depth.
     pub(crate) surface: Option<[&'a wgpu::TextureView; 3]>,
@@ -5178,11 +5189,12 @@ pub(crate) struct SharedPrepared<'a> {
     clip: [[f32; 4]; 4],
     /// Drawn mirrored: its one-sided materials cull front faces ([`Cull::of`]).
     mirrored: bool,
-    /// Its transparent primitives, far to near by their centres, with their depths:
-    /// every primitive when the whole item is transparent, unless it is `faded`.
+    /// Its transparent primitives with how far in front of the camera their centres
+    /// are, along its axis: every primitive when the whole item is transparent, unless
+    /// it is `faded`.
     pub(crate) transparent: Vec<(f64, usize)>,
-    /// For an item faded as one picture ([`SharedStep::Faded`]), its centre's depth,
-    /// which its step sorts by among the transparent ones.
+    /// For an item faded as one picture ([`SharedStep::Faded`]), how far in front of
+    /// the camera its centre is, which its step sorts by among the transparent ones.
     pub(crate) faded: Option<f64>,
 }
 

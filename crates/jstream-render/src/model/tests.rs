@@ -6957,3 +6957,79 @@ fn a_shadow_map_keeps_a_faint_caster_in_part() {
         "a shadow map keeps about 30% of it: {shadow}"
     );
 }
+
+/// ADR-0303 decision 5: the cards after a shared pass are drawn between its transparent
+/// primitives by how far in front of the camera each is. A red card behind a blue glass
+/// plane shows through the glass, tinted; a green card in front of the glass covers it.
+#[test]
+fn cards_are_drawn_between_the_transparent_primitives() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let red = compositor
+        .upload_rgba8(1, 1, &[255, 0, 0, 255])
+        .expect("a pixel uploads");
+    let green = compositor
+        .upload_rgba8(1, 1, &[0, 255, 0, 255])
+        .expect("a pixel uploads");
+    let glass = compositor
+        .upload_model(&unlit_shape(Shape::Plane, [0.0, 0.0, 1.0, 0.5], true))
+        .expect("uploads");
+    let shared = [SharedModel {
+        draw: ModelDraw {
+            camera: Some(camera),
+            ..shared_cube(&glass, boxed(80.0, 50.0, 120.0)).draw
+        },
+        ..shared_cube(&glass, boxed(80.0, 50.0, 120.0))
+    }];
+    fn card(image: &crate::Image, camera: SceneCamera, x: f32, depth: f32) -> Item<'_> {
+        let mut geometry = boxed(x, 50.0, 24.0);
+        geometry.depth_px = finite(depth);
+        Item {
+            camera: Some(camera),
+            ..crate::tests::item(image, Placement::Geometry(geometry), Crop::NONE, 1.0)
+        }
+    }
+    let cards = [
+        card(&red, camera, 60.0, -40.0),
+        card(&green, camera, 100.0, 40.0),
+    ];
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .draw_shared_models_with_cards(
+            &layer,
+            &shared,
+            (None, &[]),
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &cards,
+            },
+        )
+        .expect("the models and cards draw");
+    let shown = [crate::tests::item(
+        &layer,
+        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+        Crop::NONE,
+        1.0,
+    )];
+    let shot = render(compositor, &shown);
+    let behind = rgb(&shot, 60, 50);
+    assert!(
+        behind[0] > 60 && behind[2] > 60,
+        "the red card behind the glass shows through it, tinted blue: {behind:?}"
+    );
+    let front = rgb(&shot, 100, 50);
+    assert!(
+        front[1] > 240 && front[0] < 10 && front[2] < 10,
+        "the green card in front of the glass covers it: {front:?}"
+    );
+    let glass_only = rgb(&shot, 80, 20);
+    assert!(
+        glass_only[2] > 60 && glass_only[0] < 10,
+        "the glass alone is blue: {glass_only:?}"
+    );
+}
