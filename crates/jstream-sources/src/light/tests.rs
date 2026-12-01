@@ -1,6 +1,6 @@
 //! The `light` kind: its settings, live changes, and the nothing it draws.
 
-use super::{LightKind, LightType, ShownLight};
+use super::{GroundSurface, LightKind, LightType, ShownGround, ShownLight};
 use crate::{Context, Source, SourceKind};
 use jstream_protocol::Settings;
 use serde_json::{Value, json};
@@ -290,6 +290,92 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
             LightKind::new()
                 .create(&settings(bad), &Context::default())
                 .is_err()
+        );
+    }
+}
+
+/// ADR-0308: an environment light lays no ground unless asked; one asked for carries its
+/// surface, height, pattern size, distance and tint; settings that predate it read as
+/// none; and a surface or number out of range is refused.
+#[test]
+fn an_environment_light_carries_its_ground() {
+    let ground = |overrides: Value| {
+        create(overrides)
+            .light()
+            .and_then(|light| light.environment)
+            .expect("a sky")
+            .ground_plane
+    };
+    assert_eq!(ground(json!({"type": "environment"})), None);
+    assert_eq!(
+        ground(json!({"type": "environment", "ground_surface": "grass"})),
+        Some(ShownGround {
+            surface: GroundSurface::Grass,
+            height_px: 1080.0,
+            scale_px: 300.0,
+            fade_px: 60_000.0,
+            tint: [1.0; 3],
+        })
+    );
+    assert_eq!(
+        ground(json!({
+            "type": "environment",
+            "ground_surface": "grid",
+            "ground_height_px": -200.0,
+            "ground_scale_px": 50.0,
+            "ground_fade_px": 2000.0,
+            "ground_tint": "#ff0000",
+        })),
+        Some(ShownGround {
+            surface: GroundSurface::Grid,
+            height_px: -200.0,
+            scale_px: 50.0,
+            fade_px: 2000.0,
+            tint: [1.0, 0.0, 0.0],
+        })
+    );
+    for (id, surface) in [
+        ("sand", GroundSurface::Sand),
+        ("water", GroundSurface::Water),
+        ("rock", GroundSurface::Rock),
+        ("snow", GroundSurface::Snow),
+        ("studio", GroundSurface::Studio),
+    ] {
+        let got = ground(json!({"type": "environment", "ground_surface": id}));
+        assert_eq!(got.map(|g| g.surface), Some(surface), "{id}");
+    }
+    let mut older = settings(json!({"type": "environment"}));
+    for id in [
+        "ground_surface",
+        "ground_height_px",
+        "ground_scale_px",
+        "ground_tint",
+        "ground_fade_px",
+    ] {
+        older.0.remove(id);
+    }
+    let older = LightKind::new()
+        .create(&older, &Context::default())
+        .expect("a light");
+    assert_eq!(
+        older
+            .light()
+            .and_then(|light| light.environment)
+            .and_then(|sky| sky.ground_plane),
+        None
+    );
+    for bad in [
+        json!({"type": "environment", "ground_surface": "lava"}),
+        json!({"type": "environment", "ground_surface": 3}),
+        json!({"type": "environment", "ground_surface": "grass", "ground_scale_px": 1.0}),
+        json!({"type": "environment", "ground_surface": "grass", "ground_fade_px": 10.0}),
+        json!({"type": "environment", "ground_surface": "grass", "ground_tint": "green"}),
+    ] {
+        assert!(
+            LightKind::new()
+                .create(&settings(bad.clone()), &Context::default())
+                .is_err(),
+            "{bad}"
         );
     }
 }

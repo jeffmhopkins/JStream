@@ -1104,6 +1104,9 @@ pub(crate) struct Chains {
     /// [`GpuKey::Sky`] layer and the one that last drew its
     /// [`GpuKey::SkyLeaving`] layer, as a scene places each only in the frame that drew it.
     pub(crate) skies_drawn: std::cell::RefCell<BTreeMap<jstream_protocol::SceneId, SkyDrawn>>,
+    /// The cache frame that last drew each scene's [`GpuKey::Ground`] layer (ADR-0308),
+    /// as a scene places it only in the frame that drew it.
+    pub(crate) grounds_drawn: BTreeMap<jstream_protocol::SceneId, u64>,
     /// The average colour of each arrival picture a backdrop shows now (ADR-0188),
     /// straight sRGB, with the version of the frame it was taken from: the colour its
     /// light shines in. A picture no longer shown is let go.
@@ -4567,6 +4570,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                ground_plane: None,
             }),
         };
         let Some(tinted) = lit_centre(&graph, sky(None)) else {
@@ -4845,6 +4849,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                ground_plane: None,
             }),
         };
         let white = Frame::new(4, 4, &[255; 4 * 4 * 4], 2).expect("invariant: 4x4 RGBA8");
@@ -5213,6 +5218,7 @@ mod tests {
                 sky_pictures: Some(arrivals.clone()),
                 sky_picture_deg: 60.0,
                 sky_picture_light: 2.0,
+                ground_plane: None,
             }),
         };
         let white = Frame::new(4, 4, &[255; 4 * 4 * 4], 2).expect("invariant: 4x4 RGBA8");
@@ -5464,6 +5470,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                ground_plane: None,
             }),
         };
         let white = Frame::new(4, 4, &[255; 4 * 4 * 4], 2).expect("invariant: 4x4 RGBA8");
@@ -6742,6 +6749,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 100.0,
                 sky_picture_light: 0.6,
+                ground_plane: None,
             }),
         };
         let lamp = jstream_sources::ShownLight {
@@ -8453,6 +8461,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 100.0,
                 sky_picture_light: 0.6,
+                ground_plane: None,
             }),
         };
         let lamp = jstream_sources::ShownLight {

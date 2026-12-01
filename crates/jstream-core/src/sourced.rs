@@ -466,6 +466,7 @@ mod tests {
             sky_pictures: None,
             sky_picture_deg: 30.0,
             sky_picture_light: 1.0,
+            ground_plane: None,
         }
     }
 
