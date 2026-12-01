@@ -3003,7 +3003,7 @@ stamp = { hash = "b3:d3288e3da350c32c", by = "agent:claude", note = "Added that 
 stamp = { hash = "b3:e0d04721d92d9a3a", by = "agent:claude", note = "token.rs only moved its file logic to jstream_server::token_file with the same checks and messages; --token-file, reuse and output lines unchanged" }
 
 ["CRATE-jstream-desktop#design"."body"]
-stamp = { hash = "b3:fe0f4043df6be922", by = "agent:gpu-readout", note = "Says host.rs hands the engine WindowsProcessGpu on Windows (when the counters open) for the header readout's GPU share, beside WindowsProcessCpu." }
+stamp = { hash = "b3:c04d966e2d069112", by = "agent:claude", note = "#1974: projector bullet now says a projector keeps its profile where the main window does (open_projector gets the same data_directory); engine/token/navigation text unaffected | merge: #1977 added WindowsProcessGpu for the header's GPU share to the engine-host bullet; unrelated to the webview profile text, both hold | kept from the merged side: Says host.rs hands the engine WindowsProcessGpu on Windows (when the counters open) for the header readout's GPU share, beside WindowsProcessCpu." }
 
 ["CRATE-jstream-desktop#design"."dep:docs/RULES.md#R-SEC-001"]
 stamp = { hash = "b3:a71c0833188b98b6", by = "agent:acc756d9", note = "Re-read design against the R-SEC-001 exception: the desktop keeps keys in Credential Manager on Windows and has no backends elsewhere; the Linux-only exception does not touch it." }
