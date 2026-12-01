@@ -14,7 +14,9 @@
 //! the graph refuses to delete one that is running.
 
 use jstream_graph::State;
-use jstream_protocol::{EntityKind, OutputId, OutputState, ProtocolError};
+use jstream_protocol::{
+    EntityKind, MAX_OUTPUT_FAILURE_CHARS, OutputId, OutputState, ProtocolError,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Every output the engine knows, by ID, with its current state.
@@ -24,6 +26,9 @@ pub(crate) struct Outputs {
     /// The outputs the host declared with `Engine::with_output`. They stay known
     /// whatever the collection holds.
     declared: BTreeSet<OutputId>,
+    /// Why each `failed` output failed, while it stays `failed` (`output.status`'s
+    /// `reason`, ADR-0296). Any other state clears it.
+    reasons: BTreeMap<OutputId, String>,
 }
 
 impl Outputs {
@@ -48,6 +53,8 @@ impl Outputs {
                 || collection.output(id).is_some()
                 || !matches!(state, OutputState::Stopped | OutputState::Failed)
         });
+        let states = &self.states;
+        self.reasons.retain(|id, _| states.contains_key(id));
     }
 
     /// The outputs that are running: every state but `stopped` and `failed`. The graph
@@ -99,6 +106,7 @@ impl Outputs {
         if let Some(state) = self.states.get_mut(output_id) {
             *state = steps[1];
         }
+        self.reasons.remove(output_id);
         Ok(steps)
     }
 
@@ -130,6 +138,7 @@ impl Outputs {
         if let Some(state) = self.states.get_mut(output_id) {
             *state = next;
         }
+        self.reasons.remove(output_id);
         Ok(next)
     }
 
@@ -139,12 +148,76 @@ impl Outputs {
         if let Some(slot) = self.states.get_mut(output_id) {
             *slot = state;
         }
+        self.reasons.remove(output_id);
     }
+
+    /// Settles `failed`, keeping `reason` (cut to [`failure_reason`]'s length) for
+    /// `output.status` until the output leaves `failed`. Returns the reason as kept, for
+    /// the `output.state_changed` that reports it.
+    pub(crate) fn fail(&mut self, output_id: &OutputId, reason: Option<&str>) -> Option<String> {
+        self.settle(output_id, OutputState::Failed);
+        let reason = reason.map(failure_reason)?;
+        if self.states.contains_key(output_id) {
+            self.reasons.insert(output_id.clone(), reason.clone());
+        }
+        Some(reason)
+    }
+
+    /// Why `output_id` failed, while it is `failed` and the engine gave a reason.
+    pub(crate) fn reason(&self, output_id: &OutputId) -> Option<&str> {
+        self.reasons.get(output_id).map(String::as_str)
+    }
+}
+
+/// `reason` as an output's failure `reason` carries it: at most
+/// [`MAX_OUTPUT_FAILURE_CHARS`] characters, a longer one cut short with `…` in the last.
+pub(crate) fn failure_reason(reason: &str) -> String {
+    if reason.chars().count() <= MAX_OUTPUT_FAILURE_CHARS {
+        return reason.to_owned();
+    }
+    let mut cut: String = reason.chars().take(MAX_OUTPUT_FAILURE_CHARS - 1).collect();
+    cut.push('…');
+    cut
 }
 
 fn not_found(output_id: &OutputId) -> ProtocolError {
     ProtocolError::NotFound {
         entity: EntityKind::Output,
         id: output_id.as_str().to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Outputs, failure_reason};
+    use jstream_protocol::{MAX_OUTPUT_FAILURE_CHARS, OutputId, OutputState};
+
+    /// A failed output keeps why until it leaves `failed` (ADR-0296).
+    #[test]
+    fn a_failure_reason_lasts_while_the_output_stays_failed() {
+        let mut outputs = Outputs::default();
+        let id = OutputId::new("tv");
+        outputs.add(id.clone());
+        outputs.begin(&id, true).expect("starts");
+        outputs.settle(&id, OutputState::Active);
+        let kept = outputs.fail(&id, Some("the device closed the cast"));
+        assert_eq!(kept.as_deref(), Some("the device closed the cast"));
+        assert_eq!(outputs.state(&id).ok(), Some(OutputState::Failed));
+        assert_eq!(outputs.reason(&id), Some("the device closed the cast"));
+        outputs.begin(&id, true).expect("starts again");
+        assert_eq!(outputs.reason(&id), None);
+        assert_eq!(outputs.fail(&id, None), None);
+        assert_eq!(outputs.reason(&id), None);
+    }
+
+    /// A long reason is cut to the protocol's bound, ending in `…`.
+    #[test]
+    fn a_long_reason_is_cut_short() {
+        let long = "é".repeat(MAX_OUTPUT_FAILURE_CHARS + 10);
+        let cut = failure_reason(&long);
+        assert_eq!(cut.chars().count(), MAX_OUTPUT_FAILURE_CHARS);
+        assert!(cut.ends_with('…'));
+        let exact = "x".repeat(MAX_OUTPUT_FAILURE_CHARS);
+        assert_eq!(failure_reason(&exact), exact);
     }
 }
