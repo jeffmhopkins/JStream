@@ -970,7 +970,12 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   device; a control it leaves out keeps what the device has. `webcam_controls(kind,
   settings)` reads it, with the device as `webcam_device` gives it, as
   `CameraControlSetting`s, and the engine sets them on the device while it captures,
-  never restarting the capture. The kind keeps version 1:
+  never restarting the capture. `keep_open` (live, on by default) keeps the device
+  open from the moment the project opens, shown or not, so the source shows at once the
+  first time it is shown; off, the device opens only while the source is shown or in a
+  warm scene, and its light stays off until then. `webcam_keeps_open(kind, settings)`
+  reads it (`None` for any other kind), and the engine holds the device's capture.
+  The kind keeps version 1:
   before it had a setting, its sources couldn't start. It has audio too (#716): the
   input the platform pairs with the device, a webcam's microphone or a capture card's
   HDMI audio, which the engine records as an audio input's
