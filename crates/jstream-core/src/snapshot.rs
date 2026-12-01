@@ -2276,19 +2276,24 @@ const SOURCE_ITEM: &str = "jstream-source-preview-item";
 /// revision (a new frame, an installed asset, a timed wake) reuses the copy instead of
 /// copying the whole collection again under the engine's lock. A collection replaced
 /// wholesale, not edited, is a new revision line: [`Self::clear`] forgets every copy.
+/// Live values (ADR-0213) change what is drawn without an edit, so they too make the
+/// copies again ([`Self::values_changed`]), or a source's preview would hold its filters'
+/// settings until the gesture was committed.
 #[derive(Default)]
 pub(crate) struct SourceCopies {
     copies: BTreeMap<SourceId, SourceCopy>,
+    /// Moved on each time the live values drawn over the collection change.
+    values: u64,
     /// How many copies have been made, for the tests to tell a reuse from a rebuild.
     #[cfg(test)]
     built: usize,
 }
 
-/// One source's copy: the revision of the collection it was made from, and the copy
-/// with the source's own scene added, or `None` when the copy refused that scene (it
-/// is not tried again at that revision).
+/// One source's copy: the revision of the collection and the live values it was made
+/// from, and the copy with the source's own scene added, or `None` when the copy
+/// refused that scene (it is not tried again at that revision and values).
 struct SourceCopy {
-    rev: Rev,
+    rev: (Rev, u64),
     planned: Option<(Graph, SceneId)>,
 }
 
@@ -2304,8 +2309,14 @@ impl SourceCopies {
         self.copies.clear();
     }
 
-    /// The copy of `graph` for `source_id` at `graph`'s revision, made now if there is
-    /// none yet.
+    /// Notes that the live values drawn over the collection changed, so the next plan
+    /// of each source copies the collection as now drawn.
+    pub(crate) fn values_changed(&mut self) {
+        self.values = self.values.wrapping_add(1);
+    }
+
+    /// The copy of `graph` for `source_id` at `graph`'s revision and the current live
+    /// values, made now if there is none yet.
     ///
     /// Kind changes don't move the revision: an effect pack's poll changes the graph's
     /// kinds (`Graph::with_kinds`, `without_kinds`) with no edit, so a copy can keep the
@@ -2313,7 +2324,7 @@ impl SourceCopies {
     /// effect from `assets.effects()`, never from the graph's kinds. A plan that read the
     /// kinds would need the copy made again when they change.
     fn copy(&mut self, graph: &Graph, source_id: &SourceId) -> Option<(&Graph, &SceneId)> {
-        let rev = graph.rev();
+        let rev = (graph.rev(), self.values);
         let stale = self
             .copies
             .get(source_id)
@@ -8016,14 +8027,22 @@ fn composite(
     composite_from(compositor, meter, shown, readback, Instant::now())
 }
 
+/// Tells `chains` that `shot` is drawn in `cache`'s current frame, before any shot of
+/// it is ([`Chains::want`]): a frame that draws several shots keeps every one's
+/// filters, rather than the first retiring those only a later one has.
+pub(crate) fn want_chains(chains: &mut Chains, cache: &ResourceCache<GpuKey>, shot: &Shot) {
+    chains.want(cache.frame(), shot.chains.keys().chain(shot.stages.keys()));
+}
+
 /// Runs `shot`'s video chains, once per frame of the cache however many mixes draw it
 /// ([`Chains::begin`]), each after the passes of the scenes it reads, which are drawn
-/// into their [`GpuKey::reference`] layers first ([`schedule_chains`]).
+/// into their [`GpuKey::reference`] layers first ([`schedule_chains`]). A later shot of
+/// the frame (a monitored scene, after the mixes) runs only the chains, item boxes and
+/// passes no earlier shot ran ([`Chains::first_step`]), and reads the rest's output.
 ///
 /// # Errors
 /// What the compositor reports for a scene layer or pass. That fails the frame, as a
-/// failed nested pass does: the chains after it don't run, and since [`Chains::begin`]
-/// has marked the frame, no later mix of the tick runs them either.
+/// failed nested pass does: the chains after it don't run.
 fn run_chains(
     compositor: &mut Compositor,
     (cache, chains, meter): (&mut ResourceCache<GpuKey>, &mut Chains, &mut DrawMeter),
@@ -8041,12 +8060,22 @@ fn run_chains(
             .unwrap_or_default(),
         at,
     );
-    if !chains.begin(compositor, cache, &shot.chains, &shot.stages, &blended) {
-        return Ok(());
-    }
+    // A later shot of the frame runs only what no earlier one did: a monitored scene
+    // the program stage draws after the mixes has chains and boxes of its own, and
+    // reads the output of those it shares with them.
+    let mut ran = chains.begin(compositor, cache, &shot.chains, &shot.stages, &blended);
     let canvas = shot.canvas()?;
     for step in &shot.chain_steps {
         let started = Instant::now();
+        let first = match step {
+            ChainStep::Run(owner) => chains.first_step(owner, false),
+            ChainStep::Box(owner) => chains.first_step(owner, true),
+            ChainStep::Pass(pass) => !chains.holds_layer(&pass.key),
+        };
+        if !first {
+            continue;
+        }
+        ran = true;
         match step {
             ChainStep::Run(source) => {
                 if let Some(chain) = shot.chains.get(source) {
@@ -8270,6 +8299,9 @@ fn run_chains(
                 meter.pass(&pass.scene, started.elapsed());
             }
         }
+    }
+    if !ran {
+        return Ok(());
     }
     // The reflection probes due, now that every item's layer is drawn (ADR-0170
     // decision 3). A capture that can't be drawn leaves the last one.
@@ -13902,8 +13934,8 @@ pub(crate) mod tests {
     }
 
     /// A previewed source is planned on a copy of the collection made once per
-    /// revision: planning it again at the same revision reuses the copy, and an edit
-    /// makes a new one that shows the edit (#969 N2).
+    /// revision and live values: planning it again at the same revision reuses the copy,
+    /// and an edit or new live values make a new one (#969 N2).
     #[test]
     fn a_source_preview_copies_the_collection_once_per_revision() {
         use jstream_graph::Graph;
@@ -13972,10 +14004,18 @@ pub(crate) mod tests {
         assert_eq!(copies.built, 2);
         assert_eq!(again, resized);
 
+        // Live values drawn over the collection change it with no edit: the next plan
+        // copies it again, so a source's preview follows a drag before it is committed.
+        copies.values_changed();
+        plan(&mut copies, &graph);
+        assert_eq!(copies.built, 3, "new live values make a new copy");
+        plan(&mut copies, &graph);
+        assert_eq!(copies.built, 3);
+
         // A source no longer previewed lets its copy go.
         copies.retain(&BTreeSet::new());
         plan(&mut copies, &graph);
-        assert_eq!(copies.built, 3);
+        assert_eq!(copies.built, 4);
     }
 
     /// A display or window that only a `scene` mix shows is among the shot's captures,
