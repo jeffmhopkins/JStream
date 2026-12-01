@@ -945,7 +945,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `src/tests/transitions.rs`, `src/tests/fonts.rs`, `src/tests/cameras.rs`,
   `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`,
   `src/tests/remote_camera.rs`, `src/tests/warm_scenes.rs`,
-  `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/clock.rs`,
+  `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/ground.rs`,
+  `src/tests/clock.rs`,
   `src/tests/value_bindings.rs`, `src/tests/channels.rs`, `src/tests/mute.rs`,
   `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`, `tests/mcp.rs`,
   `tests/scenarios.rs`):
@@ -993,7 +994,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   groups the pass splits, once per scene and as deep, and a Move that changes only the
   camera of a 3D keyframe with a scene filter keeping the scene's chain while the camera
   glides, an item that can't glide going and coming back the same, in
-  `src/tests/groups3d.rs`), the render
+  `src/tests/groups3d.rs`), a ground drawn below the horizon and under a scene's items,
+  and none for an environment light without one (`src/tests/ground.rs`, whose ignored
+  `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), the render
   thread's output size (the primary display's capture filling the canvas with no
   scene, the program fitted from the canvas, a `display` source showing its capture,
   the same for a GPU capture of another size), a mix of another aspect ratio
@@ -2601,6 +2604,21 @@ modifiers drive them too.
 Its view depth, shadow maps and floor reflection leave it out. While a transition runs,
 `draw_transition_skies` draws each end's sky through that end's camera, the shown
 scene's fading in, and `fill_tracks` puts them under the tracks.
+
+**Grounds.** A 3D scene whose first environment light has a `ground_plane`
+([ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)) has its
+ground drawn each frame by `draw_ground`, right after its sky and through the same
+camera, into a canvas-sized `GpuKey::Ground` layer that `sky_layers` puts over the sky
+layers, so `under_sky` places it under every item. `draw_ground_of` lights it with
+`light_scene`, which draws the scene's shadow maps first if no model has this frame, so
+the models after it read the same maps, and hands the lights back to `Chains`; it passes
+the environment light's sky, its item's opacity, the media time (which only water moves
+by) and whether the light is a backdrop, which the ground hazes into.
+`Chains::grounds_drawn` holds the frame that last drew each scene's ground, which is
+placed only in that frame. During a transition `draw_transition_skies` draws each end's
+ground through its camera too: the one it leaves stays whole under one the shown scene
+has too, and fades out otherwise
+(`a_ground_draws_below_the_horizon_and_under_the_items`, `no_ground_draws_nothing_new`).
 
 **The render snapshot.** `snapshot::plan` copies the program scene, the scene each
 `scene` video mix shows, the scenes they reach, the frames they place and the passes

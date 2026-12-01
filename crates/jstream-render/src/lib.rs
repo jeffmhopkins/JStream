@@ -17,6 +17,7 @@ mod downscale;
 mod error;
 mod filter;
 mod gpu;
+mod ground;
 mod image;
 mod ingest;
 mod mips;
@@ -51,6 +52,7 @@ pub use filter::{
     screen_reflections_descriptor,
 };
 pub use gpu::{OpenOptions, adapter_available, context_lost, submits_on_this_thread};
+pub use ground::{GroundDraw, GroundSurface};
 pub use image::{Image, Outline, Seen, Window};
 pub use jstream_protocol::BlendMode;
 pub use model::{

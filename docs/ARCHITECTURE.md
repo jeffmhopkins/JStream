@@ -1626,7 +1626,13 @@ and procedural stars laid out about the direction of travel,
 which at warp streak away from it as the render thread's per-scene travel advances, and
 its layer is placed under every item, through no camera, so it sorts with nothing and
 has no view depth. The pass is skipped while the layer still holds the sky asked for, so a
-still camera pays for it once. Its
+still camera pays for it once. The same light can lay a ground
+([ADR-0308](adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)): one more full-canvas
+pass meets each pixel's ray with a level plane and shades a procedural surface there
+(grass, sand, water, rock, snow, a studio floor or a grid) with the scene's lights,
+shadow maps and sky, hazing into the horizon and fading out far away, into a layer placed
+over the sky and under every item, with no view depth either; it too is skipped while
+its layer holds the ground asked for, and water redraws each frame. Its
 model-to-clip map is composed in `f64` relative to the camera, so a far camera doesn't
 jitter, and the GPU's own near clip is ADR-0050's near plane. A scene filter that reads depth
 ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md), `depth_fog` first)

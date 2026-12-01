@@ -355,6 +355,8 @@ pub struct Compositor {
     model_behind: Option<(Image, u64)>,
     /// The sky backdrop's pipeline (ADR-0167), built the first time one draws.
     sky: Option<crate::sky::SkyRuntime>,
+    /// The ground's pipeline (ADR-0308), built the first time one draws.
+    ground: Option<crate::ground::GroundRuntime>,
     /// The reflection probes' resampling pipeline (ADR-0170 decision 3), built the first
     /// time a probe resamples.
     probe: Option<crate::probe::ProbeRuntime>,
@@ -2609,6 +2611,34 @@ impl Compositor {
         errors.close(runtime.draw(&self.gpu, &self.owner, sky, target, compact))
     }
 
+    /// Draws a 3D scene's ground into `target`, a [`Self::layer`] of the canvas size,
+    /// replacing every texel (ADR-0308): the level plane `y = ground.height_px` seen
+    /// through `ground.camera`, covered with `ground.surface`, lit by the scene's lights
+    /// and sky, and transparent where the plane isn't (above the horizon, or everywhere
+    /// with the camera below it). A scene then places the layer over its sky and under
+    /// its items.
+    ///
+    /// # Errors
+    /// [`RenderError::Invalid`] when `target` is not a layer this compositor made, or the
+    /// camera can't be seen on it.
+    pub fn draw_ground(
+        &mut self,
+        ground: &crate::GroundDraw<'_>,
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let errors = self.errors();
+        let runtime = self
+            .ground
+            .get_or_insert_with(|| crate::ground::GroundRuntime::new(&self.gpu));
+        errors.close(runtime.draw(&self.gpu, &self.owner, ground, target))
+    }
+
+    /// How many grounds [`Self::draw_ground`] drew.
+    #[cfg(test)]
+    pub(crate) fn ground_draws(&self) -> u64 {
+        self.ground.as_ref().map_or(0, |ground| ground.draws)
+    }
+
     /// Resamples a reflection probe's six `faces` into `target`, the panorama a surface
     /// inside its box reads (ADR-0170 decision 3), replacing every texel: an
     /// equirectangular panorama in the scene's axes, its centre along -z and up at its
@@ -3288,6 +3318,7 @@ impl Compositor {
             model_focus: ModelFocusRun::default(),
             model_behind: None,
             sky: None,
+            ground: None,
             probe: None,
             readback_wait: std::time::Duration::ZERO,
             timer: None,
