@@ -170,17 +170,24 @@ and calls this crate.
   `Compositor::draw_ground(ground, target)` draws a 3D scene's ground (`GroundDraw`: a
   `GroundSurface`, its height, pattern size, fade distance, tint and opacity, the time
   its water moves by, whether it hazes into a backdrop, and the scene's camera, lights,
-  shadow maps and `Environment`) into a canvas-sized layer, every texel written by one
+  shadow maps and `Environment`, and the scene mirrored in its plane with how strongly it
+  shows) into a canvas-sized layer, every texel written by one
   triangle (`ground.wgsl`). Each pixel's ray meets the plane `y = height_px`; where it
   doesn't, or the camera is below the plane, the texel is transparent. The surface is
   worked out from where on the plane the ray lands: value noise with its gradient, cells
   and lines, each octave faded to its average by the pixel's footprint, giving a colour,
   roughness, reflectance and a normal from the relief. It is shaded as `model.wgsl`
   shades a scene-lit surface (the lights packed by `SceneLighting`, the maps by
-  `shadow_view`, the sky by `environment_values`), then hazed toward the sky just above
+  `shadow_view`, the sky by `environment_values`). Where `GroundSurface::mirrors` (water,
+  studio, grid), the scene's items mirrored in the plane cover the sky it reflects
+  ([ADR-0312](../../docs/adr/0312-a-glossy-ground-mirrors-the-scene.md)): the
+  mirrored picture is read at the pixel's mirror pixel (`2 cx - x`, as `floor_reflection`
+  reads it), moved by the relief's tilt and spread over a five-tap disc by the roughness,
+  both shrinking with distance (`golden_ground_mirrors_the_scene_on_glossy_surfaces`). It
+  is then hazed toward the sky just above
   the horizon and faded out over the last part of the fade distance. As the sky's, a
-  layer that still holds the ground asked for (the same values, shadow maps and sky
-  picture) is left as it is; only water's values move with the time
+  layer that still holds the ground asked for (the same values, shadow maps, sky picture
+  and mirrored picture) is left as it is; only water's values move with the time
   (`golden_ground_a_still_ground_is_drawn_once`). The pipeline is made on the first
   draw. `ground_previews` (ignored) writes each surface to `target/ground-previews/`.
 - A **reflection probe's capture**
@@ -924,7 +931,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
-| Model pipelines (depth prepass, opaque and blended, each for the three `Cull`s), sampler, frame uniform (`FRAME_SLOTS` slots, one for each step of a batched shared pass), 1x1 stand-in textures | Compositor |
+| Model pipelines (depth prepass, opaque and blended, each for the three `Cull`s), samplers (one for each pair of a texture's wrap modes, base colour and detail, ADR-0305), frame uniform (`FRAME_SLOTS` slots, one for each step of a batched shared pass), 1x1 stand-in textures | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe` or by `warm_3d`, the pipeline from the device's shared ones (`pipelines.rs`); a uniform, six views and a bind group per resample |
@@ -1343,9 +1350,14 @@ or mesh's (`Primitive::names`), else the first with no `on` (`slot_of`), read ov
 own texture had (the material uniform's sixth `vec4`,
 `live_values`, `a_live_texture_spans_its_region`). `draw_model` samples each through a mip chain of the whole
 image (`Region::whole`, kept on the image like a 3D item's and rebuilt only when the
-image changed), bound with the material's own repeating anisotropic sampler (16× for the
-base colour; the normal, surface, occlusion and emissive maps are read through a second
-sampler at 4×, binding 7, [ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md)), and the
+image changed), bound with the material's own base-colour sampler. Each of a material's
+five textures is read through a sampler of its `TextureRef`'s wrap modes (repeat, clamp
+or mirror along each axis; a material with no base-colour texture of its own reads a live
+picture clamped; `WrapSamplers`, made once, and `material_entries`,
+[ADR-0305](../../docs/adr/0305-a-models-alpha-is-shown-as-its-material-says.md)): 16×
+anisotropic for the base colour at binding 1, and 4× for the surface, normal, occlusion
+and emissive maps at bindings 7 to 10
+([ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md)), and the
 material's uniform marks it a premultiplied linear picture (`card.y`), which the shader
 divides by its alpha before multiplying. The material bind groups that carry it are
 (`LiveSet`, one per material and slot some part takes) are kept on the `GpuModel` while

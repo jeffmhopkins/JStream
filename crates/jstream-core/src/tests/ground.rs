@@ -132,6 +132,58 @@ fn no_ground_draws_nothing_new() {
     assert_eq!(low, [0, 0, 0, 0xff], "the bottom is empty");
 }
 
+/// A glossy ground mirrors the scene's items (ADR-0312): with the red card
+/// stood back on a studio floor, the floor under the card turns red where it reflects
+/// it; at a `ground_reflection` of 0 it doesn't.
+#[test]
+fn a_glossy_ground_mirrors_the_items_above_it() {
+    let reddest = |reflection: f64| {
+        let (engine, control) = scene(json!({
+            "type": "environment",
+            "ground_surface": "studio",
+            "ground_reflection": reflection,
+        }));
+        // Stand the card back, so the ground in front of it shows its reflection.
+        let finite = |v: f32| Finite32::new(v).expect("finite");
+        let mut card = ItemGeometry::covering_canvas(1920, 1080).expect("a canvas");
+        card.center = Vec2 {
+            x: finite(960.0),
+            y: finite(880.0),
+        };
+        card.size.width = finite(600.0);
+        card.size.height = finite(400.0);
+        card.depth_px = finite(-1500.0);
+        card.fit_mode = FitMode::Stretch;
+        batch(
+            &control,
+            edits(vec![Edit::ItemSetGeometry {
+                scene_id: Some(SceneId::new("main")),
+                item_id: ItemId::new("card"),
+                geometry: card,
+            }]),
+        )
+        .expect("moved");
+        // The ground's reddest pixel down the middle, the card's own left out.
+        let mut most = 0i32;
+        for y in (560..1080).step_by(16) {
+            let p = pixel(&control, 960, y)?;
+            if p[0] < 250 || p[1] > 4 || p[2] > 4 {
+                most = most.max(i32::from(p[0]) - i32::from(p[2]));
+            }
+        }
+        drop(engine);
+        Some(most)
+    };
+    let Some(mirrored) = reddest(1.0) else {
+        return;
+    };
+    let plain = reddest(0.0).expect("drawn");
+    assert!(
+        mirrored > plain + 40,
+        "the floor reflects the red card: {mirrored} against {plain}"
+    );
+}
+
 /// Writes the program at each ground surface, in a lit scene with a sky backdrop, a
 /// shadowing sun and two models on the ground, to `target/ground-shots/<surface>.png`,
 /// for reviewing how they look. Not run by default: `cargo test -p jstream-core --lib
