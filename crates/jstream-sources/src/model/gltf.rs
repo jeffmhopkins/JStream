@@ -2326,8 +2326,18 @@ fn build_textures(
                         admitted.held = admitted.held.saturating_add(need);
                         drop(admitted);
                         ended.notify_all();
+                        // Gives `need` back when the build ends, and stops the others
+                        // unless it ends within the slack: a panic stops them too, so
+                        // none waits on bytes never given back.
+                        let mut release = Release {
+                            under_way: &under_way,
+                            ended: &ended,
+                            stop: &stop,
+                            need,
+                            past: true,
+                        };
                         let built = build(at);
-                        let past = match &built {
+                        release.past = match &built {
                             Ok(texture) => {
                                 total.fetch_add(texture.bytes(), Ordering::Relaxed)
                                     + texture.bytes()
@@ -2336,14 +2346,7 @@ fn build_textures(
                             Err(_) => true,
                         };
                         *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
-                        let mut admitted = lock();
-                        admitted.held = admitted.held.saturating_sub(need);
-                        if past {
-                            // Under the lock, so no waiting thread misses it.
-                            stop.store(true, Ordering::Relaxed);
-                        }
-                        drop(admitted);
-                        ended.notify_all();
+                        drop(release);
                     }
                 });
             }
@@ -2378,6 +2381,34 @@ struct Admitted {
     turn: usize,
     /// The bytes the decodes under way are counted at.
     held: u64,
+}
+
+/// A decode under way in [`build_textures`]: dropped as its build ends, or unwinds, it
+/// gives back the bytes it was counted at and wakes the threads waiting on them.
+struct Release<'a> {
+    under_way: &'a Mutex<Admitted>,
+    ended: &'a Condvar,
+    stop: &'a AtomicBool,
+    need: u64,
+    /// Whether no thread should start another decode: the build failed, took the
+    /// textures past the slack, or never finished.
+    past: bool,
+}
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        let mut admitted = self
+            .under_way
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        admitted.held = admitted.held.saturating_sub(self.need);
+        if self.past {
+            // Under the lock, so no waiting thread misses it.
+            self.stop.store(true, Ordering::Relaxed);
+        }
+        drop(admitted);
+        self.ended.notify_all();
+    }
 }
 
 /// What a material reads a texture as: its colour space and how it is compressed.

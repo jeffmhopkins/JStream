@@ -886,6 +886,42 @@ fn decodes_at_once_hold_no_more_than_the_memory_limit() {
     assert_eq!(same.textures(), model.textures());
 }
 
+/// Panics decoding an image whose first byte is 0, after a wait so others are under
+/// way; any other decodes as [`Wide`] does. Every header says 16384 texels square.
+struct Panicking;
+
+impl Resources for Panicking {
+    fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
+        Err(LoadError(format!("no file {uri}")))
+    }
+
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert_ne!(bytes.first(), Some(&0), "a decoder bug");
+        Wide.decode(bytes, name)
+    }
+
+    fn size(&self, _: &[u8]) -> Option<(u32, u32)> {
+        Some((16384, 16384))
+    }
+}
+
+/// A decoder that panics unwinds the load, as before decodes were counted, rather than
+/// leaving the others waiting for memory it never gives back.
+#[test]
+fn a_decoder_panic_unwinds_rather_than_hangs() {
+    let file = textured(&[[9, 9, 9, 9], [0, 0, 0, 0], [9, 9, 9, 9], [9, 9, 9, 9]]);
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let loaded = std::panic::catch_unwind(|| load(&file, &mut Panicking).map(|_| ()));
+        done.send(loaded.is_err()).expect("the test waits");
+    });
+    let panicked = ended
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the load ends");
+    assert!(panicked, "the panic reaches the caller");
+}
+
 /// Past the slack the memory limit leaves textures while they are read, the file is
 /// refused at the texture that takes them past it, as when built one after another.
 #[test]
