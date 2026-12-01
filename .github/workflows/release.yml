@@ -208,7 +208,7 @@ jobs:
   # (`0.1.0~beta.1`). Both are renamed after the tag, as the zip is.
   linux:
     needs: ui
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # the oldest Ubuntu the packages support: its glibc is their floor (#1958)
     timeout-minutes: 120
     env:
       LINUXDEPLOY_VERSION: 1-alpha-20251107-1
