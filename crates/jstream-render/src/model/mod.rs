@@ -5474,7 +5474,7 @@ pub(crate) fn shadow_view(
 /// linear light times its intensity, its turn, how its picture stores alpha (-1 for
 /// none), whether the scene has an ambient light, and the camera's axes, which take the
 /// viewing frame back to the scene's space.
-fn environment_values(
+pub(crate) fn environment_values(
     environment: &Environment<'_>,
     image: Option<&Image>,
     lighting: &SceneLighting,
