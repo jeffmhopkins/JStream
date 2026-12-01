@@ -600,61 +600,103 @@ fn shadow_texel(s: u32, px: vec2<i32>) -> f32 {
     return textureLoad(shadow1, px, 0).r;
 }
 
+// How lit the point at `at` (in map pixels, texel centres at .5) in map `s` is, 0 to 1:
+// the four texels around it each compared with the point's `inverse_w` (by a small
+// bias), blended by where `at` lies between them. So a shadow's edge is a ramp across
+// a texel, not a step, and a tap moving across the map changes its answer smoothly.
+fn shadow_tap(s: u32, at: vec2<f32>, inverse_w: f32) -> f32 {
+    let p = at - vec2<f32>(0.5);
+    let base = floor(p);
+    let f = p - base;
+    let b = vec2<i32>(base);
+    let stored = vec4<f32>(
+        shadow_texel(s, b),
+        shadow_texel(s, b + vec2<i32>(1, 0)),
+        shadow_texel(s, b + vec2<i32>(0, 1)),
+        shadow_texel(s, b + vec2<i32>(1, 1)),
+    );
+    let lit = select(vec4<f32>(0.0), vec4<f32>(1.0), stored <= vec4<f32>(inverse_w * 1.002));
+    return mix(mix(lit.x, lit.y, f.x), mix(lit.z, lit.w, f.x), f.y);
+}
+
+// Map `s`'s view of the point at `seen`, with the surface normal `n`: the point pushed
+// off the surface by a map pixel's size there and projected into the light's view, as
+// its place on the map (xy, in map pixels) and its 1 / w there (z). w is 0 where the map
+// can't see it: behind the light's view, or without a focal length.
+fn map_point(s: u32, seen: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    let sh = frame.shadows[s];
+    let focal = sh.right.w;
+    let d0 = dot(seen - sh.at.xyz, sh.forward.xyz);
+    if d0 <= 0.0 || focal <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let p = seen + n * (1.5 * d0 / focal);
+    let rel = p - sh.at.xyz;
+    let d = dot(rel, sh.forward.xyz);
+    if d <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let at = vec2<f32>(dot(rel, sh.right.xyz), dot(rel, sh.down.xyz)) * focal / d
+        + vec2<f32>(sh.down.w);
+    return vec4<f32>(at, focal / d, 1.0);
+}
+
+// Whether map `s` holds the whole disc around `at`.
+fn map_covers(s: u32, at: vec2<f32>) -> bool {
+    var size: vec2<u32>;
+    if s == 0u {
+        size = textureDimensions(shadow0);
+    } else {
+        size = textureDimensions(shadow1);
+    }
+    let reach = frame.shadows[s].forward.w + 1.0;
+    return all(at >= vec2<f32>(reach)) && all(at <= vec2<f32>(size) - vec2<f32>(reach));
+}
+
+// How lit `point` (map_point's) is in map `s`: 12 filtered taps over its disc, rotated
+// by `spin`. Every tap is read: a shortcut that trusted the disc's middle and rim
+// missed shadows smaller than the disc inside it, and left blotches where it switched
+// between the two answers.
+fn map_disc(s: u32, point: vec4<f32>, spin: f32) -> f32 {
+    if point.w < 0.5 {
+        return 1.0;
+    }
+    let radius = frame.shadows[s].forward.w;
+    var lit = 0.0;
+    for (var k = 0u; k < 12u; k++) {
+        let r = sqrt((f32(k) + 0.5) / 12.0) * radius;
+        let angle = f32(k) * 2.3999632 + spin;
+        lit += shadow_tap(s, point.xy + vec2<f32>(cos(angle), sin(angle)) * r, point.z);
+    }
+    return lit / 12.0;
+}
+
 // How much of light slot `light` reaches `seen`, with the surface normal `n`
-// (ADR-0151 decision 3): 1 for a light that casts no shadow. The point is pushed off
-// the surface by a map pixel's size there, projected into the light's view, and
-// compared with the map over a disc of 12 samples rotated per pixel: a sample is lit
-// when nothing nearer to the light than the point (by a small bias) is stored there.
-// Where the disc's middle and four points of its rim agree, they answer for the disc.
+// (ADR-0151 decision 3, ADR-0294, ADR-0295): 1 for a light that casts no shadow. A
+// light may have two maps, the first sharper over the part of the scene near the
+// camera: the first whose map holds the fragment's whole disc answers, and otherwise
+// the light's last map does, where outside it is lit.
 fn visibility(light: u32, seen: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
+    let spin = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))))
+        * 6.2831853;
+    var last = MAX_SHADOWS;
+    var last_point = vec4<f32>(0.0);
     for (var s = 0u; s < MAX_SHADOWS; s++) {
         let sh = frame.shadows[s];
         if sh.at.w < 0.0 || u32(sh.at.w) != light {
             continue;
         }
-        let focal = sh.right.w;
-        let d0 = dot(seen - sh.at.xyz, sh.forward.xyz);
-        if d0 <= 0.0 || focal <= 0.0 {
-            return 1.0;
+        let point = map_point(s, seen, n);
+        if point.w > 0.5 && map_covers(s, point.xy) {
+            return map_disc(s, point, spin);
         }
-        let p = seen + n * (1.5 * d0 / focal);
-        let rel = p - sh.at.xyz;
-        let d = dot(rel, sh.forward.xyz);
-        if d <= 0.0 {
-            return 1.0;
-        }
-        let at = vec2<f32>(dot(rel, sh.right.xyz), dot(rel, sh.down.xyz)) * focal / d
-            + vec2<f32>(sh.down.w);
-        let inverse_w = focal / d;
-        let spin = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))))
-            * 6.2831853;
-        // Five samples first, the middle and four on the rim: where they agree the point
-        // is far from a shadow's edge, and the other samples would say the same.
-        var first = 0.0;
-        for (var k = 0u; k < 5u; k++) {
-            let angle = f32(k) * 1.5707963 + spin;
-            let r = select(sh.forward.w, 0.0, k == 4u);
-            let tap = at + vec2<f32>(cos(angle), sin(angle)) * r;
-            if shadow_texel(s, vec2<i32>(floor(tap))) <= inverse_w * 1.002 {
-                first += 1.0;
-            }
-        }
-        if first == 0.0 || first == 5.0 {
-            return first / 5.0;
-        }
-        var lit = 0.0;
-        for (var k = 0u; k < 12u; k++) {
-            let r = sqrt((f32(k) + 0.5) / 12.0) * sh.forward.w;
-            let angle = f32(k) * 2.3999632 + spin;
-            let tap = at + vec2<f32>(cos(angle), sin(angle)) * r;
-            let stored = shadow_texel(s, vec2<i32>(floor(tap)));
-            if stored <= inverse_w * 1.002 {
-                lit += 1.0;
-            }
-        }
-        return lit / 12.0;
+        last = s;
+        last_point = point;
     }
-    return 1.0;
+    if last == MAX_SHADOWS {
+        return 1.0;
+    }
+    return map_disc(last, last_point, spin);
 }
 
 // Karis's analytic fit of the split-sum environment BRDF.

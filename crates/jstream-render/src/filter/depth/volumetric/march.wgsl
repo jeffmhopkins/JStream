@@ -100,6 +100,20 @@ fn seen_by_map(s: u32, q: vec3<f32>, size: vec2<i32>) -> f32 {
     return select(0.0, 1.0, stored <= focal / d * 1.002);
 }
 
+// Whether map `s`, of `size`, holds `q` in front of its light.
+fn on_map(s: u32, q: vec3<f32>, size: vec2<i32>) -> bool {
+    let sh = p.shadows[s];
+    let focal = sh.right.w;
+    let rel = q - sh.at.xyz;
+    let d = dot(rel, sh.forward.xyz);
+    if d <= 0.0 || focal <= 0.0 {
+        return false;
+    }
+    let at = vec2<f32>(dot(rel, sh.right.xyz), dot(rel, sh.down.xyz)) * focal / d
+        + vec2<f32>(sh.down.w);
+    return all(at >= vec2<f32>(0.0)) && all(at < vec2<f32>(size));
+}
+
 // Whether map `s` shadows light slot `light`.
 fn shadows_light(s: u32, light: u32) -> bool {
     let w = p.shadows[s].at.w;
@@ -116,6 +130,11 @@ fn shadows_light(s: u32, light: u32) -> bool {
 // the sizes are read once before the march, and the MAX_SHADOWS (2) maps are tried one
 // by one.
 fn reaches(light: u32, q: vec3<f32>, sizes: vec4<i32>) -> f32 {
+    // A light with two maps reads the first, its sharper near map (ADR-0295), where it
+    // holds `q`, and the second elsewhere.
+    if shadows_light(0u, light) && shadows_light(1u, light) && !on_map(0u, q, sizes.xy) {
+        return seen_by_map(1u, q, sizes.zw);
+    }
     if shadows_light(0u, light) {
         return seen_by_map(0u, q, sizes.xy);
     }

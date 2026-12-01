@@ -9690,7 +9690,12 @@ fn draw_shadows(
     };
     let canvas = shot.canvas()?;
     let side = jstream_render::SHADOW_MAP_PX;
-    let keys: Vec<GpuKey> = (0..shadowed.len().min(max))
+    // A lone shadowed directional light takes the spare map for the part of the scene
+    // near the camera (ADR-0295).
+    let near = matches!(shadowed, [(light, _)] if lights
+        .get(*light)
+        .is_some_and(|light| light.kind == jstream_render::LightKind::Directional));
+    let keys: Vec<GpuKey> = (0..(shadowed.len() + usize::from(near)).min(max))
         .map(|slot| GpuKey::ShadowMap(scene_id.clone(), slot as u8))
         .collect();
     for key in &keys {
@@ -9729,13 +9734,27 @@ fn draw_shadows(
     })?;
     let mut drawn = Vec::with_capacity(keys.len());
     let mut cast = Vec::with_capacity(items.len());
-    for (key, &(light, softness)) in keys.iter().zip(shadowed) {
-        let Some(from) = lights
-            .get(light)
-            .and_then(|light| light_camera(light, bounds))
-        else {
-            continue;
-        };
+    // Each map's light, softness and view: the near map first, so a receiver it covers
+    // reads it before the light's map of the whole scene.
+    let mut views: Vec<(usize, f32, SceneCamera)> = shadowed
+        .iter()
+        .take(max)
+        .filter_map(|&(light, softness)| {
+            let from = lights
+                .get(light)
+                .and_then(|light| light_camera(light, bounds))?;
+            Some((light, softness, from))
+        })
+        .collect();
+    if near && let [(light, softness, _)] = views[..] {
+        let fitted = lights.get(light).and_then(|scene_light| {
+            near_light_camera(scene_light, bounds, (camera, shot.canvas), softness)
+        });
+        if let Some((from, near_softness)) = fitted {
+            views.insert(0, (light, near_softness, from));
+        }
+    }
+    for (key, (light, softness, from)) in keys.iter().zip(views) {
         let Some(target) = cache.get(key) else {
             continue;
         };
@@ -10213,8 +10232,7 @@ fn light_camera(
         jstream_render::LightKind::Directional => {
             let (centre, radius) = bounds?;
             // Half of 30°: the sphere fits the view with a margin.
-            let half = 14f64.to_radians();
-            let distance = radius / half.sin() + radius;
+            let distance = whole_map_distance(radius);
             (
                 [0, 1, 2].map(|i| centre[i] - aim[i] * distance),
                 centre,
@@ -10236,6 +10254,123 @@ fn light_camera(
         fixed_aperture: false,
     };
     camera.validate().ok().map(|()| camera)
+}
+
+/// Of a light's map of the whole scene, how far the caster sphere's middle is from the
+/// light, in radii: the sphere then fills a little under 30° of its view.
+fn whole_map_distance(radius: f64) -> f64 {
+    radius / 14f64.to_radians().sin() + radius
+}
+
+/// How deep a slice of the camera's view, as a part of the casters' radius, a lone
+/// directional light's near map covers (ADR-0295).
+const NEAR_SHARE: f64 = 0.25;
+
+/// The view a lone shadowed directional `light` draws its near map through (ADR-0295),
+/// and the softness that keeps its shadows' edges as wide in the scene as the whole map's
+/// `softness` makes them: a narrow view along its aim fitted to the sphere around the
+/// first [`NEAR_SHARE`] of the casters' radius `bounds` in front of `camera`, from the
+/// whole map's own eye, so the two maps cast each shadow from the same point and put it
+/// in the same place. Its middle is turned to whole steps of its texel, so a camera that
+/// moves a little moves the map's texels by whole texels, or not at all, and a still
+/// camera keeps its map. `None` where that sphere is not much smaller than the
+/// casters', misses them, or a view can't be made.
+fn near_light_camera(
+    light: &jstream_render::SceneLight,
+    bounds: Option<([f64; 3], f64)>,
+    (camera, canvas): (SceneCamera, jstream_protocol::Canvas),
+    softness: f32,
+) -> Option<(SceneCamera, f32)> {
+    let (centre, radius) = bounds?;
+    let length = light.aim.iter().map(|c| c * c).sum::<f64>().sqrt();
+    if !(length.is_finite() && length > 0.0) {
+        return None;
+    }
+    let aim = light.aim.map(|c| c / length);
+    let view = camera.view(canvas).ok()?;
+    let at = view.position();
+    let [_, _, forward] = view.axes();
+    let focal = f64::from(view.focal_px());
+    let [px, py] = view.principal().map(f64::from);
+    let (w, h) = (f64::from(canvas.width), f64::from(canvas.height));
+    // The tangents of the view's widest half-angles across and down.
+    let tx = px.max(w - px) / focal;
+    let ty = py.max(h - py) / focal;
+    let spread = tx * tx + ty * ty;
+    // The sphere around the pyramid from the eye to the slice's far rectangle: its middle
+    // is as far from the eye as from the rectangle's corners, or, past the rectangle,
+    // the rectangle's own circle.
+    let deep = radius * NEAR_SHARE;
+    let along = deep * (1.0 + spread) * 0.5;
+    let (along, reach) = if along <= deep {
+        (along, along)
+    } else {
+        (deep, deep * spread.sqrt())
+    };
+    let middle: [f64; 3] = [0, 1, 2].map(|i| at[i] + forward[i] * along);
+    let apart = (0..3)
+        .map(|i| (middle[i] - centre[i]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    if !(reach.is_finite() && reach > 0.0) || reach > radius * 0.6 || apart > radius + reach {
+        return None;
+    }
+    // From the whole map's own eye, so both maps cast every shadow from the same point
+    // and agree on where it falls; only narrower, toward the slice.
+    let eye: [f64; 3] = [0, 1, 2].map(|i| centre[i] - aim[i] * whole_map_distance(radius));
+    let to = [0, 1, 2].map(|i| middle[i] - eye[i]);
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let ahead_by = dot(to, aim);
+    if ahead_by <= reach {
+        return None;
+    }
+    // Quantised so a small move of the camera keeps the view, and with it the map.
+    let step = reach * 0.25;
+    let distance = (dot(to, to).sqrt() / step).ceil() * step;
+    let half = (reach / distance).asin() * 1.1;
+    let fov = (2.0 * half.to_degrees()).clamp(
+        f64::from(jstream_protocol::MIN_FOV_DEG),
+        f64::from(jstream_protocol::MAX_FOV_DEG),
+    );
+    let side = f64::from(jstream_render::SHADOW_MAP_PX);
+    let texel = 2.0 * distance * (fov.to_radians() * 0.5).tan() / side;
+    let camera_to = |target: [f64; 3]| {
+        let vec3 = |p: [f64; 3]| jstream_protocol::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+        let camera = SceneCamera {
+            position: vec3(eye)?,
+            target: vec3(target)?,
+            fov_deg: jstream_protocol::Finite32::new(fov as f32)?,
+            roll_deg: jstream_protocol::Finite32::ZERO,
+            depth_sort: false,
+            focus_px: None,
+            blur_px: jstream_protocol::Finite32::ZERO,
+            autofocus: false,
+            fixed_aperture: false,
+        };
+        camera.validate().ok().map(|()| camera)
+    };
+    // The whole map's axes, across and down its picture: the slice's middle, seen from
+    // the eye, is moved to whole steps of this map's texel there, so a camera that moves
+    // a little turns the view by whole texels, or not at all.
+    let map_canvas = jstream_protocol::Canvas {
+        width: jstream_render::SHADOW_MAP_PX,
+        height: jstream_render::SHADOW_MAP_PX,
+    };
+    let [right, down, _] = camera_to(centre)?.view(map_canvas).ok()?.axes();
+    let snap = |v: f64| (v / texel).round() * texel;
+    let (x, y) = (
+        snap(dot(to, right) / ahead_by * distance),
+        snap(dot(to, down) / ahead_by * distance),
+    );
+    let snapped: [f64; 3] =
+        [0, 1, 2].map(|i| eye[i] + aim[i] * distance + right[i] * x + down[i] * y);
+    let from = camera_to(snapped)?;
+    // The whole map's texel there, in the same units, and the disc its softness makes,
+    // in this map's texels, up to the widest a disc reads (`shadow_view`'s 12).
+    let whole = 2.0 * distance * 15f64.to_radians().tan() / side;
+    let disc = (0.75 + 11.25 * f64::from(softness.clamp(0.0, 1.0))) * whole / texel;
+    let near_softness = ((disc.min(12.0) - 0.75) / 11.25).clamp(0.0, 1.0) as f32;
+    Some((from, near_softness))
 }
 
 /// The lights scene `id` places at `at`, in its stacking order (ADR-0143 decision 2):
@@ -16012,5 +16147,128 @@ mod scene_model_tests {
             surfacing(&[("a", false)], true).shares_focused(false),
             "it writes the surface buffer"
         );
+    }
+}
+
+#[cfg(test)]
+mod near_shadow_tests {
+    use super::{near_light_camera, whole_map_distance};
+    use jstream_protocol::{Canvas, Finite32, SceneCamera, Vec3};
+
+    const CANVAS: Canvas = Canvas {
+        width: 1920,
+        height: 1080,
+    };
+
+    fn sun() -> jstream_render::SceneLight {
+        jstream_render::SceneLight {
+            kind: jstream_render::LightKind::Directional,
+            position: [0.0; 3],
+            aim: [0.3, 0.8, -0.5],
+            color: jstream_render::Color::rgb(1.0, 1.0, 1.0),
+            intensity: 2.0,
+            range_px: 0.0,
+            cone_deg: 45.0,
+            softness: 0.35,
+        }
+    }
+
+    fn camera(at: [f32; 3], target: [f32; 3]) -> SceneCamera {
+        SceneCamera {
+            position: Vec3::new(at[0], at[1], at[2]).expect("finite"),
+            target: Vec3::new(target[0], target[1], target[2]).expect("finite"),
+            fov_deg: Finite32::new(54.0).expect("finite"),
+            roll_deg: Finite32::ZERO,
+            depth_sort: false,
+            focus_px: None,
+            blur_px: Finite32::ZERO,
+            autofocus: false,
+            fixed_aperture: false,
+        }
+    }
+
+    // A map's texel across, at its target, in scene pixels.
+    fn texel(view: SceneCamera) -> f64 {
+        let at = view.position;
+        let to = view.target;
+        let distance = f64::from(
+            ((at.x.get() - to.x.get()).powi(2)
+                + (at.y.get() - to.y.get()).powi(2)
+                + (at.z.get() - to.z.get()).powi(2))
+            .sqrt(),
+        );
+        2.0 * distance * (f64::from(view.fov_deg.get()).to_radians() * 0.5).tan()
+            / f64::from(jstream_render::SHADOW_MAP_PX)
+    }
+
+    /// ADR-0295: a camera close inside a large scene gets a near map several times
+    /// sharper than the whole map, with shadows' edges kept as wide in the scene.
+    #[test]
+    fn a_camera_inside_a_large_scene_gets_a_much_sharper_near_map() {
+        let radius = 2500.0;
+        let bounds = Some(([960.0, 540.0, 0.0], radius));
+        let close = camera([960.0, 300.0, -200.0], [960.0, 790.0, -600.0]);
+        let (near, softness) =
+            near_light_camera(&sun(), bounds, (close, CANVAS), 0.35).expect("a near map");
+        let whole = 2.0 * whole_map_distance(radius) * 15f64.to_radians().tan()
+            / f64::from(jstream_render::SHADOW_MAP_PX);
+        assert!(texel(near) * 3.0 < whole, "{} against {whole}", texel(near));
+        assert!(
+            softness > 0.35,
+            "its disc covers more of its texels: {softness}"
+        );
+    }
+
+    /// The near map looks from the whole map's eye, so both maps cast a shadow from the
+    /// same point and put it in the same place.
+    #[test]
+    fn the_near_map_casts_from_the_whole_maps_eye() {
+        let bounds = Some(([960.0, 540.0, 0.0], 2500.0));
+        let close = camera([960.0, 300.0, -200.0], [960.0, 790.0, -600.0]);
+        let (near, _) =
+            near_light_camera(&sun(), bounds, (close, CANVAS), 0.35).expect("a near map");
+        let whole = super::light_camera(&sun(), bounds).expect("a whole map");
+        let gap = (near.position.x.get() - whole.position.x.get()).abs()
+            + (near.position.y.get() - whole.position.y.get()).abs()
+            + (near.position.z.get() - whole.position.z.get()).abs();
+        assert!(gap < 0.01, "{gap}");
+    }
+
+    /// A camera that moves less than a near map's texel keeps the same view, so its map
+    /// is kept and its shadows don't crawl.
+    #[test]
+    fn a_tiny_camera_move_keeps_the_near_map() {
+        let bounds = Some(([960.0, 540.0, 0.0], 2500.0));
+        let at = |dx: f32| {
+            near_light_camera(
+                &sun(),
+                bounds,
+                (
+                    camera([960.0 + dx, 300.0, -200.0], [960.0 + dx, 790.0, -600.0]),
+                    CANVAS,
+                ),
+                0.35,
+            )
+            .expect("a near map")
+            .0
+        };
+        let still = at(0.0);
+        assert!(
+            (1..20).any(|i| at(i as f32 * 0.01) == still),
+            "some sub-texel moves keep the view"
+        );
+        assert_ne!(at(200.0), still, "a real move moves it");
+    }
+
+    /// No near map where it wouldn't help: a scene small enough that the slice is
+    /// most of it, or a camera looking away from the casters from far outside them.
+    #[test]
+    fn no_near_map_where_it_would_not_be_sharper() {
+        let small = Some(([960.0, 540.0, 0.0], 200.0));
+        let close = camera([960.0, 300.0, -200.0], [960.0, 790.0, -600.0]);
+        assert!(near_light_camera(&sun(), small, (close, CANVAS), 0.35).is_none());
+        let large = Some(([960.0, 540.0, 0.0], 2500.0));
+        let away = camera([960.0, 540.0, 20000.0], [960.0, 540.0, 30000.0]);
+        assert!(near_light_camera(&sun(), large, (away, CANVAS), 0.35).is_none());
     }
 }

@@ -7382,17 +7382,19 @@ mod tests {
             (pixels, chains.shadow_draws.get())
         };
         let still = shadow_wall(0.0);
-        let (first, draws) = frame(&still, &card(4), &mut chains);
-        assert_eq!(draws, 1, "the map is drawn");
+        // The light's maps: its map of the whole scene, and its near map where the
+        // camera sees a part of the scene much smaller than the casters (ADR-0295).
+        let (first, maps) = frame(&still, &card(4), &mut chains);
+        assert_eq!(maps, 2, "the light's two maps are drawn");
         let (again, draws) = frame(&still, &card(4), &mut chains);
-        assert_eq!(draws, 1, "nothing changed: the map is kept");
-        assert_eq!(again, first, "and shows the same shadow");
+        assert_eq!(draws, maps, "nothing changed: the maps are kept");
+        assert_eq!(again, first, "and show the same shadow");
         let (_, draws) = frame(&still, &card(5), &mut chains);
-        assert_eq!(draws, 2, "the card shows a new picture");
+        assert_eq!(draws, 2 * maps, "the card shows a new picture");
         let (_, draws) = frame(&still, &card(5), &mut chains);
-        assert_eq!(draws, 2, "which is then kept");
+        assert_eq!(draws, 2 * maps, "which is then kept");
         let (moved, draws) = frame(&shadow_wall(20.0), &card(5), &mut chains);
-        assert_eq!(draws, 3, "the card moved");
+        assert_eq!(draws, 3 * maps, "the card moved");
         assert_ne!(moved, first, "and its shadow with it");
     }
 
@@ -7620,17 +7622,18 @@ mod tests {
         let darkest = |pixels: &[[u8; 4]]| pixels.iter().map(|&p| luma(p)).min().unwrap_or(0);
         // The maps are drawn before the card's chain runs, so they show the picture
         // the filter drew the frame before: nothing yet in the first frame.
-        let (unshadowed, draws) = frame(&solid, &mut chains);
-        assert_eq!(draws, 1);
+        // As many maps a frame as the light has (ADR-0295).
+        let (unshadowed, maps) = frame(&solid, &mut chains);
+        assert_eq!(maps, 2, "the light's two maps are drawn");
         let (shadowed, draws) = frame(&solid, &mut chains);
-        assert_eq!(draws, 2, "the filter has drawn the card since");
+        assert_eq!(draws, 2 * maps, "the filter has drawn the card since");
         assert!(
             darkest(&shadowed) + 100 < darkest(&unshadowed),
             "the card casts a shadow: {shadowed:?} after {unshadowed:?}"
         );
         frame(&clear, &mut chains);
         let (lit, draws) = frame(&clear, &mut chains);
-        assert_eq!(draws, 4, "the filter drew a new picture");
+        assert_eq!(draws, 4 * maps, "the filter drew a new picture");
         assert_eq!(lit, unshadowed, "a card that shows nothing casts none");
     }
 
