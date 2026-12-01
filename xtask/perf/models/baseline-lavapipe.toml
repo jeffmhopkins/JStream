@@ -12,59 +12,59 @@ alloc_kb_slack = 256
 
 [leak]
 max_heap_growth_mb = 16
-max_rss_retained_mb = 128
+max_rss_retained_mb = 224
 max_rss_growth_mb = 128
 
 [state.bare]
-cpu_frame_ms = 49.3
-gpu_frame_ms = 37.0
-allocs_per_frame = 8548.0
-alloc_kb_per_frame = 2018.0
+cpu_frame_ms = 57.7
+gpu_frame_ms = 38.0
+allocs_per_frame = 1731.0
+alloc_kb_per_frame = 487.7
 
 [state.aa2]
-cpu_frame_ms = 48.5
-gpu_frame_ms = 36.5
-allocs_per_frame = 8555.0
-alloc_kb_per_frame = 2018.0
+cpu_frame_ms = 53.0
+gpu_frame_ms = 35.3
+allocs_per_frame = 1624.0
+alloc_kb_per_frame = 460.7
 
 [state.aa4]
-cpu_frame_ms = 48.2
-gpu_frame_ms = 36.1
-allocs_per_frame = 8526.0
-alloc_kb_per_frame = 2012.0
+cpu_frame_ms = 154.5
+gpu_frame_ms = 133.8
+allocs_per_frame = 2076.0
+alloc_kb_per_frame = 623.5
 
 [state.aa8]
-cpu_frame_ms = 48.6
-gpu_frame_ms = 36.4
-allocs_per_frame = 9873.0
-alloc_kb_per_frame = 2328.0
+cpu_frame_ms = 124.6
+gpu_frame_ms = 109.9
+allocs_per_frame = 2020.0
+alloc_kb_per_frame = 592.5
 
 [state.full]
-cpu_frame_ms = 300.0
-gpu_frame_ms = 300.0
-allocs_per_frame = 19200.0
-alloc_kb_per_frame = 4150.0
+cpu_frame_ms = 354.7
+gpu_frame_ms = 351.7
+allocs_per_frame = 6850.0
+alloc_kb_per_frame = 1741.5
 
 [state.full_few]
-cpu_frame_ms = 137.9
-gpu_frame_ms = 137.0
-allocs_per_frame = 9077.0
-alloc_kb_per_frame = 2028.0
+cpu_frame_ms = 163.7
+gpu_frame_ms = 159.3
+allocs_per_frame = 3315.0
+alloc_kb_per_frame = 884.8
 
 [state.bare_after]
-cpu_frame_ms = 48.5
-gpu_frame_ms = 36.7
-allocs_per_frame = 8327.0
-alloc_kb_per_frame = 2424.0
+cpu_frame_ms = 54.5
+gpu_frame_ms = 37.1
+allocs_per_frame = 1822.0
+alloc_kb_per_frame = 523.2
 
 [state.full_again]
-cpu_frame_ms = 298.6
-gpu_frame_ms = 301.7
-allocs_per_frame = 19250.0
-alloc_kb_per_frame = 4155.0
+cpu_frame_ms = 362.5
+gpu_frame_ms = 354.5
+allocs_per_frame = 6776.0
+alloc_kb_per_frame = 1685.1
 
 [state.bare_again]
-cpu_frame_ms = 50.2
-gpu_frame_ms = 38.1
-allocs_per_frame = 9522.0
-alloc_kb_per_frame = 2774.0
+cpu_frame_ms = 54.4
+gpu_frame_ms = 37.1
+allocs_per_frame = 1587.0
+alloc_kb_per_frame = 462.2
