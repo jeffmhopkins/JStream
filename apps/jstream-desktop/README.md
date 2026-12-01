@@ -78,8 +78,14 @@ Contents (the window runs on Windows, on WebView2, on macOS, on WKWebView
   the JTunnel setting as it was at start with `setJtunnel`, which saves it, the PTZ
   controller setting with `setPtz`, the PTZ camera list with `setPtzCameras`,
   `saveScreenshot`, `openSaved` and `showSaved`, the screenshot commands,
-  `setZoom`, which zooms the window for the UI scale, and `drop_script`, the event that
-  tells the page about files dragged onto the window.
+  `setZoom`, which zooms the window for the UI scale, `answerClose`, which answers a close
+  held over unsaved changes, `drop_script`, the event that tells the page about files
+  dragged onto the window, and `close_script`, the one that asks it about such a close.
+- **Close guard** (`closing.rs`,
+  [ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)): holds the
+  main window's close while the project has unsaved changes, and takes the page's
+  answer (`answer_close`: close, discard or cancel); a second close while the page is
+  asked goes ahead.
 - **The person's folders** (`folders.rs`, `screenshots.rs`;
   [ADR-0163](../../docs/adr/0163-projects-and-screenshots-in-the-persons-folders.md)):
   the default project in `Documents\JStream`, which `host::startup_project` moves the
@@ -242,8 +248,11 @@ folder, and its log `logs\cef.log`.
   project's path the first time it starts, with its stream keys and its place in the
   recent list, and keeps the old file as `collection.json.moved`
   (`host::startup_project`, `Engine::move_collection_file`). New project… and Save
-  project as… start beside the open project, so in Documents too. It is saved on every change, so the next start opens
-  where the last one stopped. A client switches projects with `collection.open`,
+  project as… start beside the open project, so in Documents too. It is written only
+  when the person saves it (File › Save project, Ctrl+S,
+  [ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)); until then
+  the engine keeps the changes in `recovery` in the data folder, and a start after a
+  crash restores them, unsaved. A client switches projects with `collection.open`,
   `collection.new` and `collection.save_as`
   ([ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)); the publish opener
   reads a stream key under the open project's name for it (`Engine::stream_key_name`).
@@ -662,7 +671,13 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "docs/adr/0066-portable-windows-
   on `about:blank` as a window handed back to `window.open` must, placed and sized as
   the page asked, and full screen when it asked for that (`&full=1`). Closing the main
   window quits the app and closes every projector with it, so a projector left open
-  can't keep the app running with no way back to its controls. A link to one of
+  can't keep the app running with no way back to its controls. While the open project
+  has unsaved changes, the close is held and the page asks Save, Don't save or Cancel
+  (`closing.rs`, `bootstrap::close_script`, the `answer_close` command,
+  [ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)); Don't
+  save drops the engine's recovery file so the next start doesn't bring the changes
+  back, and a second close while the page is asked goes ahead, keeping them for the
+  next start. A link to one of
   the project's own pages on GitHub (`links.rs`: the repository's URL from the
   workspace's `repository`, or a path, query or fragment under it written only with
   ASCII letters, digits and `/ # ? . _ = & -`, as the UI's Help menu, Check for updates

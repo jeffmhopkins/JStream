@@ -238,7 +238,9 @@ Contents:
   ([ADR-0084](../../docs/adr/0084-ui-settings-kept-by-the-server.md)), and
   `paths::EFFECTS_DIR` the folder of WGSL effect packs both watch.
   `paths::RECENT_COLLECTIONS_FILE` names the file that keeps the projects opened most
-  recently ([ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)), and
+  recently ([ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)),
+  `paths::RECOVERY_DIR` the folder that keeps a project's unsaved changes until it is
+  saved ([ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)), and
   `paths::WARM_SCENES_FILE` the one that keeps the warm budget, which both hosts name
   (ADR-0117 §7), and `paths::RENDERING_FILE` the one that keeps the 3D rendering
   switches, which both hosts name too

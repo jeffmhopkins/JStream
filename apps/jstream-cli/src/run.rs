@@ -744,8 +744,17 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
                 }
             }
         }
-        QueryResult::CollectionInfo { path, recent } => {
-            writeln!(out, "{path}")?;
+        QueryResult::CollectionInfo {
+            path,
+            recent,
+            unsaved,
+            recovered,
+        } => {
+            match (unsaved, recovered) {
+                (true, true) => writeln!(out, "{path} (unsaved changes, recovered)")?,
+                (true, false) => writeln!(out, "{path} (unsaved changes)")?,
+                _ => writeln!(out, "{path}")?,
+            }
             for project in recent.iter().filter(|p| *p != path) {
                 writeln!(out, "  recent: {project}")?;
             }

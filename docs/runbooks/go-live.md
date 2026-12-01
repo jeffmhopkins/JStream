@@ -96,7 +96,8 @@ $cli = 'target\release\jstream-cli.exe'
    end. Then press Ctrl-C in the daemon's terminal. It prints `stopped` and exits 0.
 8. **Clean up** if this was a test: `output clear-key live` removes the key from
    Credential Manager. The output itself is gone when the daemon stops, unless it
-   was started with `--collection <file>`, which saves it for the next run.
+   was started with `--collection <file>` and you saved (`collection save`), which keeps
+   it for the next run.
 
 <a id="smoke"></a>
 ## Smoke script

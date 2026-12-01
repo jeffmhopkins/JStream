@@ -1,9 +1,11 @@
 // The File menu's project dialogs (ADR-0121, #1650): Open lists the recent projects other
 // than the open one, a click, Space, Up and Down fill Location, a double-click or Enter
-// opens the row, and the list is one tab stop; New and Save as show no list. The mock
-// engine keeps no collection file, so the page's WebSocket is routed: `collection.info`
-// is answered here with an open project and its recent list, `collection.open` is
-// recorded and answered, and every other message goes on to the mock daemon.
+// opens the row, and the list is one tab stop; New and Save as show no list. With
+// unsaved changes (ADR-0298) the menu says so, Save project and Ctrl+S save, and a switch
+// asks Save, Don't save or Cancel first. The mock engine keeps no collection file, so the
+// page's WebSocket is routed: `collection.info` is answered here with an open project and
+// its recent list, `collection.open` and `collection.save` are recorded and answered, and
+// every other message goes on to the mock daemon.
 import { test, expect, connect } from '../fixtures.js';
 
 const OPEN = '/shows/Talk.json';
@@ -11,8 +13,10 @@ const RECENT = [OPEN, '/shows/Weekly.json', '/archive/Gala.json', '/shows/Pilot.
 
 /** Answers `collection.info` with the open project and its recent list, and records each
  * `collection.open` the page sends. */
-async function fakeProject(page) {
+async function fakeProject(page, { unsaved = false } = {}) {
   const opened = [];
+  const sent = [];
+  const state = { unsaved };
   const answer = (id, result) => JSON.stringify({ type: 'response', id, result });
   await page.routeWebSocket(/.*/, (ws) => {
     const server = ws.connectToServer();
@@ -25,20 +29,28 @@ async function fakeProject(page) {
       }
       const call = parsed?.call;
       if (call?.kind === 'query' && call.query?.type === 'collection.info') {
-        const result = { type: 'collection.info', path: OPEN, recent: RECENT };
+        const result = { type: 'collection.info', path: OPEN, recent: RECENT, unsaved: state.unsaved };
         ws.send(answer(parsed.id, { kind: 'query', result }));
         return;
       }
       if (call?.kind === 'action' && call.action?.type === 'collection.open') {
         opened.push(call.action.path);
+        sent.push(call.action);
         ws.send(answer(parsed.id, { kind: 'action' }));
+        return;
+      }
+      if (call?.kind === 'action' && call.action?.type === 'collection.save') {
+        sent.push(call.action);
+        state.unsaved = false;
+        ws.send(answer(parsed.id, { kind: 'action' }));
+        ws.send(JSON.stringify({ type: 'event', event: { type: 'collection.unsaved_changed', unsaved: false } }));
         return;
       }
       server.send(message);
     });
     server.onMessage((message) => ws.send(message));
   });
-  return { opened };
+  return { opened, sent };
 }
 
 /** Opens the File menu and picks `item`, once the menu shows the open project. */
@@ -155,4 +167,36 @@ test('New and Save as show no recent list, and start beside the open project', a
   const saved = dialog(page, 'Save project as');
   await expect(saved.getByLabel('Location')).toHaveValue('/shows/Talk copy.json');
   await expect(saved.getByRole('listbox')).toHaveCount(0);
+});
+
+test('unsaved changes are marked, saved with Ctrl+S, and asked about before a switch', async ({ page, daemon }) => {
+  const { sent } = await fakeProject(page, { unsaved: true });
+  await connect(page, daemon);
+  const menu = page.locator('header.app-header .top-menu[data-menu="file"] > .menu-button');
+  await menu.click();
+  await expect(page.locator('.project-head')).toContainText('Talk · unsaved');
+
+  // Open recent asks first; Cancel stays, Don't save opens dropping the changes.
+  await page.getByRole('menuitem', { name: 'Weekly' }).click();
+  const ask = dialog(page, 'Save changes');
+  await expect(ask.getByRole('heading')).toHaveText('Save changes to Talk?');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
+  expect(sent).toEqual([]);
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Weekly' }).click();
+  await ask.getByRole('button', { name: "Don't save" }).click();
+  await expect(page.locator('.toast')).toHaveText('Opened Weekly');
+  expect(sent).toEqual([{ type: 'collection.open', path: '/shows/Weekly.json', discard_unsaved: true }]);
+
+  // Ctrl+S saves, and the mark goes.
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.toast').last()).toHaveText('Saved Talk');
+  expect(sent.at(-1)).toEqual({ type: 'collection.save' });
+  await menu.click();
+  await expect(page.locator('.project-head')).not.toContainText('unsaved');
+
+  // Saved: New asks nothing.
+  await page.getByRole('menuitem', { name: 'New project…' }).click();
+  await expect(dialog(page, 'New project')).toHaveCount(1);
 });

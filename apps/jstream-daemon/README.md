@@ -235,7 +235,7 @@ JSTREAM_TOKEN_FILE=~/.config/jstream/token jstream-cli --url ws://127.0.0.1:4460
 |---|---|
 | `--token-file <path>` | The control token file. Default: the `JSTREAM_TOKEN_FILE` environment variable, which `jstream-cli` reads too. One of them is required. |
 | `--port <port>` | The port on `127.0.0.1`. Default `0`: the OS picks a free one, and the URL line says which. |
-| `--collection <path>` | Loads the collection from this JSON file and saves every change to it, so the next run starts where this one stopped. Created, holding an empty collection with the four sample labels (Intro / outro, Gameplay, Overlay, Sponsor), if it doesn't exist. Default: none, the collection starts empty and is lost on exit. |
+| `--collection <path>` | Loads the collection from this JSON file. `collection.save` (`jstream-cli collection save`) writes the changes to it, so the next run starts where the last save left it ([ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)). Until then they are kept in `recovery` in the platform data directory, and the next run restores them unsaved, so a crash or a stop without a save loses nothing. Created, holding an empty collection with the four sample labels (Intro / outro, Gameplay, Overlay, Sponsor), if it doesn't exist. Default: none, the collection starts empty and is lost on exit. |
 | `--effects-dir <dir>` | The folder of WGSL effect packs, one pack folder each, that the engine loads at startup and reloads when they change (`Engine::watch_effect_packs`, [jstream-core › Design](../../crates/jstream-core/README.md#design)). Each effect is a video filter kind, `<pack>/<effect>`, and each `[[source]]` a source kind, `<pack>/<source>` (ADR-0093). A missing folder holds no packs, and is watched for packs to appear. Default: `effects` in the platform data directory; without a data directory, no packs load. |
 | `--plugin-dir <dir>` | Where installed WASM plugins and their grants are saved (`plugins.json`) and loaded from at startup, created if missing ([ADR-0076](../../docs/adr/0076-saved-wasm-plugins-and-manifest-requests.md)). A file there that can't be read, or that a newer version wrote, is logged at `error` and left as it is, and plugins aren't loaded or saved that run. Default: `plugins` in the platform data directory; without a data directory, plugins aren't saved. |
 | `--ui-dir <dir>` | Serves the web UI's built files (`trunk build`'s `dist`) from this directory at `http://127.0.0.1:<port>/`. The browser asks for a user name and password: the password is the token (see **Web UI** below). A path that isn't a directory fails with exit code 1, before the token or collection file is written. Default: no UI. |
@@ -446,13 +446,17 @@ A daemon built with the `heap-stats` feature, for perf runs only, also reads
   registering again is optional, and an `info` line when there is none. Elsewhere both
   flags fail with exit 1.
 - **Collection file.** With `--collection`, the engine loads the file at startup
-  (upgrading an older version) and replaces it atomically after every applied batch,
-  undo and redo, before the call returns. A file that can't be read, holds no
+  (upgrading an older version) and writes it only when a client saves
+  (`collection.save`, `jstream collection save`), atomically, before the call returns
+  ([ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)). Until
+  then each change that leaves the collection unsaved is kept in a recovery file in
+  `recovery` in the data directory, and a start after a crash or a stop without saving
+  restores it, marked unsaved and recovered. A file that can't be read, holds no
   collection the engine can load, or can't be created is a startup failure (exit 1)
-  naming the file and what is wrong, and the file is left as it is. A save that fails
-  later is logged at `error` and retried with the next change; the call still
-  succeeds. Undo history is not saved. Nothing stops two daemons from using the same
-  file: each saves over the other's changes, so give each its own.
+  naming the file and what is wrong, and the file is left as it is. A recovery file
+  that can't be written is logged at `error` and tried again with the next change; the
+  call still succeeds. Undo history is not saved. Nothing stops two daemons from using
+  the same file: each saves over the other's changes, so give each its own.
 - **Plugin folder.** Installed WASM plugins are saved in `plugins.json` in
   `--plugin-dir`, by default `plugins` in the platform data directory, and each that was
   enabled is loaded again at startup, once the engine is built. A plugin that no longer
@@ -667,8 +671,10 @@ depends_on = ["crates/jstream-server/README.md#design", "crates/jstream-core/REA
   `youtube::set_up` is the developer's-client call over any transport and store, which
   is how the test runs it on `jstream-youtube`'s fake.
 - **Collection file and audit log** (`serve.rs`, `main.rs`). The daemon only passes
-  them to the engine: `Engine::with_collection_file` loads and saves the collection,
-  and `with_audit` takes a `jstream_core::AuditFile`, whose writer thread appends
+  them to the engine: `Engine::with_recovery_folder` names `recovery` in the data
+  directory (`jstream_platform::paths::RECOVERY_DIR`) before
+  `Engine::with_collection_file` loads the collection, which the engine then keeps
+  unsaved changes for and saves on `collection.save`, and `with_audit` takes a `jstream_core::AuditFile`, whose writer thread appends
   entries off the engine's locks, so a slow disk never delays a call
   ([jstream-core › Design](../../crates/jstream-core/README.md#design)). The `--output`
   placeholders are declared outputs, which a loaded collection never removes, so they

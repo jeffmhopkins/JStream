@@ -30,7 +30,10 @@ Contents (a first cut; [Design](#design) explains the choices):
   (`Server::handle`), with `MODERN_VERSION` and `LEGACY_VERSIONS`, the MCP revisions it
   serves. `serverInfo.version` is the workspace release version (`build.rs` reads
   `[workspace.package] version`; this crate stays at `0.0.0`), not `0.0.0` (#1189).
-  Its instructions end with how to run a show (`SHOWS`: the `show` actions, binding
+  Its instructions say that edits stay unsaved until `collection.save`, to save only
+  when the user asks, and to ask the user before `discard_unsaved` drops changes
+  ([ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)). They end
+  with how to run a show (`SHOWS`: the `show` actions, binding
   `show.continue` and `show.go_to_number` to keys or MIDI, and rehearsing before playing one
   live), then the design guidance in `design.rs`. A `video.snapshot`, `video.frames` or `scene.switch_and_watch` result leads with
   an image content block, the only place its PNG appears (`IMAGE_RESULTS`).
@@ -159,7 +162,8 @@ of queries only (and `describe_api`, `events`) is `readOnlyHint`. Any other tool
 history call
 ([ADR-0098](../../docs/adr/0098-mcp-destructive-hint-for-what-undo-cant-take-back.md)):
 today `collection` (an open or a new stops every output and clears every client's undo,
-[ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)), `device`, `history`,
+[ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md), and a save writes over
+the project file, [ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)), `device`, `history`,
 `output`, `pack` (whose writes and deletes change files on
 disk that undo never reaches), `pairing`, `ptz` (which moves physical cameras, and whose
 `ptz.store` overwrites a preset in the camera, ADR-0146), `ui_settings`, `values` (whose values a

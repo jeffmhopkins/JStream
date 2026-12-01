@@ -1,5 +1,5 @@
-//! The collection file: `Engine::with_collection_file` loads it, creates it, and saves
-//! every change atomically.
+//! The collection file: `Engine::with_collection_file` loads it and creates it, and
+//! `collection.save` writes it atomically (ADR-0298).
 
 use super::{
     add, batch, block_on, connected, create, edits, query, rtmp_output, scene_ids, switch_call,
@@ -8,8 +8,8 @@ use super::{
 use crate::{CollectionFileError, Engine};
 use jstream_control::Control;
 use jstream_protocol::{
-    Batch, Call, Edit, HistoryCall, HistoryOp, OutputId, OutputState, Query, QueryResult, Rev,
-    SceneId, Settings, SourceId, SourceKind,
+    Action, Batch, Call, CallResult, Edit, HistoryCall, HistoryOp, OutputId, OutputState, Query,
+    QueryResult, Rev, SceneId, Settings, SourceId, SourceKind,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,14 @@ fn open(path: &Path) -> Engine {
     Engine::new()
         .with_collection_file(path)
         .expect("collection file")
+}
+
+/// `collection.save`.
+fn save(control: &dyn Control) -> Result<CallResult, jstream_control::ControlError> {
+    block_on(control.call(Call::Action {
+        action: Action::CollectionSave,
+    }))
+    .map(|response| response.result)
 }
 
 fn saved(path: &Path) -> serde_json::Value {
@@ -90,6 +98,8 @@ fn changes_are_saved_and_load_in_a_new_engine() {
         assert_eq!(rev.ok(), Some(Rev(1)));
         let rev = batch(&control, Batch::single(create("b")));
         assert_eq!(rev.ok(), Some(Rev(2)));
+        assert_eq!(saved(&path)["rev"], 0, "not saved yet");
+        save(&control).expect("saved");
         assert_eq!(saved(&path)["rev"], 2);
     }
     let engine = open(&path);
@@ -190,6 +200,7 @@ fn a_source_drawing_a_source_round_trips() {
             ]),
         )
         .expect("created");
+        save(&control).expect("saved");
     }
     let engine = open(&path);
     let control = connected(&engine);
@@ -236,6 +247,7 @@ fn a_loaded_collection_puts_its_first_scene_on_program() {
         let control = connected(&open(&path));
         batch(&control, edits(vec![create("a"), create("b")])).expect("scenes");
         block_on(control.call(switch_call("b"))).expect("switch");
+        save(&control).expect("saved");
     }
     let control = connected(&open(&path));
     match query(&control, Query::StudioGet).expect("studio.get") {
@@ -258,10 +270,13 @@ fn undo_and_redo_are_saved() {
     let path = dir.join("scenes.json");
     let control = connected(&open(&path));
     assert!(batch(&control, Batch::single(create("a"))).is_ok());
+    save(&control).expect("saved");
     assert!(block_on(control.call(Call::History(HistoryCall::new(HistoryOp::Undo)))).is_ok());
+    save(&control).expect("saved");
     assert_eq!(saved(&path)["rev"], 2);
     assert_eq!(saved(&path)["scenes"], serde_json::json!([]));
     assert!(block_on(control.call(Call::History(HistoryCall::new(HistoryOp::Redo)))).is_ok());
+    save(&control).expect("saved");
     assert_eq!(saved(&path)["rev"], 3);
     assert_eq!(saved(&path)["scenes"][0]["id"], "a");
     let _ = fs::remove_dir_all(dir);
@@ -311,26 +326,46 @@ fn a_file_that_cannot_be_created_is_refused() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// A save that fails leaves the change applied and the call successful; the next
-/// change that can be saved writes the collection with both.
+/// A save that fails says why and leaves the changes unsaved; the next save that can
+/// write the file writes them all. A recovery file that can't be written leaves the
+/// change applied and the call successful.
 #[test]
-fn a_failed_save_keeps_the_change_and_the_next_one_saves_it() {
+fn a_failed_save_keeps_the_changes_and_the_next_one_saves_them() {
     let dir = temp_dir("failed-save");
     let sub = dir.join("sub");
     fs::create_dir_all(&sub).expect("sub");
     let path = sub.join("scenes.json");
-    let control = connected(&open(&path));
+    // A file where the recovery folder should be: no folder can be made there.
+    let blocked = dir.join("blocked");
+    fs::write(&blocked, "").expect("a file");
+    let engine = Engine::new()
+        .with_recovery_folder(blocked.join("recovery"))
+        .with_collection_file(&path)
+        .expect("collection file");
+    let control = connected(&engine);
     fs::remove_dir_all(&sub).expect("remove sub");
     assert_eq!(
         batch(&control, Batch::single(create("a"))).ok(),
         Some(Rev(1))
     );
+    assert!(engine.collection_unsaved());
+    let failed = save(&control).err().and_then(|e| e.protocol().cloned());
+    assert!(
+        matches!(
+            failed,
+            Some(jstream_protocol::ProtocolError::ActionFailed { .. })
+        ),
+        "{failed:?}"
+    );
     assert!(!path.exists());
+    assert!(engine.collection_unsaved());
     fs::create_dir_all(&sub).expect("sub again");
     assert_eq!(
         batch(&control, Batch::single(create("b"))).ok(),
         Some(Rev(2))
     );
+    save(&control).expect("saved");
+    assert!(!engine.collection_unsaved());
     assert_eq!(saved(&path)["rev"], 2);
     assert_eq!(saved(&path)["scenes"].as_array().map(Vec::len), Some(2));
     assert_eq!(files(&sub), ["scenes.json"]);
@@ -355,14 +390,15 @@ fn concurrent_changes_leave_the_latest_collection() {
         }
     });
     assert_eq!(engine.rev(), Rev(40));
+    save(&connected(&engine)).expect("saved");
     assert_eq!(saved(&path)["rev"], 40);
     assert_eq!(saved(&path)["scenes"].as_array().map(Vec::len), Some(40));
     assert_eq!(files(&dir), ["scenes.json"]);
     let _ = fs::remove_dir_all(dir);
 }
 
-/// The show scene marker is saved as soon as the engine sets it, though it is no
-/// revision, and a new engine loads it (ADR-0210, #1748).
+/// The show scene marker is a change to save as soon as the engine sets it, though it is
+/// no revision, and a new engine loads it once saved (ADR-0210, #1748, ADR-0298).
 #[test]
 fn the_show_scene_marker_is_saved_when_it_is_set() {
     let dir = temp_dir("show-scene");
@@ -374,12 +410,18 @@ fn the_show_scene_marker_is_saved_when_it_is_set() {
         assert_eq!(rev.ok(), Some(Rev(1)));
         let marker = || saved(&path).get("show_scene").cloned();
         assert_eq!(marker().and_then(|v| v.as_str().map(str::to_owned)), None);
+        save(&control).expect("saved");
+        assert!(!engine.collection_unsaved());
         assert!(engine.set_show_scene(Some(SceneId::new("show"))));
         assert_eq!(engine.rev(), Rev(1), "not a revision");
+        assert!(engine.collection_unsaved(), "the marker is a change");
+        save(&control).expect("saved");
         assert_eq!(marker(), Some(serde_json::json!("show")));
         assert!(engine.set_show_scene(None));
+        save(&control).expect("saved");
         assert_eq!(marker().and_then(|v| v.as_str().map(str::to_owned)), None);
         assert!(engine.set_show_scene(Some(SceneId::new("show"))));
+        save(&control).expect("saved");
     }
     let control = connected(&open(&path));
     assert_eq!(

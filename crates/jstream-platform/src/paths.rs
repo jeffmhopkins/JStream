@@ -41,6 +41,11 @@ pub const WARM_SCENES_FILE: &str = "warm-scenes.json";
 /// keep it there, so both draw the same effects.
 pub const RENDERING_FILE: &str = "rendering.json";
 
+/// The folder in the data folder that keeps each project's unsaved changes (ADR-0298),
+/// so a crash or a quit without saving loses nothing: the next open of that project
+/// restores them. The desktop app and the daemon both keep it there.
+pub const RECOVERY_DIR: &str = "recovery";
+
 /// The file in the data folder that keeps the projects opened most recently (ADR-0121
 /// §6). Only the desktop app keeps one; the daemon opens the file it is given.
 pub const RECENT_COLLECTIONS_FILE: &str = "recent-collections.json";

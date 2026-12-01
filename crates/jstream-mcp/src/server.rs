@@ -653,6 +653,12 @@ impl Server {
              every client. `describe_api` returns the full protocol schema, or with `name` one definition \
              or op of it: where a tool takes an action or edit inside its op, its schema \
              lists only the `type` tags. \
+             Edits change the open project in memory, not its file: the file keeps \
+             what was last saved until `collection` with `collection.save`, and \
+             `collection.info` says whether there are unsaved changes. Save only when \
+             the user asks you to; an open or new project refuses while there are \
+             unsaved changes unless `discard_unsaved` drops them, so ask the user \
+             which they want first. \
              `video` with `op.type` `video.snapshot` returns the current program mix as \
              a PNG image content block; the JSON result's `png` field only names that \
              block and its size. To see motion, `video.frames` returns several pictures \
@@ -694,7 +700,7 @@ impl Server {
              disk that undo doesn't reach, on `values`, whose shared values a browser \
              source page given them may send off the machine, on `timeline` and \
              `show`, whose cues may set those values, on `collection`, whose open and new stop every \
-             output and clear every client's undo, on `ptz`, which moves physical \
+             output and clear every client's undo and whose save writes over the project file, on `ptz`, which moves physical \
              cameras and can overwrite a camera's stored preset, and on `device`, \
              `pairing` and `ui_settings`; every other edit, a delete included, is undone with \
              `history`. `openWorldHint` is on \

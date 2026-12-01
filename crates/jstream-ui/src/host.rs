@@ -4,7 +4,7 @@
 //! The desktop app (`apps/jstream-desktop`) runs a script before the UI's own that
 //! defines [`DESKTOP_GLOBAL`] as a frozen `{ url, token, vcam, collection, network,
 //! networkOpen, announce, browse, allowNetwork, setAnnounce, jtunnel, setJtunnel, ptz, setPtz, ptzCameras,
-//! setPtzCameras, saveScreenshot, openSaved, showSaved, setZoom }`: its in-process engine's WebSocket URL and control token,
+//! setPtzCameras, saveScreenshot, openSaved, showSaved, setZoom, answerClose }`: its in-process engine's WebSocket URL and control token,
 //! whether its virtual camera can be used, the default project's folder `collection`
 //! asset paths are relative to, whether "Allow devices on my network" was on at start and its listener
 //! opened, `browse`, which
@@ -17,8 +17,9 @@
 //! `saveScreenshot` saves a screenshot in Downloads and
 //! answers its path, and `openSaved` and `showSaved` open such a file or show it in its
 //! folder (ADR-0163 §3). `setZoom` zooms the app's webview, for the UI scale
-//! (`ui_scale.rs`). In a browser the global is absent and the UI shows
-//! the connect form.
+//! (`ui_scale.rs`). `answerClose` answers the app's [`CLOSE_EVENT`], sent when the
+//! person closes the window with unsaved changes (ADR-0298). In a browser the global is
+//! absent and the UI shows the connect form.
 //!
 //! A projector window the app opens for `window.open` (`projector.rs`) may not run that
 //! script: on Windows, WebView2 doesn't run it on a window handed to its opener. Such a
@@ -880,6 +881,62 @@ pub fn on_file_drop(
             }
         },
     ))
+}
+
+/// The event the desktop app dispatches on `window` when the person closes its main
+/// window while the open project has unsaved changes (ADR-0298). Its bootstrap script
+/// names it too. The window stays open until the page answers with [`answer_close`].
+pub const CLOSE_EVENT: &str = "jstream-desktop-close";
+
+/// Calls `f` each time the desktop app asks whether its main window may close
+/// ([`CLOSE_EVENT`]), until the returned handle is removed. Outside the desktop app
+/// nothing asks, so this registers nothing and returns `None`.
+pub fn on_close_requested(f: impl Fn() + 'static) -> Option<leptos::prelude::WindowListenerHandle> {
+    global()?;
+    Some(leptos::prelude::window_event_listener_untyped(
+        CLOSE_EVENT,
+        move |_| f(),
+    ))
+}
+
+/// The page's answer to [`CLOSE_EVENT`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseAnswer {
+    /// Close: the changes are saved, or there are none.
+    Close,
+    /// Close, dropping the unsaved changes: Don't save.
+    Discard,
+    /// Stay open: Cancel.
+    Cancel,
+}
+
+impl CloseAnswer {
+    /// The word the global's `answerClose` takes.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CloseAnswer::Close => "close",
+            CloseAnswer::Discard => "discard",
+            CloseAnswer::Cancel => "cancel",
+        }
+    }
+}
+
+/// Answers the desktop app's [`CLOSE_EVENT`] through the global's `answerClose`. Off
+/// the desktop app, or in one without it, nothing asked, so nothing is answered.
+pub fn answer_close(answer: CloseAnswer) {
+    use leptos::wasm_bindgen::JsCast;
+    use leptos::web_sys::js_sys::Function;
+
+    let Some(global) = global() else {
+        return;
+    };
+    let Some(function) = Reflect::get(&global, &JsValue::from_str("answerClose"))
+        .ok()
+        .and_then(|value| value.dyn_into::<Function>().ok())
+    else {
+        return;
+    };
+    let _ = function.call1(&global, &JsValue::from_str(answer.as_str()));
 }
 
 /// The engine from the global's fields: both must be non-empty strings.

@@ -2,7 +2,8 @@
 //! it creates, `jstream-control`'s WebSocket client drives it (handshake, a batch, a
 //! query and the `state.changed` event), an MCP client reads the result over streamable
 //! HTTP, and a SIGINT stops it gracefully. The batch is in the audit log. A second run
-//! reuses the token and loads the `--collection` file the first one saved. Hermetic:
+//! reuses the token and loads the `--collection` file the first one saved with
+//! `collection.save`. Hermetic:
 //! loopback only, files under the target directory (the platform data directory, where
 //! logs go by default, is pointed there too).
 
@@ -318,6 +319,20 @@ async fn serves_the_engine_and_stops_on_a_signal() {
         timely(events.next()).await,
         Some(Event::StudioChanged { .. })
     ));
+    // The edit waits for a save (ADR-0298), which writes `--collection`'s file.
+    assert_eq!(
+        timely(events.next()).await,
+        Some(Event::CollectionUnsavedChanged { unsaved: true })
+    );
+    timely(control.call(Call::Action {
+        action: Action::CollectionSave,
+    }))
+    .await
+    .expect("saved");
+    assert_eq!(
+        timely(events.next()).await,
+        Some(Event::CollectionUnsavedChanged { unsaved: false })
+    );
     let listed = timely(control.call(Call::Query {
         query: Query::SceneList,
     }))

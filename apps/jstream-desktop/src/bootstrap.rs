@@ -3,7 +3,7 @@
 //!
 //! It defines `window.__JSTREAM_DESKTOP__` as a frozen `{ url, token, vcam, collection,
 //! network, networkOpen, announce, wheelFocusOnly, browse, allowNetwork, setAnnounce, jtunnel, setJtunnel, ptz,
-//! setPtz, ptzCameras, setPtzCameras, saveScreenshot, openSaved, showSaved, setZoom }` that can't be reassigned, and only on a page from the
+//! setPtz, ptzCameras, setPtzCameras, saveScreenshot, openSaved, showSaved, setZoom, answerClose }` that can't be reassigned, and only on a page from the
 //! app's own origin: the webview also refuses to navigate anywhere else (see `shell.rs`),
 //! so no other page ever sees the token. `collection` is the default project's folder
 //! (ADR-0163), which `collection` asset paths are relative to until the engine names
@@ -46,6 +46,11 @@
 //! `{ kind, paths, x, y }`: `kind` is `over`, `drop` or `leave`, `paths` the dragged
 //! files' paths, and `x`, `y` where the pointer is, in the page's CSS pixels.
 //!
+//! Closing the main window while the open project has unsaved changes keeps it open and
+//! asks the page instead (ADR-0298): `shell.rs` runs [`close_script`], which dispatches
+//! [`CLOSE_EVENT`] on `window`, and the page answers through `answerClose(answer)`,
+//! `close`, `discard` or `cancel`, which the `answer_close` command takes (`closing.rs`).
+//!
 //! Docs: apps/jstream-desktop/README.md#design
 
 use std::fmt::Write as _;
@@ -56,6 +61,19 @@ pub const GLOBAL: &str = "__JSTREAM_DESKTOP__";
 /// The event [`drop_script`] dispatches on the page's `window`. `jstream-ui`'s
 /// `host::FILE_DROP_EVENT` names it too.
 pub const DROP_EVENT: &str = "jstream-desktop-drop";
+
+/// The event [`close_script`] dispatches on the page's `window`. `jstream-ui`'s
+/// `host::CLOSE_EVENT` names it too.
+pub const CLOSE_EVENT: &str = "jstream-desktop-close";
+
+/// The script that asks the page whether the main window may close, with unsaved
+/// changes in the open project: it dispatches [`CLOSE_EVENT`] on `window`.
+pub fn close_script() -> String {
+    format!(
+        "window.dispatchEvent(new CustomEvent({event}));",
+        event = js_string(CLOSE_EVENT)
+    )
+}
 
 /// A step of a drag of files from the desktop over the window, as the page is told it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,6 +246,12 @@ pub fn script(origin: &str, url: &str, token: &str, page: &Page<'_>) -> String {
          if (!internals || typeof internals.invoke !== \"function\") return false;\
          internals.invoke(\"set_zoom\", {{ factor: Number(factor) }}).catch(function () {{}});\
          return true;\
+         }},\
+         answerClose: function (answer) {{\
+         var internals = window.__TAURI_INTERNALS__;\
+         if (!internals || typeof internals.invoke !== \"function\") return false;\
+         internals.invoke(\"answer_close\", {{ answer: String(answer) }}).catch(function () {{}});\
+         return true;\
          }} }}),\
          writable: false, configurable: false, enumerable: false }});\
          }}",
@@ -272,7 +296,7 @@ fn js_string(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{DropKind, Page, css_position, drop_script, js_string, script};
+    use super::{DropKind, Page, close_script, css_position, drop_script, js_string, script};
 
     /// The `detail` a drop script hands the page, unescaped as the page would.
     fn detail(script: &str) -> serde_json::Value {
@@ -302,6 +326,14 @@ mod tests {
         assert_eq!(
             detail(&script),
             serde_json::json!({ "kind": "drop", "paths": paths, "x": 12.5, "y": 40.0 })
+        );
+    }
+
+    #[test]
+    fn a_close_is_an_event_the_page_hears() {
+        assert_eq!(
+            close_script(),
+            "window.dispatchEvent(new CustomEvent(\"jstream-desktop-close\"));"
         );
     }
 
@@ -394,6 +426,7 @@ mod tests {
         assert!(script.contains("invoke(\"set_ptz_cameras\", { setting: setting })"));
         assert!(script.contains("ptzCameras: Object.freeze(JSON.parse("));
         assert!(script.contains("invoke(\"set_zoom\", { factor: Number(factor) })"));
+        assert!(script.contains("invoke(\"answer_close\", { answer: String(answer) })"));
         assert!(
             !script.contains("</script>"),
             "a sender's name can't end the script"

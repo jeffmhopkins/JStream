@@ -104,8 +104,10 @@ Global options come before the command: `--json`, `--url <url>`, `--token-file <
 | `output start <id>`, `output stop <id>` | action `output.start`, `output.stop` |
 | `output set-key <id> [--key-file <path>]` | action `output.set_key`, with the key read from the file or stdin |
 | `output clear-key <id>` | action `output.clear_key` |
-| `collection info` | query `collection.info` (the project file the engine saves to, and the recent ones, [ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)) |
-| `collection open <path>`, `collection new <path>` | action `collection.open`, `collection.new` (an absolute path on the engine's machine; outputs stop and undo is cleared) |
+| `collection info` | query `collection.info` (the open project file, whether it has unsaved changes, and the recent ones, [ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md), [ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)) |
+| `collection open <path> [--discard-unsaved]`, `collection new <path> [--discard-unsaved]` | action `collection.open`, `collection.new` (an absolute path on the engine's machine; outputs stop and undo is cleared; refused while the open project has unsaved changes, unless `--discard-unsaved` drops them) |
+| `collection save` | action `collection.save`: writes the changes to the project file |
+| `collection revert` | action `collection.revert`: drops the unsaved changes and loads the project file again |
 | `collection save-as <path>` | action `collection.save_as`; never replaces a file |
 | `pair` | action `pairing.start`: prints a one-time code to enter on the device, and, when the server listens on the network, its addresses and certificate fingerprint |
 | `device list` | query `device.list` |

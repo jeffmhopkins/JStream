@@ -2733,11 +2733,15 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<serde_json::Value>,
     },
-    /// Opens the project (collection file) at `path` on the engine's machine and saves
-    /// there from then on (0.94, ADR-0121). The file is loaded and checked first; a file
-    /// the engine can't read or load (a newer `schema_version`, a broken file) fails with
-    /// `action_failed` and its reason, and the open project stays open with nothing
-    /// stopped, as it does when the open project can't be saved first. Then every
+    /// Opens the project (collection file) at `path` on the engine's machine (0.94,
+    /// ADR-0121); `collection.save` writes there from then on (0.218, ADR-0298). The file
+    /// is loaded and checked first; a file the engine can't read or load (a newer
+    /// `schema_version`, a broken file) fails with `action_failed` and its reason, and
+    /// the open project stays open with nothing stopped. So does an open while the open
+    /// project has unsaved changes, unless `discard_unsaved` says to drop them. Opening
+    /// reads the file and never writes it. When the engine kept unsaved changes of that
+    /// project from a run that ended without saving them, they are restored over the
+    /// file's collection, unsaved, and `collection.info` says `recovered`. Then every
     /// output that isn't stopped stops, and the collection is
     /// replaced: `rev` becomes the file's or one past the current one, whichever is
     /// greater, every client's undo history and idempotency keys are cleared, open
@@ -2750,6 +2754,10 @@ pub enum Action {
     CollectionOpen {
         /// The absolute path of the collection file.
         path: String,
+        /// Drop the open project's unsaved changes (0.218, ADR-0298). Without it, an
+        /// open while there are any fails with `action_failed`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        discard_unsaved: bool,
     },
     /// Creates a new, empty project at `path` (the four sample labels, the default
     /// canvas and frame rate) and opens it as `collection.open` would (0.94, ADR-0121).
@@ -2759,9 +2767,14 @@ pub enum Action {
     CollectionNew {
         /// The absolute path of the new collection file.
         path: String,
+        /// Drop the open project's unsaved changes (0.218, ADR-0298). Without it, a new
+        /// project while there are any fails with `action_failed`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        discard_unsaved: bool,
     },
-    /// Writes the current project to a new file at `path` and saves there from then on
-    /// (0.94, ADR-0121). Every client gets `collection.file_changed`. When the new folder
+    /// Writes the current project, its unsaved changes included, to a new file at `path`
+    /// and makes that the open project, saved (0.94, ADR-0121). The file the project was
+    /// open from keeps what it last saved. Every client gets `collection.file_changed`. When the new folder
     /// differs, each `collection` asset reference is rewritten to keep naming the same
     /// file: relative to the new folder when the file is under it, otherwise
     /// `absolute`; an `absolute` reference to a file under the new folder becomes
@@ -2770,13 +2783,31 @@ pub enum Action {
     /// It never replaces a file: fails with `already_exists` when anything is at `path`,
     /// the open file included, `invalid_argument` on `path` for a path that breaks the
     /// `absolute` asset path rules, `action_failed` when the file can't be written (the
-    /// open file stays the one saved to), and `unsupported` when the host named no
+    /// open file stays the open project), and `unsupported` when the host named no
     /// collection file.
     #[serde(rename = "collection.save_as")]
     CollectionSaveAs {
         /// The absolute path of the new collection file.
         path: String,
     },
+    /// Writes the collection over the open project's file (0.218, ADR-0298): the only
+    /// call, with `collection.save_as`, that writes the project a person opened. Edits
+    /// change the collection the engine holds and mark it unsaved; the file keeps what
+    /// was last saved until this. Every client gets `collection.unsaved_changed` when
+    /// the project had unsaved changes. Not an edit: no `rev`, and undo doesn't take it
+    /// back. Fails with `action_failed` when the file can't be written (the changes stay
+    /// unsaved) and `unsupported` when the host named no collection file.
+    #[serde(rename = "collection.save")]
+    CollectionSave,
+    /// Drops the open project's unsaved changes and loads its file again (0.218,
+    /// ADR-0298), as a `collection.open` of the same file with `discard_unsaved` would,
+    /// except that it never restores kept changes: outputs that aren't stopped stop,
+    /// every client's undo history is cleared, and every client gets `state.changed`,
+    /// `studio.changed` and `collection.file_changed` with `cause` `revert`. Fails with
+    /// `action_failed` when the file can't be read or loaded (nothing changes then) and
+    /// `unsupported` when the host named no collection file.
+    #[serde(rename = "collection.revert")]
+    CollectionRevert,
     /// **Deprecated** (ADR-0080), removed in 1.0. JStream has no privacy
     /// screen: the engine refuses this with `unsupported` and covers nothing.
     #[serde(rename = "privacy.set")]
@@ -2880,6 +2911,8 @@ impl Action {
             Action::CollectionOpen { .. } => "collection.open",
             Action::CollectionNew { .. } => "collection.new",
             Action::CollectionSaveAs { .. } => "collection.save_as",
+            Action::CollectionSave => "collection.save",
+            Action::CollectionRevert => "collection.revert",
         }
     }
 
@@ -3012,6 +3045,8 @@ impl Action {
             | Action::CollectionOpen { .. }
             | Action::CollectionNew { .. }
             | Action::CollectionSaveAs { .. }
+            | Action::CollectionSave
+            | Action::CollectionRevert
             | Action::ClockHold
             | Action::ClockStep { .. }
             | Action::ClockRelease
@@ -3138,7 +3173,9 @@ impl Action {
             )),
             Action::CollectionOpen { .. }
             | Action::CollectionNew { .. }
-            | Action::CollectionSaveAs { .. } => Some((
+            | Action::CollectionSaveAs { .. }
+            | Action::CollectionSave
+            | Action::CollectionRevert => Some((
                 "type",
                 "a collection action can't be bound: it replaces or moves the project a key \
                  press would run in (ADR-0121)",
@@ -3319,6 +3356,8 @@ impl Action {
             | Action::CollectionOpen { .. }
             | Action::CollectionNew { .. }
             | Action::CollectionSaveAs { .. }
+            | Action::CollectionSave
+            | Action::CollectionRevert
             | Action::PrivacySet { .. } => false,
         }
     }
@@ -3949,6 +3988,11 @@ impl SceneRole {
 /// `scene.zoom_camera`'s default: one step in.
 fn one_step() -> i32 {
     1
+}
+
+/// Whether `value` is false, so serde leaves a default flag out.
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[cfg(test)]

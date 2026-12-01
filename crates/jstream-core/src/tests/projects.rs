@@ -1,5 +1,6 @@
 //! Projects (ADR-0121): `collection.open`, `collection.new`, `collection.save_as` and
-//! `collection.info`, with stream keys scoped to one project file.
+//! `collection.info`, with stream keys scoped to one project file; and saving only on
+//! `collection.save`, with unsaved changes kept in a recovery file (ADR-0298).
 
 use super::{add, batch, block_on, connected, create, drain, edits, query, rtmp_output};
 use crate::Engine;
@@ -41,7 +42,33 @@ fn act(control: &dyn Control, action: Action) -> Result<CallResult, ProtocolErro
 }
 
 fn open_call(path: &Path) -> Action {
-    Action::CollectionOpen { path: text(path) }
+    Action::CollectionOpen {
+        path: text(path),
+        discard_unsaved: false,
+    }
+}
+
+/// `collection.open` of `path`, dropping the open project's unsaved changes.
+fn open_discarding(path: &Path) -> Action {
+    Action::CollectionOpen {
+        path: text(path),
+        discard_unsaved: true,
+    }
+}
+
+fn new_call(path: &Path) -> Action {
+    Action::CollectionNew {
+        path: text(path),
+        discard_unsaved: false,
+    }
+}
+
+/// `collection.save`.
+fn save(control: &dyn Control) {
+    assert_eq!(
+        act(control, Action::CollectionSave),
+        Ok(CallResult::action())
+    );
 }
 
 fn undo(control: &dyn Control) -> Result<CallResult, ProtocolError> {
@@ -60,7 +87,17 @@ fn scenes(control: &dyn Control) -> (Rev, Vec<String>) {
 
 fn info(control: &dyn Control) -> (String, Vec<String>) {
     match query(control, Query::CollectionInfo).expect("collection.info") {
-        QueryResult::CollectionInfo { path, recent } => (path, recent),
+        QueryResult::CollectionInfo { path, recent, .. } => (path, recent),
+        other => panic!("not collection.info: {other:?}"),
+    }
+}
+
+/// `collection.info`'s `unsaved` and `recovered`.
+fn unsaved(control: &dyn Control) -> (bool, bool) {
+    match query(control, Query::CollectionInfo).expect("collection.info") {
+        QueryResult::CollectionInfo {
+            unsaved, recovered, ..
+        } => (unsaved, recovered),
         other => panic!("not collection.info: {other:?}"),
     }
 }
@@ -73,6 +110,7 @@ fn write_project(path: &Path, scene: &str) {
     let control = connected(&engine);
     batch(&control, Batch::single(create(scene))).expect("created");
     batch(&control, Batch::single(create(&format!("{scene}2")))).expect("created");
+    save(&control);
 }
 
 #[test]
@@ -90,13 +128,16 @@ fn opening_a_project_replaces_the_collection_and_clears_undo() {
     for n in 0..4 {
         batch(&control, Batch::single(create(&format!("a{n}")))).expect("created");
     }
+    save(&control);
     let mut events = other.events();
     assert_eq!(act(&control, open_call(&b)), Ok(CallResult::action()));
     // One past the old rev, since the file's (2) is older.
     let (rev, ids) = scenes(&other);
     assert_eq!(rev, Rev(5));
     assert_eq!(ids, ["b", "b2"]);
-    assert_eq!(saved(&b)["rev"], 5);
+    // An open only reads the file.
+    assert_eq!(saved(&b)["rev"], 2);
+    assert_eq!(unsaved(&control), (false, false));
     let client_id = control.client_id().expect("client");
     let seen = drain(&mut events);
     assert!(
@@ -126,6 +167,8 @@ fn opening_a_project_replaces_the_collection_and_clears_undo() {
     ));
     // Changes now save to the new file, and the old one keeps what it had.
     batch(&control, Batch::single(create("c"))).expect("created");
+    assert_eq!(saved(&b)["rev"], 2, "not saved yet");
+    save(&control);
     assert_eq!(saved(&b)["rev"], 6);
     assert_eq!(saved(&a)["rev"], 4);
     assert_eq!(info(&control), (text(&b), vec![text(&b), text(&a)]));
@@ -160,7 +203,7 @@ fn a_broken_or_missing_file_leaves_the_open_project_and_its_outputs() {
     .expect("started");
     for path in [&broken, &dir.join("missing.json")] {
         assert!(matches!(
-            act(&control, open_call(path)),
+            act(&control, open_discarding(path)),
             Err(ProtocolError::ActionFailed { .. })
         ));
     }
@@ -209,7 +252,7 @@ fn opening_stops_every_running_output() {
     )
     .expect("started");
     let mut events = control.events();
-    act(&control, open_call(&b)).expect("opened");
+    act(&control, open_discarding(&b)).expect("opened");
     assert!(drain(&mut events).contains(&Event::OutputStateChanged {
         output_id: OutputId::new("yt"),
         state: OutputState::Stopped,
@@ -235,18 +278,19 @@ fn a_new_project_is_empty_and_never_replaces_a_file() {
     let engine = Engine::new().with_collection_file(&a).expect("collection");
     let control = connected(&engine);
     batch(&control, Batch::single(create("a"))).expect("created");
+    save(&control);
     assert_eq!(
-        act(&control, Action::CollectionNew { path: text(&a) }),
+        act(&control, new_call(&a)),
         Err(ProtocolError::AlreadyExists {
             entity: jstream_protocol::EntityKind::File,
             id: text(&a),
         })
     );
     let fresh = dir.join("fresh.json");
-    act(&control, Action::CollectionNew { path: text(&fresh) }).expect("created");
+    act(&control, new_call(&fresh)).expect("created");
     assert_eq!(scenes(&control), (Rev(2), Vec::<String>::new()));
+    assert_eq!(unsaved(&control), (false, false));
     let file = saved(&fresh);
-    assert_eq!(file["rev"], 2);
     assert_eq!(file["labels"].as_array().map(Vec::len), Some(4));
     assert!(
         file.get("key_scope").is_none(),
@@ -264,7 +308,13 @@ fn paths_must_be_absolute_and_need_a_collection_file() {
     let control = connected(&engine);
     for path in ["b.json", "../b.json", "//host/share/b.json"] {
         assert!(matches!(
-            act(&control, Action::CollectionOpen { path: path.into() }),
+            act(
+                &control,
+                Action::CollectionOpen {
+                    path: path.into(),
+                    discard_unsaved: false,
+                }
+            ),
             Err(ProtocolError::InvalidArgument { field, .. }) if field == "path"
         ));
     }
@@ -426,6 +476,7 @@ fn stream_keys_belong_to_one_project_file() {
             }),
         )
         .expect("created");
+        save(&control);
     }
     // A key from before scopes, under the bare output ID.
     let store = Arc::new(MemoryKeyStore::new());
@@ -489,14 +540,9 @@ fn a_project_with_no_scene_still_reports_studio() {
         .expect("collection");
     let control = connected(&engine);
     batch(&control, Batch::single(create("a"))).expect("created");
+    save(&control);
     let mut events = control.events();
-    act(
-        &control,
-        Action::CollectionNew {
-            path: text(&dir.join("b.json")),
-        },
-    )
-    .expect("new");
+    act(&control, new_call(&dir.join("b.json"))).expect("new");
     assert!(drain(&mut events).iter().any(|e| matches!(
         e,
         Event::StudioChanged {
@@ -533,6 +579,7 @@ fn moving_the_collection_file_takes_its_keys_assets_and_place() {
             ]),
         )
         .expect("created");
+        save(&control);
     }
     let store = Arc::new(MemoryKeyStore::new());
     let yt = OutputId::new("yt");
@@ -619,5 +666,189 @@ fn a_moved_project_keeps_its_place_in_the_recent_list() {
         crate::recent_collections(&empty),
         std::slice::from_ref(&new)
     );
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// ADR-0298: an edit changes the collection, not the file; `collection.save` writes it.
+#[test]
+fn edits_wait_for_a_save() {
+    let dir = temp_dir("save");
+    let a = dir.join("a.json");
+    let recovery = dir.join("recovery");
+    let engine = Engine::new()
+        .with_recovery_folder(&recovery)
+        .with_collection_file(&a)
+        .expect("collection");
+    let control = connected(&engine);
+    let before = fs::read_to_string(&a).expect("created at start");
+    assert_eq!(unsaved(&control), (false, false));
+    let mut events = control.events();
+    batch(&control, Batch::single(create("a"))).expect("created");
+    assert_eq!(
+        fs::read_to_string(&a).expect("read"),
+        before,
+        "the file is untouched"
+    );
+    assert_eq!(unsaved(&control), (true, false));
+    assert!(engine.collection_unsaved());
+    // The changes are kept beside, for a crash.
+    let kept: Vec<PathBuf> = fs::read_dir(&recovery)
+        .expect("the recovery folder")
+        .map(|entry| entry.expect("entry").path())
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(saved(&kept[0])["scenes"][0]["id"], "a");
+    // A second change says nothing new.
+    batch(&control, Batch::single(create("b"))).expect("created");
+    let seen = drain(&mut events);
+    let flags: Vec<bool> = seen
+        .iter()
+        .filter_map(|e| match e {
+            Event::CollectionUnsavedChanged { unsaved } => Some(*unsaved),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(flags, [true]);
+    save(&control);
+    assert_eq!(saved(&a)["rev"], 2);
+    assert_eq!(unsaved(&control), (false, false));
+    assert!(!kept[0].exists(), "a save removes the kept changes");
+    assert!(drain(&mut events).contains(&Event::CollectionUnsavedChanged { unsaved: false }));
+    // An undo makes it unsaved, and a redo brings back what the file holds.
+    undo(&control).expect("undone");
+    assert_eq!(unsaved(&control), (true, false));
+    block_on(control.call(Call::History(HistoryCall {
+        op: HistoryOp::Redo,
+        expected_rev: None,
+        idempotency_key: None,
+    })))
+    .expect("redone");
+    assert_eq!(unsaved(&control), (false, false));
+    assert!(!kept[0].exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// ADR-0298: an open or a new project refuses to drop unsaved changes unless told to.
+#[test]
+fn switching_projects_keeps_unsaved_changes_unless_told() {
+    let dir = temp_dir("switch-unsaved");
+    let (a, b) = (dir.join("a.json"), dir.join("b.json"));
+    write_project(&b, "b");
+    let recovery = dir.join("recovery");
+    let engine = Engine::new()
+        .with_recovery_folder(&recovery)
+        .with_collection_file(&a)
+        .expect("collection");
+    let control = connected(&engine);
+    batch(&control, Batch::single(create("a"))).expect("created");
+    for action in [open_call(&b), new_call(&dir.join("c.json"))] {
+        assert!(matches!(
+            act(&control, action),
+            Err(ProtocolError::ActionFailed { reason }) if reason.contains("unsaved changes")
+        ));
+    }
+    assert!(!dir.join("c.json").exists());
+    assert_eq!(scenes(&control).1, ["a"]);
+    act(&control, open_discarding(&b)).expect("opened");
+    assert_eq!(scenes(&control).1, ["b", "b2"]);
+    assert_eq!(unsaved(&control), (false, false));
+    assert_eq!(
+        fs::read_dir(&recovery).expect("folder").count(),
+        0,
+        "the dropped changes aren't kept"
+    );
+    // Opening `a` again finds the file as it was saved.
+    act(&control, open_call(&a)).expect("opened");
+    assert_eq!(scenes(&control).1, Vec::<String>::new());
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// ADR-0298: a run that ends without a save leaves its changes for the next open, which
+/// restores them unsaved; `collection.revert` drops them.
+#[test]
+fn unsaved_changes_survive_a_crash_until_reverted() {
+    let dir = temp_dir("recover");
+    let a = dir.join("a.json");
+    let recovery = dir.join("recovery");
+    let start = || {
+        Engine::new()
+            .with_recovery_folder(&recovery)
+            .with_collection_file(&a)
+            .expect("collection")
+    };
+    {
+        let engine = start();
+        let control = connected(&engine);
+        batch(&control, Batch::single(create("a"))).expect("created");
+        save(&control);
+        batch(&control, Batch::single(create("b"))).expect("created");
+        // The engine ends here as a crash would: nothing saved `b`.
+    }
+    assert_eq!(saved(&a)["scenes"].as_array().map(Vec::len), Some(1));
+    let engine = start();
+    let control = connected(&engine);
+    assert_eq!(
+        scenes(&control),
+        (Rev(2), vec!["a".to_owned(), "b".to_owned()])
+    );
+    assert_eq!(unsaved(&control), (true, true));
+    // Another change keeps them unsaved, no longer only recovered.
+    batch(&control, Batch::single(create("c"))).expect("created");
+    assert_eq!(unsaved(&control), (true, false));
+    let mut events = control.events();
+    act(&control, Action::CollectionRevert).expect("reverted");
+    assert_eq!(scenes(&control).1, ["a"]);
+    assert_eq!(unsaved(&control), (false, false));
+    assert!(drain(&mut events).iter().any(|e| matches!(
+        e,
+        Event::CollectionFileChanged {
+            cause: CollectionCause::Open,
+            ..
+        }
+    )));
+    drop(control);
+    drop(engine);
+    // Nothing is restored after a revert.
+    let engine = start();
+    let control = connected(&engine);
+    assert_eq!(scenes(&control).1, ["a"]);
+    assert_eq!(unsaved(&control), (false, false));
+    // A quit the person chose not to save restores nothing either.
+    batch(&control, Batch::single(create("d"))).expect("created");
+    engine.discard_unsaved();
+    drop(control);
+    drop(engine);
+    let engine = start();
+    let control = connected(&engine);
+    assert_eq!(scenes(&control).1, ["a"]);
+    assert_eq!(unsaved(&control), (false, false));
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// ADR-0298: a save as moves the unsaved changes to the new file, and the old one keeps
+/// what it last saved.
+#[test]
+fn save_as_takes_the_unsaved_changes_along() {
+    let dir = temp_dir("save-as-unsaved");
+    let (a, copy) = (dir.join("a.json"), dir.join("copy.json"));
+    let recovery = dir.join("recovery");
+    let engine = Engine::new()
+        .with_recovery_folder(&recovery)
+        .with_collection_file(&a)
+        .expect("collection");
+    let control = connected(&engine);
+    batch(&control, Batch::single(create("a"))).expect("created");
+    act(&control, Action::CollectionSaveAs { path: text(&copy) }).expect("saved");
+    assert_eq!(unsaved(&control), (false, false));
+    assert_eq!(saved(&copy)["scenes"][0]["id"], "a");
+    assert_eq!(saved(&a)["scenes"].as_array().map(Vec::len), Some(0));
+    assert_eq!(fs::read_dir(&recovery).expect("folder").count(), 0);
+    let bare = connected(&Engine::new());
+    for action in [Action::CollectionSave, Action::CollectionRevert] {
+        assert!(matches!(
+            act(&bare, action),
+            Err(ProtocolError::Unsupported { .. })
+        ));
+    }
     let _ = fs::remove_dir_all(dir);
 }
