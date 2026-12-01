@@ -55,6 +55,7 @@ use crate::profile::{self, DrawMeter, Phase};
 use crate::runtime::{RenderCaptures, RenderSnapshot, SharedGpu};
 use crate::transition::{self, From, Planned, Running, Seen, ShowFade, Visual};
 
+pub(crate) mod frame;
 mod groups;
 mod probes;
 
@@ -7367,6 +7368,8 @@ pub(crate) fn compose_metered(
     compositor.set_compact_textures(shot.features.compact_textures);
     // A follow camera no frame has drawn for a while starts again at rest.
     chains.cameras().sweep(at);
+    // What the shot looks like now is worked out again for this composition (#1982).
+    chains.frame.get_mut().clear();
     let uploads = Instant::now();
     let mut planned = None;
     // The arrival pictures shown now (ADR-0188): only theirs light a scene, so only
@@ -8152,7 +8155,7 @@ fn run_chains(
                     lights.clear();
                     shadowed.clear();
                     scene_lights(
-                        shot,
+                        (shot, &*chains),
                         &pass.scene,
                         (at, &view),
                         live,
@@ -8382,11 +8385,17 @@ fn draw_box(
 /// every draw that follows: its layer, its reflection, its view depth and the shadow
 /// maps.
 fn pose(
-    compositor: &Compositor,
+    (compositor, chains): (&Compositor, &Chains),
     model: &jstream_render::GpuModel,
     shown: &jstream_sources::ShownModel,
 ) {
-    if let Some(palette) = &shown.pose {
+    // Once a composition: the draws after the first would find the palette there.
+    if let Some(palette) = &shown.pose
+        && chains.frame.borrow_mut().first_pose(
+            std::ptr::from_ref(model).addr(),
+            Arc::as_ptr(palette).addr(),
+        )
+    {
         compositor.pose_model(model, palette);
     }
 }
@@ -8615,7 +8624,7 @@ fn nearer_models<'c>(
         if !writes {
             continue;
         }
-        pose(compositor, model, shown);
+        pose((compositor, chains), model, shown);
         nearer.push(jstream_render::ModelDraw {
             model,
             geometry,
@@ -8858,7 +8867,7 @@ fn render_models<'a>(
     let uploaded: Vec<_> = poses.iter().map(|pose| chains.model(pose.source)).collect();
     for (placed, model) in poses.iter().zip(&uploaded) {
         if let Some(model) = model {
-            pose(compositor, model, placed.shown);
+            pose((compositor, &*chains), model, placed.shown);
         }
     }
     let (drawn_poses, shared): (Vec<usize>, Vec<jstream_render::SharedModel<'_>>) = poses
@@ -9190,7 +9199,7 @@ fn draw_model(
         return Ok(());
     }
     if let Some(model) = chains.model(source) {
-        pose(compositor, model, shown);
+        pose((compositor, &*chains), model, shown);
     }
     // A model a track draws is not one the pass draws (`SceneModels::sharing`), so
     // it keeps its layer here as the pass leaves it out (#1885).
@@ -9466,7 +9475,7 @@ fn light_scene(
         return (lights, shadowed);
     };
     scene_lights(
-        shot,
+        (shot, &*chains),
         scene_id,
         (at, view),
         live,
@@ -9920,7 +9929,7 @@ fn draw_reflection(
             sharing.push(shown);
             continue;
         }
-        pose(compositor, shown.model, shown.shown);
+        pose((compositor, chains), shown.model, shown.shown);
         let (drives, driving) = crate::sourced::materials(
             shot.source_drives(shown.item),
             |m, own| shot.source_value(shown.item, m, at, own),
@@ -10065,7 +10074,7 @@ fn draw_mirrored_shared(
     let mut drives = Vec::with_capacity(shown.len());
     let mut pictures = Vec::with_capacity(shown.len());
     for model in shown {
-        pose(compositor, model.model, model.shown);
+        pose((compositor, chains), model.model, model.shown);
         drives.push(crate::sourced::materials(
             shot.source_drives(model.item),
             |m, own| shot.source_value(model.item, m, at, own),
@@ -10380,14 +10389,56 @@ fn near_light_camera(
 /// left out. A billboard light turns to face the camera `view` (ADR-0151 decision 2),
 /// so it shines away from it.
 fn scene_lights(
-    shot: &Shot,
+    (shot, chains): (&Shot, &Chains),
     id: &SceneId,
     (at, view): (MediaTime, &CameraView),
     live: &LiveParams,
     (lights, shadowed): (&mut Vec<jstream_render::SceneLight>, &mut Vec<(usize, f32)>),
 ) {
+    // Placed once a composition, however many views of the scene ask (#1982).
+    let kept = chains.frame.borrow_mut().lights(id, at);
+    let placed = match kept {
+        Some(placed) => placed,
+        None => {
+            let placed: std::sync::Arc<[frame::PlacedLight]> =
+                place_lights(shot, id, at, live).into();
+            chains
+                .frame
+                .borrow_mut()
+                .keep_lights(id, at, std::sync::Arc::clone(&placed));
+            placed
+        }
+    };
+    for light in placed.iter() {
+        let (position, aim) = light.geometry.light_pose_seen(view);
+        let [r, g, b] = light.look.color;
+        lights.push(jstream_render::SceneLight {
+            kind: light.kind,
+            position,
+            aim,
+            color: Color { r, g, b, a: 1.0 },
+            intensity: light.look.intensity * light.opacity,
+            range_px: light.look.range_px,
+            cone_deg: light.look.cone_deg,
+            softness: light.look.softness,
+        });
+        if light.shadows {
+            shadowed.push((lights.len() - 1, light.look.shadow_softness));
+        }
+    }
+}
+
+/// The lights scene `id` places at `at`, as [`scene_lights`] says, before any camera
+/// sees them.
+fn place_lights(
+    shot: &Shot,
+    id: &SceneId,
+    at: MediaTime,
+    live: &LiveParams,
+) -> Vec<frame::PlacedLight> {
+    let mut placed_lights = Vec::new();
     let Some(placed) = shot.lights.get(id) else {
-        return;
+        return placed_lights;
     };
     for placed in placed {
         // An environment light lights through its sky, not as a light (ADR-0151
@@ -10416,7 +10467,6 @@ fn scene_lights(
         else {
             continue;
         };
-        let (position, aim) = geometry.light_pose_seen(view);
         // Its settings as its item's modifiers drive them (ADR-0171 decision 4).
         let look = crate::sourced::light(
             light,
@@ -10424,31 +10474,24 @@ fn scene_lights(
             |m, own| shot.source_value(&placed.item, m, at, own),
             |m| shot.tint(&placed.item, m),
         );
-        let [r, g, b] = look.color;
-        lights.push(jstream_render::SceneLight {
+        placed_lights.push(frame::PlacedLight {
+            geometry,
             kind: match light.kind {
                 LightType::Point => jstream_render::LightKind::Point,
                 LightType::Spot => jstream_render::LightKind::Spot,
                 LightType::Directional => jstream_render::LightKind::Directional,
                 LightType::Ambient | LightType::Environment => jstream_render::LightKind::Ambient,
             },
-            position,
-            aim,
-            color: Color { r, g, b, a: 1.0 },
-            intensity: look.intensity * opacity,
-            range_px: look.range_px,
-            cone_deg: look.cone_deg,
-            softness: look.softness,
+            look,
+            opacity,
+            // A spot or directional light may cast shadows (ADR-0151 decision 3), unless
+            // the shadows switch is off (ADR-0170 decision 1).
+            shadows: light.shadows
+                && shot.features.shadows
+                && matches!(light.kind, LightType::Spot | LightType::Directional),
         });
-        // A spot or directional light may cast shadows (ADR-0151 decision 3), unless the
-        // shadows switch is off (ADR-0170 decision 1).
-        if light.shadows
-            && shot.features.shadows
-            && matches!(light.kind, LightType::Spot | LightType::Directional)
-        {
-            shadowed.push((lights.len() - 1, look.shadow_softness));
-        }
     }
+    placed_lights
 }
 
 /// The sky of scene `id` at `at` (ADR-0151 decision 9): its first environment light, in
@@ -10468,7 +10511,7 @@ fn scene_environment<'c>(
     let (first, count) = first_environment(shot, id);
     let found = first.map(|(placed, light, sky)| {
         let (environment, _, opacity) =
-            environment_at((shot, cache), (placed, light, sky), at, live);
+            environment_at((shot, cache, chains), (placed, light, sky), at, live);
         let [turn_deg, tilt_deg, roll_deg] = chains
             .skies
             .borrow()
@@ -10529,12 +10572,44 @@ fn first_environment<'s>(
 /// item's opacity; also the sky's settings as its item's modifiers change them
 /// ([`crate::sourced::environment`]), which a backdrop draws with.
 fn environment_at<'c>(
-    (shot, cache): (&Shot, &'c ResourceCache<GpuKey>),
+    (shot, cache, chains): (&Shot, &'c ResourceCache<GpuKey>, &Chains),
     (placed, light, sky): (&Lit, &ShownLight, &ShownEnvironment),
     at: MediaTime,
     live: &LiveParams,
 ) -> (
     jstream_render::Environment<'c>,
+    crate::sourced::SkyLook,
+    f32,
+) {
+    // Placed once a composition, however many draws of the scene ask (#1982).
+    let key = (std::ptr::from_ref(placed).addr(), at);
+    let kept = chains.frame.borrow_mut().environment(key);
+    let (environment, look, opacity) = match kept {
+        Some(kept) => kept,
+        None => {
+            let worked = environment_now(shot, (placed, light, sky), at, live);
+            chains.frame.borrow_mut().keep_environment(key, worked);
+            worked
+        }
+    };
+    let environment = jstream_render::Environment {
+        image: sky
+            .image
+            .as_ref()
+            .and_then(|image| cache.get(&GpuKey::Frame(image.clone()))),
+        ..environment
+    };
+    (environment, look, opacity)
+}
+
+/// [`environment_at`] without its picture, worked out.
+fn environment_now(
+    shot: &Shot,
+    (placed, light, sky): (&Lit, &ShownLight, &ShownEnvironment),
+    at: MediaTime,
+    live: &LiveParams,
+) -> (
+    jstream_render::Environment<'static>,
     crate::sourced::SkyLook,
     f32,
 ) {
@@ -10577,10 +10652,7 @@ fn environment_at<'c>(
         turn_deg,
         tilt_deg,
         roll_deg,
-        image: sky
-            .image
-            .as_ref()
-            .and_then(|image| cache.get(&GpuKey::Frame(image.clone()))),
+        image: None,
     };
     (environment, look, opacity)
 }
@@ -10649,7 +10721,7 @@ fn draw_sky_of(
     // The sky steps once a frame, before its layers are drawn.
     let state = {
         let (environment, look, _) =
-            environment_at((shot, &*cache), (placed, light, sky), at, live);
+            environment_at((shot, &*cache, chains), (placed, light, sky), at, live);
         let mut skies = chains.skies.borrow_mut();
         let state = skies.entry(sky_family(shot, scene)).or_default();
         state.step(
@@ -10672,7 +10744,7 @@ fn draw_sky_of(
         return Ok(());
     };
     let (environment, look, opacity) =
-        environment_at((shot, cache), (placed, light, sky), at, live);
+        environment_at((shot, cache, chains), (placed, light, sky), at, live);
     let colour = |[r, g, b]: [f32; 3]| Color { r, g, b, a: 1.0 };
     // Its arrival's pictures (ADR-0188, ADR-0198), where their frames were uploaded this
     // frame, at `shown` over the deep sky's fade (ADR-0239).
@@ -10791,7 +10863,7 @@ pub(crate) fn arrival_light(
     let part = arrival_parts(shot, placed, arrival)?.last()?;
     let source = &part.source;
     let (environment, look, opacity) =
-        environment_at((shot, cache), (placed, light, sky), at, live);
+        environment_at((shot, cache, chains), (placed, light, sky), at, live);
     let shown = crate::chain::picture_shown(state.warp, state.dropping);
     let intensity = look.intensity * opacity * sky.sky_picture_light * shown;
     if intensity <= 0.0 {
@@ -11644,30 +11716,31 @@ fn layer_pose<'a>(
     if chains.failed(&layer.image) {
         return None;
     }
-    if let Some((start, track)) = &layer.moving {
-        let elapsed = transition::elapsed_ms(*start, at);
-        let by = layer
-            .motion
-            .offsets(track, elapsed, |item, m| shot.motion_at(item, m, at));
-        let sampled = moved_track(
-            shot.is_canvas_box(&layer.image),
-            &by,
-            track.sample(elapsed, size)?,
-        );
+    // Placed once a composition, however many draws of its scene ask (#1982).
+    // Only a 3D group's child is boxed by its image's extent: any other is posed alike
+    // with or without it.
+    let extent = extent.filter(|_| layer.groups.is_some());
+    let key = frame::PoseKey::new(std::ptr::from_ref(layer).addr(), at, size, extent);
+    let kept = chains.frame.borrow_mut().pose(&key);
+    let posed = match kept {
+        Some(posed) => posed,
+        None => {
+            let posed = layer_posed(layer, shot, (at, size), (live, extent));
+            chains.frame.borrow_mut().keep_pose(key, posed);
+            posed
+        }
+    }?;
+    // A layer moving through a Move carries no depth of its own.
+    if layer.moving.is_some() {
         return Some(LayerPose {
-            placement: track_placement(shot, &layer.image, sampled.geometry),
-            crop: sampled.crop,
-            opacity: sampled.opacity,
-            blend: sampled.blend,
+            placement: posed.placement,
+            crop: posed.crop,
+            opacity: posed.opacity,
+            blend: posed.blend,
             depth: None,
             occludes: false,
         });
     }
-    let (placement, crop) = live.apply(layer);
-    // Its motion moves it on top of its live values (ADR-0099).
-    let (item, modifiers) = &layer.motion.to;
-    let by = shot.motion_at(item, modifiers, at);
-    let (placement, crop, opacity) = motion::apply(&by, placement, crop, layer.opacity);
     // A model's own depth, in a 3D scene (ADR-0107 decision 7), for the cards after it
     // to test and the view depth. Its layer is placed untested: it was drawn behind the
     // scene's other models (ADR-0291). The view depth and a scene-depth write still
@@ -11687,6 +11760,46 @@ fn layer_pose<'a>(
     };
     let occludes =
         depth.is_some() && layer.blend == BlendMode::Normal && model_occludes(shot, &layer.image);
+    Some(LayerPose {
+        placement: posed.placement,
+        crop: posed.crop,
+        opacity: posed.opacity,
+        blend: posed.blend,
+        depth,
+        occludes,
+    })
+}
+
+/// Where [`layer_pose`] places `layer`, worked out: what depends neither on the camera
+/// it is seen through nor on what the frame has drawn so far.
+fn layer_posed(
+    layer: &Layer,
+    shot: &Shot,
+    (at, size): (MediaTime, [f32; 2]),
+    (live, extent): (&LiveParams, Option<(u32, u32)>),
+) -> Option<frame::Posed> {
+    if let Some((start, track)) = &layer.moving {
+        let elapsed = transition::elapsed_ms(*start, at);
+        let by = layer
+            .motion
+            .offsets(track, elapsed, |item, m| shot.motion_at(item, m, at));
+        let sampled = moved_track(
+            shot.is_canvas_box(&layer.image),
+            &by,
+            track.sample(elapsed, size)?,
+        );
+        return Some(frame::Posed {
+            placement: track_placement(shot, &layer.image, sampled.geometry),
+            crop: sampled.crop,
+            opacity: sampled.opacity,
+            blend: sampled.blend,
+        });
+    }
+    let (placement, crop) = live.apply(layer);
+    // Its motion moves it on top of its live values (ADR-0099).
+    let (item, modifiers) = &layer.motion.to;
+    let by = shot.motion_at(item, modifiers, at);
+    let (placement, crop, opacity) = motion::apply(&by, placement, crop, layer.opacity);
     let (placement, crop) = match &layer.boxed {
         // A model's layer is in the canvas's pixels; it sorts by the model's pose.
         Some(boxed) if boxed.model => match placement {
@@ -11711,13 +11824,11 @@ fn layer_pose<'a>(
         Some(fade) => faded(fade, (placement, crop, opacity, layer.blend), at, size)?,
         None => (placement, opacity),
     };
-    Some(LayerPose {
+    Some(frame::Posed {
         placement,
         crop,
         opacity,
         blend: layer.blend,
-        depth,
-        occludes,
     })
 }
 
@@ -11839,7 +11950,7 @@ fn draw_view_depth(
         if in_scene_depth && !model.has_blended() {
             continue;
         }
-        pose(compositor, model, shown);
+        pose((compositor, chains), model, shown);
         #[cfg(test)]
         match from {
             None => chains
@@ -11988,7 +12099,7 @@ fn draw_surface_models(
             continue;
         }
         let shown = drawn.shown;
-        pose(compositor, drawn.model, shown);
+        pose((compositor, chains), drawn.model, shown);
         let reflects = shown.lighting == Lighting::Scene && shown.reflections;
         let environment = reflects
             .then(|| scene_environment((shot, cache, chains), &pass.scene, at, live).0)
@@ -12136,6 +12247,29 @@ struct DepthModel<'a> {
 /// motion and follow camera (ADR-0113) at `at`, for a pass first shown at `shown`, and
 /// turned by its family's live aim (ADR-0152).
 fn moved_camera(
+    base: Option<SceneCamera>,
+    planned: Option<&PassCamera>,
+    (shot, at, shown): (&Shot, MediaTime, Option<MediaTime>),
+    (live, captures): (&LiveParams, &dyn Captures),
+    chains: &Chains,
+) -> Option<SceneCamera> {
+    // Worked out once a composition, however many draws of the pass ask (#1982).
+    let key = frame::CameraKey {
+        planned: planned.map_or(0, |planned| std::ptr::from_ref(planned).addr()),
+        base,
+        at,
+        shown,
+    };
+    if let Some(camera) = chains.frame.borrow_mut().camera(&key) {
+        return camera;
+    }
+    let camera = moved_camera_now(base, planned, (shot, at, shown), (live, captures), chains);
+    chains.frame.borrow_mut().keep_camera(key, camera);
+    camera
+}
+
+/// [`moved_camera`], worked out.
+fn moved_camera_now(
     base: Option<SceneCamera>,
     planned: Option<&PassCamera>,
     (shot, at, shown): (&Shot, MediaTime, Option<MediaTime>),

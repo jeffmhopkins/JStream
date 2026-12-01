@@ -1034,6 +1034,9 @@ pub(crate) struct Chains {
     /// The follow cameras the scenes it draws glide through (ADR-0113 §3): state the
     /// frames carry, like a stateful filter's.
     cameras: std::cell::RefCell<crate::follow::Cameras>,
+    /// What the shot being composed looks like now, worked out once a composition
+    /// (#1982): its passes' cameras, its scenes' lights and its layers' poses.
+    pub(crate) frame: std::cell::RefCell<crate::snapshot::frame::SceneFrame>,
     /// The owners whose chain failed to draw this frame, which draw nothing.
     failed: BTreeSet<ChainOwner>,
     /// The model items whose surface was drawn with their layer since the chains last
@@ -6409,15 +6412,28 @@ mod tests {
                 (&shot, &LiveParams::default()),
                 &points,
             );
+            let frame = chains.frame.borrow();
+            let (worked, asked) = (frame.worked, frame.asked);
+            drop(frame);
             Some((
                 read,
                 chains.mirrored_model_draws.get(),
                 chains.mirror_depth_draws.get(),
+                (worked, asked),
             ))
         };
-        let Some((mirrored, draws, depth_draws)) = draw(&graph) else {
+        let Some((mirrored, draws, depth_draws, (worked, asked))) = draw(&graph) else {
             return;
         };
+        // #1982: the scene pass, its view depth and the mirror each read the camera and
+        // each layer's pose, worked out once a composition: the scene's four layers,
+        // posed once each, however many of those draws asked.
+        assert!(worked.poses <= 4, "each layer posed once: {worked:?}");
+        assert!(
+            asked.poses > worked.poses,
+            "the draws share them: {asked:?}"
+        );
+        assert!(asked.cameras > worked.cameras, "and the camera: {asked:?}");
         if let Some(dir) = std::env::var_os("JSTREAM_DUMP_SSR") {
             let bytes: Vec<u8> = mirrored.iter().flatten().copied().collect();
             std::fs::write(std::path::Path::new(&dir).join("mirror"), bytes).expect("dump");
@@ -6452,7 +6468,7 @@ mod tests {
                 enabled: false,
             }],
         );
-        let (unmirrored, none, _) = draw(&plain).expect("an adapter");
+        let (unmirrored, none, _, _) = draw(&plain).expect("an adapter");
         assert_eq!(none, 0, "no mirror without the filter");
         for (at, (a, b)) in mirrored.iter().zip(&unmirrored).enumerate() {
             let (x, y) = (at as u32 % CANVAS.0, at as u32 / CANVAS.0);
