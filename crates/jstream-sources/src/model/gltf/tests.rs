@@ -1806,3 +1806,84 @@ fn a_see_through_base_colour_adds_no_colour_to_its_edges() {
         "an opaque material's own colour"
     );
 }
+
+/// A file of one image read as two materials' base colour, one opaque and one
+/// blended, each on its own primitive.
+fn shared_image(byte: u8) -> Vec<u8> {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let image_at = bin.len();
+    bin.extend([byte; 4]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["textures"] = json!([{ "source": 0 }]);
+    doc["materials"] = json!([
+        { "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } },
+        { "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } }, "alphaMode": "BLEND" }
+    ]);
+    let primitive = doc["meshes"][0]["primitives"][0].clone();
+    let (mut first, mut second) = (primitive.clone(), primitive);
+    first["material"] = json!(0);
+    second["material"] = json!(1);
+    doc["meshes"][0]["primitives"] = json!([first, second]);
+    glb(&doc, &bin)
+}
+
+/// The model holds an image read opaque and blended once when filling its transparent
+/// texels changed nothing, twice when it did; the texture cap counts it once either way.
+#[test]
+fn an_image_read_opaque_and_blended_is_held_once_when_alike() {
+    let limits = |textures: usize| ModelLimits {
+        textures,
+        compress_textures: false,
+        ..ModelLimits::DEFAULT
+    };
+    let refs = |model: &Model| -> Vec<usize> {
+        model
+            .materials()
+            .iter()
+            .map(|m| m.base_color_texture.expect("a texture").texture)
+            .collect()
+    };
+    // Opaque white: nothing to fill, so one texture.
+    let (model, _) = load_within(&shared_image(255), &mut Wide, limits(1)).expect("loads");
+    assert_eq!(model.textures().len(), 1);
+    assert_eq!(refs(&model), [0, 0]);
+    // Edged has transparent texels: the blended one is filled, the opaque one not.
+    let (model, _) = load_within(&shared_image(1), &mut Edged, limits(1)).expect("loads");
+    assert_eq!(model.textures().len(), 2);
+    assert_eq!(refs(&model), [0, 1]);
+}
+
+/// A texture's sampler wrap modes are read (clamp, mirror, else repeat).
+#[test]
+fn a_textures_wrap_modes_are_read() {
+    use jstream_media::model::Wrap;
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let image_at = bin.len();
+    bin.extend([9, 9, 9, 255]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["samplers"] = json!([{ "wrapS": 33071, "wrapT": 33648 }]);
+    doc["textures"] = json!([{ "source": 0, "sampler": 0 }, { "source": 0 }]);
+    doc["materials"] = json!([{
+        "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } },
+        "emissiveTexture": { "index": 1 }
+    }]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    let m = &model.materials()[0];
+    assert_eq!(
+        m.base_color_texture.expect("a texture").wrap,
+        [Wrap::Clamp, Wrap::Mirror]
+    );
+    assert_eq!(
+        m.emissive_texture.expect("a texture").wrap,
+        [Wrap::Repeat; 2]
+    );
+}
