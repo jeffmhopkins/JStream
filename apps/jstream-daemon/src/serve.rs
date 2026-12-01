@@ -194,6 +194,12 @@ pub fn engine(
     // `stats.tick`'s load: the process's CPU time, and a tick a second while idle.
     #[cfg(windows)]
     engine.set_process_cpu(Arc::new(jstream_platform_windows::WindowsProcessCpu));
+    // And how busy the process keeps the GPU (protocol 0.216), where Windows keeps the
+    // `GPU Engine` counters; other hosts leave it out.
+    #[cfg(windows)]
+    if let Some(gpu) = jstream_platform_windows::WindowsProcessGpu::new() {
+        engine.set_process_gpu(Arc::new(gpu));
+    }
     #[cfg(target_os = "macos")]
     engine.set_process_cpu(Arc::new(jstream_platform_macos::MacosProcessCpu));
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]

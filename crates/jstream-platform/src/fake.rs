@@ -25,8 +25,8 @@ use crate::{
     CaptureStream, CaptureTarget, CaptureTargetInfo, CodecInfo, CodecRole, Codecs, CompressedFrame,
     DeviceId, GpuContext, GpuFrame, GpuInterop, HardwarePreference, MediaAudioInfo, MediaClock,
     MediaDecoder, MediaDecoderConfig, MediaDecoders, MediaInfo, MediaVideoInfo, OAuthTokenStore,
-    PlatformError, ProcessCpu, RaisedThread, Secret, StreamKeyStore, ThreadCpu, ThreadPriority,
-    ThreadRole, ThreadTime, VcamFormat, VcamSink, VideoDecoder, VideoDecoderConfig,
+    PlatformError, ProcessCpu, ProcessGpu, RaisedThread, Secret, StreamKeyStore, ThreadCpu,
+    ThreadPriority, ThreadRole, ThreadTime, VcamFormat, VcamSink, VideoDecoder, VideoDecoderConfig,
     VideoDeviceFormat, VideoDeviceInfo, VideoDevices, VideoEncoder, VideoEncoderConfig,
     VideoSurface,
 };
@@ -1541,6 +1541,39 @@ impl Default for FakeCpu {
 impl ProcessCpu for FakeCpu {
     fn cpu_time(&self) -> Option<std::time::Duration> {
         (*lock(&self.nanos)).map(std::time::Duration::from_nanos)
+    }
+}
+
+/// A [`ProcessGpu`] whose reading the test sets. Clones share the same reading, so a
+/// test keeps one and moves it while the engine holds another. It starts at zero.
+#[derive(Clone, Debug)]
+pub struct FakeGpu {
+    permille: Arc<Mutex<Option<u32>>>,
+}
+
+impl FakeGpu {
+    /// A reading of zero.
+    pub fn new() -> Self {
+        Self {
+            permille: Arc::new(Mutex::new(Some(0))),
+        }
+    }
+
+    /// Sets what each reading returns from now on, or `None` for an OS that refuses.
+    pub fn set(&self, permille: Option<u32>) {
+        *lock(&self.permille) = permille;
+    }
+}
+
+impl Default for FakeGpu {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProcessGpu for FakeGpu {
+    fn busy_permille(&self) -> Option<u32> {
+        *lock(&self.permille)
     }
 }
 

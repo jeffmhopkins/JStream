@@ -602,7 +602,9 @@ depends_on = ["crates/jstream-server/README.md#design", "crates/jstream-core/REA
   `stats.tick` about once a second while no output runs, and hands the engine the
   process CPU reader on Windows (`WindowsProcessCpu`), macOS (`MacosProcessCpu`) and
   Linux (`LinuxProcessCpu`), for the ticks' `load` (protocol 0.48). Elsewhere the ticks
-  leave `cpu_ms` out. On Windows (`WindowsThreadCpu`), macOS (`MacosThreadCpu`) and
+  leave `cpu_ms` out. On Windows it also hands it `WindowsProcessGpu`, the GPU Engine
+  counters' reader, for the load's `gpu_permille` (protocol 0.216), when those counters
+  open; elsewhere, or where they don't, the ticks leave it out. On Windows (`WindowsThreadCpu`), macOS (`MacosThreadCpu`) and
   Linux (`LinuxThreadCpu`) it also hands it the thread CPU reader, for `profile.get`'s
   threads ([ADR-0103](../../docs/adr/0103-per-item-performance-profile.md)). On
   Windows it hands it `WindowsThreadPriority` too, so the program stage's render and

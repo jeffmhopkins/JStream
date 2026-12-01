@@ -626,7 +626,9 @@ pub enum KindsCause {
 /// A client computes a rate from two ticks: the program's frame rate is the change in
 /// `program_frames` over the change in `elapsed_ms`, and the process's CPU use is the
 /// change in `cpu_ms` over the change in `elapsed_ms` times `cpus` (100% when every
-/// logical CPU is busy, as Windows' Task Manager counts it).
+/// logical CPU is busy, as Windows' Task Manager counts it). The GPU's share
+/// (`gpu_permille`, 0.216) is no total: the engine reads it over the interval since its
+/// previous tick, so a client shows it as it comes.
 ///
 /// A missing field parses as 0 or `None`, so a field added later can be left out by an
 /// older sender (R-API-001). Unknown fields are ignored.
@@ -646,6 +648,13 @@ pub struct EngineLoad {
     pub cpu_ms: Option<u64>,
     /// The logical CPUs the process can run on, or 0 when unknown.
     pub cpus: u32,
+    /// The share of time the engine's process kept its busiest GPU engine busy since
+    /// the previous tick, in thousandths (0 to 1000), as Task Manager's GPU column
+    /// counts it, or `None` where the host can't read it (since 0.216). An engine is
+    /// one of a GPU's queues: 3D, compute, copy, video encode, video decode and the
+    /// like.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_permille: Option<u32>,
 }
 
 /// What the video chains of scenes and items, and since 0.66 the output stage's, add to
@@ -880,6 +889,7 @@ mod tests {
                 program_frames: 120,
                 cpu_ms: Some(150),
                 cpus: 8,
+                gpu_permille: Some(415),
             }),
             chains: Some(super::ChainCost {
                 scene_chains: 1,
@@ -909,7 +919,13 @@ mod tests {
                     "encode_blocks": 6,
                     "output_packets": 7,
                 },
-                "load": {"elapsed_ms": 2000, "program_frames": 120, "cpu_ms": 150, "cpus": 8},
+                "load": {
+                    "elapsed_ms": 2000,
+                    "program_frames": 120,
+                    "cpu_ms": 150,
+                    "cpus": 8,
+                    "gpu_permille": 415,
+                },
                 "chains": {
                     "scene_chains": 1,
                     "scene_layers": 2,
@@ -953,8 +969,8 @@ mod tests {
         );
     }
 
-    /// A tick with a partial `load`, or one whose host can't read CPU time, parses, and
-    /// a load with no CPU time leaves `cpu_ms` out (R-API-001).
+    /// A tick with a partial `load`, or one whose host can't read CPU time or GPU use,
+    /// parses, and a load with neither leaves `cpu_ms` and `gpu_permille` out (R-API-001).
     #[test]
     fn stats_tick_load_fields_are_optional() {
         let parsed = serde_json::from_value::<Event>(json!({
