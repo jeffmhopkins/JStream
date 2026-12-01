@@ -436,7 +436,10 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.220 because the project file is written only when someone saves
+`PROTOCOL_VERSION` is 0.221 because `pack.write` and `pack.read` carry `.glsl` files, a shader
+source's Shadertoy GLSL passes
+([ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md));
+0.220 because the project file is written only when someone saves
 (ADR-0299): `collection.save` writes it and `collection.revert` drops the unsaved changes,
 `collection.open` and `collection.new` take `discard_unsaved` and refuse to drop unsaved changes
 without it, `collection.info` says whether the project is `unsaved` or `recovered`, and the
