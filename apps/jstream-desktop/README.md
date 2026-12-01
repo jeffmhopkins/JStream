@@ -85,7 +85,8 @@ Contents (the window runs on Windows, on WebView2, on macOS, on WKWebView
   the default project in `Documents\JStream`, which `host::startup_project` moves the
   old `collection.json` from the data folder to once, and screenshots saved in
   Downloads, never replacing a file, with the commands that open a saved one or show it
-  in its folder.
+  in its folder; and a portable app's own webview profile, in its data folder
+  ([Usage](#usage)).
 - **Browser sources** (`browser.rs`, Windows, macOS and 64-bit Linux with the `cef`
   feature): the CEF backend the engine opens `browser` sources' pages in; on macOS its
   helper is in the app bundle ([ADR-0157](../../docs/adr/0157-browser-sources-on-macos.md)),
@@ -232,6 +233,12 @@ folder, and its log `logs\cef.log`.
   a USB stick ([ADR-0066](../../docs/adr/0066-portable-windows-distribution-v2.md)). Both
   hosts find it through `jstream-platform`'s `paths` module
   ([jstream-platform › Purpose](../../crates/jstream-platform/README.md#purpose)).
+- **The webview's profile** holds what the UI keeps in browser storage, such as the
+  layout and the open show. An installed app uses the platform's default (on Windows
+  `%LOCALAPPDATA%\dev.jstream.desktop\EBWebView`), shared by every installed copy as
+  their data folder is. A portable app keeps its own in the data folder's `webview`
+  folder (`folders::webview_profile`), for the main window and its projectors alike, so
+  a portable copy beside an installed one neither starts with its layout nor changes it.
 - **The collection** is the project opened most recently, from
   `recent-collections.json` in the data folder, if it still loads, and otherwise the
   default project, `Documents\JStream\My project.json` (`~/Documents/JStream` on macOS
@@ -660,7 +667,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "docs/adr/0066-portable-windows-
   window opens only for one of the UI's projector pages (`?projector=`, the UI's
   `projector.rs`): another window of the app with the same rules and script, starting
   on `about:blank` as a window handed back to `window.open` must, placed and sized as
-  the page asked, and full screen when it asked for that (`&full=1`). Closing the main
+  the page asked, and full screen when it asked for that (`&full=1`), keeping its
+  profile where the main window does (a portable app's own, [Usage](#usage)). Closing the main
   window quits the app and closes every projector with it, so a projector left open
   can't keep the app running with no way back to its controls. A link to one of
   the project's own pages on GitHub (`links.rs`: the repository's URL from the

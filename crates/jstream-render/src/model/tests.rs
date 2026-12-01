@@ -6470,3 +6470,134 @@ fn a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view() {
         "wider than the view"
     );
 }
+
+/// A turning metal cylinder lit by a sun, its metallic-roughness map rough but for smooth
+/// lines a texel wide and its normal map bumped by rivets two texels wide, at about a
+/// texel a pixel. `smooth` is the lines' roughness.
+fn ridged_cylinder(smooth: f32) -> Model {
+    let (w, h) = (256u32, 96u32);
+    let mut surface = Vec::new();
+    let mut normals = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let roughness = if x % 8 == 0 || y % 8 == 0 {
+                smooth
+            } else {
+                0.6
+            };
+            surface.extend([0, (roughness * 255.0) as u8, 255, 255]);
+            let (nx, ny) = match ((x + 4) % 8, (y + 4) % 8) {
+                (0, 0) => (-0.5f32, -0.5f32),
+                (1, 0) => (0.5, -0.5),
+                (0, 1) => (-0.5, 0.5),
+                (1, 1) => (0.5, 0.5),
+                _ => (0.0, 0.0),
+            };
+            let nz = (1.0 - nx * nx - ny * ny).sqrt();
+            normals.extend([nx, ny, nz].map(|c| ((c * 0.5 + 0.5) * 255.0) as u8));
+            normals.push(255);
+        }
+    }
+    let textures = vec![
+        ModelTexture::new(w, h, surface, TextureColor::Linear).expect("a texture"),
+        ModelTexture::new(w, h, normals, TextureColor::Linear).expect("a texture"),
+    ];
+    let shape = Shape::Cylinder
+        .model(Material::default())
+        .expect("the cylinder builds");
+    let material = Material {
+        base_color: [0.9, 0.9, 0.9, 1.0],
+        metallic: 1.0,
+        roughness: 1.0,
+        metallic_roughness_texture: Some(TextureRef::new(0)),
+        normal_texture: Some(TextureRef::new(1)),
+        ..Material::default()
+    };
+    Model::new(shape.primitives().to_vec(), vec![material], textures).expect("the model builds")
+}
+
+/// #1946: a glint on detail a texel wide holds as the model turns. A cylinder whose
+/// roughness map has smooth lines a texel wide turns 0.3° a frame, a third of a pixel
+/// at its front, under a sun. Read a mip level softer (`SHAPING_MIP_BIAS`), the light
+/// over the bloom's threshold changes smoothly from frame to frame, and few pixels pass
+/// it for a single frame. Read at the picture's level, the glints blink: about 6 pixels
+/// a frame light for one frame, and the bright light's frame-to-frame jitter (each
+/// frame against the mean of its neighbours) is about 7.6% of it, against 2.5% softer.
+#[test]
+fn a_glint_on_detail_a_texel_wide_holds_as_the_model_turns() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    assert_eq!(compositor.set_model_antialiasing(4), 4);
+    let model = compositor
+        .upload_model(&ridged_cylinder(0.1))
+        .expect("the model uploads");
+    let sun = SceneLight {
+        kind: LightKind::Directional,
+        aim: [0.6, 0.0, -0.75],
+        ..point_light([0.0; 3], Color::WHITE, 3.0)
+    };
+    let lights = [sun, ambient(0.3)];
+    let threshold = 2.0f32;
+    let lumas: Vec<Vec<f32>> = (0..48)
+        .map(|i| {
+            let mut geometry = boxed(80.0, 50.0, 80.0);
+            geometry.turn_deg = finite(10.0 + i as f32 * 0.3);
+            let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+            compositor
+                .draw_model(
+                    &ModelDraw {
+                        model: &model,
+                        geometry,
+                        camera: Some(SceneCamera::framing(canvas())),
+                        lighting: Lighting::Studio,
+                        lights: Some(&lights),
+                        shadows: &[],
+                        environment: None,
+                        floor: None,
+                        materials: &[],
+                        textures: &[],
+                        reflection: None,
+                        probe: None,
+                    },
+                    &layer,
+                )
+                .expect("the model draws");
+            crate::tests::read_linear(compositor, &layer)
+                .iter()
+                .map(|p| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2])
+                .collect()
+        })
+        .collect();
+    let bright: Vec<f32> = lumas
+        .iter()
+        .map(|frame| frame.iter().map(|l| (l - threshold).max(0.0)).sum())
+        .collect();
+    let mean = bright.iter().sum::<f32>() / bright.len() as f32;
+    assert!(mean > 200.0, "the lines glint: {mean} over the threshold");
+    let middle = 1..lumas.len() - 1;
+    let jitter = middle
+        .clone()
+        .map(|t| (bright[t] - 0.5 * (bright[t - 1] + bright[t + 1])).abs())
+        .sum::<f32>()
+        / middle.len() as f32;
+    let blinks = middle
+        .clone()
+        .map(|t| {
+            (0..lumas[t].len())
+                .filter(|&k| {
+                    lumas[t][k] > threshold
+                        && lumas[t - 1][k] <= threshold
+                        && lumas[t + 1][k] <= threshold
+                })
+                .count()
+        })
+        .sum::<usize>() as f32
+        / middle.len() as f32;
+    assert!(
+        jitter < 0.04 * mean,
+        "the bright light jitters {jitter} a frame against a mean of {mean}"
+    );
+    assert!(blinks < 3.0, "{blinks} pixels a frame light for one frame");
+}

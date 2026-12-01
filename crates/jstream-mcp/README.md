@@ -206,7 +206,11 @@ shape (ADR-0059): a protocol field holding third-party text is named `remote_*`
 events don't reach agents), and the `output` tool's description says that an
 `output.start` `action_failed` `reason` includes the code and description a streaming
 server sent (each at most 512 characters). Nothing delimits the server's words there, so
-the description and the server instructions say the whole `reason` is untrusted. A
+the description and the server instructions say the whole `reason` is untrusted. The
+`reason` a `failed` output carries in `output.state_changed` and `output.status` is the
+same text for an output that failed after it started, and the `output` tool's description
+and the instructions mark it the same way
+([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)). A
 window's `name` in a `capture.targets` result is its title (or, on macOS, its
 application's name), set by the application that owns it, in a field that isn't
 `remote_`-prefixed ([ADR-0085](../../docs/adr/0085-capture-target-names-marked-as-remote-text.md)),

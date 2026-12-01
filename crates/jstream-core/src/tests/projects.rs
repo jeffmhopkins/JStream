@@ -214,6 +214,7 @@ fn opening_stops_every_running_output() {
         output_id: OutputId::new("yt"),
         state: OutputState::Stopped,
         recording_file: None,
+        reason: None,
     }));
     // The output isn't in the new project.
     assert!(
