@@ -13520,7 +13520,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ],
       "properties": {
         "path": {
-          "description": "Its path in the pack, `/`-separated: `effect.toml`, or a `.wgsl`, `.png`, `.jpg`\nor `.jpeg` file, under the asset-path rules (no `..`, no absolute path, no\ncomponent that starts with `.`, no `\\` or `:`, no Windows reserved name).",
+          "description": "Its path in the pack, `/`-separated: `effect.toml`, or a `.wgsl`, `.glsl`\n(Shadertoy GLSL, for a shader source's pass), `.png`, `.jpg` or `.jpeg` file,\nunder the asset-path rules (no `..`, no absolute path, no component that starts\nwith `.`, no `\\` or `:`, no Windows reserved name).",
           "type": "string"
         }
       },
@@ -13554,7 +13554,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "integer"
         },
         "text": {
-          "description": "The text of an `effect.toml` or `.wgsl` file. Omitted for an image, and in a\nwhole-pack read for a file past its 3 MiB budget of text: read it by `path`.",
+          "description": "The text of an `effect.toml`, `.wgsl` or `.glsl` file. Omitted for an image, and\nin a whole-pack read for a file past its 3 MiB budget of text: read it by `path`.",
           "type": [
             "string",
             "null"
@@ -22100,5 +22100,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.220"
+  "title": "JStream protocol 0.221"
 }

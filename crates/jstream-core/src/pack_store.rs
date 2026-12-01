@@ -70,9 +70,10 @@ pub(crate) fn check_pack_id(pack: &str) -> Result<(), ProtocolError> {
     }
 }
 
-/// Whether a pack file is text (the manifest and WGSL) rather than an image.
+/// Whether a pack file is text (the manifest, WGSL and Shadertoy GLSL) rather than an
+/// image.
 fn is_text(path: &str) -> bool {
-    path == MANIFEST || extension(path).is_some_and(|e| e == "wgsl")
+    path == MANIFEST || extension(path).is_some_and(|e| e == "wgsl" || e == "glsl")
 }
 
 /// `path`'s extension, lower-cased.
@@ -83,7 +84,7 @@ fn extension(path: &str) -> Option<String> {
 
 /// Checks a pack file's path (ADR-0097 decision 2): the asset-path rules for every
 /// component, no dot-component and no trailing dot or space, and `effect.toml` or a
-/// `.wgsl`, `.png`, `.jpg` or `.jpeg` file.
+/// `.wgsl`, `.glsl` (ADR-0301), `.png`, `.jpg` or `.jpeg` file.
 fn check_file_path(path: &str) -> Result<(), String> {
     jstream_protocol::check_asset_path(AssetRoot::App, path)?;
     if path
@@ -108,9 +109,9 @@ fn check_file_path(path: &str) -> Result<(), String> {
         return Ok(());
     }
     match extension(path).as_deref() {
-        Some("wgsl" | "png" | "jpg" | "jpeg") => Ok(()),
+        Some("wgsl" | "glsl" | "png" | "jpg" | "jpeg") => Ok(()),
         _ => Err(format!(
-            "a pack file is `{MANIFEST}` or a `.wgsl`, `.png`, `.jpg` or `.jpeg` file"
+            "a pack file is `{MANIFEST}` or a `.wgsl`, `.glsl`, `.png`, `.jpg` or `.jpeg` file"
         )),
     }
 }
@@ -596,7 +597,13 @@ mod tests {
 
     #[test]
     fn file_paths_follow_the_asset_path_rules_per_component() {
-        for good in ["effect.toml", "mul.wgsl", "img/noise.PNG", "a/b/c.jpeg"] {
+        for good in [
+            "effect.toml",
+            "mul.wgsl",
+            "buffer-a.glsl",
+            "img/noise.PNG",
+            "a/b/c.jpeg",
+        ] {
             assert_eq!(check_file_path(good), Ok(()), "{good}");
         }
         for bad in [

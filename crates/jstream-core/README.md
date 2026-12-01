@@ -2873,7 +2873,9 @@ runs `pack.write`, `pack.delete`, `pack.list` and `pack.read` under the packs' l
 `effect.enable`, so the watcher is held and they run one at a time; without a packs
 folder they fail with `unsupported`. A write checks the pack ID (a folder name on every
 platform), its files (at most 64, the asset-path rules for each component, no
-dot-component or trailing dot or space, `effect.toml` and `.wgsl` files as text and
+dot-component or trailing dot or space, `effect.toml`, `.wgsl` and `.glsl` (a shader
+source's Shadertoy passes, protocol 0.221,
+[ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md)) files as text and
 `.png`, `.jpg` and `.jpeg` images as base64 of at most 2 MiB, decoded strictly by
 `snapshot::decode_base64`; no path is both a file and a folder) and their size as sent
 (3 MiB, else `too_large`, before any is decoded). It puts back a `.trash/<pack>` an
