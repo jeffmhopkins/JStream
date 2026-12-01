@@ -1,0 +1,3798 @@
+# The manifest the shader editor writes for each built-in library shader (crates/jstream-ui/src/panels/shader_library.rs).
+# Written by its test with JSTREAM_BLESS=1; jstream-effects loads and draws each one.
+=== color/color-grade
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "color-grade"
+name = "Color grade"
+
+[[effect]]
+id = "shader"
+name = "Color grade"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "exposure"
+label = "Exposure (stops)"
+type = "float"
+default = 0.0
+min = -3.0
+max = 3.0
+
+[[effect.param]]
+id = "temperature"
+label = "Temperature"
+type = "float"
+default = 0.0
+min = -1.0
+max = 1.0
+
+[[effect.param]]
+id = "tint"
+label = "Tint"
+type = "float"
+default = 0.0
+min = -1.0
+max = 1.0
+
+[[effect.param]]
+id = "saturation"
+label = "Saturation"
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+
+[[effect.param]]
+id = "contrast"
+label = "Contrast"
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+
+[[effect.param]]
+id = "lift"
+label = "Lift (shadows)"
+type = "color"
+default = "#000000ff"
+alpha = true
+
+[[effect.param]]
+id = "gamma"
+label = "Gamma (midtones)"
+type = "color"
+default = "#808080ff"
+alpha = true
+
+[[effect.param]]
+id = "gain"
+label = "Gain (highlights)"
+type = "color"
+default = "#ffffffff"
+alpha = true
+=== color/teal-orange
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "teal-orange"
+name = "Teal and orange"
+
+[[effect]]
+id = "shader"
+name = "Teal and orange"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.7
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "shadows"
+label = "Shadow colour"
+type = "color"
+default = "#0f6f7aff"
+alpha = true
+
+[[effect.param]]
+id = "highlights"
+label = "Highlight colour"
+type = "color"
+default = "#ff9a4aff"
+alpha = true
+
+[[effect.param]]
+id = "contrast"
+label = "Contrast"
+type = "float"
+default = 0.35
+min = 0.0
+max = 1.0
+=== color/bleach-bypass
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "bleach-bypass"
+name = "Bleach bypass"
+
+[[effect]]
+id = "shader"
+name = "Bleach bypass"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.8
+min = 0.0
+max = 1.0
+=== color/cross-process
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "cross-process"
+name = "Cross process"
+
+[[effect]]
+id = "shader"
+name = "Cross process"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.8
+min = 0.0
+max = 1.0
+=== color/faded-film
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "faded-film"
+name = "Faded film"
+
+[[effect]]
+id = "shader"
+name = "Faded film"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "fade"
+label = "Fade"
+type = "float"
+default = 0.15
+min = 0.0
+max = 0.5
+
+[[effect.param]]
+id = "warmth"
+label = "Warmth"
+type = "float"
+default = 0.3
+min = -1.0
+max = 1.0
+
+[[effect.param]]
+id = "saturation"
+label = "Saturation"
+type = "float"
+default = 0.75
+min = 0.0
+max = 1.5
+=== color/day-for-night
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "day-for-night"
+name = "Day for night"
+
+[[effect]]
+id = "shader"
+name = "Day for night"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "night"
+label = "Night colour"
+type = "color"
+default = "#3a5a9aff"
+alpha = true
+
+[[effect.param]]
+id = "exposure"
+label = "Exposure (stops)"
+type = "float"
+default = -1.5
+min = -4.0
+max = 0.0
+=== color/black-and-white
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "black-and-white"
+name = "Black and white"
+
+[[effect]]
+id = "shader"
+name = "Black and white"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "red"
+label = "Red"
+type = "float"
+default = 0.35
+min = -1.0
+max = 2.0
+
+[[effect.param]]
+id = "green"
+label = "Green"
+type = "float"
+default = 0.5
+min = -1.0
+max = 2.0
+
+[[effect.param]]
+id = "blue"
+label = "Blue"
+type = "float"
+default = 0.15
+min = -1.0
+max = 2.0
+
+[[effect.param]]
+id = "contrast"
+label = "Contrast"
+type = "float"
+default = 1.1
+min = 0.0
+max = 2.0
+
+[[effect.param]]
+id = "toning"
+label = "Tone"
+type = "color"
+default = "#ffffffff"
+alpha = true
+=== color/sepia
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "sepia"
+name = "Sepia"
+
+[[effect]]
+id = "shader"
+name = "Sepia"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+=== color/duotone
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "duotone"
+name = "Duotone"
+
+[[effect]]
+id = "shader"
+name = "Duotone"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "dark"
+label = "Dark colour"
+type = "color"
+default = "#1d1147ff"
+alpha = true
+
+[[effect.param]]
+id = "light"
+label = "Light colour"
+type = "color"
+default = "#ffd166ff"
+alpha = true
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "contrast"
+label = "Contrast"
+type = "float"
+default = 1.2
+min = 0.0
+max = 3.0
+=== color/hue-shift
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "hue-shift"
+name = "Hue shift"
+
+[[effect]]
+id = "shader"
+name = "Hue shift"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "hue"
+label = "Hue (degrees)"
+type = "float"
+default = 0.0
+min = -180.0
+max = 180.0
+
+[[effect.param]]
+id = "cycle"
+label = "Cycle (degrees a second)"
+type = "float"
+default = 0.0
+min = 0.0
+max = 120.0
+
+[[effect.param]]
+id = "saturation"
+label = "Saturation"
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+=== color/posterize
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "posterize"
+name = "Posterize"
+
+[[effect]]
+id = "shader"
+name = "Posterize"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "levels"
+label = "Levels"
+type = "int"
+default = 5
+min = 2
+max = 16
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+=== color/invert
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "invert"
+name = "Invert"
+
+[[effect]]
+id = "shader"
+name = "Invert"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "mode"
+label = "Invert"
+type = "enum"
+default = "colour"
+
+[[effect.param.options]]
+value = "colour"
+label = "Colour"
+
+[[effect.param.options]]
+value = "brightness"
+label = "Brightness"
+=== color/thermal
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "thermal"
+name = "Thermal camera"
+
+[[effect]]
+id = "shader"
+name = "Thermal camera"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "offset"
+label = "Offset"
+type = "float"
+default = 0.0
+min = -0.5
+max = 0.5
+=== blur/gaussian-blur
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "gaussian-blur"
+name = "Soft blur"
+
+[[effect]]
+id = "shader"
+name = "Soft blur"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "radius"
+label = "Radius (px)"
+type = "float"
+default = 8.0
+min = 0.0
+max = 64.0
+
+[[effect.param]]
+id = "quality"
+label = "Quality (samples)"
+type = "int"
+default = 48
+min = 8
+max = 96
+=== blur/zoom-blur
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "zoom-blur"
+name = "Zoom blur"
+
+[[effect]]
+id = "shader"
+name = "Zoom blur"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "strength"
+label = "Strength"
+type = "float"
+default = 0.12
+min = 0.0
+max = 0.5
+
+[[effect.param]]
+id = "center_x"
+label = "Centre X"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "center_y"
+label = "Centre Y"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+=== blur/motion-blur
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "motion-blur"
+name = "Motion blur"
+
+[[effect]]
+id = "shader"
+name = "Motion blur"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "length"
+label = "Length (px)"
+type = "float"
+default = 24.0
+min = 0.0
+max = 100.0
+
+[[effect.param]]
+id = "angle"
+label = "Angle (degrees)"
+type = "float"
+default = 0.0
+min = 0.0
+max = 360.0
+=== blur/tilt-shift
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "tilt-shift"
+name = "Tilt shift"
+
+[[effect]]
+id = "shader"
+name = "Tilt shift"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "focus"
+label = "Focus line"
+type = "float"
+default = 0.55
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "width"
+label = "Sharp band"
+type = "float"
+default = 0.12
+min = 0.0
+max = 0.5
+
+[[effect.param]]
+id = "radius"
+label = "Blur (px)"
+type = "float"
+default = 10.0
+min = 0.0
+max = 32.0
+
+[[effect.param]]
+id = "saturation"
+label = "Saturation"
+type = "float"
+default = 1.3
+min = 0.0
+max = 2.0
+=== blur/sharpen
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "sharpen"
+name = "Sharpen"
+
+[[effect]]
+id = "shader"
+name = "Sharpen"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.8
+min = 0.0
+max = 3.0
+
+[[effect.param]]
+id = "radius"
+label = "Radius (px)"
+type = "float"
+default = 1.2
+min = 0.5
+max = 4.0
+
+[[effect.param]]
+id = "threshold"
+label = "Threshold"
+type = "float"
+default = 0.01
+min = 0.0
+max = 0.2
+=== blur/glow
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "glow"
+name = "Glow"
+
+[[effect]]
+id = "shader"
+name = "Glow"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "threshold"
+label = "Threshold"
+type = "float"
+default = 0.7
+min = 0.0
+max = 2.0
+
+[[effect.param]]
+id = "strength"
+label = "Strength"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[effect.param]]
+id = "radius"
+label = "Radius (px)"
+type = "float"
+default = 16.0
+min = 1.0
+max = 64.0
+
+[[effect.param]]
+id = "tint"
+label = "Tint"
+type = "color"
+default = "#ffffffff"
+alpha = true
+=== keying/chroma-key
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "chroma-key"
+name = "Chroma key"
+
+[[effect]]
+id = "shader"
+name = "Chroma key"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "key"
+label = "Key colour"
+type = "color"
+default = "#00b140ff"
+alpha = true
+
+[[effect.param]]
+id = "similarity"
+label = "Similarity"
+type = "float"
+default = 0.3
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "smoothness"
+label = "Smoothness"
+type = "float"
+default = 0.08
+min = 0.0
+max = 0.5
+
+[[effect.param]]
+id = "spill"
+label = "Spill removal"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+=== keying/luma-key
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "luma-key"
+name = "Luma key"
+
+[[effect]]
+id = "shader"
+name = "Luma key"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "low"
+label = "Low"
+type = "float"
+default = 0.1
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "high"
+label = "High"
+type = "float"
+default = 0.3
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "invert"
+label = "Key the bright parts"
+type = "bool"
+default = false
+=== keying/color-isolate
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "color-isolate"
+name = "Colour isolate"
+
+[[effect]]
+id = "shader"
+name = "Colour isolate"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "keep"
+label = "Colour to keep"
+type = "color"
+default = "#d62828ff"
+alpha = true
+
+[[effect.param]]
+id = "range"
+label = "Range"
+type = "float"
+default = 0.15
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "softness"
+label = "Softness"
+type = "float"
+default = 0.08
+min = 0.0
+max = 0.5
+=== stylize/vignette
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "vignette"
+name = "Vignette"
+
+[[effect]]
+id = "shader"
+name = "Vignette"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "size"
+label = "Size"
+type = "float"
+default = 0.75
+min = 0.0
+max = 1.5
+
+[[effect.param]]
+id = "softness"
+label = "Softness"
+type = "float"
+default = 0.45
+min = 0.01
+max = 1.0
+
+[[effect.param]]
+id = "roundness"
+label = "Roundness"
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#000000ff"
+alpha = true
+=== stylize/pixelate
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "pixelate"
+name = "Pixelate"
+
+[[effect]]
+id = "shader"
+name = "Pixelate"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "size"
+label = "Pixel size (px)"
+type = "float"
+default = 16.0
+min = 2.0
+max = 128.0
+
+[[effect.param]]
+id = "gap"
+label = "Gap"
+type = "float"
+default = 0.0
+min = 0.0
+max = 0.5
+=== stylize/edge-detect
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "edge-detect"
+name = "Edge detect"
+
+[[effect]]
+id = "shader"
+name = "Edge detect"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "strength"
+label = "Strength"
+type = "float"
+default = 2.0
+min = 0.0
+max = 8.0
+
+[[effect.param]]
+id = "mode"
+label = "Style"
+type = "enum"
+default = "neon"
+
+[[effect.param.options]]
+value = "neon"
+label = "Neon"
+
+[[effect.param.options]]
+value = "ink"
+label = "Ink"
+
+[[effect.param.options]]
+value = "overlay"
+label = "Overlay"
+
+[[effect.param]]
+id = "color"
+label = "Line colour"
+type = "color"
+default = "#00e5ffff"
+alpha = true
+=== stylize/emboss
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "emboss"
+name = "Emboss"
+
+[[effect]]
+id = "shader"
+name = "Emboss"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "strength"
+label = "Strength"
+type = "float"
+default = 2.0
+min = 0.0
+max = 8.0
+
+[[effect.param]]
+id = "angle"
+label = "Light angle"
+type = "float"
+default = 135.0
+min = 0.0
+max = 360.0
+
+[[effect.param]]
+id = "color"
+label = "Keep colour"
+type = "float"
+default = 0.0
+min = 0.0
+max = 1.0
+=== stylize/halftone
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "halftone"
+name = "Halftone"
+
+[[effect]]
+id = "shader"
+name = "Halftone"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "size"
+label = "Dot spacing (px)"
+type = "float"
+default = 10.0
+min = 3.0
+max = 48.0
+
+[[effect.param]]
+id = "angle"
+label = "Screen angle"
+type = "float"
+default = 45.0
+min = 0.0
+max = 90.0
+
+[[effect.param]]
+id = "colour"
+label = "Colour dots"
+type = "bool"
+default = false
+
+[[effect.param]]
+id = "ink"
+label = "Ink"
+type = "color"
+default = "#111111ff"
+alpha = true
+
+[[effect.param]]
+id = "paper"
+label = "Paper"
+type = "color"
+default = "#f4efe1ff"
+alpha = true
+=== stylize/oil-paint
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "oil-paint"
+name = "Oil paint"
+
+[[effect]]
+id = "shader"
+name = "Oil paint"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "radius"
+label = "Brush (px)"
+type = "int"
+default = 4
+min = 1
+max = 8
+=== stylize/toon
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "toon"
+name = "Cartoon"
+
+[[effect]]
+id = "shader"
+name = "Cartoon"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "levels"
+label = "Colour bands"
+type = "int"
+default = 4
+min = 2
+max = 10
+
+[[effect.param]]
+id = "edges"
+label = "Outline strength"
+type = "float"
+default = 3.0
+min = 0.0
+max = 8.0
+
+[[effect.param]]
+id = "saturation"
+label = "Saturation"
+type = "float"
+default = 1.3
+min = 0.0
+max = 2.0
+=== stylize/crosshatch
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "crosshatch"
+name = "Crosshatch"
+
+[[effect]]
+id = "shader"
+name = "Crosshatch"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "spacing"
+label = "Line spacing (px)"
+type = "float"
+default = 8.0
+min = 3.0
+max = 24.0
+
+[[effect.param]]
+id = "ink"
+label = "Ink"
+type = "color"
+default = "#1a1a2eff"
+alpha = true
+
+[[effect.param]]
+id = "paper"
+label = "Paper"
+type = "color"
+default = "#fbf7eeff"
+alpha = true
+=== distort/ripple
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "ripple"
+name = "Ripple"
+
+[[effect]]
+id = "shader"
+name = "Ripple"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amplitude"
+label = "Amplitude"
+type = "float"
+default = 0.01
+min = 0.0
+max = 0.05
+
+[[effect.param]]
+id = "frequency"
+label = "Rings"
+type = "float"
+default = 30.0
+min = 1.0
+max = 80.0
+
+[[effect.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 3.0
+min = -10.0
+max = 10.0
+
+[[effect.param]]
+id = "center_x"
+label = "Centre X"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "center_y"
+label = "Centre Y"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+=== distort/swirl
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "swirl"
+name = "Swirl"
+
+[[effect]]
+id = "shader"
+name = "Swirl"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "angle"
+label = "Twist (degrees)"
+type = "float"
+default = 180.0
+min = -720.0
+max = 720.0
+
+[[effect.param]]
+id = "radius"
+label = "Radius"
+type = "float"
+default = 0.4
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "center_x"
+label = "Centre X"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "center_y"
+label = "Centre Y"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+=== distort/fisheye
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "fisheye"
+name = "Fisheye"
+
+[[effect]]
+id = "shader"
+name = "Fisheye"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.5
+min = -1.0
+max = 1.0
+
+[[effect.param]]
+id = "zoom"
+label = "Zoom"
+type = "float"
+default = 1.0
+min = 0.5
+max = 2.0
+=== distort/kaleidoscope
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "kaleidoscope"
+name = "Kaleidoscope"
+
+[[effect]]
+id = "shader"
+name = "Kaleidoscope"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "segments"
+label = "Segments"
+type = "int"
+default = 8
+min = 2
+max = 24
+
+[[effect.param]]
+id = "spin"
+label = "Spin"
+type = "float"
+default = 0.1
+min = -2.0
+max = 2.0
+
+[[effect.param]]
+id = "zoom"
+label = "Zoom"
+type = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+=== distort/mirror
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "mirror"
+name = "Mirror"
+
+[[effect]]
+id = "shader"
+name = "Mirror"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "axis"
+label = "Keep"
+type = "enum"
+default = "left"
+
+[[effect.param.options]]
+value = "left"
+label = "Left"
+
+[[effect.param.options]]
+value = "right"
+label = "Right"
+
+[[effect.param.options]]
+value = "top"
+label = "Top"
+
+[[effect.param.options]]
+value = "bottom"
+label = "Bottom"
+
+[[effect.param.options]]
+value = "quad"
+label = "Quad"
+=== distort/wave
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "wave"
+name = "Wave"
+
+[[effect]]
+id = "shader"
+name = "Wave"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amplitude"
+label = "Amplitude"
+type = "float"
+default = 0.02
+min = 0.0
+max = 0.1
+
+[[effect.param]]
+id = "waves"
+label = "Waves"
+type = "float"
+default = 3.0
+min = 0.0
+max = 20.0
+
+[[effect.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 2.0
+min = -10.0
+max = 10.0
+
+[[effect.param]]
+id = "direction"
+label = "Direction"
+type = "enum"
+default = "horizontal"
+
+[[effect.param.options]]
+value = "horizontal"
+label = "Horizontal"
+
+[[effect.param.options]]
+value = "vertical"
+label = "Vertical"
+
+[[effect.param.options]]
+value = "both"
+label = "Both"
+=== distort/heat-haze
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "heat-haze"
+name = "Heat haze"
+
+[[effect]]
+id = "shader"
+name = "Heat haze"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "strength"
+label = "Strength"
+type = "float"
+default = 0.004
+min = 0.0
+max = 0.02
+
+[[effect.param]]
+id = "scale"
+label = "Scale"
+type = "float"
+default = 18.0
+min = 1.0
+max = 60.0
+
+[[effect.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.5
+min = 0.0
+max = 5.0
+
+[[effect.param]]
+id = "falloff"
+label = "Fade toward the top"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+=== retro/crt
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "crt"
+name = "CRT monitor"
+
+[[effect]]
+id = "shader"
+name = "CRT monitor"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "curvature"
+label = "Curvature"
+type = "float"
+default = 0.12
+min = 0.0
+max = 0.5
+
+[[effect.param]]
+id = "scanlines"
+label = "Scanlines"
+type = "float"
+default = 0.45
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "lines"
+label = "Lines"
+type = "float"
+default = 360.0
+min = 120.0
+max = 1080.0
+
+[[effect.param]]
+id = "mask"
+label = "Phosphor mask"
+type = "float"
+default = 0.3
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "glow"
+label = "Glow"
+type = "float"
+default = 0.25
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "vignette"
+label = "Vignette"
+type = "float"
+default = 0.35
+min = 0.0
+max = 1.0
+=== retro/vhs
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "vhs"
+name = "VHS tape"
+
+[[effect]]
+id = "shader"
+name = "VHS tape"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "wobble"
+label = "Wobble"
+type = "float"
+default = 0.4
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "bleed"
+label = "Colour bleed"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "noise"
+label = "Noise"
+type = "float"
+default = 0.35
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "tracking"
+label = "Tracking errors"
+type = "float"
+default = 0.3
+min = 0.0
+max = 1.0
+=== retro/film-grain
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "film-grain"
+name = "Film grain"
+
+[[effect]]
+id = "shader"
+name = "Film grain"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.12
+min = 0.0
+max = 0.5
+
+[[effect.param]]
+id = "size"
+label = "Grain size (px)"
+type = "float"
+default = 1.5
+min = 1.0
+max = 4.0
+
+[[effect.param]]
+id = "flicker"
+label = "Flicker"
+type = "float"
+default = 0.03
+min = 0.0
+max = 0.2
+
+[[effect.param]]
+id = "colour"
+label = "Colour grain"
+type = "bool"
+default = false
+=== retro/glitch
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "glitch"
+name = "Digital glitch"
+
+[[effect]]
+id = "shader"
+name = "Digital glitch"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "intensity"
+label = "Intensity"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "rate"
+label = "Bursts a second"
+type = "float"
+default = 6.0
+min = 0.0
+max = 20.0
+
+[[effect.param]]
+id = "blocks"
+label = "Block rows"
+type = "float"
+default = 16.0
+min = 4.0
+max = 64.0
+
+[[effect.param]]
+id = "split"
+label = "Channel split"
+type = "float"
+default = 0.01
+min = 0.0
+max = 0.05
+=== retro/chromatic-aberration
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "chromatic-aberration"
+name = "Chromatic aberration"
+
+[[effect]]
+id = "shader"
+name = "Chromatic aberration"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.006
+min = 0.0
+max = 0.03
+
+[[effect.param]]
+id = "radial"
+label = "Grow toward the edges"
+type = "bool"
+default = true
+=== retro/dither
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "dither"
+name = "Dither"
+
+[[effect]]
+id = "shader"
+name = "Dither"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "palette"
+label = "Palette"
+type = "enum"
+default = "handheld"
+
+[[effect.param.options]]
+value = "handheld"
+label = "Handheld"
+
+[[effect.param.options]]
+value = "one_bit"
+label = "One bit"
+
+[[effect.param.options]]
+value = "colour"
+label = "Colour"
+
+[[effect.param]]
+id = "pixel"
+label = "Pixel size (px)"
+type = "float"
+default = 3.0
+min = 1.0
+max = 8.0
+
+[[effect.param]]
+id = "levels"
+label = "Colour levels"
+type = "int"
+default = 4
+min = 2
+max = 8
+=== retro/old-film
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "old-film"
+name = "Old film"
+
+[[effect]]
+id = "shader"
+name = "Old film"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "sepia"
+label = "Sepia"
+type = "float"
+default = 0.8
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "flicker"
+label = "Flicker"
+type = "float"
+default = 0.12
+min = 0.0
+max = 0.5
+
+[[effect.param]]
+id = "dirt"
+label = "Dust and scratches"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "weave"
+label = "Gate weave"
+type = "float"
+default = 0.002
+min = 0.0
+max = 0.01
+=== retro/scanlines
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "scanlines"
+name = "Scanlines"
+
+[[effect]]
+id = "shader"
+name = "Scanlines"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.4
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "spacing"
+label = "Spacing (px)"
+type = "float"
+default = 4.0
+min = 2.0
+max = 16.0
+
+[[effect.param]]
+id = "roll"
+label = "Roll (px a second)"
+type = "float"
+default = 0.0
+min = 0.0
+max = 60.0
+=== patterns/plasma
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "plasma"
+name = "Plasma"
+
+[[source]]
+id = "shader"
+name = "Plasma"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "scale"
+label = "Scale"
+type = "float"
+default = 6.0
+min = 1.0
+max = 20.0
+
+[[source.param]]
+id = "palette"
+label = "Palette shift"
+type = "float"
+default = 0.0
+min = 0.0
+max = 1.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== patterns/domain-warp
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "domain-warp"
+name = "Domain warp"
+
+[[source]]
+id = "shader"
+name = "Domain warp"
+version = 1
+width = 640
+height = 360
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "ink"
+label = "Ink"
+type = "color"
+default = "#1a2b6bff"
+alpha = true
+
+[[source.param]]
+id = "glow"
+label = "Glow"
+type = "color"
+default = "#ffb347ff"
+alpha = true
+
+[[source.param]]
+id = "octaves"
+label = "Octaves"
+type = "int"
+default = 6
+min = 1
+max = 8
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== patterns/gradient-flow
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "gradient-flow"
+name = "Gradient flow"
+
+[[source]]
+id = "shader"
+name = "Gradient flow"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.3
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "color_a"
+label = "Colour 1"
+type = "color"
+default = "#ff6b6bff"
+alpha = true
+
+[[source.param]]
+id = "color_b"
+label = "Colour 2"
+type = "color"
+default = "#4d96ffff"
+alpha = true
+
+[[source.param]]
+id = "color_c"
+label = "Colour 3"
+type = "color"
+default = "#6bcb77ff"
+alpha = true
+
+[[source.param]]
+id = "color_d"
+label = "Colour 4"
+type = "color"
+default = "#ffd93dff"
+alpha = true
+
+[[source.param]]
+id = "grain"
+label = "Grain"
+type = "float"
+default = 0.02
+min = 0.0
+max = 0.1
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== patterns/voronoi-cells
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "voronoi-cells"
+name = "Voronoi cells"
+
+[[source]]
+id = "shader"
+name = "Voronoi cells"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "cells"
+label = "Cells across"
+type = "float"
+default = 8.0
+min = 2.0
+max = 30.0
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.5
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "border"
+label = "Border"
+type = "float"
+default = 0.05
+min = 0.0
+max = 0.2
+
+[[source.param]]
+id = "glow"
+label = "Border colour"
+type = "color"
+default = "#ffffffff"
+alpha = true
+
+[[source.param]]
+id = "saturation"
+label = "Saturation"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== patterns/truchet
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "truchet"
+name = "Truchet tiles"
+
+[[source]]
+id = "shader"
+name = "Truchet tiles"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "tiles"
+label = "Tiles across"
+type = "float"
+default = 12.0
+min = 4.0
+max = 40.0
+
+[[source.param]]
+id = "thickness"
+label = "Line width"
+type = "float"
+default = 0.1
+min = 0.02
+max = 0.3
+
+[[source.param]]
+id = "flip"
+label = "Flips a second"
+type = "float"
+default = 0.25
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "line"
+label = "Line"
+type = "color"
+default = "#f2e9e4ff"
+alpha = true
+
+[[source.param]]
+id = "background"
+label = "Background"
+type = "color"
+default = "#22223bff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== patterns/lava-lamp
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "lava-lamp"
+name = "Lava lamp"
+
+[[source]]
+id = "shader"
+name = "Lava lamp"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "blobs"
+label = "Blobs"
+type = "int"
+default = 9
+min = 3
+max = 16
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.4
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "hot"
+label = "Blob colour"
+type = "color"
+default = "#ff7b00ff"
+alpha = true
+
+[[source.param]]
+id = "cool"
+label = "Background"
+type = "color"
+default = "#3a0ca3ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== patterns/moire
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "moire"
+name = "Moiré rings"
+
+[[source]]
+id = "shader"
+name = "Moiré rings"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "rings"
+label = "Ring density"
+type = "float"
+default = 60.0
+min = 10.0
+max = 200.0
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.4
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#e0fbfcff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== space/starfield
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "starfield"
+name = "Starfield"
+
+[[source]]
+id = "shader"
+name = "Starfield"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 10.0
+
+[[source.param]]
+id = "density"
+label = "Density"
+type = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+
+[[source.param]]
+id = "streak"
+label = "Streaks"
+type = "float"
+default = 0.2
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "tint"
+label = "Star colour"
+type = "color"
+default = "#cfe3ffff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== space/nebula
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "nebula"
+name = "Nebula"
+
+[[source]]
+id = "shader"
+name = "Nebula"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.05
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "color_a"
+label = "Gas colour 1"
+type = "color"
+default = "#7b2cbfff"
+alpha = true
+
+[[source.param]]
+id = "color_b"
+label = "Gas colour 2"
+type = "color"
+default = "#ff6d00ff"
+alpha = true
+
+[[source.param]]
+id = "density"
+label = "Density"
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "stars"
+label = "Stars"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== space/galaxy
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "galaxy"
+name = "Spiral galaxy"
+
+[[source]]
+id = "shader"
+name = "Spiral galaxy"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "arms"
+label = "Arms"
+type = "int"
+default = 2
+min = 1
+max = 6
+
+[[source.param]]
+id = "speed"
+label = "Spin"
+type = "float"
+default = 0.05
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "tilt"
+label = "Tilt"
+type = "float"
+default = 0.4
+min = 0.0
+max = 0.8
+
+[[source.param]]
+id = "core"
+label = "Core colour"
+type = "color"
+default = "#fff1c1ff"
+alpha = true
+
+[[source.param]]
+id = "arm"
+label = "Arm colour"
+type = "color"
+default = "#6fa8ffff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== space/planet
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "planet"
+name = "Planet"
+
+[[source]]
+id = "shader"
+name = "Planet"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "spin"
+label = "Spin"
+type = "float"
+default = 0.05
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "size"
+label = "Size"
+type = "float"
+default = 0.33
+min = 0.1
+max = 0.6
+
+[[source.param]]
+id = "land"
+label = "Surface colour"
+type = "color"
+default = "#2a6f97ff"
+alpha = true
+
+[[source.param]]
+id = "cloud"
+label = "Cloud colour"
+type = "color"
+default = "#f1faeeff"
+alpha = true
+
+[[source.param]]
+id = "atmosphere"
+label = "Atmosphere"
+type = "color"
+default = "#8ecae6ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== space/tunnel
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "tunnel"
+name = "Tunnel"
+
+[[source]]
+id = "shader"
+name = "Tunnel"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "twist"
+label = "Twist"
+type = "float"
+default = 0.3
+min = -2.0
+max = 2.0
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#00f5d4ff"
+alpha = true
+
+[[source.param]]
+id = "rings"
+label = "Rings"
+type = "float"
+default = 8.0
+min = 1.0
+max = 20.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== raymarched/sdf-shapes
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "sdf-shapes"
+name = "Raymarched SDF"
+
+[[source]]
+id = "shader"
+name = "Raymarched SDF"
+version = 1
+width = 640
+height = 360
+
+[[source.param]]
+id = "steps"
+label = "Steps"
+type = "int"
+default = 128
+min = 16
+max = 256
+
+[[source.param]]
+id = "shadows"
+label = "Soft shadows"
+type = "bool"
+default = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== raymarched/infinite-spheres
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "infinite-spheres"
+name = "Infinite spheres"
+
+[[source]]
+id = "shader"
+name = "Infinite spheres"
+version = 1
+width = 1280
+height = 720
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#ff4d6dff"
+alpha = true
+
+[[source.param]]
+id = "fog"
+label = "Fog"
+type = "color"
+default = "#0b0c2aff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== raymarched/terrain
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "terrain"
+name = "Terrain flyover"
+
+[[source]]
+id = "shader"
+name = "Terrain flyover"
+version = 1
+width = 1280
+height = 720
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "hills"
+label = "Hill height"
+type = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+
+[[source.param]]
+id = "ground"
+label = "Ground"
+type = "color"
+default = "#6a994eff"
+alpha = true
+
+[[source.param]]
+id = "sky"
+label = "Sky"
+type = "color"
+default = "#a2d2ffff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== raymarched/blob
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "blob"
+name = "Morphing blob"
+
+[[source]]
+id = "shader"
+name = "Morphing blob"
+version = 1
+width = 1280
+height = 720
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "wobble"
+label = "Wobble"
+type = "float"
+default = 0.2
+min = 0.0
+max = 0.5
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#4cc9f0ff"
+alpha = true
+
+[[source.param]]
+id = "background"
+label = "Background"
+type = "color"
+default = "#10002bff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== fractals/mandelbrot
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "mandelbrot"
+name = "Mandelbrot zoom"
+
+[[source]]
+id = "shader"
+name = "Mandelbrot zoom"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Zoom speed"
+type = "float"
+default = 0.15
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "iterations"
+label = "Iterations"
+type = "int"
+default = 200
+min = 32
+max = 512
+
+[[source.param]]
+id = "palette"
+label = "Palette shift"
+type = "float"
+default = 0.1
+min = 0.0
+max = 1.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== fractals/julia
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "julia"
+name = "Julia set"
+
+[[source]]
+id = "shader"
+name = "Julia set"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.1
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "iterations"
+label = "Iterations"
+type = "int"
+default = 128
+min = 32
+max = 256
+
+[[source.param]]
+id = "zoom"
+label = "Zoom"
+type = "float"
+default = 1.2
+min = 0.5
+max = 4.0
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#ffb703ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== fractals/kaleido-fractal
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "kaleido-fractal"
+name = "Fractal folds"
+
+[[source]]
+id = "shader"
+name = "Fractal folds"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.3
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "folds"
+label = "Folds"
+type = "int"
+default = 7
+min = 3
+max = 12
+
+[[source.param]]
+id = "hue"
+label = "Hue"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== particles/fireflies
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "fireflies"
+name = "Fireflies"
+
+[[source]]
+id = "shader"
+name = "Fireflies"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "count"
+label = "Fireflies"
+type = "int"
+default = 80
+min = 8
+max = 200
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.3
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "size"
+label = "Size"
+type = "float"
+default = 0.008
+min = 0.002
+max = 0.03
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#ffd166ff"
+alpha = true
+
+[[source.param]]
+id = "background"
+label = "Background"
+type = "color"
+default = "#04150fff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== particles/snow
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "snow"
+name = "Snowfall"
+
+[[source]]
+id = "shader"
+name = "Snowfall"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 3.0
+
+[[source.param]]
+id = "density"
+label = "Density"
+type = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+
+[[source.param]]
+id = "wind"
+label = "Wind"
+type = "float"
+default = 0.2
+min = -1.0
+max = 1.0
+
+[[source.param]]
+id = "size"
+label = "Flake size"
+type = "float"
+default = 1.0
+min = 0.3
+max = 3.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== particles/rain
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "rain"
+name = "Rain"
+
+[[source]]
+id = "shader"
+name = "Rain"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 1.5
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "density"
+label = "Density"
+type = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+
+[[source.param]]
+id = "angle"
+label = "Slant"
+type = "float"
+default = 0.15
+min = -0.5
+max = 0.5
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#b8c6dbff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== particles/bokeh
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "bokeh"
+name = "Bokeh lights"
+
+[[source]]
+id = "shader"
+name = "Bokeh lights"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "count"
+label = "Lights"
+type = "int"
+default = 30
+min = 8
+max = 80
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.1
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "size"
+label = "Size"
+type = "float"
+default = 0.08
+min = 0.02
+max = 0.2
+
+[[source.param]]
+id = "color_a"
+label = "Colour 1"
+type = "color"
+default = "#ff9f1cff"
+alpha = true
+
+[[source.param]]
+id = "color_b"
+label = "Colour 2"
+type = "color"
+default = "#2ec4b6ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== feedback/reaction-diffusion
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "reaction-diffusion"
+name = "Reaction diffusion"
+
+[[source]]
+id = "shader"
+name = "Reaction diffusion"
+version = 1
+width = 960
+height = 540
+
+[[source.param]]
+id = "feed"
+label = "Feed"
+type = "float"
+default = 0.037
+min = 0.01
+max = 0.1
+
+[[source.param]]
+id = "kill"
+label = "Kill"
+type = "float"
+default = 0.06
+min = 0.04
+max = 0.075
+
+[[source.param]]
+id = "steps"
+label = "Brush"
+type = "int"
+default = 1
+min = 1
+max = 8
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous"]
+=== feedback/ink-trails
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "ink-trails"
+name = "Ink trails"
+
+[[source]]
+id = "shader"
+name = "Ink trails"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "pens"
+label = "Pens"
+type = "int"
+default = 5
+min = 1
+max = 12
+
+[[source.param]]
+id = "fade"
+label = "Trail length"
+type = "float"
+default = 0.97
+min = 0.8
+max = 0.999
+
+[[source.param]]
+id = "swirl"
+label = "Swirl"
+type = "float"
+default = 0.002
+min = 0.0
+max = 0.01
+
+[[source.param]]
+id = "size"
+label = "Pen size"
+type = "float"
+default = 0.012
+min = 0.002
+max = 0.05
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous"]
+=== feedback/game-of-life
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "game-of-life"
+name = "Game of Life"
+
+[[source]]
+id = "shader"
+name = "Game of Life"
+version = 1
+width = 960
+height = 540
+
+[[source.param]]
+id = "cell"
+label = "Cell size (px)"
+type = "int"
+default = 6
+min = 2
+max = 16
+
+[[source.param]]
+id = "every"
+label = "Frames a step"
+type = "int"
+default = 4
+min = 1
+max = 30
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous"]
+=== audio/spectrum-bars
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "spectrum-bars"
+name = "Spectrum bars"
+
+[[source]]
+id = "shader"
+name = "Spectrum bars"
+version = 1
+width = 1920
+height = 1080
+audio = true
+
+[[source.param]]
+id = "bars"
+label = "Bars"
+type = "int"
+default = 32
+min = 8
+max = 64
+
+[[source.param]]
+id = "gap"
+label = "Gap"
+type = "float"
+default = 0.25
+min = 0.0
+max = 0.8
+
+[[source.param]]
+id = "gain"
+label = "Gain"
+type = "float"
+default = 1.0
+min = 0.2
+max = 4.0
+
+[[source.param]]
+id = "low"
+label = "Low colour"
+type = "color"
+default = "#3a86ffff"
+alpha = true
+
+[[source.param]]
+id = "high"
+label = "High colour"
+type = "color"
+default = "#ff006eff"
+alpha = true
+
+[[source.param]]
+id = "mirror"
+label = "Mirror from the middle"
+type = "bool"
+default = false
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["audio"]
+=== audio/spectrum-ring
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "spectrum-ring"
+name = "Spectrum ring"
+
+[[source]]
+id = "shader"
+name = "Spectrum ring"
+version = 1
+width = 640
+height = 360
+audio = true
+
+[[source.param]]
+id = "trails"
+label = "Trails"
+type = "float"
+default = 0.9
+min = 0.0
+max = 0.98
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous", "audio"]
+=== audio/oscilloscope
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "oscilloscope"
+name = "Oscilloscope"
+
+[[source]]
+id = "shader"
+name = "Oscilloscope"
+version = 1
+width = 1920
+height = 1080
+audio = true
+
+[[source.param]]
+id = "gain"
+label = "Gain"
+type = "float"
+default = 1.0
+min = 0.2
+max = 4.0
+
+[[source.param]]
+id = "thickness"
+label = "Line"
+type = "float"
+default = 0.004
+min = 0.001
+max = 0.02
+
+[[source.param]]
+id = "color"
+label = "Trace"
+type = "color"
+default = "#39ff14ff"
+alpha = true
+
+[[source.param]]
+id = "grid"
+label = "Grid"
+type = "bool"
+default = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["audio"]
+=== audio/beat-rings
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "beat-rings"
+name = "Beat rings"
+
+[[source]]
+id = "shader"
+name = "Beat rings"
+version = 1
+width = 1920
+height = 1080
+audio = true
+
+[[source.param]]
+id = "color"
+label = "Ring colour"
+type = "color"
+default = "#f72585ff"
+alpha = true
+
+[[source.param]]
+id = "core"
+label = "Core colour"
+type = "color"
+default = "#4361eeff"
+alpha = true
+
+[[source.param]]
+id = "speed"
+label = "Ring speed"
+type = "float"
+default = 0.01
+min = 0.001
+max = 0.03
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous", "audio"]
+=== audio/spectrogram
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "spectrogram"
+name = "Spectrogram"
+
+[[source]]
+id = "shader"
+name = "Spectrogram"
+version = 1
+width = 1920
+height = 1080
+audio = true
+
+[[source.param]]
+id = "speed"
+label = "Scroll (px a frame)"
+type = "int"
+default = 2
+min = 1
+max = 8
+
+[[source.param]]
+id = "gain"
+label = "Gain"
+type = "float"
+default = 1.2
+min = 0.2
+max = 4.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous", "audio"]
+=== audio/audio-plasma
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "audio-plasma"
+name = "Audio plasma"
+
+[[source]]
+id = "shader"
+name = "Audio plasma"
+version = 1
+width = 1920
+height = 1080
+audio = true
+
+[[source.param]]
+id = "scale"
+label = "Scale"
+type = "float"
+default = 5.0
+min = 1.0
+max = 20.0
+
+[[source.param]]
+id = "reactivity"
+label = "Reactivity"
+type = "float"
+default = 1.0
+min = 0.0
+max = 3.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["audio"]
+=== audio/audio-orb
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "audio-orb"
+name = "Audio orb"
+
+[[source]]
+id = "shader"
+name = "Audio orb"
+version = 1
+width = 1280
+height = 720
+audio = true
+
+[[source.param]]
+id = "gain"
+label = "Bulge"
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#7209b7ff"
+alpha = true
+
+[[source.param]]
+id = "glow"
+label = "Glow"
+type = "color"
+default = "#4cc9f0ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["audio"]
+=== sky/sunset
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "sunset"
+name = "Sunset sky"
+
+[[source]]
+id = "shader"
+name = "Sunset sky"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "sun_height"
+label = "Sun height"
+type = "float"
+default = 0.08
+min = -0.2
+max = 0.6
+
+[[source.param]]
+id = "clouds"
+label = "Clouds"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "speed"
+label = "Cloud speed"
+type = "float"
+default = 0.05
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "horizon"
+label = "Horizon"
+type = "color"
+default = "#ff7b39ff"
+alpha = true
+
+[[source.param]]
+id = "zenith"
+label = "Overhead"
+type = "color"
+default = "#1b2a6bff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== sky/night-sky
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "night-sky"
+name = "Night sky"
+
+[[source]]
+id = "shader"
+name = "Night sky"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "stars"
+label = "Stars"
+type = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+
+[[source.param]]
+id = "milky"
+label = "Milky Way"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "drift"
+label = "Turn"
+type = "float"
+default = 0.005
+min = 0.0
+max = 0.05
+
+[[source.param]]
+id = "sky"
+label = "Sky"
+type = "color"
+default = "#050816ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== sky/aurora
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "aurora"
+name = "Aurora"
+
+[[source]]
+id = "shader"
+name = "Aurora"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "speed"
+label = "Speed"
+type = "float"
+default = 0.15
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "intensity"
+label = "Intensity"
+type = "float"
+default = 1.0
+min = 0.0
+max = 3.0
+
+[[source.param]]
+id = "low"
+label = "Lower colour"
+type = "color"
+default = "#2bff88ff"
+alpha = true
+
+[[source.param]]
+id = "high"
+label = "Upper colour"
+type = "color"
+default = "#9d4eddff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== sky/volumetric-clouds
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "volumetric-clouds"
+name = "Clouds"
+
+[[source]]
+id = "shader"
+name = "Clouds"
+version = 1
+width = 640
+height = 360
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== utility/color-bars
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "color-bars"
+name = "Colour bars"
+
+[[source]]
+id = "shader"
+name = "Colour bars"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "tone"
+label = "Move a line across"
+type = "bool"
+default = false
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== utility/grid
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "grid"
+name = "Grid"
+
+[[source]]
+id = "shader"
+name = "Grid"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "cells"
+label = "Fine cells across"
+type = "int"
+default = 16
+min = 2
+max = 64
+
+[[source.param]]
+id = "thirds"
+label = "Thirds"
+type = "bool"
+default = true
+
+[[source.param]]
+id = "safe"
+label = "Safe areas"
+type = "bool"
+default = true
+
+[[source.param]]
+id = "line"
+label = "Line"
+type = "color"
+default = "#ffffffff"
+alpha = true
+
+[[source.param]]
+id = "background"
+label = "Background"
+type = "color"
+default = "#00000000"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== utility/checkerboard
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "checkerboard"
+name = "Checkerboard"
+
+[[source]]
+id = "shader"
+name = "Checkerboard"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "squares"
+label = "Squares across"
+type = "float"
+default = 16.0
+min = 2.0
+max = 64.0
+
+[[source.param]]
+id = "speed"
+label = "Scroll"
+type = "float"
+default = 0.05
+min = -1.0
+max = 1.0
+
+[[source.param]]
+id = "color_a"
+label = "Colour 1"
+type = "color"
+default = "#ffffffff"
+alpha = true
+
+[[source.param]]
+id = "color_b"
+label = "Colour 2"
+type = "color"
+default = "#c8c8c8ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== utility/linear-gradient
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "linear-gradient"
+name = "Gradient"
+
+[[source]]
+id = "shader"
+name = "Gradient"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "color_a"
+label = "Colour 1"
+type = "color"
+default = "#1e3c72ff"
+alpha = true
+
+[[source.param]]
+id = "color_b"
+label = "Colour 2"
+type = "color"
+default = "#e96443ff"
+alpha = true
+
+[[source.param]]
+id = "angle"
+label = "Angle"
+type = "float"
+default = 90.0
+min = 0.0
+max = 360.0
+
+[[source.param]]
+id = "drift"
+label = "Turn (degrees a second)"
+type = "float"
+default = 0.0
+min = 0.0
+max = 60.0
+
+[[source.param]]
+id = "radial"
+label = "Radial"
+type = "bool"
+default = false
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== utility/countdown
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "countdown"
+name = "Countdown"
+
+[[source]]
+id = "shader"
+name = "Countdown"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "count"
+label = "Count from"
+type = "int"
+default = 10
+min = 1
+max = 99
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#f8f9faff"
+alpha = true
+
+[[source.param]]
+id = "background"
+label = "Background"
+type = "color"
+default = "#212529ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== scenes/scene-ripple
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "scene-ripple"
+name = "Scene ripple"
+
+[[source]]
+id = "shader"
+name = "Scene ripple"
+version = 1
+width = 640
+height = 360
+
+[[source.param]]
+id = "bg"
+label = "Background"
+type = "scene"
+
+[[source.param]]
+id = "amp"
+label = "Amount"
+type = "float"
+default = 0.03
+min = 0.0
+max = 0.1
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["bg"]
+=== scenes/scene-kaleidoscope
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "scene-kaleidoscope"
+name = "Scene kaleidoscope"
+
+[[source]]
+id = "shader"
+name = "Scene kaleidoscope"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "scene"
+label = "Scene"
+type = "scene"
+
+[[source.param]]
+id = "segments"
+label = "Segments"
+type = "int"
+default = 6
+min = 2
+max = 24
+
+[[source.param]]
+id = "spin"
+label = "Spin"
+type = "float"
+default = 0.1
+min = -1.0
+max = 1.0
+
+[[source.param]]
+id = "zoom"
+label = "Zoom"
+type = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["scene"]
+=== scenes/scene-echo
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "scene-echo"
+name = "Scene echo"
+
+[[source]]
+id = "shader"
+name = "Scene echo"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "scene"
+label = "Scene"
+type = "scene"
+
+[[source.param]]
+id = "decay"
+label = "Trail"
+type = "float"
+default = 0.85
+min = 0.5
+max = 0.98
+
+[[source.param]]
+id = "zoom"
+label = "Trail zoom"
+type = "float"
+default = 0.005
+min = -0.02
+max = 0.02
+
+[[source.param]]
+id = "tint"
+label = "Trail tint"
+type = "color"
+default = "#a0c4ffff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous", "scene"]
+=== scenes/video-wall
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "video-wall"
+name = "Video wall"
+
+[[source]]
+id = "shader"
+name = "Video wall"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "scene"
+label = "Scene"
+type = "scene"
+
+[[source.param]]
+id = "columns"
+label = "Columns"
+type = "int"
+default = 3
+min = 1
+max = 8
+
+[[source.param]]
+id = "rows"
+label = "Rows"
+type = "int"
+default = 3
+min = 1
+max = 8
+
+[[source.param]]
+id = "bezel"
+label = "Bezel"
+type = "float"
+default = 0.02
+min = 0.0
+max = 0.1
+
+[[source.param]]
+id = "stagger"
+label = "Stagger"
+type = "float"
+default = 0.3
+min = 0.0
+max = 1.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["scene"]
+=== scenes/scene-dissolve
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "scene-dissolve"
+name = "Scene dissolve"
+
+[[source]]
+id = "shader"
+name = "Scene dissolve"
+version = 1
+width = 1920
+height = 1080
+
+[[source.param]]
+id = "scene"
+label = "Scene"
+type = "scene"
+
+[[source.param]]
+id = "amount"
+label = "Amount"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "animate"
+label = "Animate"
+type = "bool"
+default = true
+
+[[source.param]]
+id = "blocks"
+label = "Blocks across"
+type = "float"
+default = 40.0
+min = 8.0
+max = 128.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["scene"]
