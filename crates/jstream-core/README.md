@@ -2706,7 +2706,11 @@ compositor that draws shots (render, snapshot, preview) keeps a `Chains`: one
 `VideoFilter` per running filter, made when it first draws, updated in place when its
 settings change and kept while the shot keeps it, so a stateful kind sees its frames
 in order. `compose` runs every chain once per frame of the cache, after the uploads and
-captures, however many mixes the tick draws (`ResourceCache::frame`), each filter into
+captures, however many mixes the tick draws (`ResourceCache::frame`). The render
+thread first names every chain the tick's shots have (`snapshot::want_chains`), so the
+first shot drawn keeps the chains only a later one has; a later shot of the frame (a
+monitored scene, drawn after the mixes) runs just the chains, item boxes and passes no
+earlier shot ran (`Chains::first_step`) and reads the rest's layers. Each filter goes into
 a layer of the cache (`GpuKey::Chain`, the last into `GpuKey::Filtered`) through
 `Compositor::apply_filter_into`, so a steady chain allocates no output texture, and
 each multi-pass filter's `VideoFilter` keeps its scratch layers while the size holds,
@@ -4056,10 +4060,12 @@ projector of the source. `publish_render` plans each source a live stream shows
 collection, one scene of its own whose one item (each under an ID the collection
 doesn't hold, numbered when it holds the plain one) places the source over the whole canvas, planned as `plan_scene` plans a scene, so the
 source's own filters draw and no item's do. The copy is kept per source with the
-revision it was made at (`SourceCopies`, `source_copies`), and made again only once the
-revision has moved on: the collection changes only through edits, which move it, so a
-re-plan with no edit (a new frame, an installed asset, a timed wake) copies nothing,
-and loading a collection file forgets every copy. A source no longer previewed lets its
+revision and live values it was made at (`SourceCopies`, `source_copies`), and made
+again only once the revision has moved on or the live values drawn over the collection
+changed (`refresh_shown` calls `SourceCopies::values_changed`), so a drag shows on the
+source's stream before it is committed: the collection changes only through edits,
+which move the revision, so a re-plan with neither (a new frame, an installed asset, a
+timed wake) copies nothing, and loading a collection file forgets every copy. A source no longer previewed lets its
 copy go at the next re-plan. The cost is memory: each previewed source keeps a whole
 copy of the collection (its state and kind descriptors, not the undo history) while a
 stream shows it, so the copies grow with the collection times the sources previewed. Its shots are kept beside the scenes'
