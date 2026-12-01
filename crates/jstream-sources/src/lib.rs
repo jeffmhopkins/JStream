@@ -81,8 +81,8 @@ pub use jstream_browser::BrowserBackend;
 pub use light::{GroundSurface, LightType, ShownEnvironment, ShownGround, ShownLight, WarpAim};
 pub use media::MediaAudio;
 pub use midi::{
-    CLOCK_TIMEOUT_MS, ControlEvent, ControlKind, MAX_INPUTS, MidiFeed, MidiInputs, MidiState,
-    NoteEvent, TempoReading,
+    CLOCK_TIMEOUT_MS, ControlEvent, ControlKind, DEFAULT_BAR, MAX_INPUTS, MIDI_REACH, MidiFeed,
+    MidiInputs, MidiState, NoteEvent, TempoReading,
 };
 pub use model::ModelKind;
 pub use page_api::{BusLevels, PageView};

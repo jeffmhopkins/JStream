@@ -86,6 +86,11 @@ impl PackSource {
     pub(crate) fn scene_params(&self) -> &[String] {
         self.0.scene_params()
     }
+
+    /// Whether its program reads the DAW data image (ADR-0304).
+    pub(crate) fn reads_daw(&self) -> bool {
+        self.0.reads_daw()
+    }
 }
 
 impl PartialEq for PackSource {
@@ -812,6 +817,44 @@ inputs = ["audio"]
         let pack = jstream_effects::Pack::load(&dir, jstream_render::FILTER_PRELUDE)
             .expect("the test source pack loads");
         super::PackSource::new(pack.source(EAR_KIND).expect("glow/ear").clone())
+    }
+
+    /// A shader source that reads the DAW data image (ADR-0304), `glow/pad`: white while
+    /// Mod 3 is past half and MIDI note 36 was just struck, black otherwise.
+    pub(crate) const PAD_KIND: &str = "glow/pad";
+
+    const PAD_MANIFEST: &str = r##"
+
+[[source]]
+id = "pad"
+name = "Pad"
+version = 1
+width = 16
+height = 16
+daw = true
+
+[[source.pass]]
+id = "pad"
+shader = "pad.wgsl"
+inputs = ["daw"]
+"##;
+
+    const PAD: &str = "@fragment\nfn fs(in: VsOut) -> @location(0) vec4<f32> {\n    let on = daw_mod(2) > 0.5 && daw_hit(36) > 0.5;\n    return vec4<f32>(vec3<f32>(select(0.0, 1.0, on)), 1.0);\n}\n";
+
+    /// The `glow/pad` source, loaded from a pack in `temp` beside `glow/ramp`.
+    pub(crate) fn pad(temp: &Temp) -> super::PackSource {
+        let dir = temp.0.join("glow");
+        std::fs::create_dir_all(&dir).expect("create pack dir");
+        std::fs::write(
+            dir.join("effect.toml"),
+            format!("{SOURCE_MANIFEST}{PAD_MANIFEST}"),
+        )
+        .expect("write manifest");
+        std::fs::write(dir.join("ramp.wgsl"), RAMP).expect("write shader");
+        std::fs::write(dir.join("pad.wgsl"), PAD).expect("write shader");
+        let pack = jstream_effects::Pack::load(&dir, jstream_render::FILTER_PRELUDE)
+            .expect("the test source pack loads");
+        super::PackSource::new(pack.source(PAD_KIND).expect("glow/pad").clone())
     }
 
     /// The `glow/ramp` source, loaded from a pack in `temp`.
