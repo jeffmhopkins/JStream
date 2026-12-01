@@ -741,11 +741,10 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     if below_floor(in.seen) {
         discard;
     }
+    // A one-sided material's back faces never reach here: the pipeline culls them
+    // (`Cull` in mod.rs), on the side a mirrored draw turns over. A double-sided one's
+    // back face is shaded with its normal turned over.
     let facing = front_facing != (frame.params.y > 0.5);
-    let double_sided = material.flags.z > 0.5;
-    if !facing && !double_sided {
-        discard;
-    }
     var texel = textureSample(base_tex, tex_sampler, base_uv(in.uv));
     let card = material.card.x > 0.5;
     if card || material.card.y > 0.5 {
@@ -880,18 +879,14 @@ fn fs(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4
 // shading pass after it shades each pixel once, at the nearest surface, however many
 // surfaces cover it.
 @fragment
-fn fs_prepass(in: VsOut, @builtin(front_facing) front_facing: bool) {
-    prepass_test(in, front_facing);
+fn fs_prepass(in: VsOut) {
+    prepass_test(in);
 }
 
-// What the prepass discards: a fragment below the floor, a back face of a one-sided
-// material, and a masked texel under its cutoff.
-fn prepass_test(in: VsOut, front_facing: bool) {
+// What the prepass discards: a fragment below the floor and a masked texel under its
+// cutoff. A one-sided material's back faces are culled by the pipeline.
+fn prepass_test(in: VsOut) {
     if below_floor(in.seen) {
-        discard;
-    }
-    let facing = front_facing != (frame.params.y > 0.5);
-    if !facing && material.flags.z <= 0.5 {
         discard;
     }
     let mode = material.flags.x;
@@ -909,8 +904,8 @@ fn prepass_test(in: VsOut, front_facing: bool) {
 // as it goes, the screen motion from then to now in texture coordinates (x right, y
 // down). The nearest fragment's motion is the one left, as its depth is.
 @fragment
-fn fs_velocity(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
-    prepass_test(in, front_facing);
+fn fs_velocity(in: VsOut) -> @location(0) vec4<f32> {
+    prepass_test(in);
     let now = in.now.xy / in.now.w;
     let prev = in.prev.xy / in.prev.w;
     return vec4<f32>((now - prev) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
