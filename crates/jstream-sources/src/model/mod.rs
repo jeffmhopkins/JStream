@@ -889,6 +889,10 @@ impl gltf::Resources for Files<'_> {
             .ok_or_else(|| gltf::LoadError(format!("{name} has no frame")))?;
         Ok((width, height, rgba))
     }
+
+    fn size(&self, bytes: &[u8]) -> Option<(u32, u32)> {
+        crate::image::decode::size(bytes)
+    }
 }
 
 /// A transparent frame the size of the model's bounds, its larger side

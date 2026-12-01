@@ -470,7 +470,7 @@ pub type SourceDepths = HashMap<SourceId, u32>;
 pub type SourceObjects = HashMap<SourceId, Vec<ModelObject>>;
 
 /// The named materials' base-colour textures of each 3D model source that has any, as
-/// `source.sizes` and `source.size_changed` list them (protocol 0.217, ADR-0298). Every
+/// `source.sizes` and `source.size_changed` list them (protocol 0.218, ADR-0298). Every
 /// other source is absent.
 pub type SourceTextures = HashMap<SourceId, Vec<MaterialTexture>>;
 
@@ -2011,7 +2011,7 @@ mod tests {
         assert_eq!(names, ["hull", "canopy"]);
     }
 
-    /// Protocol 0.217 (ADR-0298): a model with one textured material lists it, and a
+    /// Protocol 0.218 (ADR-0298): a model with one textured material lists it, and a
     /// source with none is left out.
     #[test]
     fn a_model_lists_its_materials_textures() {

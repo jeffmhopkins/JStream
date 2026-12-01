@@ -182,7 +182,7 @@ fn model_key(model: Option<&ShownModel>) -> Option<(u64, Lighting, bool, Option<
 /// model with no width or height but some depth takes the extent's larger side.
 /// A model's whole box and its named objects in the model's space, as `source.sizes`
 /// lists them (protocol 0.198), with its named materials' base-colour textures
-/// (protocol 0.217, ADR-0298).
+/// (protocol 0.218, ADR-0298).
 pub(crate) type Objects = (
     jstream_media::model::Bounds,
     Arc<[jstream_media::model::Object]>,

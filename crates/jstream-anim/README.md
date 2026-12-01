@@ -144,7 +144,11 @@ Contents:
   fades in and out linear in amplitude, `fade_db`, down to `AUDIO_FLOOR_DB`). One that
   ends while playing goes with no fade of its own; one a jump, a wrap or a stop cuts off
   goes over a short fade of 300 ms; one that stays up through a jump or a wrap comes up
-  again at its new place, so its media seeks there.
+  again at its new place, so its media seeks there. An overlay clip (`OverlayClip`) is
+  up for `up_ms`, its length less its fade out (at least 1 ms), and goes with
+  `OverlayOff` there, fading over the rest (`fade_out_fit_ms`), so its fade out fits
+  inside the clip as an audio clip's does and it is down by its end (#1969); a jump into
+  that fade finds it down.
 
 **Tests** (in `keyframe.rs`, `switch.rs`, `modifier.rs`, `audio.rs`, `timeline.rs` and `show/`): live follow of absent fields, each
 write and clear inverse, the no-op clear, refused opacities, reset and its restore,
@@ -175,7 +179,8 @@ end never pausing a pass, both ways of leaving), every end of show, the pause li
 off script, `stop`, one-shots never replayed and hand-set values left alone, exact
 step times on a late tick, `next` and `next_due`, an audio clip up for its span and down
 at its end with no fade, a jump cutting one off over the short fade and seeking one that
-stays up, and an audio clip's level through its fades; and property tests that a jump to a
+stays up, an audio clip's level through its fades, and an overlay clip's fade out
+starting `fade_out_ms` before its end; and property tests that a jump to a
 random bookmark or point leaves the same program, keyframe, overlays, audio clips and
 their places, sequences and state values as playing there, with and without loops, and that 40 random operations
 never panic and keep steps in time order.

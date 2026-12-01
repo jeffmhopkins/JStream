@@ -1385,6 +1385,7 @@ fn queries_match_the_parity_fixture() {
             cleartext: false,
             recording_file: None,
             recordings_folder: None,
+            reason: None,
         })
     );
     // `cleartext` follows the output's server URL (#562): Twitch's is plain `rtmp://`,
@@ -1470,6 +1471,7 @@ fn events_reach_every_subscriber_in_order() {
         output_id: OutputId::new("yt"),
         state,
         recording_file: None,
+        reason: None,
     };
     let expected = vec![
         Event::StateChanged {
@@ -1704,6 +1706,7 @@ fn outputs_move_through_the_placeholder_state_machine() {
         output_id: OutputId::new(id),
         state,
         recording_file: None,
+        reason: None,
     };
 
     assert_eq!(status("yt"), OutputState::Stopped);
@@ -2886,7 +2889,34 @@ fn output_publish_failure_settles_failed() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(failed, "publish failure left the output running");
-    assert_eq!(output_steps(&mut events), vec![OutputState::Failed]);
+    // The event and `output.status` both say why (#1939, ADR-0296).
+    let reasons: Vec<_> = drain(&mut events)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::OutputStateChanged { state, reason, .. } => Some((state, reason)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(
+            reasons.as_slice(),
+            [(OutputState::Failed, Some(reason))] if reason.contains("publish broken")
+        ),
+        "{reasons:?}"
+    );
+    match query(
+        &control,
+        Query::OutputStatus {
+            output_id: OutputId::new("yt"),
+        },
+    )
+    .expect("status")
+    {
+        QueryResult::OutputStatus { reason, .. } => {
+            assert_eq!(reason, reasons[0].1, "status repeats the event's reason");
+        }
+        other => panic!("not an output status: {other:?}"),
+    }
 }
 
 /// A publish failure whose teardown panics still lets the next `output.start` return.

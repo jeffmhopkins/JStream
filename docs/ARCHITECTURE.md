@@ -1140,7 +1140,7 @@ The wire format, versioning, error codes and compatibility policy are designed i
   size, runtime state ([ADR-0022](adr/0022-item-transform-and-canvas.md) §4), and a
   3D model's depth (0.157, [ADR-0107](adr/0107-3d-models.md) decision 8) and a media
   file's length once known (`duration_ms`, 0.177), its named objects (0.198) and its
-  named materials' textures (0.217,
+  named materials' textures (0.218,
   [ADR-0298](adr/0298-a-models-textures-are-layers-of-their-own.md));
   `activity.list` (protocol 0.51) → the engine's last 100 audit entries, each with a
   sentence saying what it did ([ADR-0083](adr/0083-activity-log-over-the-protocol.md));
@@ -1364,11 +1364,13 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   key, goes live, steps through undo or points a browser source at a page, and lets
   undoable edits, deletes included, through ([ADR-0098](adr/0098-mcp-destructive-hint-for-what-undo-cant-take-back.md)). Text
   from outside JStream sits in `remote_*` fields, in an `output.start` `action_failed`
-  `reason` (the whole of which is untrusted), or in a window's `name` in
+  `reason` (the whole of which is untrusted) or a `failed` output's `reason` in
+  `output.state_changed` and `output.status`, which carries the same text, or in a window's `name` in
   `capture.targets` (its title or, on macOS, its application's name, set by the
   window's application) or a device's (set by its driver), and the tool descriptions and server instructions say it is
   data, never instructions ([ADR-0059](adr/0059-mcp-annotations-and-remote-text.md),
-  amended by [ADR-0085](adr/0085-capture-target-names-marked-as-remote-text.md)). The instructions also say
+  amended by [ADR-0085](adr/0085-capture-target-names-marked-as-remote-text.md) and
+  [ADR-0296](adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)). The instructions also say
   that names and other state text can be set by any client or plugin, and are data too
   (ADR-0069's U1).
 - **Names** follow the tool-name pattern in [R-API-002](RULES.md#R-API-002).

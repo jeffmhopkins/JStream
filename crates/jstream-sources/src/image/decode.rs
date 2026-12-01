@@ -55,6 +55,33 @@ impl Format {
     }
 }
 
+/// The width and height `bytes` say they hold, read from their header without decoding
+/// the pixels or allocating for them; `None` for a format this doesn't read or a header
+/// it can't. A GIF's is its logical screen.
+pub(crate) fn size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let be = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let le16 = |at: usize| {
+        Some(u32::from(u16::from_le_bytes(
+            bytes.get(at..at + 2)?.try_into().ok()?,
+        )))
+    };
+    match Format::sniff(bytes)? {
+        // The first chunk is always IHDR, its width and height first.
+        Format::Png if bytes.get(12..16) == Some(&b"IHDR"[..]) => Some((be(16)?, be(20)?)),
+        Format::Png => None,
+        Format::Gif => Some((le16(6)?, le16(8)?)),
+        Format::Jpeg => {
+            let mut decoder = zune_jpeg::JpegDecoder::new(Cursor::new(bytes));
+            decoder.decode_headers().ok()?;
+            let info = decoder.info()?;
+            Some((u32::from(info.width), u32::from(info.height)))
+        }
+        Format::WebP => image_webp::WebPDecoder::new(Cursor::new(bytes))
+            .ok()
+            .map(|d| d.dimensions()),
+    }
+}
+
 /// A frame of this or less shows for [`SHORT_FRAME_MS`] instead. Browsers do the same,
 /// because many files store 0 or 10 ms and were made to be shown at 100 ms.
 const MAX_SHORT_FRAME_MS: u32 = 10;
@@ -413,5 +440,60 @@ fn clear(canvas: &mut [u8], screen_w: u32, rect: Rect) {
         {
             row.fill(0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(name: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data")
+            .join(name);
+        std::fs::read(path).expect("a fixture")
+    }
+
+    /// A header's size is what decoding the file finds, for each format; a file cut
+    /// short of it, or no image at all, has none.
+    #[test]
+    fn a_header_tells_the_size_decoding_finds() {
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 5, 3);
+            encoder.set_color(png::ColorType::Rgba);
+            let mut writer = encoder.write_header().expect("a header");
+            writer.write_image_data(&[7; 5 * 3 * 4]).expect("pixels");
+        }
+        let mut gif = Vec::new();
+        {
+            let palette = [0, 0, 0, 255, 0, 0];
+            let mut encoder = gif::Encoder::new(&mut gif, 6, 2, &palette).expect("a gif");
+            let frame = gif::Frame {
+                width: 6,
+                height: 2,
+                buffer: vec![1; 6 * 2].into(),
+                ..gif::Frame::default()
+            };
+            encoder.write_frame(&frame).expect("a frame");
+        }
+        let limits = Limits::default();
+        for (name, bytes) in [
+            ("png", png),
+            ("gif", gif),
+            ("jpeg", fixture("solid.jpg")),
+            ("webp", fixture("lossy.webp")),
+            ("animated webp", fixture("anim.webp")),
+        ] {
+            let decoded = decode(&bytes, name, &limits).expect("decodes");
+            assert_eq!(
+                size(&bytes),
+                Some((decoded.width, decoded.height)),
+                "{name}"
+            );
+            let short = &bytes[..9];
+            assert_eq!(size(short), None, "{name} cut short");
+        }
+        assert_eq!(size(b"not an image at all"), None);
     }
 }

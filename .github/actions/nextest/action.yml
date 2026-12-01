@@ -13,7 +13,7 @@ runs:
       run: |
         $name = "cargo-nextest-$env:NEXTEST_VERSION-x86_64-pc-windows-msvc.zip"
         $zip = Join-Path $env:RUNNER_TEMP $name
-        curl.exe -sSLf -o $zip "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$env:NEXTEST_VERSION/$name"
+        curl.exe -sSLf --retry 5 --retry-delay 5 --retry-all-errors -o $zip "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$env:NEXTEST_VERSION/$name"
         if ($LASTEXITCODE -ne 0) { throw "downloading $name failed" }
         $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
         if ($hash -ne $env:NEXTEST_SHA256) { throw "$name SHA-256 is $hash, expected $env:NEXTEST_SHA256" }

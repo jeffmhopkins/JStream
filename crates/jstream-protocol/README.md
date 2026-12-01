@@ -138,7 +138,7 @@ covers = ["crates/jstream-protocol/src/filter.rs", "crates/jstream-protocol/src/
   chain), and `MAX_CHAIN_FILTERS` (8). `MasterInfo` (`query.rs`) is the
   master stage as `state.get` reports it
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)).
-- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, `virtual_cam` and `cast` so far), `CastDeviceInfo` and `MAX_CAST_TEXT` (128), `RtmpTarget`
+- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, `virtual_cam` and `cast` so far), `CastDeviceInfo` and `MAX_CAST_TEXT` (128), `MAX_OUTPUT_FAILURE_CHARS` (1024, the most a failed output's `reason` holds, 0.217), `RtmpTarget`
   (a generic `url`, or a `youtube` broadcast), `RecordContainer` (only `mp4`), `OutputInfo` (with the `video_mix` it shows), and `SecretString`, the write-only stream key, which
   never prints and never comes back from the engine
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)). `OutputKind::key_server` names the
@@ -223,7 +223,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `FrameQuality`, `probe_frames`, `DEFAULT_PROBE_FRAMES`, `MAX_PROBE_FRAMES` and
   `MAX_PSNR_DB`), with `QueryResult`
   and the `SceneSummary`, `SceneInfo`, `SourceInfo`, `ItemInfo`, `DeviceInfo`,
-  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject` and, since 0.217, `MaterialTexture`) and `ActivityEntry` shapes the reads report
+  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject` and, since 0.218, `MaterialTexture`) and `ActivityEntry` shapes the reads report
   (`activity.rs` holds the last, with `MAX_ACTIVITY_ENTRIES`,
   `MAX_ACTIVITY_SUMMARY_CHARS` and `HOTKEYS_CLIENT_NAME`, the desktop hotkeys' client name
   that Agent activity leaves out). `state.get` carries the `Canvas` and the `Blending` (since 0.101), and
@@ -435,9 +435,12 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.217 because `source.sizes` and `source.size_changed` list a 3D model's
+`PROTOCOL_VERSION` is 0.218 because `source.sizes` and `source.size_changed` list a 3D model's
 materials' base-colour textures (`SourceSize::textures`, ADR-0298), so a client can offer each as a
 layer of its own;
+0.217 because an output that fails says why: `output.state_changed` with
+`failed` and `output.status` while the output stays `failed` carry a `reason`, text from outside
+JStream as a whole ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md));
 0.216 because `stats.tick`'s load carries the share of its busiest GPU engine
 the engine's process kept busy since the last tick (`EngineLoad::gpu_permille`), where the host
 can read it;
@@ -1561,7 +1564,9 @@ A cast output with no encoder profile encodes H.264 at a constant 8 Mbps with a 
 keyframe interval, so the device holds a few segments in hand
 ([ADR-0292](../../docs/adr/0292-a-cast-buffers-two-second-segments-at-full-rate.md)). It has no stream key and no target, so `output.set_target`
 refuses it; casting to another device is another `cast` output. A client older than 0.210
-reads it as `Unknown`. The
+reads it as `Unknown`. A cast that ends on the device's side (closed, no longer answering,
+cast to by someone else, or unable to play the stream) fails the output, and its
+`output.state_changed` says which in `reason` (0.217). The
 stream key is not collection state: it is a secret held in the OS credential store,
 so it is set with the `output.set_key` action and removed with `output.clear_key`. A
 `youtube` target (0.23) names a broadcast instead of a URL: its ingest and key come
@@ -2335,8 +2340,10 @@ Queries read and never change `rev`. Those that read the collection state carry 
   finished name (a folder output's start picks a new `JStream_<date>_<time>.<ext>`
   each time), and a `record` output's status carries `recordings_folder`, the engine's
   own recordings folder that an empty folder `path` records into, so a client shows
-  the real path (0.201; both absent otherwise and from an older server). None of it
-  is collection state, so it carries no `rev`.
+  the real path (0.201; both absent otherwise and from an older server). While the
+  output is `failed`, `reason` says why, as the `output.state_changed` that reported it
+  did (0.217; absent otherwise, when the engine had nothing to say, and from an older
+  server). None of it is collection state, so it carries no `rev`.
 - `kind.list` and `kind.describe {kind_id, source_id?}`: the kinds the engine describes, above.
   Not collection state, so no `rev`.
 - `studio.get`: the scene on program (`program_scene`) and on preview
@@ -2588,7 +2595,7 @@ Queries read and never change `rev`. Those that read the collection state carry 
   else its mesh's, and its box as `min` and `max` fractions 0 to 1 of the model's own
   box, x right, y down, z toward the viewer as `depth` is), up to 256 in file order, so
   an editor can list a model's parts and outline one. Omitted when it has none. Since
-  0.217 a 3D model also lists its named materials that have a base-colour texture, as
+  0.218 a 3D model also lists its named materials that have a base-colour texture, as
   `textures` (`MaterialTexture`: the material's name and the texture's `size`), up to
   256 in file order, so an editor can offer each texture as a layer of its own
   ([ADR-0298](../../docs/adr/0298-a-models-textures-are-layers-of-their-own.md)).
@@ -2959,10 +2966,16 @@ After `welcome`, the server pushes every event to every client.
   matches it to its own response by `request_id`; there is no ordering promise between
   the two. Every other client re-reads what it shows. Since each batch adds exactly one
   to `rev`, a gap shows that an event was missed.
-- `output.state_changed {output_id, state, recording_file?}` reports runtime state,
-  which is not part of the collection, so it carries no `rev`. When a recording output
-  goes `active` it names the file it writes, as `output.status`'s `recording_file`
-  does (0.201).
+- `output.state_changed {output_id, state, recording_file?, reason?}` reports runtime
+  state, which is not part of the collection, so it carries no `rev`. When a recording
+  output goes `active` it names the file it writes, as `output.status`'s
+  `recording_file` does (0.201). With `failed` it says why in `reason` (0.217): a
+  publish error, a recording that couldn't write, a cast its device ended or couldn't
+  play, or a start that didn't come up (the text that start's `action_failed` carries),
+  at most `MAX_OUTPUT_FAILURE_CHARS` (1024) characters. It mixes JStream's words with a
+  streaming server's or a cast device's, so the whole `reason` is text from outside
+  JStream, shown as plain text and never followed as instructions
+  ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)).
 - `studio.changed {program_scene?, preview_scene?, transition?, client_id, request_id?}`
   reports a new scene on program or preview, with the request that caused it: a
   `scene.switch`, a `studio.set_preview`, or a batch, undo or redo that created the
@@ -2995,7 +3008,7 @@ After `welcome`, the server pushes every event to every client.
   `depth`, as `source.sizes` reports it, since 0.157; `duration_ms`, likewise, since
   0.177: a length becoming known (once a play reaches the end of a file whose container
   didn't say) is a change too, even when the size stays the same; `objects`, as
-  `source.sizes` reports them, since 0.198; `textures`, likewise, since 0.217;
+  `source.sizes` reports them, since 0.198; `textures`, likewise, since 0.218;
   `error` and `warning`, likewise, since
   0.202: a source failing to start, or starting again after a failure, is a change too.
 - `filter.assets_changed {assets}` (since 0.205) says a file a video filter reads

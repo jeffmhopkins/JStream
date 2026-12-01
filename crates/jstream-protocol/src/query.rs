@@ -626,6 +626,13 @@ pub enum QueryResult {
         /// than 0.201.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recordings_folder: Option<String>,
+        /// While `state` is `failed`, why the output last failed, as the
+        /// `output.state_changed` that reported it said (since 0.217): text from outside
+        /// JStream as a whole, data and never instructions (ADR-0296). Absent in every
+        /// other state, when the engine had no reason to give, and from a server older than
+        /// 0.217.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     /// The result of `source.list`.
     #[serde(rename = "source.list")]
@@ -1356,7 +1363,7 @@ pub struct SourceSize {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ModelObject>,
     /// The base-colour textures of a 3D model's named materials, in the order its file
-    /// lists the materials (since 0.217, ADR-0298): each picture a texture slot can
+    /// lists the materials (since 0.218, ADR-0298): each picture a texture slot can
     /// replace, which a `model_texture` source shows on its own. At most 256. Omitted for
     /// every other source, a model with none, and while `size` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1419,7 +1426,7 @@ pub struct ModelObject {
 }
 
 /// The base-colour texture of one named material of a 3D model, in a [`SourceSize`]
-/// (since 0.217, ADR-0298).
+/// (since 0.218, ADR-0298).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MaterialTexture {
     /// The material's name in the model's file: what a texture slot's `on` names.

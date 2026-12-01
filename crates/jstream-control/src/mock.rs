@@ -1785,6 +1785,7 @@ impl State {
                 output_id: output_id.clone(),
                 state,
                 recording_file: None,
+                reason: None,
             });
         }
         Ok(CallResult::action())
@@ -1885,6 +1886,7 @@ impl State {
                     // The mock writes no files and has no recordings folder.
                     recording_file: None,
                     recordings_folder: None,
+                    reason: None,
                 }
             }
             Query::SourceList => QueryResult::SourceList {
@@ -7164,6 +7166,7 @@ mod tests {
             output_id: OutputId::new("gone"),
             state: OutputState::Stopped,
             recording_file: None,
+            reason: None,
         });
         assert_eq!(engine.subscriber_count(), 0);
     }
@@ -7190,6 +7193,7 @@ mod tests {
             output_id: OutputId::new("yt"),
             state,
             recording_file: None,
+            reason: None,
         };
         let expected = vec![
             Event::StateChanged {
@@ -7230,6 +7234,7 @@ mod tests {
                     cleartext: false,
                     recording_file: None,
                     recordings_folder: None,
+                    reason: None,
                 }
             }
         );

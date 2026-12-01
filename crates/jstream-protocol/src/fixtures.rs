@@ -3772,6 +3772,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             cleartext: false,
             recording_file: None,
             recordings_folder: None,
+            reason: None,
         },
         QueryResult::OutputStatus {
             output_id: OutputId::new("out_rec"),
@@ -3788,6 +3789,19 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             cleartext: false,
             recording_file: Some("/home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4".into()),
             recordings_folder: Some("/home/me/Videos/JStream".into()),
+            reason: None,
+        },
+        QueryResult::OutputStatus {
+            output_id: OutputId::new("out_tv"),
+            state: OutputState::Failed,
+            key_set: false,
+            encoder: None,
+            encoder_sessions: 1,
+            hardware_sessions: 0,
+            cleartext: true,
+            recording_file: None,
+            recordings_folder: None,
+            reason: Some("the device closed the cast".into()),
         },
         QueryResult::SourceList {
             rev: Rev(12),
@@ -4791,12 +4805,20 @@ pub(crate) fn events() -> Vec<Event> {
             output_id: OutputId::new("out_yt"),
             state,
             recording_file: None,
+            reason: None,
         });
     }
     events.push(Event::OutputStateChanged {
         output_id: OutputId::new("out_rec"),
         state: OutputState::Active,
         recording_file: Some("/home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4".into()),
+        reason: None,
+    });
+    events.push(Event::OutputStateChanged {
+        output_id: OutputId::new("out_tv"),
+        state: OutputState::Failed,
+        recording_file: None,
+        reason: Some("the device closed the cast".into()),
     });
     events.push(Event::StudioChanged {
         program_scene: Some(SceneId::new("scn_2")),

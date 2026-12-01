@@ -33,6 +33,14 @@
 # Item IDs are the roadmap board's; PR titles name them in parentheses, e.g. "(A5)".
 # unrelated: merged PRs whose title names an item's ID for something else (another board's
 #            row of the same name); the sweep doesn't ask to add them to `prs`.
+#
+# A `[[landing]]` names PRs that merged into another branch (a thread's or a train's) and
+# reached main inside one PR's squash whose message doesn't list them: `pr` is that PR and
+# `carried` the PRs it brought. `docs progress` counts them as merged once `pr` is.
+
+[[landing]]
+pr = 1745
+carried = [1750, 1757, 1760, 1761, 1762, 1763, 1765, 1767, 1769, 1773, 1780]
 
 [[release]]
 id = "alpha.1"

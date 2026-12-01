@@ -63,6 +63,10 @@ pub struct OutputRow {
     /// records into (`output.status`'s `recordings_folder`, from 0.201). `None` from an
     /// older engine or one with no folder of its own.
     pub recordings_folder: Option<String>,
+    /// While it is `failed`, why (`output.status`'s and the failed
+    /// `output.state_changed`'s `reason`, from 0.217): text from outside JStream, shown
+    /// as plain text (ADR-0296). `None` in every other state and from an older engine.
+    pub failure: Option<String>,
 }
 
 /// What `output.status` reports that the panel shows.
@@ -78,6 +82,8 @@ pub struct Status {
     pub recording_file: Option<String>,
     /// The engine's own recordings folder, for a `record` output.
     pub recordings_folder: Option<String>,
+    /// Why it failed, while it is `failed`.
+    pub failure: Option<String>,
 }
 
 /// The outputs, encoder profiles and video mixes at one revision, with each output's
@@ -122,6 +128,7 @@ pub async fn load(control: &dyn Control) -> Result<Snapshot, String> {
             cleartext,
             recording_file,
             recordings_folder,
+            failure,
         } = status(control, &info.output_id).await?;
         rows.push(OutputRow {
             info,
@@ -130,6 +137,7 @@ pub async fn load(control: &dyn Control) -> Result<Snapshot, String> {
             cleartext,
             recording_file,
             recordings_folder,
+            failure,
         });
     }
     Ok(Snapshot {
@@ -160,6 +168,7 @@ pub async fn status(control: &dyn Control, output_id: &OutputId) -> Result<Statu
             cleartext,
             recording_file,
             recordings_folder,
+            reason,
             ..
         } => Ok(Status {
             state,
@@ -167,6 +176,7 @@ pub async fn status(control: &dyn Control, output_id: &OutputId) -> Result<Statu
             cleartext,
             recording_file,
             recordings_folder,
+            failure: reason,
         }),
         other => Err(unexpected("output.status", other.name())),
     }
@@ -373,6 +383,25 @@ pub fn bus_edit(output_id: OutputId, value: &str) -> Edit {
         output_id,
         audio_buses: vec![BusId::new(value)],
     }
+}
+
+/// Why a failed output failed, as its row says it under its name: the engine's
+/// `reason` (0.217) as plain text, with control characters made spaces since it carries
+/// a server's or a device's words (ADR-0296). `None` unless the row is `failed` with a
+/// reason.
+pub fn failure_note(row: &OutputRow) -> Option<String> {
+    if row.state != OutputState::Failed {
+        return None;
+    }
+    let reason = row.failure.as_deref()?.trim();
+    if reason.is_empty() {
+        return None;
+    }
+    let plain: String = reason
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    Some(format!("Failed: {plain}"))
 }
 
 /// Whether an output runs: every state but `stopped` and `failed`.
@@ -1445,6 +1474,7 @@ impl Panel {
             cleartext,
             recording_file,
             recordings_folder,
+            failure,
         } = status(&*session.control, &output_id).await?;
         self.rows.try_update(|rows| {
             if let Some(row) = rows.get_mut(&output_id) {
@@ -1453,6 +1483,7 @@ impl Panel {
                 row.cleartext = cleartext;
                 row.recording_file = recording_file;
                 row.recordings_folder = recordings_folder;
+                row.failure = failure;
             }
         });
         if let Some(keys_changed) = self.keys_changed {
@@ -1563,6 +1594,7 @@ pub fn Outputs() -> impl IntoView {
                         output_id,
                         state,
                         recording_file,
+                        reason,
                     } => {
                         panel.state_events.try_update_value(|n| *n += 1);
                         let known = panel
@@ -1570,6 +1602,8 @@ pub fn Outputs() -> impl IntoView {
                             .try_update(|rows| match rows.get_mut(&output_id) {
                                 Some(row) => {
                                     row.state = state;
+                                    // Why it failed (0.217); any other state clears it.
+                                    row.failure = reason.filter(|_| state == OutputState::Failed);
                                     // A recording names its new file when it goes
                                     // active; a stop or another state clears it.
                                     if state == OutputState::Active || !is_running(state) {
@@ -1877,6 +1911,7 @@ fn OutputLine(panel: Panel, output_id: OutputId) -> impl IntoView {
     };
     let full = move || row.with(|row| row.as_ref().map(describe_row));
     let warning = move || row.with(|row| row.as_ref().and_then(cleartext_warning));
+    let failure = move || row.with(|row| row.as_ref().and_then(failure_note));
     let count = move || row.with(|r| r.as_ref().map_or(0, |r| fx_count(&r.info.filters)));
     let live = {
         let output_id = output_id.clone();
@@ -1937,6 +1972,17 @@ fn OutputLine(panel: Panel, output_id: OutputId) -> impl IntoView {
                             })
                     }}
                 </span>
+                {move || {
+                    failure()
+                        .map(|why| {
+                            let title = why.clone();
+                            view! {
+                                <span class="output-row-note output-row-failure" title=title>
+                                    {why}
+                                </span>
+                            }
+                        })
+                }}
                 {move || {
                     blocker()
                         .filter(|_| !running())
@@ -2821,7 +2867,7 @@ fn DeleteDialog(panel: Panel, output_id: OutputId) -> impl IntoView {
 mod tests {
     use super::{
         CLEARTEXT_WARNING, Health, NO_CAMERA_HINT, NewKind, OutputRow, REGISTER_HINT, UPDATE_HINT,
-        Vcam, cleartext_warning, create_edit, describe_kind, explain_start_failure,
+        Vcam, cleartext_warning, create_edit, describe_kind, explain_start_failure, failure_note,
         go_live_targets, live_outputs, load, next_output_id, start_blocker, start_or_stop_all,
         status, take_key, vcam_feeding,
     };
@@ -2859,7 +2905,26 @@ mod tests {
             cleartext: true,
             recording_file: None,
             recordings_folder: None,
+            failure: None,
         }
+    }
+
+    /// A failed row says why under its name (#1939), as plain text with control
+    /// characters made spaces; any other state, or no reason, says nothing.
+    #[test]
+    fn a_failed_row_says_why() {
+        let mut row = rtmp("a", OutputState::Failed, true);
+        assert_eq!(failure_note(&row), None);
+        row.failure = Some("publishing: server said\nNetStream.Publish.BadName".into());
+        assert_eq!(
+            failure_note(&row).as_deref(),
+            Some("Failed: publishing: server said NetStream.Publish.BadName")
+        );
+        row.failure = Some("  ".into());
+        assert_eq!(failure_note(&row), None);
+        row.failure = Some("the device closed the cast".into());
+        row.state = OutputState::Stopped;
+        assert_eq!(failure_note(&row), None);
     }
 
     /// A virtual camera isn't in `stats.tick`'s outputs, so the drop readouts ask the
@@ -3160,6 +3225,7 @@ mod tests {
             cleartext: false,
             recording_file: None,
             recordings_folder: None,
+            failure: None,
         };
         let parse = |value| Vcam::from_host(value);
         assert_eq!(parse(Some("registered")), Vcam::Registered);

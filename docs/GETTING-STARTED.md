@@ -53,7 +53,8 @@ JStream saves your project in `Documents\JStream` (`My project.json` to start wi
 keeps its settings and logs in `%APPDATA%\JStream`. Screenshots go to your Downloads
 folder, and a message says where. To keep everything in the JStream folder instead (to
 run it from a USB stick), create an empty file named `portable`, with no extension, next
-to `jstream.exe`: it all then goes in its `data` folder.
+to `jstream.exe`: it all then goes in its `data` folder, including the window's own
+layout, so a portable copy beside an installed JStream keeps a layout of its own.
 
 **On macOS** (Apple Silicon, macOS 14 or later): download
 `jstream-v<version>-macos-arm64.dmg` from the same page, open it and drag JStream to
@@ -211,7 +212,7 @@ others) with the server address and stream key the service gives you.
    changes until you press **Save**.
 3. Press **Go Live** at the top right. It starts every stream output whose key is set;
    **End stream** stops them. Each row shows its state, and the stream reconnects by
-   itself if the connection drops.
+   itself if the connection drops. A row that fails says why under its name.
 
 An output sends H.264 at the engine's default rate unless you pick otherwise. To change
 the codec or bit rate, or to send a vertical picture (1080 × 1920 for Shorts or TikTok),
