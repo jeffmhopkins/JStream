@@ -36,6 +36,8 @@ pub use watch::{Changes, DEFAULT_POLL_INTERVAL, KindChange, LOAD_THREAD, PackWat
 #[cfg(test)]
 mod glsl_tests;
 #[cfg(test)]
+mod library_tests;
+#[cfg(test)]
 mod source_tests;
 #[cfg(test)]
 mod tests;

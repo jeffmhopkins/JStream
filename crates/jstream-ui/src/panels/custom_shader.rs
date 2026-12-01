@@ -26,9 +26,10 @@
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
+use crate::panels::shader_library::{self, HearsPicker, LibraryPanel, Picked};
 use crate::store::{Studio, query};
 use jstream_control::protocol::{
-    Action, Call, PackContent, PackFile, PackFileInfo, PackInfo, Query, QueryResult,
+    Action, Call, PackContent, PackFile, PackFileInfo, PackInfo, Query, QueryResult, SourceId,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -1377,6 +1378,12 @@ pub fn highlight(text: &str) -> Vec<(Tok, &str)> {
         .collect()
 }
 
+/// Whether `text` is a new custom shader's, untouched: [`TEMPLATE`] or
+/// [`SOURCE_TEMPLATE`].
+pub fn is_template(text: &str) -> bool {
+    text == TEMPLATE || text == SOURCE_TEMPLATE
+}
+
 /// The custom shader editor over the Filters window, or for a shader source over its
 /// Properties dialog: the shader of pack `pack`, as [`open`] read it. Undimmed, so the
 /// canvas shows each version as it compiles.
@@ -1392,6 +1399,10 @@ pub fn ShaderEditor(
     /// its settings through the shader's renames, once Save as pack… has written and
     /// loaded it (#1295).
     save_as: impl Fn(String, Vec<(String, String)>) + Copy + Send + Sync + 'static,
+    /// The shader source being edited, for a source: the editor then offers what it
+    /// hears while its shader has a `// @audio` line.
+    #[prop(optional)]
+    source: Option<SourceId>,
 ) -> impl IntoView {
     let studio = expect_context::<Studio>();
     let session = expect_context::<SessionContext>();
@@ -1618,6 +1629,108 @@ pub fn ShaderEditor(
             }
         });
     };
+    // The library (ADR-0302): browsing holds the text from before, which Cancel puts
+    // back; each card picked is compiled at once, so the canvas shows it.
+    // A shader still the template, as a new one from Add filter or Add source is, opens
+    // on the library: start from one there, or Start from the template to write.
+    let fresh = opened.made_here && text.with_untracked(|t| is_template(t));
+    let browsing = RwSignal::new(fresh.then(|| text.get_untracked()));
+    let shelving = RwSignal::new(false);
+    let picked = RwSignal::new(None::<Picked>);
+    let open_library = move |_| {
+        if browsing.get_untracked().is_none() {
+            shelving.set(false);
+            naming.set(false);
+            picked.set(None);
+            browsing.set(Some(text.get_untracked()));
+        }
+    };
+    let pick = move |next: String| changed(next);
+    let keep_pick = move |_| browsing.set(None);
+    let cancel_pick = move |_| {
+        if let Some(before) = browsing.get_untracked() {
+            browsing.set(None);
+            if text.get_untracked() != before {
+                changed(before);
+            }
+        }
+    };
+    // Save to library…: the text written as a `library-<slug>` pack of its own, named as
+    // the person says. Its `// @name` line follows the name.
+    let shelf_name = RwSignal::new(String::new());
+    let shelf_problem = RwSignal::new(None::<String>);
+    let shelf_saved = RwSignal::new(None::<String>);
+    let replacing = RwSignal::new(None::<String>);
+    let open_shelf = move |_| {
+        let name = declared_as(&text.get_untracked(), mode)
+            .map(|d| d.name)
+            .unwrap_or_default();
+        shelf_name.set(name);
+        shelf_problem.set(None);
+        shelf_saved.set(None);
+        replacing.set(None);
+        shelving.set(true);
+    };
+    let shelve = move || {
+        let Some(s) = session.get() else {
+            return;
+        };
+        let name = shelf_name.get_untracked().trim().to_owned();
+        if name.is_empty() {
+            shelf_problem.set(Some("Give it a name.".into()));
+            return;
+        }
+        let target = shader_library::user_pack(&name);
+        let named = shader_library::with_name(&text.get_untracked(), &name);
+        let files = match pack_files_as(mode, &target, &named) {
+            Ok(files) => files,
+            Err(error) => {
+                shelf_problem.set(Some(format!("The shader’s {error}.")));
+                return;
+            }
+        };
+        let confirmed = replacing.get_untracked().as_deref() == Some(target.as_str());
+        saving.set(true);
+        shelf_problem.set(None);
+        spawn_local(async move {
+            let result = async {
+                let packs = match query(&s, Query::PackList).await {
+                    Ok(QueryResult::PackList { packs }) => packs,
+                    Ok(_) => Vec::new(),
+                    Err(error) => return Err(error.to_string()),
+                };
+                if !confirmed && packs.iter().any(|p| p.id == target || p.folder == target) {
+                    return Ok(false);
+                }
+                let action = Action::PackWrite {
+                    pack: target.clone(),
+                    files,
+                };
+                s.control
+                    .call(Call::Action { action })
+                    .await
+                    .map_err(|error| error.to_string())?;
+                studio.relist_kinds(&s).await;
+                Ok(true)
+            }
+            .await;
+            _ = saving.try_set(false);
+            match result {
+                Ok(true) => {
+                    _ = replacing.try_set(None);
+                    _ = shelf_saved.try_set(Some(name));
+                }
+                Ok(false) => _ = replacing.try_set(Some(target)),
+                Err(error) => _ = shelf_problem.try_set(Some(error)),
+            }
+        });
+    };
+    let hears = Memo::new(move |_| text.with(|t| t.lines().any(|l| l.trim() == "// @audio")));
+    let source = StoredValue::new(source);
+    let hears_picker = move || {
+        let id = source.get_value()?;
+        (mode == Mode::Source && hears.get()).then(|| view! { <HearsPicker source_id=id /> })
+    };
     let sub = format!("Effect pack “{}”", pack.get_value());
     view! {
         <Modal label="Custom shader" class="shader-editor" cancel=finish undimmed=true>
@@ -1626,6 +1739,15 @@ pub fn ShaderEditor(
                     <h2 class="modal-title">"Custom shader"</h2>
                     <span class="modal-sub">{sub}</span>
                 </div>
+                <button
+                    type="button"
+                    class="secondary shader-lib-open"
+                    aria-pressed=move || browsing.get().is_some().to_string()
+                    disabled=move || browsing.get().is_some()
+                    on:click=open_library
+                >
+                    "Library…"
+                </button>
                 <button type="button" class="modal-close" aria-label="Close" on:click=move |_| finish()>
                     "×"
                 </button>
@@ -1637,7 +1759,10 @@ pub fn ShaderEditor(
                          replaces it with one made from the shader’s // @name and // @param lines."
                     </p>
                 })}
-                <div class="shader-code">
+                {move || browsing.get().is_some().then(|| view! {
+                    <LibraryPanel mode=mode picked=picked pick=pick />
+                })}
+                <div class="shader-code" class:hidden=move || browsing.get().is_some()>
                     <div class="shader-gutter" node_ref=gutter aria-hidden="true">{numbers}</div>
                     <div class="shader-stack">
                     <pre
@@ -1664,6 +1789,7 @@ pub fn ShaderEditor(
                 <p class="shader-status" class:problem=problem role="status">
                     {move || status.with(status_text)}
                 </p>
+                {hears_picker}
                 {move || held.get().then(|| view! {
                     <p class="shader-status problem">
                         "A GPU hang was blamed on this shader, so its filters are bypassed until it is \
@@ -1671,7 +1797,7 @@ pub fn ShaderEditor(
                         <button type="button" class="secondary" on:click=reenable>"Re-enable"</button>
                     </p>
                 })}
-                <p class="add-note">
+                <p class="add-note" class:hidden=move || browsing.get().is_some()>
                     {match mode {
                         Mode::Filter => {
                             "The // @name line names this shader in Add filter, where any item can use it."
@@ -1718,9 +1844,81 @@ pub fn ShaderEditor(
                     })}
                 </form>
             })}
+            {move || (shelving.get() && browsing.get().is_none()).then(|| view! {
+                <form
+                    class="shader-save-as"
+                    on:submit=move |ev| {
+                        ev.prevent_default();
+                        shelve();
+                    }
+                >
+                    <label class="shader-save-as-row">
+                        <span>"Name"</span>
+                        <input
+                            type="text"
+                            aria-label="Library name"
+                            spellcheck="false"
+                            autocomplete="off"
+                            maxlength="64"
+                            prop:value=move || shelf_name.get()
+                            on:input=move |ev| {
+                                replacing.set(None);
+                                shelf_saved.set(None);
+                                shelf_name.set(event_target_value(&ev));
+                            }
+                        />
+                        <button type="submit" class="primary" disabled=move || saving.get()>
+                            {move || match (saving.get(), replacing.get().is_some()) {
+                                (true, _) => "Saving…",
+                                (false, true) => "Replace",
+                                (false, false) => "Save",
+                            }}
+                        </button>
+                        <button type="button" class="secondary" on:click=move |_| shelving.set(false)>
+                            "Close"
+                        </button>
+                    </label>
+                    <p class="add-note">
+                        {move || match replacing.get() {
+                            Some(_) => format!(
+                                "Your library already has a shader called “{}”. Replace replaces it.",
+                                shelf_name.get().trim()
+                            ),
+                            None => "Keeps a copy of this shader under User in the library, on this \
+                                     engine, for any custom shader to start from. It is also listed \
+                                     in Add filter or Add source by its name."
+                                .to_owned(),
+                        }}
+                    </p>
+                    {move || shelf_saved.get().map(|n| view! {
+                        <p class="shader-status" role="status">{format!("Saved to the library as “{n}”.")}</p>
+                    })}
+                    {move || shelf_problem.get().map(|p| view! {
+                        <p class="shader-status problem" role="alert">{p}</p>
+                    })}
+                </form>
+            })}
             <div class="modal-footer">
+                {move || browsing.get().is_some().then(|| view! {
+                    <span class="shader-lib-hint">
+                        "Pick a shader to try it on the canvas. Settings with the same name keep their values."
+                    </span>
+                    <button type="button" class="secondary" on:click=cancel_pick>
+                        {move || if browsing.get().is_some_and(|b| is_template(&b)) {
+                            "Start from the template"
+                        } else {
+                            "Cancel"
+                        }}
+                    </button>
+                    <button type="button" class="primary" on:click=keep_pick>"Use this shader"</button>
+                })}
+                {move || (browsing.get().is_none() && !shelving.get() && !naming.get() && !unsaved.get()).then(|| view! {
+                    <button type="button" class="secondary shader-save-as-open" on:click=open_shelf>
+                        "Save to library…"
+                    </button>
+                })}
                 // A source can't move to another kind, so it has no Save as pack… yet.
-                {move || (mode == Mode::Filter && !naming.get() && !unsaved.get()).then(|| view! {
+                {move || (browsing.get().is_none() && mode == Mode::Filter && !naming.get() && !unsaved.get()).then(|| view! {
                     <button
                         type="button"
                         class="secondary shader-save-as-open"
@@ -1740,6 +1938,7 @@ pub fn ShaderEditor(
                         "Close anyway"
                     </button>
                 })}
+                {move || browsing.get().is_none().then(|| view! {
                 <button
                     type="button"
                     class="primary"
@@ -1748,6 +1947,7 @@ pub fn ShaderEditor(
                 >
                     {move || if flushing.get() { "Saving…" } else { "Done" }}
                 </button>
+                })}
             </div>
         </Modal>
     }
