@@ -1687,6 +1687,9 @@ impl Chains {
         }
         // The old upload goes first, so two versions are never held at once.
         self.models.remove(source);
+        // A new upload may take the old one's place, which a pose this composition
+        // was counted by: it is posed again when next drawn.
+        self.frame.get_mut().forget_posed();
         let uploaded = compositor.upload_model(model)?;
         self.models
             .insert(source.clone(), (model.version(), uploaded));
