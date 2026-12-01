@@ -616,7 +616,10 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    the last one's, since a platform may reuse a hold for every frame it writes into a
    texture), not the same frame shown again. `Image::mark_changed` marks an import the
    caller keeps outside the cache, whose texture the platform rewrites. `Image::seen`
-   gives a caller that count with which image it is (`Seen`), and `GpuModel::seen` which
+   gives a caller that count with which image it is (`Seen`); `Image::outline` the same
+   without the count for an opaque image (`Outline`, `Image::is_opaque`: an
+   `import_opaque` import, or an upload last written from a CPU video frame), whose
+   coverage a new frame can't change; and `GpuModel::seen` which
    upload a model is (`SeenModel`), neither keeping it alive, to tell later whether what
    it drew from has changed (the engine keeps its shadow maps by them). So a source
    drawn in 3D by several items or calls (two mixes, a nested scene) is rebuilt once per
@@ -1389,13 +1392,19 @@ principal point, and a filter radius of 0.75 to 12 map pixels by softness) after
 lights in the frame uniform, and binds the maps beside it (the frame bind group's
 bindings 1 and 2; white stand-ins without, and one bind group kept per pair of maps, so
 a steady frame makes none). A map whose light isn't packed, or of another compositor, is
-left out. `visibility` in `model.wgsl` pushes the fragment off its surface by a map
+left out. A fragment reads a light's maps only where the light reaches it at all, facing
+it, within its range and inside its cone: elsewhere the light adds nothing however lit
+the map says the fragment is (#1984). `visibility` in `model.wgsl` pushes the fragment off its surface by a map
 pixel's size there, projects it into the light's view (`map_point`), and averages 12 disc samples
 (`map_disc`),
 rotated per pixel. Each sample (`shadow_tap`) compares the four map texels around it,
 each lit where its stored `1 / w` isn't nearer the light than the fragment's by more
 than 0.2%, and blends the four by where the sample lies between their centres, so a
-shadow's edge ramps across a texel; outside the map is lit. Every sample is read: a
+shadow's edge ramps across a texel; outside the map is lit. A sample whose four texels
+are all on the map reads them with one `textureGather` at the corner they share, through
+the frame bind group's binding 6 (a nearest, clamped sampler without anisotropy: the
+model sampler's anisotropy gathered other texels on lavapipe); one reaching past the
+edge reads them one by one. Every sample is read: a
 first pass of five, the disc's middle and rim, missed a shadow narrower than the disc
 lying between them, and left fully lit pixels beside darkened ones
 ([ADR-0294](../../docs/adr/0294-a-shadow-reads-every-filtered-tap-of-its-disc.md), replacing
@@ -1486,7 +1495,8 @@ buffer, a frame-uniform slot each, one submit; a clear, seed or merge submits wh
 batch holds first, so it runs in its place
 (`a_batch_of_surface_draws_is_one_submit_and_draws_the_same`,
 [ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). `fs`, `fs_with_surface` and `fs_surface` share `shade`, so the
-buffer holds what the model's layer was shaded with: the shading normal in the viewing frame and `1 / w`;
+buffer holds what the model's layer was shaded with (`fs_surface` passes `shade` no direct
+light, which the buffer doesn't hold, so its draw reads no shadow map): the shading normal in the viewing frame and `1 / w`;
 the split-sum BRDF its environment's reflection was weighed by, times the occlusion,
 and the roughness; and that reflection as `fs` added it (its probe's where it has one),
 with 1 where a `scene`-lit, not blended surface may have it replaced. Where the
