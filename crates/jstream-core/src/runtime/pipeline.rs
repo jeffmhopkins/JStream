@@ -2295,6 +2295,14 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                     Some(scene) => scenes.get(scene).map(|scene| scene.shot()),
                     None => Some(program),
                 };
+                // Every chain of the frame's shots is kept for all of them, so a monitored
+                // scene drawn after the mixes runs those only it has, rather than finding
+                // them retired (or not yet made) by the frame's first shot.
+                for frame in frames.iter().filter(|frame| frame.scaled_from.is_none()) {
+                    if let Some(shot) = shot_of(frame) {
+                        snapshot::want_chains(&mut chains, &cache, shot);
+                    }
+                }
                 // A picture scaled from another draws nothing of its own to keep.
                 for frame in frames
                     .iter()

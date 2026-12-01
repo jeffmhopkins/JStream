@@ -63,6 +63,8 @@ fn the_preview_and_recent_scenes_keep_their_captures_warm() {
         add("b", "shown", "screen"),
         webcam(),
         add("b", "cam", "webcam"),
+        // Not kept open, so it is warm only as its scene is.
+        keep_open("webcam", false),
     ];
     batch(&control, edits(scenes)).expect("scenes");
     assert!(engine.settle_sources(), "the capture sources were built");
@@ -105,6 +107,151 @@ fn the_preview_and_recent_scenes_keep_their_captures_warm() {
     )
     .expect("deleted");
     assert_eq!(warm(), BTreeSet::new(), "a deleted scene is not warm");
+}
+
+/// Sets `source`'s `keep_open`.
+fn keep_open(source: &str, on: bool) -> Edit {
+    Edit::SourceSetSettings {
+        source_id: SourceId::new(source),
+        patch: jstream_protocol::Settings([("keep_open".to_owned(), json!(on))].into()),
+    }
+}
+
+/// A `webcam` source `id` showing `device` at `resolution` (empty for the engine's choice).
+fn camera(id: &str, device: &str, resolution: &str) -> Edit {
+    Edit::SourceCreate {
+        source_id: SourceId::new(id),
+        name: id.into(),
+        kind: SourceKind::Builtin {
+            kind: "webcam".into(),
+        },
+        settings: jstream_protocol::Settings(
+            [
+                ("device".to_owned(), json!(device)),
+                ("resolution".to_owned(), json!(resolution)),
+            ]
+            .into(),
+        ),
+        duplicated_from: None,
+    }
+}
+
+/// A webcam or capture card is opened as soon as the collection holds a source that keeps
+/// it open (`keep_open`, on by default), shown or not, and closed again when none does.
+#[test]
+fn a_webcam_kept_open_is_captured_before_it_is_shown() {
+    let engine = Engine::new().with_cpu_compositor();
+    let hub = engine.render_hub();
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![
+            create("main"),
+            create("b"),
+            webcam(),
+            add("b", "cam", "webcam"),
+        ]),
+    )
+    .expect("scenes");
+    assert!(engine.settle_sources(), "the webcam was built");
+    let device = CaptureSpec::Device(
+        None,
+        DeviceFormatWant {
+            canvas_fps: Some(30),
+            ..DeviceFormatWant::default()
+        },
+    );
+    let warm =
+        || -> Vec<CaptureSpec> { hub.load_warm().iter().map(|key| key.spec.clone()).collect() };
+    assert_eq!(warm(), vec![device.clone()], "held open, though b is cold");
+
+    switch(&control, "b");
+    assert_eq!(
+        hub.load()
+            .shot()
+            .captures()
+            .iter()
+            .map(|key| &key.spec)
+            .collect::<Vec<_>>(),
+        vec![&device],
+        "shown, it is the same capture"
+    );
+    switch(&control, "main");
+    batch(&control, edits(vec![keep_open("webcam", false)])).expect("set");
+    // `b` was on program last, so it is warm: a budget of 0 leaves it cold.
+    act(
+        &control,
+        Action::StudioSetWarm {
+            scenes: 0,
+            gpu_mib: None,
+        },
+    );
+    assert_eq!(warm(), Vec::new(), "not kept open, the device closes");
+
+    batch(&control, edits(vec![keep_open("webcam", true)])).expect("set");
+    assert_eq!(warm(), vec![device], "kept open again");
+    batch(
+        &control,
+        edits(vec![Edit::ItemRemove {
+            item_id: jstream_protocol::ItemId::new("cam"),
+        }]),
+    )
+    .expect("removed");
+    assert_eq!(
+        hub.load_warm().len(),
+        1,
+        "a source in no scene keeps its device open too"
+    );
+}
+
+/// Sources that share a device share its one held capture; sources that ask it for
+/// different formats hold none, so a capture held in one format never switches the
+/// shared device away from the format the source shown asked for.
+#[test]
+fn a_device_is_held_once_and_not_in_two_formats() {
+    let engine = Engine::new().with_cpu_compositor();
+    let hub = engine.render_hub();
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![
+            create("main"),
+            camera("wide", "cam-1", ""),
+            camera("close", "cam-1", ""),
+            camera("card", "card-1", "1280x720"),
+        ]),
+    )
+    .expect("sources");
+    assert!(engine.settle_sources(), "the webcams were built");
+    let devices = || -> Vec<Option<String>> {
+        hub.load_warm()
+            .iter()
+            .filter_map(|key| match &key.spec {
+                CaptureSpec::Device(device, _) => Some(device.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        devices(),
+        vec![Some("cam-1".to_owned()), Some("card-1".to_owned())],
+        "each device once"
+    );
+
+    batch(
+        &control,
+        edits(vec![Edit::SourceSetSettings {
+            source_id: SourceId::new("close"),
+            patch: jstream_protocol::Settings([("resolution".to_owned(), json!("640x480"))].into()),
+        }]),
+    )
+    .expect("set");
+    assert!(engine.settle_sources(), "rebuilt");
+    assert_eq!(
+        devices(),
+        vec![Some("card-1".to_owned())],
+        "a device asked for two formats is not held"
+    );
 }
 
 /// A waveform on scene `scene`, painted on the live sources' thread.

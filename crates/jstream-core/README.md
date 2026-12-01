@@ -707,7 +707,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
 - **Runtime** (`runtime/`): the `output.start` pipeline. Every running output shares
   one program stage: the render thread reads the platform capture mailbox of each
   display, window, webcam and phone camera the program mix, a video mix or a warm scene
-  shows (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
+  shows, and of each webcam a source keeps open (`keep_open`) (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
   thread),
   composites each video
   mix the running outputs show, on its own ticks, then each monitored scene a preview
@@ -1010,8 +1010,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   window on program, one per source even when two show the same target, asking for the
   pointer as each source's `show_cursor` says, stopping it when its source leaves
   and starting it again after a failed start or a lost target, and opening each webcam
-  on program from the fake video devices, shared between sources, closed when it leaves
-  or the output stops, closed when unplugged with the output staying up, and shared
+  on program from the fake video devices, shared between sources, kept open after it
+  leaves while its source keeps it open (`keep_open`) and closed once none does or the
+  output stops, closed when unplugged with the output staying up, and shared
   with a preview stream that showed it first, and a webcam's `camera_controls` set on
   its device as they change, a number and `"auto"` alike (`src/tests/cpu_pipeline/captures.rs`;
   `camera_controls.rs`'s own tests cover the diff, which sends only new or changed
@@ -1314,7 +1315,11 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `scene.warm` warmed, reported ready, until it goes on program
   (`a_warmed_scene_is_warm_past_both_limits_until_it_goes_on_program`); `scene.warm`
   refuses a keyframe scene and keeps the eight warmed last
-  (`warming_refuses_a_keyframe_and_keeps_the_most_recent_requests`); a warmed scene
+  (`warming_refuses_a_keyframe_and_keeps_the_most_recent_requests`); a webcam its
+  source keeps open is captured before any scene shows it, once per device, and not at
+  all for a device asked for in two formats
+  (`a_webcam_kept_open_is_captured_before_it_is_shown`,
+  `a_device_is_held_once_and_not_in_two_formats`); a warmed scene
   becomes ready once it is drawn ahead on a shared software device
   (`src/tests/gpu_capture.rs`,
   `a_warmed_scene_is_ready_once_it_is_drawn_ahead_on_the_shared_device`). Effect packs over the
@@ -2323,7 +2328,13 @@ paired microphone opens only while its audio is on and the source has at least o
 while the program stage runs, and the stage runs while an H.264 preview stream of the
 program is open as well as while an output runs
 ([ADR-0117](../../docs/adr/0117-real-time-video-thread-model.md) §6), so a microphone
-the collection hears is open while the app shows the program, as in OBS. A phone
+the collection hears is open while the app shows the program, as in OBS. A webcam or
+capture card is open while the program stage runs and a mix or a warm scene shows it,
+or while it runs and a `webcam` source keeps the device open (`keep_open`, on by
+default, so the first show starts nothing; see *Preview streams*): with the default,
+its light is on from the moment the app shows the program of a collection that holds
+it, and a source with `keep_open` off leaves it off until it is shown. Holding the
+video open never opens its paired microphone, which follows the sends above. A phone
 camera's microphone (ADR-0283) is the phone's, not the host's: the phone's page opens
 it while the person has the camera started there, unless the source's `microphone`
 setting is off, and the phone's browser shows that it records.
@@ -2473,6 +2484,13 @@ the preview hold at the size those items draw it, down to a sixteenth of the can
 and up, placed at the canvas's size: its items are laid out on the canvas and scaled
 onto the layer (`snapshot::drawn_small`, `layer_need`, `scale_items`;
 [ADR-0249](../../docs/adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)).
+A nested 2D scene with a `resolution` of its own has a layer of exactly that size wherever
+it is drawn below the program, read as texels or not, placed at the canvas's size with
+its items scaled onto it the same way, unless it is 3D, draws a view depth, reflection,
+surface buffer or shadow maps, or places a layer drawn in the canvas's pixels; it is
+never drawn straight into the scene that places it nor passed through as its one
+picture (`Shot::resolutions`, `snapshot::pinned`;
+[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)).
 Such a scene that only shows one capture, or one picture over no background, covering
 its canvas this frame (to a hundredth of a pixel, unturned or turned a half turn) has
 no layer at all: its key holds that picture's image, placed at the canvas's size
@@ -2706,7 +2724,11 @@ compositor that draws shots (render, snapshot, preview) keeps a `Chains`: one
 `VideoFilter` per running filter, made when it first draws, updated in place when its
 settings change and kept while the shot keeps it, so a stateful kind sees its frames
 in order. `compose` runs every chain once per frame of the cache, after the uploads and
-captures, however many mixes the tick draws (`ResourceCache::frame`), each filter into
+captures, however many mixes the tick draws (`ResourceCache::frame`). The render
+thread first names every chain the tick's shots have (`snapshot::want_chains`), so the
+first shot drawn keeps the chains only a later one has; a later shot of the frame (a
+monitored scene, drawn after the mixes) runs just the chains, item boxes and passes no
+earlier shot ran (`Chains::first_step`) and reads the rest's layers. Each filter goes into
 a layer of the cache (`GpuKey::Chain`, the last into `GpuKey::Filtered`) through
 `Compositor::apply_filter_into`, so a steady chain allocates no output texture, and
 each multi-pass filter's `VideoFilter` keeps its scratch layers while the size holds,
@@ -2945,7 +2967,7 @@ with no blended material is skipped, and one with some has only those drawn
 more, so fog and the other filters see such a fragment
 ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
-(`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
+(`a_shared_models_view_depth_is_not_drawn_again`). The models a view depth, a shadow map or the mirror's depth draws are gathered and drawn in one `draw_models_depth` call, one pass and one submit for all of them (#1983); a rigged model already gathered that another item shows in another pose has what was gathered drawn first, since a batch draws after every pose is written. Whether a scene shares is asked by
 every model's draw, every layer's pose and the view depth, so the shot works out once
 which models of each scene's pass can share (`SceneModels`, kept on the shot the first
 time a frame asks, `a_shots_shared_models_are_planned_once_and_leave_the_governor_be`),
@@ -4056,10 +4078,12 @@ projector of the source. `publish_render` plans each source a live stream shows
 collection, one scene of its own whose one item (each under an ID the collection
 doesn't hold, numbered when it holds the plain one) places the source over the whole canvas, planned as `plan_scene` plans a scene, so the
 source's own filters draw and no item's do. The copy is kept per source with the
-revision it was made at (`SourceCopies`, `source_copies`), and made again only once the
-revision has moved on: the collection changes only through edits, which move it, so a
-re-plan with no edit (a new frame, an installed asset, a timed wake) copies nothing,
-and loading a collection file forgets every copy. A source no longer previewed lets its
+revision and live values it was made at (`SourceCopies`, `source_copies`), and made
+again only once the revision has moved on or the live values drawn over the collection
+changed (`refresh_shown` calls `SourceCopies::values_changed`), so a drag shows on the
+source's stream before it is committed: the collection changes only through edits,
+which move the revision, so a re-plan with neither (a new frame, an installed asset, a
+timed wake) copies nothing, and loading a collection file forgets every copy. A source no longer previewed lets its
 copy go at the next re-plan. The cost is memory: each previewed source keeps a whole
 copy of the collection (its state and kind descriptors, not the undo history) while a
 stream shows it, so the copies grow with the collection times the sources previewed. Its shots are kept beside the scenes'
@@ -4281,6 +4305,25 @@ upcoming scene ever is. A cold
 scene's captures aren't published and its sources may rest. `profile.get`'s `warm`
 reports each scene's estimate and whether it is cold (`WarmCaptures::report`, read
 under the collection lock after the profile is built).
+
+A **webcam or capture card kept open** runs with the warm scenes' captures whatever is
+shown, from the moment the collection opens: the same plan gathers the capture of each
+video device a `webcam` source keeps open (`keep_open`, on by default;
+`jstream_sources::webcam_keeps_open`) into the published set (`held_devices`), past the
+warm budget and the GPU limit, so the first time the source is shown its device is
+already open and delivering frames. Opening a device is the slow part of that first
+show: the backend lists the device's formats, opens it and starts it, and the device
+sends its first frame, all off the render thread but before any picture. The capture
+thread logs how long the listing and the open took (`listed_ms`, `opened_ms`) and the
+render thread how long the first frame took after the start was asked for
+(`first_frame_ms`). Each device is held once, as the sources showing it share its one
+capture; a device its sources ask for in different formats is not held, so a capture
+held in one format never switches the shared device (#1265) away from the format a shown
+source asked for. A device
+that is missing or that another application holds fails to start and is tried again
+every `RETRY_MS`, as any warm capture is. Turning `keep_open` off (live) closes a device
+that nothing shows at the next plan (`a_webcam_kept_open_is_captured_before_it_is_shown`,
+`a_device_is_held_once_and_not_in_two_formats`).
 
 A JPEG or PNG stream gets a picture queue instead of an encoder session
 (`Program::attach_pictures`, `picture_queue`): the render thread queues each frame read
@@ -6177,7 +6220,10 @@ doesn't start. Its paired audio input is recorded by the audio sources' thread (
 *Audio sources* in Design), not here. A
 capture that doesn't start, or whose stream reports `DeviceLost` (a
 closed window, an unplugged display or webcam), keeps its last frame and is started again 2 s
-later on the media clock. The frames a stream replaced count in `capture_frames` only
+later on the media clock. Opening a webcam or capture card logs, at `info`, how long
+listing its formats and opening it took (`listed_ms`, `opened_ms`), and its first frame
+how long it took since the start was asked for (`first_frame_ms`), so a slow first show
+can be traced to its step. The frames a stream replaced count in `capture_frames` only
 beside a read that took no new frame (see [Drop counts](#drop-counts)). At the end of the render loop the captures are stopped and the
 `jstream-capture` thread joined, before the context is dropped.
 

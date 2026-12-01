@@ -288,9 +288,14 @@ fn open_device(
             .map(|info| info.id)
             .ok_or("no webcam or capture card to capture")?,
     };
+    // How long each step takes is logged, so a slow first show can be told apart: the
+    // device listing its formats, or the device itself opening.
+    let listing = std::time::Instant::now();
     let formats = devices
         .formats(&id)
         .map_err(|err| format!("listing {id}'s formats: {err}"))?;
+    let listed_ms = listing.elapsed().as_millis();
+    let opening = std::time::Instant::now();
     let offers_mjpeg = formats.iter().any(|f| f.encoding == CaptureEncoding::Mjpeg);
     let mut decoder = None;
     let mut no_decoder = None;
@@ -329,7 +334,12 @@ fn open_device(
     let gpu_failed = match gpu {
         Some(gpu) if !format.encoding.is_compressed() => match gpu.open(&id, &format, None) {
             Ok(stream) => {
-                tracing::info!(device = %id, "the video device delivers GPU frames");
+                tracing::info!(
+                    device = %id,
+                    listed_ms,
+                    opened_ms = opening.elapsed().as_millis(),
+                    "the video device delivers GPU frames"
+                );
                 return Ok(Opened { stream, gpu: true });
             }
             Err(err) => Some(err.to_string()),
@@ -341,6 +351,12 @@ fn open_device(
             if let Some(err) = gpu_failed {
                 tracing::info!(device = %id, error = %err, "the video device did not open on the GPU path; capturing CPU frames");
             }
+            tracing::info!(
+                device = %id,
+                listed_ms,
+                opened_ms = opening.elapsed().as_millis(),
+                "the video device opened"
+            );
             Ok(Opened { stream, gpu: false })
         }
         (Err(err), Some(gpu)) => Err(format!("opening {id}: {err} (GPU path: {gpu})")),
@@ -535,6 +551,10 @@ impl RenderCaptures {
         }
         slot.epoch = self.epoch;
         slot.state = State::Starting;
+        // A video device's first frame is logged with how long it took from here.
+        if matches!(spec.spec, CaptureSpec::Device(..)) {
+            slot.asked = Some(std::time::Instant::now());
+        }
     }
 }
 
@@ -554,6 +574,8 @@ struct Slot {
     reported: Option<FrameSize>,
     /// Which of its replaced frames are drops; afresh for each stream.
     pace: Pace,
+    /// When a video device's start was last asked for, until its first frame arrives.
+    asked: Option<std::time::Instant>,
 }
 
 enum State {
@@ -730,6 +752,13 @@ impl RenderCaptures {
             let latest = stream.latest();
             let fresh = matches!(latest, Ok(Some(_)));
             slot.pace.read(fresh, stream.stats().frames_skipped);
+            if fresh && let Some(asked) = slot.asked.take() {
+                tracing::info!(
+                    capture = ?spec,
+                    first_frame_ms = asked.elapsed().as_millis(),
+                    "the video device's first frame"
+                );
+            }
             match latest {
                 Ok(Some(VideoSurface::Gpu(frame)))
                     if self.on_gpu
@@ -888,6 +917,7 @@ impl Slot {
             epoch: 0,
             reported: None,
             pace: Pace::default(),
+            asked: None,
         }
     }
 }
