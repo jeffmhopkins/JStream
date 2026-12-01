@@ -2724,7 +2724,7 @@ stamp = { hash = "b3:ffbef5e057bca1eb", by = "agent:claude-perf3d", note = "Re-r
 stamp = { hash = "b3:e829ec614842f33e", by = "agent:claude", note = "Re-read after cargo fmt and clippy fixes only (map instead of filter_map, allow reason); the section's claims still hold." }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/chain.rs"]
-stamp = { hash = "b3:a0341d2cdbfd4b9c", by = "agent:claude-panel-shading", note = "added the lone directional light's near map (near_light_camera, NEAR_SHARE, snapping, widened softness, when it is left out) and its three tests to the draw_shadows paragraph; the shadow-draw-count tests count per map. Merge of #1968: it primes a scene a skipped settings patch left out once its second is up (engine.rs and the README's priming text), not shadow maps" }
+stamp = { hash = "b3:265ab07dac991953", by = "agent:claude-panel-shading", note = "the two shadow-draw-count tests now pin the known test scene to two maps (its near map and its whole map); the README's draw_shadows text is unchanged and holds" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/effect_packs.rs"]
 stamp = { hash = "b3:3b91c5d147a8a964", by = "agent:claude", note = "added the failed asset reason and asset_states paragraph, and pack.list error paragraph" }

@@ -7385,7 +7385,7 @@ mod tests {
         // The light's maps: its map of the whole scene, and its near map where the
         // camera sees a part of the scene much smaller than the casters (ADR-0295).
         let (first, maps) = frame(&still, &card(4), &mut chains);
-        assert!((1..=2).contains(&maps), "the maps are drawn: {maps}");
+        assert_eq!(maps, 2, "the light's two maps are drawn");
         let (again, draws) = frame(&still, &card(4), &mut chains);
         assert_eq!(draws, maps, "nothing changed: the maps are kept");
         assert_eq!(again, first, "and show the same shadow");
@@ -7624,7 +7624,7 @@ mod tests {
         // the filter drew the frame before: nothing yet in the first frame.
         // As many maps a frame as the light has (ADR-0295).
         let (unshadowed, maps) = frame(&solid, &mut chains);
-        assert!((1..=2).contains(&maps), "the maps are drawn: {maps}");
+        assert_eq!(maps, 2, "the light's two maps are drawn");
         let (shadowed, draws) = frame(&solid, &mut chains);
         assert_eq!(draws, 2 * maps, "the filter has drawn the card since");
         assert!(
