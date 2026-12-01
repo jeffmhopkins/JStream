@@ -444,4 +444,65 @@ mod tests {
         );
         assert_eq!(js_string("😀"), "\"\\ud83d\\ude00\"");
     }
+
+    /// Every command the page invokes must be declared to tauri-build (`build.rs`) and
+    /// granted by a capability that `tauri.conf.json` lists: a missing grant is refused
+    /// at run time ("not allowed by ACL"), which the script's catch hides.
+    #[test]
+    fn every_invoked_command_is_granted_to_the_page() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |path: std::path::PathBuf| {
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        };
+        let source = read(dir.join("src/bootstrap.rs"));
+        let marker = "internals.invoke(\\\"";
+        let mut commands: Vec<&str> = source
+            .match_indices(marker)
+            .filter_map(|(at, _)| {
+                let rest = &source[at + marker.len()..];
+                rest.find('\\').map(|end| &rest[..end])
+            })
+            .collect();
+        commands.sort_unstable();
+        commands.dedup();
+        assert!(commands.contains(&"answer_close"), "{commands:?}");
+        assert!(commands.contains(&"pick_path"), "{commands:?}");
+        let build = read(dir.join("build.rs"));
+        let config: serde_json::Value = serde_json::from_str(&read(dir.join("tauri.conf.json")))
+            .unwrap_or_else(|e| panic!("tauri.conf.json: {e}"));
+        let listed: Vec<&str> = config["app"]["security"]["capabilities"]
+            .as_array()
+            .unwrap_or_else(|| panic!("tauri.conf.json lists no capabilities"))
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        let mut granted = Vec::new();
+        for entry in std::fs::read_dir(dir.join("capabilities")).unwrap_or_else(|e| panic!("{e}")) {
+            let path = entry.unwrap_or_else(|e| panic!("{e}")).path();
+            let capability: serde_json::Value = serde_json::from_str(&read(path.clone()))
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            if !capability["identifier"]
+                .as_str()
+                .is_some_and(|id| listed.contains(&id))
+            {
+                continue;
+            }
+            for permission in capability["permissions"].as_array().into_iter().flatten() {
+                if let Some(permission) = permission.as_str() {
+                    granted.push(permission.to_owned());
+                }
+            }
+        }
+        for command in commands {
+            assert!(
+                build.contains(&format!("\"{command}\",")),
+                "build.rs doesn't declare `{command}`"
+            );
+            let permission = format!("allow-{}", command.replace('_', "-"));
+            assert!(
+                granted.contains(&permission),
+                "no listed capability grants `{permission}`"
+            );
+        }
+    }
 }
