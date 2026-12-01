@@ -261,6 +261,7 @@ a.menuitem:focus-visible { outline: none; }
 /* The File menu's head, the open project's name. */
 .dropdown .menu-head.project-head { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-head .project-name { text-transform: none; letter-spacing: 0; }
+.project-head .project-unsaved { text-transform: none; letter-spacing: 0; color: var(--warn); }
 .header-button { padding: 8px 14px; background: var(--menu); border-color: var(--border); }
 .header-button.on { background: var(--danger-dark); border-color: #e5484d; }
 .header-button.studio-mode.on { background: var(--selected); border-color: var(--accent); }

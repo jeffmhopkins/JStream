@@ -2259,8 +2259,12 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Opens the project (collection file) at `path` on the engine's machine and saves\nthere from then on (0.94, ADR-0121). The file is loaded and checked first; a file\nthe engine can't read or load (a newer `schema_version`, a broken file) fails with\n`action_failed` and its reason, and the open project stays open with nothing\nstopped, as it does when the open project can't be saved first. Then every\noutput that isn't stopped stops, and the collection is\nreplaced: `rev` becomes the file's or one past the current one, whichever is\ngreater, every client's undo history and idempotency keys are cleared, open\ngestures are cancelled, timelines stop, and the first scene goes on program and\npreview. Every client gets `state.changed`, `studio.changed` and\n`collection.file_changed`. Fails with `invalid_argument` on `path` for a path\nthat breaks the `absolute` asset path rules, and `unsupported` when the host\nnamed no collection file. Not an edit: undo can't take it back.",
+          "description": "Opens the project (collection file) at `path` on the engine's machine (0.94,\nADR-0121); `collection.save` writes there from then on (0.220, ADR-0299). The file\nis loaded and checked first; a file the engine can't read or load (a newer\n`schema_version`, a broken file) fails with `action_failed` and its reason, and\nthe open project stays open with nothing stopped. So does an open while the open\nproject has unsaved changes, unless `discard_unsaved` says to drop them. Opening\nreads the file and never writes it. When the engine kept unsaved changes of that\nproject from a run that ended without saving them, they are restored over the\nfile's collection, unsaved, and `collection.info` says `recovered`. Then every\noutput that isn't stopped stops, and the collection is\nreplaced: `rev` becomes the file's or one past the current one, whichever is\ngreater, every client's undo history and idempotency keys are cleared, open\ngestures are cancelled, timelines stop, and the first scene goes on program and\npreview. Every client gets `state.changed`, `studio.changed` and\n`collection.file_changed`. Fails with `invalid_argument` on `path` for a path\nthat breaks the `absolute` asset path rules, and `unsupported` when the host\nnamed no collection file. Not an edit: undo can't take it back.",
           "properties": {
+            "discard_unsaved": {
+              "description": "Drop the open project's unsaved changes (0.220, ADR-0299). Without it, an\nopen while there are any fails with `action_failed`.",
+              "type": "boolean"
+            },
             "path": {
               "description": "The absolute path of the collection file.",
               "type": "string"
@@ -2279,6 +2283,10 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "description": "Creates a new, empty project at `path` (the four sample labels, the default\ncanvas and frame rate) and opens it as `collection.open` would (0.94, ADR-0121).\nIt never replaces a file: fails with `already_exists` when anything is at `path`,\n`action_failed` when it can't be written, and otherwise as `collection.open`.",
           "properties": {
+            "discard_unsaved": {
+              "description": "Drop the open project's unsaved changes (0.220, ADR-0299). Without it, a new\nproject while there are any fails with `action_failed`.",
+              "type": "boolean"
+            },
             "path": {
               "description": "The absolute path of the new collection file.",
               "type": "string"
@@ -2295,7 +2303,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Writes the current project to a new file at `path` and saves there from then on\n(0.94, ADR-0121). Every client gets `collection.file_changed`. When the new folder\ndiffers, each `collection` asset reference is rewritten to keep naming the same\nfile: relative to the new folder when the file is under it, otherwise\n`absolute`; an `absolute` reference to a file under the new folder becomes\nrelative to it. A rewrite is a new `rev` (`state.changed`) and clears every client's\nundo history. Nothing stops. Each output's stream key is copied to the new file.\nIt never replaces a file: fails with `already_exists` when anything is at `path`,\nthe open file included, `invalid_argument` on `path` for a path that breaks the\n`absolute` asset path rules, `action_failed` when the file can't be written (the\nopen file stays the one saved to), and `unsupported` when the host named no\ncollection file.",
+          "description": "Writes the current project, its unsaved changes included, to a new file at `path`\nand makes that the open project, saved (0.94, ADR-0121). The file the project was\nopen from keeps what it last saved. Every client gets `collection.file_changed`. When the new folder\ndiffers, each `collection` asset reference is rewritten to keep naming the same\nfile: relative to the new folder when the file is under it, otherwise\n`absolute`; an `absolute` reference to a file under the new folder becomes\nrelative to it. A rewrite is a new `rev` (`state.changed`) and clears every client's\nundo history. Nothing stops. Each output's stream key is copied to the new file.\nIt never replaces a file: fails with `already_exists` when anything is at `path`,\nthe open file included, `invalid_argument` on `path` for a path that breaks the\n`absolute` asset path rules, `action_failed` when the file can't be written (the\nopen file stays the open project), and `unsupported` when the host named no\ncollection file.",
           "properties": {
             "path": {
               "description": "The absolute path of the new collection file.",
@@ -2309,6 +2317,32 @@ source: crates/jstream-protocol/src/fixtures.rs
           "required": [
             "type",
             "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Writes the collection over the open project's file (0.220, ADR-0299): the only\ncall, with `collection.save_as`, that writes the project a person opened. Edits\nchange the collection the engine holds and mark it unsaved; the file keeps what\nwas last saved until this. Every client gets `collection.unsaved_changed` when\nthe project had unsaved changes. Not an edit: no `rev`, and undo doesn't take it\nback. Fails with `action_failed` when the file can't be written (the changes stay\nunsaved) and `unsupported` when the host named no collection file.",
+          "properties": {
+            "type": {
+              "const": "collection.save",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Drops the open project's unsaved changes and loads its file again (0.220,\nADR-0299), as a `collection.open` of the same file with `discard_unsaved` would,\nexcept that it never restores kept changes: outputs that aren't stopped stop,\nevery client's undo history is cleared, and every client gets `state.changed`,\n`studio.changed` and `collection.file_changed` with `cause` `revert`. Fails with\n`action_failed` when the file can't be read or loaded (nothing changes then) and\n`unsupported` when the host named no collection file.",
+          "properties": {
+            "type": {
+              "const": "collection.revert",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
           ],
           "type": "object"
         },
@@ -5062,7 +5096,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "oneOf": [
         {
           "const": "open",
-          "description": "`collection.open`: another collection was loaded.",
+          "description": "`collection.open`: another collection was loaded. Also `collection.revert`\n(0.220, ADR-0299), which loads the open file again without its unsaved changes.",
           "type": "string"
         },
         {
@@ -9541,6 +9575,24 @@ source: crates/jstream-protocol/src/fixtures.rs
             "path",
             "cause",
             "client_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The open project's unsaved changes came or went (0.220, ADR-0299): an edit, undo\nor redo made the collection differ from the project file, or one made them the\nsame again, or `collection.save` wrote it. A switch to another project says so\nwith `collection.file_changed` instead; `collection.info` then answers whether the\nnew one is unsaved.",
+          "properties": {
+            "type": {
+              "const": "collection.unsaved_changed",
+              "type": "string"
+            },
+            "unsaved": {
+              "description": "Whether the collection now differs from the project file.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "unsaved"
           ],
           "type": "object"
         },
@@ -16259,7 +16311,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Reads which project (collection file) the engine saves to, and the projects\nopened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails\nwith `unsupported` when the host named no collection file.",
+          "description": "Reads which project (collection file) is open, whether it has unsaved changes\n(0.220, ADR-0299), and the projects opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails\nwith `unsupported` when the host named no collection file.",
           "properties": {
             "type": {
               "const": "collection.info",
@@ -17747,9 +17799,17 @@ source: crates/jstream-protocol/src/fixtures.rs
               },
               "type": "array"
             },
+            "recovered": {
+              "description": "Whether those unsaved changes were restored when the project opened, from a\nrun that ended without saving them, and nothing has changed since (0.220).\nOmitted when not.",
+              "type": "boolean"
+            },
             "type": {
               "const": "collection.info",
               "type": "string"
+            },
+            "unsaved": {
+              "description": "Whether the collection differs from the file at `path`, which keeps what was\nlast saved (0.220, ADR-0299). Omitted when it doesn't.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -22040,5 +22100,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.219"
+  "title": "JStream protocol 0.220"
 }

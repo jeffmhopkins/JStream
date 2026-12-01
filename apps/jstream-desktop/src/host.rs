@@ -1133,6 +1133,8 @@ fn startup_collection(
     let warm = data.join(jstream_platform::paths::WARM_SCENES_FILE);
     let rendering = data.join(jstream_platform::paths::RENDERING_FILE);
     let last_recording = data.join(jstream_platform::paths::LAST_RECORDING_FILE);
+    // Unsaved changes wait here for File › Save (ADR-0299).
+    let recovery = data.join(jstream_platform::paths::RECOVERY_DIR);
     // The engine's own recordings folder (ADR-0262): `JStream` in the person's Videos.
     let recordings = crate::folders::user_folder(jstream_platform::paths::UserFolder::Videos)
         .map(|videos| videos.join(jstream_platform::paths::RECORDINGS_DIR));
@@ -1141,7 +1143,8 @@ fn startup_collection(
             .with_audit(Arc::clone(audit))
             .with_warm_file(&warm)
             .with_rendering_file(&rendering)
-            .with_last_recording_file(&last_recording);
+            .with_last_recording_file(&last_recording)
+            .with_recovery_folder(&recovery);
         match &recordings {
             Some(folder) => engine.with_recordings_folder(folder),
             None => engine,
@@ -1759,6 +1762,9 @@ mod tests {
                     .await
                     .unwrap_or_else(|e| panic!("output: {e}"));
             });
+            engine
+                .save_collection_file()
+                .unwrap_or_else(|e| panic!("save: {e}"));
             engine.stream_key_name(&output)
         };
         keys.set(&old_key, &jstream_platform::Secret::new("key"))

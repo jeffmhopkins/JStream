@@ -336,6 +336,15 @@ bottom item (the planet) shows near straight ahead, each other is placed by its 
 the scene (ADR-0198). \
 A flat photo stretched as a panorama smears toward \
 the top and bottom, so prefer a real panorama or the procedural sky. \
+For ground to stand on, set the same environment light's `ground_surface` (`grass`, \
+`sand`, `water`, `rock`, `snow`, `studio` or `grid`; default `none`): an endless level \
+plane at `ground_height_px` (default 1080, the canvas's bottom edge; put models' bottoms \
+on it), lit by the scene's lights and sky, taking the shadows of lights with `shadows` \
+on, and hazing into the backdrop's horizon far away, so no edge ever shows. \
+`ground_scale_px` (default 300) is about a metre of the surface or one grid cell, \
+`ground_tint` colours it (and the grid's lines), and `ground_fade_px` is how far it \
+reaches. It draws under every item and hides nothing below it, so keep items above it. \
+Water and the studio floor reflect the sky and lights, not the items. \
 A group placed in a 3D scene is one flat card unless it shares the space: \
 `scene.set_options` with `share_space` on the group draws each of its children in the \
 scene, placed through the group item's pose (its centre, `depth_px`, rotation, tilt, \

@@ -30,8 +30,11 @@ Contents ([Design](#design) explains the choices):
   events. `SessionContext` gives components the open
   session.
 - **Header** (`header.rs`): `Header`, the bar along the top: the brand, the File menu
-  (headed by the open project's name: New project…, Open project…, Save project as…
-  and Open recent, Settings…, Video settings… and Plugins…, which open Settings on
+  (headed by the open project's name, marked "unsaved" while it has unsaved changes:
+  New project…, Open project…, Save project (Ctrl+S), Save project as…
+  and Open recent, which ask Save, Don't save or Cancel first over unsaved changes, as
+  closing the desktop app does, with a notice once for changes restored after a crash,
+  `project.rs`, ADR-0299, Settings…, Video settings… and Plugins…, which open Settings on
   General, Video and Plugins, Connection details…, a small
   dialog of the engine's URL, protocol, client ID and revision, and Disconnect), the Edit menu (Undo, Redo), the View menu
   (show or hide each panel, and open the program or multiview projector), the Layout menu (saved layouts) and the
@@ -42,8 +45,9 @@ Contents ([Design](#design) explains the choices):
   Live / End stream. `RecordButton`, `Dropped` and `Load` are its logic, tested natively.
 - **Projects** (`project.rs`, [ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)):
   `OpenProject`, the open project and the recent ones from `collection.info`, which the
-  header reads at start and again on `collection.file_changed` and `events.dropped`, so a
-  switch any client or agent makes shows at once; `None` while the engine has no
+  header reads at start and again on `collection.file_changed`,
+  `collection.unsaved_changed` and `events.dropped`, so a switch or save any client or
+  agent makes shows at once; `None` while the engine has no
   collection file (`unsupported`). `ProjectDialog` is the New, Open and Save as dialog
   (C18): Open lists the recent projects other than the open one under a Recent eyebrow
   (one tab stop; a click, Space or Up and Down fill Location, a double-click or Enter opens it), then a Location row on the
@@ -606,8 +610,11 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   app defines `window.__JSTREAM_DESKTOP__` (`url`, `token`, `vcam`, `collection`,
   `network`, `networkOpen`, `announce`, `wheelFocusOnly`, `browse`, `allowNetwork`,
   `setAnnounce`, `jtunnel`,
-  `setJtunnel`, `ptz`, `setPtz`, `ptzCameras` and `setPtzCameras`) before the page loads,
-  and `App` connects to that engine at once (`host.rs`). A projector window lacking the
+  `setJtunnel`, `ptz`, `setPtz`, `ptzCameras`, `setPtzCameras` and `answerClose`) before
+  the page loads, and `App` connects to that engine at once (`host.rs`). When the main
+  window closes with unsaved changes, the app dispatches `jstream-desktop-close` on the
+  page instead (ADR-0299); the header asks Save, Don't save or Cancel and answers with
+  `answerClose` (`host::on_close_requested`, `host::answer_close`). A projector window lacking the
   global (WebView2 doesn't run the app's script in a window handed to its opener) reads
   its same-origin opener's instead. That connection carries the
   token in the subprotocol, which `jstream-server` accepts
