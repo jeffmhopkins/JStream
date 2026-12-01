@@ -19,6 +19,7 @@
 use crate::app::SessionContext;
 use crate::dialog::Info;
 use crate::panels::number::NumberField;
+use crate::rendering_profiles::ProfileRow;
 use jstream_control::Control;
 use jstream_protocol::{
     Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE,
@@ -648,6 +649,7 @@ pub fn RenderingSettings() -> impl IntoView {
     };
     view! {
         <Show when=move || features.get().is_some()>
+            <ProfileRow features=features error=error />
             <section class="prop-section">
                 <h4 class="eyebrow">"Effects"</h4>
                 <div class="prop-grid">
