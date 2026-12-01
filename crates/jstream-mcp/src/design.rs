@@ -97,6 +97,13 @@ Properties (Edit shader…): one `[[source]]` `shader` with `width`, `height` an
 Its `// @size <w>x<h>` line sets the default size, `// @feedback` adds `previous` to \
 the pass's inputs, `// @audio` sets `audio = true` and adds `audio`, and a \
 `// @param <id> scene \"Label\"` line is a `scene` setting, also an input. \
+A Shadertoy shader (GLSL defining `void mainImage(out vec4 fragColor, in vec2 fragCoord)`) \
+runs as written: name the pass's file `shader.glsl` instead, keep the same annotations as \
+`//` comments, and add `// @iChannel<n> <name>` lines (`previous`, `audio` or a `scene` \
+setting) whose names, in channel order with `\"\"` for a gap, are the pass's `inputs`; \
+settings read by their IDs. A multi-buffer one is a pack written by hand: one `.glsl` \
+pass per buffer tab, the image tab last, each pass's `inputs` its channels, an optional \
+`common = \"common.glsl\"`. \
 Motion: animate with keyframe scenes. Build the graphic's off state as a scene (a \
 plate 10 px wide or cropped to nothing, text at opacity 0), add its on state with \
 `scene.create_variant`, override geometry, crop and opacity per item there, make a \
@@ -349,7 +356,12 @@ on, and hazing into the backdrop's horizon far away, so no edge ever shows. \
 `ground_scale_px` (default 300) is about a metre of the surface or one grid cell, \
 `ground_tint` colours it (and the grid's lines), and `ground_fade_px` is how far it \
 reaches. It draws under every item and hides nothing below it, so keep items above it. \
-Water and the studio floor reflect the sky and lights, not the items. \
+It is in the scene's depth, so `depth_fog` and ambient occlusion treat it as they treat \
+the items standing on it, and a camera's depth of field blurs it by its distance. \
+Water, the studio floor and the grid mirror the items above them; \
+`ground_reflection` (0 to 1, default 1) sets how strongly, and 0 saves drawing the \
+scene a second time each frame. Don't add `floor_reflection` in the same plane over a \
+mirroring ground, or the items show twice. \
 A group placed in a 3D scene is one flat card unless it shares the space: \
 `scene.set_options` with `share_space` on the group draws each of its children in the \
 scene, placed through the group item's pose (its centre, `depth_px`, rotation, tilt, \

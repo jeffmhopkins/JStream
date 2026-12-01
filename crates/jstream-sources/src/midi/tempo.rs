@@ -15,6 +15,13 @@ pub const CLOCK_TIMEOUT_MS: u64 = 500;
 /// from the beat with its own meter, since MIDI clock carries none.
 const TRACKER_METER: u32 = 4;
 
+/// How far a MIDI clock's reading carries on past its beat: one timing clock, 1/24 of a
+/// beat, so a clock that goes quiet holds a tick later.
+pub const MIDI_REACH: f64 = 1.0 / TICKS_PER_BEAT as f64;
+
+/// The quarter notes in a bar a reading assumes when its input has no meter (MIDI clock).
+pub const DEFAULT_BAR: f64 = 4.0;
+
 /// The tempo and transport an input's clock gave at one moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TempoReading {
@@ -30,6 +37,13 @@ pub struct TempoReading {
     pub playing: bool,
     /// Quarter notes since the start of the song, at `at_ms`.
     pub beat: f64,
+    /// The most beats [`Self::beat_at`] carries on past `beat` while playing: one
+    /// timing clock for MIDI ([`MIDI_REACH`]), a few messages' worth for a DAW's own
+    /// clock (ADR-0304), so a source that goes quiet holds soon after.
+    pub reach: f64,
+    /// Quarter notes in a bar: the time signature a DAW's clock sends (3 for 3/4, 3 for
+    /// 6/8), or [`DEFAULT_BAR`] for MIDI clock, which carries none.
+    pub bar: f64,
 }
 
 impl TempoReading {
@@ -42,15 +56,27 @@ impl TempoReading {
     }
 
     /// The beat at `now_ms`: while playing at a known tempo, carried on from `beat`, but
-    /// never past the next clock's position, as `jstream-midi` carries it.
+    /// never more than `reach` past it (for MIDI, the next clock's position, as
+    /// `jstream-midi` carries it).
     #[must_use]
     pub fn beat_at(&self, now_ms: u64) -> f64 {
         match self.bpm {
             Some(bpm) if self.playing => {
                 let since = now_ms.saturating_sub(self.at_ms) as f64 * bpm / 60_000.0;
-                self.beat + since.min(1.0 / f64::from(TICKS_PER_BEAT))
+                self.beat + since.min(self.reach.max(0.0))
             }
             _ => self.beat,
+        }
+    }
+
+    /// Quarter notes in a bar, at least 1/16: `bar`, or [`DEFAULT_BAR`] when it is not a
+    /// usable number.
+    #[must_use]
+    pub fn bar_beats(&self) -> f64 {
+        if self.bar.is_finite() && self.bar >= 1.0 / 16.0 {
+            self.bar
+        } else {
+            DEFAULT_BAR
         }
     }
 }
@@ -67,6 +93,9 @@ pub(super) struct TempoCell {
     /// `bpm`'s bits; NaN's for none.
     bpm: AtomicU64,
     beat: AtomicU64,
+    /// `reach`'s and `bar`'s bits.
+    reach: AtomicU64,
+    bar: AtomicU64,
     playing: AtomicU8,
     /// Which feed published last: the every-input state takes one input's clock at a
     /// time, until that clock stops.
@@ -81,6 +110,8 @@ impl TempoCell {
             clock: AtomicU64::new(0),
             bpm: AtomicU64::new(f64::NAN.to_bits()),
             beat: AtomicU64::new(0),
+            reach: AtomicU64::new(0),
+            bar: AtomicU64::new(DEFAULT_BAR.to_bits()),
             playing: AtomicU8::new(0),
             owner: AtomicUsize::new(0),
         }
@@ -118,6 +149,8 @@ impl TempoCell {
         self.bpm
             .store(reading.bpm.unwrap_or(f64::NAN).to_bits(), Ordering::Relaxed);
         self.beat.store(reading.beat.to_bits(), Ordering::Relaxed);
+        self.reach.store(reading.reach.to_bits(), Ordering::Relaxed);
+        self.bar.store(reading.bar.to_bits(), Ordering::Relaxed);
         self.playing
             .store(u8::from(reading.playing), Ordering::Relaxed);
         self.seq.store(seq + 2, Ordering::Release);
@@ -137,6 +170,8 @@ impl TempoCell {
             let clock = self.clock.load(Ordering::Relaxed);
             let bpm = f64::from_bits(self.bpm.load(Ordering::Relaxed));
             let beat = f64::from_bits(self.beat.load(Ordering::Relaxed));
+            let reach = f64::from_bits(self.reach.load(Ordering::Relaxed));
+            let bar = f64::from_bits(self.bar.load(Ordering::Relaxed));
             let playing = self.playing.load(Ordering::Relaxed) != 0;
             // Keeps the loads above from being seen after the check below.
             fence(Ordering::Acquire);
@@ -149,6 +184,8 @@ impl TempoCell {
                 bpm: (!bpm.is_nan()).then_some(bpm),
                 playing,
                 beat,
+                reach,
+                bar,
             });
         }
         None
@@ -212,6 +249,8 @@ impl MidiFeed {
                 bpm: now.bpm,
                 playing: now.playing,
                 beat: now.beat,
+                reach: MIDI_REACH,
+                bar: DEFAULT_BAR,
             };
             if let Some(own) = &self.own {
                 own.tempo.publish(self.id, &reading);
@@ -226,6 +265,17 @@ impl MidiFeed {
             }
         }
         self.any.push(at_ms, message);
+    }
+
+    /// Publishes `reading`, a tempo the input's sender gave other than by MIDI clock (a
+    /// DAW's own clock over JTunnel, ADR-0304), in the input's state and the every-input
+    /// one, as a MIDI clock's reading is published: the every-input state takes it while
+    /// no other input's running clock holds it. Its `clock_ms` says whether it runs.
+    pub fn publish_tempo(&self, reading: &TempoReading) {
+        if let Some(own) = &self.own {
+            own.tempo.publish(self.id, reading);
+        }
+        self.any.tempo.publish(self.id, reading);
     }
 }
 

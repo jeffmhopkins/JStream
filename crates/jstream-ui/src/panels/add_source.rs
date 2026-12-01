@@ -372,8 +372,9 @@ pub fn catalogue(kinds: &[KindSummary], placed: &[&str]) -> Vec<SourceType> {
         types.push(SourceType {
             kind: Some(NEW_SHADER.into()),
             name: "Shader".into(),
-            description: "Write your own WGSL, compiled live: animated graphics drawn on the \
-                          GPU. It becomes an effect pack any scene can add."
+            description: "Start from the shader library or write your own WGSL, compiled \
+                          live: animated graphics drawn on the GPU. It becomes an effect pack \
+                          any scene can add."
                 .into(),
             icon: "sparkle",
             category: Category::Generated,

@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+mod glsl;
 mod manifest;
 mod pack;
 pub mod shader;
@@ -29,9 +30,13 @@ pub use error::PackError;
 pub use manifest::{MAX_EFFECTS, MAX_ID_LEN, MAX_IMAGES, MAX_PARAMS, SOURCE_SIDE};
 pub use pack::{Effect, MANIFEST, MAX_MANIFEST_BYTES, MAX_SHADER_BYTES, Pack, manifest_pack_id};
 pub use shader::{FieldType, Layout, MAX_VALUE_BYTES};
-pub use source::{AUDIO_BANDS, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, ShaderSource};
+pub use source::{AUDIO_BANDS, DAW_MODS, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, ShaderSource};
 pub use watch::{Changes, DEFAULT_POLL_INTERVAL, KindChange, LOAD_THREAD, PackWatcher, load_pack};
 
+#[cfg(test)]
+mod glsl_tests;
+#[cfg(test)]
+mod library_tests;
 #[cfg(test)]
 mod source_tests;
 #[cfg(test)]

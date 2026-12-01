@@ -52,6 +52,9 @@ pub(crate) const SOURCE_SETTINGS: [&str; 4] = ["width", "height", "audio", "audi
 /// The name a shader source reads its audio as.
 pub(crate) const AUDIO_INPUT: &str = "audio";
 
+/// The name a shader source reads the DAW data image as (ADR-0304).
+pub(crate) const DAW_INPUT: &str = "daw";
+
 /// The manifest as written.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,6 +87,10 @@ pub(crate) struct SourceSection {
     /// `audio` input.
     #[serde(default)]
     pub audio: bool,
+    /// Whether the source reads what a DAW or MIDI controller is doing: its `daw`
+    /// input (ADR-0304).
+    #[serde(default)]
+    pub daw: bool,
     /// The pack's images it reads, by the name a pass reads them as.
     #[serde(default)]
     pub images: BTreeMap<String, String>,
@@ -111,7 +118,7 @@ pub(crate) struct PassSection {
     pub shader: String,
     #[serde(default = "default_scale")]
     pub scale: f64,
-    /// The names it reads: passes, images, `scene` parameters and `audio`.
+    /// The names it reads: passes, images, `scene` parameters, `audio` and `daw`.
     #[serde(default)]
     pub inputs: Vec<String>,
 }
@@ -296,7 +303,7 @@ fn check(path: &Path, manifest: &Manifest) -> Result<(), PackError> {
         if effect.version == 0 {
             return Err(fail(at("version"), "versions start at 1".into()));
         }
-        check_shader_path(&effect.shader).map_err(|m| fail(at("shader"), m))?;
+        check_shader_path(&effect.shader, false).map_err(|m| fail(at("shader"), m))?;
         if effect.params.len() > MAX_PARAMS {
             return Err(fail(
                 at("param"),
@@ -350,8 +357,9 @@ fn check(path: &Path, manifest: &Manifest) -> Result<(), PackError> {
 
 /// Checks one shader source, whose ID shares `ids` with the pack's effects.
 /// The names the shader-source prelude and header define, which no pass, image or scene
-/// parameter may take: its bindings, entry points, helpers and `audio`'s helpers.
-const PRELUDE_NAMES: [&str; 21] = [
+/// parameter may take: its bindings, entry points, helpers, and `audio`'s and `daw`'s
+/// helpers.
+const PRELUDE_NAMES: [&str; 27] = [
     "sys",
     "lin",
     "rep",
@@ -373,6 +381,12 @@ const PRELUDE_NAMES: [&str; 21] = [
     "luma",
     "audio_band",
     "audio_wave",
+    "daw_mod",
+    "daw_bend",
+    "daw_pressure",
+    "daw_note",
+    "daw_hit",
+    "daw_cc",
 ];
 
 /// What the header appends to an input's name for its texture and helpers.
@@ -404,7 +418,7 @@ fn check_source<'a>(
         }
     }
     if let Some(common) = &source.common {
-        check_shader_path(common).map_err(|m| (at("common"), m))?;
+        check_shader_path(common, true).map_err(|m| (at("common"), m))?;
     }
     // Every name a pass can read: passes, images, scene parameters and `audio`.
     let mut names: BTreeSet<&str> = BTreeSet::new();
@@ -428,6 +442,9 @@ fn check_source<'a>(
     };
     if source.audio {
         claim(AUDIO_INPUT, at("audio"))?;
+    }
+    if source.daw {
+        claim(DAW_INPUT, at("daw"))?;
     }
     if source.params.len() > MAX_PARAMS {
         return Err((
@@ -497,7 +514,8 @@ fn check_source<'a>(
     let last = source.passes.len() - 1;
     for (n, pass) in source.passes.iter().enumerate() {
         let at = |field: &str| format!("source.{}.pass.{}.{field}", source.id, pass.id);
-        check_shader_path(&pass.shader).map_err(|m| (at("shader"), m))?;
+        check_shader_path(&pass.shader, true).map_err(|m| (at("shader"), m))?;
+        let glsl = is_glsl(&pass.shader);
         if !(pass.scale.is_finite() && (1.0 / 16.0..=1.0).contains(&pass.scale)) {
             return Err((at("scale"), "must be 1/16 to 1".into()));
         }
@@ -516,12 +534,27 @@ fn check_source<'a>(
                 ),
             ));
         }
+        // A Shadertoy pass's inputs are its channels, `iChannel0` to `iChannel3`; an
+        // empty name leaves one unbound (ADR-0301).
+        if glsl && pass.inputs.len() > crate::glsl::MAX_CHANNELS {
+            return Err((
+                at("inputs"),
+                format!(
+                    "a GLSL pass reads at most {} names, `iChannel0` to `iChannel{}`",
+                    crate::glsl::MAX_CHANNELS,
+                    crate::glsl::MAX_CHANNELS - 1
+                ),
+            ));
+        }
         let mut read = BTreeSet::new();
         for input in &pass.inputs {
+            if glsl && input.is_empty() {
+                continue;
+            }
             if !names.contains(input.as_str()) {
                 return Err((
                     at("inputs"),
-                    format!("`{input}` names no pass, image, scene parameter or audio"),
+                    format!("`{input}` names no pass, image, scene parameter, audio or daw"),
                 ));
             }
             if !read.insert(input.as_str()) {
@@ -604,14 +637,27 @@ fn check_name(name: &str) -> Result<(), String> {
 }
 
 /// A shader path is relative to the pack folder, with `/` separators, and stays in it.
-fn check_shader_path(shader: &str) -> Result<(), String> {
-    let has_wgsl = Path::new(shader)
+/// It names a `.wgsl` file, or for a shader source's pass or `common` file a `.glsl`
+/// one, Shadertoy GLSL (ADR-0301).
+fn check_shader_path(shader: &str, source: bool) -> Result<(), String> {
+    let wgsl = Path::new(shader)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("wgsl"));
-    if !has_wgsl {
-        return Err("must name a `.wgsl` file".into());
+    if !wgsl && !(source && is_glsl(shader)) {
+        return Err(if source {
+            "must name a `.wgsl` or a `.glsl` file".into()
+        } else {
+            "must name a `.wgsl` file".into()
+        });
     }
     jstream_protocol::check_asset_path(jstream_protocol::AssetRoot::Collection, shader)
+}
+
+/// Whether a shader path names a Shadertoy GLSL file (ADR-0301).
+pub(crate) fn is_glsl(shader: &str) -> bool {
+    Path::new(shader)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("glsl"))
 }
 
 fn check_param(ty: &ParamKind) -> Result<(), (&'static str, String)> {

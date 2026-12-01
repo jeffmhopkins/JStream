@@ -13,6 +13,12 @@
 //! An `audio` source's `audio` input also gets `audio_band(i)` (band `i` of
 //! [`AUDIO_BANDS`], 0 to 1) and `audio_wave(i)` (sample `i` of the latest waveform, −1
 //! to 1).
+//!
+//! A `daw` source's `daw` input (ADR-0304) also gets `daw_mod(i)` (Mod `i` of
+//! [`DAW_MODS`], 0 to 1), `daw_bend()` (−1 to 1), `daw_pressure()`, `daw_note(n)` (MIDI
+//! note `n`'s held velocity, 0 while up), `daw_hit(n)` (its velocity when it last went
+//! down, halving every 100 ms) and `daw_cc(n)` (controller `n`), each 0 to 1 unless
+//! said.
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -27,12 +33,16 @@ use jstream_render::{
 use serde_json::Value;
 
 use crate::error::PackError;
-use crate::manifest::{self, AUDIO_INPUT, ParamKind, SOURCE_SIDE, SourceSection};
+use crate::glsl::{self, Channel, ChannelKind, GlslPass};
+use crate::manifest::{self, AUDIO_INPUT, DAW_INPUT, ParamKind, SOURCE_SIDE, SourceSection};
 use crate::pack::{MAX_SHADER_BYTES, read, real_path};
-use crate::shader::{self, Layout};
+use crate::shader::{self, FieldType, Layout};
 
 /// How many spectrum bands, and waveform samples, the `audio` input holds: its width.
 pub const AUDIO_BANDS: usize = jstream_render::PROGRAM_AUDIO_BANDS;
+
+/// How many Mods the `daw` input holds.
+pub const DAW_MODS: usize = jstream_render::PROGRAM_DAW_MODS;
 
 /// The largest image file a source reads.
 pub const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
@@ -53,6 +63,7 @@ pub struct ShaderSource {
     /// The `scene` parameters, by the slot each fills, in declaration order.
     scenes: Vec<String>,
     audio: bool,
+    daw: bool,
     files: Vec<PathBuf>,
 }
 
@@ -122,20 +133,35 @@ impl ShaderSource {
             .map(|(n, p)| (p.id.as_str(), n))
             .collect();
         let mut passes = Vec::with_capacity(section.passes.len());
+        // A `common` file goes into the passes of its own language.
+        let common_glsl = section.common.as_deref().is_some_and(manifest::is_glsl);
+        let glsl_params: Vec<(String, FieldType)> = uniform_params
+            .iter()
+            .map(|d| (d.id.clone(), FieldType::of(&d.ty)))
+            .collect();
         for pass in &section.passes {
             let (path, text) = load_text(&pass.shader, at(format!("pass.{}.shader", pass.id)))?;
             files.push(path.clone());
+            let glsl = manifest::is_glsl(&pass.shader);
             let mut header = params_header.clone();
             let mut inputs = Vec::with_capacity(pass.inputs.len());
-            for (n, name) in pass.inputs.iter().enumerate() {
-                let input = if let Some(&k) = pass_index.get(name.as_str()) {
-                    ProgramInput::Pass(k)
+            let mut channels = Vec::with_capacity(pass.inputs.len());
+            for name in &pass.inputs {
+                if glsl && name.is_empty() {
+                    channels.push(None);
+                    continue;
+                }
+                let (input, kind) = if let Some(&k) = pass_index.get(name.as_str()) {
+                    (ProgramInput::Pass(k), ChannelKind::Pass)
                 } else if let Some(&k) = image_index.get(name.as_str()) {
-                    ProgramInput::Image(k)
+                    (ProgramInput::Image(k), ChannelKind::Image)
                 } else if let Some(k) = scenes.iter().position(|s| s == name) {
-                    ProgramInput::Slot(k)
+                    (ProgramInput::Slot(k), ChannelKind::Scene)
                 } else if name == AUDIO_INPUT && section.audio {
-                    ProgramInput::Audio
+                    (ProgramInput::Audio, ChannelKind::Audio)
+                } else if name == DAW_INPUT && section.daw {
+                    // Data, as the audio image is: read as stored, row 0 first.
+                    (ProgramInput::Daw, ChannelKind::Audio)
                 } else {
                     // The manifest check names every input.
                     return Err(PackError::Manifest {
@@ -144,21 +170,60 @@ impl ShaderSource {
                         message: format!("`{name}` names nothing"),
                     });
                 };
-                header.push_str(&input_header(name, n as u32));
+                let n = inputs.len() as u32;
+                header.push_str(&input_header(name, n));
                 if name == AUDIO_INPUT && section.audio {
                     header.push_str(AUDIO_HELPERS);
                 }
+                if name == DAW_INPUT && section.daw {
+                    header.push_str(DAW_HELPERS);
+                }
                 inputs.push(input);
+                channels.push(Some(Channel {
+                    name: name.clone(),
+                    input: n,
+                    kind,
+                }));
             }
+            let common_path = common.as_ref().map(|(p, _)| p.clone());
+            let translated;
             let mut parts: Vec<&str> = Vec::with_capacity(2);
-            if let Some((_, common)) = &common {
-                parts.push(common);
+            if glsl {
+                let glsl_common = common
+                    .as_ref()
+                    .filter(|_| common_glsl)
+                    .map(|(_, t)| t.as_str());
+                translated = glsl::translate(&GlslPass {
+                    common: glsl_common,
+                    code: &text,
+                    channels: &channels,
+                    last: passes.len() + 1 == section.passes.len(),
+                    params: &glsl_params,
+                })
+                .map_err(|e| PackError::Shader {
+                    path: match (&common_path, e.in_common) {
+                        (Some(common_path), true) => common_path.clone(),
+                        _ => path.clone(),
+                    },
+                    message: e.text(),
+                })?;
+                parts.push(&translated);
+            } else {
+                if let Some((_, common)) = common.as_ref().filter(|_| !common_glsl) {
+                    parts.push(common);
+                }
+                parts.push(&text);
             }
-            parts.push(&text);
+            let wgsl_common = !glsl && parts.len() == 2;
             shader::validate_parts(prelude, &header, &parts).map_err(|(part, message)| {
-                let path = match (&common, part) {
-                    (Some((common_path, _)), 0) => common_path.clone(),
+                let path = match (&common_path, wgsl_common && part == 0) {
+                    (Some(common_path), true) => common_path.clone(),
                     _ => path.clone(),
+                };
+                let message = if glsl {
+                    format!("its translation to WGSL fails: {message}")
+                } else {
+                    message
                 };
                 PackError::Shader { path, message }
             })?;
@@ -193,6 +258,7 @@ impl ShaderSource {
             renames: section.renames.into_iter().collect(),
             scenes,
             audio: section.audio,
+            daw: section.daw,
             files,
         })
     }
@@ -216,6 +282,12 @@ impl ShaderSource {
     /// `audio_source` settings, and a pass may read [`ProgramInput::Audio`].
     pub fn hears(&self) -> bool {
         self.audio
+    }
+
+    /// Whether it reads what a DAW or MIDI controller is doing (`daw = true`,
+    /// ADR-0304): a pass may then read [`ProgramInput::Daw`].
+    pub fn reads_daw(&self) -> bool {
+        self.daw
     }
 
     /// Where each parameter with a uniform form sits in the `Params` uniform.
@@ -346,6 +418,14 @@ fn side(id: &str, label: &str, default: u32) -> ParamDescriptor {
         live: true,
     }
 }
+
+/// The `daw` input's helpers, as [`jstream_render::ProgramDaw`] lays its rows out.
+const DAW_HELPERS: &str = "fn daw_mod(i: i32) -> f32 { return daw_texel(vec2<i32>(clamp(i, 0, 31), 0)).r; }\n\
+     fn daw_bend() -> f32 { return daw_texel(vec2<i32>(32, 0)).r * 2.0 - 1.0; }\n\
+     fn daw_pressure() -> f32 { return daw_texel(vec2<i32>(33, 0)).r; }\n\
+     fn daw_note(n: i32) -> f32 { return daw_texel(vec2<i32>(n, 1)).r; }\n\
+     fn daw_hit(n: i32) -> f32 { return daw_texel(vec2<i32>(n, 1)).g; }\n\
+     fn daw_cc(n: i32) -> f32 { return daw_texel(vec2<i32>(n, 2)).r; }\n";
 
 /// The `audio` setting, as the `spectrum` kind has it.
 fn audio_param() -> ParamDescriptor {

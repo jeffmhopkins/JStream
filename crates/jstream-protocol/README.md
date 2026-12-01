@@ -439,6 +439,9 @@ covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src
 `PROTOCOL_VERSION` is 0.222 because `source.sizes` and `source.size_changed` list a 3D model's
 materials' base-colour textures (`SourceSize::textures`, ADR-0300), so a client can offer each as a
 layer of its own;
+0.221 because `pack.write` and `pack.read` carry `.glsl` files, a shader
+source's Shadertoy GLSL passes
+([ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md));
 0.220 because the project file is written only when someone saves
 (ADR-0299): `collection.save` writes it and `collection.revert` drops the unsaved changes,
 `collection.open` and `collection.new` take `discard_unsaved` and refuse to drop unsaved changes

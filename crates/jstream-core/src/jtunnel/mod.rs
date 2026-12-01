@@ -92,7 +92,7 @@ use jstream_platform::{
     AudioInputHandler, AudioPacket, AudioPacketFlags, AudioStream, MediaClock, PlatformError,
     ThreadPriority, ThreadRole,
 };
-use jstream_sources::{DataRefused, LiveData, MidiFeed, MidiInputs};
+use jstream_sources::{DataRefused, LiveData, MidiFeed, MidiInputs, TempoReading};
 
 /// How often a sender is subscribed to again: JTunnel's keepalive.
 const SUBSCRIBE_EVERY: Duration = Duration::from_millis(500);
@@ -1223,6 +1223,14 @@ impl Run {
             pushed = stream.state.push(piece);
         }
         if let StateStep::Whole(json) = pushed.step {
+            // A DAW's own clock is the engine's tempo too (ADR-0304), heard as the audio
+            // it plays beside: the playout's lead later.
+            if piece.key == CLOCK_KEY
+                && let Some(feed) = &stream.midi
+                && let Some(reading) = daw_clock(&json, now, stream.playout.lead_ns() / 1_000_000)
+            {
+                feed.publish_tempo(&reading);
+            }
             match self.data.put(&sender.name, piece.key, &json, now) {
                 Ok(()) => {
                     counters.state.fetch_add(1, Ordering::Relaxed);
@@ -1380,6 +1388,57 @@ fn same(addr: SocketAddr, from: SocketAddr) -> bool {
         v4 => v4,
     };
     addr.port() == from.port() && plain(addr.ip()) == plain(from.ip())
+}
+
+/// The state key a JTunnel sender puts its host's transport in, about 30 times a second
+/// (ADR-0171 context): tempo, playing, beats and time signature.
+pub(crate) const CLOCK_KEY: &str = "clock";
+
+/// How far a DAW clock's reading carries on past its beat, in seconds of its tempo: a
+/// few of its messages, so one lost message doesn't stall a beat, and a sender that
+/// stops sending holds soon after (ADR-0304).
+const DAW_CLOCK_REACH_SECONDS: f64 = 0.15;
+
+/// The tempo a `clock` message gives, read at `at_ms` and heard `lead_ms` later, as the
+/// audio sent with it is: its beat moved back by the lead while it plays, so the song's
+/// position runs with what is heard. `None` for a message that isn't a clock JStream can
+/// use (`available` false, or no tempo or beats).
+pub(crate) fn daw_clock(json: &[u8], at_ms: u64, lead_ms: u64) -> Option<TempoReading> {
+    let value: serde_json::Value = serde_json::from_slice(json).ok()?;
+    if value.get("available").and_then(serde_json::Value::as_bool) == Some(false) {
+        return None;
+    }
+    let number = |name: &str| value.get(name).and_then(serde_json::Value::as_f64);
+    let bpm = number("tempo").filter(|t| t.is_finite() && *t > 0.0 && *t <= 1_000.0)?;
+    let beats = number("beats").filter(|b| b.is_finite())?;
+    let playing = value
+        .get("playing")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    // A beat is the signature's unit: a bar of 6/8 is three quarter notes.
+    let bar = value
+        .get("timeSignature")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|sig| {
+            let num = sig.first()?.as_f64()?;
+            let den = sig.get(1)?.as_f64()?;
+            (num >= 1.0 && den >= 1.0 && num <= 64.0 && den <= 64.0).then(|| num * 4.0 / den)
+        })
+        .unwrap_or(jstream_sources::DEFAULT_BAR);
+    let lead = if playing {
+        lead_ms as f64 * bpm / 60_000.0
+    } else {
+        0.0
+    };
+    Some(TempoReading {
+        at_ms,
+        clock_ms: Some(at_ms),
+        bpm: Some(bpm),
+        playing,
+        beat: (beats - lead).max(0.0),
+        reach: DAW_CLOCK_REACH_SECONDS * bpm / 60.0,
+        bar,
+    })
 }
 
 #[cfg(test)]

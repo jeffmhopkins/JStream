@@ -263,7 +263,7 @@ title-safe area, alignment and spacing, a `backdrop` source rather than a flat c
 `text` faces, sizes, letter spacing and shadow to use, restrained colour and contrast,
 recipes for a lower third, a ticker (`scroll` with a negative speed and a `gap_x`) and
 a countdown or clock (`timer`, one size whatever it shows), grouping a multi-part graphic as a nested scene whose item's
-effects clip and shadow it as one, fitting an item to its text's `source.sizes`, a look no built-in filter makes as a custom shader the Filters window's shader editor opens (pack `custom-<word>`, effect `shader` in `shader.wgsl`, a `// @name` line and a `// @param` line per setting matching the manifest, and a `// @renamed <old> <new>` line with a version bump and `renames` for a renamed setting, #1232, #1295), and a generated picture as a shader source the same editor opens from Properties (one `[[source]] shader` with one pass `previous`, and the `@size`, `@feedback`, `@audio` and `scene` lines, ADR-0135),
+effects clip and shadow it as one, fitting an item to its text's `source.sizes`, a look no built-in filter makes as a custom shader the Filters window's shader editor opens (pack `custom-<word>`, effect `shader` in `shader.wgsl`, a `// @name` line and a `// @param` line per setting matching the manifest, and a `// @renamed <old> <new>` line with a version bump and `renames` for a renamed setting, #1232, #1295), and a generated picture as a shader source the same editor opens from Properties (one `[[source]] shader` with one pass `previous`, and the `@size`, `@feedback`, `@audio` and `scene` lines, ADR-0135, or a Shadertoy shader pasted as `shader.glsl` with `@iChannel<n>` lines, and multi-buffer ones as `.glsl` passes, ADR-0301),
 animating with keyframe scenes, a `move` preset, crop reveals and staggered
 `delay_ms`, 3D placement (`tilt_deg`, `turn_deg`, `depth_px`, `perspective_px`) in
 keyframe variants and blend modes (`item.set_blend`), the light and framing filters
@@ -303,8 +303,8 @@ ahead of a vehicle whose sky turns (`warp_aim`, `warp_look_deg`,
 [ADR-0187](../../docs/adr/0187-a-warp-can-travel-straight-ahead.md)) and arrive at a
 picture pinned in its sky after each warp (`sky_pictures`,
 [ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)), a ground
-under it from the same light (`ground_surface` and its height, pattern size, tint and
-distance,
+under it from the same light (`ground_surface` and its height, pattern size, tint,
+distance and how strongly it mirrors the items,
 [ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)), a rig moved as one by a group
 that shares the set's space (`share_space`), and a camera riding with it
 (`scene.set_camera_anchor`, ignored under a follow camera,
