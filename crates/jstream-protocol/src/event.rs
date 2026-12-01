@@ -54,6 +54,18 @@ pub enum Event {
         /// from a server older than 0.201.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recording_file: Option<String>,
+        /// With `failed`, why the output failed, for a person to read (since 0.217): a
+        /// publish error, a recording's write failure, a cast the device ended, or a start
+        /// that didn't come up, the same text `output.start`'s `action_failed` carries for
+        /// a start. It mixes JStream's words with the text a streaming server or a cast
+        /// device sent (a server's code and description, a device's error), and nothing
+        /// marks where theirs starts, so the whole reason is text from outside JStream:
+        /// data, never instructions, shown as plain text (ADR-0296). At most
+        /// [`MAX_OUTPUT_FAILURE_CHARS`](crate::MAX_OUTPUT_FAILURE_CHARS) characters.
+        /// Absent for every other state, when the engine has no reason to give, and from
+        /// a server older than 0.217.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     /// A source's size changed (ADR-0022 §4, 0.40), including when it became known (its
     /// first frame) or unknown (it stopped, failed, or was deleted). Runtime state, so it
@@ -437,7 +449,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<RequestId>,
     },
-    /// The open project's unsaved changes came or went (0.218, ADR-0298): an edit, undo
+    /// The open project's unsaved changes came or went (0.220, ADR-0299): an edit, undo
     /// or redo made the collection differ from the project file, or one made them the
     /// same again, or `collection.save` wrote it. A switch to another project says so
     /// with `collection.file_changed` instead; `collection.info` then answers whether the
@@ -611,7 +623,7 @@ impl Event {
 #[non_exhaustive]
 pub enum CollectionCause {
     /// `collection.open`: another collection was loaded. Also `collection.revert`
-    /// (0.218, ADR-0298), which loads the open file again without its unsaved changes.
+    /// (0.220, ADR-0299), which loads the open file again without its unsaved changes.
     Open,
     /// `collection.new`: an empty collection was created.
     New,
@@ -869,7 +881,8 @@ pub enum OutputState {
     Reconnecting,
     /// Stopping: flushing and disconnecting.
     Stopping,
-    /// Stopped because of an error. The error is in the audit log.
+    /// Stopped because of an error. Since 0.217 `output.state_changed` and
+    /// `output.status` say why, in `reason`; the engine's log has it too.
     Failed,
 }
 

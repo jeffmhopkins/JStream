@@ -82,7 +82,7 @@ covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/events.r
   file*, #1748);
   `with_recovery_folder` names where unsaved changes are kept, `collection_unsaved`,
   `save_collection_file` and `discard_unsaved` let a host ask about them before it quits
-  (*Collection file*, ADR-0298),
+  (*Collection file*, ADR-0299),
   and whose items `State::set_show_scene_item_shown`
   shows and hides for the show runner, fading over program on their own (*Calls*);
   `output_stats` reads a running output's pipeline counters
@@ -829,7 +829,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   once the new session has been up for 30 s when the previous one dropped again soon
   after reconnecting. A
   publish, encoder, render or mixer failure after `active`, or giving up
-  reconnecting, settles `failed`.
+  reconnecting, settles `failed`, and `Outputs` keeps why for `output.status` until the
+  output leaves `failed` (`Outputs::fail`, protocol 0.217).
 - **Drop counts** (`drops.rs`): the sources a `stats.tick` sums. `output.start`
   registers the capture cell, both encode sessions, each mixer input, the mix
   bus, and the packets the output thread drops (muxer rejects and what a stop's
@@ -1207,7 +1208,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   leaving the latest collection and no temporary file, and the show scene marker a
   change to save, loaded by a new engine), projects
   (`src/tests/projects.rs`, ADR-0121: open, new and save as with their keys, assets,
-  undo and recent list; ADR-0298: edits that wait for a save, the unsaved flag and its
+  undo and recent list; ADR-0299: edits that wait for a save, the unsaved flag and its
   event, an open or new refused over unsaved changes unless told, changes kept across a
   crash and restored until a revert or a quit that drops them, and a save as that takes
   them along; and ADR-0163's move of a default project, which takes its keys,
@@ -1573,7 +1574,7 @@ audit entry and errors.
 - **Queries** that read the collection, and the kind queries, go to `Graph::query`,
   `output.list` and the `outputs` of `state.get` included; the graph holds the built-in
   kinds the engine gave it (`kinds.rs`), and the CLAP filter kinds a scan added. `output.status` reads the outputs' runtime state
-  (`not_found` for an unknown one), `cleartext` from its kind
+  (`not_found` for an unknown one) with a `failed` one's `reason`, `cleartext` from its kind
   (`OutputKind::sends_key_in_cleartext`), and fills `key_set` from the key store after
   the collection lock is released (`internal` if the store fails). `video.snapshot` is answered here, not by
   the graph.
@@ -4713,6 +4714,16 @@ be made or written fails it after. The running pipeline keeps the file it record
 too; a `record` output's status also carries the engine's own folder,
 `recordings_folder`, when the host named one (protocol 0.201).
 
+**Why an output failed.** Every path that settles `failed` with a cause goes through
+`fail_output`, which keeps the cause in `Outputs` (`Outputs::fail`, cut to
+`MAX_OUTPUT_FAILURE_CHARS` with `…`) and puts it in the `failed` `output.state_changed`'s
+`reason`: the pipeline's fatal error for a running output (`publish_failed`: a publish
+error, a recording's write failure, a cast its device ended), and the error a failed
+start returns as `action_failed` (`abandon_start`). `output.status` repeats it while the
+output stays `failed`; any other state clears it. A teardown that unwinds settles
+`failed` with no reason (protocol 0.217,
+[ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)).
+
 **Stream keys.** `with_key_store` injects the OS credential store
 (`jstream_platform::StreamKeyStore`). `output.set_key` checks that the output is in the
 collection (`not_found`), then the key's shape (`invalid_argument`, field `key`: empty,
@@ -5665,7 +5676,7 @@ thread starts with it), as an opened one's are. It is
 configured before `connect`, like the other builders.
 
 The file is written only when someone saves it
-([ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)):
+([ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)):
 `collection.save` (`Engine::save_collection_file`), `collection.save_as`,
 `collection.new`, and the start above that creates a missing file. After each applied
 batch, undo or redo, `Engine::execute` takes the change in (`Engine::autosave`) before the

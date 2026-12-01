@@ -120,7 +120,7 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   the list is one tab stop, the picked row or else the first; a double-click or Enter
   sends one `collection.open` with the row's path and closes the dialog. New project…
   and Save project as… show no list and start beside the open project. A project with
-  unsaved changes (ADR-0298) shows "· unsaved" on the File menu; Open recent first asks
+  unsaved changes (ADR-0299) shows "· unsaved" on the File menu; Open recent first asks
   "Save changes to …?", where Cancel sends nothing and Don't save sends
   `collection.open` with `discard_unsaved`; Ctrl+S sends `collection.save`, which clears
   the mark; and New project… on a saved project opens its dialog without asking.

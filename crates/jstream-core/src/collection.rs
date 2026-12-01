@@ -1,5 +1,5 @@
 //! The collection file: loaded when the host names it, and written only when someone
-//! saves (ADR-0298). Every change in between goes to a recovery file instead.
+//! saves (ADR-0299). Every change in between goes to a recovery file instead.
 //!
 //! `jstream-graph` turns the collection into versioned JSON and back
 //! ([`Graph::to_collection_json`], [`Graph::with_collection_json`]); this module does the
@@ -170,7 +170,7 @@ impl CollectionFile {
 
     /// The project in the file at `path`, loaded into a copy of `graph` (whose kinds
     /// check its sources), for `collection.open` and `collection.revert` (ADR-0121,
-    /// ADR-0298). Unlike [`open`](Self::open), a missing file is an error, and nothing is
+    /// ADR-0299). Unlike [`open`](Self::open), a missing file is an error, and nothing is
     /// created or written. With `restore`, the project's recovery file in `recovery`,
     /// when there is one that loads and differs from the file, is the collection
     /// returned, marked unsaved and recovered; without it, or when it doesn't load or

@@ -319,7 +319,7 @@ async fn serves_the_engine_and_stops_on_a_signal() {
         timely(events.next()).await,
         Some(Event::StudioChanged { .. })
     ));
-    // The edit waits for a save (ADR-0298), which writes `--collection`'s file.
+    // The edit waits for a save (ADR-0299), which writes `--collection`'s file.
     assert_eq!(
         timely(events.next()).await,
         Some(Event::CollectionUnsavedChanged { unsaved: true })

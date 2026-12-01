@@ -1133,7 +1133,7 @@ fn startup_collection(
     let warm = data.join(jstream_platform::paths::WARM_SCENES_FILE);
     let rendering = data.join(jstream_platform::paths::RENDERING_FILE);
     let last_recording = data.join(jstream_platform::paths::LAST_RECORDING_FILE);
-    // Unsaved changes wait here for File › Save (ADR-0298).
+    // Unsaved changes wait here for File › Save (ADR-0299).
     let recovery = data.join(jstream_platform::paths::RECOVERY_DIR);
     // The engine's own recordings folder (ADR-0262): `JStream` in the person's Videos.
     let recordings = crate::folders::user_folder(jstream_platform::paths::UserFolder::Videos)

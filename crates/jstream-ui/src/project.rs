@@ -2,7 +2,7 @@
 //! (Ctrl+S), Save project as…, the recent projects, and the open project's name, marked
 //! while it has unsaved changes.
 //!
-//! The project file changes only when the person saves (ADR-0298): edits change the
+//! The project file changes only when the person saves (ADR-0299): edits change the
 //! engine's collection, and the engine keeps them beside the file until then. So New,
 //! Open and Open recent ask first, while there are unsaved changes, whether to save them
 //! ([`UnsavedDialog`]), and so does closing the desktop app. A project that opens with

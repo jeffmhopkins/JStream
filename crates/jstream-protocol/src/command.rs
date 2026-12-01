@@ -2734,7 +2734,7 @@ pub enum Action {
         value: Option<serde_json::Value>,
     },
     /// Opens the project (collection file) at `path` on the engine's machine (0.94,
-    /// ADR-0121); `collection.save` writes there from then on (0.218, ADR-0298). The file
+    /// ADR-0121); `collection.save` writes there from then on (0.220, ADR-0299). The file
     /// is loaded and checked first; a file the engine can't read or load (a newer
     /// `schema_version`, a broken file) fails with `action_failed` and its reason, and
     /// the open project stays open with nothing stopped. So does an open while the open
@@ -2754,7 +2754,7 @@ pub enum Action {
     CollectionOpen {
         /// The absolute path of the collection file.
         path: String,
-        /// Drop the open project's unsaved changes (0.218, ADR-0298). Without it, an
+        /// Drop the open project's unsaved changes (0.220, ADR-0299). Without it, an
         /// open while there are any fails with `action_failed`.
         #[serde(default, skip_serializing_if = "is_false")]
         discard_unsaved: bool,
@@ -2767,7 +2767,7 @@ pub enum Action {
     CollectionNew {
         /// The absolute path of the new collection file.
         path: String,
-        /// Drop the open project's unsaved changes (0.218, ADR-0298). Without it, a new
+        /// Drop the open project's unsaved changes (0.220, ADR-0299). Without it, a new
         /// project while there are any fails with `action_failed`.
         #[serde(default, skip_serializing_if = "is_false")]
         discard_unsaved: bool,
@@ -2790,7 +2790,7 @@ pub enum Action {
         /// The absolute path of the new collection file.
         path: String,
     },
-    /// Writes the collection over the open project's file (0.218, ADR-0298): the only
+    /// Writes the collection over the open project's file (0.220, ADR-0299): the only
     /// call, with `collection.save_as`, that writes the project a person opened. Edits
     /// change the collection the engine holds and mark it unsaved; the file keeps what
     /// was last saved until this. Every client gets `collection.unsaved_changed` when
@@ -2799,8 +2799,8 @@ pub enum Action {
     /// unsaved) and `unsupported` when the host named no collection file.
     #[serde(rename = "collection.save")]
     CollectionSave,
-    /// Drops the open project's unsaved changes and loads its file again (0.218,
-    /// ADR-0298), as a `collection.open` of the same file with `discard_unsaved` would,
+    /// Drops the open project's unsaved changes and loads its file again (0.220,
+    /// ADR-0299), as a `collection.open` of the same file with `discard_unsaved` would,
     /// except that it never restores kept changes: outputs that aren't stopped stop,
     /// every client's undo history is cleared, and every client gets `state.changed`,
     /// `studio.changed` and `collection.file_changed` with `cause` `revert`. Fails with

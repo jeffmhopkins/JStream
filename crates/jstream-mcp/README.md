@@ -32,7 +32,7 @@ Contents (a first cut; [Design](#design) explains the choices):
   `[workspace.package] version`; this crate stays at `0.0.0`), not `0.0.0` (#1189).
   Its instructions say that edits stay unsaved until `collection.save`, to save only
   when the user asks, and to ask the user before `discard_unsaved` drops changes
-  ([ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)). They end
+  ([ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)). They end
   with how to run a show (`SHOWS`: the `show` actions, binding
   `show.continue` and `show.go_to_number` to keys or MIDI, and rehearsing before playing one
   live), then the design guidance in `design.rs`. A `video.snapshot`, `video.frames` or `scene.switch_and_watch` result leads with
@@ -163,7 +163,7 @@ history call
 ([ADR-0098](../../docs/adr/0098-mcp-destructive-hint-for-what-undo-cant-take-back.md)):
 today `collection` (an open or a new stops every output and clears every client's undo,
 [ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md), and a save writes over
-the project file, [ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)), `device`, `history`,
+the project file, [ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)), `device`, `history`,
 `output`, `pack` (whose writes and deletes change files on
 disk that undo never reaches), `pairing`, `ptz` (which moves physical cameras, and whose
 `ptz.store` overwrites a preset in the camera, ADR-0146), `ui_settings`, `values` (whose values a
@@ -210,7 +210,11 @@ shape (ADR-0059): a protocol field holding third-party text is named `remote_*`
 events don't reach agents), and the `output` tool's description says that an
 `output.start` `action_failed` `reason` includes the code and description a streaming
 server sent (each at most 512 characters). Nothing delimits the server's words there, so
-the description and the server instructions say the whole `reason` is untrusted. A
+the description and the server instructions say the whole `reason` is untrusted. The
+`reason` a `failed` output carries in `output.state_changed` and `output.status` is the
+same text for an output that failed after it started, and the `output` tool's description
+and the instructions mark it the same way
+([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)). A
 window's `name` in a `capture.targets` result is its title (or, on macOS, its
 application's name), set by the application that owns it, in a field that isn't
 `remote_`-prefixed ([ADR-0085](../../docs/adr/0085-capture-target-names-marked-as-remote-text.md)),

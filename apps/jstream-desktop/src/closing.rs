@@ -1,4 +1,4 @@
-//! Closing the main window while the open project has unsaved changes (ADR-0298): the
+//! Closing the main window while the open project has unsaved changes (ADR-0299): the
 //! window stays open and the page asks the person Save, Don't save or Cancel
 //! (`jstream-ui`'s `project::UnsavedDialog`), then answers through the `answer_close`
 //! command.

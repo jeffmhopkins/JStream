@@ -47,7 +47,7 @@
 //! files' paths, and `x`, `y` where the pointer is, in the page's CSS pixels.
 //!
 //! Closing the main window while the open project has unsaved changes keeps it open and
-//! asks the page instead (ADR-0298): `shell.rs` runs [`close_script`], which dispatches
+//! asks the page instead (ADR-0299): `shell.rs` runs [`close_script`], which dispatches
 //! [`CLOSE_EVENT`] on `window`, and the page answers through `answerClose(answer)`,
 //! `close`, `discard` or `cancel`, which the `answer_close` command takes (`closing.rs`).
 //!

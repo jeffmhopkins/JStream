@@ -133,11 +133,11 @@ struct Shared {
     /// Where each executed batch, undo, redo and action is recorded, if the host gave a sink.
     audit: Audit,
     /// The open project, if the host named a file: where `collection.save` writes, and
-    /// its unsaved changes (ADR-0298). Taken before the collection lock, never while
+    /// its unsaved changes (ADR-0299). Taken before the collection lock, never while
     /// holding it, so the disk write happens outside it.
     collection_file: Mutex<Option<CollectionFile>>,
     /// The folder the open project's unsaved changes are kept in, once the host names
-    /// it (ADR-0298). A leaf lock, read when a project opens.
+    /// it (ADR-0299). A leaf lock, read when a project opens.
     recovery_folder: Mutex<Option<PathBuf>>,
     /// The projects opened most recently, once the host names their file (ADR-0121 §6).
     /// Taken after the collection file's lock, never with the collection lock.
@@ -1069,7 +1069,7 @@ impl Engine {
         }
     }
 
-    /// Keeps the open project's unsaved changes in `folder` (ADR-0298): every change
+    /// Keeps the open project's unsaved changes in `folder` (ADR-0299): every change
     /// that leaves the collection different from the project file writes it to a file
     /// there named by the project's path, removed again once the project is saved or the
     /// changes are dropped. A project that opens with such a file restores it, unsaved
@@ -1083,7 +1083,7 @@ impl Engine {
     }
 
     /// Opens the project in the file at `path`: loads the collection from it, and
-    /// writes it there only on `collection.save` (ADR-0298). Configure this before
+    /// writes it there only on `collection.save` (ADR-0299). Configure this before
     /// [`connect`](Self::connect): it replaces the collection and its `rev` with the
     /// file's, or with the project's unsaved changes when the recovery folder
     /// ([`with_recovery_folder`](Self::with_recovery_folder)) keeps some.
@@ -1157,7 +1157,7 @@ impl Engine {
         Ok(self)
     }
 
-    /// Takes in a change to the collection (ADR-0298): marks the open project unsaved,
+    /// Takes in a change to the collection (ADR-0299): marks the open project unsaved,
     /// or saved again when the collection matches its file, and writes the recovery
     /// file, if the host named a project and `rev` moved since the last look. Takes the
     /// file's lock, then the collection lock only to serialize, and writes with only the
@@ -1167,7 +1167,7 @@ impl Engine {
         self.shared.autosave();
     }
 
-    /// Whether the open project has changes its file doesn't hold (ADR-0298): `false`
+    /// Whether the open project has changes its file doesn't hold (ADR-0299): `false`
     /// without a project file. The desktop app asks before it quits with any.
     pub fn collection_unsaved(&self) -> bool {
         lock(&self.shared.collection_file)
@@ -1184,7 +1184,7 @@ impl Engine {
     }
 
     /// Removes the open project's recovery file, so the next start doesn't restore its
-    /// unsaved changes: for a quit the person chose not to save (ADR-0298). The changes
+    /// unsaved changes: for a quit the person chose not to save (ADR-0299). The changes
     /// stay in the collection while the engine runs, and a later change writes the file
     /// again.
     pub fn discard_unsaved(&self) {
@@ -1283,7 +1283,7 @@ impl Engine {
     }
 
     /// `collection.open`, `collection.new` (ADR-0121 §3) and `collection.revert`
-    /// (ADR-0298, `path` `None`: the open file again): loads the new collection, and
+    /// (ADR-0299, `path` `None`: the open file again): loads the new collection, and
     /// writes the file of a new one, before anything stops, so a file that can't be
     /// read, loaded or written leaves the open project as it was. So does an open
     /// project with unsaved changes, unless `discard` drops them. Then every output that
@@ -3547,6 +3547,7 @@ impl Engine {
                     cleartext,
                     recording_file: _,
                     recordings_folder: _,
+                    reason,
                 },
         }) = result
         else {
@@ -3573,6 +3574,7 @@ impl Engine {
                 cleartext,
                 recording_file,
                 recordings_folder,
+                reason,
             },
         })
     }
@@ -4159,38 +4161,36 @@ impl Engine {
                 match launched {
                     Ok(running) => match first {
                         Ok(PipelineEvent::Failed(reason)) => {
+                            let err = ProtocolError::ActionFailed { reason };
                             abandon_start(
                                 &mut state,
                                 &mut gate,
                                 &mut inflight,
                                 &output_id,
+                                &err,
                                 &mut wake,
                             );
                             // Joined below, outside the locks. A new start waits.
                             gate.drain(&output_id, &running);
-                            StartOutcome::Failed(
-                                Some(running),
-                                ProtocolError::ActionFailed { reason },
-                            )
+                            StartOutcome::Failed(Some(running), err)
                         }
                         Ok(PipelineEvent::LinkDown | PipelineEvent::LinkUp)
                         | Err(TryRecvError::Disconnected) => {
+                            let err = ProtocolError::ActionFailed {
+                                reason: "the output thread ended before the pipeline was \
+                                         active"
+                                    .into(),
+                            };
                             abandon_start(
                                 &mut state,
                                 &mut gate,
                                 &mut inflight,
                                 &output_id,
+                                &err,
                                 &mut wake,
                             );
                             gate.drain(&output_id, &running);
-                            StartOutcome::Failed(
-                                Some(running),
-                                ProtocolError::ActionFailed {
-                                    reason: "the output thread ended before the pipeline was \
-                                             active"
-                                        .into(),
-                                },
-                            )
+                            StartOutcome::Failed(Some(running), err)
                         }
                         Err(TryRecvError::Empty) => {
                             let watched = output_id.clone();
@@ -4224,6 +4224,7 @@ impl Engine {
                                             output_id: output_id.clone(),
                                             state: OutputState::Active,
                                             recording_file,
+                                            reason: None,
                                         },
                                         &mut wake,
                                     );
@@ -4239,27 +4240,34 @@ impl Engine {
                                     StartOutcome::Active
                                 }
                                 Err(err) => {
+                                    let err = ProtocolError::ActionFailed {
+                                        reason: format!("starting the publish watcher: {err}"),
+                                    };
                                     abandon_start(
                                         &mut state,
                                         &mut gate,
                                         &mut inflight,
                                         &output_id,
+                                        &err,
                                         &mut wake,
                                     );
                                     gate.drain(&output_id, &running);
-                                    StartOutcome::Failed(
-                                        Some(running),
-                                        ProtocolError::ActionFailed {
-                                            reason: format!("starting the publish watcher: {err}"),
-                                        },
-                                    )
+                                    StartOutcome::Failed(Some(running), err)
                                 }
                             }
                         }
                     },
                     Err(err) => {
-                        abandon_start(&mut state, &mut gate, &mut inflight, &output_id, &mut wake);
-                        StartOutcome::Failed(None, err.into())
+                        let err = ProtocolError::from(err);
+                        abandon_start(
+                            &mut state,
+                            &mut gate,
+                            &mut inflight,
+                            &output_id,
+                            &err,
+                            &mut wake,
+                        );
+                        StartOutcome::Failed(None, err)
                     }
                 }
             }
@@ -5228,13 +5236,13 @@ fn abandon_start(
     gate: &mut Gate,
     inflight: &mut Inflight,
     output_id: &OutputId,
+    err: &ProtocolError,
     wake: &mut Vec<Waker>,
 ) {
     gate.pending = None;
     inflight.armed = false;
     inflight.host.gate_cv.notify_all();
-    state.outputs.settle(output_id, OutputState::Failed);
-    emit_output(state, output_id, OutputState::Failed, wake);
+    fail_output(state, output_id, Some(&start_failure(err)), wake);
 }
 
 /// Follows the pipeline until it fails: a lost publish link settles `reconnecting`,
@@ -5336,8 +5344,7 @@ fn publish_failed(
             Ok(OutputState::Active | OutputState::Reconnecting)
         );
         if ours && live {
-            state.outputs.settle(output_id, OutputState::Failed);
-            emit_output(&mut state, output_id, OutputState::Failed, &mut wake);
+            fail_output(&mut state, output_id, Some(reason), &mut wake);
             // The join happens below, outside the locks. A new start waits until
             // `draining` clears so it does not open devices over this teardown.
             let running = gate.running.remove(output_id);
@@ -5404,9 +5411,38 @@ fn emit_output(state: &mut State, output_id: &OutputId, step: OutputState, wake:
             output_id: output_id.clone(),
             state: step,
             recording_file: None,
+            reason: None,
         },
         wake,
     );
+}
+
+/// Settles `failed` and says so, with why when there is a reason (ADR-0296).
+fn fail_output(
+    state: &mut State,
+    output_id: &OutputId,
+    reason: Option<&str>,
+    wake: &mut Vec<Waker>,
+) {
+    let reason = state.outputs.fail(output_id, reason);
+    state.subscribers.emit(
+        &Event::OutputStateChanged {
+            output_id: output_id.clone(),
+            state: OutputState::Failed,
+            recording_file: None,
+            reason,
+        },
+        wake,
+    );
+}
+
+/// What a failed start's error says, as its `output.state_changed` carries it.
+fn start_failure(err: &ProtocolError) -> String {
+    match err {
+        ProtocolError::ActionFailed { reason }
+        | ProtocolError::HardwareSessionLimit { reason, .. } => reason.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// [`Engine::use_gpu`] and its undo.
@@ -7644,6 +7680,7 @@ impl State {
                     output_id: output_id.clone(),
                     state,
                     recording_file: None,
+                    reason: None,
                 },
                 wake,
             );
@@ -7712,6 +7749,7 @@ impl State {
                     }),
                     recording_file: None,
                     recordings_folder: None,
+                    reason: self.outputs.reason(output_id).map(str::to_owned),
                 },
                 Query::LiveList => QueryResult::LiveList {
                     gestures: self.gestures.list(),
@@ -9473,7 +9511,7 @@ impl Shared {
         }
     }
 
-    /// `collection.save` (ADR-0298): writes the collection over the open project's file.
+    /// `collection.save` (ADR-0299): writes the collection over the open project's file.
     ///
     /// # Errors
     /// `unsupported` without a project file, `action_failed` when it can't be written.
@@ -10247,7 +10285,7 @@ enum Switch {
     Open,
     /// `collection.new`.
     New,
-    /// `collection.revert` (ADR-0298): the open file again, without its unsaved changes.
+    /// `collection.revert` (ADR-0299): the open file again, without its unsaved changes.
     Revert,
 }
 

@@ -592,6 +592,7 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
             cleartext,
             recording_file,
             recordings_folder,
+            reason,
             ..
         } => {
             let key = if *key_set { "set" } else { "not set" };
@@ -620,6 +621,10 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
             }
             if let Some(folder) = recordings_folder {
                 writeln!(out, "  engine's recordings folder: {folder}")?;
+            }
+            // Why it failed (0.217), quoted like the events line's.
+            if let Some(reason) = reason {
+                writeln!(out, "  failed: {reason:?}")?;
             }
         }
         QueryResult::OutputList { rev, outputs } => {
@@ -1005,11 +1010,17 @@ fn write_event(out: &mut dyn Write, event: &Event, json: bool) -> Result<bool, C
             output_id,
             state,
             recording_file,
+            reason,
         } => {
             write!(out, "output.state_changed {output_id} {}", wire_name(state))?;
             // A recording going active names its file (0.201).
             if let Some(file) = recording_file {
                 write!(out, " {file}")?;
+            }
+            // Why a failed output failed (0.217), quoted: it carries a server's or a
+            // device's text, and quoting escapes any control characters in it.
+            if let Some(reason) = reason {
+                write!(out, " {reason:?}")?;
             }
             writeln!(out)?;
         }

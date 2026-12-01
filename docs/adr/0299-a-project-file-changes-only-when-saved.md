@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0298"
+id = "ADR-0299"
 title = "A project file changes only when it is saved"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0298: A project file changes only when it is saved
+# ADR-0299: A project file changes only when it is saved
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
@@ -48,7 +48,7 @@ Three things make this more than dropping the save after each change:
    `collection.open` of another project) and its file is there, loads and differs, the
    engine restores it in place of the file's collection, unsaved and *recovered*. Without
    a recovery folder, unsaved changes live in memory only.
-4. **Protocol 0.218 adds:**
+4. **Protocol 0.220 adds:**
    - `collection.save`: writes the collection over the open project's file.
    - `collection.revert`: drops the unsaved changes and loads the file again, as an open
      of the same file does (outputs stop, undo clears), never restoring kept changes.
@@ -85,7 +85,7 @@ the engine "saves there from then on" after each change.
 ## Consequences
 - Closing without saving now drops work, which is the point. The prompts and the
   recovery file make it a choice, not an accident.
-- A client older than 0.218 sees no unsaved state and can't save. Its open or new is
+- A client older than 0.220 sees no unsaved state and can't save. Its open or new is
   refused while there are unsaved changes, with a reason that says how to proceed.
 - The project file's `rev` is the one it was saved at. Edits after it raise `rev` in
   memory and in the recovery file only, so a start that drops unsaved changes can reuse

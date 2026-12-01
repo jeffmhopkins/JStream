@@ -93,7 +93,7 @@ pub fn engine(
             .with_warm_file(dir.join(jstream_platform::paths::WARM_SCENES_FILE))
             .with_rendering_file(dir.join(jstream_platform::paths::RENDERING_FILE))
             .with_last_recording_file(dir.join(jstream_platform::paths::LAST_RECORDING_FILE))
-            // Unsaved changes wait for `collection.save` here (ADR-0298).
+            // Unsaved changes wait for `collection.save` here (ADR-0299).
             .with_recovery_folder(dir.join(jstream_platform::paths::RECOVERY_DIR));
     }
     // A folder recording with no folder of its own records into `JStream` in the
@@ -953,7 +953,7 @@ mod tests {
     }
 
     /// `--collection` loads the file and `collection.save` writes the changes to it
-    /// (ADR-0298), so a second engine on the same file starts where the first saved; the
+    /// (ADR-0299), so a second engine on the same file starts where the first saved; the
     /// audit sink sees the batch.
     #[tokio::test]
     async fn the_collection_file_persists_and_every_call_is_audited() {

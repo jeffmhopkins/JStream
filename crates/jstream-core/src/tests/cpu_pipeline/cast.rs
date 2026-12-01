@@ -3,6 +3,7 @@
 //! keyframe and tells the device to load it once the playlist is full, a cast that
 //! ends on the device's side fails the output with its reason, and `output.stop` stops
 //! the device.
+//! A healthy cast reports its start once and then stays quiet (#1943).
 //! `cast.devices` scans once and says when it is done.
 
 use super::super::{
@@ -301,4 +302,66 @@ fn a_cast_refuses_a_codec_other_than_h264() {
     assert_eq!(code(&err), Some("action_failed"));
     assert!(err.to_string().contains("H.264 only"), "{err}");
     assert!(windows.lock().unwrap().is_empty(), "the device was cast to");
+}
+
+/// #1943: a healthy cast says it started once and then stays quiet. While the device
+/// keeps playing, the feed carries no further `output.state_changed` and no
+/// `cast.devices_changed`, however long the stream runs.
+#[test]
+fn a_healthy_cast_reports_its_start_once_and_then_stays_quiet() {
+    let fakes = fakes();
+    let (engine, control, mut events, _windows, seen) = cast_engine(&fakes, None);
+    // 1 s keyframes, as in the full-playlist test, so the device loads after 4 s.
+    let mut profile = crate::cast::DEFAULT_PROFILE;
+    profile.video.keyframe_interval_s = 1;
+    batch(
+        &control,
+        edits(vec![
+            Edit::EncoderCreate {
+                profile_id: jstream_protocol::EncoderProfileId::new("short"),
+                name: "1 s keyframes".into(),
+                profile,
+            },
+            Edit::OutputSetEncoder {
+                output_id: OutputId::new("tv"),
+                profile_id: Some(jstream_protocol::EncoderProfileId::new("short")),
+            },
+        ]),
+    )
+    .expect("encoder edits");
+    drain(&mut events);
+    block_on(control.call(output_call("tv", true))).expect("output.start");
+    assert_eq!(
+        output_steps(&mut events),
+        vec![OutputState::Starting, OutputState::Active]
+    );
+    assert!(
+        pump_until(&fakes.clock, &fakes.audio, || seen.lock().unwrap().ready),
+        "the device was never told to load the stream"
+    );
+    // A few more seconds of stream with the device playing: several of the sink's
+    // polls of the device, and several `stats.tick`s.
+    let mut pumps = 0;
+    assert!(pump_until(&fakes.clock, &fakes.audio, || {
+        pumps += 1;
+        pumps > 100
+    }));
+    let noise: Vec<Event> = drain(&mut events)
+        .into_iter()
+        .filter(|e| {
+            !matches!(
+                e,
+                Event::StatsTick { .. }
+                    | Event::MetersTick { .. }
+                    | Event::SourceSizeChanged { .. }
+            )
+        })
+        .collect();
+    assert_eq!(noise, Vec::<Event>::new(), "a healthy cast kept reporting");
+    assert_eq!(
+        super::super::output_state(&control, "tv"),
+        OutputState::Active
+    );
+    block_on(control.call(output_call("tv", false))).expect("output.stop");
+    drop(engine);
 }

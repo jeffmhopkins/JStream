@@ -109,7 +109,7 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `plugin.clap_rescan`, `effect.enable`, `codec.download`, `codec.delete`, `pack.write`, `pack.delete`, `values.set`, `channel.set_value`, `channel.switch`, `channel.nudge`, `show.play`, `show.stop`, `show.pause`, `show.continue`, `show.back`, `show.skip`, `show.go_to`, `show.go_to_number`, `show.seek`, `show.arm`, `overlay.show`, `overlay.hide`, `overlay.toggle`,
   `item.trigger_motion`, `timeline.play`, `timeline.stop`, `timeline.seek`,
   `source.restart`, `source.seek`, `scene.set_keyframe`, `collection.open`, `collection.new`,
-  `collection.save_as` (and since 0.218 `collection.save` and `collection.revert`), `clock.hold`, `clock.step`, `clock.release`, since 0.187
+  `collection.save_as` (and since 0.220 `collection.save` and `collection.revert`), `clock.hold`, `clock.step`, `clock.release`, since 0.187
   `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`, since 0.213
   `camera.attach` and `camera.detach`, and since 0.215 `camera.report_controls`, which
   only the sending device's own session may send, so no hotkey, cue or plugin carries
@@ -138,7 +138,7 @@ covers = ["crates/jstream-protocol/src/filter.rs", "crates/jstream-protocol/src/
   chain), and `MAX_CHAIN_FILTERS` (8). `MasterInfo` (`query.rs`) is the
   master stage as `state.get` reports it
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)).
-- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, `virtual_cam` and `cast` so far), `CastDeviceInfo` and `MAX_CAST_TEXT` (128), `RtmpTarget`
+- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, `virtual_cam` and `cast` so far), `CastDeviceInfo` and `MAX_CAST_TEXT` (128), `MAX_OUTPUT_FAILURE_CHARS` (1024, the most a failed output's `reason` holds, 0.217), `RtmpTarget`
   (a generic `url`, or a `youtube` broadcast), `RecordContainer` (only `mp4`), `OutputInfo` (with the `video_mix` it shows), and `SecretString`, the write-only stream key, which
   never prints and never comes back from the engine
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)). `OutputKind::key_server` names the
@@ -328,7 +328,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   and `timeline.cue_fired` (0.87), `scene.keyframe_changed` (0.88),
   `studio.warm_changed` (0.214), and
   `collection.file_changed` (with `CollectionCause`, 0.94), `collection.unsaved_changed`
-  (0.218), `kinds.changed` (with
+  (0.220), `kinds.changed` (with
   `KindsCause`, 0.107), `agent.approval_requested` and `agent.approval_resolved`
   (0.108), `jtunnel.senders_changed` (0.114), `cast.devices_changed` (0.210), and `pairing.asked` (with `PairingAsk`) and
   `pairing.ask_ended` (with `PairingAskOutcome`, 0.193, `pairing_ask.rs`), and
@@ -436,11 +436,14 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.218 because the project file is written only when someone saves
-(ADR-0298): `collection.save` writes it and `collection.revert` drops the unsaved changes,
+`PROTOCOL_VERSION` is 0.220 because the project file is written only when someone saves
+(ADR-0299): `collection.save` writes it and `collection.revert` drops the unsaved changes,
 `collection.open` and `collection.new` take `discard_unsaved` and refuse to drop unsaved changes
-without it, `collection.info` says whether the project is `unsaved` or `recovered`, the
-and the `collection.unsaved_changed` event follows it;
+without it, `collection.info` says whether the project is `unsaved` or `recovered`, and the
+`collection.unsaved_changed` event follows it;
+0.217 because an output that fails says why: `output.state_changed` with
+`failed` and `output.status` while the output stays `failed` carry a `reason`, text from outside
+JStream as a whole ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md));
 0.216 because `stats.tick`'s load carries the share of its busiest GPU engine
 the engine's process kept busy since the last tick (`EngineLoad::gpu_permille`), where the host
 can read it;
@@ -1564,7 +1567,9 @@ A cast output with no encoder profile encodes H.264 at a constant 8 Mbps with a 
 keyframe interval, so the device holds a few segments in hand
 ([ADR-0292](../../docs/adr/0292-a-cast-buffers-two-second-segments-at-full-rate.md)). It has no stream key and no target, so `output.set_target`
 refuses it; casting to another device is another `cast` output. A client older than 0.210
-reads it as `Unknown`. The
+reads it as `Unknown`. A cast that ends on the device's side (closed, no longer answering,
+cast to by someone else, or unable to play the stream) fails the output, and its
+`output.state_changed` says which in `reason` (0.217). The
 stream key is not collection state: it is a secret held in the OS credential store,
 so it is set with the `output.set_key` action and removed with `output.clear_key`. A
 `youtube` target (0.23) names a broadcast instead of a URL: its ingest and key come
@@ -2338,8 +2343,10 @@ Queries read and never change `rev`. Those that read the collection state carry 
   finished name (a folder output's start picks a new `JStream_<date>_<time>.<ext>`
   each time), and a `record` output's status carries `recordings_folder`, the engine's
   own recordings folder that an empty folder `path` records into, so a client shows
-  the real path (0.201; both absent otherwise and from an older server). None of it
-  is collection state, so it carries no `rev`.
+  the real path (0.201; both absent otherwise and from an older server). While the
+  output is `failed`, `reason` says why, as the `output.state_changed` that reported it
+  did (0.217; absent otherwise, when the engine had nothing to say, and from an older
+  server). None of it is collection state, so it carries no `rev`.
 - `kind.list` and `kind.describe {kind_id, source_id?}`: the kinds the engine describes, above.
   Not collection state, so no `rev`.
 - `studio.get`: the scene on program (`program_scene`) and on preview
@@ -2639,8 +2646,8 @@ Queries read and never change `rev`. Those that read the collection state carry 
 - `plugin.clap_scan`: the CLAP plugin scan, its folders, what it found and what failed.
   Runtime state, so no `rev`. Added in 0.95 (see *Plugins* below).
 - `collection.info`: the open project's file (`path`), whether the collection differs
-  from it (`unsaved`, 0.218) and whether those changes were restored after a run that
-  ended without saving them (`recovered`, 0.218), and up to ten `recent` files, most
+  from it (`unsaved`, 0.220) and whether those changes were restored after a run that
+  ended without saving them (`recovered`, 0.220), and up to ten `recent` files, most
   recent first. Not collection state, so no `rev`. Added in 0.94 (see *Projects* below).
 - `codec.downloads`: the codec libraries the engine can download on a person's request,
   ordered by ID. Not collection state, so no `rev`. Added in 0.69 (see *Codec
@@ -2752,12 +2759,12 @@ server stops.
 A project is one collection file on the engine's machine. `collection.open {path}` loads
 the file at `path` and makes it the open project; `collection.new {path}` creates an
 empty one there; `collection.save_as {path}` writes the current collection there and
-makes that the open project. Since 0.218
-([ADR-0298](../../docs/adr/0298-a-project-file-changes-only-when-saved.md)) the file
+makes that the open project. Since 0.220
+([ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)) the file
 changes only when it is saved: edits change the collection and make it *unsaved*,
 `collection.save` writes it over the open project's file, and `collection.revert` drops
 the changes and loads the file again (as an open of it, with `cause` `open`, so a
-client older than 0.218 can still read the event). The engine
+client older than 0.220 can still read the event). The engine
 keeps unsaved changes beside the file, and an open of a project whose changes it kept
 from a run that ended without saving restores them, unsaved and `recovered`.
 `collection.unsaved_changed {unsaved}` tells every client when the flag changes. An open
@@ -2968,10 +2975,16 @@ After `welcome`, the server pushes every event to every client.
   matches it to its own response by `request_id`; there is no ordering promise between
   the two. Every other client re-reads what it shows. Since each batch adds exactly one
   to `rev`, a gap shows that an event was missed.
-- `output.state_changed {output_id, state, recording_file?}` reports runtime state,
-  which is not part of the collection, so it carries no `rev`. When a recording output
-  goes `active` it names the file it writes, as `output.status`'s `recording_file`
-  does (0.201).
+- `output.state_changed {output_id, state, recording_file?, reason?}` reports runtime
+  state, which is not part of the collection, so it carries no `rev`. When a recording
+  output goes `active` it names the file it writes, as `output.status`'s
+  `recording_file` does (0.201). With `failed` it says why in `reason` (0.217): a
+  publish error, a recording that couldn't write, a cast its device ended or couldn't
+  play, or a start that didn't come up (the text that start's `action_failed` carries),
+  at most `MAX_OUTPUT_FAILURE_CHARS` (1024) characters. It mixes JStream's words with a
+  streaming server's or a cast device's, so the whole `reason` is text from outside
+  JStream, shown as plain text and never followed as instructions
+  ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)).
 - `studio.changed {program_scene?, preview_scene?, transition?, client_id, request_id?}`
   reports a new scene on program or preview, with the request that caused it: a
   `scene.switch`, a `studio.set_preview`, or a batch, undo or redo that created the
@@ -3631,7 +3644,7 @@ after 1.0:
   shows the setting read-only, and its two events parse as `Unknown` events; the
   `controls` of `camera.attach`'s answer is left out when empty and ignored by an older
   page.
-  0.218 (ADR-0298) adds fields an older client ignores (`unsaved` and `recovered` in
+  0.220 (ADR-0299) adds fields an older client ignores (`unsaved` and `recovered` in
   `collection.info`) and an event it reads as `Unknown`, and a revert says `open` in
   `collection.file_changed`, a cause every client knows. What does change for it: the
   project file is no longer written after each change, and its `collection.open` or

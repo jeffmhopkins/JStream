@@ -18,7 +18,7 @@
 //! answers its path, and `openSaved` and `showSaved` open such a file or show it in its
 //! folder (ADR-0163 §3). `setZoom` zooms the app's webview, for the UI scale
 //! (`ui_scale.rs`). `answerClose` answers the app's [`CLOSE_EVENT`], sent when the
-//! person closes the window with unsaved changes (ADR-0298). In a browser the global is
+//! person closes the window with unsaved changes (ADR-0299). In a browser the global is
 //! absent and the UI shows the connect form.
 //!
 //! A projector window the app opens for `window.open` (`projector.rs`) may not run that
@@ -884,7 +884,7 @@ pub fn on_file_drop(
 }
 
 /// The event the desktop app dispatches on `window` when the person closes its main
-/// window while the open project has unsaved changes (ADR-0298). Its bootstrap script
+/// window while the open project has unsaved changes (ADR-0299). Its bootstrap script
 /// names it too. The window stays open until the page answers with [`answer_close`].
 pub const CLOSE_EVENT: &str = "jstream-desktop-close";
 

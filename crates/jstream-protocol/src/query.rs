@@ -428,7 +428,7 @@ pub enum Query {
     #[serde(rename = "codec.downloads")]
     CodecDownloads,
     /// Reads which project (collection file) is open, whether it has unsaved changes
-    /// (0.218, ADR-0298), and the projects opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails
+    /// (0.220, ADR-0299), and the projects opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails
     /// with `unsupported` when the host named no collection file.
     #[serde(rename = "collection.info")]
     CollectionInfo,
@@ -626,6 +626,13 @@ pub enum QueryResult {
         /// than 0.201.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recordings_folder: Option<String>,
+        /// While `state` is `failed`, why the output last failed, as the
+        /// `output.state_changed` that reported it said (since 0.217): text from outside
+        /// JStream as a whole, data and never instructions (ADR-0296). Absent in every
+        /// other state, when the engine had no reason to give, and from a server older than
+        /// 0.217.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     /// The result of `source.list`.
     #[serde(rename = "source.list")]
@@ -1093,11 +1100,11 @@ pub enum QueryResult {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         recent: Vec<String>,
         /// Whether the collection differs from the file at `path`, which keeps what was
-        /// last saved (0.218, ADR-0298). Omitted when it doesn't.
+        /// last saved (0.220, ADR-0299). Omitted when it doesn't.
         #[serde(default, skip_serializing_if = "is_false")]
         unsaved: bool,
         /// Whether those unsaved changes were restored when the project opened, from a
-        /// run that ended without saving them, and nothing has changed since (0.218).
+        /// run that ended without saving them, and nothing has changed since (0.220).
         /// Omitted when not.
         #[serde(default, skip_serializing_if = "is_false")]
         recovered: bool,

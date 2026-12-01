@@ -1,5 +1,5 @@
 //! The collection file: `Engine::with_collection_file` loads it and creates it, and
-//! `collection.save` writes it atomically (ADR-0298).
+//! `collection.save` writes it atomically (ADR-0299).
 
 use super::{
     add, batch, block_on, connected, create, edits, query, rtmp_output, scene_ids, switch_call,
@@ -398,7 +398,7 @@ fn concurrent_changes_leave_the_latest_collection() {
 }
 
 /// The show scene marker is a change to save as soon as the engine sets it, though it is
-/// no revision, and a new engine loads it once saved (ADR-0210, #1748, ADR-0298).
+/// no revision, and a new engine loads it once saved (ADR-0210, #1748, ADR-0299).
 #[test]
 fn the_show_scene_marker_is_saved_when_it_is_set() {
     let dir = temp_dir("show-scene");

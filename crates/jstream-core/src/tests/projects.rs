@@ -1,6 +1,6 @@
 //! Projects (ADR-0121): `collection.open`, `collection.new`, `collection.save_as` and
 //! `collection.info`, with stream keys scoped to one project file; and saving only on
-//! `collection.save`, with unsaved changes kept in a recovery file (ADR-0298).
+//! `collection.save`, with unsaved changes kept in a recovery file (ADR-0299).
 
 use super::{add, batch, block_on, connected, create, drain, edits, query, rtmp_output};
 use crate::Engine;
@@ -257,6 +257,7 @@ fn opening_stops_every_running_output() {
         output_id: OutputId::new("yt"),
         state: OutputState::Stopped,
         recording_file: None,
+        reason: None,
     }));
     // The output isn't in the new project.
     assert!(
@@ -669,7 +670,7 @@ fn a_moved_project_keeps_its_place_in_the_recent_list() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// ADR-0298: an edit changes the collection, not the file; `collection.save` writes it.
+/// ADR-0299: an edit changes the collection, not the file; `collection.save` writes it.
 #[test]
 fn edits_wait_for_a_save() {
     let dir = temp_dir("save");
@@ -728,7 +729,7 @@ fn edits_wait_for_a_save() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// ADR-0298: an open or a new project refuses to drop unsaved changes unless told to.
+/// ADR-0299: an open or a new project refuses to drop unsaved changes unless told to.
 #[test]
 fn switching_projects_keeps_unsaved_changes_unless_told() {
     let dir = temp_dir("switch-unsaved");
@@ -763,7 +764,7 @@ fn switching_projects_keeps_unsaved_changes_unless_told() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// ADR-0298: a run that ends without a save leaves its changes for the next open, which
+/// ADR-0299: a run that ends without a save leaves its changes for the next open, which
 /// restores them unsaved; `collection.revert` drops them.
 #[test]
 fn unsaved_changes_survive_a_crash_until_reverted() {
@@ -825,7 +826,7 @@ fn unsaved_changes_survive_a_crash_until_reverted() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// ADR-0298: a save as moves the unsaved changes to the new file, and the old one keeps
+/// ADR-0299: a save as moves the unsaved changes to the new file, and the old one keeps
 /// what it last saved.
 #[test]
 fn save_as_takes_the_unsaved_changes_along() {

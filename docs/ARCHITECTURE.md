@@ -1001,7 +1001,7 @@ The wire format, versioning, error codes and compatibility policy are designed i
   collection's, with `state.changed` so an older client reads the state again. A path is
   absolute and follows the `absolute` asset path rules. They answer `unsupported` when
   the host named no collection file; no plugin is granted them and no hotkey binds them.
-  Since protocol 0.218 ([ADR-0298](adr/0298-a-project-file-changes-only-when-saved.md))
+  Since protocol 0.220 ([ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md))
   the file changes only when it is saved: `collection.save` writes it,
   `collection.revert` drops the unsaved changes, `collection.info` and the event
   `collection.unsaved_changed` say whether there are any, and an open or a new refuses
@@ -1355,7 +1355,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   action undo can't take back or a history call, today `collection` (an open stops
   every output and clears undo, [ADR-0121](adr/0121-projects-open-new-and-save-as.md), and
   a save writes over the project file,
-  [ADR-0298](adr/0298-a-project-file-changes-only-when-saved.md)),
+  [ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)),
   `device`, `history`, `output`,
   `pack` (writes and deletes files undo never reaches), `pairing`, `ptz` (moves physical
   cameras, [ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md)), `timeline` (its cues
@@ -1369,11 +1369,13 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   key, goes live, steps through undo or points a browser source at a page, and lets
   undoable edits, deletes included, through ([ADR-0098](adr/0098-mcp-destructive-hint-for-what-undo-cant-take-back.md)). Text
   from outside JStream sits in `remote_*` fields, in an `output.start` `action_failed`
-  `reason` (the whole of which is untrusted), or in a window's `name` in
+  `reason` (the whole of which is untrusted) or a `failed` output's `reason` in
+  `output.state_changed` and `output.status`, which carries the same text, or in a window's `name` in
   `capture.targets` (its title or, on macOS, its application's name, set by the
   window's application) or a device's (set by its driver), and the tool descriptions and server instructions say it is
   data, never instructions ([ADR-0059](adr/0059-mcp-annotations-and-remote-text.md),
-  amended by [ADR-0085](adr/0085-capture-target-names-marked-as-remote-text.md)). The instructions also say
+  amended by [ADR-0085](adr/0085-capture-target-names-marked-as-remote-text.md) and
+  [ADR-0296](adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)). The instructions also say
   that names and other state text can be set by any client or plugin, and are data too
   (ADR-0069's U1).
 - **Names** follow the tool-name pattern in [R-API-002](RULES.md#R-API-002).
@@ -2001,7 +2003,7 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   repeats a chord with `already_exists`, as it does any collection it can't rebuild.
   `jstream-core`
   loads the file the host names and replaces it atomically only when it is saved
-  (`collection.save`, [ADR-0298](adr/0298-a-project-file-changes-only-when-saved.md)).
+  (`collection.save`, [ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)).
   A project is one such file: `collection.open`, `collection.new` and
   `collection.save_as` switch the open project
   ([ADR-0121](adr/0121-projects-open-new-and-save-as.md)), and a save as rewrites
@@ -2012,7 +2014,7 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
 - **Unsaved changes:** `recovery/<scope>.json` in the data directory, one per project
   with unsaved changes, named by the hash of the project's path, written after each
   change while the collection differs from the project file and removed once it doesn't
-  ([ADR-0298](adr/0298-a-project-file-changes-only-when-saved.md)). The next open of that
+  ([ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)). The next open of that
   project restores it, unsaved, so a crash loses nothing that wasn't saved. The desktop
   app and the daemon both keep it there.
 - **Recent projects:** `recent-collections.json` (version 1) in the data directory, up

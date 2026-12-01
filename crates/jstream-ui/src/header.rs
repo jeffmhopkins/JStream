@@ -445,7 +445,7 @@ pub fn Header(
     // The project dialog, with the path its field starts with, the folder Browse… opens
     // in, and whether it drops the open project's unsaved changes.
     let project_ask = RwSignal::new(None::<(ProjectAsk, String, String, bool)>);
-    // "Save changes?", with what waits on the answer (ADR-0298).
+    // "Save changes?", with what waits on the answer (ADR-0299).
     let unsaved_ask = RwSignal::new(None::<AfterSave>);
     // "Unsaved changes restored", said once per page for a recovered project.
     let recovered_open = RwSignal::new(false);
@@ -677,7 +677,7 @@ pub fn Header(
         save_project();
     });
     on_cleanup(move || save_key.remove());
-    // The desktop app asks before it closes with unsaved changes (ADR-0298).
+    // The desktop app asks before it closes with unsaved changes (ADR-0299).
     let closing = crate::host::on_close_requested(move || {
         if unsaved() {
             unsaved_ask.set(Some(AfterSave::Quit));
@@ -1262,6 +1262,7 @@ mod tests {
             cleartext: false,
             recording_file: None,
             recordings_folder: None,
+            failure: None,
         }
     }
 

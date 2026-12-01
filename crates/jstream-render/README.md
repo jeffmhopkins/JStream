@@ -1283,7 +1283,17 @@ GPU's `pow` of a negative base is NaN
 the shading normal turns across the pixel (`filtered_roughness`, Tokuyoshi and
 Kaplanyan's geometric specular anti-aliasing: a variance of 0.25, adding at most 0.18 to
 GGX's alpha squared), so a highlight on detail finer than a pixel spreads over it rather
-than landing on it one frame and missing it the next. A fragment's light is held to
+than landing on it one frame and missing it the next. The maps that shape a highlight,
+the metallic-roughness and normal maps, are read a mip level softer than the picture
+(`SHAPING_MIP_BIAS`, 1): a highlight is far from linear in them, so a smooth line or a
+bump a texel wide, read at about a texel a pixel, glints on a pixel one frame and
+between two the next, which the normal's turn across the pixel doesn't catch. A level
+softer, each pixel takes in about two texels and the glint holds as the model turns
+(`a_glint_on_detail_a_texel_wide_holds_as_the_model_turns`: on lavapipe, the light over
+a bloom threshold of 2 jitters 2.5% a frame rather than 7.6%, and 2 pixels a frame
+light for one frame rather than 6). A map magnified twice or more is still read
+at its sharpest level. The base colour, occlusion and emissive maps keep the picture's
+level, so lettering and lit strips stay as sharp. A fragment's light is held to
 8192 (`MAX_RADIANCE`) and is none where it isn't a finite number, so the half-float
 layer, its resolve and what blends over it stay finite.
 
