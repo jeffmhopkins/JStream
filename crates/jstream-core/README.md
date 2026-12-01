@@ -2933,7 +2933,11 @@ with no blended material is skipped, and one with some has only those drawn
 more, so fog and the other filters see such a fragment
 ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
-(`a_shared_models_view_depth_is_not_drawn_again`). Whether a scene shares is asked by
+(`a_shared_models_view_depth_is_not_drawn_again`). Drawn for a light's shadow map, the
+same models go through `draw_model_shadow_depth` instead, which keeps a blended caster's
+fragments by a hash of their alpha so it casts a partial shadow
+([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+decision 4). Whether a scene shares is asked by
 every model's draw, every layer's pose and the view depth, so the shot works out once
 which models of each scene's pass can share (`SceneModels`, kept on the shot the first
 time a frame asks, `a_shots_shared_models_are_planned_once_and_leave_the_governor_be`),

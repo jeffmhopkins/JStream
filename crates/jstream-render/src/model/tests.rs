@@ -5917,9 +5917,9 @@ fn a_shared_pass_submits_its_steps_together() {
 }
 
 /// #1865: a shared pass records one render pass for each of its phases, not one for
-/// each step: eight opaque models are two (every prepass, then every shading), and
-/// fading every other one adds one for their transparent primitives, however many runs
-/// of one model's they make. Each is still drawn.
+/// each step: eight opaque models are two (every prepass, then every shading). Fading
+/// every other one adds one for each of the four, which is drawn as one picture over a
+/// copy of the scene depth (ADR-0303 decision 3). Each is still drawn.
 #[test]
 fn a_shared_pass_draws_each_phase_in_one_render_pass() {
     let Some(mut opened) = open() else {
@@ -5946,7 +5946,7 @@ fn a_shared_pass_draws_each_phase_in_one_render_pass() {
     };
     let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
     let passes = || super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
-    for (faded, expected) in [(false, 2), (true, 3)] {
+    for (faded, expected) in [(false, 2), (true, 6)] {
         let models = grid(faded);
         let (before, submits) = (passes(), crate::submits_on_this_thread());
         compositor
@@ -6699,4 +6699,261 @@ fn a_glint_on_detail_a_texel_wide_holds_as_the_model_turns() {
         "the bright light jitters {jitter} a frame against a mean of {mean}"
     );
     assert!(blinks < 3.0, "{blinks} pixels a frame light for one frame");
+}
+
+/// One plane of a test model, moved `z` toward the viewer, its vertices coloured
+/// `color`, its triangles wound the other way round when `turned` (a back face).
+fn plane_part(color: [f32; 4], z: f32, turned: bool) -> jstream_media::model::Primitive {
+    let plane = Shape::Plane
+        .model(Material::default())
+        .expect("the plane builds");
+    let mut primitive = plane.primitives()[0].clone();
+    for vertex in &mut primitive.vertices {
+        vertex.position[2] += z;
+        vertex.color = color;
+    }
+    if turned {
+        for triangle in primitive.indices.chunks_exact_mut(3) {
+            triangle.swap(1, 2);
+        }
+    }
+    primitive.material = 0;
+    primitive
+}
+
+/// ADR-0303 decision 3: a faded item with opaque materials is one picture faded, its
+/// nearest surface only. This model is a far red plane and a near blue one, both
+/// opaque; faded to half, the red behind the blue no longer shows through it.
+#[test]
+fn a_faded_model_shows_only_its_nearest_surface() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let model = Model::new(
+        vec![
+            plane_part([1.0, 0.0, 0.0, 1.0], -0.35, false),
+            plane_part([0.0, 0.0, 1.0, 1.0], 0.35, false),
+        ],
+        vec![Material {
+            unlit: true,
+            ..Material::default()
+        }],
+        vec![],
+    )
+    .expect("the model builds");
+    let geometry = boxed(80.0, 50.0, 60.0);
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let shot = composite_models(
+            compositor,
+            &camera,
+            &[(&model, geometry, 0.5, crate::BlendMode::Normal)],
+        );
+        let faded = rgb(&shot, 80, 50);
+        let whole = {
+            let shot = composite_models(
+                compositor,
+                &camera,
+                &[(&model, geometry, 1.0, crate::BlendMode::Normal)],
+            );
+            rgb(&shot, 80, 50)
+        };
+        assert!(
+            whole[2] > 240 && whole[0] < 10,
+            "{samples} samples: drawn whole, the near blue plane hides the red: {whole:?}"
+        );
+        assert!(
+            faded[0] < 10 && faded[2] > 60,
+            "{samples} samples: faded, only the near blue plane shows: {faded:?}"
+        );
+    }
+}
+
+/// ADR-0303 decision 3: a double-sided blended material draws its back faces, then its
+/// front faces. This primitive lists a near front face (blue) before a far back face
+/// (red); drawn in index order the red would land over the blue.
+#[test]
+fn a_double_sided_blended_material_draws_its_back_faces_first() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let near = plane_part([0.0, 0.0, 1.0, 1.0], 0.35, false);
+    let far = plane_part([1.0, 0.0, 0.0, 1.0], -0.35, true);
+    let offset = u32::try_from(near.vertices.len()).expect("few vertices");
+    let mut shell = near.clone();
+    shell.vertices.extend(far.vertices);
+    shell
+        .indices
+        .extend(far.indices.iter().map(|index| index + offset));
+    let model = Model::new(
+        vec![shell],
+        vec![Material {
+            base_color: [1.0, 1.0, 1.0, 0.6],
+            unlit: true,
+            double_sided: true,
+            alpha_mode: AlphaMode::Blend,
+            ..Material::default()
+        }],
+        vec![],
+    )
+    .expect("the model builds");
+    let shot = composite_models(
+        compositor,
+        &camera,
+        &[(
+            &model,
+            boxed(80.0, 50.0, 60.0),
+            1.0,
+            crate::BlendMode::Normal,
+        )],
+    );
+    let pixel = rgb(&shot, 80, 50);
+    assert!(
+        pixel[2] > pixel[0] + 40,
+        "the near blue face is drawn over the far red one: {pixel:?}"
+    );
+}
+
+/// ADR-0303 decision 2: a cutout edge drawn multisampled covers part of a pixel, so it
+/// is soft; at one sample each pixel is the plane's or the backdrop's, as the hash
+/// keeps it or not. The plane's alpha rises from 0 at its left to 1 at its right,
+/// cut at a half, so the cut runs through the middle of a column of texels.
+#[test]
+fn a_cutout_edge_is_covered_in_part_when_multisampled() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let mut ramp = plane_part([1.0, 1.0, 1.0, 1.0], 0.0, false);
+    for vertex in &mut ramp.vertices {
+        vertex.color = [0.0, 0.0, 1.0, vertex.position[0] + 0.5];
+    }
+    let model = Model::new(
+        vec![ramp],
+        vec![Material {
+            unlit: true,
+            alpha_mode: AlphaMode::Mask { cutoff: 0.5 },
+            ..Material::default()
+        }],
+        vec![],
+    )
+    .expect("the model builds");
+    let geometry = boxed(80.5, 50.0, 60.0);
+    // How many texels of the row through the edge are neither the backdrop nor blue.
+    let between = |shot: &Snapshot| {
+        (60..100)
+            .filter(|&x| {
+                let [r, g, b] = rgb(shot, x, 50);
+                let backdrop = r.max(g).max(b) < 16;
+                let blue = b > 245 && r < 40;
+                !backdrop && !blue
+            })
+            .count()
+    };
+    let mut seen = Vec::new();
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            return;
+        }
+        let shot = composite_models(
+            compositor,
+            &camera,
+            &[(&model, geometry, 1.0, crate::BlendMode::Normal)],
+        );
+        // Well inside the kept half it is blue, well inside the cut half it is not.
+        let kept = rgb(&shot, 92, 50);
+        assert!(
+            kept[2] > 200 && kept[0] < 40,
+            "{samples}: kept half {kept:?}"
+        );
+        let cut = rgb(&shot, 68, 50);
+        assert!(cut[2] < 16, "{samples}: cut half {cut:?}");
+        seen.push(between(&shot));
+    }
+    assert_eq!(seen[0], 0, "one sample: every texel is kept or cut whole");
+    assert!(
+        seen[1] >= 1,
+        "four samples: the edge covers part of a texel"
+    );
+}
+
+/// ADR-0303 decision 4: a shadow map keeps a blended caster's fragments by a hash of
+/// their alpha, so about that fraction of its texels hold it, where a view depth keeps
+/// none under half alpha.
+#[test]
+fn a_shadow_map_keeps_a_faint_caster_in_part() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let model = Shape::Plane
+        .model(Material {
+            base_color: [1.0, 1.0, 1.0, 0.3],
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..Material::default()
+        })
+        .expect("the plane builds");
+    let uploaded = compositor.upload_model(&model).expect("the model uploads");
+    let draw = ModelDraw {
+        model: &uploaded,
+        geometry: boxed(80.0, 50.0, 60.0),
+        camera: Some(SceneCamera::framing(canvas())),
+        lighting: Lighting::Unlit,
+        lights: None,
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    };
+    let mut held = |shadow: bool| {
+        let depth = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+        let empty = Scene {
+            canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
+            background: Color::TRANSPARENT,
+            items: &[],
+        };
+        compositor
+            .render_view_depth(&empty, &depth)
+            .expect("the depth is emptied");
+        if shadow {
+            compositor.draw_model_shadow_depth(&draw, &depth, false)
+        } else {
+            compositor.draw_model_depth(&draw, &depth)
+        }
+        .expect("the depth draws");
+        let items = [crate::tests::item(
+            &depth,
+            Placement::IDENTITY,
+            Crop::NONE,
+            1.0,
+        )];
+        let seen = render(compositor, &items);
+        let mut held = 0;
+        for y in 35..65 {
+            for x in 65..95 {
+                if rgb(&seen, x, y)[0] > 0 {
+                    held += 1;
+                }
+            }
+        }
+        f64::from(held) / 900.0
+    };
+    let view = held(false);
+    assert!(view < 0.01, "a view depth keeps none of it: {view}");
+    let shadow = held(true);
+    assert!(
+        (0.15..0.45).contains(&shadow),
+        "a shadow map keeps about 30% of it: {shadow}"
+    );
 }

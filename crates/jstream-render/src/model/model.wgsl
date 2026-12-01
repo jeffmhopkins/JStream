@@ -754,7 +754,9 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     var base = material.base * texel * in.color;
     let mode = material.flags.x;
     if mode > 0.5 && mode < 1.5 {
-        if base.a < material.flags.y {
+        // A pipeline that softens the cut drew the edge in its prepass, and shades only
+        // where that left its depth (`cutout_edge`).
+        if cutout_edge == 0u && base.a < material.flags.y {
             discard;
         }
         base.a = 1.0;
@@ -877,15 +879,40 @@ fn fs(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4
 
 // The opaque primitives' depth prepass: what `fs` keeps, without its shading, so the
 // shading pass after it shades each pixel once, at the nearest surface, however many
-// surfaces cover it.
+// surfaces cover it. Its alpha is the samples a cutout edge covers, where the pipeline
+// turns alpha into coverage (`cutout_edge` 1); the colour itself is not written.
 @fragment
-fn fs_prepass(in: VsOut) {
-    prepass_test(in);
+fn fs_prepass(in: VsOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, prepass_test(in));
+}
+
+// How a pipeline draws a cutout (glTF `MASK`) material's edge (ADR-0303 decision 2):
+// 0 cuts it at the cutoff, as a blended or depth pipeline does; 1 turns the edge's alpha
+// into the samples it covers (alpha to coverage, in a multisampled pass); 2 keeps a pixel
+// where the edge's alpha is above a fixed noise (one sample). 1 and 2 soften the cut over
+// about one pixel, and only the prepass cuts: the shading pass draws where it left depth.
+override cutout_edge: u32 = 0u;
+
+// A cutout edge's coverage: its alpha sharpened to rise from 0 to 1 over about one pixel
+// around the cutoff, so it stays crisp however far away it is. Where the alpha doesn't
+// change across the pixel it is the plain cut.
+fn cutout_coverage(alpha: f32, cutoff: f32) -> f32 {
+    let width = fwidth(alpha);
+    let soft = saturate((alpha - cutoff) / max(width, 1e-4) + 0.5);
+    return select(soft, select(0.0, 1.0, alpha >= cutoff), width < 1e-4);
+}
+
+// Interleaved gradient noise (Jimenez 2014) at a pixel: a threshold in [0, 1) that
+// changes from pixel to pixel with no pattern the eye picks out.
+fn pixel_noise(px: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(floor(px), vec2<f32>(0.06711056, 0.00583715))));
 }
 
 // What the prepass discards: a fragment below the floor and a masked texel under its
-// cutoff. A one-sided material's back faces are culled by the pipeline.
-fn prepass_test(in: VsOut) {
+// cutoff, softened as `cutout_edge` says. A one-sided material's back faces are culled
+// by the pipeline. Returns the fragment's coverage, 1 unless the pipeline turns a
+// cutout edge into coverage.
+fn prepass_test(in: VsOut) -> f32 {
     if below_floor(in.seen) {
         discard;
     }
@@ -893,10 +920,22 @@ fn prepass_test(in: VsOut) {
     if mode > 0.5 && mode < 1.5 {
         // As `fs` masks: a picture's unpremultiplying leaves its alpha as it was.
         let alpha = material.base.a * textureSample(base_tex, tex_sampler, base_uv(in.uv)).a * in.color.a;
-        if alpha < material.flags.y {
+        let cutoff = material.flags.y;
+        let coverage = cutout_coverage(alpha, cutoff);
+        if cutout_edge == 0u {
+            if alpha < cutoff {
+                discard;
+            }
+        } else if cutout_edge == 1u {
+            if coverage <= 0.0 {
+                discard;
+            }
+            return coverage;
+        } else if coverage <= pixel_noise(in.clip.xy) {
             discard;
         }
     }
+    return 1.0;
 }
 
 // The opaque primitives' depth prepass of a shared pass a temporal pass reads
@@ -905,7 +944,7 @@ fn prepass_test(in: VsOut) {
 // down). The nearest fragment's motion is the one left, as its depth is.
 @fragment
 fn fs_velocity(in: VsOut) -> @location(0) vec4<f32> {
-    prepass_test(in);
+    _ = prepass_test(in);
     let now = in.now.xy / in.now.w;
     let prev = in.prev.xy / in.prev.w;
     return vec4<f32>((now - prev) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
@@ -916,6 +955,7 @@ fn fs_velocity(in: VsOut) -> @location(0) vec4<f32> {
 // half. The pipeline keeps the larger value, so the nearest thing wins. Only a model seen
 // with perspective (a camera) is drawn here. A model's own layer keeps this limit
 // (ADR-0263 decision 1): its depth is what cards behind faint glass are tested against.
+// Drawn for a shadow map (`item.opacity.z`), a blended fragment is hashed instead.
 @fragment
 fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     if below_floor(in.seen) {
@@ -924,7 +964,11 @@ fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     let base = material.base * textureSample(base_tex, tex_sampler, base_uv(in.uv)) * in.color;
     let mode = material.flags.x;
     var alpha = 1.0;
-    if mode > 1.5 {
+    if mode > 1.5 && frame.item.opacity.z > 0.5 {
+        // A shadow map's blended caster (ADR-0303 decision 4): kept where its alpha is
+        // above the texel's noise, so the map's filter shades about that fraction.
+        alpha = select(0.0, 1.0, base.a > pixel_noise(in.clip.xy));
+    } else if mode > 1.5 {
         alpha = base.a;
     } else if mode > 0.5 && base.a < material.flags.y {
         alpha = 0.0;

@@ -210,6 +210,12 @@ and calls this crate.
   ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)), less
   the back faces of one-sided surfaces, which that pass culls
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
+  `draw_model_shadow_depth(draw, target, blended_only)` is either of those drawn into a
+  light's shadow map: a blended fragment is kept where its alpha is above the map texel's
+  interleaved gradient noise rather than at half alpha or more, so the map's filtered
+  lookup shades about that fraction of a receiver and a faint window casts a light
+  shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+  decision 4, `a_shadow_map_keeps_a_faint_caster_in_part`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
   (`model/depth_resolve.rs`): the layer's pass keeps the depth it tested, whose clip
@@ -897,7 +903,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
-| Model pipelines (depth prepass, opaque and blended, each for the three `Cull`s), sampler, frame uniform (`FRAME_SLOTS` slots, one for each model of a batched shared pass), 1x1 stand-in textures | Compositor |
+| Model pipelines (depth prepass, opaque, blended and faded, each for the three `Cull`s), sampler, frame uniform (`FRAME_SLOTS` slots, one for each model of a batched shared pass), 1x1 stand-in textures | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe` or by `warm_3d`, the pipeline from the device's shared ones (`pipelines.rs`); a uniform, six views and a bind group per resample |
@@ -1190,13 +1196,32 @@ triangles still draw in index order, so of two of its own in one plane the later
 Blended primitives follow, far to near by their centres, testing without writing. Across
 models that share a scene, that order is one list: every model's opaque primitives, then
 every transparent primitive far to near, into the scene's colour and depth (ADR-0264).
+How a see-through surface draws follows its kind of alpha
+([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)).
+A cutout (`MASK`) primitive's prepass turns its alpha into a coverage that rises over
+about one pixel around the cutoff (`cutout_coverage`). When the pipeline draws more
+than one sample, that coverage becomes the samples it covers (alpha to coverage on the
+prepass pipelines). At one sample, a pixel is kept where its coverage is above a fixed
+noise (`pixel_noise`). The shader's `cutout_edge` override says which, and only the
+prepass cuts: the opaque shading draws where the prepass left depth
+(`a_cutout_edge_is_covered_in_part_when_multisampled`). A shared pass's item under full
+opacity with the `normal` blend and an opaque or cutout material is one
+`SharedStep::Faded`. That step is sorted by the model's centre among the transparent
+primitives and drawn as a render pass of its own. First the scene depth is copied into
+a depth the runtime keeps (`faded_depth`). Then the item's opaque prepass is drawn into
+that copy, its shading where the depth is `Equal` (the `faded` pipelines, source-over at
+its opacity) and its own blended primitives. So only its nearest surface shows and the
+scene depth is left as it was (`a_faded_model_shows_only_its_nearest_surface`). A
+double-sided primitive drawn blended draws its back faces, then its front faces, with the
+pipelines that cull the other side (`Cull::passes`,
+`a_double_sided_blended_material_draws_its_back_faces_first`); an additive one draws once.
 Each model of the pass is made ready once (`ModelRuntime::prepare_shared`: its view,
 clip transform, lighting, frame uniform, frame textures and live textures' groups), not
 once a step, and its transparent primitives' order comes from the same view. The steps
 are then drawn by `ModelRuntime::draw_shared`, apart from a model's own layer
 (`draw_as`): every run of steps of one phase in one render pass, so a pass is three render
-passes (prepass, shading, transparent) whatever its models
-(`a_shared_pass_draws_each_phase_in_one_render_pass`), recorded into one command buffer and
+passes (prepass, shading, transparent) whatever its models, and one more for each item
+faded as one picture (`a_shared_pass_draws_each_phase_in_one_render_pass`), recorded into one command buffer and
 submitted together (`ModelRuntime::begin_batch` and `end_batch`, around
 `paint_shared_models`'s call), not one submit a step: a submit is a fixed cost on the
 drawing thread, in the driver and on the GPU, and a pass of 25 models took about 50, a

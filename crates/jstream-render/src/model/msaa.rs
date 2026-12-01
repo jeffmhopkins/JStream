@@ -211,8 +211,11 @@ fn target(
         sample_count: samples,
         dimension: wgpu::TextureDimension::D2,
         format,
-        // The depth too is read, for a model's view depth (`ModelRuntime::record_view_depth`).
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        // The depth too is read, for a model's view depth (`ModelRuntime::record_view_depth`),
+        // and copied, for a faded model of a shared pass (ADR-0303).
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     texture.create_view(&wgpu::TextureViewDescriptor::default())

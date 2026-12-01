@@ -1290,7 +1290,7 @@ impl Compositor {
         let errors = self.errors();
         errors.close(
             self.models
-                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::All),
+                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::ALL),
         )
     }
 
@@ -1311,8 +1311,36 @@ impl Compositor {
         let errors = self.errors();
         errors.close(
             self.models
-                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::Blended),
+                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::BLENDED),
         )
+    }
+
+    /// [`Self::draw_model_depth`], or with `blended_only`
+    /// [`Self::draw_model_blended_depth`], into a light's shadow map (ADR-0151 decision
+    /// 3): a blended fragment is kept where its alpha is above a fixed per-texel noise
+    /// rather than at half alpha or more, so the map's filtered lookup shades a fraction
+    /// of a receiver about the caster's alpha (ADR-0303 decision 4). A cutout fragment is
+    /// still kept by its cutoff.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_model_depth`].
+    pub fn draw_model_shadow_depth(
+        &mut self,
+        draw: &ModelDraw<'_>,
+        target: &Image,
+        blended_only: bool,
+    ) -> Result<(), RenderError> {
+        let errors = self.errors();
+        errors.close(self.models.draw_depth(
+            &self.gpu,
+            &self.owner,
+            draw,
+            target,
+            DepthOf {
+                blended_only,
+                hashed: true,
+            },
+        ))
     }
 
     /// Clears `targets`, a scene's surface buffer for its screen-space reflections
@@ -1689,7 +1717,7 @@ impl Compositor {
                         &self.owner,
                         &model.draw,
                         &depth,
-                        DepthOf::Blended,
+                        DepthOf::BLENDED,
                     )?;
                 }
             } else if model.opacity >= 0.5 {
@@ -1698,7 +1726,7 @@ impl Compositor {
                     &self.owner,
                     &model.draw,
                     &depth,
-                    DepthOf::All,
+                    DepthOf::ALL,
                 )?;
             }
         }
@@ -2020,24 +2048,44 @@ impl Compositor {
             steps.push(crate::model::SharedStep::Sky);
         }
         // Then every transparent primitive, across models, far to near, in runs of one
-        // model's.
+        // model's. A faded item drawn as one picture is one step there, sorted by its
+        // centre, with its own blended primitives (ADR-0303 decision 3). `usize::MAX`
+        // marks it in place of a primitive.
         let mut order: Vec<(f64, usize, usize)> = prepared
             .iter()
             .enumerate()
             .flat_map(|(index, model)| {
-                model
+                let own = model.faded.map(|centre| (centre, index, usize::MAX));
+                let sorted = model
                     .transparent
                     .iter()
-                    .map(move |&(depth, prim)| (depth, index, prim))
+                    .filter(move |_| model.faded.is_none())
+                    .map(move |&(depth, prim)| (depth, index, prim));
+                own.into_iter().chain(sorted)
             })
             .collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         let prims: Vec<usize> = order.iter().map(|bit| bit.2).collect();
+        let faded_prims: Vec<Vec<usize>> = prepared
+            .iter()
+            .map(|model| model.transparent.iter().map(|&(_, prim)| prim).collect())
+            .collect();
         let mut run_at = 0;
         while run_at < order.len() {
             let model_index = order[run_at].1;
+            if order[run_at].2 == usize::MAX {
+                steps.push(crate::model::SharedStep::Faded(
+                    model_index,
+                    &faded_prims[model_index],
+                ));
+                run_at += 1;
+                continue;
+            }
             let mut run_end = run_at + 1;
-            while run_end < order.len() && order[run_end].1 == model_index {
+            while run_end < order.len()
+                && order[run_end].1 == model_index
+                && order[run_end].2 != usize::MAX
+            {
                 run_end += 1;
             }
             steps.push(crate::model::SharedStep::Transparent(
@@ -3866,7 +3914,10 @@ impl Compositor {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: blend::SCENE_DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            // A faded model of a shared pass draws over a copy of it (ADR-0303).
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());

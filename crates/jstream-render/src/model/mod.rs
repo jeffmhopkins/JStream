@@ -1418,6 +1418,9 @@ pub(crate) struct ModelRuntime {
     target_ticks: std::collections::HashMap<u64, TargetTicks>,
     /// The model's view depth (ADR-0143 decision 4), keeping the larger value.
     depth_only: wgpu::RenderPipeline,
+    /// The depth a faded item of a shared pass draws over, a copy of its scene depth
+    /// (ADR-0303 decision 3): made again when that depth's size or samples change.
+    faded_depth: Option<wgpu::TextureView>,
     /// The view depth read from a layer's own tested depth instead.
     depth_resolve: depth_resolve::DepthResolve,
     /// What a screen-space reflection reads of each model (ADR-0170 decision 4), for a
@@ -1771,6 +1774,7 @@ impl ModelRuntime {
             temporal_tick: 0,
             target_ticks: std::collections::HashMap::new(),
             depth_only,
+            faded_depth: None,
             depth_resolve: depth_resolve::DepthResolve::new(gpu),
             surface,
             with_surface,
@@ -2925,14 +2929,21 @@ impl ModelRuntime {
         let live_binds =
             (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
         let written = written_materials(model, draw.materials, live_binds.as_deref());
+        // A faded item with opaque materials is drawn as one picture, its nearest surface
+        // faded (ADR-0303 decision 3): its opaque primitives are one step of the
+        // transparent phase, and only its blended ones are sorted.
+        let faded =
+            shared.opacity < 1.0 && shared.blend == BlendMode::Normal && draw.model.has_opaque();
         // A model placed without a camera has no depth to sort by: its transparent
         // primitives are left out, as they were.
         let transparent = if camera.is_some() {
             draw.model
-                .transparent_order(&solid, shared.is_transparent())
+                .transparent_order(&solid, shared.is_transparent() && !faded)
         } else {
             Vec::new()
         };
+        let bounds = model.bounds;
+        let centre = solid.in_view([0, 1, 2].map(|c| (bounds.min[c] + bounds.max[c]) * 0.5))[2];
         Ok(SharedPrepared {
             model,
             identity: draw.model.identity(),
@@ -2945,6 +2956,7 @@ impl ModelRuntime {
             clip,
             mirrored,
             transparent,
+            faded: (faded && camera.is_some()).then_some(centre),
         })
     }
 
@@ -2992,6 +3004,12 @@ impl ModelRuntime {
             self.sky_fill
                 .pipeline(gpu, (samples, pass.surface.is_some()))
         });
+        // The depth a faded item's own prepass writes, a copy of the scene depth each
+        // time (ADR-0303 decision 3).
+        let faded_depth = steps
+            .iter()
+            .any(|step| step.phase() == SharePhase::Faded)
+            .then(|| self.faded_depth(gpu, pass.depth.texture()));
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
         let opened = self.batch.is_none();
@@ -3006,6 +3024,10 @@ impl ModelRuntime {
                 .map_or(SharePhase::Transparent, SharedStep::phase);
             let mut to = from;
             while let Some(step) = steps.get(to).filter(|step| step.phase() == phase) {
+                // A faded item is a render pass of its own.
+                if phase == SharePhase::Faded && to > from {
+                    break;
+                }
                 let Some(index) = step.model() else {
                     to += 1;
                     continue;
@@ -3035,9 +3057,29 @@ impl ModelRuntime {
                 slots.fill(None);
                 continue;
             }
+            let encoder = batch.encoder(gpu);
+            if let (SharePhase::Faded, Some(faded)) = (phase, &faded_depth) {
+                if first {
+                    // What the pass's first render pass clears is cleared before the
+                    // scene depth is copied.
+                    self.record_shared(
+                        (gpu, encoder),
+                        (pass, view, None),
+                        (at, sky_at, true, SharePhase::Transparent),
+                        (models, &slots),
+                        &[],
+                    );
+                    first = false;
+                }
+                encoder.copy_texture_to_texture(
+                    pass.depth.texture().as_image_copy(),
+                    faded.texture().as_image_copy(),
+                    pass.depth.texture().size(),
+                );
+            }
             self.record_shared(
-                (gpu, batch.encoder(gpu)),
-                (pass, view),
+                (gpu, encoder),
+                (pass, view, faded_depth.as_ref()),
                 (at, sky_at, first, phase),
                 (models, &slots),
                 &steps[from..to],
@@ -3063,7 +3105,11 @@ impl ModelRuntime {
     fn record_shared(
         &self,
         (gpu, encoder): (&Gpu, &mut wgpu::CommandEncoder),
-        (pass, view): (&SharedPass<'_>, &wgpu::TextureView),
+        (pass, view, faded_depth): (
+            &SharedPass<'_>,
+            &wgpu::TextureView,
+            Option<&wgpu::TextureView>,
+        ),
         (at, sky_at, first, phase): (usize, Option<usize>, bool, SharePhase),
         (models, slots): (&[SharedPrepared<'_>], &[Option<u32>]),
         steps: &[SharedStep<'_>],
@@ -3135,16 +3181,32 @@ impl ModelRuntime {
                 &set.additive
             }
         });
+        let faded = sets.each_ref().map(|set| {
+            if with_surface {
+                &set.faded_surface
+            } else {
+                &set.faded
+            }
+        });
         let prepass = if velocity.is_some() {
             sets.each_ref().map(|set| &set.prepass_velocity)
         } else {
             prepass
         };
+        // A faded item draws over its own copy of the scene depth (ADR-0303 decision 3).
+        let depth = match (phase, faded_depth) {
+            (SharePhase::Faded, Some(depth)) => depth,
+            _ => pass.depth,
+        };
         let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("jstream-render-model-shared"),
+            label: Some(if phase == SharePhase::Faded {
+                "jstream-render-model-shared-faded"
+            } else {
+                "jstream-render-model-shared"
+            }),
             color_attachments: attachments,
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: pass.depth,
+                view: depth,
                 depth_ops: Some(wgpu::Operations {
                     load: if first {
                         wgpu::LoadOp::Clear(0.0)
@@ -3164,7 +3226,7 @@ impl ModelRuntime {
         SHARED_RENDER_PASSES.with(|count| count.set(count.get() + 1));
         // The pipeline last set, by whether it is the additive one and its [`Cull`]: set
         // again only when a primitive needs another.
-        let mut current: Option<(bool, Cull)> = None;
+        let mut current: Option<*const wgpu::RenderPipeline> = None;
         for step in steps {
             let Some(index) = step.model() else {
                 if let Some(sky_at) = sky_at {
@@ -3188,33 +3250,40 @@ impl ModelRuntime {
                 uploaded.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
                 &[],
             );
-            // Draws `p` with its material's pipeline of `role`, `additive` or not.
-            let draw_one = |render: &mut wgpu::RenderPass<'_>,
-                            p: &GpuPrimitive,
-                            (role, additive): (&[&wgpu::RenderPipeline; Cull::COUNT], bool),
-                            current: &mut Option<(bool, Cull)>| {
-                let Some(material) = uploaded.materials.get(p.material) else {
-                    return;
+            // Draws `p` with its material's pipeline of `role`; a double-sided one
+            // `in_layers` back faces first ([`Cull::passes`]). `current` is the
+            // pipeline last set, which is set again only when another is needed.
+            let draw_one =
+                |render: &mut wgpu::RenderPass<'_>,
+                 p: &GpuPrimitive,
+                 (role, in_layers): (&[&wgpu::RenderPipeline; Cull::COUNT], bool),
+                 current: &mut Option<*const wgpu::RenderPipeline>| {
+                    let Some(material) = uploaded.materials.get(p.material) else {
+                        return;
+                    };
+                    if culled(uploaded, p, &model.clip) {
+                        return;
+                    }
+                    let bind = model
+                        .live_binds
+                        .as_ref()
+                        .and_then(|live| live.bind(p, &uploaded.materials))
+                        .unwrap_or(&material.bind);
+                    render.set_bind_group(1, bind, &[]);
+                    render.set_bind_group(2, uploaded.pose_for(p, &self.rest_pose), &[]);
+                    render.set_vertex_buffer(0, p.vertices.slice(..));
+                    render.set_index_buffer(p.indices.slice(..), p.index_format);
+                    let (culls, count) =
+                        Cull::passes(material.double_sided, model.mirrored, in_layers);
+                    for &cull in &culls[..count] {
+                        let pipeline = role[cull.index()];
+                        if *current != Some(std::ptr::from_ref(pipeline)) {
+                            render.set_pipeline(pipeline);
+                            *current = Some(std::ptr::from_ref(pipeline));
+                        }
+                        render.draw_indexed(0..p.index_count, 0, 0..1);
+                    }
                 };
-                if culled(uploaded, p, &model.clip) {
-                    return;
-                }
-                let cull = Cull::of(material.double_sided, model.mirrored);
-                if *current != Some((additive, cull)) {
-                    render.set_pipeline(role[cull.index()]);
-                    *current = Some((additive, cull));
-                }
-                let bind = model
-                    .live_binds
-                    .as_ref()
-                    .and_then(|live| live.bind(p, &uploaded.materials))
-                    .unwrap_or(&material.bind);
-                render.set_bind_group(1, bind, &[]);
-                render.set_bind_group(2, uploaded.pose_for(p, &self.rest_pose), &[]);
-                render.set_vertex_buffer(0, p.vertices.slice(..));
-                render.set_index_buffer(p.indices.slice(..), p.index_format);
-                render.draw_indexed(0..p.index_count, 0, 0..1);
-            };
             let is_opaque = |p: &&GpuPrimitive| {
                 !uploaded
                     .materials
@@ -3240,7 +3309,27 @@ impl ModelRuntime {
                     let role = if model.additive { &additive } else { &blended };
                     for &index in prims {
                         if let Some(primitive) = uploaded.primitives.get(index) {
-                            draw_one(&mut render, primitive, (role, model.additive), &mut current);
+                            draw_one(
+                                &mut render,
+                                primitive,
+                                (role, !model.additive),
+                                &mut current,
+                            );
+                        }
+                    }
+                }
+                // Its nearest opaque surface only, faded as one picture, then its own
+                // blended primitives over that depth.
+                SharedStep::Faded(_, prims) => {
+                    for p in uploaded.primitives.iter().filter(is_opaque) {
+                        draw_one(&mut render, p, (&prepass, false), &mut current);
+                    }
+                    for p in uploaded.primitives.iter().rev().filter(is_opaque) {
+                        draw_one(&mut render, p, (&faded, false), &mut current);
+                    }
+                    for &index in prims {
+                        if let Some(primitive) = uploaded.primitives.get(index) {
+                            draw_one(&mut render, primitive, (&blended, true), &mut current);
                         }
                     }
                 }
@@ -3555,20 +3644,16 @@ impl ModelRuntime {
             );
             // Draws `p` with its material's pipeline of `role`, set only when it is not
             // the one `current` was: a model's primitives mostly share one.
+            // A double-sided one `in_layers` draws back faces first ([`Cull::passes`]).
             let draw_one = |pass: &mut wgpu::RenderPass<'_>,
                             p: &GpuPrimitive,
-                            role: &[&wgpu::RenderPipeline; Cull::COUNT],
+                            (role, in_layers): (&[&wgpu::RenderPipeline; Cull::COUNT], bool),
                             current: &mut Option<Cull>| {
                 let Some(material) = model.materials.get(p.material) else {
                     return;
                 };
                 if culled(model, p, &clip) {
                     return;
-                }
-                let cull = Cull::of(material.double_sided, mirrored);
-                if *current != Some(cull) {
-                    pass.set_pipeline(role[cull.index()]);
-                    *current = Some(cull);
                 }
                 let bind = live_binds
                     .as_ref()
@@ -3578,7 +3663,14 @@ impl ModelRuntime {
                 pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), p.index_format);
-                pass.draw_indexed(0..p.index_count, 0, 0..1);
+                let (culls, count) = Cull::passes(material.double_sided, mirrored, in_layers);
+                for &cull in &culls[..count] {
+                    if *current != Some(cull) {
+                        pass.set_pipeline(role[cull.index()]);
+                        *current = Some(cull);
+                    }
+                    pass.draw_indexed(0..p.index_count, 0, 0..1);
+                }
             };
             // Depth first, then shading only where it is the nearest: a pixel several
             // surfaces cover is shaded once, not once a surface.
@@ -3586,7 +3678,7 @@ impl ModelRuntime {
                 |p: &&GpuPrimitive| !model.materials.get(p.material).is_some_and(|m| m.blended);
             let mut current = None;
             for p in model.primitives.iter().filter(is_opaque) {
-                draw_one(&mut pass, p, &prepass, &mut current);
+                draw_one(&mut pass, p, (&prepass, false), &mut current);
             }
             // Last to first: where two primitives lie in one plane both pass the equal
             // test and the later draw replaces the earlier, so this order shows the
@@ -3595,11 +3687,16 @@ impl ModelRuntime {
             // of its own triangles in one plane the later now shows.
             let mut current = None;
             for p in model.primitives.iter().rev().filter(is_opaque) {
-                draw_one(&mut pass, p, &opaque, &mut current);
+                draw_one(&mut pass, p, (&opaque, false), &mut current);
             }
             let mut current = None;
             for &(_, index) in &self.order {
-                draw_one(&mut pass, &model.primitives[index], &blended, &mut current);
+                draw_one(
+                    &mut pass,
+                    &model.primitives[index],
+                    (&blended, true),
+                    &mut current,
+                );
             }
         }
         if let (
@@ -3822,7 +3919,7 @@ impl ModelRuntime {
                 floor_cut(draw.floor, camera.as_ref()),
                 probe.as_ref(),
             ),
-            (opacity, no_surface),
+            (opacity, no_surface, false),
         );
         // Drawn for a temporal pass (ADR-0266), the samples move by the frame's jitter,
         // and the motion transforms hold where the model is now and was before.
@@ -3978,7 +4075,7 @@ impl ModelRuntime {
             Lighting::Unlit,
             None,
             (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-            (1.0, false),
+            (1.0, false, of.hashed),
         );
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
@@ -4012,7 +4109,7 @@ impl ModelRuntime {
                 let Some(material) = model.materials.get(p.material) else {
                     continue;
                 };
-                if (of == DepthOf::Blended && !material.blended) || culled(model, p, &clip) {
+                if (of.blended_only && !material.blended) || culled(model, p, &clip) {
                     continue;
                 }
                 pass.set_bind_group(1, &material.bind, &[]);
@@ -4096,7 +4193,7 @@ impl ModelRuntime {
                 Lighting::Unlit,
                 None,
                 (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-                (1.0, false),
+                (1.0, false, false),
             );
             frames.push((model, frame, clip));
         }
@@ -4547,6 +4644,32 @@ impl ModelRuntime {
         self.layer.len() - 1
     }
 
+    /// The depth a faded item of a shared pass draws over ([`SharedStep::Faded`]), of
+    /// `scene`'s size, samples and format, which the pass copies `scene` into.
+    fn faded_depth(&mut self, gpu: &Gpu, scene: &wgpu::Texture) -> wgpu::TextureView {
+        if let Some(view) = self.faded_depth.as_ref().filter(|view| {
+            let kept = view.texture();
+            kept.size() == scene.size()
+                && kept.sample_count() == scene.sample_count()
+                && kept.format() == scene.format()
+        }) {
+            return view.clone();
+        }
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("jstream-render-model-faded-depth"),
+            size: scene.size(),
+            mip_level_count: 1,
+            sample_count: scene.sample_count(),
+            dimension: wgpu::TextureDimension::D2,
+            format: scene.format(),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.faded_depth = Some(view.clone());
+        view
+    }
+
     fn depth_view(&mut self, gpu: &Gpu, width: u32, height: u32) -> wgpu::TextureView {
         if let Some(at) = self
             .depth
@@ -4653,6 +4776,19 @@ impl Cull {
         }
     }
 
+    /// The culls a primitive draws with, in order. A double-sided material drawn
+    /// `in_layers` (a blended one, source-over) draws its back faces, then its front
+    /// faces, so a closed glass shell shows its far side behind its near side whatever
+    /// order its triangles are in (ADR-0303 decision 3); anything else draws once, as
+    /// [`Self::of`] says.
+    fn passes(double_sided: bool, mirrored: bool, in_layers: bool) -> ([Self; 2], usize) {
+        if double_sided && in_layers {
+            ([Self::of(false, !mirrored), Self::of(false, mirrored)], 2)
+        } else {
+            ([Self::of(double_sided, mirrored), Self::None], 1)
+        }
+    }
+
     /// Its index in [`Self::ALL`], and so in the pipelines made for each.
     fn index(self) -> usize {
         self as usize
@@ -4691,6 +4827,10 @@ struct LayerPipelines {
     /// The depth prepass of a shared pass a temporal pass reads, which writes the motion
     /// buffer (`fs_velocity`, `Rg16Float`) as its only target (ADR-0266).
     prepass_velocity: wgpu::RenderPipeline,
+    /// A faded item's shading in a shared pass, after its own prepass (ADR-0303
+    /// decision 3); and beside a surface buffer, whose targets it leaves as they are.
+    faded: wgpu::RenderPipeline,
+    faded_surface: wgpu::RenderPipeline,
 }
 
 /// The layer's pipelines drawn with `samples` (ADR-0242), of the model shader and its
@@ -4719,7 +4859,13 @@ fn layer_pipelines_culled(
         Opaque,
         Blended,
         Additive,
+        /// A faded item's shading where its own prepass left its depth, source-over
+        /// (ADR-0303 decision 3): the opaque shading's test, the blended one's blend.
+        Faded,
     }
+    // How the prepass and the shading after it draw a cutout edge (`cutout_edge` in
+    // `model.wgsl`, ADR-0303 decision 2): by coverage when multisampled, else hashed.
+    let soft_cut = [("cutout_edge", if samples > 1 { 1.0 } else { 2.0 })];
     // With `surface`, the pass also has a surface buffer's three targets, which only
     // the opaque shading writes (`fs_with_surface`, ADR-0170 decision 4).
     let pipeline = |kind: Kind, surface: bool, velocity: bool| {
@@ -4755,7 +4901,9 @@ fn layer_pipelines_culled(
                     operation: wgpu::BlendOperation::Add,
                 },
             }),
-            Kind::Opaque | Kind::Blended => Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            Kind::Opaque | Kind::Blended | Kind::Faded => {
+                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)
+            }
         };
         let targets = [
             Some(wgpu::ColorTargetState {
@@ -4787,6 +4935,8 @@ fn layer_pipelines_culled(
                 (Kind::Prepass, true) => "jstream-render-model-prepass-surface",
                 (Kind::Opaque, true) => "jstream-render-model-opaque-surface",
                 (Kind::Blended, true) => "jstream-render-model-blended-surface",
+                (Kind::Faded, false) => "jstream-render-model-faded",
+                (Kind::Faded, true) => "jstream-render-model-faded-surface",
             }),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -4820,7 +4970,7 @@ fn layer_pipelines_culled(
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(kind == Kind::Prepass),
-                depth_compare: Some(if kind == Kind::Opaque {
+                depth_compare: Some(if matches!(kind, Kind::Opaque | Kind::Faded) {
                     wgpu::CompareFunction::Equal
                 } else {
                     wgpu::CompareFunction::Greater
@@ -4830,6 +4980,9 @@ fn layer_pipelines_culled(
             }),
             multisample: wgpu::MultisampleState {
                 count: samples,
+                // A cutout edge's alpha becomes the samples it covers (ADR-0303 decision
+                // 2); an opaque fragment's alpha is 1, covering them all.
+                alpha_to_coverage_enabled: samples > 1 && kind == Kind::Prepass && !velocity,
                 ..Default::default()
             },
             fragment: Some(wgpu::FragmentState {
@@ -4841,7 +4994,14 @@ fn layer_pipelines_culled(
                     Kind::Additive => "fs",
                     _ => "fs",
                 }),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: if matches!(kind, Kind::Prepass | Kind::Opaque | Kind::Faded) {
+                        &soft_cut
+                    } else {
+                        &[]
+                    },
+                    ..Default::default()
+                },
                 // The prepass draws in the colour pass, so it has its target, and
                 // writes none of it.
                 targets: if velocity {
@@ -4871,6 +5031,8 @@ fn layer_pipelines_culled(
         additive: pipeline(Kind::Additive, false, false),
         additive_surface: pipeline(Kind::Additive, true, false),
         prepass_velocity: pipeline(Kind::Prepass, false, true),
+        faded: pipeline(Kind::Faded, false, false),
+        faded_surface: pipeline(Kind::Faded, true, false),
     }
 }
 
@@ -4968,6 +5130,8 @@ pub(crate) enum SharePhase {
     Transparent,
     /// The sky backdrop, where no opaque model covers a sample (#1989).
     Sky,
+    /// A faded item drawn as one picture, a render pass each (ADR-0303 decision 3).
+    Faded,
 }
 
 /// What a shared scene pass draws into (ADR-0263): the scene's colour and depth, shared
@@ -5015,8 +5179,11 @@ pub(crate) struct SharedPrepared<'a> {
     /// Drawn mirrored: its one-sided materials cull front faces ([`Cull::of`]).
     mirrored: bool,
     /// Its transparent primitives, far to near by their centres, with their depths:
-    /// every primitive when the whole item is transparent.
+    /// every primitive when the whole item is transparent, unless it is `faded`.
     pub(crate) transparent: Vec<(f64, usize)>,
+    /// For an item faded as one picture ([`SharedStep::Faded`]), its centre's depth,
+    /// which its step sorts by among the transparent ones.
+    pub(crate) faded: Option<f64>,
 }
 
 /// One step of a shared scene pass: a model, by its place in the pass's prepared
@@ -5029,6 +5196,10 @@ pub(crate) enum SharedStep<'a> {
     Shade(usize),
     /// These of its primitives, far to near, blended.
     Transparent(usize, &'a [usize]),
+    /// A faded item as one picture (ADR-0303 decision 3), in a render pass of its own
+    /// over a copy of the scene depth: its opaque primitives' depth, their shading
+    /// where that is nearest, faded, then these of its blended primitives, far to near.
+    Faded(usize, &'a [usize]),
     /// The pass's sky backdrop ([`SharedPass::sky`]), after every opaque model and
     /// before any transparent one.
     Sky,
@@ -5037,7 +5208,10 @@ pub(crate) enum SharedStep<'a> {
 impl SharedStep<'_> {
     fn model(&self) -> Option<usize> {
         match *self {
-            Self::Prepass(model) | Self::Shade(model) | Self::Transparent(model, _) => Some(model),
+            Self::Prepass(model)
+            | Self::Shade(model)
+            | Self::Transparent(model, _)
+            | Self::Faded(model, _) => Some(model),
             Self::Sky => None,
         }
     }
@@ -5047,6 +5221,7 @@ impl SharedStep<'_> {
             Self::Prepass(_) => SharePhase::Prepass,
             Self::Shade(_) => SharePhase::Shade,
             Self::Transparent(..) => SharePhase::Transparent,
+            Self::Faded(..) => SharePhase::Faded,
             Self::Sky => SharePhase::Sky,
         }
     }
@@ -5148,11 +5323,26 @@ impl SharedMulti {
 
 /// Which of a model's primitives [`ModelRuntime::draw_depth`] draws.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum DepthOf {
-    /// Every primitive.
-    All,
-    /// Only those of a blended material.
-    Blended,
+pub(crate) struct DepthOf {
+    /// Only the primitives of a blended material, else every one.
+    pub(crate) blended_only: bool,
+    /// A blended fragment is kept by a hash of its alpha, so a shadow map's filter
+    /// averages it into a partial shadow, rather than kept at half alpha or more
+    /// (ADR-0303 decision 4).
+    pub(crate) hashed: bool,
+}
+
+impl DepthOf {
+    /// Every primitive, a blended one at half alpha or more.
+    pub(crate) const ALL: Self = Self {
+        blended_only: false,
+        hashed: false,
+    };
+    /// Only the blended primitives, at half alpha or more.
+    pub(crate) const BLENDED: Self = Self {
+        blended_only: true,
+        hashed: false,
+    };
 }
 
 /// What [`ModelRuntime::draw_as`] draws, and the shared-pass step when this draw is one.
@@ -5522,7 +5712,7 @@ fn frame_bytes(
     lighting: Lighting,
     lights: Option<&SceneLighting>,
     (shadows, environment, cut, probe): FrameTail<'_>,
-    (opacity, no_surface): (f32, bool),
+    (opacity, no_surface, hashed): (f32, bool, bool),
 ) -> Vec<f32> {
     let mut values = Vec::with_capacity((FRAME_BYTES / 4) as usize);
     values.extend(clip.iter().flatten());
@@ -5570,8 +5760,14 @@ fn frame_bytes(
     values.extend(probe.copied().unwrap_or([0.0; 20]));
     // The item's opacity. Existing draws pass 1, so a layer is unchanged; a shared
     // scene pass passes the item's own. Then whether its surface is left out of the
-    // shared pass's surface buffer.
-    values.extend([opacity, if no_surface { 1.0 } else { 0.0 }, 0.0, 0.0]);
+    // shared pass's surface buffer, and whether a depth draw keeps a blended fragment by
+    // a hash of its alpha rather than at half (a shadow map's, ADR-0303 decision 4).
+    values.extend([
+        opacity,
+        if no_surface { 1.0 } else { 0.0 },
+        if hashed { 1.0 } else { 0.0 },
+        0.0,
+    ]);
     // No motion: the clip transform now and before (ADR-0266).
     values.resize(((FRAME_BYTES - MOTION_BYTES) / 4) as usize, 0.0);
     values.extend(clip.iter().flatten());

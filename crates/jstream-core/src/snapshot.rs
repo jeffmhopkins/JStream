@@ -11997,7 +11997,11 @@ fn draw_view_depth(
             reflection: None,
             probe: None,
         };
-        if in_scene_depth {
+        // A light's shadow map keeps a blended caster's fragments by a hash of their
+        // alpha, so it casts a partial shadow (ADR-0303 decision 4).
+        if casters {
+            compositor.draw_model_shadow_depth(&draw, target, in_scene_depth)?;
+        } else if in_scene_depth {
             compositor.draw_model_blended_depth(&draw, target)?;
         } else {
             compositor.draw_model_depth(&draw, target)?;
