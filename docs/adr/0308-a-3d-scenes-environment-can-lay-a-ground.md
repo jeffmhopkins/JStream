@@ -60,6 +60,7 @@ gains:
 | `ground_scale_px` | How big its pattern is: about a metre of the surface, or one grid cell, in scene pixels | 300 |
 | `ground_tint` | What its colours are multiplied by, the grid's lines included | white |
 | `ground_fade_px` | How far across it reaches before it has faded out | 60000 |
+| `ground_reflection` | How strongly a glossy ground mirrors the scene's items, 0 to 1 (decision 8) | 1 |
 
 Settings saved before these read as their defaults, so an existing environment light
 lays no ground. It is a setting of the environment light, not of the scene, because it
@@ -79,7 +80,7 @@ reflectance and a normal bent by the surface's relief.
 - `grass`: turf in patches of lusher and drier, with fine blades.
 - `sand`: a desert floor in wind ripples over long, low dunes.
 - `water`: open water in swells and chop that move with the media clock, nearly black
-  and glossy, so it is mostly the sky it reflects. Only water moves.
+  and glossy, so it is mostly the sky and the items it reflects. Only water moves.
 - `rock`: bare stone cracked into uneven slabs, weathered in patches.
 - `snow`: soft drifts, with a faint sparkle near the camera.
 - `studio`: an even grey gloss, as a stage's floor.
@@ -102,11 +103,24 @@ with no edge, and one without a backdrop fades into the scene's background.
 
 **6. A still ground is drawn once.** A layer that still holds the same ground, drawn
 through a camera that hasn't moved, with the same lights and unchanged shadow maps and
-sky picture, is not drawn again. Water moves, so it is drawn each frame.
+sky picture, is not drawn again. Water moves, so it is drawn each frame, as is a ground
+that mirrors the scene (decision 8).
 
 **7. Transitions.** A transition between two scenes draws each end's ground through its
 end's camera, as their skies are drawn (ADR-0167): the one it leaves stays whole under
 the one it shows when that has a ground too, and fades out otherwise.
+
+**8. Glossy grounds mirror the scene.** Water, the studio floor and the grid's floor
+mirror the items standing above them, at `ground_reflection`'s strength. Before such a
+ground is drawn, its scene is drawn through its camera mirrored in the ground's plane, as
+the engine draws it for `floor_reflection` (ADR-0151 decision 4): its models cut at the
+plane and lit as they are but unshadowed, its cards with their cameras mirrored. Each
+ground pixel reads that picture at its mirror pixel, moved by how its relief turns the
+reflected ray and spread by its roughness, both less with distance; where an item shows
+there it covers the sky the ground would reflect, through the same Fresnel weight. A
+`floor_reflection` mirroring in the same plane in the same frame reads the same picture
+rather than drawing it again. A `ground_reflection` of 0, or a matte surface, draws no
+mirror. The mirror is drawn each frame the scene is, so a mirroring ground is too.
 
 <a id="consequences"></a>
 ## Consequences
@@ -116,14 +130,19 @@ the one it shows when that has a ground too, and fades out otherwise.
   hide what is below it either: a model sunk into the ground shows its buried part.
   For the same reason the view depth, and so the depth-aware filters (fog, ambient
   occlusion, depth of field and `floor_reflection`), don't see it: it hazes and fades on
-  its own instead of through fog, and water and the studio floor reflect the sky and the
-  scene's lights but not its items. Writing the ground into the view depth, which would
-  let `floor_reflection` mirror the items in it, is left for later.
+  its own instead of through fog, and mirrors the items itself (decision 8) rather than
+  through `floor_reflection`. Writing the ground into the view depth is left for later.
+- A mirroring ground draws its scene a second time each frame, as `floor_reflection`
+  does, with that picture's view depth (which `floor_reflection` reads and the ground
+  doesn't). The mirror is planar, so a ripple moves a reflection only as far as a pattern's
+  height would, not as a true bent ray. A card that shows a nested scene is mirrored with
+  the picture that scene had when the ground was drawn, before this frame's pass.
 - A scene with a ground costs one full-canvas pass while its camera or lights move, and
-  every frame for water: a few dozen noise reads a pixel and the shadow maps' taps.
+  every frame for water or a mirroring ground: a few dozen noise reads a pixel and the shadow maps' taps.
 - A ground that needs shadow maps draws them even where no model is lit by the scene.
 - `ground.rs`'s goldens hold each surface to covering only below the horizon, hiding
   from below and at no opacity, fading and hazing far away, water moving and the rest
-  holding still, being lit and shadowed by a scene light, and a still ground being drawn
-  once; `light`'s tests hold the settings; the engine's hold a ground drawn under a
-  scene's items and none drawn by an environment light without one.
+  holding still, being lit and shadowed by a scene light, a still ground being drawn
+  once, and glossy surfaces alone mirroring the scene; `light`'s tests hold the settings;
+  the engine's hold a ground drawn under a scene's items, none drawn by an environment
+  light without one, and a studio floor reflecting a card standing on it.

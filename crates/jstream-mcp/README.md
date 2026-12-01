@@ -296,8 +296,8 @@ ahead of a vehicle whose sky turns (`warp_aim`, `warp_look_deg`,
 [ADR-0187](../../docs/adr/0187-a-warp-can-travel-straight-ahead.md)) and arrive at a
 picture pinned in its sky after each warp (`sky_pictures`,
 [ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)), a ground
-under it from the same light (`ground_surface` and its height, pattern size, tint and
-distance,
+under it from the same light (`ground_surface` and its height, pattern size, tint,
+distance and how strongly it mirrors the items,
 [ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)), a rig moved as one by a group
 that shares the set's space (`share_space`), and a camera riding with it
 (`scene.set_camera_anchor`, ignored under a follow camera,

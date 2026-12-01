@@ -588,7 +588,8 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `studio` or `grid`) lays a ground under a 3D scene at `ground_height_px` (±1,000,000,
   default 1080), its pattern `ground_scale_px` big (10 to 100,000, default 300), tinted by
   `ground_tint` (default white) and fading out by `ground_fade_px` (1000 to 10,000,000,
-  default 60,000), carried as `ShownEnvironment::ground_plane`, a `ShownGround` with its
+  default 60,000), mirroring the scene's items where it is glossy by `ground_reflection` (0
+  to 1, default 1), carried as `ShownEnvironment::ground_plane`, a `ShownGround` with its
   `GroundSurface` ([ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md);
   settings saved without them read as none). Its frame is one transparent pixel: it
   draws nothing, and `Source::light` hands the engine its settings, which the item that
