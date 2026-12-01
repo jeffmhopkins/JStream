@@ -335,7 +335,11 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   message keeps its key current, and is taken again whole when its key expired or its
   message was refused for room (`StateAssembler::forget`), a new stream ID forgets the sender's keys, every
   second keys not kept current for 3 s go, and a receiver that stops forgets its
-  senders' state. `data.list` and `data.get` (protocol 0.140) answer from `LiveData` on
+  senders' state. A whole `clock` message (the sender's host transport) is also
+  published as that sender's tempo through its `MidiFeed::publish_tempo`, its beat moved
+  back by the playout's lead while it plays, so a DAW with no MIDI clock is the engine's
+  tempo ([ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md)
+  decision 1, `daw_clock`). `data.list` and `data.get` (protocol 0.140) answer from `LiveData` on
   its own lock, outside the collection lock; `profile.get`'s `network` carries the three
   counters. The live sources hold the same `LiveData` in their build `Context`
   (`LiveSources::set_data`), so a `grid` source draws from it, and the same call hands
@@ -395,7 +399,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   default, whole
   messages, one in two pieces sent out of order, reaching the live data and a watch,
   one that isn't JSON counted, a new stream ID forgetting the old keys and a stopped
-  receiver forgetting them all; and through the engine `data.list` empty before the
+  receiver forgetting them all; a `clock` message read as a tempo reading and one that
+  isn't a usable clock refused; and through the engine `data.list` empty before the
   receiver starts, then the sender's key listed and `data.get` reading it.
 - **Snapshot** (`snapshot.rs`, its reflection probes' capture and lookup in
   `snapshot/probes.rs`, see *Snapshots*): the program mix and the video mixes as the render
@@ -1129,7 +1134,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   (which subscribes to it at once), stopped and started again
   (`a_jtunnel_setting_applies_live_with_no_restart`), a sender's state read with
   `data.list` and `data.get`
-  (ADR-0171), a sender's params named after an item's, a camera's and two value
+  (ADR-0171), a sender's `clock` key setting the `tempo.*` values with its time
+  signature's bars (`a_jtunnel_senders_daw_clock_is_the_tempo`, ADR-0304), a sender's params named after an item's, a camera's and two value
   bindings' readers of its `params` key, a disabled one and another sender's naming
   nothing, sent again beside the next keepalive, cleared with an empty list once
   unbound, and none sent to a sender whose state is off
@@ -2856,7 +2862,14 @@ sync (`FilterAssets::heard`), the source it names is fed like a scope source's
 (`audio::retain_scopes`), and each frame the chain runs, the program's `AudioMeter`
 (made with the program, or when it starts to hear, never while a steady frame draws)
 measures it and hands the levels, bands and waveform to the
-program (`VideoFilter::set_audio`). Items' `audio` motion modifiers hear their scopes
+program (`VideoFilter::set_audio`). A shader source that reads the DAW data image
+(`daw = true`, [ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md),
+`daw.rs`) gets a `DawFeed` with its plan: a watch on each of the 32 Mods (the `params`
+key's `values`, any sender, shared by every program that reads them) and the bindable
+inputs' MIDI state. Its `DawReader` (made with the program, or when its feed changes)
+reads them each frame the chain runs, with atomic loads and the note log read into a
+list made with room for all of it, and hands a `ProgramDaw` to the program
+(`VideoFilter::set_daw`). Items' `audio` motion modifiers hear their scopes
 the same way, through the same sync (*Audio-reactive motion* in [Purpose](#purpose)).
 Items' `data` motion modifiers read the engine's `LiveData`, which the live sources'
 `FilterAssets` carry to every plan (`FilterAssets::data`, handed over once as the
@@ -3378,12 +3391,14 @@ numbers and colours linearly, every other value switching halfway, the eased pro
 clamped to `[0, 1]`), which updates the running filters in place. Settings an item's
 motion drives (ADR-0138) are added on top of that blend, or of the plan's settings, in
 the same list (`Shot::drive`), and only on a frame where they add something. Every
-filter also draws on the song's position (`FilterClock::beat`, which a border's speed
+filter also draws on the song (`FilterClock::beat`, which a border's speed
 in beats follows,
-[ADR-0148](../../docs/adr/0148-a-borders-speed-in-beats.md)): `Live::set_midi` hands
+[ADR-0148](../../docs/adr/0148-a-borders-speed-in-beats.md), and its tempo, bar and
+transport, which every shader reads, ADR-0304): `Live::set_midi` hands
 the engine's MIDI inputs to the filter assets, a plan hands them to its shot
-(`tempo::Tempo`), and each mix's frame reads the every-input clock's beat once, at its
-media time and without a lock (`Shot::beat_at`), for every chain it runs, the master
+(`tempo::Tempo`), and each mix's frame reads the every-input tempo (a MIDI clock, or a
+DAW's clock over JTunnel) once, at its
+media time and without a lock (`Shot::song_at`, a `tempo::Song`), for every chain it runs, the master
 and output stages included. A shot planned without them is at beat 0. Goldens in `chain.rs`
 draw a hard-edged `vignette` and compare small text grids of the canvas, as the render
 crate's geometry goldens do: on a cropped item, against the same vignette on its source,
@@ -3975,8 +3990,9 @@ step. `values.set` checks the name and size with the protocol's
 shared checks and the 256-name limit, changes nothing on a refusal, and emits
 `values.changed` only when the value really changed. It is not in the activity or audit
 log, as `live.set` isn't: it carries data and may come many times a second.
-The engine sets the `tempo.*` values itself from the MIDI clock (see *JTunnel receiver* in
-[Contents](#contents-sources)). Filters don't read them: the render thread reads the
+The engine sets the `tempo.*` values itself from the every-input tempo, a MIDI clock or
+a DAW's clock over JTunnel, `tempo.bar` counting the quarter notes of the DAW's time
+signature (ADR-0304; see *JTunnel receiver* in [Contents](#contents-sources)). Filters don't read them: the render thread reads the
 clock's beat itself each frame (ADR-0148, see [Snapshots](#snapshots)). `values.list` reads them by name, and the page feed reads them all (`SharedValues::map`,
 *Page API* under [Snapshots](#snapshots)).
 

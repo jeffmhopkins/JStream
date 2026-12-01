@@ -296,8 +296,13 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   through a `MidiFeed` (`feed(name)`): its own state, the every-input one and the
   bound one, looked up once, and a `jstream-midi` `Tempo` tracker its clock and
   transport messages run, which publishes a `TempoReading` (time, last timing clock,
-  BPM, beat, playing) to its own and the every-input state (`MidiState::tempo`)
-  through a sequence-numbered cell, without a lock. Only a
+  BPM, beat, playing, how far `beat_at` may carry the beat on, `MIDI_REACH` (one
+  clock) for MIDI, and the quarter notes in a bar, `DEFAULT_BAR` (4) for MIDI) to its
+  own and the every-input state (`MidiState::tempo`)
+  through a sequence-numbered cell, without a lock. `MidiFeed::publish_tempo`
+  publishes a reading the input's sender gave another way, a DAW's clock over JTunnel
+  ([ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md)), the same
+  way. Only a
   timing clock (`F8`) counts as a running clock. The every-input state takes one feed's
   clock at a time, until that clock has been silent for `CLOCK_TIMEOUT_MS` (500); a
   lone stop or song position doesn't take it from a clock that runs. `set_clock` gives it the

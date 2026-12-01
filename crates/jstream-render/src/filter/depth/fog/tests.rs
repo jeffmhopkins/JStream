@@ -68,6 +68,7 @@ fn apply(opened: &mut Opened, fog: &mut crate::VideoFilter, input: &Image) -> Sn
             FilterClock {
                 seconds: 0.0,
                 beat: 0.0,
+                ..FilterClock::default()
             },
         )
         .expect("apply_filter");

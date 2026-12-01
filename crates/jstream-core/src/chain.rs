@@ -181,6 +181,9 @@ pub(crate) struct Program {
     /// The scope it hears, for a shader source that hears audio: measured each frame
     /// it draws.
     pub(crate) heard: Option<Heard>,
+    /// What it reads the DAW data image from, for a shader source that reads one
+    /// (ADR-0304): read each frame it draws.
+    pub(crate) daw: Option<crate::daw::DawFeed>,
 }
 
 /// The audio scope a program hears. Two are equal when they are the same scope.
@@ -301,6 +304,12 @@ impl Chain {
                     .heard()
                     .get(source.id())
                     .map(|scope| Heard(Arc::clone(scope))),
+                daw: program.reads_daw().then(|| {
+                    crate::daw::DawFeed::new(
+                        assets.data(),
+                        assets.tempo().map(|tempo| tempo.0.as_ref()),
+                    )
+                }),
             }),
         };
         let mut chain = chain.unwrap_or(Self {
@@ -675,6 +684,9 @@ struct Running {
     /// What measures a program's audio: made with the filter, or when it starts to hear
     /// some, so on a chain or settings change and never while a steady frame draws.
     meter: Option<Box<AudioMeter>>,
+    /// What reads a program's DAW data (ADR-0304): made with the filter, or when its
+    /// feed changes, so on a chain change and never while a steady frame draws.
+    daw: Option<Box<crate::daw::DawReader>>,
     filter: VideoFilter,
     /// The version of the asset whose image `filter` reads, if any.
     reference: Option<u64>,
@@ -1278,7 +1290,7 @@ impl Chains {
         compositor: &mut Compositor,
         cache: &mut ResourceCache<GpuKey>,
         (source, chain): (&ChainOwner, &Chain),
-        (at, beat): (MediaTime, f64),
+        (at, song): (MediaTime, crate::tempo::Song),
     ) {
         let Some(running) = self.running.get_mut(source) else {
             return;
@@ -1337,6 +1349,9 @@ impl Chains {
             {
                 hear(r, heard, at);
             }
+            if let Some(reader) = r.daw.as_mut() {
+                r.filter.set_daw(reader.read(at));
+            }
             // A depth-aware filter reads its scene's view depth drawn this run, and
             // anywhere else has none, so it passes its input through (ADR-0143).
             if r.filter.reads_depth() {
@@ -1360,7 +1375,10 @@ impl Chains {
         }
         let clock = FilterClock {
             seconds: at.as_secs_f64(),
-            beat,
+            beat: song.beat,
+            bpm: song.bpm,
+            bar: song.bar,
+            playing: song.playing,
         };
         let cache = &*cache;
         let mut input = &chain.input;
@@ -1785,6 +1803,7 @@ fn sync(
                     program: f.program.as_ref().map(|p| (p.source.clone(), p.shown)),
                     slots: Vec::new(),
                     meter: meter_for(f),
+                    daw: daw_for(f),
                     filter,
                     reference: None,
                     scene: None,
@@ -1836,6 +1855,7 @@ fn update(
         if running.meter.is_none() {
             running.meter = meter_for(filter);
         }
+        running.daw = daw_for(filter);
         return;
     }
     if let (Some((_, shown)), Some((_, now))) = (&mut running.program, &program)
@@ -1851,6 +1871,25 @@ fn update(
     if running.meter.is_none() {
         running.meter = meter_for(filter);
     }
+    let feed = filter.program.as_ref().and_then(|p| p.daw.as_ref());
+    let stale = match (&running.daw, feed) {
+        (Some(reader), Some(feed)) => !reader.reads(feed),
+        (None, None) => false,
+        _ => true,
+    };
+    if stale {
+        running.daw = daw_for(filter);
+    }
+}
+
+/// A reader of the DAW data `filter` reads, when it is a program that reads some
+/// (ADR-0304).
+fn daw_for(filter: &ChainFilter) -> Option<Box<crate::daw::DawReader>> {
+    filter
+        .program
+        .as_ref()
+        .and_then(|p| p.daw.clone())
+        .map(|feed| Box::new(crate::daw::DawReader::new(feed)))
 }
 
 /// A meter for `filter` when it is a program that hears a scope: its FFT is planned and
@@ -2539,6 +2578,81 @@ mod tests {
         scope.push(48_000, &samples);
         let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
         assert_eq!(pixel, WHITE, "the tone");
+    }
+
+    /// A shader source that reads the DAW data image (ADR-0304) reads the Mods from the
+    /// live data and the notes from the bindable MIDI each frame it draws.
+    #[test]
+    fn a_shader_source_reads_the_daw_data() {
+        use crate::effect_packs::test_pack::{self, Temp};
+        use jstream_midi::{Channel, Message};
+
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let temp = Temp::new("chain-pad");
+        let pad = test_pack::pad(&temp);
+        assert!(pad.reads_daw());
+        let data = jstream_sources::LiveData::new();
+        let midi = Arc::new(jstream_sources::MidiInputs::new());
+        let assets = FilterAssets::new()
+            .with_sources(Arc::new(
+                [(test_pack::PAD_KIND.to_owned(), pad.clone())]
+                    .into_iter()
+                    .collect(),
+            ))
+            .with_data(data.clone())
+            .with_tempo(crate::tempo::Tempo(Arc::clone(&midi)));
+        let mut graph = graph(&[]).with_kinds([pad.descriptor()]);
+        apply(
+            &mut graph,
+            vec![
+                Edit::SourceCreate {
+                    source_id: SourceId::new("pad"),
+                    name: "Pad".into(),
+                    kind: SourceKind::Builtin {
+                        kind: test_pack::PAD_KIND.into(),
+                    },
+                    settings: Settings::default(),
+                    duplicated_from: None,
+                },
+                Edit::ItemAdd {
+                    scene_id: SceneId::new("main"),
+                    item_id: ItemId::new("pad"),
+                    source_id: SourceId::new("pad"),
+                    transform: None,
+                    geometry: None,
+                    opacity: None,
+                    blend: None,
+                },
+            ],
+        );
+        let shot = shot_with(&graph, &assets);
+        assert_eq!(
+            shot,
+            shot_with(&graph, &assets),
+            "the same feed plans the same"
+        );
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
+        assert_eq!(pixel, BLACK, "nothing moving");
+        let mut values = vec![0.0; 32];
+        values[2] = 0.9;
+        let json = serde_json::to_vec(&serde_json::json!({ "values": values })).expect("json");
+        data.put("Bitwig", "params", &json, 0).expect("put");
+        midi.set_bindable(["pads".to_owned()]);
+        let channel = Channel::new(9).expect("a channel");
+        midi.push(
+            "pads",
+            0,
+            &Message::NoteOn {
+                channel,
+                key: 36,
+                velocity: 127,
+            },
+        );
+        let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
+        assert_eq!(pixel, WHITE, "Mod 3 up and the pad struck");
     }
 
     /// Applies `edits` to `graph`.

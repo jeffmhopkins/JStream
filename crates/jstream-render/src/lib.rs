@@ -42,9 +42,10 @@ pub use error::{NO_ADAPTER_HINT, RenderError};
 pub use filter::{
     DepthReflection, DepthShadow, DepthSurface, ExternalFilter, ExternalProgram,
     FIRST_INPUT_BINDING, FilterClock, Lut, LutError, MAX_PROGRAM_BYTES, PRELUDE as FILTER_PRELUDE,
-    PROGRAM_AUDIO_BANDS, PROGRAM_MAX_INPUTS, PROGRAM_MAX_PASSES, PROGRAM_PARAMS_BINDING,
-    PROGRAM_PRELUDE, ProgramAudio, ProgramImage, ProgramInput, ProgramPass,
-    SCREEN_REFLECTIONS_KIND, VideoFilter, ViewDepth, depth_descriptors as depth_filter_descriptors,
+    PROGRAM_AUDIO_BANDS, PROGRAM_DAW_MODS, PROGRAM_DAW_WIDTH, PROGRAM_MAX_INPUTS,
+    PROGRAM_MAX_PASSES, PROGRAM_PARAMS_BINDING, PROGRAM_PRELUDE, ProgramAudio, ProgramDaw,
+    ProgramImage, ProgramInput, ProgramPass, SCREEN_REFLECTIONS_KIND, SONG_WRAP_BEATS, VideoFilter,
+    ViewDepth, depth_descriptors as depth_filter_descriptors,
     descriptors as video_filter_descriptors, lut_image, outset as video_filter_outset,
     reads_depth as video_filter_reads_depth, reads_shadows as video_filter_reads_shadows,
     reads_surface as video_filter_reads_surface, reflection_floor as video_filter_reflection_floor,
