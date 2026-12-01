@@ -2431,8 +2431,8 @@ fn shrink(
                     sum[3] += u32::from(rgba[at + 3]);
                     weights += weight;
                 }
-                for c in 0..3 {
-                    out.push(sum[c].checked_div(weights).unwrap_or(0) as u8);
+                for channel in &sum[..3] {
+                    out.push(channel.checked_div(weights).unwrap_or(0) as u8);
                 }
                 out.push((sum[3] / 4) as u8);
             }
