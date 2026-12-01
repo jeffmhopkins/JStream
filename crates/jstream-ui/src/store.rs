@@ -470,7 +470,7 @@ pub type SourceDepths = HashMap<SourceId, u32>;
 pub type SourceObjects = HashMap<SourceId, Vec<ModelObject>>;
 
 /// The named materials' base-colour textures of each 3D model source that has any, as
-/// `source.sizes` and `source.size_changed` list them (protocol 0.218, ADR-0298). Every
+/// `source.sizes` and `source.size_changed` list them (protocol 0.221, ADR-0300). Every
 /// other source is absent.
 pub type SourceTextures = HashMap<SourceId, Vec<MaterialTexture>>;
 
@@ -944,7 +944,7 @@ pub struct Studio {
     /// listed them: the Sources panel lists them under the model's item.
     pub objects: RwSignal<SourceObjects>,
     /// The named materials' textures of each model source with any, as the engine last
-    /// listed them: the Sources panel lists them under the model's item (ADR-0298).
+    /// listed them: the Sources panel lists them under the model's item (ADR-0300).
     pub textures: RwSignal<SourceTextures>,
     /// Each source that failed to start, or shows its file only in part, as the engine
     /// last reported it: Sources marks its row and the Inspector says why.
@@ -2011,7 +2011,7 @@ mod tests {
         assert_eq!(names, ["hull", "canopy"]);
     }
 
-    /// Protocol 0.218 (ADR-0298): a model with one textured material lists it, and a
+    /// Protocol 0.221 (ADR-0300): a model with one textured material lists it, and a
     /// source with none is left out.
     #[test]
     fn a_model_lists_its_materials_textures() {

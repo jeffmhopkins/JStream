@@ -356,7 +356,7 @@ fn object_row(
     }
 }
 
-/// One named material's base-colour texture of a model item's source (ADR-0298),
+/// One named material's base-colour texture of a model item's source (ADR-0300),
 /// under the model's row. A click opens the scene that layers it: the one the model's
 /// texture slot on that material shows, or, the first time, a new one made with the
 /// file's texture placed in it and put in the model's first free slot. There the
@@ -993,7 +993,7 @@ pub fn Sources() -> impl IntoView {
                 })
                 .collect_view()
         });
-        // A model's named materials' textures, each a layer of its own (ADR-0298).
+        // A model's named materials' textures, each a layer of its own (ADR-0300).
         let textures: Vec<String> = studio.textures.with_untracked(|known| {
             known
                 .get(&source_id)

@@ -1,4 +1,4 @@
-//! A 3D model's textures as layers (ADR-0298): each named material's base-colour
+//! A 3D model's textures as layers (ADR-0300): each named material's base-colour
 //! texture, listed under the model's row in the Sources panel, opens as a scene that
 //! shows it, where filters, layers, animation and shaders change it, and the model's
 //! texture slot shows that scene on the material in its place.
@@ -65,7 +65,7 @@ pub struct LayerIds {
     pub nest: SourceId,
 }
 
-/// The batch that makes `material`'s texture of model `model` a layer (ADR-0298): a new
+/// The batch that makes `material`'s texture of model `model` a layer (ADR-0300): a new
 /// scene named for the model and the material, a `model_texture` source of the model's
 /// file and that material placed over its whole canvas, a source showing the scene, and
 /// that source put in the model's first free texture slot, on the material. `None` when
@@ -192,7 +192,7 @@ mod tests {
         }
     }
 
-    /// ADR-0298 decision 3: the first click makes the texture's scene and puts it in the
+    /// ADR-0300 decision 3: the first click makes the texture's scene and puts it in the
     /// first free slot, on the material; then the slot leads back to that scene, and the
     /// next texture takes the next slot.
     #[test]

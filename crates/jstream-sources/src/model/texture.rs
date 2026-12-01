@@ -1,4 +1,4 @@
-//! The `model_texture` source (ADR-0298): one material's base-colour texture of a glTF
+//! The `model_texture` source (ADR-0300): one material's base-colour texture of a glTF
 //! file, as a picture of its own. Placed in a scene, it takes filters, layers and
 //! animation like any picture, and that scene in a model's texture slot puts the result
 //! back on the model's surfaces.

@@ -5512,8 +5512,8 @@ pub(crate) fn model_objects(objects: &Option<crate::snapshot::Objects>) -> Vec<M
         .collect()
 }
 
-/// A model's materials' textures as `source.sizes` lists them (protocol 0.218,
-/// ADR-0298). Empty for a model with none.
+/// A model's materials' textures as `source.sizes` lists them (protocol 0.221,
+/// ADR-0300). Empty for a model with none.
 pub(crate) fn model_textures(
     objects: &Option<crate::snapshot::Objects>,
 ) -> Vec<jstream_protocol::MaterialTexture> {

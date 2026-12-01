@@ -30,7 +30,7 @@ pub struct Registry {
 
 impl Registry {
     /// The built-in kinds (ADR-0140, docs/adr/0140-source-types-and-decoding-scope-v3.md).
-    /// `backdrop`, `browser`, `chat_message`, `color`, `fog_card`, `image`, `media`, `model_texture` (ADR-0298), `shape`, `text`, `timer`, `waveform`,
+    /// `backdrop`, `browser`, `chat_message`, `color`, `fog_card`, `image`, `media`, `model_texture` (ADR-0300), `shape`, `text`, `timer`, `waveform`,
     /// `spectrum`, `youtube_chat` and the MIDI kinds (`midi_keyboard`, `midi_piano_roll`,
     /// `midi_pads`, `midi_particles`, `midi_beat`, `midi_cc`) produce frames (`browser` and its `youtube_chat`
     /// preset through the injected backend, on the GPU). `display` and `window` say what

@@ -533,7 +533,7 @@ fn a_page_that_does_not_load_reports_why_until_it_loads() {
     );
 }
 
-/// Protocol 0.218 (ADR-0298 decision 2): a model lists its named materials that have a
+/// Protocol 0.221 (ADR-0300 decision 2): a model lists its named materials that have a
 /// base-colour texture, with the texture's size, and leaves out the rest.
 #[test]
 fn a_model_lists_its_named_materials_textures() {

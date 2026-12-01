@@ -223,7 +223,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `FrameQuality`, `probe_frames`, `DEFAULT_PROBE_FRAMES`, `MAX_PROBE_FRAMES` and
   `MAX_PSNR_DB`), with `QueryResult`
   and the `SceneSummary`, `SceneInfo`, `SourceInfo`, `ItemInfo`, `DeviceInfo`,
-  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject` and, since 0.218, `MaterialTexture`) and `ActivityEntry` shapes the reads report
+  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject` and, since 0.221, `MaterialTexture`) and `ActivityEntry` shapes the reads report
   (`activity.rs` holds the last, with `MAX_ACTIVITY_ENTRIES`,
   `MAX_ACTIVITY_SUMMARY_CHARS` and `HOTKEYS_CLIENT_NAME`, the desktop hotkeys' client name
   that Agent activity leaves out). `state.get` carries the `Canvas` and the `Blending` (since 0.101), and
@@ -435,8 +435,8 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.218 because `source.sizes` and `source.size_changed` list a 3D model's
-materials' base-colour textures (`SourceSize::textures`, ADR-0298), so a client can offer each as a
+`PROTOCOL_VERSION` is 0.221 because `source.sizes` and `source.size_changed` list a 3D model's
+materials' base-colour textures (`SourceSize::textures`, ADR-0300), so a client can offer each as a
 layer of its own;
 0.217 because an output that fails says why: `output.state_changed` with
 `failed` and `output.status` while the output stays `failed` carry a `reason`, text from outside
@@ -2595,10 +2595,11 @@ Queries read and never change `rev`. Those that read the collection state carry 
   else its mesh's, and its box as `min` and `max` fractions 0 to 1 of the model's own
   box, x right, y down, z toward the viewer as `depth` is), up to 256 in file order, so
   an editor can list a model's parts and outline one. Omitted when it has none. Since
-  0.218 a 3D model also lists its named materials that have a base-colour texture, as
-  `textures` (`MaterialTexture`: the material's name and the texture's `size`), up to
+  0.221 a 3D model also lists its materials that have a base-colour texture, as
+  `textures` (`MaterialTexture`: the material's name, `material <n>` for one its file
+  leaves unnamed, and the texture's `size`), up to
   256 in file order, so an editor can offer each texture as a layer of its own
-  ([ADR-0298](../../docs/adr/0298-a-models-textures-are-layers-of-their-own.md)).
+  ([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)).
   Omitted when it has none. Since 0.202 a source whose last start failed reports why as `error`, a sentence for a person
   that names the file and says what is wrong with it and what to do: missing, in a
   format its kind doesn't read (a 3D model in FBX, OBJ or Blender's format names that
@@ -3008,7 +3009,7 @@ After `welcome`, the server pushes every event to every client.
   `depth`, as `source.sizes` reports it, since 0.157; `duration_ms`, likewise, since
   0.177: a length becoming known (once a play reaches the end of a file whose container
   didn't say) is a change too, even when the size stays the same; `objects`, as
-  `source.sizes` reports them, since 0.198; `textures`, likewise, since 0.218;
+  `source.sizes` reports them, since 0.198; `textures`, likewise, since 0.221;
   `error` and `warning`, likewise, since
   0.202: a source failing to start, or starting again after a failure, is a change too.
 - `filter.assets_changed {assets}` (since 0.205) says a file a video filter reads

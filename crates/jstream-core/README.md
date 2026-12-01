@@ -1304,7 +1304,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   before or just after the switch that shows the file, also on a file held at its start
   on the upcoming scene, and is `not_found` for a missing source
   (`a_seek_holds_through_the_switch_that_shows_the_file`), and a show's jump into a
-  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a model listing only its named materials that have a base-colour texture, with their sizes (`a_model_lists_its_named_materials_textures`, ADR-0298), and a browser page that didn't load reporting why on the next stats tick, and the error clearing once it loads (`a_page_that_does_not_load_reports_why_until_it_loads`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
+  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a model listing only its named materials that have a base-colour texture, with their sizes (`a_model_lists_its_named_materials_textures`, ADR-0300), and a browser page that didn't load reporting why on the next stats tick, and the error clearing once it loads (`a_page_that_does_not_load_reports_why_until_it_loads`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
   past a budget of 0 and the GPU limit until cleared or deleted
   (`src/tests/warm_scenes.rs`,
   `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`), and so does a scene
@@ -3605,7 +3605,7 @@ there as well (`Objects`, `model_objects`, protocol 0.198): each glTF node's, el
 mesh's, box, which `source.sizes` sends as fractions of the model's whole box, so the
 size and depth beside them scale them, and its named materials' base-colour textures
 with their sizes, which `source.sizes` sends as `textures` (`model_textures`, protocol
-0.218, ADR-0298). The same pass brings the video filters' files
+0.221, ADR-0300). The same pass brings the video filters' files
 up to date (`sync_filter_assets`, protocol 0.205): one `filter.assets_changed` when any
 started or finished loading, failed or is no longer read, and a failed file's load,
 which changes no plan, runs it alone. A

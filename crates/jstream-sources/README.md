@@ -546,7 +546,7 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   longer side 512 px (`NATURAL_SIDE`), which is the size a new item takes, and
   `Source::model` hands the engine the model, which an item draws in the stand-in's
   place (`jstream-core`'s README).
-- `model_texture` ([ADR-0298](../../docs/adr/0298-a-models-textures-are-layers-of-their-own.md)):
+- `model_texture` ([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)):
   `ModelTextureKind` (`model/texture.rs`), one material's base-colour texture of a glTF
   file as a still picture: `file` (as `model`'s) and `material` (the material's name,
   empty for the first with one; a name with none fails the source naming the file). It

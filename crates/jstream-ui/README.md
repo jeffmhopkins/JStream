@@ -164,7 +164,7 @@ Contents ([Design](#design) explains the choices):
   scene changes in studio mode, or the program scene outside it), the `Selection`,
   each source's size (`Sizes`, from `source.sizes` and `source.size_changed`, and a
   3D model's depth, `SourceDepths`, its named objects, `SourceObjects`, and its named
-  materials' textures, `SourceTextures` (ADR-0298), from the same,
+  materials' textures, `SourceTextures` (ADR-0300), from the same,
   and each source that failed to load or loaded in part, `SourceProblems`, from their
   `error` and `warning`; a media file's `duration_ms` isn't
   kept, since nothing in the UI shows it yet;
@@ -567,7 +567,7 @@ Contents ([Design](#design) explains the choices):
   angle within ±180°, `Pose::place` drawing a point of the object as the engine does),
   `pose_of`, `with_pose`, which drops an object at rest, and `edit`, the
   `source.set_settings` that sets one object, all tested natively.
-- **Texture layers** (`texture_layers.rs`, [ADR-0298](../../docs/adr/0298-a-models-textures-are-layers-of-their-own.md)):
+- **Texture layers** (`texture_layers.rs`, [ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)):
   a model's material textures as layers: `layer_scene`, the scene a scene source in
   the model's texture slot on a material shows; `free_slot`, its first texture slot
   that holds no source; and `layer_edits`, the batch that makes a texture's layer scene
@@ -716,7 +716,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   posed box and gizmo (OB-12, ADR-0268). Selecting items drops the pick.
   A 3D model whose file has named materials with a base-colour texture
   (`source.sizes`'s `textures`, `SourceTextures`) lists them under its row too, after
-  its objects (OB-15, ADR-0298). A click opens the scene that layers that texture, the
+  its objects (OB-15, ADR-0300). A click opens the scene that layers that texture, the
   one a scene source in the model's texture slot on that material shows
   (`texture_layers::layer_scene`); the first click makes it in one batch
   (`texture_layers::layer_edits`): a scene with a `model_texture` source of the file's
@@ -857,7 +857,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   source kinds `kind.list` reports, under the prototype's groups, names, icons and
   descriptions (Display capture's says "A whole monitor or screen.", naming no one
   platform's API; the engine's 3D `model`, beyond the prototype, under Media and web
-  with a cube icon, its `model_texture` after it with the image icon (ADR-0298), and
+  with a cube icon, its `model_texture` after it with the image icon (ADR-0300), and
   its `light` and `reflection_probe` after that with the sparkle icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
   capture device, with a phone icon, placed at 1280 × 720),
   plus the kinds of placed sources it didn't report, which can be
