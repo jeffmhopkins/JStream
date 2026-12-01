@@ -1621,15 +1621,29 @@ pub struct SceneOptions {
     /// How many pixels it is drawn with where another scene, a video mix's scene, a
     /// model's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to
     /// 4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and
-    /// it is still placed at the canvas's size, so a resolution of another shape than
-    /// the canvas changes only how many texels each way stand for it. Its own and its
+    /// it is still placed at the canvas's size (or its `size`, since 0.220), so a
+    /// resolution of another shape changes only how many texels each way stand for it. Its own and its
     /// source's video filters work in these pixels, as they do in any other source's.
     /// A 3D scene and the program scene are drawn with the canvas's pixels whatever it
     /// says. Omitted for none, the default: the scene is drawn with as many pixels as it
-    /// is shown with, up to the canvas's (ADR-0249). A keyframe scene is drawn as its
-    /// parent, which decides it, so `scene.set_options` refuses it there.
+    /// is shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it
+    /// has one. A keyframe scene is drawn as its parent, which decides it, so
+    /// `scene.set_options` refuses it there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<PixelSize>,
+    /// Its own size, in canvas pixels (ADR-0306, since 0.220): the box of that size
+    /// centred on the canvas is the picture it is where another scene, a video mix's
+    /// scene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a
+    /// square picture, placed and fitted as any source of that size. Each side from 16 to
+    /// 4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are
+    /// laid out on the canvas as before, and what lies outside the box is not shown where
+    /// it is nested. It is drawn with this many pixels unless `resolution` says otherwise.
+    /// The program scene, a scene a projector or monitor shows by itself, and a 3D scene
+    /// are drawn over the whole canvas whatever it says. Omitted for none, the default:
+    /// the whole canvas. A keyframe scene has its parent's, so `scene.set_options`
+    /// refuses it there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<PixelSize>,
 }
 
 /// The sides a scene's `resolution` may have, in pixels (ADR-0298).
@@ -1644,6 +1658,7 @@ impl Default for SceneOptions {
             share_space: false,
             reflections: false,
             resolution: None,
+            size: None,
         }
     }
 }
@@ -1663,7 +1678,7 @@ impl SceneOptions {
     }
 
     /// The first field that isn't valid, and why: a background that isn't a colour, or
-    /// a resolution with a side outside [`SCENE_RESOLUTION_SIDES`].
+    /// a resolution or size with a side outside [`SCENE_RESOLUTION_SIDES`].
     pub fn problem(&self) -> Option<(&'static str, String)> {
         if let Some(background) = self.background.as_deref()
             && crate::organise::parse_rgba(background).is_none()
@@ -1673,19 +1688,23 @@ impl SceneOptions {
                 "must be a colour as `#rrggbb` or `#rrggbbaa`".into(),
             ));
         }
-        let size = self.resolution?;
-        (!SCENE_RESOLUTION_SIDES.contains(&size.width)
-            || !SCENE_RESOLUTION_SIDES.contains(&size.height))
-        .then(|| {
-            (
-                "resolution",
-                format!(
-                    "each side must be from {} to {} pixels",
-                    SCENE_RESOLUTION_SIDES.start(),
-                    SCENE_RESOLUTION_SIDES.end()
-                ),
-            )
-        })
+        let outside = |size: &PixelSize| {
+            !SCENE_RESOLUTION_SIDES.contains(&size.width)
+                || !SCENE_RESOLUTION_SIDES.contains(&size.height)
+        };
+        [("resolution", self.resolution), ("size", self.size)]
+            .into_iter()
+            .find(|(_, size)| size.as_ref().is_some_and(outside))
+            .map(|(name, _)| {
+                (
+                    name,
+                    format!(
+                        "each side must be from {} to {} pixels",
+                        SCENE_RESOLUTION_SIDES.start(),
+                        SCENE_RESOLUTION_SIDES.end()
+                    ),
+                )
+            })
     }
 }
 

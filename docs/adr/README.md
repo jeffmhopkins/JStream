@@ -298,4 +298,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0295](0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md) | A lone shadowed sun draws a second, sharper map near the camera | accepted | agent |  |
 | [ADR-0296](0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md) | An output's failure reason is a third field marked as remote text by its description | accepted | agent |  |
 | [ADR-0298](0298-a-scene-can-be-drawn-with-pixels-of-its-own.md) | A nested scene can be drawn with pixels of its own | accepted | agent |  |
+| [ADR-0306](0306-a-scene-can-have-a-size-of-its-own.md) | A scene can have a size of its own | accepted | agent |  |
 <!-- @generated end adr-index -->

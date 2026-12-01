@@ -427,14 +427,31 @@ impl Collection {
     }
 
     /// A source's own size in pixels, `(width, height)`: the one `source.sizes` last
-    /// reported in `sizes`, else the canvas for a nested scene, whose own size it is
-    /// (ADR-0022). `None` while the engine knows no size for it: a source that hasn't
-    /// drawn a frame yet, or has no picture.
+    /// reported in `sizes`, else for a nested scene its own `size` (ADR-0306) or the
+    /// canvas (ADR-0022). `None` while the engine knows no size for it: a source that
+    /// hasn't drawn a frame yet, or has no picture.
     pub fn source_size(&self, sizes: &Sizes, source_id: &SourceId) -> Option<(u32, u32)> {
         sizes.get(source_id).copied().or_else(|| {
-            matches!(self.source(source_id)?.kind, SourceKind::Scene { .. })
-                .then_some((self.canvas.width, self.canvas.height))
+            let SourceKind::Scene { scene_id } = &self.source(source_id)?.kind else {
+                return None;
+            };
+            Some(self.scene_size(scene_id))
         })
+    }
+
+    /// The size of the picture scene `scene_id` is where it is nested (ADR-0306): its own
+    /// `size` (a keyframe scene's parent's), else the canvas.
+    pub fn scene_size(&self, scene_id: &SceneId) -> (u32, u32) {
+        let scene = self.scene(scene_id);
+        let decides = match scene.and_then(|s| s.variant_of.as_ref()) {
+            Some(_) => self.parent_of(scene_id),
+            None => scene,
+        };
+        decides
+            .and_then(|s| s.options.size)
+            .map_or((self.canvas.width, self.canvas.height), |size| {
+                (size.width, size.height)
+            })
     }
 
     /// Whether any scene, folder, source, item or output uses this ID. The engine rejects a
@@ -2010,6 +2027,27 @@ mod tests {
             c.source_size(&sizes, &SourceId::new("nest")),
             Some((c.canvas.width, c.canvas.height)),
             "a nested scene is the canvas's size"
+        );
+        // Unless it has a size of its own (ADR-0306).
+        let mut sized = c.clone();
+        let nested = sized
+            .source(&SourceId::new("nest"))
+            .and_then(|source| match &source.kind {
+                SourceKind::Scene { scene_id } => Some(scene_id.clone()),
+                _ => None,
+            })
+            .expect("nest shows a scene");
+        for scene in &mut sized.scenes {
+            if scene.scene_id == nested {
+                scene.options.size = Some(jstream_control::protocol::PixelSize {
+                    width: 512,
+                    height: 256,
+                });
+            }
+        }
+        assert_eq!(
+            sized.source_size(&sizes, &SourceId::new("nest")),
+            Some((512, 256))
         );
     }
 

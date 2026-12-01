@@ -2487,7 +2487,12 @@ its items scaled onto it the same way, unless it is 3D, draws a view depth, refl
 surface buffer or shadow maps, or places a layer drawn in the canvas's pixels; it is
 never drawn straight into the scene that places it nor passed through as its one
 picture (`Shot::resolutions`, `snapshot::pinned`;
-[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)).
+[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)). One with a
+`size` of its own is pinned the same way, with that many pixels unless its resolution
+says otherwise, and its layer stands for the box of that size centred on the canvas:
+`layout_of` gives the box and its top-left, which `scale_items` moves the items by
+before scaling them (`Shot::sizes`;
+[ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)).
 Such a scene that only shows one capture, or one picture over no background, covering
 its canvas this frame (to a hundredth of a pixel, unturned or turned a half turn) has
 no layer at all: its key holds that picture's image, placed at the canvas's size
