@@ -114,7 +114,10 @@ adds, which makes soft glows and veils brighter.
    **Microphone** and a **Desktop audio** source on your system's default devices, which
    you can repoint, mute or delete in the **Mixer** and **Sources**), JTunnel audio (a DAW
    sending over JTunnel), a media file, an image, a 3D model (a glTF
-   or GLB file, or a built-in shape such as a cube), a browser page,
+   or GLB file, or a built-in shape such as a cube), a 3D model texture (one of a model
+   file's own textures, as a picture; a model's textures are also listed under its row
+   in **Sources**, where a click opens one as a scene to filter and layer, which the
+   model then shows), a browser page,
    text (it starts bold with a soft shadow), a colour, a backdrop (a painted studio
    backdrop, generated), a fog card (a wisp of fog to place in a 3D scene), a shape
    (a plate, pill or circle, with an optional gradient),

@@ -77,6 +77,10 @@ pub enum Event {
         /// them (since 0.198): a model loaded with others is a size change too.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         objects: Vec<crate::ModelObject>,
+        /// Its materials' textures, as
+        /// [`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.217).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        textures: Vec<crate::MaterialTexture>,
         /// Why it shows nothing, as [`SourceSize::error`](crate::SourceSize::error)
         /// reports it (since 0.202): a source failing to start is a change too.
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1904,6 +1904,7 @@ impl State {
                         depth: None,
                         duration_ms: None,
                         objects: Vec::new(),
+                        textures: Vec::new(),
                         error: self.load_errors.get(source_id).cloned(),
                         warning: None,
                     })

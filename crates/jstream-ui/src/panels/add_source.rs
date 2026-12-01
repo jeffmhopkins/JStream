@@ -186,6 +186,13 @@ fn known(kind: &str) -> Option<Known> {
             MediaAndWeb,
             Some((512.0, 512.0)),
         ),
+        "model_texture" => (
+            "3D model texture",
+            "One material's texture of a glTF or GLB model, as a picture to filter and layer.",
+            "image",
+            MediaAndWeb,
+            Some((512.0, 512.0)),
+        ),
         "light" => (
             "Light",
             "A point, spot, directional or ambient light for 3D models lit by their scene.",
@@ -268,7 +275,7 @@ fn known(kind: &str) -> Option<Known> {
 }
 
 /// The prototype's order of the kinds it knows.
-const ORDER: [&str; 22] = [
+const ORDER: [&str; 23] = [
     "display",
     "window",
     "webcam",
@@ -280,6 +287,7 @@ const ORDER: [&str; 22] = [
     "media",
     "image",
     "model",
+    "model_texture",
     "light",
     "reflection_probe",
     "browser",

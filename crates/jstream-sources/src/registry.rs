@@ -12,7 +12,7 @@ use crate::image::ImageKind;
 use crate::light::LightKind;
 use crate::media::MediaKind;
 use crate::midi::{BeatKind, CcKind, KeyboardKind, PadsKind, ParticlesKind, PianoRollKind};
-use crate::model::ModelKind;
+use crate::model::{ModelKind, ModelTextureKind};
 use crate::probe::ProbeKind;
 use crate::scope::{SpectrumKind, WaveformKind};
 use crate::shape::ShapeKind;
@@ -30,7 +30,7 @@ pub struct Registry {
 
 impl Registry {
     /// The built-in kinds (ADR-0140, docs/adr/0140-source-types-and-decoding-scope-v3.md).
-    /// `backdrop`, `browser`, `chat_message`, `color`, `fog_card`, `image`, `media`, `shape`, `text`, `timer`, `waveform`,
+    /// `backdrop`, `browser`, `chat_message`, `color`, `fog_card`, `image`, `media`, `model_texture` (ADR-0298), `shape`, `text`, `timer`, `waveform`,
     /// `spectrum`, `youtube_chat` and the MIDI kinds (`midi_keyboard`, `midi_piano_roll`,
     /// `midi_pads`, `midi_particles`, `midi_beat`, `midi_cc`) produce frames (`browser` and its `youtube_chat`
     /// preset through the injected backend, on the GPU). `display` and `window` say what
@@ -62,6 +62,7 @@ impl Registry {
         add(Box::new(BeatKind::new()));
         add(Box::new(CcKind::new()));
         add(Box::<ModelKind>::default());
+        add(Box::new(ModelTextureKind::new()));
         add(Box::new(ProbeKind::new()));
         add(Box::new(ShapeKind::new()));
         add(Box::new(TextKind::new()));

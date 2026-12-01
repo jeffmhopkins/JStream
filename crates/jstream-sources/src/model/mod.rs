@@ -9,6 +9,9 @@
 //! the picture itself is [`Source::model`].
 
 mod gltf;
+mod texture;
+
+pub(crate) use texture::ModelTextureKind;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -757,6 +760,20 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
     let Some((root, path)) = source::asset(settings, "file")? else {
         return Ok((None, Vec::new()));
     };
+    let side = texture_side(settings)?;
+    let (model, ignored) = load_file(root, &path, side, ctx)?;
+    Ok((Some(Base::File(model)), ignored))
+}
+
+/// Reads and builds the glTF file at `path` under `root`, its textures at most `side`
+/// texels a side, with what of it isn't drawn: blocks on I/O, decoding and checking.
+fn load_file(
+    root: AssetRoot,
+    path: &str,
+    side: u32,
+    ctx: &Context,
+) -> Result<(Model, Vec<String>), SourceError> {
+    let path = path.to_owned();
     // A model file may be as large as the memory a model may take, when that is more
     // than any other asset's.
     let model_limits = ctx.limits.model;
@@ -769,7 +786,7 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
         errors: Mutex::new(Vec::new()),
     };
     let limits = jstream_media::model::ModelLimits {
-        texture_side: texture_side(settings)?.min(model_limits.texture_side),
+        texture_side: side.min(model_limits.texture_side),
         ..model_limits
     };
     let loaded = gltf::load_within(&bytes, &mut files, limits);
@@ -816,7 +833,7 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
     if !ignored.is_empty() {
         tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
     }
-    Ok((Some(Base::File(model)), ignored))
+    Ok((model, ignored))
 }
 
 /// The files a `.gltf` names, read beside it under the same asset root.

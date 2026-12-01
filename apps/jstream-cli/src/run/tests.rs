@@ -1871,6 +1871,7 @@ fn source_sizes_prints_a_failed_load() {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: error.map(str::to_owned),
         warning: warning.map(str::to_owned),
     };

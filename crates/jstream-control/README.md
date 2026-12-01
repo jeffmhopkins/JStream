@@ -466,7 +466,7 @@ in-memory stand-in for the stream-key store, and follows the protocol's rules fo
   sends `cast.devices_changed`, and a cast output's start plays nothing;
 - `font.list`, answered with `MOCK_FONTS`, two made-up fonts of one family ("Mock Sans"
   Bold and Regular) whose files don't exist;
-- `source.sizes`, answered with every source and no size, depth or `duration_ms`,
+- `source.sizes`, answered with every source and no size, depth, `duration_ms`, objects or textures,
   since the mock makes no frames and plays no files, so it never sends
   `source.size_changed`; a source `MockEngine::with_load_error` names reports that
   `error`, so a client's handling of a failed load can be tested;

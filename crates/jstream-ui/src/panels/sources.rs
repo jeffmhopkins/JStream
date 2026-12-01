@@ -40,6 +40,7 @@ use crate::panels::tree::{
     Filter, Reorder, SearchBar, Side, Star, Tool, ToolBar, dropped_at, indent,
 };
 use crate::store::{Collection, SourceProblem, Studio, apply, plan_delete, plan_summary};
+use crate::texture_layers;
 use jstream_control::protocol::{
     BusInfo, DeleteTarget, Edit, FilterId, FilterInfo, ItemId, LabelId, Reference, SceneId,
     SceneInfo, SceneRole, SourceId, SourceInfo, SourceKind,
@@ -355,6 +356,96 @@ fn object_row(
     }
 }
 
+/// One named material's base-colour texture of a model item's source (ADR-0298),
+/// under the model's row. A click opens the scene that layers it: the one the model's
+/// texture slot on that material shows, or, the first time, a new one made with the
+/// file's texture placed in it and put in the model's first free slot. There the
+/// texture takes filters, layers, animation and shaders like any picture, and the model
+/// shows the result live.
+fn texture_row(
+    studio: Studio,
+    session: SessionContext,
+    (model, material): (SourceId, String),
+    depth: usize,
+) -> impl IntoView {
+    let layered = {
+        let (model, material) = (model.clone(), material.clone());
+        Memo::new(move |_| {
+            studio.collection.with(|c| {
+                c.as_ref()
+                    .and_then(|c| texture_layers::layer_scene(c, &model, &material))
+            })
+        })
+    };
+    let can_layer = {
+        let model = model.clone();
+        Memo::new(move |_| {
+            studio.collection.with(|c| {
+                c.as_ref().is_some_and(|c| {
+                    texture_layers::free_slot(c, &model).is_some()
+                        && c.source(&model)
+                            .and_then(|s| s.settings.get("file"))
+                            .is_some_and(|f| !f.is_null())
+                })
+            })
+        })
+    };
+    let title = {
+        let material = material.clone();
+        move || {
+            if layered.with(Option::is_some) {
+                format!("Texture of “{material}”: open the scene that layers it")
+            } else if can_layer.get() {
+                format!(
+                    "Texture of “{material}”: open it as a scene of its own, to add filters, \
+                     layers or a shader that the model shows"
+                )
+            } else {
+                format!("Texture of “{material}”: every texture slot of this model is in use")
+            }
+        }
+    };
+    let disabled = move || layered.with(Option::is_none) && !can_layer.get();
+    let label = material.clone();
+    let open_layer = move |_| {
+        if let Some(scene) = layered.get_untracked() {
+            studio.select_scene(scene);
+            return;
+        }
+        let Some(s) = session.get() else { return };
+        let ids = texture_layers::LayerIds {
+            scene: SceneId::new(studio.fresh_id(&s, "scene")),
+            texture: SourceId::new(studio.fresh_id(&s, "source")),
+            item: ItemId::new(studio.fresh_id(&s, "item")),
+            nest: SourceId::new(studio.fresh_id(&s, "source")),
+        };
+        let (scene, item) = (ids.scene.clone(), ids.item.clone());
+        let edits = studio.collection.with_untracked(|c| {
+            c.as_ref()
+                .and_then(|c| texture_layers::layer_edits(c, &model, &material, ids))
+        });
+        if let Some(edits) = edits {
+            studio.apply(&s, edits);
+            studio.select_scene(scene);
+            studio.select_item(Some(item));
+        }
+    };
+    view! {
+        <li class="row tree-row texture-row" style:padding-left=indent(depth)>
+            <span class="tree-caret"></span>
+            <button class="row-main" title=title disabled=disabled on:click=open_layer>
+                <Icon name="image" size=15 />
+                <span class="tree-label">{label}</span>
+                {move || layered.with(Option::is_some).then(|| view! {
+                    <span class="ref-badge fx" aria-label="Layered">
+                        <Icon name="layers" size=12 />
+                    </span>
+                })}
+            </button>
+        </li>
+    }
+}
+
 /// The sources list.
 #[component]
 pub fn Sources() -> impl IntoView {
@@ -463,6 +554,7 @@ pub fn Sources() -> impl IntoView {
             |name: &str, favourite: bool, labels: &[LabelId]| filter.shows(name, favourite, labels);
         // A model's objects arriving gives its row a caret.
         studio.objects.track();
+        studio.textures.track();
         expanded.with(|open| {
             studio.collection.with(|c| {
                 c.as_ref()
@@ -901,29 +993,51 @@ pub fn Sources() -> impl IntoView {
                 })
                 .collect_view()
         });
-        let caret = (nests.is_some() || !refs.is_empty() || !objects.is_empty()).then(|| {
-            let id = item_id.clone();
-            let label = format!("{} {name}", if open { "Collapse" } else { "Expand" });
-            let toggle = move |_| {
-                expanded.update(|open| {
-                    if !open.remove(&id) {
-                        open.insert(id.clone());
+        // A model's named materials' textures, each a layer of its own (ADR-0298).
+        let textures: Vec<String> = studio.textures.with_untracked(|known| {
+            known
+                .get(&source_id)
+                .map(|textures| textures.iter().map(|t| t.material.clone()).collect())
+                .unwrap_or_default()
+        });
+        let texture_rows = open.then(|| {
+            textures
+                .iter()
+                .map(|material| {
+                    texture_row(
+                        studio,
+                        session,
+                        (source_id.clone(), material.clone()),
+                        depth + 1,
+                    )
+                })
+                .collect_view()
+        });
+        let caret =
+            (nests.is_some() || !refs.is_empty() || !objects.is_empty() || !textures.is_empty())
+                .then(|| {
+                    let id = item_id.clone();
+                    let label = format!("{} {name}", if open { "Collapse" } else { "Expand" });
+                    let toggle = move |_| {
+                        expanded.update(|open| {
+                            if !open.remove(&id) {
+                                open.insert(id.clone());
+                            }
+                        });
+                    };
+                    view! {
+                        <button
+                            type="button"
+                            class="tree-caret"
+                            aria-label=label
+                            aria-expanded=open.to_string()
+                            disabled=kept
+                            on:click=toggle
+                        >
+                            {if open { "▾" } else { "▸" }}
+                        </button>
                     }
                 });
-            };
-            view! {
-                <button
-                    type="button"
-                    class="tree-caret"
-                    aria-label=label
-                    aria-expanded=open.to_string()
-                    disabled=kept
-                    on:click=toggle
-                >
-                    {if open { "▾" } else { "▸" }}
-                </button>
-            }
-        });
         view! {
             <li
                 class="row tree-row"
@@ -999,6 +1113,7 @@ pub fn Sources() -> impl IntoView {
             })}
             {open.then(|| refs.into_iter().map(|r| ref_row(studio, r, depth + 1)).collect_view())}
             {object_rows}
+            {texture_rows}
         }
     };
 

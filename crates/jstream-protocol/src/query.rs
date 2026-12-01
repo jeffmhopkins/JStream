@@ -1355,6 +1355,12 @@ pub struct SourceSize {
     /// Omitted for every other source, a model with no names, and while `size` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ModelObject>,
+    /// The base-colour textures of a 3D model's named materials, in the order its file
+    /// lists the materials (since 0.217, ADR-0298): each picture a texture slot can
+    /// replace, which a `model_texture` source shows on its own. At most 256. Omitted for
+    /// every other source, a model with none, and while `size` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub textures: Vec<MaterialTexture>,
     /// Why it shows nothing, for a source whose last start failed (since 0.202): its
     /// file is missing, in a format its kind doesn't read, corrupt, or past a limit,
     /// said for a person to read, naming the file. A source that fails shows nothing
@@ -1410,6 +1416,16 @@ pub struct ModelObject {
     pub min: [f32; 3],
     /// The largest x, y and z of its box, in the same terms.
     pub max: [f32; 3],
+}
+
+/// The base-colour texture of one named material of a 3D model, in a [`SourceSize`]
+/// (since 0.217, ADR-0298).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MaterialTexture {
+    /// The material's name in the model's file: what a texture slot's `on` names.
+    pub material: String,
+    /// The texture's size, as the model loaded it.
+    pub size: PixelSize,
 }
 
 /// One scene in a `scene.list` result.

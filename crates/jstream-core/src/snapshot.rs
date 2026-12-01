@@ -181,16 +181,40 @@ fn model_key(model: Option<&ShownModel>) -> Option<(u64, Lighting, bool, Option<
 /// bounds front to back, at the scale its width and height are (ADR-0107 decision 8). A
 /// model with no width or height but some depth takes the extent's larger side.
 /// A model's whole box and its named objects in the model's space, as `source.sizes`
-/// lists them (protocol 0.198).
+/// lists them (protocol 0.198), with its named materials' base-colour textures
+/// (protocol 0.217, ADR-0298).
 pub(crate) type Objects = (
     jstream_media::model::Bounds,
     Arc<[jstream_media::model::Object]>,
+    Arc<[jstream_protocol::MaterialTexture]>,
 );
 
-/// `shown`'s [`Objects`], `None` when its model names none.
+/// The most materials' textures `source.sizes` lists for one model.
+const MAX_LISTED_TEXTURES: usize = 256;
+
+/// `shown`'s [`Objects`], `None` when its model names no object and no material with a
+/// base-colour texture.
 pub(crate) fn model_objects(shown: &ShownModel) -> Option<Objects> {
-    let objects = shown.model.objects();
-    (!objects.is_empty()).then(|| (shown.model.bounds(), Arc::clone(objects)))
+    let model = &shown.model;
+    let objects = model.objects();
+    let textures: Arc<[jstream_protocol::MaterialTexture]> = model
+        .materials()
+        .iter()
+        .filter(|material| !material.name.is_empty())
+        .filter_map(|material| {
+            let texture = model.textures().get(material.base_color_texture?.texture)?;
+            Some(jstream_protocol::MaterialTexture {
+                material: material.name.clone(),
+                size: jstream_protocol::PixelSize {
+                    width: texture.width(),
+                    height: texture.height(),
+                },
+            })
+        })
+        .take(MAX_LISTED_TEXTURES)
+        .collect();
+    (!objects.is_empty() || !textures.is_empty())
+        .then(|| (model.bounds(), Arc::clone(objects), textures))
 }
 
 pub(crate) fn model_depth(shown: &ShownModel, extent: [u32; 2]) -> u32 {

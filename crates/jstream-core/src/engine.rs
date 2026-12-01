@@ -5455,7 +5455,7 @@ type Known = (FrameSize, Option<u32>, Option<crate::snapshot::Objects>);
 /// the model's whole box, which the size and depth beside it scale. Empty for a model
 /// with none.
 pub(crate) fn model_objects(objects: &Option<crate::snapshot::Objects>) -> Vec<ModelObject> {
-    let Some((whole, objects)) = objects else {
+    let Some((whole, objects, _)) = objects else {
         return Vec::new();
     };
     let at = |value: f32, axis: usize| {
@@ -5474,6 +5474,17 @@ pub(crate) fn model_objects(objects: &Option<crate::snapshot::Objects>) -> Vec<M
             max: [0, 1, 2].map(|axis| at(object.bounds.max[axis], axis)),
         })
         .collect()
+}
+
+/// A model's materials' textures as `source.sizes` lists them (protocol 0.217,
+/// ADR-0298). Empty for a model with none.
+pub(crate) fn model_textures(
+    objects: &Option<crate::snapshot::Objects>,
+) -> Vec<jstream_protocol::MaterialTexture> {
+    objects
+        .as_ref()
+        .map(|(_, _, textures)| textures.to_vec())
+        .unwrap_or_default()
 }
 
 /// A frame size as the protocol reports it.
@@ -7685,6 +7696,9 @@ impl State {
                                 objects: known
                                     .map(|(_, _, objects)| model_objects(objects))
                                     .unwrap_or_default(),
+                                textures: known
+                                    .map(|(_, _, objects)| model_textures(objects))
+                                    .unwrap_or_default(),
                                 error: problem.and_then(|p| p.error.clone()),
                                 warning: problem.and_then(|p| p.warning.clone()),
                             }
@@ -8283,6 +8297,9 @@ impl State {
                     duration_ms,
                     objects: known
                         .map(|(_, _, objects)| model_objects(objects))
+                        .unwrap_or_default(),
+                    textures: known
+                        .map(|(_, _, objects)| model_textures(objects))
                         .unwrap_or_default(),
                     error: problem.error.clone(),
                     warning: problem.warning.clone(),
