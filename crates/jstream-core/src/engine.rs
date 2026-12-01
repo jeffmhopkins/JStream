@@ -4624,6 +4624,16 @@ impl Engine {
         go
     }
 
+    /// The scenes a settings patch skipped that the stats tick at `now` marks
+    /// ([`State::mark_settings_due`]), taken as [`Self::take_primes`] takes them.
+    #[cfg(test)]
+    pub(crate) fn take_settings_due(&self, now: Instant) -> Vec<SceneId> {
+        let mut state = lock(&self.shared.state);
+        state.mark_settings_due(now);
+        let (shots, _) = state.take_primes();
+        shots.into_iter().map(|(scene_id, _)| scene_id).collect()
+    }
+
     /// The scenes a call would prime now ([`State::take_primes`]), taken.
     #[cfg(test)]
     pub(crate) fn take_primes(&self) -> Vec<SceneId> {
@@ -4643,7 +4653,7 @@ pub(crate) static SHEET_STALL_MS: std::sync::atomic::AtomicU64 =
 
 /// How often a settings patch marks one scene for priming
 /// ([`State::prime_scenes_showing`]).
-const SETTINGS_PRIME_EVERY: Duration = Duration::from_secs(1);
+pub(crate) const SETTINGS_PRIME_EVERY: Duration = Duration::from_secs(1);
 
 /// Why a `studio.set_rendering` change is refused (`invalid_argument`), if it is.
 fn rendering_refusal(change: &jstream_protocol::RenderFeaturesChange) -> Option<ProtocolError> {
@@ -5363,6 +5373,32 @@ fn emit_sampled(shared: &Shared, ledger: &Mutex<DropLedger>) {
     for waker in wake {
         waker.wake();
     }
+    prime_settings_due(shared, Instant::now());
+}
+
+/// Primes the scenes a settings patch skipped whose second is up
+/// ([`State::mark_settings_due`]), with the collection lock released, as a call's primes
+/// are. Without a context to share they wait in [`State::to_prime`] for a call that has
+/// one.
+fn prime_settings_due(shared: &Shared, now: Instant) {
+    let lends = shared.gpu.lends();
+    let mut wake = Vec::new();
+    let primes = {
+        let mut state = lock(&shared.state);
+        if !state.mark_settings_due(now) || !lends {
+            return;
+        }
+        let primes = state.take_primes();
+        // A warm scene it touched waits for a prime of its own (ADR-0288).
+        state.sync_warm(&mut wake);
+        primes
+    };
+    wake_all(wake);
+    let (primes, at) = primes;
+    for (scene_id, shot) in primes {
+        shared.snapshots.prime_scene(shot, at, Some(scene_id));
+    }
+    flush_warm(shared);
 }
 
 /// The idle heartbeat ([`Engine::start_stats_heartbeat`]): about once a second, a
@@ -5861,6 +5897,10 @@ struct State {
     /// no more, so a slider dragged or a control stored every few hundred milliseconds
     /// draws the scene about once a second, not once a patch.
     settings_primed: BTreeMap<SceneId, Instant>,
+    /// Scenes a settings patch left unmarked since [`Self::settings_primed`] last marked
+    /// them, so a drag's last value is drawn too: each is marked once its second is up
+    /// ([`Self::mark_settings_due`], on the stats tick), unless a mark meanwhile drew it.
+    settings_due: BTreeSet<SceneId>,
     /// While a timeline's cue runs, its exact time on the animation clock, which a
     /// transition, a fire or a `source.restart` it starts takes as its start
     /// (ADR-0099 decision 4).
@@ -6241,8 +6281,9 @@ impl State {
     /// whose settings or filters changed, the scene that owns a scene, item or keyframe
     /// chain, and none for another owner's (the master's, an output's), which no scene
     /// draws. A settings patch (`source.set_settings`, `filter.set_settings`) marks a
-    /// scene at most once every [`SETTINGS_PRIME_EVERY`]; a filter added, removed,
-    /// turned on or off or moved always marks it.
+    /// scene at most once every [`SETTINGS_PRIME_EVERY`], and one it skips is marked
+    /// once that time is up ([`Self::mark_settings_due`]), so the last value of a drag
+    /// is drawn too; a filter added, removed, turned on or off or moved always marks it.
     fn prime_scenes_showing(&mut self, edits: &[Edit]) {
         // Per kind of edit: the sources, items and scenes it touched.
         let mut touched: [(
@@ -6298,16 +6339,41 @@ impl State {
                         .get(&scene_id)
                         .is_some_and(|at| now.duration_since(*at) < SETTINGS_PRIME_EVERY)
                     {
+                        self.settings_due.insert(scene_id);
                         continue;
                     }
                     self.settings_primed.insert(scene_id.clone(), now);
                 }
+                // This prime draws the latest settings: nothing is left to follow.
+                self.settings_due.remove(&scene_id);
                 self.to_prime.insert(scene_id);
             }
         }
         // Scenes gone, or primed long ago, are forgotten.
         self.settings_primed
             .retain(|_, at| now.duration_since(*at) < SETTINGS_PRIME_EVERY);
+    }
+
+    /// Marks for priming the scenes a settings patch skipped ([`Self::settings_due`])
+    /// whose [`SETTINGS_PRIME_EVERY`] is up at `now`, as a patch then would have.
+    /// Returns whether it marked any.
+    fn mark_settings_due(&mut self, now: Instant) -> bool {
+        let due: Vec<SceneId> = self
+            .settings_due
+            .iter()
+            .filter(|scene_id| {
+                self.settings_primed
+                    .get(*scene_id)
+                    .is_none_or(|at| now.saturating_duration_since(*at) >= SETTINGS_PRIME_EVERY)
+            })
+            .cloned()
+            .collect();
+        for scene_id in &due {
+            self.settings_due.remove(scene_id);
+            self.settings_primed.insert(scene_id.clone(), now);
+            self.to_prime.insert(scene_id.clone());
+        }
+        !due.is_empty()
     }
 
     fn changed(
