@@ -3310,14 +3310,18 @@ has a chain, a transition shows it as one picture.
 
 A shadow map is drawn again only when it would show something else. `Chains::shadow_maps` keeps,
 for each scene, what its maps were last drawn of (`KeptShadows`): every card a view depth
-draws, by its picture's `jstream_render::Seen`, placement, crop and opacity, and every
+draws, by what its picture covers (`jstream_render::Outline`: which picture, its sizes and,
+unless the picture is opaque, its texels' generation), placement, crop and opacity, and every
 casting model `depth_models` lists, by its upload (`SeenModel`), where its item places
 it and its pose; and for each map the light's view it was drawn through and what its
 layer held after the draw. A map whose casters, light view and layer all match is left
 as it is, so a scene whose lights and casters hold still pays for its shadow maps once,
-not once a frame; a card showing a new frame, a moved item, a clip's next pose, a moved
+not once a frame; a card showing a new frame with alpha, a moved item, a clip's next pose, a moved
 light or a layer the cache made again draws it
-(`a_shadow_map_is_drawn_again_only_when_what_casts_changes`). A card whose picture is a
+(`a_shadow_map_is_drawn_again_only_when_what_casts_changes`). An opaque picture (a
+capture, a CPU video frame) casts its whole rectangle whatever it shows, so a live card
+showing one keeps the maps while it only shows new frames
+(`a_live_opaque_card_keeps_the_shadow_maps`, #1988). A card whose picture is a
 filter chain's output changes every time the filter runs, since the compositor counts each
 run as a change of that layer, so its map is drawn every frame, of the picture the filter
 drew the frame before, as it was before maps were kept: the maps are drawn before that

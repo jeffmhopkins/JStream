@@ -1342,6 +1342,9 @@ pub(crate) struct ModelRuntime {
     sampler: wgpu::Sampler,
     /// The sampler of a material's normal, surface, occlusion and emissive maps.
     detail_sampler: wgpu::Sampler,
+    /// The sampler a shadow map's taps are gathered with: nearest, clamped and without
+    /// anisotropy, so a gather returns the four texels a texel-by-texel read would.
+    shadow_sampler: wgpu::Sampler,
     /// The frame uniforms, [`FRAME_SLOTS`] of them, each `frame_stride` bytes apart.
     frame: wgpu::Buffer,
     frame_stride: u64,
@@ -1411,6 +1414,12 @@ impl ModelRuntime {
                     count: None,
                 },
                 texture_entry(5),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                    count: None,
+                },
             ],
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1612,6 +1621,10 @@ impl ModelRuntime {
             anisotropy_clamp: DETAIL_ANISOTROPY,
             ..Default::default()
         });
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("jstream-render-model-shadow-sampler"),
+            ..Default::default()
+        });
         let frame_stride = FRAME_BYTES.next_multiple_of(u64::from(
             device.limits().min_uniform_buffer_offset_alignment,
         ));
@@ -1652,7 +1665,7 @@ impl ModelRuntime {
         let frame_bind = frame_bind_group(
             device,
             &frame_layout,
-            (&frame, &sampler),
+            (&frame, &sampler, &shadow_sampler),
             [&white, &white, &white, &white],
         );
         Self {
@@ -1683,6 +1696,7 @@ impl ModelRuntime {
             surface_depth: None,
             sampler,
             detail_sampler,
+            shadow_sampler,
             frame,
             frame_bind,
             white,
@@ -2124,7 +2138,7 @@ impl ModelRuntime {
         let bind = frame_bind_group(
             &gpu.device,
             &self.frame_layout,
-            (&self.frame, &self.sampler),
+            (&self.frame, &self.sampler, &self.shadow_sampler),
             [view(0), view(1), view(2), view(3)],
         );
         self.shadow_bind = Some((textures, bind.clone(), self.now));
@@ -4833,11 +4847,11 @@ impl SceneLighting {
 }
 
 /// The frame bind group over `frame`, the two shadow maps' views, the environment
-/// picture's, `sampler` and the reflection probe's picture's.
+/// picture's, `sampler`, the reflection probe's picture's and `shadow_sampler`.
 fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    (frame, sampler): (&wgpu::Buffer, &wgpu::Sampler),
+    (frame, sampler, shadow_sampler): (&wgpu::Buffer, &wgpu::Sampler, &wgpu::Sampler),
     textures: [&wgpu::TextureView; FRAME_TEXTURES],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -4871,6 +4885,10 @@ fn frame_bind_group(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: wgpu::BindingResource::TextureView(textures[3]),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::Sampler(shadow_sampler),
             },
         ],
     })
