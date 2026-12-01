@@ -11030,7 +11030,7 @@ fn draw_ground_of(
         let cache = &*cache;
         let shadows = shadow_maps(cache, chains, scene);
         let (environment, _, opacity) =
-            environment_at((shot, cache), (placed, light, sky), at, live);
+            environment_at((shot, cache, &*chains), (placed, light, sky), at, live);
         let [r, g, b] = plane.tint;
         match cache.get(&key) {
             Some(target) => compositor
