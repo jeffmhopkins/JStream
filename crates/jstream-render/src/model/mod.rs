@@ -362,6 +362,9 @@ struct GpuPrimitive {
 struct GpuMaterial {
     bind: wgpu::BindGroup,
     blended: bool,
+    /// Both faces drawn: no face is culled, and the shader turns a back face's normal
+    /// over.
+    double_sided: bool,
     /// Its name in the file, which a [`MaterialDrive`] and a live texture name it by.
     name: String,
     /// Its uniform as uploaded, which a draw that drives it changes and a later one
@@ -1335,7 +1338,7 @@ pub(crate) struct ModelRuntime {
     )>,
     /// The layer's pipelines at each sample count drawn with (ADR-0242), made the
     /// first time a count is: single-sampled first.
-    layer: Vec<(u32, LayerPipelines)>,
+    layer: Vec<(u32, [LayerPipelines; Cull::COUNT])>,
     /// The model shader and its pipeline layout, which a count's pipelines are made of.
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
@@ -1372,8 +1375,8 @@ pub(crate) struct ModelRuntime {
     /// The view depth read from a layer's own tested depth instead.
     depth_resolve: depth_resolve::DepthResolve,
     /// What a screen-space reflection reads of each model (ADR-0170 decision 4), for a
-    /// model whose layer was drawn without it.
-    surface: wgpu::RenderPipeline,
+    /// model whose layer was drawn without it: one for each [`Cull`].
+    surface: [wgpu::RenderPipeline; Cull::COUNT],
     /// The layer's pipelines with a surface buffer beside it, and the merge of such a
     /// surface into its scene's buffer.
     with_surface: WithSurface,
@@ -1583,52 +1586,55 @@ impl ModelRuntime {
             blend: None,
             write_mask: wgpu::ColorWrites::ALL,
         });
-        let surface = wgpu::RenderPipelineDescriptor {
-            label: Some("jstream-render-model-surface"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: VERTEX_STRIDE,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32x3,
-                        2 => Float32x4,
-                        3 => Float32x2,
-                        4 => Float32x4,
-                        5 => Uint16x4,
-                        6 => Float32x4,
-                        7 => Float32x2,
-                    ],
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Cw,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_surface"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[plain.clone(), plain.clone(), plain],
-            }),
-            multiview_mask: None,
-            cache: None,
+        let surface = |cull: Cull| {
+            let desc = wgpu::RenderPipelineDescriptor {
+                label: Some("jstream-render-model-surface"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: VERTEX_STRIDE,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x3,
+                            1 => Float32x3,
+                            2 => Float32x4,
+                            3 => Float32x2,
+                            4 => Float32x4,
+                            5 => Uint16x4,
+                            6 => Float32x4,
+                            7 => Float32x2,
+                        ],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Cw,
+                    cull_mode: cull.face(),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_surface"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[plain.clone(), plain.clone(), plain.clone()],
+                }),
+                multiview_mask: None,
+                cache: None,
+            };
+            gpu.built.render(device, SOURCE, &(), &desc)
         };
-        let surface = gpu.built.render(device, SOURCE, &(), &surface);
+        let surface = Cull::ALL.map(surface);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("jstream-render-model-sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -1932,6 +1938,7 @@ impl UploadKit {
             materials.push(GpuMaterial {
                 bind,
                 blended: matches!(m.alpha_mode, AlphaMode::Blend),
+                double_sided: m.double_sided,
                 name: m.name.clone(),
                 values,
                 uniform,
@@ -2558,6 +2565,8 @@ impl ModelRuntime {
                     bind,
                     // Drawn as it is: its texels replace the cleared layer's.
                     blended: false,
+                    // A card is shaded on the camera's side, whichever that is.
+                    double_sided: true,
                     name: String::new(),
                     values,
                     uniform,
@@ -2831,6 +2840,7 @@ impl ModelRuntime {
         let Setup {
             camera,
             solid,
+            mirrored,
             maps,
             chains,
             frame,
@@ -2868,6 +2878,7 @@ impl ModelRuntime {
             live_binds,
             written,
             additive: shared.blend == BlendMode::Additive,
+            mirrored,
             transparent,
         })
     }
@@ -3032,19 +3043,27 @@ impl ModelRuntime {
             Some(target) => &target[..],
             None => attachments,
         };
-        let pipelines = &self.layer[at].1;
-        let [prepass, opaque, blended] = if with_surface {
-            &pipelines.surface
-        } else {
-            &pipelines.plain
+        // Each role's pipeline for each [`Cull`]: a primitive draws with its material's.
+        let sets = &self.layer[at].1;
+        let role = |at: usize| {
+            sets.each_ref().map(|set| {
+                if with_surface {
+                    &set.surface[at]
+                } else {
+                    &set.plain[at]
+                }
+            })
         };
-        let additive = if with_surface {
-            &pipelines.additive_surface
-        } else {
-            &pipelines.additive
-        };
+        let (prepass, opaque, blended) = (role(0), role(1), role(2));
+        let additive = sets.each_ref().map(|set| {
+            if with_surface {
+                &set.additive_surface
+            } else {
+                &set.additive
+            }
+        });
         let prepass = if velocity.is_some() {
-            &pipelines.prepass_velocity
+            sets.each_ref().map(|set| &set.prepass_velocity)
         } else {
             prepass
         };
@@ -3070,12 +3089,9 @@ impl ModelRuntime {
         });
         #[cfg(test)]
         SHARED_RENDER_PASSES.with(|count| count.set(count.get() + 1));
-        match phase {
-            SharePhase::Prepass => render.set_pipeline(prepass),
-            SharePhase::Shade => render.set_pipeline(opaque),
-            SharePhase::Transparent => {}
-        }
-        let mut drawing_additive = None;
+        // The pipeline last set, by whether it is the additive one and its [`Cull`]: set
+        // again only when a primitive needs another.
+        let mut current: Option<(bool, Cull)> = None;
         for step in steps {
             let model = &models[step.model()];
             let Some(slot) = slots[step.model()] else {
@@ -3089,10 +3105,19 @@ impl ModelRuntime {
                 uploaded.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
                 &[],
             );
-            let draw_one = |render: &mut wgpu::RenderPass<'_>, p: &GpuPrimitive| {
+            // Draws `p` with its material's pipeline of `role`, `additive` or not.
+            let draw_one = |render: &mut wgpu::RenderPass<'_>,
+                            p: &GpuPrimitive,
+                            (role, additive): (&[&wgpu::RenderPipeline; Cull::COUNT], bool),
+                            current: &mut Option<(bool, Cull)>| {
                 let Some(material) = uploaded.materials.get(p.material) else {
                     return;
                 };
+                let cull = Cull::of(material.double_sided, model.mirrored);
+                if *current != Some((additive, cull)) {
+                    render.set_pipeline(role[cull.index()]);
+                    *current = Some((additive, cull));
+                }
                 let bind = model
                     .live_binds
                     .as_ref()
@@ -3115,24 +3140,21 @@ impl ModelRuntime {
                 // keeps the nearest of all of them (ADR-0263).
                 SharedStep::Prepass(_) => {
                     for p in uploaded.primitives.iter().filter(is_opaque) {
-                        draw_one(&mut render, p);
+                        draw_one(&mut render, p, (&prepass, false), &mut current);
                     }
                 }
                 // Last to first, as a model's own layer shades them ([`Self::draw_as`]).
                 // An additive item never reaches here: all of it is transparent.
                 SharedStep::Shade(_) => {
                     for p in uploaded.primitives.iter().rev().filter(is_opaque) {
-                        draw_one(&mut render, p);
+                        draw_one(&mut render, p, (&opaque, false), &mut current);
                     }
                 }
                 SharedStep::Transparent(_, prims) => {
-                    if drawing_additive != Some(model.additive) {
-                        render.set_pipeline(if model.additive { additive } else { blended });
-                        drawing_additive = Some(model.additive);
-                    }
+                    let role = if model.additive { &additive } else { &blended };
                     for &index in prims {
                         if let Some(primitive) = uploaded.primitives.get(index) {
-                            draw_one(&mut render, primitive);
+                            draw_one(&mut render, primitive, (role, model.additive), &mut current);
                         }
                     }
                 }
@@ -3214,6 +3236,7 @@ impl ModelRuntime {
             camera,
             solid,
             clip,
+            mirrored,
             maps,
             chains,
             frame,
@@ -3324,6 +3347,7 @@ impl ModelRuntime {
                 owner,
                 (model, &frame_bind, live_binds.as_deref()),
                 (targets, (batch.as_mut(), slot_offset)),
+                mirrored,
             );
             self.batch = self.batch.take().or(batch);
             drop(submitting);
@@ -3399,12 +3423,19 @@ impl ModelRuntime {
             } else {
                 &attachments[..1]
             };
-            let pipelines = &self.layer[at].1;
-            let [prepass, opaque, blended] = if with_surface {
-                &pipelines.surface
-            } else {
-                &pipelines.plain
+            // Each role's pipeline for each [`Cull`]: a primitive draws with its
+            // material's.
+            let sets = &self.layer[at].1;
+            let role = |at: usize| {
+                sets.each_ref().map(|set| {
+                    if with_surface {
+                        &set.surface[at]
+                    } else {
+                        &set.plain[at]
+                    }
+                })
             };
+            let (prepass, opaque, blended) = (role(0), role(1), role(2));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("jstream-render-model"),
                 color_attachments: attachments,
@@ -3435,10 +3466,20 @@ impl ModelRuntime {
                 model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
                 &[],
             );
-            let draw_one = |pass: &mut wgpu::RenderPass<'_>, p: &GpuPrimitive| {
+            // Draws `p` with its material's pipeline of `role`, set only when it is not
+            // the one `current` was: a model's primitives mostly share one.
+            let draw_one = |pass: &mut wgpu::RenderPass<'_>,
+                            p: &GpuPrimitive,
+                            role: &[&wgpu::RenderPipeline; Cull::COUNT],
+                            current: &mut Option<Cull>| {
                 let Some(material) = model.materials.get(p.material) else {
                     return;
                 };
+                let cull = Cull::of(material.double_sided, mirrored);
+                if *current != Some(cull) {
+                    pass.set_pipeline(role[cull.index()]);
+                    *current = Some(cull);
+                }
                 let bind = live_binds
                     .as_ref()
                     .and_then(|live| live.bind(p, &model.materials))
@@ -3453,22 +3494,22 @@ impl ModelRuntime {
             // surfaces cover is shaded once, not once a surface.
             let is_opaque =
                 |p: &&GpuPrimitive| !model.materials.get(p.material).is_some_and(|m| m.blended);
-            pass.set_pipeline(prepass);
+            let mut current = None;
             for p in model.primitives.iter().filter(is_opaque) {
-                draw_one(&mut pass, p);
+                draw_one(&mut pass, p, &prepass, &mut current);
             }
             // Last to first: where two primitives lie in one plane both pass the equal
             // test and the later draw replaces the earlier, so this order shows the
             // first of them, as one pass that kept the first nearest fragment did.
             // Inside one primitive its triangles still draw in index order, so of two
             // of its own triangles in one plane the later now shows.
-            pass.set_pipeline(opaque);
+            let mut current = None;
             for p in model.primitives.iter().rev().filter(is_opaque) {
-                draw_one(&mut pass, p);
+                draw_one(&mut pass, p, &opaque, &mut current);
             }
-            pass.set_pipeline(blended);
+            let mut current = None;
             for &(_, index) in &self.order {
-                draw_one(&mut pass, &model.primitives[index]);
+                draw_one(&mut pass, &model.primitives[index], &blended, &mut current);
             }
         }
         if let (
@@ -3707,6 +3748,7 @@ impl ModelRuntime {
             camera,
             solid,
             clip,
+            mirrored,
             maps,
             chains,
             frame,
@@ -4107,6 +4149,7 @@ impl ModelRuntime {
         owner: &Owner,
         (model, frame_bind, live_binds): (&Uploaded, &wgpu::BindGroup, Option<&LiveSet>),
         (targets, (batch, slot_offset)): ([&Image; 3], (Option<&mut Batch>, u32)),
+        mirrored: bool,
     ) -> Result<(), RenderError> {
         let views = surface_views(owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
@@ -4143,17 +4186,22 @@ impl ModelRuntime {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.surface);
             pass.set_bind_group(0, frame_bind, &[slot_offset]);
             pass.set_bind_group(
                 2,
                 model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
                 &[],
             );
+            let mut current = None;
             for p in &model.primitives {
                 let Some(material) = model.materials.get(p.material) else {
                     continue;
                 };
+                let cull = Cull::of(material.double_sided, mirrored);
+                if current != Some(cull) {
+                    pass.set_pipeline(&self.surface[cull.index()]);
+                    current = Some(cull);
+                }
                 let bind = live_binds
                     .and_then(|live| live.bind(p, &model.materials))
                     .unwrap_or(&material.bind);
@@ -4488,6 +4536,47 @@ pub(crate) fn canvas_of(target: &Image) -> Canvas {
     Canvas { width, height }
 }
 
+/// Which faces a model pipeline culls. A one-sided material's back faces are culled by
+/// the pipeline, not discarded by the shader, so they are never rasterized; which
+/// face is the back one turns over when the model is drawn mirrored.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Cull {
+    /// A one-sided material drawn as it is.
+    Back,
+    /// A one-sided material drawn mirrored: its back faces wind as front ones.
+    Front,
+    /// A double-sided material: both faces drawn.
+    None,
+}
+
+impl Cull {
+    const COUNT: usize = 3;
+    const ALL: [Self; Self::COUNT] = [Self::Back, Self::Front, Self::None];
+
+    /// The faces culled for a material `double_sided` or not, in a draw `mirrored` or
+    /// not: what the shader's `facing` test kept before (`frame.params.y`).
+    fn of(double_sided: bool, mirrored: bool) -> Self {
+        match (double_sided, mirrored) {
+            (true, _) => Self::None,
+            (false, false) => Self::Back,
+            (false, true) => Self::Front,
+        }
+    }
+
+    /// Its index in [`Self::ALL`], and so in the pipelines made for each.
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    fn face(self) -> Option<wgpu::Face> {
+        match self {
+            Self::Back => Some(wgpu::Face::Back),
+            Self::Front => Some(wgpu::Face::Front),
+            Self::None => None,
+        }
+    }
+}
+
 /// The model pipelines that draw a layer and its surface at once, and the merge of that
 /// surface into its scene's surface buffer (ADR-0170 decision 4).
 struct WithSurface {
@@ -4520,6 +4609,16 @@ fn layer_pipelines(
     gpu: &Gpu,
     (shader, layout): (&wgpu::ShaderModule, &wgpu::PipelineLayout),
     samples: u32,
+) -> [LayerPipelines; Cull::COUNT] {
+    Cull::ALL.map(|cull| layer_pipelines_culled(gpu, (shader, layout), samples, cull))
+}
+
+/// [`layer_pipelines`] for one [`Cull`].
+fn layer_pipelines_culled(
+    gpu: &Gpu,
+    (shader, layout): (&wgpu::ShaderModule, &wgpu::PipelineLayout),
+    samples: u32,
+    cull: Cull,
 ) -> LayerPipelines {
     let device = &gpu.device;
     // The opaque primitives draw twice: their depth first (`fs_prepass`), then their
@@ -4622,10 +4721,10 @@ fn layer_pipelines(
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 // A front face winds clockwise on the y-down canvas, which is
-                // clockwise in clip space too. The shader discards back faces, since
-                // a mirrored placement swaps them.
+                // clockwise in clip space too. Which face is culled is the draw's
+                // choice ([`Cull::of`]), since a mirrored placement swaps them.
                 front_face: wgpu::FrontFace::Cw,
-                cull_mode: None,
+                cull_mode: cull.face(),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -4816,6 +4915,8 @@ pub(crate) struct SharedPrepared<'a> {
     written: u64,
     /// Its transparent primitives draw with the additive pipeline.
     additive: bool,
+    /// Drawn mirrored: its one-sided materials cull front faces ([`Cull::of`]).
+    mirrored: bool,
     /// Its transparent primitives, far to near by their centres, with their depths:
     /// every primitive when the whole item is transparent.
     pub(crate) transparent: Vec<(f64, usize)>,
@@ -4965,6 +5066,9 @@ struct Setup<'p> {
     camera: Option<jstream_protocol::CameraView>,
     solid: Solid,
     clip: [[f32; 4]; 4],
+    /// Drawn mirrored: a one-sided material's back faces wind as front ones
+    /// ([`Cull::of`]).
+    mirrored: bool,
     /// The frame textures it reads: shadow maps, sky and probe.
     maps: [Option<&'p Image>; FRAME_TEXTURES],
     /// The mip chains read in place of `maps`' panoramas.
