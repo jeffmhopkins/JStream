@@ -45,13 +45,13 @@ pub const EFFECT: &str = "shader";
 /// The shader's file in the pack.
 pub const SHADER_FILE: &str = "shader.wgsl";
 
-/// The file a Shadertoy shader is in (ADR-0296): text that defines `mainImage`.
+/// The file a Shadertoy shader is in (ADR-0297): text that defines `mainImage`.
 pub const GLSL_FILE: &str = "shader.glsl";
 
 /// The most channels a Shadertoy shader reads, `iChannel0` to `iChannel3`.
 const CHANNELS: usize = 4;
 
-/// Whether `text` is a Shadertoy shader (ADR-0296): GLSL that defines
+/// Whether `text` is a Shadertoy shader (ADR-0297): GLSL that defines
 /// `void mainImage(…)`, which the editor writes as [`GLSL_FILE`] for a shader source.
 pub fn is_shadertoy(text: &str) -> bool {
     text.lines().any(|line| {
@@ -241,7 +241,7 @@ pub struct Declared {
     pub feedback: bool,
     /// A shader source's `// @audio`: it hears a bus or a source.
     pub audio: bool,
-    /// A Shadertoy shader's `// @iChannel<n> <name>` lines (ADR-0296): what each of
+    /// A Shadertoy shader's `// @iChannel<n> <name>` lines (ADR-0297): what each of
     /// `iChannel0` to `iChannel3` reads ([`PREVIOUS`], `audio` or a `scene` setting), or
     /// `None` for a channel no line names. Empty without such lines.
     pub channels: Vec<Option<String>>,
@@ -900,7 +900,7 @@ pub fn pack_files(pack: &str, wgsl: &str) -> Result<Vec<PackFile>, LineError> {
 }
 
 /// [`pack_files`] for a pack that makes `mode`. A Shadertoy shader goes in
-/// [`GLSL_FILE`] (ADR-0296).
+/// [`GLSL_FILE`] (ADR-0297).
 pub fn pack_files_as(mode: Mode, pack: &str, wgsl: &str) -> Result<Vec<PackFile>, LineError> {
     let declared = declared_as(wgsl, mode)?;
     let file = shader_file(wgsl);
@@ -998,7 +998,7 @@ pub fn fresh_pack(packs: &[PackInfo]) -> String {
 /// What `pack.read` found in a custom shader's pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
-    /// The shader's text: WGSL, or a source's Shadertoy GLSL (ADR-0296).
+    /// The shader's text: WGSL, or a source's Shadertoy GLSL (ADR-0297).
     pub wgsl: String,
     /// Whether its manifest is the one the shader's annotations make. When it isn't (a
     /// pack written by hand), saving replaces it, which the editor says first.

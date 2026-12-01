@@ -773,6 +773,14 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   and the next opening reads the collection again; General with no change has Close
   alone, and keeps it while another window saves 1280×720, which the untouched Video
   page then shows.
+- **3D rendering profiles** (`rendering-profiles.spec.js`): Settings › 3D rendering opens
+  on Medium, the engine's defaults, with Rename… and Delete disabled; Low turns Ambient
+  occlusion and 3D anti-aliasing off; a change shows Modified, Save stays disabled on a
+  built-in and Revert puts it back; Save as new… offers "My profile 1", refuses
+  "medium" as taken and keeps "Studio PC"; a further change is saved over it, Rename…
+  makes it "Laptop", and after High is chosen and the dialog reopened, the page shows
+  High and Laptop applies again; Delete asks first, then the dropdown reads Custom and
+  the settings stay.
 
 <a id="running"></a>
 ## Running them

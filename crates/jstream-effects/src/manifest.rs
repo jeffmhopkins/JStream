@@ -516,7 +516,7 @@ fn check_source<'a>(
             ));
         }
         // A Shadertoy pass's inputs are its channels, `iChannel0` to `iChannel3`; an
-        // empty name leaves one unbound (ADR-0296).
+        // empty name leaves one unbound (ADR-0297).
         if glsl && pass.inputs.len() > crate::glsl::MAX_CHANNELS {
             return Err((
                 at("inputs"),
@@ -619,7 +619,7 @@ fn check_name(name: &str) -> Result<(), String> {
 
 /// A shader path is relative to the pack folder, with `/` separators, and stays in it.
 /// It names a `.wgsl` file, or for a shader source's pass or `common` file a `.glsl`
-/// one, Shadertoy GLSL (ADR-0296).
+/// one, Shadertoy GLSL (ADR-0297).
 fn check_shader_path(shader: &str, source: bool) -> Result<(), String> {
     let wgsl = Path::new(shader)
         .extension()
@@ -634,7 +634,7 @@ fn check_shader_path(shader: &str, source: bool) -> Result<(), String> {
     jstream_protocol::check_asset_path(jstream_protocol::AssetRoot::Collection, shader)
 }
 
-/// Whether a shader path names a Shadertoy GLSL file (ADR-0296).
+/// Whether a shader path names a Shadertoy GLSL file (ADR-0297).
 pub(crate) fn is_glsl(shader: &str) -> bool {
     Path::new(shader)
         .extension()

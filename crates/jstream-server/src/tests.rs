@@ -506,6 +506,7 @@ fn a_batch_a_query_and_events_round_trip() {
                 output_id: OutputId::new("out_1"),
                 state,
                 recording_file: None,
+                reason: None,
             })
         );
     }
@@ -515,6 +516,7 @@ fn a_batch_a_query_and_events_round_trip() {
         output_id: OutputId::new("out_1"),
         state: OutputState::Stopped,
         recording_file: None,
+        reason: None,
     };
     engine.emit(injected.clone());
     assert_eq!(next_event(&harness, &mut events), Some(injected));
@@ -1203,6 +1205,7 @@ fn numbered(n: usize) -> Event {
         output_id: OutputId::new(format!("{n}-{}", "x".repeat(1000))),
         state: OutputState::Active,
         recording_file: None,
+        reason: None,
     }
 }
 

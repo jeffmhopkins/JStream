@@ -1,4 +1,4 @@
-//! Shadertoy GLSL passes (ADR-0296): a shader source's pass written as a Shadertoy
+//! Shadertoy GLSL passes (ADR-0297): a shader source's pass written as a Shadertoy
 //! shader, `void mainImage(out vec4 fragColor, in vec2 fragCoord)`, translated to the
 //! WGSL pass every other pass is.
 //!

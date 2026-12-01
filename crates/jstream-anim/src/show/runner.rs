@@ -1265,7 +1265,7 @@ impl<T: Ord + Clone> Runner<T> {
                     clip,
                     track: c.track.clone(),
                     scene: c.scene.clone(),
-                    fade_ms: fade(c.fade_out_ms),
+                    fade_ms: fade(c.fade_out_fit_ms()),
                 });
             }
         }
@@ -1445,7 +1445,7 @@ fn next_point<K: ShowKeys>(plan: &Plan<K>, after: Option<u32>) -> Option<u32> {
     }
     for c in &plan.overlays {
         consider(c.start_ms);
-        consider(c.start_ms.saturating_add(c.length_ms));
+        consider(c.start_ms.saturating_add(c.up_ms()));
     }
     for c in &plan.sequences {
         consider(c.start_ms);

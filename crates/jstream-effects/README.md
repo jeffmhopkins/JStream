@@ -12,7 +12,7 @@ review_every = "90d"
 ## Purpose
 <!-- @section
 covers = ["crates/jstream-effects/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-effects", "crates/jstream-render/README.md#filters", "docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0035-clap-plugins-out-of-process.md", "docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md", "docs/adr/0093-shader-sources-from-effect-packs.md", "docs/adr/0296-shader-sources-take-shadertoy-glsl-passes.md"]
+depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-effects", "crates/jstream-render/README.md#filters", "docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0035-clap-plugins-out-of-process.md", "docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md", "docs/adr/0093-shader-sources-from-effect-packs.md", "docs/adr/0297-shader-sources-take-shadertoy-glsl-passes.md"]
 -->
 
 Layer-3 loader for third-party **WGSL effect packs** and their **shader sources**, the
@@ -148,7 +148,7 @@ own declarations allowed, and an error names the file it is in (the `common` fil
 pass's) with that file's line. Inputs map to `ProgramInput`s: a pass, an image (in name
 order), a slot (the `scene` parameters in declaration order), or `audio`, render's audio
 data image.
-**Shadertoy GLSL passes** (`glsl`, [ADR-0296](../../docs/adr/0296-shader-sources-take-shadertoy-glsl-passes.md)).
+**Shadertoy GLSL passes** (`glsl`, [ADR-0297](../../docs/adr/0297-shader-sources-take-shadertoy-glsl-passes.md)).
 A pass whose `shader` ends in `.glsl` is a Shadertoy shader defining
 `void mainImage(out vec4 fragColor, in vec2 fragCoord)`, after the source's `common` file
 when that is `.glsl` too (a WGSL `common` goes into the WGSL passes only, a GLSL one into

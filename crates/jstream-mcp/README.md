@@ -206,7 +206,11 @@ shape (ADR-0059): a protocol field holding third-party text is named `remote_*`
 events don't reach agents), and the `output` tool's description says that an
 `output.start` `action_failed` `reason` includes the code and description a streaming
 server sent (each at most 512 characters). Nothing delimits the server's words there, so
-the description and the server instructions say the whole `reason` is untrusted. A
+the description and the server instructions say the whole `reason` is untrusted. The
+`reason` a `failed` output carries in `output.state_changed` and `output.status` is the
+same text for an output that failed after it started, and the `output` tool's description
+and the instructions mark it the same way
+([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)). A
 window's `name` in a `capture.targets` result is its title (or, on macOS, its
 application's name), set by the application that owns it, in a field that isn't
 `remote_`-prefixed ([ADR-0085](../../docs/adr/0085-capture-target-names-marked-as-remote-text.md)),
@@ -255,7 +259,7 @@ title-safe area, alignment and spacing, a `backdrop` source rather than a flat c
 `text` faces, sizes, letter spacing and shadow to use, restrained colour and contrast,
 recipes for a lower third, a ticker (`scroll` with a negative speed and a `gap_x`) and
 a countdown or clock (`timer`, one size whatever it shows), grouping a multi-part graphic as a nested scene whose item's
-effects clip and shadow it as one, fitting an item to its text's `source.sizes`, a look no built-in filter makes as a custom shader the Filters window's shader editor opens (pack `custom-<word>`, effect `shader` in `shader.wgsl`, a `// @name` line and a `// @param` line per setting matching the manifest, and a `// @renamed <old> <new>` line with a version bump and `renames` for a renamed setting, #1232, #1295), and a generated picture as a shader source the same editor opens from Properties (one `[[source]] shader` with one pass `previous`, and the `@size`, `@feedback`, `@audio` and `scene` lines, ADR-0135, or a Shadertoy shader pasted as `shader.glsl` with `@iChannel<n>` lines, and multi-buffer ones as `.glsl` passes, ADR-0296),
+effects clip and shadow it as one, fitting an item to its text's `source.sizes`, a look no built-in filter makes as a custom shader the Filters window's shader editor opens (pack `custom-<word>`, effect `shader` in `shader.wgsl`, a `// @name` line and a `// @param` line per setting matching the manifest, and a `// @renamed <old> <new>` line with a version bump and `renames` for a renamed setting, #1232, #1295), and a generated picture as a shader source the same editor opens from Properties (one `[[source]] shader` with one pass `previous`, and the `@size`, `@feedback`, `@audio` and `scene` lines, ADR-0135, or a Shadertoy shader pasted as `shader.glsl` with `@iChannel<n>` lines, and multi-buffer ones as `.glsl` passes, ADR-0297),
 animating with keyframe scenes, a `move` preset, crop reveals and staggered
 `delay_ms`, 3D placement (`tilt_deg`, `turn_deg`, `depth_px`, `perspective_px`) in
 keyframe variants and blend modes (`item.set_blend`), the light and framing filters

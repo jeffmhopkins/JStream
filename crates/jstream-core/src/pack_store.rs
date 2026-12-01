@@ -84,7 +84,7 @@ fn extension(path: &str) -> Option<String> {
 
 /// Checks a pack file's path (ADR-0097 decision 2): the asset-path rules for every
 /// component, no dot-component and no trailing dot or space, and `effect.toml` or a
-/// `.wgsl`, `.glsl` (ADR-0296), `.png`, `.jpg` or `.jpeg` file.
+/// `.wgsl`, `.glsl` (ADR-0297), `.png`, `.jpg` or `.jpeg` file.
 fn check_file_path(path: &str) -> Result<(), String> {
     jstream_protocol::check_asset_path(AssetRoot::App, path)?;
     if path

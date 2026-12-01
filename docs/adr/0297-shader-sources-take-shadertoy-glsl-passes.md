@@ -1,12 +1,12 @@
 <!-- @doc
-id = "ADR-0296"
+id = "ADR-0297"
 title = "Shader sources take Shadertoy GLSL passes"
 kind = "adr"
 status = "accepted"
 tier = "agent"
 -->
 
-# ADR-0296: Shader sources take Shadertoy GLSL passes
+# ADR-0297: Shader sources take Shadertoy GLSL passes
 
 <!-- @generated begin adr-status -->
 > **Status:** accepted
@@ -72,7 +72,7 @@ becomes WGSL that passes the same validation, contract and memory caps as any pa
    `// @iChannel<n> <name>` lines (0 to 3; `previous`, `audio` or a `scene` setting) set
    the channels in order; without them a GLSL source reads what a WGSL one would. Every
    other annotation means what it does for WGSL.
-5. **Protocol 0.217:** `pack.write` accepts, and `pack.read` returns as text, `.glsl`
+5. **Protocol 0.218:** `pack.write` accepts, and `pack.read` returns as text, `.glsl`
    files.
 
 <a id="consequences"></a>

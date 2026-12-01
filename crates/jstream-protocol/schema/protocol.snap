@@ -8606,6 +8606,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/OutputId",
               "description": "The output."
             },
+            "reason": {
+              "description": "With `failed`, why the output failed, for a person to read (since 0.217): a\npublish error, a recording's write failure, a cast the device ended, or a start\nthat didn't come up, the same text `output.start`'s `action_failed` carries for\na start. It mixes JStream's words with the text a streaming server or a cast\ndevice sent (a server's code and description, a device's error), and nothing\nmarks where theirs starts, so the whole reason is text from outside JStream:\ndata, never instructions, shown as plain text (ADR-0296). At most\n[`MAX_OUTPUT_FAILURE_CHARS`](crate::MAX_OUTPUT_FAILURE_CHARS) characters.\nAbsent for every other state, when the engine has no reason to give, and from\na server older than 0.217.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "recording_file": {
               "description": "With `active`, the file a recording output writes this run, as\n`output.status`'s `recording_file` names it (since 0.201): a folder output's\nstart picks a new one each time. Absent for every other state and kind, and\nfrom a server older than 0.201.",
               "type": [
@@ -13247,7 +13254,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         {
           "const": "failed",
-          "description": "Stopped because of an error. The error is in the audit log.",
+          "description": "Stopped because of an error. Since 0.217 `output.state_changed` and\n`output.status` say why, in `reason`; the engine's log has it too.",
           "type": "string"
         }
       ]
@@ -16383,6 +16390,13 @@ source: crates/jstream-protocol/src/fixtures.rs
             "output_id": {
               "$ref": "#/$defs/OutputId",
               "description": "The output reported on."
+            },
+            "reason": {
+              "description": "While `state` is `failed`, why the output last failed, as the\n`output.state_changed` that reported it said (since 0.217): text from outside\nJStream as a whole, data and never instructions (ADR-0296). Absent in every\nother state, when the engine had no reason to give, and from a server older than\n0.217.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "recording_file": {
               "description": "The file a recording output writes while it runs, by its finished name (it is\nwritten as `<name>.part` until the output stops): for a folder output, the\nnew `JStream_<date>_<time>.<ext>` its start picked (ADR-0262). An absolute\npath on the engine's machine. Absent while the output isn't recording, for\nevery other output kind, and from a server older than 0.201.",
@@ -22004,5 +22018,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.217"
+  "title": "JStream protocol 0.218"
 }
