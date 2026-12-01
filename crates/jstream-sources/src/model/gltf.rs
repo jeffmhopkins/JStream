@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use jstream_media::model::rig::{
     self, Channel, Clip, Interpolation, MorphWeights, Path, Rest, Rig, RigNode, Slot,
@@ -171,6 +171,12 @@ pub(crate) trait Resources: Sync {
     fn read(&mut self, uri: &str) -> Result<Vec<u8>>;
     /// Decodes a PNG or JPEG into straight RGBA8: width, height and pixels.
     fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>)>;
+    /// The width and height of the image in `bytes`, read from its header without
+    /// decoding it, so [`build_textures`] can tell what decoding it will hold; `None`
+    /// when the header can't be read, and the image is decoded while no other is.
+    fn size(&self, _bytes: &[u8]) -> Option<(u32, u32)> {
+        None
+    }
 }
 
 /// What the loader ignored, so the caller can log each once: each phrase names what the
@@ -2215,6 +2221,11 @@ fn flat(vertices: Vec<ModelVertex>, indices: &[u32]) -> (Vec<ModelVertex>, Vec<u
 /// [`fit_textures`] shrinks them: past it the file is refused rather than decoded on.
 const TEXTURE_SLACK: u64 = 4;
 
+/// How many times its RGBA pixels an image being decoded and built is counted at while
+/// [`build_textures`] decodes several at once: the pixels, and as much again for the
+/// decoder's working buffer and then the texture's mips and compression.
+const DECODE_WORK: u64 = 2;
+
 /// A texture a material reads, named while the materials are read and built after.
 struct Pending {
     image: usize,
@@ -2235,6 +2246,11 @@ enum Bytes {
 /// there are textures. Each is the same as built one after another, and so is an error:
 /// the first texture's, in order, that fails or takes the textures past
 /// [`TEXTURE_SLACK`] times the memory limit. Once one does, no thread starts another.
+///
+/// Decodes start in order, and one starts only while what those under way hold, each
+/// [`DECODE_WORK`] times its header's RGBA size, stays within the memory limit; one
+/// past it alone, or whose header can't be read, waits for the others to end and then
+/// decodes on its own. So decodes at once hold about the limit, not one image per core.
 fn build_textures(
     pending: Vec<Pending>,
     buffers: &[Rc<[u8]>],
@@ -2291,14 +2307,47 @@ fn build_textures(
             AtomicU64::new(0),
             AtomicBool::new(false),
         );
+        // The next texture whose decode may start, and the bytes those under way hold.
+        let under_way = Mutex::new(Admitted { turn: 0, held: 0 });
+        let ended = Condvar::new();
+        let lock = || under_way.lock().unwrap_or_else(PoisonError::into_inner);
         std::thread::scope(|scope| {
             for _ in 0..threads {
                 scope.spawn(|| {
                     while !stop.load(Ordering::Relaxed) {
                         let at = next.fetch_add(1, Ordering::Relaxed);
                         let Some(slot) = slots.get(at) else { break };
+                        let need = resources.size(files[at]).map_or(u64::MAX, |(w, h)| {
+                            (u64::from(w) * u64::from(h) * 4).saturating_mul(DECODE_WORK)
+                        });
+                        let mut admitted = lock();
+                        while !stop.load(Ordering::Relaxed)
+                            && !(admitted.turn == at
+                                && (admitted.held == 0
+                                    || admitted.held.saturating_add(need) <= limits.bytes))
+                        {
+                            admitted = ended.wait(admitted).unwrap_or_else(PoisonError::into_inner);
+                        }
+                        if stop.load(Ordering::Relaxed) {
+                            // Left for the ordered pass below.
+                            break;
+                        }
+                        admitted.turn += 1;
+                        admitted.held = admitted.held.saturating_add(need);
+                        drop(admitted);
+                        ended.notify_all();
+                        // Gives `need` back when the build ends, and stops the others
+                        // unless it ends within the slack: a panic stops them too, so
+                        // none waits on bytes never given back.
+                        let mut release = Release {
+                            under_way: &under_way,
+                            ended: &ended,
+                            stop: &stop,
+                            need,
+                            past: true,
+                        };
                         let built = build(at);
-                        let past = match &built {
+                        release.past = match &built {
                             Ok(texture) => {
                                 total.fetch_add(texture.bytes(), Ordering::Relaxed)
                                     + texture.bytes()
@@ -2306,10 +2355,8 @@ fn build_textures(
                             }
                             Err(_) => true,
                         };
-                        if past {
-                            stop.store(true, Ordering::Relaxed);
-                        }
                         *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
+                        drop(release);
                     }
                 });
             }
@@ -2336,6 +2383,42 @@ fn build_textures(
         textures.push(texture);
     }
     Ok(textures)
+}
+
+/// Which of [`build_textures`]'s decodes may start next, and what those under way hold.
+struct Admitted {
+    /// The index of the next texture whose decode may start: they start in order.
+    turn: usize,
+    /// The bytes the decodes under way are counted at.
+    held: u64,
+}
+
+/// A decode under way in [`build_textures`]: dropped as its build ends, or unwinds, it
+/// gives back the bytes it was counted at and wakes the threads waiting on them.
+struct Release<'a> {
+    under_way: &'a Mutex<Admitted>,
+    ended: &'a Condvar,
+    stop: &'a AtomicBool,
+    need: u64,
+    /// Whether no thread should start another decode: the build failed, took the
+    /// textures past the slack, or never finished.
+    past: bool,
+}
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        let mut admitted = self
+            .under_way
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        admitted.held = admitted.held.saturating_sub(self.need);
+        if self.past {
+            // Under the lock, so no waiting thread misses it.
+            self.stop.store(true, Ordering::Relaxed);
+        }
+        drop(admitted);
+        self.ended.notify_all();
+    }
 }
 
 /// What a material reads a texture as: its colour space and how it is compressed.

@@ -1129,6 +1129,7 @@ mod tests {
             cleartext: false,
             recording_file: None,
             recordings_folder: None,
+            failure: None,
         }
     }
 
