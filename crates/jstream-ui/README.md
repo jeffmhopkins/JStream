@@ -856,8 +856,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   source kinds `kind.list` reports, under the prototype's groups, names, icons and
   descriptions (Display capture's says "A whole monitor or screen.", naming no one
   platform's API; the engine's 3D `model`, beyond the prototype, under Media and web
-  with a cube icon, and its `light` and `reflection_probe` after it with the sparkle
-  icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
+  with a cube icon, its `model_texture` after it with the image icon (ADR-0298), and
+  its `light` and `reflection_probe` after that with the sparkle icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
   capture device, with a phone icon, placed at 1280 × 720),
   plus the kinds of placed sources it didn't report, which can be
   placed again but not created, and Scene. A search box above the list narrows it by
