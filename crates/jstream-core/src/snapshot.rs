@@ -1412,9 +1412,18 @@ impl Shot {
     }
 
     /// The song's position at `at`, in quarter notes since its start, from the engine's
-    /// MIDI clock (ADR-0148): 0 without one.
+    /// MIDI clock or a DAW's clock over JTunnel (ADR-0148, ADR-0304): 0 without one.
+    #[cfg(test)]
     fn beat_at(&self, at: MediaTime) -> f64 {
-        self.tempo.as_ref().map_or(0.0, |tempo| tempo.beat_at(at))
+        self.song_at(at).beat
+    }
+
+    /// The song's position, tempo and transport at `at` (ADR-0304): at rest without a
+    /// clock.
+    fn song_at(&self, at: MediaTime) -> crate::tempo::Song {
+        self.tempo
+            .as_ref()
+            .map_or_else(Default::default, |tempo| tempo.song_at(at))
     }
 
     /// What the copied scene `id` clears to under its items: its background, or
@@ -7403,8 +7412,8 @@ pub(crate) fn compose_metered(
         readback,
     } = to;
     let canvas = shot.canvas()?;
-    // Read once, so every chain of the frame is on the same beat (ADR-0148).
-    let beat = shot.beat_at(at);
+    // Read once, so every chain of the frame is on the same beat (ADR-0148, ADR-0304).
+    let song = shot.song_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
     // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284), and
@@ -7578,7 +7587,7 @@ pub(crate) fn compose_metered(
         (&mut *cache, &mut *chains, &mut *meter),
         shot,
         (live, captures),
-        (at, beat),
+        (at, song),
     );
     meter.gpu_unit_none(compositor);
     meter.phase_since(Phase::Chains, chaining);
@@ -7598,7 +7607,7 @@ pub(crate) fn compose_metered(
             compositor,
             (cache, chains, meter),
             stage,
-            (at, beat),
+            (at, song),
             (output, readback),
         );
     }
@@ -7662,7 +7671,7 @@ pub(crate) fn compose_metered(
                     compositor,
                     (cache, chains, meter),
                     stage,
-                    (at, beat),
+                    (at, song),
                     (output, readback),
                 ),
                 None => Err(RenderError::Invalid {
@@ -7950,7 +7959,7 @@ pub(crate) fn compose_metered(
             compositor,
             (cache, chains, meter),
             stage,
-            (at, beat),
+            (at, song),
             (output, readback),
         ),
         // Every path without a stage returned above.
@@ -7974,7 +7983,7 @@ fn finish_stage(
     compositor: &mut Compositor,
     (cache, chains, meter): (&mut ResourceCache<GpuKey>, &mut Chains, &mut DrawMeter),
     stage: &Stage<'_>,
-    (at, beat): (MediaTime, f64),
+    (at, song): (MediaTime, crate::tempo::Song),
     (output, readback): (FrameSize, bool),
 ) -> Result<Output, RenderError> {
     let started = Instant::now();
@@ -7985,7 +7994,7 @@ fn finish_stage(
         if chains.stage(&key) {
             let running = Instant::now();
             meter.gpu_unit_chain(compositor, owner);
-            chains.run_one(compositor, cache, (owner, chain), (at, beat));
+            chains.run_one(compositor, cache, (owner, chain), (at, song));
             meter.gpu_unit_none(compositor);
             meter.chain(owner, running);
         }
@@ -8060,7 +8069,7 @@ fn run_chains(
     (cache, chains, meter): (&mut ResourceCache<GpuKey>, &mut Chains, &mut DrawMeter),
     shot: &Shot,
     (live, captures): (&LiveParams, &dyn Captures),
-    (at, beat): (MediaTime, f64),
+    (at, song): (MediaTime, crate::tempo::Song),
 ) -> Result<(), RenderError> {
     // A Move blending an item's effects gives its chain this frame's settings (ADR-0127),
     // and motion moves the settings it drives from there (ADR-0138).
@@ -8100,7 +8109,7 @@ fn run_chains(
                         other => other,
                     };
                     meter.gpu_unit_chain(compositor, timed);
-                    chains.run_one(compositor, cache, (source, chain), (at, beat));
+                    chains.run_one(compositor, cache, (source, chain), (at, song));
                     meter.chain(timed, started);
                 }
             }
@@ -8265,6 +8274,18 @@ fn run_chains(
                     }
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
+                        // The ground mirrored the scene in this plane this frame
+                        // (ADR-0312): the same picture.
+                        (Some(floor), Some(_))
+                            if chains.ground_mirrors.get(&pass.scene)
+                                == Some(&(cache.frame(), floor)) =>
+                        {
+                            Some((
+                                GpuKey::Reflection(pass.scene.clone()),
+                                GpuKey::ReflectionDepth(pass.scene.clone()),
+                                floor,
+                            ))
+                        }
                         (Some(floor), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
@@ -10982,7 +11003,9 @@ fn draw_ground(
 /// Draws scene `scene`'s ground at `at` through `camera` into its [`GpuKey::Ground`]
 /// layer, at its environment light item's opacity times `fade`, lit by the scene's
 /// lights and their shadow maps, which it draws if no model has this frame, and records
-/// that it drew it this frame; nothing for a scene without a ground or a camera.
+/// that it drew it this frame; nothing for a scene without a ground or a camera. A
+/// glossy ground that mirrors the scene first draws the scene's pass mirrored in its
+/// plane (ADR-0312), as [`draw_reflection`] does for `floor_reflection`.
 ///
 /// # Errors
 /// What the compositor reports for the layer or the draw.
@@ -11011,9 +11034,36 @@ fn draw_ground_of(
         (view.as_ref(), true),
         (live, captures),
     );
+    let surface = ground_surface(plane.surface);
+    let mirrors = surface.mirrors() && plane.reflection > 0.0;
+    let mirrored = match scene_pass(shot, scene).filter(|_| mirrors) {
+        Some(pass) => draw_reflection(
+            compositor,
+            (&mut *cache, &*chains),
+            (shot, at),
+            pass,
+            (plane.height_px, camera),
+            &lights,
+            (live, captures),
+        )
+        .unwrap_or_else(|error| {
+            tracing::debug!(%scene, %error, "the ground's mirror not drawn this frame");
+            None
+        }),
+        None => None,
+    };
+    if mirrored.is_some() {
+        chains
+            .ground_mirrors
+            .insert(scene.clone(), (cache.frame(), plane.height_px));
+    }
     let drawn = {
         let cache = &*cache;
         let shadows = shadow_maps(cache, chains, scene);
+        let mirror = mirrored
+            .as_ref()
+            .and_then(|(image, _, _)| cache.get(image))
+            .map(|image| (image, plane.reflection));
         let (environment, _, opacity) =
             environment_at((shot, cache, chains), (placed, light, sky), at, live);
         let [r, g, b] = plane.tint;
@@ -11021,7 +11071,7 @@ fn draw_ground_of(
             Some(target) => compositor
                 .draw_ground(
                     &jstream_render::GroundDraw {
-                        surface: ground_surface(plane.surface),
+                        surface,
                         height_px: plane.height_px,
                         scale_px: plane.scale_px,
                         fade_px: plane.fade_px,
@@ -11033,6 +11083,7 @@ fn draw_ground_of(
                         lights: &lights,
                         shadows: &shadows,
                         environment: Some(environment),
+                        mirror,
                     },
                     target,
                 )

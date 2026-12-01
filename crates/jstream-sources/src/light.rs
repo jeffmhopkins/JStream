@@ -106,6 +106,8 @@ const MAX_GROUND_FADE_PX: f64 = 10_000_000.0;
 const GROUND_HEIGHT_PX: f64 = 1080.0;
 const GROUND_SCALE_PX: f64 = 300.0;
 const GROUND_FADE_PX: f64 = 60_000.0;
+/// How strongly a glossy ground mirrors the scene's items by default: fully.
+const GROUND_REFLECTION: f64 = 1.0;
 
 /// The highest sky seed.
 const MAX_SEED: u32 = 9999;
@@ -222,6 +224,9 @@ pub struct ShownGround {
     pub fade_px: f32,
     /// What its colours are multiplied by, straight sRGB, 0 to 1.
     pub tint: [f32; 3],
+    /// How strongly it mirrors the scene's items where it is glossy (water, the studio
+    /// floor and the grid), 0 to 1: 0 mirrors only the sky.
+    pub reflection: f32,
 }
 
 /// The `light` kind.
@@ -569,6 +574,16 @@ impl LightKind {
                     "How far away the ground reaches, in scene pixels: it hazes into the \
                      horizon on the way and has faded out by then.",
                 )),
+                sky(p(
+                    "ground_reflection",
+                    "Ground reflection",
+                    number(0.0, 1.0, 0.05, None),
+                    json!(GROUND_REFLECTION),
+                    "How strongly a glossy ground (water, the studio floor or the grid) \
+                     mirrors the scene's items standing above it, rippled and blurred as \
+                     its surface is. Mirroring draws the scene a second time each frame; \
+                     0 mirrors only the sky and skips that.",
+                )),
             ],
             ..kind("light", "Light", true, false)
         })
@@ -839,12 +854,14 @@ fn ground(settings: &Settings, tint: [f32; 3]) -> Result<Option<ShownGround>, So
         (MIN_GROUND_FADE_PX, MAX_GROUND_FADE_PX),
         GROUND_FADE_PX,
     )?;
+    let reflection = number("ground_reflection", (0.0, 1.0), GROUND_REFLECTION)?;
     Ok(surface.map(|surface| ShownGround {
         surface,
         height_px,
         scale_px,
         fade_px,
         tint,
+        reflection,
     }))
 }
 

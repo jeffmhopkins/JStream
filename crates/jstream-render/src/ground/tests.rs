@@ -62,6 +62,7 @@ fn ground(surface: GroundSurface) -> GroundDraw<'static> {
         lights: &[],
         shadows: &[],
         environment: Some(sky()),
+        mirror: None,
     }
 }
 
@@ -334,6 +335,78 @@ fn golden_ground_is_lit_and_shadowed_by_scene_lights() {
     }
 }
 
+/// A glossy ground mirrors the scene's items: with a mirrored picture all green, water,
+/// the studio floor and the grid's floor turn greener where they reflect it, by its
+/// strength, while a matte ground and a strength of 0 mirror nothing; and a picture
+/// that changes draws the ground again.
+#[test]
+fn golden_ground_mirrors_the_scene_on_glossy_surfaces() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let green = compositor
+        .upload_rgba8(
+            WIDTH,
+            HEIGHT,
+            &[0, 255, 0, 255].repeat((WIDTH * HEIGHT) as usize),
+        )
+        .expect("the mirror uploads");
+    for surface in SURFACES {
+        let plain = shot(compositor, &ground(surface));
+        let mirrored = shot(
+            compositor,
+            &GroundDraw {
+                mirror: Some((&green, 1.0)),
+                ..ground(surface)
+            },
+        );
+        let none = shot(
+            compositor,
+            &GroundDraw {
+                mirror: Some((&green, 0.0)),
+                ..ground(surface)
+            },
+        );
+        assert_eq!(plain.rgba(), none.rgba(), "{surface:?}: 0 mirrors nothing");
+        let (p, m) = (rgb(&plain, 80, 90), rgb(&mirrored, 80, 90));
+        if surface.mirrors() {
+            assert!(
+                m[1] > p[1] + 8 && m[2] < p[2],
+                "{surface:?} mirrors the green: {m:?} against {p:?}"
+            );
+        } else {
+            assert_eq!(plain.rgba(), mirrored.rgba(), "{surface:?} is matte");
+        }
+    }
+    // The kept layer goes by the mirror's picture too.
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let studio = GroundDraw {
+        mirror: Some((&green, 1.0)),
+        ..ground(GroundSurface::Studio)
+    };
+    let before = compositor.ground_draws();
+    for _ in 0..2 {
+        compositor
+            .draw_ground(&studio, &layer)
+            .expect("the ground draws");
+    }
+    assert_eq!(
+        compositor.ground_draws(),
+        before + 1,
+        "a still mirror draws once"
+    );
+    green.mark_changed();
+    compositor
+        .draw_ground(&studio, &layer)
+        .expect("the ground draws");
+    assert_eq!(
+        compositor.ground_draws(),
+        before + 2,
+        "a new mirror draws again"
+    );
+}
+
 /// A turned and tilted camera, a sky picture and every surface draw without error or a
 /// non-finite colour.
 #[test]
@@ -418,6 +491,7 @@ fn ground_previews() {
                     lights: &lights,
                     shadows: &[],
                     environment: Some(sky()),
+                    mirror: None,
                 },
                 &layer,
             )

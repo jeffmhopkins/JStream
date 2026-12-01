@@ -1630,7 +1630,11 @@ pass meets each pixel's ray with a level plane and shades a procedural surface t
 (grass, sand, water, rock, snow, a studio floor or a grid) with the scene's lights,
 shadow maps and sky, hazing into the horizon and fading out far away, into a layer placed
 over the sky and under every item, with no view depth either; it too is skipped while
-its layer holds the ground asked for, and water redraws each frame. Its
+its layer holds the ground asked for, and water redraws each frame. Water, the studio
+floor and the grid also mirror the scene's items
+([ADR-0312](adr/0312-a-glossy-ground-mirrors-the-scene.md)): the engine draws the scene through its
+camera mirrored in the ground's plane, as for `floor_reflection`, and the ground reads that
+picture at each pixel's mirror pixel, rippled and blurred by its surface. Its
 model-to-clip map is composed in `f64` relative to the camera, so a far camera doesn't
 jitter, and the GPU's own near clip is ADR-0050's near plane. A scene filter that reads depth
 ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md), `depth_fog` first)

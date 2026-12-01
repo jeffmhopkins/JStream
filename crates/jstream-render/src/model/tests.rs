@@ -500,6 +500,7 @@ fn golden_model_a_texture_reads_its_set_through_its_transform() {
                 texture: 0,
                 set,
                 transform,
+                wrap: Default::default(),
             }),
             unlit: true,
             ..plane.materials()[0].clone()

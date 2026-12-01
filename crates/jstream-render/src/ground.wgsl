@@ -66,6 +66,9 @@ struct Ground {
     up: vec4<f32>,
     // rgb: the scene's ambient light; w: how many of `lights` are set.
     ambient: vec4<f32>,
+    // x: how strongly it mirrors the scene's items, 0 for not at all; y: how
+    // `mirror_tex` holds its alpha (`to_premul_linear`).
+    mirror: vec4<f32>,
     lights: array<Light, MAX_LIGHTS>,
     shadows: array<Shadow, MAX_SHADOWS>,
     environment: Environment,
@@ -76,6 +79,10 @@ struct Ground {
 @group(0) @binding(2) var shadow1: texture_2d<f32>;
 @group(0) @binding(3) var sky_tex: texture_2d<f32>;
 @group(0) @binding(4) var sky_sampler: sampler;
+// The scene's items drawn through its camera mirrored in the ground's plane, as a
+// right-handed camera, so its x runs the other way about the principal point (the
+// picture `floor_reflection` reads).
+@group(0) @binding(5) var mirror_tex: texture_2d<f32>;
 
 @vertex
 fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
@@ -576,6 +583,48 @@ fn grid(q: vec2<f32>, fp: vec2<f32>) -> Surface {
     return s;
 }
 
+// ---- The mirrored scene ------------------------------------------------------------
+
+// The mirrored picture at `px`, premultiplied linear, transparent off its edge.
+fn mirrored_at(px: vec2<f32>) -> vec4<f32> {
+    let size = vec2<i32>(textureDimensions(mirror_tex));
+    let at = vec2<i32>(floor(px));
+    if any(at < vec2<i32>(0)) || any(at >= size) {
+        return vec4<f32>(0.0);
+    }
+    return to_premul_linear(textureLoad(mirror_tex, at, 0), u.mirror.y);
+}
+
+// What the ground at pixel `p` mirrors of the scene's items, premultiplied linear: the
+// mirrored picture at `p`'s mirror pixel, moved by how the surface's relief `tilt` (the
+// normal's part along the plane, in the viewing frame) turns the reflected ray, and
+// spread over a disc as wide as its `roughness` blurs it. `t` is the point's depth over
+// the focal length, so both shrink with distance as the reflection does.
+fn mirrored_scene(p: vec2<f32>, tilt: vec2<f32>, roughness: f32, t: f32) -> vec4<f32> {
+    let near = 1.0 / max(t, 0.05);
+    // About half a pattern's height: how far what is reflected stands off the surface,
+    // as far as its ripples can tell.
+    var shift = vec2<f32>(-tilt.x, tilt.y) * u.look.y * 0.5 * near;
+    let reach = length(shift);
+    if reach > 96.0 {
+        shift = shift * (96.0 / reach);
+    }
+    let centre = vec2<f32>(2.0 * u.right.w - p.x, p.y) + shift;
+    let blur = min(roughness * roughness * 0.25 * u.look.y * near, 48.0);
+    if blur < 0.75 {
+        return mirrored_at(centre);
+    }
+    // Five taps on a disc, turned per pixel so the blur's pattern doesn't show.
+    let spin = fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715)))) * 6.2831853;
+    var sum = vec4<f32>(0.0);
+    for (var k = 0u; k < 5u; k++) {
+        let radius = sqrt((f32(k) + 0.5) / 5.0) * blur;
+        let angle = f32(k) * 2.3999632 + spin;
+        sum += mirrored_at(centre + vec2<f32>(cos(angle), sin(angle)) * radius);
+    }
+    return sum / 5.0;
+}
+
 // ---- The ground -------------------------------------------------------------------
 
 @fragment
@@ -663,7 +712,13 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let r_up = normalize(r - flat_n * min(dot(r, flat_n), 0.0) * 1.05);
     let blurred = normalize(mix(r_up, shade_n, roughness * roughness));
     lit += ambient * albedo * sky(shade_n, 1.0) * (1.0 - surface.f0);
-    lit += ambient * sky(blurred, roughness) * brdf;
+    // The scene's items it mirrors cover the sky it would reflect there.
+    var mirror = vec4<f32>(0.0);
+    if u.mirror.x > 0.0 {
+        let tilt = (shade_n - flat_n * dot(shade_n, flat_n)).xy;
+        mirror = mirrored_scene(p, tilt, roughness, t) * u.mirror.x;
+    }
+    lit += (ambient * sky(blurred, roughness) * (1.0 - mirror.a) + mirror.rgb) * brdf;
     var color = lit + surface.emitted * u.tint.rgb;
 
     // Far away it hazes into the sky at the horizon behind it, then fades out.
