@@ -45,7 +45,7 @@ bytemuck = { version = "1", default-features = false, features = ["min_const_gen
 blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
 # The CLAP plugin ABI's raw bindings for `jstream-plugin-clap` (ADR-0035, R-UNSAFE-004):
 # MIT or Apache-2.0, no dependencies.
-clap-sys = { version = "0.5", default-features = false }
+clap-sys = { version = "0.6", default-features = false }
 # CEF's C API for browser sources (ADR-0021, picked by spike S4; ADR-0046), pinned
 # exactly: the version's build metadata names the CEF build it was generated from, and its
 # sys crate (`cef-dll-sys`, its exact version in Cargo.lock) has a build script that
@@ -281,6 +281,8 @@ skrifa = { version = "0.50", default-features = false, features = ["std"] }
 # No default features: no compression of embedded assets (the app embeds none), no
 # dynamic ACL, and no Linux `x11`/`dbus`; `wry` is the webview runtime, and
 # `common-controls-v6` gives native dialogs the current Windows look.
+# Locked at 2.12.5 (tauri-codegen 2.7.4): tauri-codegen 2.7.5 moves to `sha2` 0.11 while
+# `wry` and cranelift stay on 0.10, a second `sha2`/`digest` (R-DEP-005).
 tauri = { version = "2.12", default-features = false, features = ["wry", "common-controls-v6"] }
 # Tauri's build script: generates the app context from `tauri.conf.json` and embeds the
 # Windows resources (icon, manifest).
@@ -331,11 +333,11 @@ wgpu = { version = "=30.0.2", default-features = false, features = ["std"] }
 # `cranelift` compiles a plugin once at load, `runtime` runs it, and nothing else: no WASI,
 # no async (plugins reach `Control` through a blocking bridge), no component model, GC,
 # threads, cache or profiling.
-wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "std"] }
-# The WASM text format, for `jstream-plugin-wasm`'s test plugins; test-only. Held at 1.261,
-# the wasm-tools release wasmtime 50 is built on: a later one brings a second
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
+# The WASM text format, for `jstream-plugin-wasm`'s test plugins; test-only. Held at 1.263,
+# the wasm-tools release wasmtime 51 is built on: a later one brings a second
 # `wasm-encoder` (R-DEP-005). No default features: no component model.
-wat = { version = "~1.261", default-features = false }
+wat = { version = "~1.263", default-features = false }
 # Microsoft's official Windows bindings (R-UNSAFE-004), used only by the Windows platform
 # crate. Pinned exactly so every Windows crate resolves one version (R-DEP-005); the
 # platform crate picks its API features.
