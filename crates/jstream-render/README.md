@@ -1355,7 +1355,8 @@ lights in the frame uniform, and binds the maps beside it (the frame bind group'
 bindings 1 and 2; white stand-ins without, and one bind group kept per pair of maps, so
 a steady frame makes none). A map whose light isn't packed, or of another compositor, is
 left out. `visibility` in `model.wgsl` pushes the fragment off its surface by a map
-pixel's size there, projects it into the light's view, and averages 12 disc samples,
+pixel's size there, projects it into the light's view (`map_point`), and averages 12 disc samples
+(`map_disc`),
 rotated per pixel. Each sample (`shadow_tap`) compares the four map texels around it,
 each lit where its stored `1 / w` isn't nearer the light than the fragment's by more
 than 0.2%, and blends the four by where the sample lies between their centres, so a
@@ -1366,7 +1367,10 @@ lying between them, and left fully lit pixels beside darkened ones
 [ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md) decision 1). A shadowed light's light is scaled by that share
 (`golden_model_a_shadow_map_shadows_a_scene_lit_model`, a cube's and a card's map;
 `golden_model_a_thin_soft_shadow_darkens_every_pixel_its_disc_crosses`, a thin bar's soft
-shadow).
+shadow). A light with two maps, a lone sun's near map and its map of the whole scene
+([ADR-0295](../../docs/adr/0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md)),
+is read from the first that holds the fragment's whole disc (`map_covers`), and from its
+last where neither does.
 
 **Environment** ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md)
 decision 9). `ModelDraw::environment` is the scene's sky (`Environment`: sky, horizon
@@ -2192,7 +2196,9 @@ it out; `filter::testing` reads both lists.
   steps' jitter softening the edge, so what stands in a beam cuts a shaft through it,
   `a_shadow_map_cuts_the_light_through_the_fog`; nothing in the march's loops may make FXC, the
   Direct3D 12 compiler, unroll them, or it refuses the shader: the maps' sizes are read
-  once before the march, and the two maps are tried one by one, not in a loop), with a Henyey-Greenstein phase of `g = 0.4` against an even one. A ray skips, at every step, a light whose range it never
+  once before the march, and the two maps are tried one by one, not in a loop; a light
+  with both, a lone sun's near map first, reads the second where the first doesn't hold
+  the point, `on_map`, ADR-0295), with a Henyey-Greenstein phase of `g = 0.4` against an even one. A ray skips, at every step, a light whose range it never
   comes within (`in_range`, kept as one bit a light, not an array, for FXC again,
   `a_light_with_a_range_lights_only_the_rays_that_come_near_it`), takes a directional
   light with no shadow map once, since every step gets the same from it
