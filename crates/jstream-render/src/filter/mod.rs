@@ -31,12 +31,14 @@ pub use depth::{
 pub use external::ExternalFilter;
 pub use pass::PRELUDE;
 pub(crate) use pass::{Blend, Bound, Ctx, Draw, Pass, Runtime, Scratch, Shader};
-pub(crate) use program::system as program_system;
 pub use program::{
-    AUDIO_BANDS as PROGRAM_AUDIO_BANDS, ExternalProgram, FIRST_INPUT_BINDING,
+    AUDIO_BANDS as PROGRAM_AUDIO_BANDS, DAW_MODS as PROGRAM_DAW_MODS,
+    DAW_WIDTH as PROGRAM_DAW_WIDTH, ExternalProgram, FIRST_INPUT_BINDING,
     MAX_INPUTS as PROGRAM_MAX_INPUTS, MAX_PASSES as PROGRAM_MAX_PASSES, MAX_PROGRAM_BYTES,
-    PROGRAM_PARAMS_BINDING, PROGRAM_PRELUDE, ProgramAudio, ProgramImage, ProgramInput, ProgramPass,
+    PROGRAM_PARAMS_BINDING, PROGRAM_PRELUDE, ProgramAudio, ProgramDaw, ProgramImage, ProgramInput,
+    ProgramPass,
 };
+pub(crate) use program::{SYSTEM_BYTES as PROGRAM_SYSTEM_BYTES, system as program_system};
 
 use jstream_protocol::{KindDescriptor, Settings};
 
@@ -51,7 +53,59 @@ pub struct FilterClock {
     /// `seconds` (ADR-0148): carried on while it plays, held while it is stopped or
     /// quiet, and 0 before any clock is heard.
     pub beat: f64,
+    /// That clock's tempo in quarter notes per minute, or 0 while none is known
+    /// (ADR-0304).
+    pub bpm: f64,
+    /// Quarter notes in a bar, from the time signature a DAW's clock sends; 0 reads as 4,
+    /// what MIDI clock, which carries no meter, is taken to count.
+    pub bar: f64,
+    /// Whether that clock's transport is playing.
+    pub playing: bool,
 }
+
+impl FilterClock {
+    /// Quarter notes in a bar: `bar`, or 4 when it isn't a usable number.
+    #[must_use]
+    pub fn bar_beats(&self) -> f64 {
+        if self.bar.is_finite() && self.bar >= 1.0 / 16.0 {
+            self.bar
+        } else {
+            4.0
+        }
+    }
+
+    /// The song's position as a shader reads it (ADR-0304): the beat wrapped to
+    /// [`SONG_WRAP_BEATS`], where it is in its beat and in its bar (0 to 1), the bar
+    /// count, the tempo, and 1 while playing or 0, worked out in `f64` so a long song
+    /// keeps its phase exact.
+    #[must_use]
+    pub fn song(&self) -> [f32; 6] {
+        let beat = if self.beat.is_finite() {
+            self.beat.max(0.0)
+        } else {
+            0.0
+        };
+        let bar = self.bar_beats();
+        let bars = (beat / bar).floor();
+        [
+            beat.rem_euclid(SONG_WRAP_BEATS) as f32,
+            beat.fract() as f32,
+            ((beat - bars * bar) / bar).clamp(0.0, 1.0) as f32,
+            bars as f32,
+            if self.bpm.is_finite() {
+                self.bpm.max(0.0) as f32
+            } else {
+                0.0
+            },
+            if self.playing { 1.0 } else { 0.0 },
+        ]
+    }
+}
+
+/// A shader's `beat` is wrapped to this many quarter notes, so an `f32` keeps better
+/// than a thousandth of a beat: a whole number of bars in 2/4, 3/4, 4/4, 5/4, 6/8 and
+/// 7/8 (ADR-0304).
+pub const SONG_WRAP_BEATS: f64 = 3360.0;
 
 /// Every built-in video filter kind, ordered by ID.
 pub fn descriptors() -> Vec<KindDescriptor> {
@@ -161,6 +215,13 @@ impl VideoFilter {
     /// Hands a shader source its audio levels for the next frame. Other kinds ignore it.
     pub fn set_audio(&mut self, audio: ProgramAudio) {
         self.pass.set_audio(audio);
+    }
+
+    /// Hands a shader source that reads the DAW data image what a DAW or MIDI
+    /// controller is doing this frame (ADR-0304); the image is written again only when
+    /// it changed. Other kinds ignore it.
+    pub fn set_daw(&mut self, daw: &ProgramDaw) {
+        self.pass.set_daw(daw);
     }
 
     /// Starts a shader source over, as when it is shown again: its `time` and frame

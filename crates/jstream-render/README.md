@@ -166,6 +166,23 @@ and calls this crate.
   visits only the cells with a star, where a streak at warp would have it hash up to
   65 cells. The faint layer's streaks are at most 6 cells, and its chance varies with
   the band a pixel is in, so it still looks at each cell.
+- A **ground** ([ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)):
+  `Compositor::draw_ground(ground, target)` draws a 3D scene's ground (`GroundDraw`: a
+  `GroundSurface`, its height, pattern size, fade distance, tint and opacity, the time
+  its water moves by, whether it hazes into a backdrop, and the scene's camera, lights,
+  shadow maps and `Environment`) into a canvas-sized layer, every texel written by one
+  triangle (`ground.wgsl`). Each pixel's ray meets the plane `y = height_px`; where it
+  doesn't, or the camera is below the plane, the texel is transparent. The surface is
+  worked out from where on the plane the ray lands: value noise with its gradient, cells
+  and lines, each octave faded to its average by the pixel's footprint, giving a colour,
+  roughness, reflectance and a normal from the relief. It is shaded as `model.wgsl`
+  shades a scene-lit surface (the lights packed by `SceneLighting`, the maps by
+  `shadow_view`, the sky by `environment_values`), then hazed toward the sky just above
+  the horizon and faded out over the last part of the fade distance. As the sky's, a
+  layer that still holds the ground asked for (the same values, shadow maps and sky
+  picture) is left as it is; only water's values move with the time
+  (`golden_ground_a_still_ground_is_drawn_once`). The pipeline is made on the first
+  draw. `ground_previews` (ignored) writes each surface to `target/ground-previews/`.
 - A **reflection probe's capture**
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 3): `Compositor::resample_probe(faces, target)` turns six square faces
@@ -1653,9 +1670,13 @@ size, so its texels per extent pixel are the scale core works the pad out at
   clock)` draws into a layer the caller keeps (a `ResourceCache` layer), so a chain
   that runs every frame allocates no output; it refuses an output of another size than
   the filter reports, the input itself, or an image that isn't a layer. `clock` is the media-clock time, for filters
-  that move or hold frames, and the song's position on it (`FilterClock::beat`, quarter
-  notes from the engine's MIDI clock, 0 without one, ADR-0148), for those that follow
-  the tempo. An imported input's `FrameSync`, and that of any image the
+  that move or hold frames, and the song on it: its position (`FilterClock::beat`,
+  quarter notes from the engine's tempo, a MIDI clock or a DAW's clock over JTunnel, 0
+  without one, ADR-0148), its tempo, the quarter notes in its bar and whether it plays
+  ([ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md)), for those
+  that follow the tempo. `FilterClock::song` works out what a shader reads of it in
+  `f64`: the beat wrapped to `SONG_WRAP_BEATS` (3,360), where it is in its beat and its
+  bar, the bar count, the tempo and 1 while playing. An imported input's `FrameSync`, and that of any image the
   filter reads besides it (`Ctx::hold`), is staged once the pass has recorded, right
   before the submit, and the submit hands those textures back in `PRESENT`, as `render`
   does. The prelude's `frame.time` is that time wrapped
@@ -1664,7 +1685,8 @@ size, so its texels per extent pixel are the scale core works the pad out at
 - A pass records fullscreen draws through `Ctx::draw`. Every filter shader is appended
   to one prelude (`prelude.wgsl`) that defines the fullscreen triangle, the bindings
   (input, a linear clamp sampler, a `Frame` uniform with the input, output and aux
-  sizes and the time, an optional aux image, and the filter's `Params` uniform) and
+  sizes, the time and the song (`beat`, `beat_phase`, `bar_phase`, `bar`, `bpm` and
+  `playing`, from `FilterClock::song`), 64 bytes, an optional aux image, and the filter's `Params` uniform) and
   colour helpers. `src`, `texel` and `aux` always return premultiplied linear colour:
   a straight import is premultiplied after sampling, and a premultiplied import (a
   browser page) is divided by alpha, decoded from sRGB and multiplied again, and an
@@ -1753,8 +1775,9 @@ take a pixel of an equirectangular panorama to the direction it shows and back, 
 sky backdrop and a model's reflections read one: a program drawn that way is a 3D
 scene's sky when an environment light reads it as its picture, ADR-0307). Its bindings: the `sys` uniform at 0 (the
 source's and the pass's sizes, `time` since the program last started, `clock` as
-media-clock seconds wrapped to an hour, the frame count, the audio levels and each
-input's alpha mode), a linear clamp sampler at 1, a linear repeating one at 2, `Params`
+media-clock seconds wrapped to an hour, the frame count, the audio levels, each
+input's alpha mode and the song as the filter prelude's `Frame` has it, 112 bytes,
+`SYSTEM_BYTES`, which the built-in passes that share this prelude write too), a linear clamp sampler at 1, a linear repeating one at 2, `Params`
 at `PROGRAM_PARAMS_BINDING` (3), and its inputs from `FIRST_INPUT_BINDING` (4) up, at
 most `PROGRAM_MAX_INPUTS` (12). The runtime makes a bind group layout per input count
 on first use, and caches pass pipelines as it caches filter shaders, under
@@ -1766,7 +1789,12 @@ on the first draw, and again for another compositor), or a slot the chain runtim
 `ProgramInput::Audio`, the audio data image: `PROGRAM_AUDIO_BANDS` (64) by 2 data texels,
 row 0 the spectrum's bands and row 1 the waveform as `0.5 + 0.5 * sample`, made with the
 program's images, silent until the first `VideoFilter::set_audio`, and rewritten in place
-(`image::rewrite_unit_f16`, from a fixed array) when what it hears changes. A pass read back as feedback draws into one of two layers it keeps (`Ctx::layer`)
+(`image::rewrite_unit_f16`, from a fixed array) when what it hears changes, or
+`ProgramInput::Daw`, the DAW data image (ADR-0304): `PROGRAM_DAW_WIDTH` (128) by 3 data
+texels laid out from a `ProgramDaw` (row 0 the `PROGRAM_DAW_MODS` (32) Mods, pitch bend
+and pressure; row 1 each MIDI note's held velocity in red and hit in green; row 2 each
+controller), all 0 until the first `VideoFilter::set_daw`, and rewritten in place only
+when its bytes change. A pass read back as feedback draws into one of two layers it keeps (`Ctx::layer`)
 and swaps every frame; they start transparent, are made again at a new size, and are
 cleared on the next draw after `VideoFilter::restart`, which also starts `time` and the
 frame count from 0 (kept, so a restart allocates nothing).
@@ -1781,7 +1809,8 @@ bytes and the bind group's entries live in kept or fixed-size storage, bounded b
 `PROGRAM_MAX_PASSES` and `PROGRAM_MAX_INPUTS`. Tests draw programs of one and two passes,
 feedback on the pass itself and on a later pass with a restart, images and slots, the
 audio image, and
-`sys`, and a program over the cap, on the test adapter.
+`sys`, and a program over the cap, on the test adapter; `jstream-effects` draws one that
+reads the DAW data image and the song.
 
 **GPU time of a frame's units** (ADR-0103, `profile.get`'s `gpu_ms`, `src/spans.rs`).
 `Compositor::begin_gpu_frame` opens a timed frame (on a device with `TIMESTAMP_QUERY`,

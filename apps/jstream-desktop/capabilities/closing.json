@@ -1,0 +1,6 @@
+{
+  "identifier": "closing",
+  "description": "The app's own main window may answer a close the app held over unsaved changes: close, discard or cancel. No other command is granted.",
+  "windows": ["main"],
+  "permissions": ["allow-answer-close"]
+}
