@@ -918,13 +918,17 @@ fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     if below_floor(in.seen) {
         discard;
     }
-    let base = material.base * textureSample(base_tex, tex_sampler, base_uv(in.uv)) * in.color;
+    // An opaque material's alpha is 1 whatever its texture holds, so it samples none
+    // (#1983).
     let mode = material.flags.x;
     var alpha = 1.0;
-    if mode > 1.5 {
-        alpha = base.a;
-    } else if mode > 0.5 && base.a < material.flags.y {
-        alpha = 0.0;
+    if mode > 0.5 {
+        let base = material.base * textureSample(base_tex, tex_sampler, base_uv(in.uv)) * in.color;
+        if mode > 1.5 {
+            alpha = base.a;
+        } else if base.a < material.flags.y {
+            alpha = 0.0;
+        }
     }
     let p = frame.params.x;
     let w = (p - in.seen.z) / max(p, 1e-6);
