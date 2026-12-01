@@ -55,6 +55,7 @@ pub use image::{Image, Seen, Window};
 pub use jstream_protocol::BlendMode;
 pub use model::{
     CardDraw, Environment, GpuModel, LightKind, Lighting, LiveTexture, MAX_EMISSIVE_STRENGTH,
+    TextureMap,
     MAX_SCENE_LIGHTS, MAX_SHADOW_MAPS, MaterialDrive, ModelDraw, PostAntialiasing, ProbeLookup,
     SHADOW_MAP_PX, SceneLight, SeenModel, ShadowMap, SharedModel,
 };

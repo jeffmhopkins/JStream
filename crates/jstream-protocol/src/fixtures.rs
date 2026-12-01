@@ -9,6 +9,7 @@ use crate::ActivityEntry;
 use crate::NetworkAccess;
 use crate::PlacedKeyframe;
 use crate::SceneOptions;
+use crate::TextureMap;
 use crate::{
     Action, Batch, BlendMode, Blocker, Call, CallResult, Canvas, ChainCost, ClientId,
     ClientMessage, Command, CommandClass, Crop, DeleteTarget, DropCounts, Edit, EngineLoad,
@@ -4183,13 +4184,24 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                             max: [0.55, 0.25, 0.7],
                         },
                     ],
-                    textures: vec![MaterialTexture {
-                        material: "glaze".into(),
-                        size: PixelSize {
-                            width: 1024,
-                            height: 1024,
+                    textures: vec![
+                        MaterialTexture {
+                            material: "glaze".into(),
+                            map: TextureMap::BaseColor,
+                            size: PixelSize {
+                                width: 1024,
+                                height: 1024,
+                            },
                         },
-                    }],
+                        MaterialTexture {
+                            material: "glaze".into(),
+                            map: TextureMap::Emissive,
+                            size: PixelSize {
+                                width: 512,
+                                height: 512,
+                            },
+                        },
+                    ],
                     error: None,
                     warning: None,
                 },
@@ -5245,6 +5257,7 @@ pub(crate) fn events() -> Vec<Event> {
         }],
         textures: vec![MaterialTexture {
             material: "glaze".into(),
+            map: TextureMap::Normal,
             size: PixelSize {
                 width: 1024,
                 height: 1024,

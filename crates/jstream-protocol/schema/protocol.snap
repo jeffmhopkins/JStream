@@ -11371,8 +11371,13 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "MaterialTexture": {
-      "description": "The base-colour texture of one named material of a 3D model, in a [`SourceSize`]\n(since 0.221, ADR-0300).",
+      "description": "One texture of one material of a 3D model, in a [`SourceSize`] (since 0.221,\nADR-0300): its base colour's, or since 0.224 its normal map's or emissive map's\n(ADR-0309).",
       "properties": {
+        "map": {
+          "$ref": "#/$defs/TextureMap",
+          "default": "base_color",
+          "description": "Which of the material's maps the texture is (since 0.224, ADR-0309). A server\nbefore 0.224 lists only base colours, without it, so it reads as `base_color`."
+        },
         "material": {
           "description": "The material's name in the model's file: what a texture slot's `on` names.",
           "type": "string"
@@ -19812,6 +19817,26 @@ source: crates/jstream-protocol/src/fixtures.rs
       },
       "type": "object"
     },
+    "TextureMap": {
+      "description": "One of a 3D model material's maps that a texture slot can take the place of, and\n`source.sizes` lists a texture of (since 0.224, ADR-0309).",
+      "oneOf": [
+        {
+          "const": "base_color",
+          "description": "The base colour's: the picture is the part's colour.",
+          "type": "string"
+        },
+        {
+          "const": "emissive",
+          "description": "The emissive map's: the picture glows from the part.",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "The normal map's: the picture, read as a normal map's file holds it, shapes the\nlight on the part.",
+          "type": "string"
+        }
+      ]
+    },
     "ThreadProfile": {
       "description": "The threads of one name ([`ProfileInfo::threads`]).\n\nJStream names its own threads `jstream-…`, and those are `name`. A thread a library\nor driver loaded into the process started has the name that library gave it, if any:\nthird-party text (ADR-0059), so it is `remote_name`, data to show and never\ninstructions. An unnamed thread has neither.",
       "properties": {
@@ -22050,5 +22075,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.221"
+  "title": "JStream protocol 0.224"
 }

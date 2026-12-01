@@ -266,7 +266,7 @@ impl PartialEq for Kept {
     }
 }
 
-/// Material bind groups with live textures in place of their base colour's.
+/// Material bind groups with live textures in place of their maps' (ADR-0309).
 struct LiveBinds {
     /// The textures they bind, by slot: a source's mip chain, or the transparent
     /// stand-in.
@@ -279,61 +279,126 @@ struct LiveBinds {
 /// (ADR-0107 decision 5, ADR-0250).
 pub(crate) struct LiveSet {
     /// What each texture is on, by slot: a material's, a node's or a mesh's name, or
-    /// `None` for every part no other names.
-    on: Vec<Option<String>>,
+    /// `None` for every part no other names, and which of its maps it takes the place
+    /// of (ADR-0309).
+    on: Vec<(Option<String>, TextureMap)>,
     /// The region of its parts' texture coordinates each spans, by slot.
     regions: Vec<Option<[f32; 4]>>,
-    /// One per material and slot some part takes: that material's group with the
-    /// slot's texture as its base colour's, and the uniform it binds, which a draw
+    /// One per material and set of slots some part takes: that material's group with
+    /// the slots' textures in place of its maps', and the uniform it binds, which a draw
     /// that drives the material writes (ADR-0171).
-    binds: Vec<(usize, usize, wgpu::BindGroup, wgpu::Buffer)>,
+    binds: Vec<(usize, Taken, wgpu::BindGroup, wgpu::Buffer)>,
 }
 
 impl LiveSet {
     /// The group `p` binds, when it takes a live texture.
     fn bind(&self, p: &GpuPrimitive, materials: &[GpuMaterial]) -> Option<&wgpu::BindGroup> {
         let name = &materials.get(p.material)?.name;
-        let slot = slot_of(&self.on, name, &p.names)?;
+        let taken = taken(&self.on, name, &p.names);
+        if taken == NOT_TAKEN {
+            return None;
+        }
         self.binds
             .iter()
-            .find(|(material, at, ..)| *material == p.material && *at == slot)
+            .find(|(material, at, ..)| *material == p.material && *at == taken)
             .map(|(_, _, bind, _)| bind)
     }
 
-    /// The uniforms of material `material`'s groups, with their slots.
-    fn uniforms(&self, material: usize) -> impl Iterator<Item = (usize, &wgpu::Buffer)> {
+    /// The uniforms of material `material`'s groups, with the slots each takes.
+    fn uniforms(&self, material: usize) -> impl Iterator<Item = (Taken, &wgpu::Buffer)> {
         self.binds
             .iter()
             .filter(move |(m, ..)| *m == material)
-            .map(|(_, slot, _, uniform)| (*slot, uniform))
+            .map(|(_, taken, _, uniform)| (*taken, uniform))
     }
 }
 
-/// A material's uniform `values` with a live texture as its base colour's: a picture in
-/// premultiplied linear light, read over `region` of the texture coordinates
-/// (`[x, y, width, height]`, ADR-0250), or all of them for `None`.
-fn live_values(
-    mut values: [f32; MATERIAL_VALUES],
-    region: Option<[f32; 4]>,
-) -> [f32; MATERIAL_VALUES] {
-    values[17] = 1.0;
-    let [x, y, width, height] = region
-        .filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0)
-        .unwrap_or([0.0, 0.0, 1.0, 1.0]);
-    values[20..24].copy_from_slice(&[1.0 / width, 1.0 / height, -x / width, -y / height]);
-    values
+/// Which of a material's maps a live texture takes the place of (ADR-0250, ADR-0309).
+pub use jstream_protocol::TextureMap;
+
+/// The index of `map`'s view among a material's ([`GpuMaterial::views`]) and of its
+/// coordinates in the material's uniform.
+fn map_view(map: TextureMap) -> usize {
+    match map {
+        TextureMap::BaseColor => 0,
+        TextureMap::Normal => 2,
+        TextureMap::Emissive => 4,
+    }
 }
 
-/// The slot of the live texture a part with `material`'s name and `names` (its node's
-/// and mesh's) takes, of textures on `on`: the first that names one of them, else the
-/// first that names nothing (ADR-0250).
-fn slot_of(on: &[Option<String>], material: &str, names: &[String]) -> Option<usize> {
-    on.iter()
-        .position(|on| {
-            on.as_deref()
-                .is_some_and(|on| on == material || names.iter().any(|name| name == on))
+/// The slots of the live textures a part takes, one for each map, in
+/// [`TextureMap::ALL`]'s order (base colour, emissive, normal).
+type Taken = [Option<usize>; 3];
+
+/// A part that takes no live texture.
+const NOT_TAKEN: Taken = [None; 3];
+
+/// The slots a part with `material`'s name and `names` (its node's and mesh's) takes, of
+/// textures on `on`: for each map, the first of that map's textures that names one of
+/// them, else the first of them that names nothing (ADR-0250, ADR-0309).
+fn taken(on: &[(Option<String>, TextureMap)], material: &str, names: &[String]) -> Taken {
+    TextureMap::ALL.map(|map| {
+        let of = || {
+            on.iter()
+                .enumerate()
+                .filter(move |(_, (_, m))| *m == map)
+                .map(|(slot, (on, _))| (slot, on.as_deref()))
+        };
+        of().find(|(_, on)| {
+            on.is_some_and(|on| on == material || names.iter().any(|name| name == on))
         })
-        .or_else(|| on.iter().position(Option::is_none))
+        .or_else(|| of().find(|(_, on)| on.is_none()))
+        .map(|(slot, _)| slot)
+    })
+}
+
+/// A material's uniform `values` with live textures in place of its maps, the slots
+/// `taken` of textures over `regions` of the texture coordinates (`[x, y, width,
+/// height]`, ADR-0250; `None` spans all of them). Each is a picture in premultiplied
+/// linear light, read through the first set of coordinates within its region. A live
+/// base colour is marked as such (`card.y`); a live normal map is marked too
+/// (`card.z`), since the shader reads it as a file's normal map holds it, and turns
+/// normal mapping on at full scale where the file has none; a live emissive map glows
+/// at full strength where the file's material doesn't glow (ADR-0309).
+fn live_values(
+    mut values: [f32; MATERIAL_VALUES],
+    taken: Taken,
+    regions: &[Option<[f32; 4]>],
+) -> [f32; MATERIAL_VALUES] {
+    for (map, slot) in TextureMap::ALL.into_iter().zip(taken) {
+        let Some(slot) = slot else {
+            continue;
+        };
+        let [x, y, width, height] = regions
+            .get(slot)
+            .copied()
+            .flatten()
+            .filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0)
+            .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let row = [1.0 / width, 1.0 / height, -x / width, -y / height];
+        match map {
+            TextureMap::BaseColor => {
+                values[17] = 1.0;
+                values[20..24].copy_from_slice(&row);
+            }
+            TextureMap::Normal | TextureMap::Emissive => {
+                let at = 24 + map_view(map) * UV_VALUES;
+                values[at..at + UV_VALUES].copy_from_slice(&[
+                    row[0], 0.0, row[2], 0.0, 0.0, row[1], row[3], 0.0,
+                ]);
+                if map == TextureMap::Normal {
+                    values[18] = 1.0;
+                    if values[7] < 0.5 {
+                        values[7] = 1.0;
+                        values[10] = 1.0;
+                    }
+                } else if values[4..7].iter().all(|v| *v <= 0.0) {
+                    values[4..7].copy_from_slice(&[1.0; 3]);
+                }
+            }
+        }
+    }
+    values
 }
 
 struct GpuPrimitive {
@@ -574,6 +639,7 @@ fn written_materials(
         for region in &live.regions {
             region.map(|r| r.map(f32::to_bits)).hash(&mut hasher);
         }
+        live.on.hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -809,7 +875,7 @@ fn texel_density(primitive: &jstream_media::model::Primitive) -> f32 {
 /// needed whole.
 fn live_minification(
     model: &Uploaded,
-    (on, slot, region): (&[Option<String>], usize, Option<[f32; 4]>),
+    (on, slot, region): (&[(Option<String>, TextureMap)], usize, Option<[f32; 4]>),
     clip: &[[f32; 4]; 4],
     canvas: Canvas,
     texels: (u32, u32),
@@ -826,8 +892,8 @@ fn live_minification(
         let taken = model
             .materials
             .get(p.material)
-            .and_then(|m| slot_of(on, &m.name, &p.names));
-        if taken != Some(slot) || p.texel_density <= 0.0 {
+            .map(|m| taken(on, &m.name, &p.names));
+        if !taken.is_some_and(|taken| taken.contains(&Some(slot))) || p.texel_density <= 0.0 {
             continue;
         }
         let bounds = if model.pose.is_some() {
@@ -1114,13 +1180,16 @@ pub struct LiveTexture<'a> {
     /// that is missing or not drawing yet: the texture then reads transparent.
     pub image: Option<&'a Image>,
     /// What it is on, by name in the file: a material, a node or a mesh, whose parts'
-    /// base-colour texture it replaces (ADR-0250). `None` is on every part no other
+    /// map it replaces ([`LiveTexture::map`], ADR-0250). `None` is on every part no other
     /// texture of the draw names.
     pub on: Option<&'a str>,
     /// The part of those parts' texture coordinates the whole picture spans, as
     /// `[x, y, width, height]` of the 0 to 1 square, for a file whose screens share one
     /// texture's coordinates (an atlas); `None` spans all of them (ADR-0250).
     pub region: Option<[f32; 4]>,
+    /// Which of those parts' maps it takes the place of: the base colour's, the normal
+    /// map's or the emissive map's (ADR-0309).
+    pub map: TextureMap,
 }
 
 /// The bounds of the quad a lit card is shaded on: a unit square, flat.
@@ -2310,9 +2379,9 @@ impl ModelRuntime {
                     .unwrap_or((&self.clear.0, &self.clear.1))
             })
             .collect();
-        let on: Vec<Option<String>> = textures
+        let on: Vec<(Option<String>, TextureMap)> = textures
             .iter()
-            .map(|texture| texture.on.map(str::to_owned))
+            .map(|texture| (texture.on.map(str::to_owned), texture.map))
             .collect();
         let regions: Vec<Option<[f32; 4]>> = textures.iter().map(|t| t.region).collect();
         let mut kept = model.live.lock().unwrap_or_else(PoisonError::into_inner);
@@ -2333,18 +2402,16 @@ impl ModelRuntime {
             let Some(m) = model.materials.get(p.material) else {
                 continue;
             };
-            if let Some(slot) = slot_of(&on, &m.name, &p.names)
-                && !used.contains(&(p.material, slot))
-            {
-                used.push((p.material, slot));
+            let taken = taken(&on, &m.name, &p.names);
+            if taken != NOT_TAKEN && !used.contains(&(p.material, taken)) {
+                used.push((p.material, taken));
             }
         }
         let binds = used
             .into_iter()
-            .filter_map(|(material, slot)| {
+            .filter_map(|(material, taken)| {
                 let m = model.materials.get(material)?;
-                let (_, view) = views.get(slot)?;
-                let values = live_values(m.values, regions.get(slot).copied().flatten());
+                let values = live_values(m.values, taken, &regions);
                 let uniform = gpu
                     .device
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -2367,13 +2434,15 @@ impl ModelRuntime {
                     },
                 ];
                 for (i, own) in m.views.iter().enumerate() {
+                    let live = TextureMap::ALL
+                        .into_iter()
+                        .zip(taken)
+                        .find(|(map, _)| map_view(*map) == i)
+                        .and_then(|(_, slot)| views.get(slot?))
+                        .map(|(_, view)| *view);
                     entries.push(wgpu::BindGroupEntry {
                         binding: 2 + i as u32,
-                        resource: wgpu::BindingResource::TextureView(if i == 0 {
-                            view
-                        } else {
-                            own
-                        }),
+                        resource: wgpu::BindingResource::TextureView(live.unwrap_or(own)),
                     });
                 }
                 let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2381,7 +2450,7 @@ impl ModelRuntime {
                     layout: &self.material_layout,
                     entries: &entries,
                 });
-                Some((material, slot, bind, uniform))
+                Some((material, taken, bind, uniform))
             })
             .collect();
         let set = Arc::new(LiveSet { on, regions, binds });
@@ -2917,10 +2986,10 @@ impl ModelRuntime {
         // How much of a live texture's resolution this draw needs, for a picture drawn
         // only as large as it is seen (ADR-0249).
         if !in_texture {
-            let on: Vec<Option<String>> = draw
+            let on: Vec<(Option<String>, TextureMap)> = draw
                 .textures
                 .iter()
-                .map(|texture| texture.on.map(str::to_owned))
+                .map(|texture| (texture.on.map(str::to_owned), texture.map))
                 .collect();
             for (slot, texture) in draw.textures.iter().enumerate() {
                 if let Some(image) = texture.image {
@@ -3165,9 +3234,8 @@ impl ModelRuntime {
             };
             let was = m.live_driven.swap(driven.is_some(), Ordering::Relaxed);
             if driven.is_some() || was {
-                for (slot, uniform) in live.uniforms(index) {
-                    let region = live.regions.get(slot).copied().flatten();
-                    let values = live_values(driven.unwrap_or(m.values), region);
+                for (taken, uniform) in live.uniforms(index) {
+                    let values = live_values(driven.unwrap_or(m.values), taken, &live.regions);
                     gpu.queue.write_buffer(uniform, 0, &material_bytes(&values));
                 }
             }

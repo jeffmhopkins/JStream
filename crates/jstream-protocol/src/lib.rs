@@ -190,7 +190,7 @@ pub use query::{
     AssetLoad, CameraControlInfo, CaptureFormatInfo, CaptureTargetInfo, CaptureTargetKind,
     DeleteTarget, DeviceInfo, FilterAsset, FontInfo, ItemInfo, MasterInfo, MaterialTexture,
     ModelObject, PixelSize, Query, QueryResult, SceneInfo, SceneOptions, SceneSummary, SourceInfo,
-    SourceSize,
+    SourceSize, TextureMap,
 };
 pub use rendering::{
     MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE, MODEL_RESOLUTIONS,
