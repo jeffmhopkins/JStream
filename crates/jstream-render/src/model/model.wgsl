@@ -166,6 +166,9 @@ fn base_uv(uv: vec4<f32>) -> vec2<f32> {
 @group(0) @binding(3) var sky_tex: texture_2d<f32>;
 @group(0) @binding(4) var sky_sampler: sampler;
 @group(0) @binding(5) var probe_tex: texture_2d<f32>;
+// The sampler a shadow map's taps are gathered with (`shadow_tap`): nearest, clamped,
+// without anisotropy.
+@group(0) @binding(6) var shadow_sampler: sampler;
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var tex_sampler: sampler;
 @group(1) @binding(2) var base_tex: texture_2d<f32>;
@@ -612,17 +615,42 @@ fn shadow_texel(s: u32, px: vec2<i32>) -> f32 {
 // the four texels around it each compared with the point's `inverse_w` (by a small
 // bias), blended by where `at` lies between them. So a shadow's edge is a ramp across
 // a texel, not a step, and a tap moving across the map changes its answer smoothly.
+//
+// Where all four texels lie on the map they are read with one gather, at the corner they
+// share: `textureGather` picks the 2 × 2 texels whose centres surround the point, and at
+// a shared corner that choice sits half a texel from either neighbour's, so rounding
+// can't move it. A tap reaching past the map's edge reads its texels one by one, and the
+// ones outside are lit.
 fn shadow_tap(s: u32, at: vec2<f32>, inverse_w: f32) -> f32 {
     let p = at - vec2<f32>(0.5);
     let base = floor(p);
     let f = p - base;
     let b = vec2<i32>(base);
-    let stored = vec4<f32>(
-        shadow_texel(s, b),
-        shadow_texel(s, b + vec2<i32>(1, 0)),
-        shadow_texel(s, b + vec2<i32>(0, 1)),
-        shadow_texel(s, b + vec2<i32>(1, 1)),
-    );
+    var size: vec2<u32>;
+    if s == 0u {
+        size = textureDimensions(shadow0);
+    } else {
+        size = textureDimensions(shadow1);
+    }
+    var stored: vec4<f32>;
+    if all(b >= vec2<i32>(0)) && all(b + vec2<i32>(1) < vec2<i32>(size)) {
+        let corner = (base + vec2<f32>(1.0)) / vec2<f32>(size);
+        var g: vec4<f32>;
+        if s == 0u {
+            g = textureGather(0, shadow0, shadow_sampler, corner);
+        } else {
+            g = textureGather(0, shadow1, shadow_sampler, corner);
+        }
+        // A gather's order is (i0, j1), (i1, j1), (i1, j0), (i0, j0).
+        stored = g.wzxy;
+    } else {
+        stored = vec4<f32>(
+            shadow_texel(s, b),
+            shadow_texel(s, b + vec2<i32>(1, 0)),
+            shadow_texel(s, b + vec2<i32>(0, 1)),
+            shadow_texel(s, b + vec2<i32>(1, 1)),
+        );
+    }
     let lit = select(vec4<f32>(0.0), vec4<f32>(1.0), stored <= vec4<f32>(inverse_w * 1.002));
     return mix(mix(lit.x, lit.y, f.x), mix(lit.z, lit.w, f.x), f.y);
 }
@@ -731,7 +759,10 @@ struct Shaded {
     reflects: f32,
 }
 
-fn shade(in: VsOut, front_facing: bool) -> Shaded {
+// `direct` is whether the scene's lights are added: a caller that keeps only the surface
+// passes `false`, so its shadow maps are never read, without relying on a compiler to see
+// that the light it added was thrown away. Every caller passes it as a constant.
+fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
     var out: Shaded;
     out.n = vec3<f32>(0.0);
     out.roughness = 1.0;
@@ -813,13 +844,19 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             if !facing {
                 surface_n = -surface_n;
             }
-            for (var i = 0u; i < count; i++) {
-                let seen_by = visibility(i, in.seen, surface_n, in.clip.xy);
-                if seen_by > 0.0 {
-                    lit += seen_by * scene_light(frame.lights[i], in.seen, n, v, diffuse, f0, roughness);
+            // A light's shadow map is read only where the light reaches the fragment
+            // at all: facing it, within its range and inside its cone. Where it doesn't,
+            // its light is zero however lit the map says the fragment is.
+            for (var i = 0u; i < count && direct; i++) {
+                let unshadowed = scene_light(frame.lights[i], in.seen, n, v, diffuse, f0, roughness);
+                if any(unshadowed != vec3<f32>(0.0)) {
+                    let seen_by = visibility(i, in.seen, surface_n, in.clip.xy);
+                    if seen_by > 0.0 {
+                        lit += seen_by * unshadowed;
+                    }
                 }
             }
-        } else {
+        } else if direct {
             lit += light(n, v, normalize(vec3<f32>(-0.45, -0.65, 0.62)), 2.6, diffuse, f0, roughness);
             lit += light(n, v, normalize(vec3<f32>(0.75, -0.1, 0.65)), 0.7, diffuse, f0, roughness);
         }
@@ -872,7 +909,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
 
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
-    return shade(in, front_facing).color;
+    return shade(in, front_facing, true).color;
 }
 
 // The opaque primitives' depth prepass: what `fs` keeps, without its shading, so the
@@ -985,7 +1022,7 @@ struct LayerAndSurface {
 
 @fragment
 fn fs_with_surface(in: VsOut, @builtin(front_facing) front_facing: bool) -> LayerAndSurface {
-    let shaded = shade(in, front_facing);
+    let shaded = shade(in, front_facing, true);
     let surface = surface_of(shaded, in);
     var out: LayerAndSurface;
     out.color = shaded.color;
@@ -1007,7 +1044,7 @@ struct SurfaceOut {
 
 @fragment
 fn fs_surface(in: VsOut, @builtin(front_facing) front_facing: bool) -> SurfaceOut {
-    let surface = surface_of(shade(in, front_facing), in);
+    let surface = surface_of(shade(in, front_facing, false), in);
     if surface.normal.w <= 0.0 {
         discard;
     }

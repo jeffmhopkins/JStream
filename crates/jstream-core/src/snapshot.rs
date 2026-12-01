@@ -4871,9 +4871,11 @@ pub(crate) struct KeptShadows {
 /// One thing a shadow map is drawn of.
 #[derive(Debug, PartialEq)]
 enum Caster {
-    /// A card: its picture as it was, and where it is placed.
+    /// A card: what its picture covered, and where it is placed. Only where its alpha is
+    /// at least one half casts (`composite.wgsl`'s `fs_depth`), so an opaque picture's
+    /// new frames leave its shadow as it was (#1988).
     Card {
-        image: jstream_render::Seen,
+        image: jstream_render::Outline,
         placement: Placement,
         crop: Crop,
         opacity: f32,
@@ -4903,7 +4905,7 @@ fn casters_of(
             item.visible && item.camera.is_some() && !matches!(item.placement, Placement::Layer(_))
         })
         .map(|item| Caster::Card {
-            image: item.image.seen(),
+            image: item.image.outline(),
             placement: item.placement,
             crop: item.crop,
             opacity: item.opacity,
