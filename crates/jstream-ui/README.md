@@ -1730,7 +1730,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   cleared, since no event reports that. Go Live and End stream are described under
   Outputs. Record starts every stopped or failed recording output and, while any runs,
   becomes "Stop recording", which stops them; with no recording output it is disabled.
-  The stats readout reads "60 fps · 0 dropped · CPU 3%" from `stats.tick`. The dropped
+  The stats readout reads "60 fps · 0 dropped · CPU 3% · GPU 41%" from `stats.tick`. The dropped
   count is captured, rendered and encoded frames dropped in the intervals that began with
   an output running (the tick's `outputs` not empty, or an active virtual camera
   output, which `stats.tick` doesn't list: `vcam_feeding`, #1698), counted from when outputs began
@@ -1739,7 +1739,10 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   nothing. The frame rate and CPU (`Load`) come from
   the last two ticks' `load` (protocol 0.48): program frames over the elapsed time,
   shown only while the program drew some, and CPU time over the elapsed time and the
-  logical CPUs, "<1%" below half a percent, left out when the engine reads none. Undo and
+  logical CPUs, "<1%" below half a percent, left out when the engine reads none. The
+  GPU share is the last tick's `gpu_permille` (protocol 0.216) as it comes, since the
+  engine reads it over the interval itself: "<1%" below half a percent, left out when
+  the engine reads none (every host but Windows). Undo and
   Redo in the Edit menu call `history.undo` and `history.redo`, like the canvas's
   buttons. A failed call shows in the shell's problem bar. The menus close on Escape
   or on a press anywhere outside them. The Help menu's entries are links to the

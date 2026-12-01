@@ -39,7 +39,11 @@ Contents:
   decoded frames) is already on it.
 - **Process CPU:** `ProcessCpu` (`Send + Sync`): the CPU time the process has used, on
   every thread, for `stats.tick`'s load. The host hands one to the engine; the stats
-  threads call it about once a second, never a real-time thread. `ThreadCpu`
+  threads call it about once a second, never a real-time thread. `ProcessGpu`
+  (`Send + Sync`), for the same load (protocol 0.216): the share of its busiest GPU
+  engine the process kept busy since the previous reading, in thousandths, as Task
+  Manager's GPU column counts it; read on the same threads, and handed only where the
+  OS keeps that accounting (Windows today). `ThreadCpu`
   (`Send + Sync`) lists each of the process's threads with its ID, name and CPU time,
   for `profile.get`'s threads
   ([ADR-0103](../../docs/adr/0103-per-item-performance-profile.md)); `None` where the
@@ -297,7 +301,8 @@ Contents:
   count opens, seeks, frames and audio blocks),
   `MemoryKeyStore` (an in-memory `StreamKeyStore` that can be made to fail),
   `MemoryTokenStore` (the same for `OAuthTokenStore`, apart from any key store),
-  `FakeCpu` (a `ProcessCpu` whose reading the test sets), `FakeThreads` (a `ThreadCpu`
+  `FakeCpu` (a `ProcessCpu` whose reading the test sets), `FakeGpu` (the same for
+  `ProcessGpu`), `FakeThreads` (a `ThreadCpu`
   whose list the test sets), `FakePriority` (a `ThreadPriority` that records each raise
   and revert by thread name) and
   `fake::backends`. `plugin_host::fake::FakePluginHosts` (scans find the files a test

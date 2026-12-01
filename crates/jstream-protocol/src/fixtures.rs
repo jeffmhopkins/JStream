@@ -5038,6 +5038,7 @@ pub(crate) fn events() -> Vec<Event> {
             program_frames: 120,
             cpu_ms: Some(150),
             cpus: 8,
+            gpu_permille: Some(415),
         }),
         chains: Some(ChainCost {
             scene_chains: 1,

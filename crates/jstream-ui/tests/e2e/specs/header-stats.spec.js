@@ -1,9 +1,9 @@
 // The header's stats readout (HD-04): the program's frame rate, the frames the outputs
-// dropped since they started and the engine's CPU use, from `stats.tick`'s drops, outputs
-// and load. The mock engine runs no pipeline, so the test sends the ticks (`statsTicks`).
+// dropped since they started and the engine's CPU and GPU use, from `stats.tick`'s drops,
+// outputs and load. The mock engine runs no pipeline, so the test sends the ticks (`statsTicks`).
 import { test, expect, connect, statsTicks } from '../fixtures.js';
 
-test('the readout shows fps, dropped frames and CPU from stats.tick', async ({ page, daemon }) => {
+test('the readout shows fps, dropped frames, CPU and GPU from stats.tick', async ({ page, daemon }) => {
   const send = await statsTicks(page);
   await connect(page, daemon);
   const readout = page.locator('.app-header .readout');
@@ -24,4 +24,9 @@ test('the readout shows fps, dropped frames and CPU from stats.tick', async ({ p
   // 60 frames and 120 ms of CPU over a second on 4 CPUs, 2 frames dropped.
   tick(4, { elapsed_ms: 4000, program_frames: 120, cpu_ms: 350, cpus: 4 }, 11, running);
   await expect(readout).toHaveText('60 fps · 2 dropped · CPU 3%');
+
+  // A host that reads the GPU (protocol 0.216): its share shows from the tick itself.
+  const gpu = { elapsed_ms: 5000, program_frames: 180, cpu_ms: 470, cpus: 4, gpu_permille: 415 };
+  tick(5, gpu, 11, running);
+  await expect(readout).toHaveText('60 fps · 2 dropped · CPU 3% · GPU 42%');
 });

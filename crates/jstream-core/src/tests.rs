@@ -3885,6 +3885,13 @@ fn a_stats_tick_carries_the_engines_load() {
     let second = load(drain(&mut events));
     assert_eq!(second.cpu_ms, Some(250));
     assert!(second.elapsed_ms >= first.elapsed_ms);
+    assert_eq!(second.gpu_permille, None, "no GPU reader yet");
+
+    let gpu = jstream_platform::fake::FakeGpu::new();
+    engine.set_process_gpu(Arc::new(gpu.clone()));
+    gpu.set(Some(415));
+    engine.emit_stats_tick();
+    assert_eq!(load(drain(&mut events)).gpu_permille, Some(415));
 }
 
 /// The heartbeat a host starts emits `stats.tick` while no output runs, and a second

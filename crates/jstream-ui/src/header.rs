@@ -1,8 +1,8 @@
 //! The header bar along the top of the shell (docs/UI-FEATURES.md#header): the brand,
 //! the File, Edit, View, Layout and Help menus (Help's links and About dialog are in
 //! `about.rs`; Check for updates is in `updates.rs`, on in the desktop app only, and File ›
-//! Settings…, Video settings… and Plugins… open the Settings dialog in `settings.rs`), the stats readout (frame rate, dropped frames
-//! and CPU), Studio mode,
+//! Settings…, Video settings… and Plugins… open the Settings dialog in `settings.rs`), the stats readout (frame rate, dropped frames,
+//! CPU and GPU), Studio mode,
 //! Record, and Go Live / End stream. The View and Layout menus change the workspace's
 //! dock (`workspace.rs`), and the View menu opens the program and multiview projectors
 //! (`projector.rs`). It keeps its own copy of the outputs, like the outputs panel does, and reports
@@ -126,7 +126,8 @@ impl Dropped {
 }
 
 /// The program's frame rate and the engine's CPU use over the last `stats.tick`
-/// interval, from the two ticks' loads (protocol 0.48).
+/// interval, from the two ticks' loads (protocol 0.48), and its GPU use, which the
+/// engine reads over that interval itself (protocol 0.216).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Load {
     /// The last tick's `seq` and load.
@@ -136,6 +137,9 @@ pub struct Load {
     /// The share of every logical CPU the engine's process used, in tenths of a
     /// percent, or `None` when the engine doesn't read it.
     cpu: Option<u64>,
+    /// The share of its busiest GPU engine the engine's process kept busy, in tenths of
+    /// a percent, or `None` when the engine doesn't read it.
+    gpu: Option<u64>,
 }
 
 impl Load {
@@ -157,6 +161,10 @@ impl Load {
             }
             _ => (None, None),
         };
+        // Already a share over the last interval: it needs no earlier tick.
+        self.gpu = now
+            .gpu_permille
+            .map(|permille| u64::from(permille.min(1_000)));
         self.last = Some((seq, now));
     }
 
@@ -171,6 +179,15 @@ impl Load {
         self.cpu.map(|tenths| match tenths {
             0..=4 => "CPU <1%".to_owned(),
             _ => format!("CPU {}%", rounded(tenths, 10)),
+        })
+    }
+
+    /// "GPU 41%", or "GPU <1%" for a share below half a percent, an idle GPU
+    /// included, like the CPU's.
+    pub fn gpu(&self) -> Option<String> {
+        self.gpu.map(|tenths| match tenths {
+            0..=4 => "GPU <1%".to_owned(),
+            _ => format!("GPU {}%", rounded(tenths, 10)),
         })
     }
 }
@@ -1011,12 +1028,15 @@ pub fn Header(
                 class="readout"
                 title="The program's frame rate while an output runs, video frames the \
                        outputs, recordings and virtual camera dropped since they started \
-                       (previews don't count), and the share of all CPUs JStream uses"
+                       (previews don't count), the share of all CPUs JStream uses, and how \
+                       busy JStream keeps the GPU's busiest engine (3D, video encode and \
+                       the like), as Task Manager's GPU column counts it, where the \
+                       system reports it"
             >
                 {move || {
-                    let (fps, cpu) = engine_load.with(|l| (l.fps(), l.cpu()));
+                    let (fps, cpu, gpu) = engine_load.with(|l| (l.fps(), l.cpu(), l.gpu()));
                     let dropped = dropped.with(|d| d.frames()).map(|n| format!("{n} dropped"));
-                    [fps, dropped, cpu].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+                    [fps, dropped, cpu, gpu].into_iter().flatten().collect::<Vec<_>>().join(" · ")
                 }}
             </span>
             <button
@@ -1187,6 +1207,7 @@ mod tests {
             program_frames,
             cpu_ms,
             cpus: 4,
+            gpu_permille: None,
         };
         let mut l = Load::default();
         l.observe(1, Some(at(1_000, 0, Some(100))));
@@ -1211,6 +1232,30 @@ mod tests {
         assert_eq!((l.fps(), l.cpu()), (None, None));
         l.observe(2, None);
         assert_eq!(l, Load::default());
+    }
+
+    #[test]
+    fn the_load_shows_the_gpu_share_from_each_tick() {
+        let at = |elapsed_ms, gpu_permille| EngineLoad {
+            elapsed_ms,
+            gpu_permille,
+            ..EngineLoad::default()
+        };
+        let mut l = Load::default();
+        l.observe(1, Some(at(1_000, Some(415))));
+        assert_eq!(l.gpu().as_deref(), Some("GPU 42%"), "one tick is enough");
+        l.observe(2, Some(at(2_000, Some(4))));
+        assert_eq!(l.gpu().as_deref(), Some("GPU <1%"));
+        l.observe(3, Some(at(3_000, Some(0))));
+        assert_eq!(l.gpu().as_deref(), Some("GPU <1%"), "idle, never 0%");
+        l.observe(4, Some(at(4_000, Some(1_500))));
+        assert_eq!(l.gpu().as_deref(), Some("GPU 100%"), "capped");
+        // A host that can't read it: no GPU in the readout.
+        l.observe(5, Some(at(5_000, None)));
+        assert_eq!(l.gpu(), None);
+        l.observe(6, Some(at(6_000, Some(250))));
+        l.observe(7, None);
+        assert_eq!(l.gpu(), None, "a tick without a load clears it");
     }
 
     #[test]

@@ -220,7 +220,8 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
 - **Header stats** (`header-stats.spec.js`): while no output runs the readout shows only
   the CPU share ("<1%"), however many frames the pipeline drops for the previews (#1690);
   once a tick lists a running output it shows "60 fps · 0 dropped · CPU 3%", counting
-  from there, and "60 fps · 2 dropped · CPU 3%" after two more drops.
+  from there, and "60 fps · 2 dropped · CPU 3%" after two more drops; a tick that
+  carries the GPU share adds "GPU 42%" from that tick alone.
 - **Stream stats** (`stream-stats.spec.js`): added from the View menu, the panel says
   there are no outputs; with a recording added it is Ready with no uptime, its full
   description on hover, and shows the default profile's H.264 at 8000 kbps; once the
