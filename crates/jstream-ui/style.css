@@ -1193,6 +1193,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .output-dot.failed { background: radial-gradient(circle, var(--problem) 3.5px, transparent 4px); }
 .output-row.live .output-row-state { color: var(--danger-text); }
 .output-row.failed .output-row-state { color: var(--problem); }
+.output-row-note.output-row-failure { color: var(--problem); }
 .output-row-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .output-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .output-row-target, .output-row-note { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
