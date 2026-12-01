@@ -784,7 +784,10 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   "medium" as taken and keeps "Studio PC"; a further change is saved over it, Rename…
   makes it "Laptop", and after High is chosen and the dialog reopened, the page shows
   High and Laptop applies again; Delete asks first, then the dropdown reads Custom and
-  the settings stay.
+  the settings stay. Two clients (a second browser context) with the page open at once
+  each save a profile, and both are kept: the second's save lists the first's, and the
+  first, reopened, lists both and still shows its own choice; a name the other client
+  took since is refused.
 
 <a id="running"></a>
 ## Running them

@@ -711,7 +711,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
 - **Runtime** (`runtime/`): the `output.start` pipeline. Every running output shares
   one program stage: the render thread reads the platform capture mailbox of each
   display, window, webcam and phone camera the program mix, a video mix or a warm scene
-  shows (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
+  shows, and of each webcam a source keeps open (`keep_open`) (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
   thread),
   composites each video
   mix the running outputs show, on its own ticks, then each monitored scene a preview
@@ -1011,8 +1011,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   window on program, one per source even when two show the same target, asking for the
   pointer as each source's `show_cursor` says, stopping it when its source leaves
   and starting it again after a failed start or a lost target, and opening each webcam
-  on program from the fake video devices, shared between sources, closed when it leaves
-  or the output stops, closed when unplugged with the output staying up, and shared
+  on program from the fake video devices, shared between sources, kept open after it
+  leaves while its source keeps it open (`keep_open`) and closed once none does or the
+  output stops, closed when unplugged with the output staying up, and shared
   with a preview stream that showed it first, and a webcam's `camera_controls` set on
   its device as they change, a number and `"auto"` alike (`src/tests/cpu_pipeline/captures.rs`;
   `camera_controls.rs`'s own tests cover the diff, which sends only new or changed
@@ -1318,7 +1319,11 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `scene.warm` warmed, reported ready, until it goes on program
   (`a_warmed_scene_is_warm_past_both_limits_until_it_goes_on_program`); `scene.warm`
   refuses a keyframe scene and keeps the eight warmed last
-  (`warming_refuses_a_keyframe_and_keeps_the_most_recent_requests`); a warmed scene
+  (`warming_refuses_a_keyframe_and_keeps_the_most_recent_requests`); a webcam its
+  source keeps open is captured before any scene shows it, once per device, and not at
+  all for a device asked for in two formats
+  (`a_webcam_kept_open_is_captured_before_it_is_shown`,
+  `a_device_is_held_once_and_not_in_two_formats`); a warmed scene
   becomes ready once it is drawn ahead on a shared software device
   (`src/tests/gpu_capture.rs`,
   `a_warmed_scene_is_ready_once_it_is_drawn_ahead_on_the_shared_device`). Effect packs over the
@@ -2327,7 +2332,13 @@ paired microphone opens only while its audio is on and the source has at least o
 while the program stage runs, and the stage runs while an H.264 preview stream of the
 program is open as well as while an output runs
 ([ADR-0117](../../docs/adr/0117-real-time-video-thread-model.md) §6), so a microphone
-the collection hears is open while the app shows the program, as in OBS. A phone
+the collection hears is open while the app shows the program, as in OBS. A webcam or
+capture card is open while the program stage runs and a mix or a warm scene shows it,
+or while it runs and a `webcam` source keeps the device open (`keep_open`, on by
+default, so the first show starts nothing; see *Preview streams*): with the default,
+its light is on from the moment the app shows the program of a collection that holds
+it, and a source with `keep_open` off leaves it off until it is shown. Holding the
+video open never opens its paired microphone, which follows the sends above. A phone
 camera's microphone (ADR-0283) is the phone's, not the host's: the phone's page opens
 it while the person has the camera started there, unless the source's `microphone`
 setting is off, and the phone's browser shows that it records.
@@ -3318,14 +3329,18 @@ has a chain, a transition shows it as one picture.
 
 A shadow map is drawn again only when it would show something else. `Chains::shadow_maps` keeps,
 for each scene, what its maps were last drawn of (`KeptShadows`): every card a view depth
-draws, by its picture's `jstream_render::Seen`, placement, crop and opacity, and every
+draws, by what its picture covers (`jstream_render::Outline`: which picture, its sizes and,
+unless the picture is opaque, its texels' generation), placement, crop and opacity, and every
 casting model `depth_models` lists, by its upload (`SeenModel`), where its item places
 it and its pose; and for each map the light's view it was drawn through and what its
 layer held after the draw. A map whose casters, light view and layer all match is left
 as it is, so a scene whose lights and casters hold still pays for its shadow maps once,
-not once a frame; a card showing a new frame, a moved item, a clip's next pose, a moved
+not once a frame; a card showing a new frame with alpha, a moved item, a clip's next pose, a moved
 light or a layer the cache made again draws it
-(`a_shadow_map_is_drawn_again_only_when_what_casts_changes`). A card whose picture is a
+(`a_shadow_map_is_drawn_again_only_when_what_casts_changes`). An opaque picture (a
+capture, a CPU video frame) casts its whole rectangle whatever it shows, so a live card
+showing one keeps the maps while it only shows new frames
+(`a_live_opaque_card_keeps_the_shadow_maps`, #1988). A card whose picture is a
 filter chain's output changes every time the filter runs, since the compositor counts each
 run as a change of that layer, so its map is drawn every frame, of the picture the filter
 drew the frame before, as it was before maps were kept: the maps are drawn before that
@@ -4266,6 +4281,25 @@ upcoming scene ever is. A cold
 scene's captures aren't published and its sources may rest. `profile.get`'s `warm`
 reports each scene's estimate and whether it is cold (`WarmCaptures::report`, read
 under the collection lock after the profile is built).
+
+A **webcam or capture card kept open** runs with the warm scenes' captures whatever is
+shown, from the moment the collection opens: the same plan gathers the capture of each
+video device a `webcam` source keeps open (`keep_open`, on by default;
+`jstream_sources::webcam_keeps_open`) into the published set (`held_devices`), past the
+warm budget and the GPU limit, so the first time the source is shown its device is
+already open and delivering frames. Opening a device is the slow part of that first
+show: the backend lists the device's formats, opens it and starts it, and the device
+sends its first frame, all off the render thread but before any picture. The capture
+thread logs how long the listing and the open took (`listed_ms`, `opened_ms`) and the
+render thread how long the first frame took after the start was asked for
+(`first_frame_ms`). Each device is held once, as the sources showing it share its one
+capture; a device its sources ask for in different formats is not held, so a capture
+held in one format never switches the shared device (#1265) away from the format a shown
+source asked for. A device
+that is missing or that another application holds fails to start and is tried again
+every `RETRY_MS`, as any warm capture is. Turning `keep_open` off (live) closes a device
+that nothing shows at the next plan (`a_webcam_kept_open_is_captured_before_it_is_shown`,
+`a_device_is_held_once_and_not_in_two_formats`).
 
 A JPEG or PNG stream gets a picture queue instead of an encoder session
 (`Program::attach_pictures`, `picture_queue`): the render thread queues each frame read
@@ -6187,7 +6221,10 @@ doesn't start. Its paired audio input is recorded by the audio sources' thread (
 *Audio sources* in Design), not here. A
 capture that doesn't start, or whose stream reports `DeviceLost` (a
 closed window, an unplugged display or webcam), keeps its last frame and is started again 2 s
-later on the media clock. The frames a stream replaced count in `capture_frames` only
+later on the media clock. Opening a webcam or capture card logs, at `info`, how long
+listing its formats and opening it took (`listed_ms`, `opened_ms`), and its first frame
+how long it took since the start was asked for (`first_frame_ms`), so a slow first show
+can be traced to its step. The frames a stream replaced count in `capture_frames` only
 beside a read that took no new frame (see [Drop counts](#drop-counts)). At the end of the render loop the captures are stopped and the
 `jstream-capture` thread joined, before the context is dropped.
 
