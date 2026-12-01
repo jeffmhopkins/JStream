@@ -295,7 +295,7 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
 }
 
 /// ADR-0308: an environment light lays no ground unless asked; one asked for carries its
-/// surface, height, pattern size, distance and tint; settings that predate it read as
+/// surface, height, pattern size, distance, tint and reflection; settings that predate it read as
 /// none; and a surface or number out of range is refused.
 #[test]
 fn an_environment_light_carries_its_ground() {
@@ -315,6 +315,7 @@ fn an_environment_light_carries_its_ground() {
             scale_px: 300.0,
             fade_px: 60_000.0,
             tint: [1.0; 3],
+            reflection: 1.0,
         })
     );
     assert_eq!(
@@ -325,6 +326,7 @@ fn an_environment_light_carries_its_ground() {
             "ground_scale_px": 50.0,
             "ground_fade_px": 2000.0,
             "ground_tint": "#ff0000",
+            "ground_reflection": 0.25,
         })),
         Some(ShownGround {
             surface: GroundSurface::Grid,
@@ -332,6 +334,7 @@ fn an_environment_light_carries_its_ground() {
             scale_px: 50.0,
             fade_px: 2000.0,
             tint: [1.0, 0.0, 0.0],
+            reflection: 0.25,
         })
     );
     for (id, surface) in [
@@ -351,6 +354,7 @@ fn an_environment_light_carries_its_ground() {
         "ground_scale_px",
         "ground_tint",
         "ground_fade_px",
+        "ground_reflection",
     ] {
         older.0.remove(id);
     }
@@ -368,6 +372,7 @@ fn an_environment_light_carries_its_ground() {
         json!({"type": "environment", "ground_surface": "lava"}),
         json!({"type": "environment", "ground_surface": 3}),
         json!({"type": "environment", "ground_surface": "grass", "ground_scale_px": 1.0}),
+        json!({"type": "environment", "ground_surface": "water", "ground_reflection": 1.5}),
         json!({"type": "environment", "ground_surface": "grass", "ground_fade_px": 10.0}),
         json!({"type": "environment", "ground_surface": "grass", "ground_tint": "green"}),
     ] {
