@@ -264,7 +264,7 @@ Every command except `version`, `help` and `mcp` sends `hello` first, as client
   `events.dropped <count>`. An output's state change prints
   `output.state_changed <id> <state>`, then the file when a recording goes active
   (protocol 0.201). A pipeline drop sample prints
-  `stats.tick seq <n> capture_frames <n> audio_frames <n> render_ticks <n> encode_frames <n> encode_blocks <n> output_packets <n>`, then `elapsed_ms <n> program_frames <n> cpus <n>` and `cpu_ms <n>` when the tick carries the engine's load (protocol 0.48) and the host reads CPU time, then for each running output (protocol 0.57) `output <id> uptime_ms <n> kbps <n> bytes <n> frames <n> dropped_frames <n> dropped_packets <n> health <waiting|good|fair|poor>`.
+  `stats.tick seq <n> capture_frames <n> audio_frames <n> render_ticks <n> encode_frames <n> encode_blocks <n> output_packets <n>`, then `elapsed_ms <n> program_frames <n> cpus <n>` and `cpu_ms <n>` when the tick carries the engine's load (protocol 0.48) and the host reads CPU time, and `gpu_permille <n>` when the host reads the process's GPU use (protocol 0.216), then for each running output (protocol 0.57) `output <id> uptime_ms <n> kbps <n> bytes <n> frames <n> dropped_frames <n> dropped_packets <n> health <waiting|good|fair|poor>`.
   A change to the warm scenes (protocol 0.214) prints `studio.warm_changed`, then
   `[<id> (<by>, ready|warming|cold)]` for each warm scene in order, or `none`.
   Any other event, `meters.tick` among them, prints as its JSON.

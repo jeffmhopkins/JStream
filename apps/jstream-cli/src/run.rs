@@ -1071,6 +1071,9 @@ fn write_event(out: &mut dyn Write, event: &Event, json: bool) -> Result<bool, C
                 if let Some(cpu_ms) = load.cpu_ms {
                     write!(out, " cpu_ms {cpu_ms}")?;
                 }
+                if let Some(gpu) = load.gpu_permille {
+                    write!(out, " gpu_permille {gpu}")?;
+                }
             }
             // Each running output's stats (protocol 0.57), in the order the engine
             // lists them.

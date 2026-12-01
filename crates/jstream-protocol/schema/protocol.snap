@@ -8350,7 +8350,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "EngineLoad": {
-      "description": "The engine's load at one `stats.tick` (0.48): running totals since the engine\nstarted, beside the engine time they were read at.\n\nA client computes a rate from two ticks: the program's frame rate is the change in\n`program_frames` over the change in `elapsed_ms`, and the process's CPU use is the\nchange in `cpu_ms` over the change in `elapsed_ms` times `cpus` (100% when every\nlogical CPU is busy, as Windows' Task Manager counts it).\n\nA missing field parses as 0 or `None`, so a field added later can be left out by an\nolder sender (R-API-001). Unknown fields are ignored.",
+      "description": "The engine's load at one `stats.tick` (0.48): running totals since the engine\nstarted, beside the engine time they were read at.\n\nA client computes a rate from two ticks: the program's frame rate is the change in\n`program_frames` over the change in `elapsed_ms`, and the process's CPU use is the\nchange in `cpu_ms` over the change in `elapsed_ms` times `cpus` (100% when every\nlogical CPU is busy, as Windows' Task Manager counts it). The GPU's share\n(`gpu_permille`, 0.216) is no total: the engine reads it over the interval since its\nprevious tick, so a client shows it as it comes.\n\nA missing field parses as 0 or `None`, so a field added later can be left out by an\nolder sender (R-API-001). Unknown fields are ignored.",
       "properties": {
         "cpu_ms": {
           "description": "CPU time the engine's process has used since it started, in milliseconds, on\nevery thread and in both user and kernel mode, or `None` where the host can't\nread it.",
@@ -8374,6 +8374,15 @@ source: crates/jstream-protocol/src/fixtures.rs
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "gpu_permille": {
+          "description": "The share of time the engine's process kept its busiest GPU engine busy since\nthe previous tick, in thousandths (0 to 1000), as Task Manager's GPU column\ncounts it, or `None` where the host can't read it (since 0.216). An engine is\none of a GPU's queues: 3D, compute, copy, video encode, video decode and the\nlike.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "program_frames": {
           "default": 0,
@@ -21995,5 +22004,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.215"
+  "title": "JStream protocol 0.216"
 }

@@ -52,7 +52,7 @@ use jstream_graph::Graph;
 use jstream_media::{FrameSize, MediaTime, Rounding, Timebase};
 use jstream_platform::{
     Backends, CaptureTarget, CaptureTargetInfo, Codecs, GpuContext, PluginHosts, ProcessCpu,
-    Secret, StreamKeyStore, ThreadCpu, ThreadPriority, VideoDeviceInfo, VideoDevices,
+    ProcessGpu, Secret, StreamKeyStore, ThreadCpu, ThreadPriority, VideoDeviceInfo, VideoDevices,
 };
 use jstream_protocol::{
     Action, ActionResult, Batch, Call, CallResult, CaptureFormatInfo, CaptureTargetKind, ClientId,
@@ -2067,6 +2067,14 @@ impl Engine {
     /// stats threads call it about once a second, outside the collection lock.
     pub fn set_process_cpu(&self, cpu: Arc<dyn ProcessCpu>) {
         self.shared.load.set_cpu(cpu);
+    }
+
+    /// Reads how busy the process keeps the GPU from `gpu` for each `stats.tick`'s load
+    /// from now on (protocol 0.216). Without one a tick's `gpu_permille` is left out.
+    /// The engine's stats threads call it about once a second, outside the collection
+    /// lock, and each reading covers the time since the one before.
+    pub fn set_process_gpu(&self, gpu: Arc<dyn ProcessGpu>) {
+        self.shared.load.set_gpu(gpu);
     }
 
     /// Reads each of the process's threads' CPU time from `threads` for `profile.get`
@@ -5353,8 +5361,9 @@ fn warm_primed(shared: &Weak<Shared>, scene_id: &SceneId, print: crate::warm_rea
 
 fn emit_sampled(shared: &Shared, ledger: &Mutex<DropLedger>) {
     let sampled = drops::lock_ledger(ledger).sample();
-    // Read before the collection lock: the CPU reader makes a system call.
+    // Read before the collection lock: the CPU and GPU readers make system calls.
     let cpu = shared.load.cpu_time();
+    let gpu = shared.load.gpu_busy();
     // And the outputs' meters, whose lock is never taken with the collection's.
     let outputs = lock(&shared.output_meters).sample(Instant::now());
     // A profile reading too (ADR-0103), whose locks are its own.
@@ -5363,7 +5372,7 @@ fn emit_sampled(shared: &Shared, ledger: &Mutex<DropLedger>) {
     let mut wake = Vec::new();
     {
         let mut state = lock(&shared.state);
-        let load = shared.load.load(state.render.drawn(), cpu);
+        let load = shared.load.load(state.render.drawn(), cpu, gpu);
         state.emit_stats(sampled, load, outputs, &mut wake);
         // A running source can stop showing with no plan to notice (a page that didn't
         // load, a file that stopped decoding: `Source::failure`), so each tick also

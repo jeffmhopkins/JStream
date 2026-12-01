@@ -77,8 +77,9 @@ $cli = 'target\release\jstream-cli.exe'
    second, before and while the output runs. Its counters are running totals of dropped
    frames and packets since the daemon started, so all zeros is healthy. A counter that
    keeps climbing is worth an issue. The line ends with the engine's load:
-   `program_frames` grows by about 30 a second while live, and `cpu_ms` is the CPU time
-   JStream has used. While the program runs, `meters.tick` lines, the audio
+   `program_frames` grows by about 30 a second while live, `cpu_ms` is the CPU time
+   JStream has used, and `gpu_permille` is how busy it kept the GPU's busiest engine
+   over the last second, in thousandths (Windows only). While the program runs, `meters.tick` lines, the audio
    levels, come about ten a second as well.
 5. **Go live:** the `output` tool with `{"op": {"type": "output.start", "output_id":
    "live"}}`, or `& $cli --url ws://127.0.0.1:4460 output start live`.

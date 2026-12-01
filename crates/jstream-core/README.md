@@ -60,8 +60,8 @@ covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/events.r
   `youtube_chat` preset open pages in), `with_recordings_folder` and
   `with_last_recording_file` (folder recordings' own folder and the last recording's
   encoding, `recordings.rs`, ADR-0262; see *Outputs*) and `with_collection_file`;
-  `move_collection_file` (a host's default project moving, ADR-0163); `set_process_cpu`
-  and `start_stats_heartbeat` (`stats.tick`'s load, below); `start_jtunnel`,
+  `move_collection_file` (a host's default project moving, ADR-0163); `set_process_cpu`,
+  `set_process_gpu` and `start_stats_heartbeat` (`stats.tick`'s load, below); `start_jtunnel`,
   `stop_jtunnel` and `jtunnel_stats` (the JTunnel receiver, off until a host starts
   it, and started again or stopped whenever the host's setting changes; see *Contents:
   live sources*); `live_data` (the JTunnel senders' state, ADR-0171); `set_thread_cpu`
@@ -838,7 +838,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   for a virtual camera yet), and the stop removes it (*Output stats* below).
 - **Engine load** (`load.rs`): what a `stats.tick`'s `load` reads besides the render
   hub's frame count: when the engine started, the process CPU time from the host's
-  `ProcessCpu` (`Engine::set_process_cpu`), and the idle heartbeat
+  `ProcessCpu` (`Engine::set_process_cpu`), its GPU use from the host's `ProcessGpu`
+  (`Engine::set_process_gpu`), and the idle heartbeat
   (`Engine::start_stats_heartbeat`), which ticks while no output runs (*Engine load*
   below).
 - **Profile** (`profile/`, [ADR-0103](../../docs/adr/0103-per-item-performance-profile.md)):
@@ -4493,7 +4494,12 @@ run of the program stage, so the total only grows and stops while no output runs
 skipped tick is not a frame. The CPU time comes from the
 [`ProcessCpu`](../jstream-platform/src/process.rs) the host hands
 [`Engine::set_process_cpu`](src/engine.rs); the sampler reads it before it takes the
-collection lock. Without one, `cpu_ms` is left out.
+collection lock. Without one, `cpu_ms` is left out. The GPU share (protocol 0.216)
+comes the same way from the [`ProcessGpu`](../jstream-platform/src/process.rs) the host
+hands [`Engine::set_process_gpu`](src/engine.rs), capped at 1000 thousandths; it is no
+total but the reader's share since its previous reading, so each tick's covers the
+interval since the last tick. Without one (every host but Windows today),
+`gpu_permille` is left out.
 
 While no output runs there is no sampler, so a host that wants ticks while idle calls
 [`Engine::start_stats_heartbeat`](src/engine.rs): a `jstream-stats-idle` thread that
