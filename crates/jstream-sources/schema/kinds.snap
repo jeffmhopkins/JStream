@@ -2982,6 +2982,28 @@ source: crates/jstream-sources/tests/kinds.rs
         "live": true
       },
       {
+        "id": "transparency",
+        "type": "enum",
+        "options": [
+          {
+            "value": "opaque",
+            "label": "Opaque"
+          },
+          {
+            "value": "blend",
+            "label": "Blend"
+          },
+          {
+            "value": "cutout",
+            "label": "Cutout"
+          }
+        ],
+        "default": "opaque",
+        "label": "Transparency",
+        "description": "How a shape shows the alpha of its colour and its texture's picture: opaque ignores it; blend shows partial alpha, drawn after the solid parts of its scene, far to near; cutout shows a pixel at half alpha or more and hides the rest, and sorts with the solid parts. A file's materials keep their own.",
+        "live": true
+      },
+      {
         "id": "casts_shadows",
         "type": "bool",
         "default": true,

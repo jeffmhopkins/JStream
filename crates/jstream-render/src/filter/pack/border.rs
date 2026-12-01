@@ -547,7 +547,11 @@ mod tests {
     }
 
     fn seconds(seconds: f64) -> FilterClock {
-        FilterClock { seconds, beat: 0.0 }
+        FilterClock {
+            seconds,
+            beat: 0.0,
+            ..FilterClock::default()
+        }
     }
 
     /// The `along` and `turn` uniforms at `clock`, of a dashed border over 100 px.
@@ -570,7 +574,11 @@ mod tests {
                 "speed_unit": "beats", "lap_beats": lap, "speed": 500.0
             })
         };
-        let clock = |seconds: f64, beat: f64| FilterClock { seconds, beat };
+        let clock = |seconds: f64, beat: f64| FilterClock {
+            seconds,
+            beat,
+            ..FilterClock::default()
+        };
         // A 100 px square's edge is 400 px: a beat of a four-beat lap is 100 px, which is
         // 4 px into the 16 px dash period, and a quarter turn of the gradient.
         let (along, turn) = along_and_turn(look(4.0), clock(9.0, 1.0));

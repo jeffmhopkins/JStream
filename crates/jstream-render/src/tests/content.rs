@@ -216,6 +216,7 @@ fn filtered(opened: &mut Opened, filter: &mut VideoFilter, input: &Image) -> Ima
             FilterClock {
                 seconds: 0.0,
                 beat: 0.0,
+                ..FilterClock::default()
             },
         )
         .expect("apply the filter");
@@ -505,6 +506,7 @@ fn a_bounded_filter_drawn_again_keeps_nothing_of_the_last_frame() {
                 FilterClock {
                     seconds: 0.0,
                     beat: 0.0,
+                    ..FilterClock::default()
                 },
             )
             .expect("apply the filter again");

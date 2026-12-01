@@ -115,6 +115,7 @@ fn apply(opened: &mut Opened, filter: &mut VideoFilter, input: &Image) -> Snapsh
             FilterClock {
                 seconds: 0.0,
                 beat: 0.0,
+                ..FilterClock::default()
             },
         )
         .expect("apply_filter");
