@@ -8276,6 +8276,18 @@ fn run_chains(
                     }
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
+                        // The ground mirrored the scene in this plane this frame
+                        // (ADR-0312): the same picture.
+                        (Some(floor), Some(_))
+                            if chains.ground_mirrors.get(&pass.scene)
+                                == Some(&(cache.frame(), floor)) =>
+                        {
+                            Some((
+                                GpuKey::Reflection(pass.scene.clone()),
+                                GpuKey::ReflectionDepth(pass.scene.clone()),
+                                floor,
+                            ))
+                        }
                         (Some(floor), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
@@ -10908,7 +10920,9 @@ fn draw_ground(
 /// Draws scene `scene`'s ground at `at` through `camera` into its [`GpuKey::Ground`]
 /// layer, at its environment light item's opacity times `fade`, lit by the scene's
 /// lights and their shadow maps, which it draws if no model has this frame, and records
-/// that it drew it this frame; nothing for a scene without a ground or a camera.
+/// that it drew it this frame; nothing for a scene without a ground or a camera. A
+/// glossy ground that mirrors the scene first draws the scene's pass mirrored in its
+/// plane (ADR-0312), as [`draw_reflection`] does for `floor_reflection`.
 ///
 /// # Errors
 /// What the compositor reports for the layer or the draw.
@@ -10937,9 +10951,36 @@ fn draw_ground_of(
         (view.as_ref(), true),
         (live, captures),
     );
+    let surface = ground_surface(plane.surface);
+    let mirrors = surface.mirrors() && plane.reflection > 0.0;
+    let mirrored = match scene_pass(shot, scene).filter(|_| mirrors) {
+        Some(pass) => draw_reflection(
+            compositor,
+            (&mut *cache, &*chains),
+            (shot, at),
+            pass,
+            (plane.height_px, camera),
+            &lights,
+            (live, captures),
+        )
+        .unwrap_or_else(|error| {
+            tracing::debug!(%scene, %error, "the ground's mirror not drawn this frame");
+            None
+        }),
+        None => None,
+    };
+    if mirrored.is_some() {
+        chains
+            .ground_mirrors
+            .insert(scene.clone(), (cache.frame(), plane.height_px));
+    }
     let drawn = {
         let cache = &*cache;
         let shadows = shadow_maps(cache, chains, scene);
+        let mirror = mirrored
+            .as_ref()
+            .and_then(|(image, _, _)| cache.get(image))
+            .map(|image| (image, plane.reflection));
         let (environment, _, opacity) =
             environment_at((shot, cache), (placed, light, sky), at, live);
         let [r, g, b] = plane.tint;
@@ -10947,7 +10988,7 @@ fn draw_ground_of(
             Some(target) => compositor
                 .draw_ground(
                     &jstream_render::GroundDraw {
-                        surface: ground_surface(plane.surface),
+                        surface,
                         height_px: plane.height_px,
                         scale_px: plane.scale_px,
                         fade_px: plane.fade_px,
@@ -10959,6 +11000,7 @@ fn draw_ground_of(
                         lights: &lights,
                         shadows: &shadows,
                         environment: Some(environment),
+                        mirror,
                     },
                     target,
                 )

@@ -29,19 +29,26 @@ pub enum GroundSurface {
     Grass,
     /// A desert floor in wind ripples over long, low dunes.
     Sand,
-    /// Open water in waves that roll with time, reflecting the sky.
+    /// Open water in waves that roll with time, mirroring the sky and the scene.
     Water,
     /// Bare stone, cracked into slabs.
     Rock,
     /// A soft field of snow in drifts.
     Snow,
-    /// An even grey gloss studio floor that reflects the scene's sky and lights.
+    /// An even grey gloss studio floor, which mirrors the scene.
     Studio,
     /// Glowing grid lines over a dark gloss floor.
     Grid,
 }
 
 impl GroundSurface {
+    /// Whether it is glossy enough to mirror the scene's items (ADR-0312):
+    /// water, the studio floor and the grid's floor.
+    #[must_use]
+    pub fn mirrors(self) -> bool {
+        matches!(self, Self::Water | Self::Studio | Self::Grid)
+    }
+
     /// The surface's number in `ground.wgsl`.
     fn shader_kind(self) -> f32 {
         match self {
@@ -89,10 +96,15 @@ pub struct GroundDraw<'a> {
     pub shadows: &'a [ShadowMap<'a>],
     /// The scene's environment light, which lights it and which it reflects.
     pub environment: Option<Environment<'a>>,
+    /// The scene's items drawn through its camera mirrored in the ground's plane, at the
+    /// target's size, as the engine draws them for `floor_reflection` (ADR-0308 decision
+    /// 8), with how strongly the ground mirrors them, 0 to 1. A surface that doesn't
+    /// [`GroundSurface::mirrors`], a strength of 0 or `None` mirrors only the sky.
+    pub mirror: Option<(&'a Image, f32)>,
 }
 
-/// The uniform's floats: eight `vec4`, the lights, the shadow maps and the environment.
-const HEAD: usize = 32;
+/// The uniform's floats: nine `vec4`, the lights, the shadow maps and the environment.
+const HEAD: usize = 36;
 const LIGHT_VALUES: usize = 16;
 const ENVIRONMENT_VALUES: usize = 24;
 const VALUES: usize =
@@ -101,6 +113,9 @@ const VALUES: usize =
 /// The most layers whose grounds are remembered: a scene has one, and a transition
 /// between two 3D scenes draws both.
 const MAX_KEPT: usize = 4;
+
+/// The images a ground reads: its shadow maps, its sky's picture and its mirror.
+const READ: usize = MAX_SHADOW_MAPS + 2;
 
 /// A ground a layer holds: what was drawn into it, and the state it was left in. While
 /// the layer, the shadow maps and the sky's picture are as they were then, drawing the
@@ -114,18 +129,14 @@ struct Kept {
     generation: u64,
     /// The shader's values ([`ground_values`]), compared bit for bit.
     values: Vec<u32>,
-    /// The shadow maps and the sky's picture it read, with their generations then.
-    read: [Option<(Weak<AtomicU64>, u64)>; MAX_SHADOW_MAPS + 1],
+    /// The shadow maps, the sky's picture and the mirrored scene it read, with their
+    /// generations then.
+    read: [Option<(Weak<AtomicU64>, u64)>; READ],
 }
 
 impl Kept {
     /// Whether `target` still holds the ground of `values` and `read`.
-    fn holds(
-        &self,
-        target: &Image,
-        values: &[u32],
-        read: &[Option<&Image>; MAX_SHADOW_MAPS + 1],
-    ) -> bool {
+    fn holds(&self, target: &Image, values: &[u32], read: &[Option<&Image>; READ]) -> bool {
         let same = |kept: &Weak<AtomicU64>, image: &Image| {
             std::ptr::eq(kept.as_ptr(), std::sync::Arc::as_ptr(image.identity()))
         };
@@ -146,8 +157,8 @@ impl Kept {
     }
 }
 
-/// The ground's pipeline, its sampler and the stand-ins for a missing shadow map or sky
-/// picture.
+/// The ground's pipeline, its sampler and the stand-ins for a missing shadow map, sky
+/// picture or mirror.
 pub(crate) struct GroundRuntime {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -197,6 +208,7 @@ impl GroundRuntime {
                 texture(1),
                 texture(2),
                 texture(3),
+                texture(5),
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -324,9 +336,25 @@ impl GroundRuntime {
             .environment
             .and_then(|environment| environment.image)
             .filter(|image| image.owner().is(owner));
-        let values = ground_values(ground, (&lighting, &views[..count]), picture, &camera);
+        let mirror = ground
+            .mirror
+            .filter(|(image, strength)| {
+                ground.surface.mirrors()
+                    && strength.is_finite()
+                    && *strength > 0.0
+                    && image.owner().is(owner)
+                    && image.width() == target.width()
+                    && image.height() == target.height()
+            })
+            .map(|(image, strength)| (image, strength.min(1.0)));
+        let values = ground_values(
+            ground,
+            (&lighting, &views[..count]),
+            (picture, mirror),
+            &camera,
+        );
         let bits: Vec<u32> = values.iter().map(|v| v.to_bits()).collect();
-        let read = [maps[0], maps[1], picture];
+        let read = [maps[0], maps[1], picture, mirror.map(|(image, _)| image)];
         self.kept.retain(|kept| kept.target.strong_count() > 0);
         if self
             .kept
@@ -350,6 +378,7 @@ impl GroundRuntime {
         };
         let [shadow0, shadow1] = [view_of(maps[0]), view_of(maps[1])];
         let picture = view_of(picture);
+        let mirrored = view_of(mirror.map(|(image, _)| image));
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("jstream-render-ground"),
             layout: &self.layout,
@@ -379,6 +408,12 @@ impl GroundRuntime {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(
+                        mirrored.as_ref().unwrap_or(&self.blank),
+                    ),
                 },
             ],
         });
@@ -451,7 +486,7 @@ fn finite(value: f32, low: f32, high: f32) -> f32 {
 fn ground_values(
     ground: &GroundDraw<'_>,
     (lighting, shadows): (&SceneLighting, &[[f32; 16]]),
-    picture: Option<&Image>,
+    (picture, mirror): (Option<&Image>, Option<(&Image, f32)>),
     view: &jstream_protocol::CameraView,
 ) -> Vec<f32> {
     let [right, down, forward] = view.axes().map(|axis| axis.map(|c| c as f32));
@@ -490,6 +525,10 @@ fn ground_values(
     values.extend([up[0], up[1], up[2], 1.0]);
     values.extend(lighting.ambient);
     values.push(lighting.lights.len() as f32);
+    values.extend(match mirror {
+        Some((image, strength)) => [strength, image.alpha().shader_mode(), 0.0, 0.0],
+        None => [0.0; 4],
+    });
     for light in &lighting.lights {
         values.extend(light);
     }

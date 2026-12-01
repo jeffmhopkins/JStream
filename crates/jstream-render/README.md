@@ -175,17 +175,24 @@ and calls this crate.
   `Compositor::draw_ground(ground, target)` draws a 3D scene's ground (`GroundDraw`: a
   `GroundSurface`, its height, pattern size, fade distance, tint and opacity, the time
   its water moves by, whether it hazes into a backdrop, and the scene's camera, lights,
-  shadow maps and `Environment`) into a canvas-sized layer, every texel written by one
+  shadow maps and `Environment`, and the scene mirrored in its plane with how strongly it
+  shows) into a canvas-sized layer, every texel written by one
   triangle (`ground.wgsl`). Each pixel's ray meets the plane `y = height_px`; where it
   doesn't, or the camera is below the plane, the texel is transparent. The surface is
   worked out from where on the plane the ray lands: value noise with its gradient, cells
   and lines, each octave faded to its average by the pixel's footprint, giving a colour,
   roughness, reflectance and a normal from the relief. It is shaded as `model.wgsl`
   shades a scene-lit surface (the lights packed by `SceneLighting`, the maps by
-  `shadow_view`, the sky by `environment_values`), then hazed toward the sky just above
+  `shadow_view`, the sky by `environment_values`). Where `GroundSurface::mirrors` (water,
+  studio, grid), the scene's items mirrored in the plane cover the sky it reflects
+  ([ADR-0312](../../docs/adr/0312-a-glossy-ground-mirrors-the-scene.md)): the
+  mirrored picture is read at the pixel's mirror pixel (`2 cx - x`, as `floor_reflection`
+  reads it), moved by the relief's tilt and spread over a five-tap disc by the roughness,
+  both shrinking with distance (`golden_ground_mirrors_the_scene_on_glossy_surfaces`). It
+  is then hazed toward the sky just above
   the horizon and faded out over the last part of the fade distance. As the sky's, a
-  layer that still holds the ground asked for (the same values, shadow maps and sky
-  picture) is left as it is; only water's values move with the time
+  layer that still holds the ground asked for (the same values, shadow maps, sky picture
+  and mirrored picture) is left as it is; only water's values move with the time
   (`golden_ground_a_still_ground_is_drawn_once`). The pipeline is made on the first
   draw. `ground_previews` (ignored) writes each surface to `target/ground-previews/`.
 - A **reflection probe's capture**

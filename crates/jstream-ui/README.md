@@ -339,7 +339,10 @@ Contents ([Design](#design) explains the choices):
   dialogs' restore (`window_restore`, `restore_patch`) tested natively), the
   custom shader editor (`custom_shader.rs`: `ShaderEditor`, with the template, the
   `// @name` and `// @param` lines, the `effect.toml` they make (a source's too), the pack it opens,
-  the line an error names and the WGSL colouring (`highlight`) tested natively), the number
+  the line an error names and the WGSL colouring (`highlight`) tested natively), its
+  shader library (`shader_library.rs`: `LibraryPanel`, the built-in `ENTRIES` and their
+  categories, the person's own `library-*` packs and the `HearsPicker` of an audio shader,
+  tested natively), the number
   field the panels share (`number.rs`: `NumberField`, with − and + on either side of its
   number, which can sit inline with a short caption before its box,
   and `AxisRow`, a row of such fields under one label, as the Inspector's Position, Size
@@ -1614,6 +1617,21 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   default size. `custom_shader::open` opens a pack as a source when its manifest has a
   `[[source]]` table. The Properties dialog of a custom shader source has Edit shader…;
   a source has no Save as pack….
+  The shader library (ADR-0302, `shader_library.rs`) is the editor's Library…: built-in
+  shaders, one file each under `shaders/library/<category>/<id>.wgsl` and one row of
+  `ENTRIES`, whose category says filter or source, shown by `LibraryPanel` in place of
+  the text as cards with their preview (`shaders/shader-previews/<id>.png`, copied into
+  the bundle by trunk), name and description (the comment paragraph after `// @name`).
+  Picking a card hands its text to the editor's change path, so the pack is written and
+  the canvas shows it; Cancel puts back the text from before, and a shader that is still
+  the template opens on the library (`is_template`). Save to library… writes the text,
+  its `// @name` set to the name given (`with_name`), as pack `library-<slug>`
+  (`user_pack`), asking before it replaces one; User lists those packs' kinds of the
+  editor's mode (`user_entries`), reads one with `pack.read` and deletes one with
+  `pack.delete`. While a source's shader has `// @audio`, `HearsPicker` sets its `audio`
+  and `audio_source` together (`Hears::patch`). The tests check every entry's
+  annotations and description and keep `shaders/packs.snap`, the manifests
+  `jstream-effects` loads and draws every entry from.
   An FX button (the Outputs panel's rows, the Mixer's master card or strip) picks the program
   output's chain (owner `master`) or an output's (ADR-0080) instead, and shows the
   panel; the same rows and dialogs edit it with that owner. Both chains show, and the
@@ -2539,7 +2557,9 @@ trunk needs the `wasm-bindgen` CLI at the version `Cargo.lock` resolves for
 `wasm-bindgen`. It uses one found on `PATH`, and otherwise downloads it; a release build
 also downloads `wasm-opt`. `dist/` holds `index.html`, the JavaScript glue, the `.wasm`
 and the stylesheet, with content hashes in their names, `fonts/`, copied as it is
-(`copy-dir` in `index.html`, so the fonts and `OFL.txt` keep their names), and
+(`copy-dir` in `index.html`, so the fonts and `OFL.txt` keep their names),
+`shader-previews/`, the shader library's pictures (`shaders/shader-previews`, also
+`copy-dir`), and
 `icon.png`, the desktop app's `apps/jstream-desktop/icons/icon.png` (`copy-file`), so
 the app has one icon: replacing that file changes the UI's mark, favicon and About
 dialog too. It is not
