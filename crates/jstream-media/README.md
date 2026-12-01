@@ -50,7 +50,11 @@ Contents:
   on construction (in linear light for sRGB, weighted by alpha; a byte's linear value
   and the byte of a linear value come from tables, which give what `powf` does,
   `an_srgb_byte_is_found_as_computed`), so the render thread
-  only uploads them. `Model::new` checks every index and reference and the ceilings: 20,000,000
+  only uploads them. `ModelTexture::fill_transparent`, for a base colour whose alpha
+  is coverage, gives each fully transparent texel of every level the colour of the
+  texel over it one level smaller, so a sampler filtering straight colour adds no
+  hidden colour to the edges that show
+  (`a_transparent_texel_takes_the_colour_that_shows_near_it`). `Model::new` checks every index and reference and the ceilings: 20,000,000
   triangles, 512 textures, 16384 px a side, 8 GiB in all. A loader holds a model to
   `ModelLimits`, at most those (`ModelLimits::capped`): `DEFAULT` is 2,000,000
   triangles, 64 textures, 4096 px a side and 512 MiB, and the engine's 3D rendering
