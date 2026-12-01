@@ -10041,7 +10041,9 @@ fn floor_in_view(view: &jstream_protocol::CameraView, floor: f32, size: (u32, u3
 }
 
 /// [`draw_reflection`] past its checks, with the models' anti-aliasing set for the
-/// mirror.
+/// mirror. Every draw of the mirror belongs in here: [`draw_reflection`] sets one sample
+/// and no post-process anti-aliasing around this call only (ADR-0310 decision 1), so a
+/// mirror draw made outside it would take the frame's settings.
 fn draw_reflection_models(
     compositor: &mut Compositor,
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
@@ -13156,9 +13158,9 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
 /// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
 /// The samples a frame's models are drawn with: what `model_antialiasing` asks for, at
 /// least [`TEMPORAL_FALLBACK_SAMPLES`] under the temporal pass, which smooths only a shared
-/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer and a
-/// mirror are multisampled instead (the mirror then drops to one, ADR-0310). One while
-/// the GPU is short of time (`economy`).
+/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer is
+/// multisampled instead. A floor's mirror is drawn with one sample whatever this says
+/// (ADR-0310, `draw_reflection`). One while the GPU is short of time (`economy`).
 fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u32 {
     if economy {
         1
@@ -16524,9 +16526,9 @@ pub(crate) mod tests {
         assert_eq!(kind(next_job(&jobs, &mut primes)), "none");
     }
 
-    /// ADR-0284 decision 2: under the temporal pass the models it doesn't smooth (a
-    /// model in its own layer, a mirror) are drawn with 4 samples at least; one in
-    /// economy, and the switch's own count otherwise.
+    /// ADR-0284 decision 2: under the temporal pass a model in its own layer, which it
+    /// doesn't smooth, is drawn with 4 samples at least; one in economy, and the
+    /// switch's own count otherwise. (A floor's mirror draws with one, ADR-0310.)
     #[test]
     fn the_temporal_pass_draws_what_it_leaves_with_4_samples_at_least() {
         use jstream_protocol::{PostAntialiasing, RenderFeatures};
