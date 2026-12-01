@@ -7347,7 +7347,7 @@ stamp = { hash = "b3:67cb3de4e6103ee0", by = "agent:help-about", note = "Re-read
 stamp = { hash = "b3:b0fabe46ab68dffb" }
 
 ["CRATE-jstream-ui#canvas"."body"]
-stamp = { hash = "b3:c7d88a13fc206320", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:5f6fdcd3e1190697", by = "agent:claude", note = "Press hit-test now takes only drawn items (visible, opacity > 0) topmost first, falling to a selected hidden/transparent one only where nothing drawn is; text updated (Layout::hit_boxes, CanvasItem::drawn)" }
 
 ["CRATE-jstream-ui#canvas"."dep:docs/adr/0022-item-transform-and-canvas.md"]
 stamp = { hash = "b3:af178dd41ff64ab0" }
@@ -7380,10 +7380,10 @@ stamp = { hash = "b3:e370dacef3ba9265", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:a5ad680026f05fb2", by = "agent:issues-thread", note = "Re-read after merging the train: the live aim paragraph says a button holds its axis from one drive on press to one stop on release, pointer captured and let go on pointerup, pointercancel or lostpointercapture, never on leave, and Space or Enter holds it (repeats ignored) until keyup or blur (#1707); matches live_aim.rs." }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:29dc8e564ef50918", by = "agent:claude", note = "Press hit-test now takes only drawn items (visible, opacity > 0) topmost first, falling to a selected hidden/transparent one only where nothing drawn is; text updated (Layout::hit_boxes, CanvasItem::drawn)" }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/model.rs"]
-stamp = { hash = "b3:76502d54ecb8de44", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:95a75cda97eb1410", by = "agent:claude", note = "Press hit-test now takes only drawn items (visible, opacity > 0) topmost first, falling to a selected hidden/transparent one only where nothing drawn is; text updated (Layout::hit_boxes, CanvasItem::drawn)" }
 
 ["CRATE-jstream-ui#canvas"."file:crates/jstream-ui/src/canvas/monitor.rs"]
 stamp = { hash = "b3:30b296a585fd26dd", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train changed neither canvas/ nor this text; the preview paragraph (moving the open stream with preview.show, Stream::showing after preview::SETTLE, the skip asking preview.request_keyframe) and the monitor sentence still match preview.rs, mod.rs and monitor.rs" }
@@ -7455,10 +7455,10 @@ stamp = { hash = "b3:e370dacef3ba9265", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:a5ad680026f05fb2", by = "agent:issues-thread", note = "Re-read after merging the train (#1707): the live aim buttons capture the pointer and take Space/Enter; no design choice (connecting, state, styles, CSP) changes, and the buttons set no style attribute." }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:29dc8e564ef50918", by = "agent:claude", note = "Re-read: design section has no hit-test or hidden-item claim the change alters" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/model.rs"]
-stamp = { hash = "b3:76502d54ecb8de44", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:95a75cda97eb1410", by = "agent:claude", note = "Re-read: design section has no hit-test or hidden-item claim the change alters" }
 
 ["CRATE-jstream-ui#design"."file:crates/jstream-ui/src/canvas/monitor.rs"]
 stamp = { hash = "b3:30b296a585fd26dd", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train's #1759 changed this section's text (dock bands: dock::Edge, Zone::Bottom(n), EdgeView's .new-band strip, Arrangement::tidy; links, toasts, settings errors and About's facts keeping the browser's menu), not canvas/ or projector.rs; the studio-mode monitor and Projectors bullets hold with this PR's preview.show moves and keyframe requests" }
@@ -7836,10 +7836,10 @@ stamp = { hash = "b3:e370dacef3ba9265", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:a5ad680026f05fb2", by = "agent:issues-thread", note = "Re-read after merging the alpha.13 train: live_aim.rs only changes how its buttons hold and release an axis (#1707); the crate's purpose, layering and contents list still hold." }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:29dc8e564ef50918", by = "agent:claude", note = "Re-read: crate purpose unaffected by the canvas hit-test change" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/model.rs"]
-stamp = { hash = "b3:76502d54ecb8de44", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:95a75cda97eb1410", by = "agent:claude", note = "Re-read: crate purpose unaffected by the canvas hit-test change" }
 
 ["CRATE-jstream-ui#purpose"."file:crates/jstream-ui/src/canvas/monitor.rs"]
 stamp = { hash = "b3:30b296a585fd26dd", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train's #1759 rewrote this section's Dock and Workspace bullets (each outer Edge holds bands as many as are in use; stacks decided again on a ResizeObserver), checked against dock.rs and workspace.rs, and left canvas/ and projector.rs alone; the Canvas bullet's Monitor of the program or any scene, which this PR moves with preview.show, still holds" }
@@ -8955,7 +8955,7 @@ stamp = { hash = "b3:592f50d7cdca5d87", by = "agent:dxc-packaging", note = "Pack
 stamp = { hash = "b3:1efaa51bf3d60220", by = "agent:claude", note = "Add source's list of types now names the phone camera and how to connect it (Connect a phone, with Allow devices on my network on)." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#canvas"]
-stamp = { hash = "b3:52e8b7d8b0f457d1", by = "agent:claude", note = "Re-read against hover 3D bounding boxes (camera::bounds_edges, object_edges) and the Sources object rows (SourceObjects, hovered_object, object_row); CV-15 and OB-12 and the README text match the code" }
+stamp = { hash = "b3:98b216532b3d89d6", by = "agent:claude", note = "Re-read: walkthrough of adding sources and selecting still holds; no hidden-item hit claims" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#dialogs"]
 stamp = { hash = "b3:6f0c0ff191865937", by = "agent:claude", note = "Add source's list of types now names the phone camera and how to connect it (Connect a phone, with Allow devices on my network on)." }
@@ -9867,7 +9867,7 @@ stamp = { hash = "b3:21472b2516d7a36f", by = "agent:claude", note = "C18: the WA
 stamp = { hash = "b3:076299ee126c849d", by = "agent:claude-ui-features", note = "session.rs: connect and open with hello and engine_url_for_page back the connect form; host.rs: desktop() hands the desktop app's engine for the automatic connection and desktop_vcam its camera; pairing.rs: start, devices and revoke back the pairing panel per ADR-0044." }
 
 ["UI-FEATURES#canvas"."body"]
-stamp = { hash = "b3:52e8b7d8b0f457d1", by = "agent:claude", note = "Re-read against hover 3D bounding boxes (camera::bounds_edges, object_edges) and the Sources object rows (SourceObjects, hovered_object, object_row); CV-15 and OB-12 and the README text match the code" }
+stamp = { hash = "b3:98b216532b3d89d6", by = "agent:claude", note = "CV-04 updated: only drawn items take a click, topmost first; opacity 0 counts as hidden; a Sources list click selects any item; selected hidden item hit only where nothing drawn is" }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/camera.rs"]
 stamp = { hash = "b3:04913094d00bf750", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
@@ -9894,10 +9894,10 @@ stamp = { hash = "b3:e370dacef3ba9265", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:a5ad680026f05fb2", by = "agent:issues-thread", note = "Re-read after merging the train (no canvas rows changed there): CV-11 says the live aim press captures the pointer, passing over a button sends nothing, and Space or Enter holds one until keyup or blur (#1707); matches live_aim.rs and the scene-cameras e2e test." }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:29dc8e564ef50918", by = "agent:claude", note = "CV-04 updated: only drawn items take a click, topmost first; opacity 0 counts as hidden; a Sources list click selects any item; selected hidden item hit only where nothing drawn is" }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/model.rs"]
-stamp = { hash = "b3:76502d54ecb8de44", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:95a75cda97eb1410", by = "agent:claude", note = "CV-04 updated: only drawn items take a click, topmost first; opacity 0 counts as hidden; a Sources list click selects any item; selected hidden item hit only where nothing drawn is" }
 
 ["UI-FEATURES#canvas"."file:crates/jstream-ui/src/canvas/monitor.rs"]
 stamp = { hash = "b3:30b296a585fd26dd", by = "agent:seamless-preview", note = "Verified earlier in this PR after a full re-read; since then the only change to this section's text and inputs is renaming preview.keyframe to preview.request_keyframe (PreviewRequestKeyframe) for R-API-002's noun.verb, which I checked line by line in the diff | merge: The alpha.13 train's UI-FEATURES edits (#1759: HD-01's menus dropping from their button, DK-01's dock bands, CM-09's right-click list) are outside this section, and it changed neither canvas/ nor store.rs; CV-03's preview.show (0.188) and preview.request_keyframe text is intact and matches the canvas code" }
@@ -10005,7 +10005,7 @@ stamp = { hash = "b3:c447d144a1e3666b", by = "agent:claude", note = "Renumbered 
 stamp = { hash = "b3:d44d2ef4506fffaa", by = "agent:claude", note = "KB-08 lists Warm a scene and Stop warming a scene, checked against bindings.rs Pick. | merge: Re-read KB-08: Warm a scene and Stop warming a scene are bindable actions, matching bindings.rs picks. The merge brought in, none touching the warm text: #1875 Automation tab shows what changes a scene by itself; #1877 file load errors (0.202); #1886 compressed textures (0.211); #1895 compact textures (0.212, ADR-0270); #1913 filter and effect pack load errors (0.205); #1918 web page and video source errors; #1919 merge train (preview.set_view, post-AA, protocol 0.209); #1920 default audio devices as mixer sources; #1924 morph weights; #1925 temporal AA; #1935 phone camera source; #1936 cast output in protocol, engine and Settings." }
 
 ["UI-FEATURES#keyboard"."file:crates/jstream-ui/src/canvas/mod.rs"]
-stamp = { hash = "b3:5fbfa1b1657710c5", by = "agent:claude", note = "Re-read after the renumber for the protocol queue: the setting is now since 0.206 and the decision ADR-0268; the section's text still holds with those numbers." }
+stamp = { hash = "b3:29dc8e564ef50918", by = "agent:claude", note = "Re-read: keyboard bindings unaffected by the canvas hit-test change" }
 
 ["UI-FEATURES#keyboard"."file:crates/jstream-ui/src/canvas/transform.rs"]
 stamp = { hash = "b3:6815581f86e0828c", by = "agent:claude-crop-ui", note = "Re-read against the whole PR: KB-01 (C toggles crop mode, V leaves it) and KB-02 (Alt on a handle crops; Shift halves a crop drag's speed) match on_key and single_handle in mod.rs, which leaves Alt a plain resize while no size is known; transform.rs only makes rotate and from_local pub(crate) for crop.rs and changes no key." }

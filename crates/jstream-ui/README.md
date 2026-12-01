@@ -2158,8 +2158,10 @@ each time its scene changes.
   against yet (ADR-0022 decision 5), and a note top left counts such items. Over the live
   picture only the selected items and the box under the pointer are outlined, so an
   unselected source shows no box; without the picture every visible box gets a faint
-  outline and its name. A hidden item draws nothing and isn't hit, marqueed or snapped
-  to unless it is selected (`Layout::seen_boxes`, `seen_shapes`, #1732). The name sits just inside the box's top-left corner and runs along its
+  outline and its name. A hidden or fully transparent item draws nothing and isn't hit, marqueed
+  or snapped to unless it is selected (`CanvasItem::drawn`, `Layout::seen_boxes`,
+  `seen_shapes`, #1732), and even then a press hits it only where no drawn item is
+  (`Layout::hit_boxes`). The name sits just inside the box's top-left corner and runs along its
   top edge, so it turns with the box; a flip mirrors the picture and not the box, and
   the name stays on that corner. On a mirrored box the glyphs still grow into the
   box, so the name sits about one line deeper. When that corner or the far end of
@@ -2228,7 +2230,7 @@ each time its scene changes.
   and "Enable live preview" subscribes it, starting as a new stream does. The choice is
   kept in the browser's storage (`jstream.canvas.preview_off`), so a canvas that opens
   with it off opens no stream; the binary channel is still read for the taps.
-- **Selecting and dragging.** A press selects the topmost box under the pointer and
+- **Selecting and dragging.** A press selects the topmost drawn box under the pointer and
   drags it, or, on a box already selected, drags every selected box. Shift-click adds
   a box to the selection (and drags them all) or takes a selected one out. A press on
   empty canvas, or on the dark margin around the frame, draws a marquee that selects
