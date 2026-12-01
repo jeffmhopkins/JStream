@@ -12,18 +12,20 @@ review_every = "90d"
 ## Purpose
 <!-- @section
 covers = ["crates/jstream-effects/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-effects", "crates/jstream-render/README.md#filters", "docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0035-clap-plugins-out-of-process.md", "docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md", "docs/adr/0093-shader-sources-from-effect-packs.md"]
+depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-effects", "crates/jstream-render/README.md#filters", "docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0035-clap-plugins-out-of-process.md", "docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md", "docs/adr/0093-shader-sources-from-effect-packs.md", "docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md"]
 -->
 
 Layer-3 loader for third-party **WGSL effect packs** and their **shader sources**, the
 data-only extension point of
 [ADR-0035](../../docs/adr/0035-clap-plugins-out-of-process.md) (kept from ADR-0005). A
-pack is a folder holding an `effect.toml` manifest and the `.wgsl` files it names. Each
+pack is a folder holding an `effect.toml` manifest and the `.wgsl` (and a shader source's
+`.glsl`) files it names. Each
 effect becomes a `video_filter` kind with the ID `<pack>/<effect>`, so a pack never
 shadows a built-in kind ([ADR-0025](../../docs/adr/0025-typed-settings-kind-descriptors.md)).
 It depends on [`jstream-protocol`](../jstream-protocol/README.md) for kind descriptors and
 settings, [`jstream-render`](../jstream-render/README.md#filters) for the filter harness
-that draws an effect, `naga` (the exact version wgpu pins, with only `wgsl-in`) for WGSL, `toml`,
+that draws an effect, `naga` (the exact version wgpu pins, with `wgsl-in`, and `glsl-in` and
+`wgsl-out` for Shadertoy GLSL passes, which bring the `pp-rs` preprocessor) for WGSL, `toml`,
 `serde`/`serde_json`, `thiserror`, `tracing`, and `png`, `zune-core` and `zune-jpeg` for a
 shader source's images. It opens no GPU device of its own and has
 no `unsafe`. Its one thread is each pack load's, below.
@@ -40,7 +42,8 @@ docs show a full example.
 - Parameter types are the ones a shader can read: `bool`, `int` (with `min` and `max`
   inside `i32`), `float`, `enum` and `color`. Text, files and references have no uniform
   form. Every pack parameter is `live`. Each default must pass the protocol's own check.
-- A shader path ends in `.wgsl` and follows the protocol's asset-path rules under the
+- A shader path ends in `.wgsl` (a shader source's pass or `common` file may end in
+  `.glsl`, below) and follows the protocol's asset-path rules under the
   `collection` root ([`jstream-protocol`](../jstream-protocol/README.md#design), the
   Rejections bullet): relative, with `/` separators, and no empty or `..` segment, drive
   letter, leading `/`, backslash or `:`, and its last component is not a DOS device name
@@ -125,7 +128,8 @@ setting); `images`, a table of up to
 `MAX_IMAGES` (12) names to PNG or JPEG files in the pack, each at most 4 MiB and 2048
 pixels each way, decoded with the `png` and `zune-jpeg` crates `jstream-sources` uses;
 and 1 to 8 `[[source.pass]]` tables, each an `id`, a `shader`, a `scale` (1/16 to 1, the
-last pass's 1) and `inputs`, at most 12 names it reads. A source's parameters may also
+last pass's 1) and `inputs`, at most 12 names it reads (4 for a GLSL pass, where an empty
+name is an unbound channel). A source's parameters may also
 be of type `scene` (an effect's may not): a scene reference with no default, which
 fills an input slot instead of a uniform field. The names a pass can read, which follow
 the parameter-ID rules and are unique per source, are its passes' IDs, its image names,
@@ -149,6 +153,28 @@ pass's) with that file's line. Inputs map to `ProgramInput`s: a pass, an image (
 order), a slot (the `scene` parameters in declaration order), `audio`, render's audio
 data image, or `daw`, render's DAW data image. The prelude's `sys` carries the song's
 position for every source (ADR-0304), with nothing to declare.
+**Shadertoy GLSL passes** (`glsl`, [ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md)).
+A pass whose `shader` ends in `.glsl` is a Shadertoy shader defining
+`void mainImage(out vec4 fragColor, in vec2 fragCoord)`, after the source's `common` file
+when that is `.glsl` too (a WGSL `common` goes into the WGSL passes only, a GLSL one into
+the GLSL passes only). `glsl::translate` puts a generated GLSL prelude before it, declaring
+`iResolution` (the pass's size), `iTime` (`sys.time`), `iTimeDelta` (1/60), `iFrameRate`
+(60), `iFrame` (`sys.frame`), `iMouse` (0), `iDate` (0 but `w`, `sys.clock`),
+`iSampleRate`, `iChannelTime`, `iChannelResolution`, and the uniform parameters as
+globals named by their IDs. Its inputs in order are `iChannel0` to `iChannel3`;
+`sampler2D` is a channel number, and `texture`, `textureLod`, `textureGrad`,
+`texelFetch` and `textureSize` are functions over one that read at level 0, rows counting
+up from the bottom (the audio and DAW images' rows as stored, so the audio's as Shadertoy's sound texture's), images
+repeating and the rest clamped, an image or a scene as straight-alpha sRGB code values and
+a pass as it wrote. naga's GLSL front end reads it; every function, private global and
+constant is renamed with a `glsl_` prefix; naga's WGSL back end writes it out, without the
+texture and sampler declarations the header makes; and a generated `fs` sets the inputs
+and calls `mainImage` at `(x, height - y)`. The last pass returns its sRGB colour decoded
+to linear and opaque; an earlier one returns what it wrote. The result is validated as
+any pass is. An error in the GLSL names the `.glsl` file (the pass's or the `common`'s)
+and its line; one in the translation says so. A WGSL shader's `redefinition of` error
+for a name the prelude or header defines adds that the name is built in.
+
 `ShaderSource` implements render's `ExternalProgram`; `video_filter(settings)` makes the
 filter that draws it, `size` reads `width` and `height` (a default for a value out of
 range), `scene_params` says which slot is which, `hears` whether it reads audio, `reads_daw`
@@ -158,6 +184,15 @@ source kind changed when its descriptor, passes (WGSL, scale, inputs) or images 
 the manifest rules, errors naming their file and line, a bad image, the watcher, and a
 two-pass source with feedback, an image and a scene slot drawn on the test adapter, and a
 source that reads the DAW data image and the song drawn there.
+`glsl_tests.rs` draws GLSL passes there (orientation, sRGB, opacity, a buffer counting
+frames, images, scenes, settings, a `common` file defining its own `noise`, a WGSL pass
+reading a GLSL buffer, the DAW data image on a channel) and checks GLSL errors and manifest rules.
+`library_tests.rs` loads every built-in shader of `jstream-ui`'s shader library
+(ADR-0302) from the manifests in `crates/jstream-ui/shaders/packs.snap` and draws each on
+the test adapter, a filter over a made-up photograph, an audio source hearing made-up
+music and a source reading the DAW data image a made-up arpeggio and Mods, all with a
+song playing at 120 BPM, failing on one that draws a single flat colour; `JSTREAM_LIBRARY_PREVIEWS` writes
+the library's previews again.
 
 `jstream-core` runs the watcher (`Engine::watch_effect_packs`) and lists pack kinds in
 `kind.list`. Not here yet: pack transitions (ADR-0037 §1), and shader sources in the

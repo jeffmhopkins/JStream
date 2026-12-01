@@ -2415,6 +2415,18 @@ impl Compositor {
             live,
             (surface, Some(&depth), behind),
         )?;
+        self.focus_into(&colour, depth, view, target)
+    }
+
+    /// Blurs `colour` by its view depth `depth` through `view`'s depth of field into
+    /// `target` with ADR-0165's passes, as a model with depth of field is drawn.
+    fn focus_into(
+        &mut self,
+        colour: &Image,
+        depth: Image,
+        view: jstream_protocol::CameraView,
+        target: &Image,
+    ) -> Result<(), RenderError> {
         let slot = self
             .model_focus
             .filter
@@ -2430,7 +2442,7 @@ impl Compositor {
             view: Some(view),
             ..filter::ViewDepth::new(Arc::new(depth), view.focal_px())
         }));
-        let drawn = self.filter_into(&mut focus, &colour, target, FilterClock::default());
+        let drawn = self.filter_into(&mut focus, colour, target, FilterClock::default());
         focus.set_depth(None);
         *self
             .model_focus
@@ -2498,10 +2510,61 @@ impl Compositor {
         target: &Image,
     ) -> Result<(), RenderError> {
         let errors = self.errors();
+        let drawn = self.draw_ground_focused(ground, target);
+        errors.close(drawn)
+    }
+
+    /// [`Self::draw_ground`], its errors not yet collected. Through a camera with depth
+    /// of field (ADR-0313), the ground and its view depth are drawn into the layers a
+    /// model with depth of field is drawn into first, and ADR-0165's passes blur them
+    /// into `target` by the ground's own distance, as a model's are.
+    fn draw_ground_focused(
+        &mut self,
+        ground: &crate::GroundDraw<'_>,
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let canvas = crate::model::canvas_of(target);
+        let view = ground
+            .camera
+            .view(canvas)
+            .ok()
+            .filter(|view| view.focus().is_some());
+        let gpu = &self.gpu;
+        let runtime = self
+            .ground
+            .get_or_insert_with(|| crate::ground::GroundRuntime::new(gpu));
+        let Some(view) = view else {
+            return runtime.draw(&self.gpu, &self.owner, ground, target);
+        };
+        self.model_focus.used = Some(self.ticks);
+        let (colour, depth) = self.model_focus_layers(target.width(), target.height())?;
+        let runtime = self
+            .ground
+            .as_mut()
+            .expect("the ground's runtime was just made");
+        runtime.draw(&self.gpu, &self.owner, ground, &colour)?;
+        runtime.draw_depth(&self.gpu, &self.owner, ground, &depth, true)?;
+        self.focus_into(&colour, depth, view, target)
+    }
+
+    /// Max-blends `ground`'s view depth into `target`, a [`Self::depth_layer`]
+    /// (ADR-0313): its `1 / w` wherever it is at least half opaque, so the depth-aware
+    /// filters (fog, ambient occlusion, depth of field, `floor_reflection`) see the ground
+    /// as they see a card or a model. Its lights, shadows, sky and mirror are ignored.
+    ///
+    /// # Errors
+    /// [`RenderError::Invalid`] when `target` is not a depth layer this compositor made
+    /// or the camera can't be seen on it.
+    pub fn draw_ground_depth(
+        &mut self,
+        ground: &crate::GroundDraw<'_>,
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let errors = self.errors();
         let runtime = self
             .ground
             .get_or_insert_with(|| crate::ground::GroundRuntime::new(&self.gpu));
-        errors.close(runtime.draw(&self.gpu, &self.owner, ground, target))
+        errors.close(runtime.draw_depth(&self.gpu, &self.owner, ground, target, false))
     }
 
     /// How many grounds [`Self::draw_ground`] drew.

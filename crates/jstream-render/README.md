@@ -192,8 +192,17 @@ and calls this crate.
   the horizon and faded out over the last part of the fade distance. As the sky's, a
   layer that still holds the ground asked for (the same values, shadow maps, sky picture
   and mirrored picture) is left as it is; only water's values move with the time
-  (`golden_ground_a_still_ground_is_drawn_once`). The pipeline is made on the first
-  draw. `ground_previews` (ignored) writes each surface to `target/ground-previews/`.
+  (`golden_ground_a_still_ground_is_drawn_once`). `Compositor::draw_ground_depth(ground,
+  target)` max-blends the same plane's `1 / w` into a depth layer wherever the ground is
+  at least half opaque (after its fade and opacity), with a second pipeline of the same
+  shader (`fs_depth`), so a scene's view depth holds the ground
+  ([ADR-0313](../../docs/adr/0313-the-ground-is-in-the-view-depth.md)). Through a
+  camera with depth of field, `draw_ground` draws the ground and its depth into the
+  layers a focused model is drawn into first and blurs them into `target` with ADR-0165's
+  passes (`focus_into`, shared with `draw_model`), so the far ground softens as a model
+  does (`golden_ground_is_blurred_by_the_cameras_depth_of_field`); that redraws it each
+  frame. The pipelines
+  are made on the first draw. `ground_previews` (ignored) writes each surface to `target/ground-previews/`.
 - A **reflection probe's capture**
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 3): `Compositor::resample_probe(faces, target)` turns six square faces

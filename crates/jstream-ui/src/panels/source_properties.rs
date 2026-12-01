@@ -395,6 +395,7 @@ fn PropertiesBody(
             </button>
         }
     });
+    let editor_source = source_id.clone();
     let shader_editor = move || {
         let opened = editing.get()?;
         let pack = shader_pack.get_value()?;
@@ -404,6 +405,7 @@ fn PropertiesBody(
                 opened=opened
                 close=move || editing.set(None)
                 save_as=|_, _| {}
+                source=editor_source.clone()
             />
         })
     };
