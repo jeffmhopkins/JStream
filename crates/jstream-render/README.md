@@ -210,6 +210,17 @@ and calls this crate.
   ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)), less
   the back faces of one-sided surfaces, which that pass culls
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
+  `draw_models_depth(models, target)` adds many models' depth at once, each a
+  `ModelDepth` (its draw and whether only its blended primitives are drawn), in one
+  render pass of one submit, each with its own slot of the frame uniform, so a view depth
+  or a shadow map of many models is one submit, not one a model (#1983); more models
+  than the frame uniform's slots take a pass and a submit a slotful. The draws in that
+  pass (and `draw_model_depth`'s, which is it with one model) test a 16-bit depth buffer
+  of their own, kept per size like the layers' depth, so a fragment behind one already
+  drawn is rejected before it blends; the `Max` blend still decides what is written, so a
+  tie the buffer can't tell apart is resolved as before, and the result is the same as
+  one model at a time (`many_models_depth_draws_in_one_submit_as_one_at_a_time`). An
+  opaque material's `fs_depth` samples no texture, as its alpha is 1 whatever it holds.
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
   (`model/depth_resolve.rs`): the layer's pass keeps the depth it tested, whose clip
@@ -1384,7 +1395,7 @@ own for each slot, which is driven the same way
 3). `ModelDraw::shadows` holds up to `MAX_SHADOW_MAPS` (2) `ShadowMap`s: which of the
 lights casts it, the map, the light's view (`SceneCamera`) it was drawn through, and its
 softness. A map is a view depth drawn from the light, as `render_view_depth` draws cards
-and `draw_model_depth` draws models, into a square depth layer (`SHADOW_MAP_PX`, 2048, as
+and `draw_models_depth` draws models (one pass for all of them), into a square depth layer (`SHADOW_MAP_PX`, 2048, as
 the engine draws them: 8 MB a map), so its red is `1 / w` of the caster nearest the light. The draw
 takes each map's view into the model's viewing frame (`shadow_view`: the light's
 position and axes through `in_view` and `direction_in_view`, its focal length and
@@ -1751,7 +1762,10 @@ input (the source's stand-in frame) and reports the program's size as its output
 so the chain runtime keeps, updates and retires it like any filter. Each pass is one
 replacing draw of its WGSL appended to `PROGRAM_PRELUDE` (its own `prelude.wgsl`, then
 the shared `colour.wgsl` helpers the filter prelude also ends with, then `noise.wgsl`'s
-`hash12`, `hash22`, `noise` and `fbm`). Its bindings: the `sys` uniform at 0 (the
+`hash12`, `hash22`, `noise` and `fbm`, then `sky.wgsl`'s `sky_dir` and `sky_uv`, which
+take a pixel of an equirectangular panorama to the direction it shows and back, as the
+sky backdrop and a model's reflections read one: a program drawn that way is a 3D
+scene's sky when an environment light reads it as its picture, ADR-0307). Its bindings: the `sys` uniform at 0 (the
 source's and the pass's sizes, `time` since the program last started, `clock` as
 media-clock seconds wrapped to an hour, the frame count, the audio levels and each
 input's alpha mode), a linear clamp sampler at 1, a linear repeating one at 2, `Params`

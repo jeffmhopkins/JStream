@@ -13,7 +13,9 @@ use crate::gpu::{Faults, Gpu, OpenOptions};
 use crate::image::{self, Alpha, Image, Maker, Owner};
 use crate::ingest::Ingest;
 use crate::mips::{MAX_SKIP, MipFormat, MipPipelines, Mips, Region};
-use crate::model::{CardDraw, DepthOf, GpuModel, ModelDraw, ModelRuntime, Panoramas, SharedModel};
+use crate::model::{
+    CardDraw, DepthOf, GpuModel, ModelDepth, ModelDraw, ModelRuntime, Panoramas, SharedModel,
+};
 use crate::panorama_blur::{BlurPipeline, Blurred};
 use crate::place::{self, MAX_VERTICES, Shape};
 use crate::scene::{Output, Placement, Scene, Snapshot};
@@ -1315,6 +1317,36 @@ impl Compositor {
         )
     }
 
+    /// [`Self::draw_model_depth`] and [`Self::draw_model_blended_depth`] of many models
+    /// into one `target`, drawn together: one render pass and one submit for all of
+    /// them, not one a model (#1983). Each [`ModelDepth`] says whether only its blended
+    /// primitives are drawn. A shadow map and a view depth draw their models this way.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_model_depth`]; the models before the one that fails are drawn.
+    pub fn draw_models_depth(
+        &mut self,
+        models: &[ModelDepth<'_>],
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let errors = self.errors();
+        let draws: Vec<_> = models
+            .iter()
+            .map(|m| {
+                let of = if m.blended_only {
+                    DepthOf::Blended
+                } else {
+                    DepthOf::All
+                };
+                (&m.draw, of)
+            })
+            .collect();
+        errors.close(
+            self.models
+                .draw_depths(&self.gpu, &self.owner, &draws, target),
+        )
+    }
+
     /// Clears `targets`, a scene's surface buffer for its screen-space reflections
     /// (ADR-0170 decision 4), three layers of the canvas size, before
     /// [`Self::draw_model_surface`] draws its models into them. Cleared, they reflect
@@ -1680,28 +1712,24 @@ impl Compositor {
         };
         self.draw_view_depth(&empty, &depth)?;
         self.blend_scene_depth(&depth)?;
-        for model in models {
-            let in_scene_depth = model.opacity >= 1.0 && model.blend == BlendMode::Normal;
-            if in_scene_depth {
-                if model.draw.model.has_blended() {
-                    self.models.draw_depth(
-                        &self.gpu,
-                        &self.owner,
-                        &model.draw,
-                        &depth,
-                        DepthOf::Blended,
-                    )?;
+        // What it doesn't, all in one pass (#1983).
+        let more: Vec<_> = models
+            .iter()
+            .filter_map(|model| {
+                let in_scene_depth = model.opacity >= 1.0 && model.blend == BlendMode::Normal;
+                if in_scene_depth {
+                    model
+                        .draw
+                        .model
+                        .has_blended()
+                        .then_some((&model.draw, DepthOf::Blended))
+                } else {
+                    (model.opacity >= 0.5).then_some((&model.draw, DepthOf::All))
                 }
-            } else if model.opacity >= 0.5 {
-                self.models.draw_depth(
-                    &self.gpu,
-                    &self.owner,
-                    &model.draw,
-                    &depth,
-                    DepthOf::All,
-                )?;
-            }
-        }
+            })
+            .collect();
+        self.models
+            .draw_depths(&self.gpu, &self.owner, &more, &depth)?;
         let slot = self
             .model_focus
             .filter
