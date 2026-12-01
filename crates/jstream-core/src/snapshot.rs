@@ -10269,11 +10269,12 @@ const NEAR_SHARE: f64 = 0.25;
 /// The view a lone shadowed directional `light` draws its near map through (ADR-0295),
 /// and the softness that keeps its shadows' edges as wide in the scene as the whole map's
 /// `softness` makes them: a narrow view along its aim fitted to the sphere around the
-/// first [`NEAR_SHARE`] of the casters' radius `bounds` in front of `camera`, from behind
-/// every caster. Its middle is moved to whole map pixels across and along the light, so
-/// a camera that moves a little moves the map's texels by whole texels, or not at all,
-/// and a still camera keeps its map. `None` where that sphere is not much smaller than
-/// the casters', misses them, or a view can't be made.
+/// first [`NEAR_SHARE`] of the casters' radius `bounds` in front of `camera`, from the
+/// whole map's own eye, so the two maps cast each shadow from the same point and put it
+/// in the same place. Its middle is turned to whole steps of its texel, so a camera that
+/// moves a little moves the map's texels by whole texels, or not at all, and a still
+/// camera keeps its map. `None` where that sphere is not much smaller than the
+/// casters', misses them, or a view can't be made.
 fn near_light_camera(
     light: &jstream_render::SceneLight,
     bounds: Option<([f64; 3], f64)>,
@@ -10314,16 +10315,18 @@ fn near_light_camera(
     if !(reach.is_finite() && reach > 0.0) || reach > radius * 0.6 || apart > radius + reach {
         return None;
     }
-    // From behind the farthest caster toward the light, and no nearer than the whole
-    // map's own fit would put it.
-    let behind = (0..3)
-        .map(|i| (centre[i] - middle[i]) * -aim[i])
-        .sum::<f64>()
-        + radius;
-    let distance = whole_map_distance(reach).max(behind * 1.05 + reach);
+    // From the whole map's own eye, so both maps cast every shadow from the same point
+    // and agree on where it falls; only narrower, toward the slice.
+    let eye: [f64; 3] = [0, 1, 2].map(|i| centre[i] - aim[i] * whole_map_distance(radius));
+    let to = [0, 1, 2].map(|i| middle[i] - eye[i]);
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let ahead_by = dot(to, aim);
+    if ahead_by <= reach {
+        return None;
+    }
     // Quantised so a small move of the camera keeps the view, and with it the map.
     let step = reach * 0.25;
-    let distance = (distance / step).ceil() * step;
+    let distance = (dot(to, to).sqrt() / step).ceil() * step;
     let half = (reach / distance).asin() * 1.1;
     let fov = (2.0 * half.to_degrees()).clamp(
         f64::from(jstream_protocol::MIN_FOV_DEG),
@@ -10331,12 +10334,10 @@ fn near_light_camera(
     );
     let side = f64::from(jstream_render::SHADOW_MAP_PX);
     let texel = 2.0 * distance * (fov.to_radians() * 0.5).tan() / side;
-    // The light's axes, which depend only on its aim: its map's right and down, and the
-    // aim, along which the middle moves by whole texels too.
-    let probe = |target: [f64; 3]| {
+    let camera_to = |target: [f64; 3]| {
         let vec3 = |p: [f64; 3]| jstream_protocol::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
         let camera = SceneCamera {
-            position: vec3([0, 1, 2].map(|i| target[i] - aim[i] * distance))?,
+            position: vec3(eye)?,
             target: vec3(target)?,
             fov_deg: jstream_protocol::Finite32::new(fov as f32)?,
             roll_deg: jstream_protocol::Finite32::ZERO,
@@ -10348,24 +10349,25 @@ fn near_light_camera(
         };
         camera.validate().ok().map(|()| camera)
     };
-    let unsnapped = probe(middle)?;
+    // The whole map's axes, across and down its picture: the slice's middle, seen from
+    // the eye, is moved to whole steps of this map's texel there, so a camera that moves
+    // a little turns the view by whole texels, or not at all.
     let map_canvas = jstream_protocol::Canvas {
         width: jstream_render::SHADOW_MAP_PX,
         height: jstream_render::SHADOW_MAP_PX,
     };
-    let [right, down, ahead] = unsnapped.view(map_canvas).ok()?.axes();
-    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let [right, down, _] = camera_to(centre)?.view(map_canvas).ok()?.axes();
     let snap = |v: f64| (v / texel).round() * texel;
-    let (x, y, z) = (
-        snap(dot(middle, right)),
-        snap(dot(middle, down)),
-        snap(dot(middle, ahead)),
+    let (x, y) = (
+        snap(dot(to, right) / ahead_by * distance),
+        snap(dot(to, down) / ahead_by * distance),
     );
-    let snapped: [f64; 3] = [0, 1, 2].map(|i| right[i] * x + down[i] * y + ahead[i] * z);
-    let from = probe(snapped)?;
+    let snapped: [f64; 3] =
+        [0, 1, 2].map(|i| eye[i] + aim[i] * distance + right[i] * x + down[i] * y);
+    let from = camera_to(snapped)?;
     // The whole map's texel there, in the same units, and the disc its softness makes,
     // in this map's texels, up to the widest a disc reads (`shadow_view`'s 12).
-    let whole = 2.0 * whole_map_distance(radius) * 15f64.to_radians().tan() / side;
+    let whole = 2.0 * distance * 15f64.to_radians().tan() / side;
     let disc = (0.75 + 11.25 * f64::from(softness.clamp(0.0, 1.0))) * whole / texel;
     let near_softness = ((disc.min(12.0) - 0.75) / 11.25).clamp(0.0, 1.0) as f32;
     Some((from, near_softness))
@@ -16215,6 +16217,21 @@ mod near_shadow_tests {
             softness > 0.35,
             "its disc covers more of its texels: {softness}"
         );
+    }
+
+    /// The near map looks from the whole map's eye, so both maps cast a shadow from the
+    /// same point and put it in the same place.
+    #[test]
+    fn the_near_map_casts_from_the_whole_maps_eye() {
+        let bounds = Some(([960.0, 540.0, 0.0], 2500.0));
+        let close = camera([960.0, 300.0, -200.0], [960.0, 790.0, -600.0]);
+        let (near, _) =
+            near_light_camera(&sun(), bounds, (close, CANVAS), 0.35).expect("a near map");
+        let whole = super::light_camera(&sun(), bounds).expect("a whole map");
+        let gap = (near.position.x.get() - whole.position.x.get()).abs()
+            + (near.position.y.get() - whole.position.y.get()).abs()
+            + (near.position.z.get() - whole.position.z.get()).abs();
+        assert!(gap < 0.01, "{gap}");
     }
 
     /// A camera that moves less than a near map's texel keeps the same view, so its map

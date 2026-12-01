@@ -3209,13 +3209,14 @@ directional light from far back along its aim, at the sphere around what the pas
 in for an orthographic view. When a scene's only shadowed light is directional, it takes
 both maps ([ADR-0295](../../docs/adr/0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md)):
 first a near map (`near_light_camera`), along its aim at the sphere around the pass
-camera's view out to a quarter of the casters' radius (`NEAR_SHARE`), from behind every
-caster, its middle moved to whole map texels and its distance to quarters of its radius so
-a small camera move keeps it, and its softness widened to keep shadows' edges as wide in
+camera's view out to a quarter of the casters' radius (`NEAR_SHARE`), from the whole
+map's own eye so both maps put a shadow in the same place, its middle turned to whole map
+texels and its distance to quarters of its radius so a small camera move keeps it, and its softness widened to keep shadows' edges as wide in
 the scene; then its map of the whole scene. It is left out where that sphere is over 0.6
 of the casters' radius or misses them
 (`a_camera_inside_a_large_scene_gets_a_much_sharper_near_map`,
-`a_tiny_camera_move_keeps_the_near_map`, `no_near_map_where_it_would_not_be_sharper`). Before drawing them it uploads every model the pass shows
+`the_near_map_casts_from_the_whole_maps_eye`, `a_tiny_camera_move_keeps_the_near_map`,
+`no_near_map_where_it_would_not_be_sharper`). Before drawing them it uploads every model the pass shows
 (`ready_casting_models`), and a model is posed from its item (`layer_pose`) without
 waiting for its layer, so a model drawn after the first, not yet drawn by this
 compositor, or whose layer is its effects' output, casts in that frame too

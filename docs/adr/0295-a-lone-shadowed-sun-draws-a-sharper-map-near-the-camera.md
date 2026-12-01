@@ -36,12 +36,14 @@ usual case of a sun, leaves one unused.
 1. **A scene whose only shadowed light is directional draws it two maps.** The second is
    its map of the whole scene, as before. The first, the **near map**, covers the sphere
    around the camera's view from its eye to a depth of a quarter of the casters' radius,
-   seen along the light's aim from behind every caster. A scene with two shadowed lights,
-   or a spot light, keeps one map each.
+   seen from the whole map's own eye through a narrower view. The two maps then cast each
+   shadow from the same point, so they put it in the same place and only its sharpness
+   changes where one hands over to the other. A scene with two shadowed lights, or a spot
+   light, keeps one map each.
 2. **It is drawn only where it is sharper**: not when that sphere is more than 0.6 of the
    casters' radius, or misses them.
-3. **It stays put while the camera barely moves.** Its middle moves across and along the
-   light in whole map texels, and its distance from the light in quarters of its radius,
+3. **It stays put while the camera barely moves.** Its middle turns across the light in
+   whole map texels, and its distance from the eye moves in quarters of its radius,
    so a small move of the camera keeps the same view, and the map is kept as any map is
    when nothing that casts into it has changed. A larger move moves its texels by whole
    texels.
