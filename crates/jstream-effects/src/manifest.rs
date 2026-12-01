@@ -351,7 +351,7 @@ fn check(path: &Path, manifest: &Manifest) -> Result<(), PackError> {
 /// Checks one shader source, whose ID shares `ids` with the pack's effects.
 /// The names the shader-source prelude and header define, which no pass, image or scene
 /// parameter may take: its bindings, entry points, helpers and `audio`'s helpers.
-const PRELUDE_NAMES: [&str; 19] = [
+const PRELUDE_NAMES: [&str; 21] = [
     "sys",
     "lin",
     "rep",
@@ -363,6 +363,8 @@ const PRELUDE_NAMES: [&str; 19] = [
     "hash22",
     "noise",
     "fbm",
+    "sky_dir",
+    "sky_uv",
     "to_premul_linear",
     "unpremul",
     "premul",
