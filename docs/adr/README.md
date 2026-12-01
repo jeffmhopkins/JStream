@@ -298,4 +298,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0295](0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md) | A lone shadowed sun draws a second, sharper map near the camera | accepted | agent |  |
 | [ADR-0296](0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md) | An output's failure reason is a third field marked as remote text by its description | accepted | agent |  |
 | [ADR-0300](0300-a-models-textures-are-layers-of-their-own.md) | A model's textures are layers of their own | accepted | agent |  |
+| [ADR-0309](0309-a-models-emissive-and-normal-maps-are-layers-too.md) | A model's emissive and normal maps are layers too | accepted | agent |  |
 <!-- @generated end adr-index -->

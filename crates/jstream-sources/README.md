@@ -77,12 +77,16 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`reflections`, ADR-0170 decision 2), and the sources its texture slots (`texture`
   with `texture_material`, then `texture_2` to `texture_16`, each with what it is on: a
   material's, a node's or a mesh's name, and the region of their texture coordinates the
-  picture covers, `texture_region` and `texture_region_N`, `ShownTexture`, ADR-0250) and
+  picture covers, `texture_region` and `texture_region_N`, `ShownTexture`, ADR-0250, and
+  the map it takes the place of, `texture_map` and `texture_map_N`: `base_color`, the
+  default, `emissive` or `normal`, `ShownTexture::map`,
+  [ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md)) and
   `reflection` name
   (decision 5). Only the `model` kind has one.
   `warning()` (default `None`) says, for a person, what of its file a running source
-  doesn't show (a model's cameras or lights), which `source.sizes` reports as
-  `warning` so a partial load isn't silent. Only the `model` kind has one.
+  doesn't show (a model's cameras or lights, or a `model_texture`'s texture halved to
+  fit the model memory limit), which `source.sizes` reports as `warning` so a partial
+  load isn't silent. Only the `model` and `model_texture` kinds have one.
   `failure()` (default `None`) says why a running source shows nothing now, which
   `source.sizes` reports as `error` in place of the warning: a `browser` page that
   didn't load (the browser crate's `load_failure`: a host not found, a refused
@@ -548,10 +552,14 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   place (`jstream-core`'s README).
 - `model_texture` ([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)):
   `ModelTextureKind` (`model/texture.rs`), one material's base-colour texture of a glTF
-  file as a still picture: `file` (as `model`'s) and `material` (the material's name,
-  empty for the first with one; a name with none fails the source naming the file). It
+  file as a still picture: `file` (as `model`'s), `material` (the material's name,
+  empty for the first with one; a name with none fails the source naming the file) and
+  `map` (since ADR-0309: `base_color`, the default, `emissive` or `normal`, the
+  material's texture it shows, a normal map's bytes as the file holds them). It
   reads the file through `model`'s loader (`load_file`) with block compression off, so
-  its frame is the full-size texture, straight sRGB RGBA8 like an image. Placed in a
+  its frame is the full-size texture, straight RGBA8 like an image; when the model's
+  memory limit halved the file's textures to fit, its `warning` says the picture may be
+  smaller than the file's and to raise Model memory (ADR-0309 decision 5). Placed in a
   scene that a model's texture slot shows, it gives the file's own texture filters,
   layers and animation on the model.
 - `light` ([ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)): `LightKind`, a light for the `scene`-lit models of a 3D

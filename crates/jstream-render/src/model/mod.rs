@@ -383,9 +383,8 @@ fn live_values(
             }
             TextureMap::Normal | TextureMap::Emissive => {
                 let at = 24 + map_view(map) * UV_VALUES;
-                values[at..at + UV_VALUES].copy_from_slice(&[
-                    row[0], 0.0, row[2], 0.0, 0.0, row[1], row[3], 0.0,
-                ]);
+                values[at..at + UV_VALUES]
+                    .copy_from_slice(&[row[0], 0.0, row[2], 0.0, 0.0, row[1], row[3], 0.0]);
                 if map == TextureMap::Normal {
                     values[18] = 1.0;
                     if values[7] < 0.5 {

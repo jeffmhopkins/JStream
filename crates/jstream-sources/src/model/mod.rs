@@ -136,10 +136,11 @@ impl ModelKind {
                         Value::Null,
                     ),
                     "A source whose picture, live and after its own filters, replaces the \
-                     base-colour texture: a webcam, a browser page, a shader, a scene. \
-                     Not another model, whose picture is drawn only where an item places \
-                     it. Missing or not yet drawing, it reads transparent. Texture 2 to \
-                     16 put more pictures on other parts of the same model.",
+                     base-colour texture (or, by Texture map, the emissive or normal map): \
+                     a webcam, a browser page, a shader, a scene. Not another model, whose \
+                     picture is drawn only where an item places it. Missing or not yet \
+                     drawing, it reads transparent. Texture 2 to 16 put more pictures on \
+                     other parts, or other maps, of the same model.",
                 )),
                 live(described(
                     param(
@@ -375,8 +376,8 @@ fn with_texture_slots(mut params: Vec<ParamDescriptor>) -> Vec<ParamDescriptor> 
         let (texture, on, region, map) = slot_ids(n);
         slots.push(ParamDescriptor {
             description: Some(format!(
-                "Another source whose picture replaces a base-colour texture, as Texture \
-                 does, on the part Texture {n} on names."
+                "Another source whose picture replaces a base-colour texture (or the map \
+                 Texture {n} map names), as Texture does, on the part Texture {n} on names."
             )),
             live: true,
             group: group(),
@@ -810,18 +811,19 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
         return Ok((None, Vec::new()));
     };
     let side = texture_side(settings)?;
-    let (model, ignored) = load_file(root, &path, side, ctx)?;
+    let (model, ignored, _) = load_file(root, &path, side, ctx)?;
     Ok((Some(Base::File(model)), ignored))
 }
 
 /// Reads and builds the glTF file at `path` under `root`, its textures at most `side`
-/// texels a side, with what of it isn't drawn: blocks on I/O, decoding and checking.
+/// texels a side, with what of it isn't drawn and how many times a texture was halved
+/// to fit the model's memory limit: blocks on I/O, decoding and checking.
 fn load_file(
     root: AssetRoot,
     path: &str,
     side: u32,
     ctx: &Context,
-) -> Result<(Model, Vec<String>), SourceError> {
+) -> Result<(Model, Vec<String>, u32), SourceError> {
     let path = path.to_owned();
     // A model file may be as large as the memory a model may take, when that is more
     // than any other asset's.
@@ -878,11 +880,12 @@ fn load_file(
             "the model's largest textures were halved to fit its memory limit"
         );
     }
+    let halvings = ignored.1;
     let ignored: Vec<String> = ignored.0.into_iter().collect();
     if !ignored.is_empty() {
         tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
     }
-    Ok((model, ignored))
+    Ok((model, ignored, halvings))
 }
 
 /// The files a `.gltf` names, read beside it under the same asset root.

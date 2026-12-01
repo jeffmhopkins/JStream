@@ -1,12 +1,15 @@
 //! The `model_texture` source (ADR-0300): one material's base-colour texture of a glTF
-//! file, as a picture of its own. Placed in a scene, it takes filters, layers and
+//! file, or its emissive or normal map (ADR-0309), as a picture of its own. Placed in a scene, it takes filters, layers and
 //! animation like any picture, and that scene in a model's texture slot puts the result
 //! back on the model's surfaces.
 
 use std::sync::Arc;
 
+use jstream_media::model::{Material, TextureRef};
 use jstream_media::{FrameSize, MediaTime, Timebase, VideoFrame};
-use jstream_protocol::{KindDescriptor, ParamDescriptor, ParamType, Settings};
+use jstream_protocol::{
+    EnumOption, KindDescriptor, ParamDescriptor, ParamType, Settings, TextureMap,
+};
 use serde_json::{Value, json};
 
 use crate::color::rgba_frame;
@@ -40,8 +43,31 @@ impl ModelTextureKind {
                         },
                         json!(""),
                     ),
-                    "The material whose base-colour texture it shows, by its name in the \
-                     file. Empty shows the first material's that has one.",
+                    "The material whose texture it shows, by its name in the file. Empty \
+                     shows the first material's that has one.",
+                ),
+                described(
+                    param(
+                        "map",
+                        "Map",
+                        ParamType::Enum {
+                            options: TextureMap::ALL
+                                .into_iter()
+                                .map(|map| EnumOption {
+                                    value: map.as_str().into(),
+                                    label: match map {
+                                        TextureMap::BaseColor => "Base colour",
+                                        TextureMap::Emissive => "Emissive",
+                                        TextureMap::Normal => "Normal map",
+                                    }
+                                    .into(),
+                                })
+                                .collect(),
+                        },
+                        json!("base_color"),
+                    ),
+                    "Which of the material's textures it shows: its base colour, its \
+                     emissive map or its normal map, each as the file holds it.",
                 ),
             ],
             ..kind("model_texture", "3D model texture", true, false)
@@ -65,19 +91,52 @@ impl SourceKind for ModelTextureKind {
                 reason: "must be a string".into(),
             })?
             .to_owned();
+        // Settings saved before 0.224 have no map: the base colour's.
+        let map =
+            match settings.get("map") {
+                None => TextureMap::BaseColor,
+                Some(value) => value.as_str().and_then(TextureMap::parse).ok_or_else(|| {
+                    SourceError::Setting {
+                        param: "map".into(),
+                        reason: "must be base_color, emissive or normal".into(),
+                    }
+                })?,
+            };
+        let mut warning = None;
         let frame = match source::asset(settings, "file")? {
             Some((root, path)) => {
                 let mut ctx = ctx.clone();
                 ctx.limits.model.compress_textures = false;
-                let (model, _) = super::load_file(root, &path, u32::MAX, &ctx)?;
-                texture_frame(&model, &material).ok_or_else(|| SourceError::Setting {
-                    param: "material".into(),
-                    reason: if material.is_empty() {
-                        format!("`{path}` has no material with a base-colour texture")
-                    } else {
-                        format!("`{path}` has no material `{material}` with a base-colour texture")
-                    },
-                })??
+                let (model, _, halvings) = super::load_file(root, &path, u32::MAX, &ctx)?;
+                let frame = texture_frame(&model, &material, map).ok_or_else(|| {
+                    let what = match map {
+                        TextureMap::BaseColor => "a base-colour texture",
+                        TextureMap::Emissive => "an emissive map",
+                        TextureMap::Normal => "a normal map",
+                    };
+                    SourceError::Setting {
+                        param: "material".into(),
+                        reason: if material.is_empty() {
+                            format!("`{path}` has no material with {what}")
+                        } else {
+                            format!("`{path}` has no material `{material}` with {what}")
+                        },
+                    }
+                })??;
+                // Uncompressed, the file's textures may not fit the model memory limit
+                // whole, and are then halved: say so, since the picture is then smaller
+                // than the file's (ADR-0309).
+                if halvings > 0 {
+                    let size = frame.info().size;
+                    warning = Some(format!(
+                        "shows the texture at {} × {}: the file's textures were halved to \
+                         fit Model memory, so it may be smaller than the file has it; raise \
+                         Model memory in Settings to show it whole",
+                        size.width(),
+                        size.height()
+                    ));
+                }
+                frame
             }
             None => rgba_frame(
                 FrameSize::new(1, 1)?,
@@ -89,22 +148,34 @@ impl SourceKind for ModelTextureKind {
             descriptor: self.0.clone(),
             settings: settings.clone(),
             frame: Arc::new(frame),
+            warning,
         }))
     }
 }
 
-/// The base-colour texture of `model`'s material `material` (the first that has one
-/// for an empty name) as a frame: its full-size level, straight sRGB RGBA8. `None` when
-/// no such material has one.
+/// Material `m`'s texture of `map`, if it has one.
+pub(crate) fn map_texture(m: &Material, map: TextureMap) -> Option<TextureRef> {
+    match map {
+        TextureMap::BaseColor => m.base_color_texture,
+        TextureMap::Emissive => m.emissive_texture,
+        TextureMap::Normal => m.normal_texture,
+    }
+}
+
+/// The texture of `map` of `model`'s material `material` (the first that has one for
+/// an empty name) as a frame: its full-size level, RGBA8 as the file holds it (a normal
+/// map's texels too, as an image of one holds them). `None` when no such material has
+/// one.
 fn texture_frame(
     model: &jstream_media::model::Model,
     material: &str,
+    map: TextureMap,
 ) -> Option<Result<VideoFrame, SourceError>> {
     let texture = model
         .materials()
         .iter()
         .filter(|m| material.is_empty() || m.name == material)
-        .find_map(|m| m.base_color_texture)?;
+        .find_map(|m| map_texture(m, map))?;
     let texture = model.textures().get(texture.texture)?;
     Some((|| {
         let size = FrameSize::new(texture.width(), texture.height())?;
@@ -121,6 +192,8 @@ struct ModelTextureSource {
     descriptor: KindDescriptor,
     settings: Settings,
     frame: Arc<VideoFrame>,
+    /// Why the picture may be smaller than the file's texture, when it may.
+    warning: Option<String>,
 }
 
 impl Source for ModelTextureSource {
@@ -130,6 +203,10 @@ impl Source for ModelTextureSource {
 
     fn next_change(&self, _at: MediaTime) -> Option<MediaTime> {
         None
+    }
+
+    fn warning(&self) -> Option<String> {
+        self.warning.clone()
     }
 
     fn update(&mut self, settings: &Settings) -> Result<(), SourceError> {
@@ -151,6 +228,7 @@ mod tests {
     use jstream_media::model::{
         Material, Model, ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef,
     };
+    use jstream_protocol::TextureMap;
 
     /// A triangle on a plain material, and one on `screen`, whose base colour is a 2 × 1
     /// texture of a red texel and a half-transparent green one.
@@ -172,14 +250,17 @@ mod tests {
         let screen = Material {
             name: "screen".into(),
             base_color_texture: Some(TextureRef::new(0)),
+            normal_texture: Some(TextureRef::new(1)),
             ..Material::default()
         };
         let texels = vec![255, 0, 0, 255, 0, 255, 0, 128];
         let texture = ModelTexture::new(2, 1, texels, TextureColor::Srgb).expect("texture");
+        let normal = ModelTexture::new(1, 1, vec![128, 64, 255, 255], TextureColor::Linear)
+            .expect("normal map");
         Model::new(
             vec![triangle(0), triangle(1)],
             vec![plain, screen],
-            vec![texture],
+            vec![texture, normal],
         )
         .expect("model")
     }
@@ -188,7 +269,7 @@ mod tests {
     fn a_material_gives_its_base_colour_texture_as_the_file_has_it() {
         let model = model();
         for name in ["screen", ""] {
-            let frame = texture_frame(&model, name)
+            let frame = texture_frame(&model, name, TextureMap::BaseColor)
                 .expect("a texture")
                 .expect("a frame");
             let size = frame.info().size;
@@ -204,7 +285,19 @@ mod tests {
     #[test]
     fn a_material_without_a_texture_or_name_gives_none() {
         let model = model();
-        assert!(texture_frame(&model, "plain").is_none());
-        assert!(texture_frame(&model, "missing").is_none());
+        assert!(texture_frame(&model, "plain", TextureMap::BaseColor).is_none());
+        assert!(texture_frame(&model, "missing", TextureMap::BaseColor).is_none());
+        assert!(texture_frame(&model, "screen", TextureMap::Emissive).is_none());
+    }
+
+    /// ADR-0309: a normal map is given as the file holds its texels, which the slot it
+    /// fills reads back to the same values.
+    #[test]
+    fn a_material_gives_its_normal_map_as_the_file_has_it() {
+        let model = model();
+        let frame = texture_frame(&model, "screen", TextureMap::Normal)
+            .expect("a normal map")
+            .expect("a frame");
+        assert_eq!(&frame.planes()[0].data()[..4], &[128, 64, 255, 255]);
     }
 }

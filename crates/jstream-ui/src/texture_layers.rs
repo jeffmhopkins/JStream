@@ -1,22 +1,51 @@
 //! A 3D model's textures as layers (ADR-0300): each named material's base-colour
-//! texture, listed under the model's row in the Sources panel, opens as a scene that
-//! shows it, where filters, layers, animation and shaders change it, and the model's
-//! texture slot shows that scene on the material in its place.
+//! texture, and its emissive and normal maps (ADR-0309), listed under the model's row
+//! in the Sources panel, opens as a scene that shows it, where filters, layers,
+//! animation and shaders change it, and the model's texture slot shows that scene on
+//! the material in its place.
 
 use crate::store::Collection;
 use jstream_control::protocol::{
     Edit, FitMode, ItemGeometry, ItemId, Reference, SceneId, Settings, SourceId, SourceKind,
+    TextureMap,
 };
 use serde_json::{Value, json};
 
 /// How many texture slots a model source has (ADR-0250).
 pub const SLOTS: usize = 16;
 
-/// The ids of texture slot `n` (from 1): the source in it and the name it is on.
-fn slot_ids(n: usize) -> (String, String) {
+/// The ids of texture slot `n` (from 1): the source in it, the name it is on and the
+/// map it takes the place of (ADR-0309).
+fn slot_ids(n: usize) -> (String, String, String) {
     match n {
-        1 => ("texture".into(), "texture_material".into()),
-        n => (format!("texture_{n}"), format!("texture_material_{n}")),
+        1 => (
+            "texture".into(),
+            "texture_material".into(),
+            "texture_map".into(),
+        ),
+        n => (
+            format!("texture_{n}"),
+            format!("texture_material_{n}"),
+            format!("texture_map_{n}"),
+        ),
+    }
+}
+
+/// The map a slot's `map` setting names: the base colour's when it has none, as a slot
+/// saved before 0.224 does.
+fn slot_map(settings: &Settings, id: &str) -> Option<TextureMap> {
+    match settings.get(id) {
+        None | Some(Value::Null) => Some(TextureMap::BaseColor),
+        Some(value) => value.as_str().and_then(TextureMap::parse),
+    }
+}
+
+/// The words a texture row and its scene name `map` by: none for the base colour's.
+pub fn map_words(map: TextureMap) -> Option<&'static str> {
+    match map {
+        TextureMap::BaseColor => None,
+        TextureMap::Emissive => Some("emissive"),
+        TextureMap::Normal => Some("normal map"),
     }
 }
 
@@ -28,14 +57,21 @@ fn slot_source(settings: &Settings, id: &str) -> Option<SourceId> {
     }
 }
 
-/// The scene that layers `material`'s texture of model `model`: the scene a scene
-/// source shows in the first texture slot that is on that material. `None` when no slot
-/// is, or the slot holds another kind of source.
-pub fn layer_scene(collection: &Collection, model: &SourceId, material: &str) -> Option<SceneId> {
+/// The scene that layers `material`'s texture of `map` of model `model`: the scene a
+/// scene source shows in the first texture slot that is on that material and takes the
+/// place of that map. `None` when no slot is, or the slot holds another kind of source.
+pub fn layer_scene(
+    collection: &Collection,
+    model: &SourceId,
+    material: &str,
+    map: TextureMap,
+) -> Option<SceneId> {
     let settings = &collection.source(model)?.settings;
     (1..=SLOTS).find_map(|n| {
-        let (texture, on) = slot_ids(n);
-        if settings.get(&on).and_then(Value::as_str) != Some(material) {
+        let (texture, on, of) = slot_ids(n);
+        if settings.get(&on).and_then(Value::as_str) != Some(material)
+            || slot_map(settings, &of) != Some(map)
+        {
             return None;
         }
         let source = collection.source(&slot_source(settings, &texture)?)?;
@@ -65,15 +101,16 @@ pub struct LayerIds {
     pub nest: SourceId,
 }
 
-/// The batch that makes `material`'s texture of model `model` a layer (ADR-0300): a new
-/// scene named for the model and the material, a `model_texture` source of the model's
-/// file and that material placed over its whole canvas, a source showing the scene, and
-/// that source put in the model's first free texture slot, on the material. `None` when
-/// the model has no file or no free slot.
+/// The batch that makes `material`'s texture of `map` of model `model` a layer
+/// (ADR-0300, ADR-0309): a new scene named for the model, the material and the map, a
+/// `model_texture` source of the model's file, that material and that map placed over
+/// its whole canvas, a source showing the scene, and that source put in the model's
+/// first free texture slot, on the material, in place of that map. `None` when the
+/// model has no file or no free slot.
 pub fn layer_edits(
     collection: &Collection,
     model: &SourceId,
-    material: &str,
+    (material, map): (&str, TextureMap),
     ids: LayerIds,
 ) -> Option<Vec<Edit>> {
     let source = collection.source(model)?;
@@ -83,10 +120,14 @@ pub fn layer_edits(
         .filter(|f| !f.is_null())?
         .clone();
     let slot = free_slot(collection, model)?;
-    let name = format!("{} · {material}", source.name);
+    let name = match map_words(map) {
+        None => format!("{} · {material}", source.name),
+        Some(words) => format!("{} · {material} {words}", source.name),
+    };
     let mut settings = Settings::new();
     settings.insert("file", file);
     settings.insert("material", json!(material));
+    settings.insert("map", json!(map.as_str()));
     let canvas = collection.canvas;
     // Stretched over the whole canvas, as the slot stretches the scene over the
     // material's texture coordinates, so each texel lands where the file has it.
@@ -96,13 +137,14 @@ pub fn layer_edits(
             g.fit_mode = FitMode::Stretch;
             g
         });
-    let (texture, on) = slot_ids(slot);
+    let (texture, on, of) = slot_ids(slot);
     let mut patch = Settings::new();
     patch.insert(
         texture,
         json!({"type": "source", "source_id": ids.nest.as_str()}),
     );
     patch.insert(on, json!(material));
+    patch.insert(of, json!(map.as_str()));
     Some(vec![
         Edit::SceneCreate {
             scene_id: ids.scene.clone(),
@@ -149,7 +191,7 @@ mod tests {
     use crate::store::Collection;
     use jstream_control::protocol::{
         Batch, Call, CallResult, Edit, Hello, PROTOCOL_VERSION, Query, Settings, SourceId,
-        SourceKind,
+        SourceKind, TextureMap,
     };
     use jstream_control::{Control, MockEngine};
     use serde_json::json;
@@ -221,13 +263,16 @@ mod tests {
                 duplicated_from: None,
             }],
         );
-        assert_eq!(layer_scene(&c, &ship, "hull"), None);
+        assert_eq!(layer_scene(&c, &ship, "hull", TextureMap::BaseColor), None);
         assert_eq!(free_slot(&c, &ship), Some(1));
 
-        let edits = layer_edits(&c, &ship, "hull", ids(1)).expect("edits");
+        let edits = layer_edits(&c, &ship, ("hull", TextureMap::BaseColor), ids(1)).expect("edits");
         let c = after(&control, edits);
-        assert_eq!(layer_scene(&c, &ship, "hull"), Some("layer1".into()));
-        assert_eq!(layer_scene(&c, &ship, "glass"), None);
+        assert_eq!(
+            layer_scene(&c, &ship, "hull", TextureMap::BaseColor),
+            Some("layer1".into())
+        );
+        assert_eq!(layer_scene(&c, &ship, "glass", TextureMap::BaseColor), None);
         assert_eq!(free_slot(&c, &ship), Some(2));
         let texture = c.source(&"tex1".into()).expect("texture source");
         assert_eq!(texture.settings.get("material"), Some(&json!("hull")));
@@ -239,13 +284,42 @@ mod tests {
         assert_eq!(scene.name, "Ship · hull");
         assert_eq!(scene.items.len(), 1);
 
-        let edits = layer_edits(&c, &ship, "glass", ids(2)).expect("edits");
+        let edits =
+            layer_edits(&c, &ship, ("glass", TextureMap::BaseColor), ids(2)).expect("edits");
         let c = after(&control, edits);
-        assert_eq!(layer_scene(&c, &ship, "glass"), Some("layer2".into()));
+        assert_eq!(
+            layer_scene(&c, &ship, "glass", TextureMap::BaseColor),
+            Some("layer2".into())
+        );
         let model = c.source(&ship).expect("model");
         assert_eq!(
             model.settings.get("texture_material_2"),
             Some(&json!("glass"))
+        );
+
+        // ADR-0309: the same material's emissive map is a layer of its own, in the next
+        // slot, which the base colour's scene isn't.
+        let edits = layer_edits(&c, &ship, ("hull", TextureMap::Emissive), ids(3)).expect("edits");
+        let c = after(&control, edits);
+        assert_eq!(
+            layer_scene(&c, &ship, "hull", TextureMap::Emissive),
+            Some("layer3".into())
+        );
+        assert_eq!(
+            layer_scene(&c, &ship, "hull", TextureMap::BaseColor),
+            Some("layer1".into())
+        );
+        assert_eq!(layer_scene(&c, &ship, "hull", TextureMap::Normal), None);
+        let model = c.source(&ship).expect("model");
+        assert_eq!(
+            model.settings.get("texture_map_3"),
+            Some(&json!("emissive"))
+        );
+        let texture = c.source(&"tex3".into()).expect("texture source");
+        assert_eq!(texture.settings.get("map"), Some(&json!("emissive")));
+        assert_eq!(
+            c.scene(&"layer3".into()).expect("scene").name,
+            "Ship · hull emissive"
         );
     }
 
@@ -271,6 +345,6 @@ mod tests {
                 duplicated_from: None,
             }],
         );
-        assert!(layer_edits(&c, &cube, "hull", ids(1)).is_none());
+        assert!(layer_edits(&c, &cube, ("hull", TextureMap::BaseColor), ids(1)).is_none());
     }
 }

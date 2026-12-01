@@ -292,7 +292,11 @@ file's own texture rather than replace it (tint it, filter it, animate it, layer
 shader or text over it), `source.sizes` lists the model's `textures` by material: \
 place a `model_texture` source of the same `file` and that `material` stretched over \
 a scene of its own, add filters and layers there, and set a texture slot to a `scene` \
-source of that scene with its material named. `reflection` gives it surroundings to reflect: a sky or studio still, a shader, \
+source of that scene with its material named. Each listed texture has a `map`: a \
+material's `emissive` map (what glows: screens, lights) and `normal` map (relief) are \
+listed too, and layered the same way with the source's `map` and the slot's \
+`texture_map` (`texture_map_2` and so on) set to it; an emissive picture glows from \
+the part, and a normal map picture is read as a normal map's image. `reflection` gives it surroundings to reflect: a sky or studio still, a shader, \
 or a `scene` source of a separate scene built as its surroundings so a glossy model \
 mirrors a room (not the scene the model is in, which shows the model itself and is \
 refused as a cycle). Pair a low `roughness` with `metallic` 1 for \

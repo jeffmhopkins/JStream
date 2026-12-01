@@ -182,7 +182,7 @@ fn model_key(model: Option<&ShownModel>) -> Option<(u64, Lighting, bool, Option<
 /// model with no width or height but some depth takes the extent's larger side.
 /// A model's whole box and its named objects in the model's space, as `source.sizes`
 /// lists them (protocol 0.198), with its named materials' base-colour textures
-/// (protocol 0.221, ADR-0300).
+/// (protocol 0.221, ADR-0300) and emissive and normal maps (protocol 0.224, ADR-0309).
 pub(crate) type Objects = (
     jstream_media::model::Bounds,
     Arc<[jstream_media::model::Object]>,
@@ -193,7 +193,7 @@ pub(crate) type Objects = (
 const MAX_LISTED_TEXTURES: usize = 256;
 
 /// `shown`'s [`Objects`], `None` when its model names no object and no material with a
-/// base-colour texture.
+/// texture.
 pub(crate) fn model_objects(shown: &ShownModel) -> Option<Objects> {
     let model = &shown.model;
     let objects = model.objects();
@@ -201,15 +201,25 @@ pub(crate) fn model_objects(shown: &ShownModel) -> Option<Objects> {
         .materials()
         .iter()
         .filter(|material| !material.name.is_empty())
-        .filter_map(|material| {
-            let texture = model.textures().get(material.base_color_texture?.texture)?;
-            Some(jstream_protocol::MaterialTexture {
-                material: material.name.clone(),
-                size: jstream_protocol::PixelSize {
-                    width: texture.width(),
-                    height: texture.height(),
-                },
-            })
+        .flat_map(|material| {
+            jstream_protocol::TextureMap::ALL
+                .into_iter()
+                .filter_map(move |map| {
+                    let texture = match map {
+                        jstream_protocol::TextureMap::BaseColor => material.base_color_texture,
+                        jstream_protocol::TextureMap::Emissive => material.emissive_texture,
+                        jstream_protocol::TextureMap::Normal => material.normal_texture,
+                    }?;
+                    let texture = model.textures().get(texture.texture)?;
+                    Some(jstream_protocol::MaterialTexture {
+                        material: material.name.clone(),
+                        map,
+                        size: jstream_protocol::PixelSize {
+                            width: texture.width(),
+                            height: texture.height(),
+                        },
+                    })
+                })
         })
         .take(MAX_LISTED_TEXTURES)
         .collect();
@@ -9464,6 +9474,7 @@ fn model_maps<'c>(
             image: picture(maps.and_then(|maps| maps.textures.get(slot)?.as_ref())),
             on: texture.on.as_deref(),
             region: texture.region,
+            map: texture.map,
         })
         .collect();
     let reflection = picture(maps.and_then(|maps| maps.reflection.as_ref()));

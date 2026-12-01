@@ -282,7 +282,9 @@ file, studio, unlit or scene lighting, live textures, up to sixteen, each on a n
 ([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), a file's own
 texture changed rather than replaced, as a `model_texture` source stretched over a scene
 of its own that a texture slot shows
-([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)), and a
+([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)), its emissive
+and normal maps the same way, a slot's `texture_map` naming the map
+([ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md)), and a
 `reflection` of a scene source, [ADR-0107](../../docs/adr/0107-3d-models.md)), a camera move through
 several shots as one switch with `via`, an orbiting `move` preset (`camera_path`
 `orbit`) and turns in more than one angle as one rotation

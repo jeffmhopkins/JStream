@@ -2027,6 +2027,7 @@ mod tests {
         };
         let glaze = MaterialTexture {
             material: "glaze".into(),
+            map: jstream_control::protocol::TextureMap::Emissive,
             size: jstream_control::protocol::PixelSize {
                 width: 64,
                 height: 64,
