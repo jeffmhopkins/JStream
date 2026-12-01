@@ -2280,19 +2280,24 @@ const SOURCE_ITEM: &str = "jstream-source-preview-item";
 /// revision (a new frame, an installed asset, a timed wake) reuses the copy instead of
 /// copying the whole collection again under the engine's lock. A collection replaced
 /// wholesale, not edited, is a new revision line: [`Self::clear`] forgets every copy.
+/// Live values (ADR-0213) change what is drawn without an edit, so they too make the
+/// copies again ([`Self::values_changed`]), or a source's preview would hold its filters'
+/// settings until the gesture was committed.
 #[derive(Default)]
 pub(crate) struct SourceCopies {
     copies: BTreeMap<SourceId, SourceCopy>,
+    /// Moved on each time the live values drawn over the collection change.
+    values: u64,
     /// How many copies have been made, for the tests to tell a reuse from a rebuild.
     #[cfg(test)]
     built: usize,
 }
 
-/// One source's copy: the revision of the collection it was made from, and the copy
-/// with the source's own scene added, or `None` when the copy refused that scene (it
-/// is not tried again at that revision).
+/// One source's copy: the revision of the collection and the live values it was made
+/// from, and the copy with the source's own scene added, or `None` when the copy
+/// refused that scene (it is not tried again at that revision and values).
 struct SourceCopy {
-    rev: Rev,
+    rev: (Rev, u64),
     planned: Option<(Graph, SceneId)>,
 }
 
@@ -2308,8 +2313,14 @@ impl SourceCopies {
         self.copies.clear();
     }
 
-    /// The copy of `graph` for `source_id` at `graph`'s revision, made now if there is
-    /// none yet.
+    /// Notes that the live values drawn over the collection changed, so the next plan
+    /// of each source copies the collection as now drawn.
+    pub(crate) fn values_changed(&mut self) {
+        self.values = self.values.wrapping_add(1);
+    }
+
+    /// The copy of `graph` for `source_id` at `graph`'s revision and the current live
+    /// values, made now if there is none yet.
     ///
     /// Kind changes don't move the revision: an effect pack's poll changes the graph's
     /// kinds (`Graph::with_kinds`, `without_kinds`) with no edit, so a copy can keep the
@@ -2317,7 +2328,7 @@ impl SourceCopies {
     /// effect from `assets.effects()`, never from the graph's kinds. A plan that read the
     /// kinds would need the copy made again when they change.
     fn copy(&mut self, graph: &Graph, source_id: &SourceId) -> Option<(&Graph, &SceneId)> {
-        let rev = graph.rev();
+        let rev = (graph.rev(), self.values);
         let stale = self
             .copies
             .get(source_id)
@@ -4767,13 +4778,16 @@ pub(crate) enum GpuKey {
     /// A 3D model item's own view depth, through its scene's camera (ADR-0107 decision
     /// 7): what the scene's pass tests the items after it against.
     ModelDepth(SceneId, ItemId),
+    /// A 3D scene's ground (ADR-0308), seen through its camera, at the canvas size, and
+    /// placed over its sky and under its items.
+    Ground(SceneId),
 }
 
 /// A shadow map drawn for a scene in this run of the chains (ADR-0151 decision 3).
 impl GpuKey {
     /// The names of the kinds [`Self::kind`] numbers, for the GPU memory log, and last
     /// the slot retired images count under.
-    pub(crate) const KINDS: [&'static str; 24] = [
+    pub(crate) const KINDS: [&'static str; 25] = [
         "frame",
         "capture",
         "layer",
@@ -4797,11 +4811,12 @@ impl GpuKey {
         "probe_map",
         "probe_face",
         "model_depth",
+        "ground",
         "retired",
     ];
 
     /// The slot of [`Self::KINDS`] that retired images count under.
-    pub(crate) const RETIRED: usize = 23;
+    pub(crate) const RETIRED: usize = 24;
 
     /// Which of [`Self::KINDS`] this key is.
     pub(crate) fn kind(&self) -> usize {
@@ -4829,6 +4844,7 @@ impl GpuKey {
             Self::ProbeMap(..) => 20,
             Self::ProbeFace(..) => 21,
             Self::ModelDepth(..) => 22,
+            Self::Ground(_) => 23,
         }
     }
 }
@@ -7719,13 +7735,20 @@ pub(crate) fn compose_metered(
                 (at, canvas),
                 (live, captures),
             )?;
+            draw_ground(
+                compositor,
+                (&mut *cache, &mut *chains),
+                (shot, pass),
+                (at, canvas),
+                (live, captures),
+            )?;
         }
     }
     meter.gpu_unit_none(compositor);
     if let Some(transition) = tracks {
         draw_transition_skies(
             compositor,
-            (&mut *cache, &*chains),
+            (&mut *cache, &mut *chains),
             (shot, transition),
             (at, canvas),
             (live, captures),
@@ -8046,14 +8069,22 @@ fn composite(
     composite_from(compositor, meter, shown, readback, Instant::now())
 }
 
+/// Tells `chains` that `shot` is drawn in `cache`'s current frame, before any shot of
+/// it is ([`Chains::want`]): a frame that draws several shots keeps every one's
+/// filters, rather than the first retiring those only a later one has.
+pub(crate) fn want_chains(chains: &mut Chains, cache: &ResourceCache<GpuKey>, shot: &Shot) {
+    chains.want(cache.frame(), shot.chains.keys().chain(shot.stages.keys()));
+}
+
 /// Runs `shot`'s video chains, once per frame of the cache however many mixes draw it
 /// ([`Chains::begin`]), each after the passes of the scenes it reads, which are drawn
-/// into their [`GpuKey::reference`] layers first ([`schedule_chains`]).
+/// into their [`GpuKey::reference`] layers first ([`schedule_chains`]). A later shot of
+/// the frame (a monitored scene, after the mixes) runs only the chains, item boxes and
+/// passes no earlier shot ran ([`Chains::first_step`]), and reads the rest's output.
 ///
 /// # Errors
 /// What the compositor reports for a scene layer or pass. That fails the frame, as a
-/// failed nested pass does: the chains after it don't run, and since [`Chains::begin`]
-/// has marked the frame, no later mix of the tick runs them either.
+/// failed nested pass does: the chains after it don't run.
 fn run_chains(
     compositor: &mut Compositor,
     (cache, chains, meter): (&mut ResourceCache<GpuKey>, &mut Chains, &mut DrawMeter),
@@ -8071,12 +8102,22 @@ fn run_chains(
             .unwrap_or_default(),
         at,
     );
-    if !chains.begin(compositor, cache, &shot.chains, &shot.stages, &blended) {
-        return Ok(());
-    }
+    // A later shot of the frame runs only what no earlier one did: a monitored scene
+    // the program stage draws after the mixes has chains and boxes of its own, and
+    // reads the output of those it shares with them.
+    let mut ran = chains.begin(compositor, cache, &shot.chains, &shot.stages, &blended);
     let canvas = shot.canvas()?;
     for step in &shot.chain_steps {
         let started = Instant::now();
+        let first = match step {
+            ChainStep::Run(owner) => chains.first_step(owner, false),
+            ChainStep::Box(owner) => chains.first_step(owner, true),
+            ChainStep::Pass(pass) => !chains.holds_layer(&pass.key),
+        };
+        if !first {
+            continue;
+        }
+        ran = true;
         match step {
             ChainStep::Run(source) => {
                 if let Some(chain) = shot.chains.get(source) {
@@ -8133,6 +8174,13 @@ fn run_chains(
                 draw_sky(
                     compositor,
                     (&mut *cache, &*chains),
+                    (shot, pass),
+                    (at, canvas),
+                    (live, captures),
+                )?;
+                draw_ground(
+                    compositor,
+                    (&mut *cache, &mut *chains),
                     (shot, pass),
                     (at, canvas),
                     (live, captures),
@@ -8301,6 +8349,9 @@ fn run_chains(
                 meter.pass(&pass.scene, started.elapsed());
             }
         }
+    }
+    if !ran {
+        return Ok(());
     }
     // The reflection probes due, now that every item's layer is drawn (ADR-0170
     // decision 3). A capture that can't be drawn leaves the last one.
@@ -10831,6 +10882,127 @@ fn draw_sky_of(
     Ok(())
 }
 
+/// Draws `pass`'s ground (ADR-0308) at `at` through the camera its items are seen
+/// through, which [`under_sky`] then places over its sky and under its items; nothing
+/// for a scene whose first environment light lays no ground.
+///
+/// # Errors
+/// What the compositor reports for the layer or the draw.
+fn draw_ground(
+    compositor: &mut Compositor,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &mut Chains),
+    (shot, pass): (&Shot, &Pass),
+    (at, canvas): (MediaTime, FrameSize),
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Result<(), RenderError> {
+    // Only a scene with a ground works out its camera for one.
+    let grounded = first_environment(shot, &pass.scene)
+        .0
+        .is_some_and(|(_, _, sky)| sky.ground_plane.is_some());
+    if !grounded {
+        return Ok(());
+    }
+    let camera = moved_camera(
+        live.camera(pass),
+        pass.camera.as_ref(),
+        (shot, at, shot.pass_shown(pass)),
+        (live, captures),
+        chains,
+    );
+    draw_ground_of(
+        compositor,
+        (cache, chains),
+        (shot, &pass.scene),
+        camera,
+        (at, canvas, 1.0),
+        (live, captures),
+    )
+}
+
+/// Draws scene `scene`'s ground at `at` through `camera` into its [`GpuKey::Ground`]
+/// layer, at its environment light item's opacity times `fade`, lit by the scene's
+/// lights and their shadow maps, which it draws if no model has this frame, and records
+/// that it drew it this frame; nothing for a scene without a ground or a camera.
+///
+/// # Errors
+/// What the compositor reports for the layer or the draw.
+fn draw_ground_of(
+    compositor: &mut Compositor,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &mut Chains),
+    (shot, scene): (&Shot, &SceneId),
+    camera: Option<SceneCamera>,
+    (at, canvas, fade): (MediaTime, FrameSize, f32),
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Result<(), RenderError> {
+    let (Some((placed, light, sky)), _) = first_environment(shot, scene) else {
+        return Ok(());
+    };
+    let (Some(plane), Some(camera)) = (sky.ground_plane, camera) else {
+        return Ok(());
+    };
+    let key = GpuKey::Ground(scene.clone());
+    cache.layer(compositor, &key, canvas.width(), canvas.height())?;
+    let view = camera.view(shot.canvas).ok();
+    let (lights, shadowed) = light_scene(
+        compositor,
+        (&mut *cache, &mut *chains),
+        (shot, at),
+        scene,
+        (view.as_ref(), true),
+        (live, captures),
+    );
+    let drawn = {
+        let cache = &*cache;
+        let shadows = shadow_maps(cache, chains, scene);
+        let (environment, _, opacity) =
+            environment_at((shot, cache), (placed, light, sky), at, live);
+        let [r, g, b] = plane.tint;
+        match cache.get(&key) {
+            Some(target) => compositor
+                .draw_ground(
+                    &jstream_render::GroundDraw {
+                        surface: ground_surface(plane.surface),
+                        height_px: plane.height_px,
+                        scale_px: plane.scale_px,
+                        fade_px: plane.fade_px,
+                        tint: Color { r, g, b, a: 1.0 },
+                        opacity: opacity * fade,
+                        time_s: at.as_secs_f64(),
+                        hazes: sky.backdrop,
+                        camera,
+                        lights: &lights,
+                        shadows: &shadows,
+                        environment: Some(environment),
+                    },
+                    target,
+                )
+                .map(|()| true),
+            None => Ok(false),
+        }
+    };
+    chains.lights = lights;
+    chains.shadowed = shadowed;
+    if drawn? {
+        chains.grounds_drawn.insert(scene.clone(), cache.frame());
+    }
+    Ok(())
+}
+
+/// A ground's surface in the compositor's terms.
+fn ground_surface(surface: jstream_sources::GroundSurface) -> jstream_render::GroundSurface {
+    use jstream_render::GroundSurface as Drawn;
+    use jstream_sources::GroundSurface as Set;
+    match surface {
+        Set::Grass => Drawn::Grass,
+        Set::Sand => Drawn::Sand,
+        Set::Water => Drawn::Water,
+        Set::Rock => Drawn::Rock,
+        Set::Snow => Drawn::Snow,
+        Set::Studio => Drawn::Studio,
+        Set::Grid => Drawn::Grid,
+    }
+}
+
 /// The light scene `scene_id`'s arrival picture shines into it at `at` (ADR-0188): a
 /// directional light from where its backdrop shows the picture, in the picture's average
 /// colour, at the environment light's intensity times its item's opacity times its
@@ -11673,24 +11845,29 @@ fn sky_layers<'a>(
     (cache, chains): (&'a ResourceCache<GpuKey>, &Chains),
     canvas: FrameSize,
 ) -> Vec<&'a jstream_render::Image> {
-    let Some((drawn, left)) = chains.skies_drawn.borrow().get(scene).copied() else {
-        return Vec::new();
-    };
-    let frame = Some(cache.frame());
-    if drawn != frame {
-        return Vec::new();
-    }
     let sized = |key: GpuKey| {
         cache
             .get(&key)
             .filter(|image| (image.width(), image.height()) == (canvas.width(), canvas.height()))
     };
+    // The ground (ADR-0308) goes over the sky, when it was drawn this frame.
+    let ground = (chains.grounds_drawn.get(scene) == Some(&cache.frame()))
+        .then(|| sized(GpuKey::Ground(scene.clone())))
+        .flatten();
+    let Some((drawn, left)) = chains.skies_drawn.borrow().get(scene).copied() else {
+        return ground.into_iter().collect();
+    };
+    let frame = Some(cache.frame());
+    if drawn != frame {
+        return ground.into_iter().collect();
+    }
     let leaving = (left == frame)
         .then(|| sized(GpuKey::SkyLeaving(scene.clone())))
         .flatten();
     leaving
         .into_iter()
         .chain(sized(GpuKey::Sky(scene.clone())))
+        .chain(ground)
         .collect()
 }
 
@@ -12606,7 +12783,7 @@ fn fill_tracks<'a>(
 /// What the compositor reports for a layer or a draw.
 fn draw_transition_skies(
     compositor: &mut Compositor,
-    (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
+    (cache, chains): (&mut ResourceCache<GpuKey>, &mut Chains),
     (shot, transition): (&Shot, &Transitioning),
     (at, canvas): (MediaTime, FrameSize),
     (live, captures): (&LiveParams, &dyn Captures),
@@ -12620,11 +12797,49 @@ fn draw_transition_skies(
                 .is_some_and(|(_, _, sky)| sky.backdrop)
         })
     };
-    if !backdrop(from) && !backdrop(to.as_ref()) {
+    let grounded = |scene: Option<&SceneId>| {
+        scene.is_some_and(|scene| {
+            first_environment(shot, scene)
+                .0
+                .is_some_and(|(_, _, sky)| sky.ground_plane.is_some())
+        })
+    };
+    if !backdrop(from) && !backdrop(to.as_ref()) && !grounded(from) && !grounded(to.as_ref()) {
         return Ok(());
     }
     let elapsed = transition::elapsed_ms(transition.start, at);
     let cameras = moving_cameras((shot, transition), chains, at, (live, captures));
+    // Each end's ground (ADR-0308) fades as its sky does: the one it leaves stays whole
+    // under one the scene it shows has too.
+    let lands = grounded(to.as_ref());
+    let progress_now = if transition.end_ms > 0.0 {
+        cameras.timing.progress(elapsed).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if let Some(from) = from {
+        draw_ground_of(
+            compositor,
+            (&mut *cache, &mut *chains),
+            (shot, from),
+            cameras.sky_camera(true, elapsed),
+            (at, canvas, if lands { 1.0 } else { 1.0 - progress_now }),
+            (live, captures),
+        )?;
+    }
+    if let Some(to) = to {
+        draw_ground_of(
+            compositor,
+            (&mut *cache, &mut *chains),
+            (shot, to),
+            cameras.sky_camera(false, elapsed),
+            (at, canvas, if from.is_some() { progress_now } else { 1.0 }),
+            (live, captures),
+        )?;
+    }
+    if !backdrop(from) && !backdrop(to.as_ref()) {
+        return Ok(());
+    }
     // The fade follows the preset's easing, as the moving camera and the tracks do.
     let progress = if transition.end_ms > 0.0 {
         cameras.timing.progress(elapsed).clamp(0.0, 1.0)
@@ -13846,8 +14061,8 @@ pub(crate) mod tests {
     }
 
     /// A previewed source is planned on a copy of the collection made once per
-    /// revision: planning it again at the same revision reuses the copy, and an edit
-    /// makes a new one that shows the edit (#969 N2).
+    /// revision and live values: planning it again at the same revision reuses the copy,
+    /// and an edit or new live values make a new one (#969 N2).
     #[test]
     fn a_source_preview_copies_the_collection_once_per_revision() {
         use jstream_graph::Graph;
@@ -13916,10 +14131,18 @@ pub(crate) mod tests {
         assert_eq!(copies.built, 2);
         assert_eq!(again, resized);
 
+        // Live values drawn over the collection change it with no edit: the next plan
+        // copies it again, so a source's preview follows a drag before it is committed.
+        copies.values_changed();
+        plan(&mut copies, &graph);
+        assert_eq!(copies.built, 3, "new live values make a new copy");
+        plan(&mut copies, &graph);
+        assert_eq!(copies.built, 3);
+
         // A source no longer previewed lets its copy go.
         copies.retain(&BTreeSet::new());
         plan(&mut copies, &graph);
-        assert_eq!(copies.built, 3);
+        assert_eq!(copies.built, 4);
     }
 
     /// A display or window that only a `scene` mix shows is among the shot's captures,

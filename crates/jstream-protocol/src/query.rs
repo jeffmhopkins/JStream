@@ -427,8 +427,8 @@ pub enum Query {
     /// whose platform downloads no codec, or that has no codec backend, lists none.
     #[serde(rename = "codec.downloads")]
     CodecDownloads,
-    /// Reads which project (collection file) the engine saves to, and the projects
-    /// opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails
+    /// Reads which project (collection file) is open, whether it has unsaved changes
+    /// (0.220, ADR-0299), and the projects opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails
     /// with `unsupported` when the host named no collection file.
     #[serde(rename = "collection.info")]
     CollectionInfo,
@@ -1099,6 +1099,15 @@ pub enum QueryResult {
         /// `path` among them. A file may have moved or gone since.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         recent: Vec<String>,
+        /// Whether the collection differs from the file at `path`, which keeps what was
+        /// last saved (0.220, ADR-0299). Omitted when it doesn't.
+        #[serde(default, skip_serializing_if = "is_false")]
+        unsaved: bool,
+        /// Whether those unsaved changes were restored when the project opened, from a
+        /// run that ended without saving them, and nothing has changed since (0.220).
+        /// Omitted when not.
+        #[serde(default, skip_serializing_if = "is_false")]
+        recovered: bool,
     },
     /// The result of `plugin.list` (0.58). Installed plugins are not collection state, so
     /// it carries no `rev`.
@@ -1621,7 +1630,7 @@ pub struct SceneOptions {
     /// How many pixels it is drawn with where another scene, a video mix's scene, a
     /// model's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to
     /// 4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and
-    /// it is still placed at the canvas's size (or its `size`, since 0.220), so a
+    /// it is still placed at the canvas's size (or its `size`, since 0.223), so a
     /// resolution of another shape changes only how many texels each way stand for it. Its own and its
     /// source's video filters work in these pixels, as they do in any other source's.
     /// A 3D scene and the program scene are drawn with the canvas's pixels whatever it
@@ -1631,7 +1640,7 @@ pub struct SceneOptions {
     /// `scene.set_options` refuses it there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<PixelSize>,
-    /// Its own size, in canvas pixels (ADR-0306, since 0.220): the box of that size
+    /// Its own size, in canvas pixels (ADR-0306, since 0.223): the box of that size
     /// centred on the canvas is the picture it is where another scene, a video mix's
     /// scene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a
     /// square picture, placed and fitted as any source of that size. Each side from 16 to
