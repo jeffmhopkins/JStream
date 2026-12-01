@@ -1004,7 +1004,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   camera of a 3D keyframe with a scene filter keeping the scene's chain while the camera
   glides, an item that can't glide going and coming back the same, in
   `src/tests/groups3d.rs`), a ground drawn below the horizon and under a scene's items,
-  and none for an environment light without one (`src/tests/ground.rs`, whose ignored
+  none for an environment light without one, a studio floor mirroring a card standing on
+  it, and a depth fog fogging the far ground (`src/tests/ground.rs`, whose ignored
   `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), the render
   thread's output size (the primary display's capture filling the canvas with no
   scene, the program fitted from the canvas, a `display` source showing its capture,
@@ -2620,7 +2621,13 @@ surface mirrors (water, studio, grid) with a `reflection` above 0
 pass drawn mirrored in its plane by `draw_reflection`, the `floor_reflection` drawing, into
 the scene's `GpuKey::Reflection`, and reads it; `Chains::ground_mirrors` records the frame
 and plane, so a `floor_reflection` mirroring in the same plane that frame reuses it rather
-than drawing it again (`a_glossy_ground_mirrors_the_items_above_it`).
+than drawing it again (`a_glossy_ground_mirrors_the_items_above_it`). A scene whose chain
+reads its view depth gets the ground there too
+([ADR-0313](../../docs/adr/0313-the-ground-is-in-the-view-depth.md)): `draw_view_depth`,
+through the scene's own camera and in a frame that drew the ground, ends with
+`draw_ground_depth`, so fog, ambient occlusion and `floor_reflection` see it
+(`depth_fog_sees_the_ground`); a camera's depth of field blurs the ground's layer itself,
+in the compositor.
 `Chains::grounds_drawn` holds the frame that last drew each scene's ground, which is
 placed only in that frame. During a transition `draw_transition_skies` draws each end's
 ground through its camera too: the one it leaves stays whole under one the shown scene
@@ -2865,7 +2872,9 @@ runs `pack.write`, `pack.delete`, `pack.list` and `pack.read` under the packs' l
 `effect.enable`, so the watcher is held and they run one at a time; without a packs
 folder they fail with `unsupported`. A write checks the pack ID (a folder name on every
 platform), its files (at most 64, the asset-path rules for each component, no
-dot-component or trailing dot or space, `effect.toml` and `.wgsl` files as text and
+dot-component or trailing dot or space, `effect.toml`, `.wgsl` and `.glsl` (a shader
+source's Shadertoy passes, protocol 0.221,
+[ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md)) files as text and
 `.png`, `.jpg` and `.jpeg` images as base64 of at most 2 MiB, decoded strictly by
 `snapshot::decode_base64`; no path is both a file and a folder) and their size as sent
 (3 MiB, else `too_large`, before any is decoded). It puts back a `.trash/<pack>` an

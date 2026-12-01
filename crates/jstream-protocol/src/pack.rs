@@ -20,16 +20,18 @@ pub const MAX_PACK_IMAGE_BYTES: usize = 2 << 20;
 /// One file of a `pack.write`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PackFile {
-    /// Its path in the pack, `/`-separated: `effect.toml`, or a `.wgsl`, `.png`, `.jpg`
-    /// or `.jpeg` file, under the asset-path rules (no `..`, no absolute path, no
-    /// component that starts with `.`, no `\` or `:`, no Windows reserved name).
+    /// Its path in the pack, `/`-separated: `effect.toml`, or a `.wgsl`, `.glsl`
+    /// (Shadertoy GLSL, for a shader source's pass), `.png`, `.jpg` or `.jpeg` file,
+    /// under the asset-path rules (no `..`, no absolute path, no component that starts
+    /// with `.`, no `\` or `:`, no Windows reserved name).
     pub path: String,
     /// Its contents.
     #[serde(flatten)]
     pub content: PackContent,
 }
 
-/// A pack file's contents: text for `effect.toml` and `.wgsl` files, base64 for images.
+/// A pack file's contents: text for `effect.toml`, `.wgsl` and `.glsl` files, base64 for
+/// images.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PackContent {
@@ -76,8 +78,8 @@ pub struct PackFileInfo {
     pub size: u64,
     /// The BLAKE3 digest of its bytes, as lower-case hex.
     pub digest: String,
-    /// The text of an `effect.toml` or `.wgsl` file. Omitted for an image, and in a
-    /// whole-pack read for a file past its 3 MiB budget of text: read it by `path`.
+    /// The text of an `effect.toml`, `.wgsl` or `.glsl` file. Omitted for an image, and
+    /// in a whole-pack read for a file past its 3 MiB budget of text: read it by `path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// An image's bytes as base64, only when `pack.read` named that image by `path`.

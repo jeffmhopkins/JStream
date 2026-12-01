@@ -1407,7 +1407,8 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **Design guidance:** the server instructions end with how to build graphics that look
   finished (the title-safe area, backdrops, shapes, type, colour, lower-third, ticker,
   countdown and grouping recipes, fitting boxes to text, a custom shader or shader
-  source the UI's shader editor opens, animating with keyframe
+  source the UI's shader editor opens, a Shadertoy shader as a source's `.glsl` pass
+  (ADR-0301), animating with keyframe
   scenes, continuous motion with `item.set_motion` (an `audio` modifier to follow sound, a
   `midi` one to follow a controller, a `data` one to follow a sender's live data, and a
   value binding, `binding.set_value`, for a filter's or source's setting, a fader, a send
@@ -1625,7 +1626,11 @@ still camera pays for it once. The same light can lay a ground
 pass meets each pixel's ray with a level plane and shades a procedural surface there
 (grass, sand, water, rock, snow, a studio floor or a grid) with the scene's lights,
 shadow maps and sky, hazing into the horizon and fading out far away, into a layer placed
-over the sky and under every item, with no view depth either; it too is skipped while
+over the sky and under every item. Unlike the sky it is in the view depth
+([ADR-0313](adr/0313-the-ground-is-in-the-view-depth.md)): where it is at least half
+opaque its `1 / w` is max-blended in after the items', so fog, ambient occlusion and
+`floor_reflection` see it as they see a card, and through a camera with depth of field it
+is blurred by its own distance with the passes a model's layer is. It is skipped while
 its layer holds the ground asked for, and water redraws each frame. Water, the studio
 floor and the grid also mirror the scene's items
 ([ADR-0312](adr/0312-a-glossy-ground-mirrors-the-scene.md)): the engine draws the scene through its

@@ -8,8 +8,8 @@ use super::{batch, connected, create, edits, query};
 use crate::Engine;
 use jstream_control::Control;
 use jstream_protocol::{
-    Canvas, Edit, Finite32, FitMode, ItemGeometry, ItemId, Query, QueryResult, SceneCamera,
-    SceneId, Settings, SourceId, SourceKind, Vec2,
+    Canvas, Edit, FilterChain, FilterId, FilterOwner, Finite32, FitMode, ItemGeometry, ItemId,
+    Query, QueryResult, SceneCamera, SceneId, Settings, SourceId, SourceKind, Vec2,
 };
 use serde_json::{Value, json};
 
@@ -184,8 +184,57 @@ fn a_glossy_ground_mirrors_the_items_above_it() {
     );
 }
 
+/// The ground is in its scene's view depth (ADR-0313): `depth_fog` on the scene, white
+/// from 3000 to 8000 pixels away with none where nothing is drawn, fogs
+/// the far grass near the horizon nearly white and leaves the near grass green, where
+/// before it saw nothing there and fogged none of it.
+#[test]
+fn depth_fog_sees_the_ground() {
+    let (_engine, control) = scene(json!({
+        "type": "environment",
+        "ground_surface": "grass",
+    }));
+    batch(
+        &control,
+        edits(vec![Edit::FilterAdd {
+            owner: FilterOwner::Scene {
+                scene_id: SceneId::new("main"),
+            },
+            chain: FilterChain::Video,
+            filter_id: FilterId::new("fog"),
+            kind: "depth_fog".into(),
+            settings: [
+                ("mode", json!("linear")),
+                ("color", json!("#ffffffff")),
+                ("start_px", json!(3000.0)),
+                ("end_px", json!(8000.0)),
+                ("max", json!(1.0)),
+                ("background", json!(false)),
+            ]
+            .into_iter()
+            .collect(),
+            enabled: Some(true),
+            index: None,
+        }]),
+    )
+    .expect("fogged");
+    let Some(far) = pixel(&control, 960, 560) else {
+        return;
+    };
+    assert!(
+        far.iter().take(3).all(|&c| c > 200),
+        "the far grass is fogged white: {far:?}"
+    );
+    let near = pixel(&control, 960, 1070).expect("drawn");
+    assert!(
+        near[1] > near[0] + 20 && near[1] > near[2] + 20,
+        "the near grass stays green: {near:?}"
+    );
+}
+
 /// Writes the program at each ground surface, in a lit scene with a sky backdrop, a
 /// shadowing sun and two models on the ground, to `target/ground-shots/<surface>.png`,
+/// and grass and the grid again under a depth fog to `<surface>-fog.png`,
 /// for reviewing how they look. Not run by default: `cargo test -p jstream-core --lib
 /// ground_shots -- --ignored`.
 #[test]
@@ -292,5 +341,53 @@ fn ground_shots() {
         };
         let bytes = crate::snapshot::decode_base64(&png).expect("png is base64");
         std::fs::write(out.join(format!("{surface}.png")), bytes).expect("written");
+    }
+    // The last surface again, through the scene's depth-aware filters, which see the
+    // ground in its view depth (ADR-0313): `<surface>-fog.png` with a pale depth fog.
+    batch(
+        &control,
+        edits(vec![Edit::FilterAdd {
+            owner: FilterOwner::Scene {
+                scene_id: SceneId::new("main"),
+            },
+            chain: FilterChain::Video,
+            filter_id: FilterId::new("fog"),
+            kind: "depth_fog".into(),
+            settings: [
+                ("mode", json!("exponential")),
+                ("color", json!("#dce6efff")),
+                ("start_px", json!(1500.0)),
+                ("density", json!(0.12)),
+                ("max", json!(1.0)),
+                ("background", json!(false)),
+            ]
+            .into_iter()
+            .collect(),
+            enabled: Some(true),
+            index: None,
+        }]),
+    )
+    .expect("fogged");
+    for surface in ["grass", "grid"] {
+        batch(
+            &control,
+            edits(vec![Edit::SourceSetSettings {
+                source_id: SourceId::new("sky"),
+                patch: Settings(
+                    [("ground_surface".to_owned(), json!(surface))]
+                        .into_iter()
+                        .collect(),
+                ),
+            }]),
+        )
+        .expect("set");
+        assert!(engine.settle_sources(), "the sources were built in time");
+        let QueryResult::VideoSnapshot { png, .. } =
+            query(&control, Query::VideoSnapshot).expect("a snapshot")
+        else {
+            panic!("not a snapshot");
+        };
+        let bytes = crate::snapshot::decode_base64(&png).expect("png is base64");
+        std::fs::write(out.join(format!("{surface}-fog.png")), bytes).expect("written");
     }
 }
