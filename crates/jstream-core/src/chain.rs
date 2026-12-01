@@ -7398,6 +7398,96 @@ mod tests {
         assert_ne!(moved, first, "and its shadow with it");
     }
 
+    /// #1988: a card showing a live opaque picture, here a capture's CPU frames, keeps
+    /// the maps it casts into while it only shows new frames: an opaque picture casts
+    /// its whole rectangle whatever it shows. It still draws them again when it moves.
+    #[test]
+    fn a_live_opaque_card_keeps_the_shadow_maps() {
+        use snapshot::{CaptureFrame, CaptureImage, CaptureKey, Captures};
+
+        struct Camera<'a>(CaptureFrame<'a>);
+        impl Captures for Camera<'_> {
+            fn frame(&self, _: &CaptureKey) -> Option<CaptureFrame<'_>> {
+                Some(self.0)
+            }
+        }
+
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let info = jstream_media::VideoFrameInfo {
+            size: jstream_media::FrameSize::new(4, 4).expect("invariant: non-zero"),
+            format: jstream_media::PixelFormat::Rgba8,
+            color: jstream_media::ColorInfo::default(),
+            pts: MediaTime::zero(Timebase::MILLIS),
+        };
+        // Each frame a different colour, and an alpha of 0 the opaque read ignores.
+        let camera = |shade: u8| {
+            let rgba = std::iter::repeat_n([shade, 255 - shade, 0, 0], 16)
+                .flatten()
+                .collect();
+            jstream_media::VideoFrame::new(info, vec![jstream_media::Plane::new(rgba, 16)])
+                .expect("invariant: a packed frame")
+        };
+        let model = shadow_wall_model(true);
+        let shot_of = |graph: &Graph| {
+            let stand_in = Frame::new(16, 9, &[0; 16 * 9 * 4], 2)
+                .expect("invariant: 16x9 RGBA8")
+                .with_model(model.clone());
+            let lamp = Frame::new(1, 1, &[0; 4], 3)
+                .expect("invariant: 1x1 RGBA8")
+                .with_light(Some(shadow_wall_light(true)));
+            // The card's display source shows its capture.
+            snapshot::plan_with(
+                graph,
+                Some(&SceneId::new("main")),
+                None,
+                &mut |id| match id.as_str() {
+                    "cam" => Some(Look::frame(stand_in.clone(), None)),
+                    "logo" => Some(Look::frame(lamp.clone(), None)),
+                    _ => Some(Look::Capture(CaptureKey::primary())),
+                },
+                &FilterAssets::default(),
+            )
+            .shot
+        };
+        let mut frame = |shot: &Shot, version: u64, chains: &mut Chains| {
+            let picture = camera((version * 40) as u8);
+            let captures = Camera(CaptureFrame {
+                version,
+                image: CaptureImage::Cpu(&picture),
+            });
+            cache.begin_frame();
+            let canvas = shot.canvas().expect("canvas");
+            snapshot::compose(
+                &mut compositor,
+                (&mut cache, &mut *chains),
+                (shot, MediaTime::zero(Timebase::MILLIS)),
+                snapshot::View::default(),
+                &LiveParams::default(),
+                &captures,
+                snapshot::DrawAt::read(canvas),
+            )
+            .expect("compose");
+            drop(cache.end_frame(&compositor));
+            chains.shadow_draws.get()
+        };
+        let still = shot_of(&shadow_wall(0.0));
+        assert!(!still.captures().is_empty(), "the card shows a capture");
+        let maps = frame(&still, 1, &mut chains);
+        assert_eq!(maps, 2, "the light's two maps are drawn");
+        for version in 2..6 {
+            assert_eq!(
+                frame(&still, version, &mut chains),
+                maps,
+                "frame {version} of the capture keeps the maps"
+            );
+        }
+        let moved = shot_of(&shadow_wall(20.0));
+        assert_eq!(frame(&moved, 6, &mut chains), 2 * maps, "the card moved");
+    }
+
     /// ADR-0151 decision 3: the shadow maps a frame draws hold every model that casts,
     /// whichever model is drawn first. Here the card is a model too, a cube that casts
     /// onto the wall, in one stacking order and then the other: the first frame a
