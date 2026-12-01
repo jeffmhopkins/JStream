@@ -348,7 +348,8 @@ Contents ([Design](#design) explains the choices):
   and switching kind, an audio row's fields, measure switch and what it hears, tested
   natively) and the delete confirmation they and the mixer share (`confirm.rs`); `outputs.rs`: `Outputs`, the outputs panel
   (the pipeline's health and Start all in its header, then a flat row for the program
-  output and for each output with its state dot and words, Start or Stop, FX funnel and ⋯ menu, and a
+  output and for each output with its state dot and words, Start or Stop, FX funnel and ⋯ menu, a
+  failed one's reason as plain text (`failure_note`, protocol 0.217), and a
   running one's stats line; Duplicate; each output's settings dialog, which creates or
   edits a stream, recording, virtual camera or cast (its device picked from `cast.devices`) and its stream key, applies nothing until
   Save and follows another client's changes to untouched fields, whose drafts,
@@ -1765,7 +1766,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
 - **Outputs.** The panel reads the outputs, encoder profiles, video mixes, buses and scenes with `state.get`, then
   each output's `output.status`, and re-reads them on `state.changed` and
   `events.dropped`; `output.state_changed` updates one output's state in place (and a
-  recording's file, which the `active` one names, protocol 0.201), and a
+  recording's file, which the `active` one names, protocol 0.201, and a failed one's
+  `reason`, protocol 0.217, which any other state clears), and a
   read that one arrived during is made again rather than applied, so a row never steps
   back to an older state. Since
   #1206 the dock is a compact list: the header has the health (a dot and a word, the

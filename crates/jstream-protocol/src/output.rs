@@ -154,6 +154,10 @@ impl OutputKind {
     }
 }
 
+/// The most characters an output's failure `reason` holds, in `output.state_changed` and
+/// `output.status` (since 0.217). A longer reason is cut short, ending in `…`.
+pub const MAX_OUTPUT_FAILURE_CHARS: usize = 1024;
+
 /// The most bytes a cast output's `device_id` or `remote_device_name` may hold.
 pub const MAX_CAST_TEXT: usize = 128;
 

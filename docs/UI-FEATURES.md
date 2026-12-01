@@ -452,7 +452,11 @@ encoding, [ADR-0262](adr/0262-a-recording-output-records-into-a-folder.md)) and 
 while live), a ⚠ when the engine says the key would cross the network unencrypted, or for
 a cast that the picture and sound do (the full warning on hover), Start (▶, off with the reason under the name, such as "Set a
 stream key first.") or a red Stop (■), its FX button (a funnel) and a ⋯ menu (Settings…,
-Duplicate, Delete…, the same on a right-click). A live row is tinted red, and a running one gets a second line from
+Duplicate, Delete…, the same on a right-click). A failed row says why under its name, in the failed colour ("Failed:
+the device closed the cast"), from the engine's `reason` (protocol 0.217) as plain text with
+control characters made spaces, since a streaming server's or a cast device's words are in it
+([ADR-0296](adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)); the
+full reason is on hover, and the line goes when the output leaves failed. A live row is tinted red, and a running one gets a second line from
 `stats.tick`'s `outputs`: its bitrate, what it dropped this run (frames and packets) and
 its uptime ("2.45 Mbps · 0 dropped · 00:12:34"). Duplicate adds a copy under the first free
 ID in one batch (the kind, target, encoder, mix, bus and filters, but not the stream key,

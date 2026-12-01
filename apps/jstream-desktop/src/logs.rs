@@ -210,8 +210,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The log file is user-only, a new one at each start and a kept one too, and so is a log folder the app
-    /// creates (#780).
+    /// The log file is user-only, a new one at each start and a kept one too, and so is
+    /// a log folder the app creates (#780).
     #[cfg(unix)]
     #[test]
     fn the_file_and_a_new_folder_are_user_only() {
