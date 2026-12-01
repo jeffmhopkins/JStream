@@ -12,7 +12,7 @@ review_every = "90d"
 ## Purpose
 <!-- @section
 covers = ["crates/jstream-effects/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-effects", "crates/jstream-render/README.md#filters", "docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0035-clap-plugins-out-of-process.md", "docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md", "docs/adr/0093-shader-sources-from-effect-packs.md", "docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md"]
+depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-effects", "crates/jstream-render/README.md#filters", "docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0035-clap-plugins-out-of-process.md", "docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md", "docs/adr/0093-shader-sources-from-effect-packs.md", "docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md", "docs/adr/0297-shadertoy-cube-maps-mouse-and-keys.md"]
 -->
 
 Layer-3 loader for third-party **WGSL effect packs** and their **shader sources**, the
@@ -127,15 +127,17 @@ when left out); an optional `common` WGSL file; `audio` (the `audio` bus and
 setting); `images`, a table of up to
 `MAX_IMAGES` (12) names to PNG or JPEG files in the pack, each at most 4 MiB and 2048
 pixels each way, decoded with the `png` and `zune-jpeg` crates `jstream-sources` uses;
-and 1 to 8 `[[source.pass]]` tables, each an `id`, a `shader`, a `scale` (1/16 to 1, the
+`cubes`, `mouse` and `keys` (below, ADR-0297), whose cube maps count towards
+`MAX_IMAGES`; and 1 to 8 `[[source.pass]]` tables, each an `id`, a `shader`, a `scale` (1/16 to 1, the
 last pass's 1) and `inputs`, at most 12 names it reads (4 for a GLSL pass, where an empty
 name is an unbound channel). A source's parameters may also
 be of type `scene` (an effect's may not): a scene reference with no default, which
 fills an input slot instead of a uniform field. The names a pass can read, which follow
 the parameter-ID rules and are unique per source, are its passes' IDs, its image names,
-its `scene` parameters, with `audio`, `audio`, and with `daw`, `daw`. None of them is a name the prelude
+its cube maps, its `scene` parameters, with `audio`, `audio`, with `daw`, `daw`, and with
+`keys`, `keyboard`. None of them is a name the prelude
 defines (`sys`, `noise`, `luma` and the rest), or another name plus `_tex`, `_wrap`,
-`_texel` or `_size`, which that name's header defines. `width`, `height`, `audio` and
+`_texel`, `_size` or `_cube`, which that name's header defines. `width`, `height`, `audio` and
 `audio_source` are not parameter IDs a pack may declare. Image paths follow the shader
 paths' rules.
 
@@ -159,7 +161,7 @@ A pass whose `shader` ends in `.glsl` is a Shadertoy shader defining
 when that is `.glsl` too (a WGSL `common` goes into the WGSL passes only, a GLSL one into
 the GLSL passes only). `glsl::translate` puts a generated GLSL prelude before it, declaring
 `iResolution` (the pass's size), `iTime` (`sys.time`), `iTimeDelta` (1/60), `iFrameRate`
-(60), `iFrame` (`sys.frame`), `iMouse` (0), `iDate` (0 but `w`, `sys.clock`),
+(60), `iFrame` (`sys.frame`), `iMouse` (0, or the mouse settings), `iDate` (0 but `w`, `sys.clock`),
 `iSampleRate`, `iChannelTime`, `iChannelResolution`, and the uniform parameters as
 globals named by their IDs. Its inputs in order are `iChannel0` to `iChannel3`;
 `sampler2D` is a channel number, and `texture`, `textureLod`, `textureGrad`,
@@ -167,13 +169,24 @@ globals named by their IDs. Its inputs in order are `iChannel0` to `iChannel3`;
 up from the bottom (the audio and DAW images' rows as stored, so the audio's as Shadertoy's sound texture's), images
 repeating and the rest clamped, an image or a scene as straight-alpha sRGB code values and
 a pass as it wrote. naga's GLSL front end reads it; every function, private global and
-constant is renamed with a `glsl_` prefix; naga's WGSL back end writes it out, without the
+constant, and every struct, is renamed with a `glsl_` prefix; naga's WGSL back end writes it out, without the
 texture and sampler declarations the header makes; and a generated `fs` sets the inputs
 and calls `mainImage` at `(x, height - y)`. The last pass returns its sRGB colour decoded
 to linear and opaque; an earlier one returns what it wrote. The result is validated as
 any pass is. An error in the GLSL names the `.glsl` file (the pass's or the `common`'s)
 and its line; one in the translation says so. A WGSL shader's `redefinition of` error
 for a name the prelude or header defines adds that the name is built in.
+**Cube maps, mouse and keys** ([ADR-0297](../../docs/adr/0297-shadertoy-cube-maps-mouse-and-keys.md)).
+A source's `cubes` are six square face images each (+X, −X, +Y, −Y, +Z, −Z), which
+`cube_atlas` lays out as one image, three across and two down, counted with its `images`;
+a GLSL pass reads one on a channel with a direction (vec3 overloads of `texture`,
+`textureLod` and `textureGrad`, through `jstream_cube_uv`), a WGSL pass as
+`<name>_cube(dir)` (`cube_header`). `mouse = true` adds the settings `MOUSE_SETTINGS`
+(`mouse_param`, group Mouse), which the bridge turns into `iMouse`; each `keys` entry a
+switch `key_<code>` (`key_param`, group Keys), read by a GLSL pass on the `keyboard`
+channel, which has no texture: `jstream_key` returns the switch for rows 0 and 2 and 0 for
+row 1. A WGSL pass reads `p.key_<code>` and may not name `keyboard`; a parameter may not
+take a generated setting's ID.
 
 `ShaderSource` implements render's `ExternalProgram`; `video_filter(settings)` makes the
 filter that draws it, `size` reads `width` and `height` (a default for a value out of
