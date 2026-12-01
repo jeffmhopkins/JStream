@@ -7197,7 +7197,7 @@ stamp = { hash = "b3:001189530918dc34", by = "agent:release-alpha13", note = "me
 stamp = { hash = "b3:807429596e960d3f", by = "agent:issues-thread", note = "merge: Merge of #1711 at a0278b0 (its train merge bdff8a7 with bc989e1's per-action holds and single-action hotkey.clear, protocol 0.187): the train's show scene, PTZ value-binding (ADR-0209), media seek and length text landed beside this PR's ADR-0218 sentences; re-read, the bound-state rebuild and Control::read gate text still holds and agrees with the merged code." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf.rs"]
-stamp = { hash = "b3:1839f7faf4e05ef3", by = "agent:png-alpha", note = "Re-read the model loader bullet: a blended or masked material's base colour is now halved alpha-weighted and filled by fill_transparent; opaque materials keep their texels' colour; named the new test." }
+stamp = { hash = "b3:a2a1e7a9d160bcb0", by = "agent:png-alpha", note = "Re-read the loader bullet after the clippy fix to shrink's colour loop: behaviour unchanged, the alpha-weighted halving it describes holds." }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/model/gltf/tests.rs"]
 stamp = { hash = "b3:d4b6a85f914b6c8d", by = "agent:png-alpha", note = "Re-read the model loader bullet: a blended or masked material's base colour is now halved alpha-weighted and filled by fill_transparent; opaque materials keep their texels' colour; named the new test." }
