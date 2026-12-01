@@ -221,7 +221,7 @@ and calls this crate.
   depth that `blend_scene_depth` folds into the same target (ADR-0264 decision 5), and its
   blended fragments at half alpha or more are in the view depth as a private layer's are
   ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)), less
-  the back faces of one-sided surfaces, which that pass discards
+  the back faces of one-sided surfaces, which that pass culls
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
@@ -629,7 +629,10 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    the last one's, since a platform may reuse a hold for every frame it writes into a
    texture), not the same frame shown again. `Image::mark_changed` marks an import the
    caller keeps outside the cache, whose texture the platform rewrites. `Image::seen`
-   gives a caller that count with which image it is (`Seen`), and `GpuModel::seen` which
+   gives a caller that count with which image it is (`Seen`); `Image::outline` the same
+   without the count for an opaque image (`Outline`, `Image::is_opaque`: an
+   `import_opaque` import, or an upload last written from a CPU video frame), whose
+   coverage a new frame can't change; and `GpuModel::seen` which
    upload a model is (`SeenModel`), neither keeping it alive, to tell later whether what
    it drew from has changed (the engine keeps its shadow maps by them). So a source
    drawn in 3D by several items or calls (two mixes, a nested scene) is rebuilt once per
@@ -910,7 +913,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
-| Model pipelines (depth prepass, opaque and blended), sampler, frame uniform (`FRAME_SLOTS` slots, one for each step of a batched shared pass), 1x1 stand-in textures | Compositor |
+| Model pipelines (depth prepass, opaque and blended, each for the three `Cull`s), sampler, frame uniform (`FRAME_SLOTS` slots, one for each step of a batched shared pass), 1x1 stand-in textures | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe` or by `warm_3d`, the pipeline from the device's shared ones (`pipelines.rs`); a uniform, six views and a bind group per resample |
@@ -1184,7 +1187,8 @@ with perspective, clip `z` is `NEAR_W`, so `z / w = NEAR_W / w` and the GPU's ow
 `z ≤ w` clip is ADR-0050's near plane; without (a 2D scene with no `perspective_px`) it
 is linear in the model's depth. Opaque and masked primitives draw twice in the one pass.
 First a depth prepass (`fs_prepass`, which discards what `fs` discards: below the floor
-cut, a back face of a single-sided material, a masked texel under its cutoff) writes
+cut, a masked texel under its cutoff; a back face of a single-sided material is culled
+before it, below) writes
 depth and no colour (in a temporal pass, ADR-0266, `fs_velocity` instead: the same
 discards, and the texel's screen motion from the model's clip transform on the frame
 before, kept in the frame uniform beside this frame's without its offset). Then their shading draws with an `Equal` test and no depth writes,
@@ -1228,9 +1232,14 @@ fragment they hide fails the nearer-wins test whatever its alpha. Its view depth
 resolved by `fs_single_behind` or `fs_multi_behind`, which leave out every sample still at
 the seed. A layer drawn behind models is drawn again every frame, never kept (ADR-0246)
 (`a_model_layer_drawn_behind_the_other_models_hides_per_pixel_at_any_alpha`, whole at one
-sample and windowed at half its pixels at four). There
-is no cull: a mirrored map (`Solid::mirrored`) swaps which face is the front, so the
-shader discards back faces itself unless the material is double-sided. A back face of a
+sample and windowed at half its pixels at four). The
+pipeline culls a one-sided material's back faces, so they are never rasterized in any
+pass that shades (the layer's prepass, shading and blended draws, and the surface
+draw). A mirrored map (`Solid::mirrored`, or a model in a texture seen from behind)
+swaps which face is the front, so each of those pipelines is made three times (`Cull`:
+back, front, none) and a primitive draws with the one its material's `double_sided`
+and the draw's mirroring pick, set only when it changes from the primitive before, so
+the draw order is as it was. `fs_depth`'s draws keep both faces. A back face of a
 double-sided material turns its normal and tangent over together, so a normal map tilts
 its back as the turned-over front would. The bitangent takes its sign from the raw
 `front_facing`: a mirrored map reverses the cross product of normal and tangent, a back
@@ -1381,13 +1390,19 @@ principal point, and a filter radius of 0.75 to 12 map pixels by softness) after
 lights in the frame uniform, and binds the maps beside it (the frame bind group's
 bindings 1 and 2; white stand-ins without, and one bind group kept per pair of maps, so
 a steady frame makes none). A map whose light isn't packed, or of another compositor, is
-left out. `visibility` in `model.wgsl` pushes the fragment off its surface by a map
+left out. A fragment reads a light's maps only where the light reaches it at all, facing
+it, within its range and inside its cone: elsewhere the light adds nothing however lit
+the map says the fragment is (#1984). `visibility` in `model.wgsl` pushes the fragment off its surface by a map
 pixel's size there, projects it into the light's view (`map_point`), and averages 12 disc samples
 (`map_disc`),
 rotated per pixel. Each sample (`shadow_tap`) compares the four map texels around it,
 each lit where its stored `1 / w` isn't nearer the light than the fragment's by more
 than 0.2%, and blends the four by where the sample lies between their centres, so a
-shadow's edge ramps across a texel; outside the map is lit. Every sample is read: a
+shadow's edge ramps across a texel; outside the map is lit. A sample whose four texels
+are all on the map reads them with one `textureGather` at the corner they share, through
+the frame bind group's binding 6 (a nearest, clamped sampler without anisotropy: the
+model sampler's anisotropy gathered other texels on lavapipe); one reaching past the
+edge reads them one by one. Every sample is read: a
 first pass of five, the disc's middle and rim, missed a shadow narrower than the disc
 lying between them, and left fully lit pixels beside darkened ones
 ([ADR-0294](../../docs/adr/0294-a-shadow-reads-every-filtered-tap-of-its-disc.md), replacing
@@ -1478,7 +1493,8 @@ buffer, a frame-uniform slot each, one submit; a clear, seed or merge submits wh
 batch holds first, so it runs in its place
 (`a_batch_of_surface_draws_is_one_submit_and_draws_the_same`,
 [ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). `fs`, `fs_with_surface` and `fs_surface` share `shade`, so the
-buffer holds what the model's layer was shaded with: the shading normal in the viewing frame and `1 / w`;
+buffer holds what the model's layer was shaded with (`fs_surface` passes `shade` no direct
+light, which the buffer doesn't hold, so its draw reads no shadow map): the shading normal in the viewing frame and `1 / w`;
 the split-sum BRDF its environment's reflection was weighed by, times the occlusion,
 and the roughness; and that reflection as `fs` added it (its probe's where it has one),
 with 1 where a `scene`-lit, not blended surface may have it replaced. Where the
