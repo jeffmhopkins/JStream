@@ -2805,7 +2805,7 @@ folder they fail with `unsupported`. A write checks the pack ID (a folder name o
 platform), its files (at most 64, the asset-path rules for each component, no
 dot-component or trailing dot or space, `effect.toml`, `.wgsl` and `.glsl` (a shader
 source's Shadertoy passes, protocol 0.218,
-[ADR-0297](../../docs/adr/0297-shader-sources-take-shadertoy-glsl-passes.md)) files as text and
+[ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md)) files as text and
 `.png`, `.jpg` and `.jpeg` images as base64 of at most 2 MiB, decoded strictly by
 `snapshot::decode_base64`; no path is both a file and a folder) and their size as sent
 (3 MiB, else `too_large`, before any is decoded). It puts back a `.trash/<pack>` an
@@ -4717,7 +4717,7 @@ error, a recording's write failure, a cast its device ended), and the error a fa
 start returns as `action_failed` (`abandon_start`). `output.status` repeats it while the
 output stays `failed`; any other state clears it. A teardown that unwinds settles
 `failed` with no reason (protocol 0.217,
-[ADR-0297](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)).
+[ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)).
 
 **Stream keys.** `with_key_store` injects the OS credential store
 (`jstream_platform::StreamKeyStore`). `output.set_key` checks that the output is in the

@@ -437,7 +437,7 @@ covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src
 
 `PROTOCOL_VERSION` is 0.218 because `pack.write` and `pack.read` carry `.glsl` files, a shader
 source's Shadertoy GLSL passes
-([ADR-0297](../../docs/adr/0297-shader-sources-take-shadertoy-glsl-passes.md));
+([ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md));
 0.217 because an output that fails says why: `output.state_changed` with
 `failed` and `output.status` while the output stays `failed` carry a `reason`, text from outside
 JStream as a whole ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md));
