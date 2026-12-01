@@ -4079,6 +4079,226 @@ max = 4.0
 id = "previous"
 shader = "shader.wgsl"
 inputs = []
+=== ground/tiles
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "tiles"
+name = "Floor tiles"
+
+[[source]]
+id = "shader"
+name = "Floor tiles"
+version = 1
+width = 1024
+height = 1024
+
+[[source.param]]
+id = "tiles"
+label = "Tiles across"
+type = "float"
+default = 4.0
+min = 1.0
+max = 16.0
+
+[[source.param]]
+id = "grout"
+label = "Grout width"
+type = "float"
+default = 0.04
+min = 0.0
+max = 0.2
+
+[[source.param]]
+id = "wander"
+label = "Tile variation"
+type = "float"
+default = 0.35
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "tile"
+label = "Tile"
+type = "color"
+default = "#d9d4c8ff"
+alpha = true
+
+[[source.param]]
+id = "grout_color"
+label = "Grout"
+type = "color"
+default = "#6b655cff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== ground/planks
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "planks"
+name = "Wood planks"
+
+[[source]]
+id = "shader"
+name = "Wood planks"
+version = 1
+width = 1024
+height = 1024
+
+[[source.param]]
+id = "planks"
+label = "Planks across"
+type = "float"
+default = 6.0
+min = 2.0
+max = 16.0
+
+[[source.param]]
+id = "lengths"
+label = "Planks along"
+type = "float"
+default = 2.0
+min = 1.0
+max = 4.0
+
+[[source.param]]
+id = "grain"
+label = "Grain"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "light"
+label = "Light wood"
+type = "color"
+default = "#b07a4aff"
+alpha = true
+
+[[source.param]]
+id = "dark"
+label = "Dark wood"
+type = "color"
+default = "#6e4426ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== ground/pavers
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "pavers"
+name = "Stone pavers"
+
+[[source]]
+id = "shader"
+name = "Stone pavers"
+version = 1
+width = 1024
+height = 1024
+
+[[source.param]]
+id = "stones"
+label = "Stones across"
+type = "float"
+default = 6.0
+min = 2.0
+max = 16.0
+
+[[source.param]]
+id = "gap"
+label = "Gap"
+type = "float"
+default = 0.08
+min = 0.0
+max = 0.3
+
+[[source.param]]
+id = "wander"
+label = "Stone variation"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "stone"
+label = "Stone"
+type = "color"
+default = "#8f8a82ff"
+alpha = true
+
+[[source.param]]
+id = "bed"
+label = "Bed"
+type = "color"
+default = "#4f4a42ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== ground/panels
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "panels"
+name = "Sci-fi floor panels"
+
+[[source]]
+id = "shader"
+name = "Sci-fi floor panels"
+version = 1
+width = 1024
+height = 1024
+
+[[source.param]]
+id = "panels"
+label = "Panels across"
+type = "float"
+default = 2.0
+min = 1.0
+max = 8.0
+
+[[source.param]]
+id = "glow"
+label = "Strip glow"
+type = "float"
+default = 1.5
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "pulse"
+label = "Pulse speed"
+type = "float"
+default = 0.3
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "metal"
+label = "Metal"
+type = "color"
+default = "#3a4048ff"
+alpha = true
+
+[[source.param]]
+id = "light"
+label = "Strip light"
+type = "color"
+default = "#3fd0ffff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
 === utility/color-bars
 # Made by the Custom shader editor from the `// @` lines of shader.wgsl.
 [pack]
