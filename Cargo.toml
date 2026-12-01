@@ -45,7 +45,7 @@ bytemuck = { version = "1", default-features = false, features = ["min_const_gen
 blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
 # The CLAP plugin ABI's raw bindings for `jstream-plugin-clap` (ADR-0035, R-UNSAFE-004):
 # MIT or Apache-2.0, no dependencies.
-clap-sys = { version = "0.5", default-features = false }
+clap-sys = { version = "0.6", default-features = false }
 # CEF's C API for browser sources (ADR-0021, picked by spike S4; ADR-0046), pinned
 # exactly: the version's build metadata names the CEF build it was generated from, and its
 # sys crate (`cef-dll-sys`, its exact version in Cargo.lock) has a build script that
@@ -331,7 +331,7 @@ wgpu = { version = "=30.0.2", default-features = false, features = ["std"] }
 # `cranelift` compiles a plugin once at load, `runtime` runs it, and nothing else: no WASI,
 # no async (plugins reach `Control` through a blocking bridge), no component model, GC,
 # threads, cache or profiling.
-wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 # The WASM text format, for `jstream-plugin-wasm`'s test plugins; test-only. Held at 1.261,
 # the wasm-tools release wasmtime 50 is built on: a later one brings a second
 # `wasm-encoder` (R-DEP-005). No default features: no component model.
