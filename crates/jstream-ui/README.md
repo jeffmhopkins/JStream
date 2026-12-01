@@ -470,12 +470,18 @@ Contents ([Design](#design) explains the choices):
   texture memory and 3D model limits out, since those decide whether a model loads
   rather than how it looks. A saved profile names every setting (`capture`). Names are
   trimmed, at most `MAX_NAME` characters and unique ignoring case; a new one starts as
-  "My profile N". `Profiles`, the person's own with the one last chosen, is a UI
-  setting kept under `PROFILES_KEY` (`rendering.profiles`,
+  "My profile N". The person's own `Profiles` are a UI setting kept under
+  `PROFILES_KEY` (`rendering.profiles`,
   [ADR-0084](../../docs/adr/0084-ui-settings-kept-by-the-server.md)) as version 1, or in the
   browser's storage when no server is in front; a value of another version is left
-  alone and the page then offers the built-ins only. The dropdown shows the profile last
-  chosen, or else the first that matches the engine's settings, or Custom. The
+  alone and the page then offers the built-ins only. Each `Edit` (save as new, save,
+  rename, delete) is made by `Profiles::rebase` on the profiles read again just before
+  the write, not on the page's copy, so two clients editing at once keep each other's
+  profiles, and an edit the kept profiles no longer allow (a name taken since, a profile
+  deleted since) is refused with them shown instead. Which profile is chosen is each
+  browser's own, kept in its storage, so choosing one on another client changes nothing
+  here. The dropdown shows the profile this browser last chose, or else the first that
+  matches the engine's settings, or Custom. The
   profiles' logic is tested natively, and the page in `rendering-profiles.spec.js`.
 - **Audio plugins** (`clap_plugins.rs`): `ClapPlugins`, the Audio plugins section of
   the Settings dialog's Audio page: the CLAP scan's folders, the effects found and the files that failed
