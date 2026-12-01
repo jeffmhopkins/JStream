@@ -407,6 +407,53 @@ fn golden_ground_mirrors_the_scene_on_glossy_surfaces() {
     );
 }
 
+/// Through a camera with depth of field (ADR-0313) the ground is blurred by its own
+/// distance: focused near the camera, the far grid's lines lose their edges, and its
+/// blur spreads above the horizon only as far as its radius.
+#[test]
+fn golden_ground_is_blurred_by_the_cameras_depth_of_field() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let sharp = shot(compositor, &ground(GroundSurface::Grid));
+    let framing = SceneCamera::framing(canvas());
+    let focal = framing.view(canvas()).expect("a view").focal_px();
+    let focused = GroundDraw {
+        camera: SceneCamera {
+            focus_px: Finite32::new(focal),
+            blur_px: finite(40.0),
+            ..framing
+        },
+        ..ground(GroundSurface::Grid)
+    };
+    let soft = shot(compositor, &focused);
+    // How much the row changes from pixel to pixel: the edges of the lines.
+    let edges = |snapshot: &Snapshot, y: u32| -> u32 {
+        (1..WIDTH)
+            .map(|x| {
+                let (a, b) = (rgb(snapshot, x - 1, y), rgb(snapshot, x, y));
+                (0..3).map(|c| u32::from(a[c].abs_diff(b[c]))).sum::<u32>()
+            })
+            .sum()
+    };
+    let (before, after) = (edges(&sharp, 62), edges(&soft, 62));
+    assert!(
+        after * 2 < before,
+        "the far grid is soft: {after} against {before}"
+    );
+    // The far ground's blur spreads above the horizon by its radius, under 40 px, as a
+    // lens spreads it, and no farther.
+    for x in [0, 80, 159] {
+        assert_eq!(rgb(&soft, x, 2), RED, "nothing at the top at {x}");
+    }
+    assert_ne!(
+        rgb(&soft, 80, 97),
+        RED,
+        "the ground still covers the bottom"
+    );
+}
+
 /// A turned and tilted camera, a sky picture and every surface draw without error or a
 /// non-finite colour.
 #[test]
