@@ -92,8 +92,8 @@ pub use cef::{CefBackend, CefConfig};
 pub use helper::run_helper;
 pub use load::{LoadOutcome, load_outcome};
 pub use page::{
-    DEFAULT_CSS, HTML_PAGE_DOMAIN, MAX_CSS_BYTES, MAX_FPS, MAX_HTML_BYTES, PageLocation, PageSpec,
-    css_script,
+    DEFAULT_CSS, HTML_PAGE_DOMAIN, MAX_CSS_BYTES, MAX_FPS, MAX_HTML_BYTES, MAX_SCRIPT_BYTES,
+    PageLocation, PageSpec, css_script,
 };
 pub use page_api::{MAX_PAGE_DATA_BYTES, PageApi, PageData};
 pub use request::{MAX_REFUSED_REQUESTS, RefusedLog, RefusedRequest, RequestPolicy, Verdict};

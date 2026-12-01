@@ -4104,8 +4104,30 @@ source: crates/jstream-sources/tests/kinds.rs
         "multiline": false,
         "max_len": 2048,
         "default": "",
-        "label": "Live video",
-        "description": "The live video: its ID, or a youtube.com/watch, youtube.com/live, youtube.com/live_chat or youtu.be link. Empty shows nothing.",
+        "label": "Live video or channel",
+        "description": "The live video or the channel. A video: its ID, or a youtube.com/watch, youtube.com/live, youtube.com/live_chat or youtu.be link. A channel: its @handle, or its youtube.com link; the chat follows the channel's live stream, and moves to the next one when it starts. Empty shows nothing.",
+        "live": false
+      },
+      {
+        "id": "view",
+        "type": "enum",
+        "options": [
+          {
+            "value": "chat",
+            "label": "Chat log"
+          },
+          {
+            "value": "latest",
+            "label": "Latest message"
+          },
+          {
+            "value": "emoji",
+            "label": "Emoji wall"
+          }
+        ],
+        "default": "chat",
+        "label": "View",
+        "description": "Chat log shows the messages as they come; Latest message only the newest; Emoji wall hides the messages and floats their emoji up the page.",
         "live": false
       },
       {
