@@ -3003,6 +3003,12 @@ on; the sharing models cost none. `drew_depth` hands
 both and the floor to the filter in `ViewDepth::reflection`
 (`a_floor_reflection_gets_its_scene_mirrored_in_its_floor`,
 `a_floor_card_reflects_what_stands_on_it`).
+The mirror's models are drawn with one sample and no post-process anti-aliasing, as a
+probe's faces are, and the frame's settings are put back after
+([ADR-0297](../../docs/adr/0297-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md)).
+No mirror is drawn for a frame whose camera can't see the floor (`floor_in_view`: no
+ray through a corner of the canvas, four pixels out, heads towards the plane), and the
+filter then leaves the picture as it is (`the_floor_is_in_view_only_where_a_ray_reaches_it`).
 
 In a transition the scene is one picture
 (ADR-0065 §6): one track over the canvas that pairs with nothing, so Fade crossfades

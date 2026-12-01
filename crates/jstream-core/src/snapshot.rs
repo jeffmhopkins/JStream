@@ -9902,6 +9902,73 @@ fn draw_reflection(
     let Some(mirrored) = mirrored_camera(camera, floor, shot.canvas) else {
         return Ok(None);
     };
+    // No pixel can be on a floor the camera doesn't see, so the filter would read none of
+    // the mirror: it isn't drawn, and the filter leaves the picture as it is.
+    let Ok(view) = camera.view(shot.canvas) else {
+        return Ok(None);
+    };
+    if !floor_in_view(&view, floor, (shot.canvas.width, shot.canvas.height)) {
+        return Ok(None);
+    }
+    // The mirror is read faded and blurred: its models are drawn single-sampled and not
+    // smoothed after, as a probe's faces are (ADR-0297), and the frame's are again after.
+    let samples = compositor.model_antialiasing();
+    let post = compositor.model_post_antialiasing();
+    compositor.set_model_antialiasing(1);
+    compositor.set_model_post_antialiasing(jstream_render::PostAntialiasing::Off);
+    let drawn = draw_reflection_models(
+        compositor,
+        (cache, chains),
+        (shot, at),
+        pass,
+        (floor, camera, mirrored),
+        lights,
+        (live, captures),
+    );
+    compositor.set_model_antialiasing(samples);
+    compositor.set_model_post_antialiasing(post);
+    drawn
+}
+
+/// Whether the camera `view` sees any of the floor plane `y = floor` across a canvas of
+/// `size`: whether a ray through a corner of it, a few pixels out, heads towards the
+/// plane. The rays that reach a plane are a half-space of directions, so if none of the
+/// corners' does, no ray between them does either. The margin keeps a pixel within the
+/// floor filter's footprint of the plane (two pixels at its distance) counted.
+fn floor_in_view(view: &jstream_protocol::CameraView, floor: f32, size: (u32, u32)) -> bool {
+    const MARGIN: f64 = 4.0;
+    let to_floor = f64::from(floor) - view.position()[1];
+    if to_floor == 0.0 {
+        return true;
+    }
+    let [right, down, forward] = view.axes();
+    let focal = f64::from(view.focal_px());
+    let [cx, cy] = view.principal().map(f64::from);
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    [
+        (-MARGIN, -MARGIN),
+        (w + MARGIN, -MARGIN),
+        (-MARGIN, h + MARGIN),
+        (w + MARGIN, h + MARGIN),
+    ]
+    .iter()
+    .any(|&(x, y)| {
+        let ray_y = right[1] * (x - cx) / focal + down[1] * (y - cy) / focal + forward[1];
+        ray_y * to_floor > 0.0
+    })
+}
+
+/// [`draw_reflection`] past its checks, with the models' anti-aliasing set for the
+/// mirror.
+fn draw_reflection_models(
+    compositor: &mut Compositor,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
+    (shot, at): (&Shot, MediaTime),
+    pass: &Pass,
+    (floor, camera, mirrored): (f32, SceneCamera, SceneCamera),
+    lights: &[jstream_render::SceneLight],
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
     let canvas = shot.canvas()?;
     let (width, height) = (canvas.width(), canvas.height());
     let image_key = GpuKey::Reflection(pass.scene.clone());
@@ -12910,6 +12977,57 @@ pub(crate) mod tests {
         assert!(
             close(r, mirror(right).map(|c| -c)),
             "{r:?} against {right:?}"
+        );
+    }
+
+    /// ADR-0297 decision 2: the mirror is drawn only for a camera that sees some of the
+    /// floor. A camera above the floor sees it looking level or down, not looking up
+    /// steeply; one below it sees it only looking up.
+    #[test]
+    fn the_floor_is_in_view_only_where_a_ray_reaches_it() {
+        let canvas = Canvas {
+            width: 64,
+            height: 36,
+        };
+        let finite = |v: f32| jstream_protocol::Finite32::new(v).expect("finite");
+        let looking = |y: f32, at_y: f32| {
+            jstream_protocol::SceneCamera {
+                position: jstream_protocol::Vec3 {
+                    x: finite(32.0),
+                    y: finite(y),
+                    z: finite(80.0),
+                },
+                target: jstream_protocol::Vec3 {
+                    x: finite(32.0),
+                    y: finite(at_y),
+                    z: finite(0.0),
+                },
+                ..jstream_protocol::SceneCamera::framing(canvas)
+            }
+            .view(canvas)
+            .expect("a view")
+        };
+        let size = (canvas.width, canvas.height);
+        // The scene's y is down: the floor at 40 is below a camera at 20.
+        assert!(
+            super::floor_in_view(&looking(20.0, 20.0), 40.0, size),
+            "level"
+        );
+        assert!(
+            super::floor_in_view(&looking(20.0, 60.0), 40.0, size),
+            "down"
+        );
+        assert!(
+            !super::floor_in_view(&looking(20.0, -400.0), 40.0, size),
+            "steeply up"
+        );
+        assert!(
+            super::floor_in_view(&looking(60.0, -400.0), 40.0, size),
+            "from below, up"
+        );
+        assert!(
+            !super::floor_in_view(&looking(60.0, 600.0), 40.0, size),
+            "from below, steeply down"
         );
     }
 
