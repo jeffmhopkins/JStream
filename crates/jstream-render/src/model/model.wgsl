@@ -291,6 +291,14 @@ const PI: f32 = 3.14159265;
 // highlight's GGX alpha squared.
 const SPECULAR_AA_VARIANCE: f32 = 0.25;
 const SPECULAR_AA_MAX: f32 = 0.18;
+// How many mip levels softer than the picture the maps that shape a highlight, the
+// metallic-roughness and normal maps, are read. A highlight is far from linear in them:
+// a smooth line or a bump a texel wide, read at a texel a pixel, lands on a pixel's
+// centre one frame and between two the next, and its glint blinks as the model turns.
+// Read a level softer, each pixel takes in about two texels, so the glint spreads over
+// them and holds. Magnified twice or more, up close, a map is still read at its
+// sharpest level.
+const SHAPING_MIP_BIAS: f32 = 1.0;
 // The brightest light a fragment gives, in linear light. Well under the half-float
 // target's 65504, so a sharp highlight's peak, a resolve or a few blended fragments
 // can't overflow to infinity, which the filters after would turn into black squares.
@@ -793,7 +801,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
     if frame.params.z > 0.5 || material.flags.w > 0.5 {
         color = base.rgb + emitted;
     } else {
-        let surface = textureSample(surface_tex, detail_sampler, tex_uv(1u, in.uv));
+        let surface = textureSampleBias(surface_tex, detail_sampler, tex_uv(1u, in.uv), SHAPING_MIP_BIAS);
         let metallic = clamp(material.surface.x * surface.b, 0.0, 1.0);
         let authored_roughness = clamp(material.surface.y * surface.g, 0.03, 1.0);
         var n = normalize(in.normal);
@@ -814,7 +822,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
             // Only red and green are read, and z made from them: a BC5 normal map holds
             // no blue (ADR-0269), and an RGBA8 one's blue is the same z.
-            let xy = textureSample(normal_tex, detail_sampler, tex_uv(2u, in.uv)).xy * 2.0 - vec2<f32>(1.0);
+            let xy = textureSampleBias(normal_tex, detail_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS).xy * 2.0 - vec2<f32>(1.0);
             let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
             let m = vec3<f32>(xy * material.surface.z, z);
             // The scene's y is down, glTF's normal maps are y-up in texture space: the

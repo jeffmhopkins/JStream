@@ -348,7 +348,8 @@ Contents ([Design](#design) explains the choices):
   and switching kind, an audio row's fields, measure switch and what it hears, tested
   natively) and the delete confirmation they and the mixer share (`confirm.rs`); `outputs.rs`: `Outputs`, the outputs panel
   (the pipeline's health and Start all in its header, then a flat row for the program
-  output and for each output with its state dot and words, Start or Stop, FX funnel and ⋯ menu, and a
+  output and for each output with its state dot and words, Start or Stop, FX funnel and ⋯ menu, a
+  failed one's reason as plain text (`failure_note`, protocol 0.217), and a
   running one's stats line; Duplicate; each output's settings dialog, which creates or
   edits a stream, recording, virtual camera or cast (its device picked from `cast.devices`) and its stream key, applies nothing until
   Save and follows another client's changes to untouched fields, whose drafts,
@@ -421,7 +422,8 @@ Contents ([Design](#design) explains the choices):
   are tested natively.
 - **3D rendering** (`rendering.rs`,
   [ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
-  decisions 1, 3 and 4): `RenderingSettings`, the 3D rendering page, one toggle per
+  decisions 1, 3 and 4): `RenderingSettings`, the 3D rendering page, led by a Profile
+  section (`rendering_profiles.rs`, below), then one toggle per
   `Switch` (Shadows, Ambient occlusion, Volumetric fog, Floor reflections, Reflection
   probes, Screen-space reflections) in a property grid under Effects, each with one help
   line and an (i), then a Probe resolution select (Up to 128, 256 or 512 px,
@@ -458,6 +460,23 @@ Contents ([Design](#design) explains the choices):
   engine that reports no `rendering` (older than 0.147) gets a line saying it has none.
   `read`, `set`, each `Switch`'s change, the probe cap, the reflection steps and the model resolution are
   tested natively.
+- **3D rendering profiles** (`rendering_profiles.rs`): `ProfileRow`, the 3D rendering
+  page's Profile dropdown, which applies a profile's settings as one
+  `studio.set_rendering` (reading the engine's back if it refuses), with Modified shown
+  while a setting the profile names differs from the engine's, and Save, Revert, Save
+  as new…, Rename… and Delete (which asks first and leaves the settings as they are).
+  `built_ins` are Low, Medium (`RenderFeatures::DEFAULT`, so a new install shows
+  Medium) and High; they can't be saved over, renamed or deleted, and they leave the
+  texture memory and 3D model limits out, since those decide whether a model loads
+  rather than how it looks. A saved profile names every setting (`capture`). Names are
+  trimmed, at most `MAX_NAME` characters and unique ignoring case; a new one starts as
+  "My profile N". `Profiles`, the person's own with the one last chosen, is a UI
+  setting kept under `PROFILES_KEY` (`rendering.profiles`,
+  [ADR-0084](../../docs/adr/0084-ui-settings-kept-by-the-server.md)) as version 1, or in the
+  browser's storage when no server is in front; a value of another version is left
+  alone and the page then offers the built-ins only. The dropdown shows the profile last
+  chosen, or else the first that matches the engine's settings, or Custom. The
+  profiles' logic is tested natively, and the page in `rendering-profiles.spec.js`.
 - **Audio plugins** (`clap_plugins.rs`): `ClapPlugins`, the Audio plugins section of
   the Settings dialog's Audio page: the CLAP scan's folders, the effects found and the files that failed
   (`plugin.clap_scan`), and Rescan (`plugin.clap_rescan`, then `kind.list` again), with
@@ -1747,7 +1766,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
 - **Outputs.** The panel reads the outputs, encoder profiles, video mixes, buses and scenes with `state.get`, then
   each output's `output.status`, and re-reads them on `state.changed` and
   `events.dropped`; `output.state_changed` updates one output's state in place (and a
-  recording's file, which the `active` one names, protocol 0.201), and a
+  recording's file, which the `active` one names, protocol 0.201, and a failed one's
+  `reason`, protocol 0.217, which any other state clears), and a
   read that one arrived during is made again rather than applied, so a row never steps
   back to an older state. Since
   #1206 the dock is a compact list: the header has the health (a dot and a word, the
