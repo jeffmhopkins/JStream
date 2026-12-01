@@ -40,13 +40,29 @@ const VIEWS: [(&str, &str); 3] = [
     ("emoji", "Emoji wall"),
 ];
 
-/// The CSS a new chat source starts with: a transparent page with no scroll bars, and
-/// the chat's header, ticker and message box hidden, so only the messages show.
+/// The CSS a new chat source starts with: a transparent page with no scroll bars; the
+/// chat's header, ticker, message box, timestamps and its own notices hidden, so only the
+/// messages show; and the messages drawn to read over a scene: white text with a shadow
+/// and light blue names. The latest message (the `latest` view) is larger, on a dark
+/// rounded card as wide as its text.
 pub const YOUTUBE_CHAT_CSS: &str = "html, body, yt-live-chat-app, yt-live-chat-renderer, \
 #item-list, #item-scroller, #items { background: transparent !important; } \
 body { margin: 0; overflow: hidden; } \
 yt-live-chat-header-renderer, #ticker, #input-panel, yt-live-chat-message-input-renderer, \
-#panel-pages { display: none !important; }";
+#panel-pages, #timestamp, yt-live-chat-viewer-engagement-message-renderer \
+{ display: none !important; } \
+yt-live-chat-text-message-renderer { font-size: 17px !important; \
+text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); } \
+#message.yt-live-chat-text-message-renderer { color: #ffffff !important; } \
+#author-name.yt-live-chat-author-chip { color: #8fd0ff !important; font-weight: 600; } \
+yt-live-chat-text-message-renderer[jstream-latest] { font-size: 30px !important; \
+background: rgba(12, 14, 28, 0.78) !important; border-radius: 18px; \
+padding: 14px 26px 14px 18px !important; margin: 0 8px 8px !important; \
+width: fit-content !important; max-width: calc(100% - 16px); \
+box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); } \
+yt-live-chat-text-message-renderer[jstream-latest] #author-photo, \
+yt-live-chat-text-message-renderer[jstream-latest] #author-photo img \
+{ width: 44px !important; height: 44px !important; }";
 
 /// The `youtube_chat` kind.
 pub(crate) struct YoutubeChatKind(KindDescriptor);

@@ -920,8 +920,11 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   loads with isn't thrown). Both are the page's built-in script (`youtube_chat.js`,
   `PageSpec::script`), called with the view and channel as JSON; a blank page has none.
   `width` (400), `height` (600), `fps` and `css` work as in `browser`; the default CSS
-  (`YOUTUBE_CHAT_CSS`) makes the page transparent and hides the header, ticker and
-  message box, so only messages show. It only shows chat: sending, featuring and
+  (`YOUTUBE_CHAT_CSS`) makes the page transparent and hides the header, ticker,
+  message box, timestamps and the chat's own notices, so only messages show, and draws
+  them to read over a scene: white text with a shadow and light blue names, and in the
+  `latest` view a larger message on a dark rounded card as wide as its text. A source
+  keeps the CSS it was made with. It only shows chat: sending, featuring and
   moderating need the optional API path. YouTube owns the pages, so if YouTube changes
   them, the default CSS may stop hiding things, and the views and channel follow may
   stop working.

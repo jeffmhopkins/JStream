@@ -7089,7 +7089,7 @@ stamp = { hash = "b3:aceb644f3fe0ca67", by = "agent:claude", note = "Contents li
 stamp = { hash = "b3:d8e958873d7d4f75", by = "agent:lane-d", note = "Added UiSettingsView and Server::ui_settings: the host reads UI settings and watches for changes; the purpose list (ui_settings.rs) still holds." }
 
 ["CRATE-jstream-sources#purpose"."body"]
-stamp = { hash = "b3:eff218fde444cf9d", by = "agent:claude", note = "youtube_chat entry rewritten for channel follow (handle and channel links, robots.txt start page, 30 s and 2 min reads of /live), the view setting (chat, latest, emoji) and the built-in script youtube_chat.js; browser::open takes the script; test list names the new unit and integration tests and that nothing in CI runs the script" }
+stamp = { hash = "b3:3d471c09a78b84ee", by = "agent:claude", note = "The youtube_chat entry now says the default CSS also hides timestamps and the chat's own notices, draws white shadowed text with light blue names, and gives the latest view a larger message on a dark card; a source keeps the CSS it was made with" }
 
 ["CRATE-jstream-sources#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-sources"]
 stamp = { hash = "b3:2479fd3ec2ea0017", by = "agent:claude", note = "Adds the midi_particles kind (#1224's note particles) beside the other ADR-0137 MIDI kinds: same input and channel settings, same CPU painter at 30 fps that settles while nothing moves. The crate map's jstream-sources row and the kinds list now name it" }
@@ -7257,7 +7257,7 @@ stamp = { hash = "b3:e61be1cdef1149c2", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:ed38e14b6587f66c", by = "agent:claude", note = "youtube_chat entry rewritten for channel follow (handle and channel links, robots.txt start page, 30 s and 2 min reads of /live), the view setting (chat, latest, emoji) and the built-in script youtube_chat.js; browser::open takes the script; test list names the new unit and integration tests and that nothing in CI runs the script" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/src/youtube_chat.rs"]
-stamp = { hash = "b3:74dc6d9b784e2d5c", by = "agent:claude", note = "youtube_chat entry rewritten for channel follow (handle and channel links, robots.txt start page, 30 s and 2 min reads of /live), the view setting (chat, latest, emoji) and the built-in script youtube_chat.js; browser::open takes the script; test list names the new unit and integration tests and that nothing in CI runs the script" }
+stamp = { hash = "b3:7996d54388083288", by = "agent:claude", note = "The youtube_chat entry now says the default CSS also hides timestamps and the chat's own notices, draws white shadowed text with light blue names, and gives the latest view a larger message on a dark card; a source keeps the CSS it was made with" }
 
 ["CRATE-jstream-sources#purpose"."file:crates/jstream-sources/tests/backdrop.rs"]
 stamp = { hash = "b3:c53faca466a78c96", by = "agent:claude", note = "Whole PR (#1025): the Kinds backdrop entry now says a backdrop is capped at 7680 a side and 7680 x 4320 pixels, either way round, below other kinds because it is drawn on the CPU and scales up softly, checked by create before drawing and naming the side to shrink; the tests/backdrop.rs list names the size-cap test. Limits and the color entry are unchanged and hold." }
