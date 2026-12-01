@@ -124,6 +124,17 @@ impl Item {
     }
 }
 
+/// PRs that merged into a branch other than `main` (a thread's or a train's) and reached
+/// `main` with another PR's squash, whose message doesn't name them. Each counts as
+/// merged once the PR that carried it is (#1931).
+#[derive(Debug)]
+struct Landing {
+    /// The PR whose squash brought them to `main`.
+    pr: u64,
+    /// The PRs it carried.
+    carried: Vec<u64>,
+}
+
 /// The parsed data file.
 #[derive(Debug)]
 struct Progress {
@@ -131,6 +142,7 @@ struct Progress {
     targets: Vec<Target>,
     milestones: Vec<Milestone>,
     items: Vec<Item>,
+    landings: Vec<Landing>,
 }
 
 /// A required string key of `t`.
@@ -218,7 +230,7 @@ fn parse(text: &str) -> Result<Progress, Vec<String>> {
     let mut errs = Vec::new();
     unknown_keys(
         &doc,
-        &["release", "target", "milestone", "item"],
+        &["release", "target", "milestone", "item", "landing"],
         "top level",
         &mut errs,
     );
@@ -331,6 +343,36 @@ fn parse(text: &str) -> Result<Progress, Vec<String>> {
             errs.push(format!("duplicate target `{}`", g.title));
         }
         targets.push(g);
+    }
+    let mut landings: Vec<Landing> = Vec::new();
+    for t in tables(&doc, "landing", &mut errs) {
+        let pr = t
+            .get("pr")
+            .and_then(toml::Value::as_integer)
+            .and_then(|n| u64::try_from(n).ok())
+            .filter(|&n| n > 0)
+            .unwrap_or_else(|| {
+                errs.push("landing: `pr` must be a PR number".to_owned());
+                0
+            });
+        let what = format!("landing #{pr}");
+        unknown_keys(t, &["pr", "carried"], &what, &mut errs);
+        let carried = numbers(t, "carried", &what, &mut errs);
+        if carried.is_empty() {
+            errs.push(format!("{what}: `carried` must name the PRs it landed"));
+        }
+        if carried.contains(&pr) {
+            errs.push(format!("{what}: a PR can't carry itself"));
+        }
+        for n in &carried {
+            if landings.iter().any(|l| l.carried.contains(n)) {
+                errs.push(format!("{what}: #{n} is carried by two landings"));
+            }
+        }
+        if landings.iter().any(|l| l.pr == pr) {
+            errs.push(format!("duplicate landing #{pr}"));
+        }
+        landings.push(Landing { pr, carried });
     }
     let mut milestones = Vec::new();
     for t in tables(&doc, "milestone", &mut errs) {
@@ -516,6 +558,7 @@ fn parse(text: &str) -> Result<Progress, Vec<String>> {
             targets,
             milestones,
             items,
+            landings,
         })
     } else {
         Err(errs)
@@ -917,7 +960,13 @@ pub(crate) fn merged_in(log: &str) -> Vec<Merged> {
 
 /// What the merged history says is out of date in `p`, as Markdown list lines.
 fn stale(p: &Progress, merged: &[Merged]) -> Vec<String> {
-    let numbers: BTreeSet<u64> = merged.iter().map(|m| m.number).collect();
+    let mut numbers: BTreeSet<u64> = merged.iter().map(|m| m.number).collect();
+    // A PR carried to `main` by a merged one is merged too, though no message names it.
+    for l in &p.landings {
+        if numbers.contains(&l.pr) {
+            numbers.extend(&l.carried);
+        }
+    }
     let mut out = Vec::new();
     for i in &p.items {
         // A `planned` item may list the merged first part of work still to come.
@@ -1530,5 +1579,37 @@ gate = true
         assert!(!s.contains("**A4**"), "{s}");
         let both = parse(&aside.replace("unrelated = [14]", "unrelated = [14, 15]\nprs = [15]"));
         assert!(both.is_err());
+    }
+
+    /// A PR that reached `main` inside another PR's squash, which doesn't name it, counts
+    /// as merged once its `[[landing]]` is (#1931).
+    #[test]
+    fn a_landing_carries_prs_its_squash_does_not_name() {
+        let merged: Vec<Merged> = ["feat: a (A1) (#10)", "chore(release): a train (#20)"]
+            .iter()
+            .filter_map(|s| merged_from(s))
+            .collect();
+        let p = parse(DATA_OK).expect("invariant: valid");
+        assert!(stale(&p, &merged).join("\n").contains("#11 is not merged"));
+        let landed = format!("{DATA_OK}\n[[landing]]\npr = 20\ncarried = [11, 12]\n");
+        let s = stale(&parse(&landed).expect("invariant: valid"), &merged).join("\n");
+        assert!(!s.contains("**A1**") && !s.contains("**A2**"), "{s}");
+        // Until the carrying PR merges, what it carries isn't merged either.
+        let open = landed.replace("pr = 20", "pr = 21");
+        let s = stale(&parse(&open).expect("invariant: valid"), &merged).join("\n");
+        assert!(
+            s.contains("**A1** is `done`, but #11 is not merged."),
+            "{s}"
+        );
+        for bad in [
+            "[[landing]]\npr = 20\n",
+            "[[landing]]\npr = 20\ncarried = [20]\n",
+            "[[landing]]\ncarried = [11]\n",
+            "[[landing]]\npr = 20\ncarried = [11]\nnote = \"x\"\n",
+            "[[landing]]\npr = 20\ncarried = [11]\n[[landing]]\npr = 21\ncarried = [11]\n",
+            "[[landing]]\npr = 20\ncarried = [11]\n[[landing]]\npr = 20\ncarried = [12]\n",
+        ] {
+            assert!(parse(&format!("{DATA_OK}\n{bad}")).is_err(), "{bad}");
+        }
     }
 }
