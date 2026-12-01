@@ -450,6 +450,38 @@ impl ModelTexture {
         })
     }
 
+    /// Gives each fully transparent texel of every level the colour of the texel over
+    /// it one level smaller, the level smallest first, so it takes the mean colour of
+    /// the nearest texels that show. For a base colour whose alpha is coverage (a
+    /// blended or masked material): a sampler filters straight colour, so a transparent
+    /// texel's colour, which a file may hold as anything, would otherwise tint the
+    /// edges it is filtered into. An opaque material shows the colour such a texel
+    /// holds, so its textures keep it. Only RGBA8 levels change: call it before
+    /// [`Self::compress`].
+    pub fn fill_transparent(&mut self) {
+        if self.encoding != TextureEncoding::Rgba8 {
+            return;
+        }
+        for level in (0..self.levels.len().saturating_sub(1)).rev() {
+            let (w, h) = self.level_size(level);
+            let (nw, nh) = self.level_size(level + 1);
+            let (fine, coarse) = self.levels.split_at_mut(level + 1);
+            let (fine, coarse) = (&mut fine[level], &coarse[0]);
+            for y in 0..h {
+                for x in 0..w {
+                    let at = ((y * w + x) * 4) as usize;
+                    if fine[at + 3] == 0 {
+                        // As `downsample` reads it: an odd side's last row or column
+                        // is left out, so it takes the one before's.
+                        let (cx, cy) = ((x / 2).min(nw - 1), (y / 2).min(nh - 1));
+                        let from = ((cy * nw + cx) * 4) as usize;
+                        fine[at..at + 3].copy_from_slice(&coarse[from..from + 3]);
+                    }
+                }
+            }
+        }
+    }
+
     /// Width of level 0.
     pub fn width(&self) -> u32 {
         self.width
@@ -1438,6 +1470,30 @@ mod tests {
         let rgba = vec![255, 0, 0, 0, 0, 0, 255, 255];
         let texture = ModelTexture::new(2, 1, rgba, TextureColor::Linear).unwrap();
         assert_eq!(texture.levels()[1], vec![0, 0, 255, 128]);
+    }
+
+    /// A transparent texel takes the colour of the texels that show near it, on every
+    /// level, so filtering into it from them adds no other colour; its alpha stays 0.
+    #[test]
+    fn a_transparent_texel_takes_the_colour_that_shows_near_it() {
+        // 4x2: opaque red, then transparent green; the right half wholly transparent.
+        let red = [255, 0, 0, 255];
+        let junk = [0, 255, 0, 0];
+        let rgba = [red, junk, junk, junk, red, red, junk, junk].concat();
+        let mut texture = ModelTexture::new(4, 2, rgba, TextureColor::Srgb).unwrap();
+        texture.fill_transparent();
+        let levels = texture.levels();
+        for (level, texels) in levels.iter().enumerate() {
+            for texel in texels.chunks_exact(4) {
+                assert_eq!(texel[..3], [255, 0, 0], "level {level}: {texels:?}");
+            }
+        }
+        assert_eq!(levels[0][7], 0, "alpha is kept");
+        assert_eq!(levels[1], vec![255, 0, 0, 191, 255, 0, 0, 0]);
+        // Wholly transparent: nothing to take, and nothing shows.
+        let mut clear = ModelTexture::new(2, 2, junk.repeat(4), TextureColor::Srgb).unwrap();
+        clear.fill_transparent();
+        assert!(clear.levels()[0].chunks_exact(4).all(|t| t == [0, 0, 0, 0]));
     }
 
     #[test]
