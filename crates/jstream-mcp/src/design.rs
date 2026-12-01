@@ -99,9 +99,12 @@ the pass's inputs, `// @audio` sets `audio = true` and adds `audio`, and a \
 `// @param <id> scene \"Label\"` line is a `scene` setting, also an input. \
 A Shadertoy shader (GLSL defining `void mainImage(out vec4 fragColor, in vec2 fragCoord)`) \
 runs as written: name the pass's file `shader.glsl` instead, keep the same annotations as \
-`//` comments, and add `// @iChannel<n> <name>` lines (`previous`, `audio` or a `scene` \
+`//` comments, and add `// @iChannel<n> <name>` lines (`previous`, `audio`, `keyboard` or a `scene` \
 setting) whose names, in channel order with `\"\"` for a gap, are the pass's `inputs`; \
-settings read by their IDs. A multi-buffer one is a pack written by hand: one `.glsl` \
+settings read by their IDs. `// @mouse` gives it mouse settings `iMouse` reads, and each \
+`// @key <code> \"Label\"` line a switch `key_<code>` the `keyboard` channel reads; a \
+cube map is `cubes = { <name> = [six face images, +X -X +Y -Y +Z -Z] }` in a pack, read \
+on a channel with a direction. A multi-buffer one is a pack written by hand: one `.glsl` \
 pass per buffer tab, the image tab last, each pass's `inputs` its channels, an optional \
 `common = \"common.glsl\"`. \
 Motion: animate with keyframe scenes. Build the graphic's off state as a scene (a \

@@ -58,10 +58,22 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 /// Draws source `st/toy` of `pack` at its 16 × 16 size, `frames` times, and reads the
 /// last frame back as sRGB RGBA8, top row first.
 fn draw(pack: &Pack, frames: usize, scene: Option<(u32, u32, &[u8])>) -> Option<Vec<u8>> {
+    draw_set(pack, frames, scene, &[])
+}
+
+/// [`draw`] with `values` set as well as the size.
+fn draw_set(
+    pack: &Pack,
+    frames: usize,
+    scene: Option<(u32, u32, &[u8])>,
+    values: &[(&str, serde_json::Value)],
+) -> Option<Vec<u8>> {
     let mut opened = compositor()?;
     let compositor = &mut opened.compositor;
     let source = pack.source("st/toy").expect("the source");
-    let mut filter = source.video_filter(&settings(&[("width", json!(16)), ("height", json!(16))]));
+    let mut all = vec![("width", json!(16)), ("height", json!(16))];
+    all.extend(values.iter().cloned());
+    let mut filter = source.video_filter(&settings(&all));
     if let Some((w, h, rgba)) = scene {
         let image = compositor.upload_rgba8(w, h, rgba).expect("upload");
         filter.set_input(0, Some(Arc::new(image)));
@@ -400,4 +412,237 @@ fn a_shadertoy_pass_reads_the_daw_data_on_a_channel() {
         return;
     };
     near(&pixels, &[0, 0, 0, 255].repeat(256), 2);
+}
+
+/// Eight cells of 4 × 8 pixels, each reading the cube map one way: across the bottom
+/// +X, −X, +Y, −Y; across the top +Z above and below its middle, −Z, and white when a
+/// face is 2 pixels across.
+const CUBE: &str = r#"
+void mainImage(out vec4 o, in vec2 fragCoord) {
+    int cell = int(fragCoord.x) / 4 + (fragCoord.y < 8.0 ? 0 : 4);
+    vec3 d[7] = vec3[7](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0),
+                        vec3(0, 0.5, 1), vec3(0, -0.5, 1), vec3(0, 0, -1));
+    o = cell == 7 ? vec4(iChannelResolution[0].x == 2.0 ? 1.0 : 0.0)
+                  : texture(iChannel0, d[cell]);
+    o.a = 1.0;
+}
+"#;
+
+/// The faces of [`CUBE`]'s cube map: one colour each, but +Z red on its top row and
+/// green below.
+fn cube_faces() -> [Vec<u8>; 6] {
+    let solid = |c: [u8; 4]| png(2, 2, &c.repeat(4));
+    [
+        solid([255, 255, 0, 255]),
+        solid([0, 255, 255, 255]),
+        solid([255, 0, 255, 255]),
+        solid([0, 0, 255, 255]),
+        png(
+            2,
+            2,
+            &[[255, 0, 0, 255].repeat(2), [0, 255, 0, 255].repeat(2)].concat(),
+        ),
+        solid([128, 128, 128, 255]),
+    ]
+}
+
+#[test]
+fn a_cube_map_reads_each_face_the_right_way_up() {
+    let temp = Temp::new("glsl-cube");
+    let names = ["px", "nx", "py", "ny", "pz", "nz"];
+    let list = names.map(|n| format!("\"{n}.png\"")).join(", ");
+    write(
+        &temp.0.join("effect.toml"),
+        &manifest(
+            &format!("cubes = {{ sky = [{list}] }}"),
+            &["id = \"image\"\nshader = \"image.glsl\"\ninputs = [\"sky\"]"],
+        ),
+    );
+    write(&temp.0.join("image.glsl"), CUBE);
+    for (name, face) in names.iter().zip(cube_faces()) {
+        std::fs::write(temp.0.join(format!("{name}.png")), face).expect("png");
+    }
+    let pack = Pack::load(&temp.0, PRELUDE).expect("loads");
+    let Some(pixels) = draw(&pack, 1, None) else {
+        return;
+    };
+    let bottom = [
+        [255, 255, 0, 255],
+        [0, 255, 255, 255],
+        [255, 0, 255, 255],
+        [0, 0, 255, 255],
+    ];
+    let top = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [128, 128, 128, 255],
+        [255, 255, 255, 255],
+    ];
+    let line = |cells: [[u8; 4]; 4]| cells.iter().flat_map(|c| c.repeat(4)).collect::<Vec<_>>();
+    let want = [line(top).repeat(8), line(bottom).repeat(8)].concat();
+    near(&pixels, &want, 2);
+}
+
+/// Red is `iMouse.x`, green `iMouse.y` over the size; blue is 1 when `iMouse.z` is
+/// positive (the button is down) and the space key is held, and 0.5 when only one is.
+const POINTER: &str = r#"
+void mainImage(out vec4 o, in vec2 fragCoord) {
+    float down = iMouse.z > 0.0 ? 0.5 : 0.0;
+    float key = texelFetch(iChannel1, ivec2(32, 0), 0).x * 0.5;
+    float toggled = texelFetch(iChannel1, ivec2(32, 2), 0).x;
+    float pressed = texelFetch(iChannel1, ivec2(32, 1), 0).x;
+    float other = texture(iChannel1, vec2(65.5 / 256.0, 0.5 / 3.0)).x;
+    o = vec4(iMouse.xy / iResolution.xy, down + key, 1.0);
+    // Held is toggled; nothing is "pressed this frame", and a key not declared is up.
+    if (toggled != key * 2.0 || pressed != 0.0 || other != 0.0) { o = vec4(0.0); }
+}
+"#;
+
+#[test]
+fn the_mouse_and_keys_are_settings_imouse_and_the_keyboard_read() {
+    let (_temp, pack) = load(
+        "glsl-pointer",
+        &[
+            (
+                "effect.toml",
+                &manifest(
+                    "mouse = true\nkeys = { 32 = \"Boost\" }",
+                    &["id = \"image\"\nshader = \"image.glsl\"\ninputs = [\"\", \"keyboard\"]"],
+                ),
+            ),
+            ("image.glsl", POINTER),
+        ],
+    );
+    let pack = pack.expect("loads");
+    let params = &pack
+        .source("st/toy")
+        .expect("the source")
+        .descriptor()
+        .params;
+    let ids: Vec<&str> = params.iter().map(|p| p.id.as_str()).collect();
+    for id in [
+        "mouse_x",
+        "mouse_y",
+        "mouse_down",
+        "click_x",
+        "click_y",
+        "key_32",
+    ] {
+        assert!(ids.contains(&id), "{id} in {ids:?}");
+    }
+    let Some(up) = draw(&pack, 1, None) else {
+        return;
+    };
+    // The pointer starts in the middle, the button and key up.
+    near(&up, &[128, 128, 0, 255].repeat(256), 2);
+    let down = draw_set(
+        &pack,
+        1,
+        None,
+        &[
+            ("mouse_x", json!(0.25)),
+            ("mouse_y", json!(1.0)),
+            ("mouse_down", json!(true)),
+            ("click_x", json!(0.5)),
+            ("key_32", json!(true)),
+        ],
+    )
+    .expect("draws");
+    near(&down, &[64, 255, 255, 255].repeat(256), 2);
+}
+
+#[test]
+fn cube_mouse_and_key_manifest_rules() {
+    let pass = "id = \"image\"\nshader = \"image.glsl\"";
+    let cases: [(&str, &str, &str); 6] = [
+        ("cubes = { sky = [\"a.png\"] }", pass, "six face images"),
+        ("keys = { 300 = \"Big\" }", pass, "0 to 255"),
+        ("keys = { 032 = \"Pad\" }", pass, "0 to 255"),
+        (
+            "mouse = true\n\n[[source.param]]\nid = \"mouse_x\"\nlabel = \"X\"\ntype = \"bool\"\ndefault = false\n",
+            pass,
+            "mouse_x",
+        ),
+        (
+            "keys = { 32 = \"Space\" }",
+            "id = \"image\"\nshader = \"image.wgsl\"\ninputs = [\"keyboard\"]",
+            "only a GLSL pass reads `keyboard`",
+        ),
+        (
+            "keys = { 32 = \"Space\" }\nimages = { keyboard = \"k.png\" }",
+            pass,
+            "keyboard",
+        ),
+    ];
+    for (n, (extra, pass, want)) in cases.iter().enumerate() {
+        let message = error(
+            &format!("glsl-rules-{n}"),
+            &[
+                ("effect.toml", &manifest(extra, &[pass])),
+                ("image.glsl", ROWS),
+                (
+                    "image.wgsl",
+                    "@fragment\nfn fs(in: VsOut) -> @location(0) vec4<f32> { return vec4<f32>(0.0); }\n",
+                ),
+            ],
+        );
+        assert!(message.contains(want), "case {n}: {message}");
+    }
+}
+
+#[test]
+fn a_wgsl_pass_reads_a_cube_map_by_direction() {
+    let temp = Temp::new("wgsl-cube");
+    let names = ["px", "nx", "py", "ny", "pz", "nz"];
+    let list = names.map(|n| format!("\"{n}.png\"")).join(", ");
+    write(
+        &temp.0.join("effect.toml"),
+        &manifest(
+            &format!("cubes = {{ sky = [{list}] }}"),
+            &["id = \"image\"\nshader = \"image.wgsl\"\ninputs = [\"sky\"]"],
+        ),
+    );
+    // Top half looks along +Z above the middle, bottom half below it.
+    write(
+        &temp.0.join("image.wgsl"),
+        "@fragment\nfn fs(in: VsOut) -> @location(0) vec4<f32> {\n    \
+         return sky_cube(vec3<f32>(0.0, select(-0.5, 0.5, in.uv.y < 0.5), 1.0));\n}\n",
+    );
+    for (name, face) in names.iter().zip(cube_faces()) {
+        std::fs::write(temp.0.join(format!("{name}.png")), face).expect("png");
+    }
+    let pack = Pack::load(&temp.0, PRELUDE).expect("loads");
+    let Some(pixels) = draw(&pack, 1, None) else {
+        return;
+    };
+    near(&pixels, &rows([255, 0, 0, 255], [0, 255, 0, 255]), 2);
+}
+
+/// Structs named as the prelude's are the shader's own.
+const STRUCTS: &str = r#"
+struct VsOut { vec3 colour; };
+struct System { float gain; };
+VsOut shade(System s) { return VsOut(vec3(s.gain, 0.0, 1.0)); }
+void mainImage(out vec4 o, in vec2 fragCoord) {
+    o = vec4(shade(System(1.0)).colour, 1.0);
+}
+"#;
+
+#[test]
+fn a_shadertoy_shader_names_its_structs_as_it_likes() {
+    let (_temp, pack) = load(
+        "glsl-structs",
+        &[
+            (
+                "effect.toml",
+                &manifest("", &["id = \"image\"\nshader = \"image.glsl\""]),
+            ),
+            ("image.glsl", STRUCTS),
+        ],
+    );
+    let pack = pack.expect("loads");
+    let Some(pixels) = draw(&pack, 1, None) else {
+        return;
+    };
+    near(&pixels, &[255, 0, 255, 255].repeat(256), 2);
 }
