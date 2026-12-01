@@ -2036,8 +2036,14 @@ impl Builder<'_> {
                 Material {
                     name: def.name.clone().unwrap_or_else(|| format!("material {i}")),
                     base_color: pbr.base_color_factor,
-                    base_color_texture: self
-                        .texture(pbr.base_color_texture.as_ref(), Role::Color)?,
+                    base_color_texture: self.texture(
+                        pbr.base_color_texture.as_ref(),
+                        if alpha_mode == AlphaMode::Opaque {
+                            Role::Color
+                        } else {
+                            Role::Coverage
+                        },
+                    )?,
                     metallic: pbr.metallic_factor,
                     roughness: pbr.roughness_factor,
                     metallic_roughness_texture: self
@@ -2269,19 +2275,23 @@ fn build_textures(
             ..
         } = pending[at];
         let (width, height, rgba) = resources.decode(files[at], part)?;
-        let (width, height, rgba) = shrink(width, height, rgba, limits.texture_side);
+        let coverage = role == Role::Coverage;
+        let (width, height, rgba) = shrink(width, height, rgba, limits.texture_side, coverage);
         let color = match role {
-            Role::Color => TextureColor::Srgb,
+            Role::Color | Role::Coverage => TextureColor::Srgb,
             Role::Data | Role::Normal => TextureColor::Linear,
         };
         let mut texture = ModelTexture::new(width, height, rgba, color)
             .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
+        if coverage {
+            texture.fill_transparent();
+        }
         // Compressed here, once and off the render thread, so the model holds (and its
         // memory limit counts) what the GPU will (ADR-0269).
         if limits.compress_textures {
             texture.compress(match role {
                 Role::Normal => TextureUse::Normal,
-                Role::Color | Role::Data => TextureUse::Color,
+                Role::Color | Role::Coverage | Role::Data => TextureUse::Color,
             });
         }
         Ok(texture)
@@ -2414,8 +2424,12 @@ impl Drop for Release<'_> {
 /// What a material reads a texture as: its colour space and how it is compressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Role {
-    /// sRGB colour: base colour, emissive.
+    /// sRGB colour: an opaque material's base colour, emissive.
     Color,
+    /// The base colour of a blended or masked material, whose alpha is coverage: sRGB,
+    /// and a transparent texel's colour is not its own but that of the texels that show
+    /// near it, so a sampler filtering into it adds no other colour to their edges.
+    Coverage,
     /// Linear data: metalness and roughness, occlusion.
     Data,
     /// A normal map: linear, and BC5 when compressed.
@@ -2472,27 +2486,38 @@ fn flat_deltas(
     out
 }
 
-/// Halves a texture until neither side is past `max_side`.
+/// Halves a texture until neither side is past `max_side`. With `coverage` (alpha is how
+/// much of a texel shows) each colour is weighted by its texel's alpha, so a
+/// transparent texel's colour lends nothing to the texel it is averaged into.
 fn shrink(
     mut width: u32,
     mut height: u32,
     mut rgba: Vec<u8>,
     max_side: u32,
+    coverage: bool,
 ) -> (u32, u32, Vec<u8>) {
     while width > max_side || height > max_side {
         let (nw, nh) = ((width / 2).max(1), (height / 2).max(1));
         let mut out = Vec::with_capacity((nw * nh * 4) as usize);
         for y in 0..nh {
             for x in 0..nw {
-                for c in 0..4 {
-                    let mut sum = 0u32;
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        let sx = (x * 2 + dx).min(width - 1);
-                        let sy = (y * 2 + dy).min(height - 1);
-                        sum += u32::from(rgba[((sy * width + sx) * 4 + c) as usize]);
+                let mut sum = [0u32; 4];
+                let mut weights = 0u32;
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let sx = (x * 2 + dx).min(width - 1);
+                    let sy = (y * 2 + dy).min(height - 1);
+                    let at = ((sy * width + sx) * 4) as usize;
+                    let weight = if coverage { u32::from(rgba[at + 3]) } else { 1 };
+                    for c in 0..3 {
+                        sum[c] += u32::from(rgba[at + c]) * weight;
                     }
-                    out.push((sum / 4) as u8);
+                    sum[3] += u32::from(rgba[at + 3]);
+                    weights += weight;
                 }
+                for channel in &sum[..3] {
+                    out.push(channel.checked_div(weights).unwrap_or(0) as u8);
+                }
+                out.push((sum[3] / 4) as u8);
             }
         }
         (width, height, rgba) = (nw, nh, out);

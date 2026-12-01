@@ -435,7 +435,10 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.218 because `pack.write` and `pack.read` carry `.glsl` files, a shader
+`PROTOCOL_VERSION` is 0.219 because a scene can be drawn with pixels of its own where it is
+nested (`SceneOptions`' `resolution`,
+[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md));
+0.218 because `pack.write` and `pack.read` carry `.glsl` files, a shader
 source's Shadertoy GLSL passes
 ([ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md));
 0.217 because an output that fails says why: `output.state_changed` with
@@ -1954,10 +1957,16 @@ scene's `scene`-lit models and lit cards reflect each other through its
 `reflection_probe` items, each by its own roughness and metalness
 ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
 decision 2), and since 0.172 lets its `scene`-lit models reflect what is on screen
-while the `screen_space_reflections` switch, off by default, is on (decision 4). `scene.set_options` replaces them all the
+while the `screen_space_reflections` switch, off by default, is on (decision 4), and
+since 0.219 `resolution` (`PixelSize`, default none), the pixels the scene is drawn
+with wherever it is nested, each side from 16 to 4096 (`SCENE_RESOLUTION_SIDES`): its
+items are still laid out on the canvas and it is still placed at the canvas's size, its
+filters work in those pixels, and a 3D scene and the program scene keep the canvas's
+([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)).
+`scene.set_options` replaces them all the
 same way, a keyframe scene has its own except a background, which it shows from its
-parent and is refused, and `keep_warm` and `reflections`, which its parent decides and
-are refused, and `state.get` reports them flattened beside the scene's other
+parent and is refused, and `keep_warm`, `reflections` and `resolution`, which its
+parent decides and are refused, and `state.get` reports them flattened beside the scene's other
 fields, each omitted while it has its default. A scene's **camera**
 (`scene.set_camera {scene_id, camera?}`, since 0.70,
 [ADR-0094](../../docs/adr/0094-scene-cameras.md)) makes it a 3D scene: `SceneCamera`'s
