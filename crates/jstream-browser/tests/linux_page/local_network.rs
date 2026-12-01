@@ -181,6 +181,7 @@ fn verdict(
         size: FrameSize::new(32, 32).expect("a size"),
         fps: 30,
         css: DEFAULT_CSS.into(),
+        script: String::new(),
         local_network,
         page_api: None,
     }) {

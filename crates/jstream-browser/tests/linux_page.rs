@@ -172,6 +172,7 @@ fn failed_loads_say_why_and_keep_it() {
                 size: FrameSize::new(320, 180).expect("a size"),
                 fps: 30,
                 css: DEFAULT_CSS.into(),
+                script: String::new(),
                 local_network: false,
                 page_api: None,
             })
@@ -230,6 +231,7 @@ fn paints_red(dir: &std::path::Path, location: PageLocation) {
         size: FrameSize::new(width, height).expect("a size"),
         fps: 30,
         css: DEFAULT_CSS.into(),
+        script: String::new(),
         local_network: false,
         page_api: None,
     }) {
@@ -321,6 +323,7 @@ fn a_hidden_page_stops_painting_until_shown() {
             size: FrameSize::new(64, 36).expect("a size"),
             fps: 30,
             css: DEFAULT_CSS.into(),
+            script: String::new(),
             local_network: false,
             page_api: None,
         })
@@ -408,6 +411,7 @@ fn a_reloaded_static_page_paints_again() {
             size: FrameSize::new(width, height).expect("a size"),
             fps: 30,
             css: DEFAULT_CSS.into(),
+            script: String::new(),
             local_network: false,
             page_api: None,
         })
@@ -499,6 +503,7 @@ fn a_new_page_never_shows_white() {
                 size: FrameSize::new(width, height).expect("a size"),
                 fps: 30,
                 css: DEFAULT_CSS.into(),
+                script: String::new(),
                 local_network: false,
                 page_api: None,
             })
@@ -585,6 +590,7 @@ fn a_granted_page_reads_the_engine_through_window_jstream() {
                 size: FrameSize::new(width, height).expect("a size"),
                 fps: 30,
                 css: DEFAULT_CSS.into(),
+                script: String::new(),
                 local_network: false,
                 page_api,
             })
@@ -707,6 +713,7 @@ fn open_levels(
             size: FrameSize::new(width, height).expect("a size"),
             fps: 30,
             css: DEFAULT_CSS.into(),
+            script: String::new(),
             local_network: false,
             page_api: Some(jstream_browser::PageApi {
                 levels: true,
@@ -777,6 +784,7 @@ fn audio_plays_from_a_pages_start() {
             size: FrameSize::new(64, 36).expect("a size"),
             fps: 30,
             css: DEFAULT_CSS.into(),
+            script: String::new(),
             local_network: false,
             page_api: None,
         })

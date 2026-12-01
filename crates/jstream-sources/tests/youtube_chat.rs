@@ -44,6 +44,7 @@ fn the_kind_is_a_browser_preset_with_live_css() {
         ids,
         [
             ("video", false),
+            ("view", false),
             ("width", false),
             ("height", false),
             ("fps", false),
@@ -76,6 +77,13 @@ fn a_video_link_opens_its_popout_chat_page() {
     );
     assert_eq!((spec.size.width(), spec.size.height()), (400, 600));
     assert_eq!(spec.css, YOUTUBE_CHAT_CSS);
+    // The chat log view, following no channel.
+    assert!(
+        spec.script
+            .ends_with(r#"({"channel":null,"view":"chat"});"#),
+        "{}",
+        spec.script
+    );
     drop(source);
     assert!(pages[0].is_closed());
 }
@@ -88,8 +96,18 @@ fn no_video_is_a_blank_page_and_a_bad_one_opens_nothing() {
         .create("youtube_chat", &settings(&[]), &ctx)
         .expect("a blank page");
     assert_eq!(browser.pages()[0].spec().location, PageLocation::Blank);
+    assert_eq!(
+        browser.pages()[0].spec().script,
+        "",
+        "a blank page runs no script"
+    );
 
-    for bad in ["https://example.com/watch?v=abc", "id&autoplay=1"] {
+    for bad in [
+        "https://example.com/watch?v=abc",
+        "id&autoplay=1",
+        "@name/live",
+        "https://www.youtube.com/feed/trending",
+    ] {
         let err = Registry::builtin()
             .create("youtube_chat", &settings(&[("video", json!(bad))]), &ctx)
             .err()
@@ -100,4 +118,87 @@ fn no_video_is_a_blank_page_and_a_bad_one_opens_nothing() {
         );
     }
     assert_eq!(browser.pages().len(), 1, "nothing opens for a bad video");
+}
+
+#[test]
+fn a_channel_opens_the_start_page_with_a_script_that_follows_it() {
+    let browser = FakeBrowser::new();
+    let ctx = ctx(&browser);
+    for (video, followed) in [
+        ("@SomeChannel", "@SomeChannel"),
+        ("https://www.youtube.com/@SomeChannel/live", "@SomeChannel"),
+        (
+            "https://www.youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ",
+            "channel/UCBJycsmduvYEL83R_U4JriQ",
+        ),
+    ] {
+        let _source = Registry::builtin()
+            .create(
+                "youtube_chat",
+                &settings(&[("video", json!(video)), ("view", json!("latest"))]),
+                &ctx,
+            )
+            .expect("a page");
+        let pages = browser.pages();
+        let spec = pages.last().expect("a page").spec();
+        assert_eq!(
+            spec.location,
+            PageLocation::Web("https://www.youtube.com/robots.txt".into()),
+            "{video}"
+        );
+        assert!(
+            spec.script
+                .ends_with(&format!(r#"({{"channel":"{followed}","view":"latest"}});"#)),
+            "{video}: {}",
+            &spec.script[spec.script.len() - 80..]
+        );
+    }
+}
+
+#[test]
+fn each_view_reaches_the_script_and_a_bad_one_opens_nothing() {
+    let browser = FakeBrowser::new();
+    let ctx = ctx(&browser);
+    for view in ["chat", "latest", "emoji"] {
+        let _source = Registry::builtin()
+            .create(
+                "youtube_chat",
+                &settings(&[("video", json!("dQw4w9WgXcQ")), ("view", json!(view))]),
+                &ctx,
+            )
+            .expect("a page");
+        let pages = browser.pages();
+        let script = &pages.last().expect("a page").spec().script;
+        assert!(
+            script.ends_with(&format!(r#""view":"{view}"}});"#)),
+            "{view}"
+        );
+    }
+    // A source saved before the view existed shows the chat log.
+    let mut old = settings(&[("video", json!("dQw4w9WgXcQ"))]);
+    old.0.remove("view");
+    let _old = Registry::builtin()
+        .create("youtube_chat", &old, &ctx)
+        .expect("a page");
+    assert!(
+        browser.pages()[3]
+            .spec()
+            .script
+            .ends_with(r#""view":"chat"});"#)
+    );
+    let opened = browser.pages().len();
+    let err = Registry::builtin()
+        .create(
+            "youtube_chat",
+            &settings(&[("video", json!("dQw4w9WgXcQ")), ("view", json!("wall"))]),
+            &ctx,
+        )
+        .err()
+        .expect("refused");
+    assert!(matches!(&err, SourceError::Setting { param, .. } if param == "view"));
+    assert_eq!(
+        browser.pages().len(),
+        opened,
+        "nothing opens for a bad view"
+    );
 }

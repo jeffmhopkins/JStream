@@ -323,7 +323,13 @@ impl SourceKind for BrowserKind {
     }
 
     fn create(&self, settings: &Settings, ctx: &Context) -> Result<Box<dyn Source>, SourceError> {
-        open(&self.0, settings, ctx, location(settings, ctx)?)
+        open(
+            &self.0,
+            settings,
+            ctx,
+            location(settings, ctx)?,
+            String::new(),
+        )
     }
 }
 
@@ -346,13 +352,15 @@ pub(crate) fn page_fps(settings: &Settings, ctx: &Context) -> Result<u32, Source
 }
 
 /// Opens a page at `location` with the `width`, `height`, `fps` and `css` settings: a
-/// `browser` source, or a kind built on one (`youtube_chat`). `descriptor` is the
+/// `browser` source, or a kind built on one (`youtube_chat`), which may add its own
+/// built-in `script` (empty for none, [`PageSpec::script`]). `descriptor` is the
 /// kind's, for telling live changes from restarts.
 pub(crate) fn open(
     descriptor: &KindDescriptor,
     settings: &Settings,
     ctx: &Context,
     location: PageLocation,
+    script: String,
 ) -> Result<Box<dyn Source>, SourceError> {
     let size = frame_size(settings, &ctx.limits)?;
     let fps = page_fps(settings, ctx)?;
@@ -386,6 +394,7 @@ pub(crate) fn open(
         size,
         fps,
         css,
+        script,
         local_network,
         page_api: grant.as_ref().map(Grant::api),
     })?;

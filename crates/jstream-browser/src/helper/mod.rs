@@ -504,6 +504,7 @@ impl Host {
             id,
             size: (spec.size.width(), spec.size.height()),
             css: Mutex::new(spec.css.clone()),
+            script: spec.script.clone(),
             browser: Mutex::new(None),
             closing: AtomicBool::new(false),
             hidden: AtomicBool::new(false),
@@ -666,6 +667,8 @@ pub(crate) struct PageShared {
     /// The view's size in pixels.
     pub(crate) size: (u32, u32),
     css: Mutex<String>,
+    /// The built-in script run after the CSS on every load ([`PageSpec::script`]).
+    script: String,
     browser: Mutex<Option<SendBrowser>>,
     /// Set when the engine closes the page: a browser that arrives later is closed at
     /// once.
@@ -839,11 +842,15 @@ impl PageShared {
         });
     }
 
-    /// The main frame finished loading: applies the custom CSS to the new document.
+    /// The main frame finished loading: applies the custom CSS to the new document, then
+    /// runs the page's built-in script, if it has one.
     pub(crate) fn loaded(self: &Arc<Self>, frame: &::cef::Frame) {
         self.load_finished();
         let css = lock(&self.css).clone();
         run_script(frame, &css_script(&css));
+        if !self.script.is_empty() {
+            run_script(frame, &self.script);
+        }
     }
 
     /// Asks CEF to paint the whole view again (UI thread), unless the page is closing:

@@ -57,7 +57,7 @@ policy decides. Pop-ups are blocked, and nothing a page sends reaches the engine
 
 | Part | Module | Built | What it is |
 |---|---|---|---|
-| `PageLocation`, `PageSpec`, `css_script` | `page.rs` | everywhere | where a page loads from (a web address, a local file, or HTML with an origin of its own), its size, rate and custom CSS |
+| `PageLocation`, `PageSpec`, `css_script` | `page.rs` | everywhere | where a page loads from (a web address, a local file, or HTML with an origin of its own), its size, rate and custom CSS, and the built-in script a kind built on a browser source may add, run after the CSS on every load (`PageSpec::script`, at most 32 KiB, never from a setting; [ADR-0293](../../docs/adr/0293-youtube-chat-follows-a-channel-and-has-three-views.md)) |
 | `PageAudio` | `audio.rs` | everywhere | a page's audio, 48 kHz stereo `f32`, stamped on the media clock |
 | `RequestPolicy` | `request.rs` | everywhere | what a page may request (ADR-0021, #347, #721, #1035) |
 | `load_outcome`, `LoadOutcome` | `load.rs` | everywhere | what a page's last load says: why it didn't load, from the numbers the helper sends |
