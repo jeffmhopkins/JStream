@@ -8379,7 +8379,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:bc8667ab6a0faf6f", by = "agent:gpu-readout", note = "Header stats now notes the tick that carries the GPU share adds GPU 42% from that tick alone, as header-stats.spec.js asserts." }
+stamp = { hash = "b3:e59ab8c160fe5115", by = "agent:claude", note = "Added the 3D rendering profiles bullet describing rendering-profiles.spec.js step by step | merge: #1977 added the header readout's GPU share to HD-01 and the header-stats spec; the 3D rendering profiles text is unaffected and still holds | kept from the merged side: Header stats now notes the tick that carries the GPU share adds GPU 42% from that tick alone, as header-stats.spec.js asserts." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
@@ -8940,7 +8940,7 @@ stamp = { hash = "b3:84826f60b4d70b51", by = "agent:claude-cast", note = "Re-rea
 stamp = { hash = "b3:f8bcb4b778a85e74", by = "agent:claude", note = "Dependency change is the JTunnel page move in desktop README usage / UI-FEATURES header; this section names no JTunnel setting location, still holds" }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:641fe14449675ae8", by = "agent:gpu-readout", note = "Re-read against the GPU share added to stats.tick's load (protocol 0.216: EngineLoad::gpu_permille, ProcessGpu, WindowsProcessGpu, the header's GPU readout); nothing here describes the load's fields in a way it changes, still holds." }
+stamp = { hash = "b3:c4cf4de9f349c511", by = "agent:claude", note = "HD-01 gained the 3D rendering page's profiles; this section never describes that page, so it still holds | merge: #1977 added the header readout's GPU share to HD-01 and the header-stats spec; the 3D rendering profiles text is unaffected and still holds | kept from the merged side: Re-read against the GPU share added to stats.tick's load (protocol 0.216: EngineLoad::gpu_permille, ProcessGpu, WindowsProcessGpu, the header's GPU readout); nothing here describes the load's fields in a way it changes, still holds." }
 
 ["GETTING-STARTED#live"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:ea0d58f40add2275", by = "agent:claude-cast", note = "Re-read: added a paragraph on casting to a TV (pick Cast, pick the device, Start, a few seconds' delay, the unencrypted LAN warning, the firewall prompt, Scan again)." }
@@ -8952,7 +8952,7 @@ stamp = { hash = "b3:b0c30ed930416f76", by = "agent:recordings-thread", note = "
 stamp = { hash = "b3:f8bcb4b778a85e74", by = "agent:claude", note = "Dependency change is the JTunnel page move in desktop README usage / UI-FEATURES header; this section names no JTunnel setting location, still holds" }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:641fe14449675ae8", by = "agent:gpu-readout", note = "Re-read against the GPU share added to stats.tick's load (protocol 0.216: EngineLoad::gpu_permille, ProcessGpu, WindowsProcessGpu, the header's GPU readout); nothing here describes the load's fields in a way it changes, still holds." }
+stamp = { hash = "b3:c4cf4de9f349c511", by = "agent:claude", note = "HD-01 gained the 3D rendering page's profiles; this section never describes that page, so it still holds | merge: #1977 added the header readout's GPU share to HD-01 and the header-stats spec; the 3D rendering profiles text is unaffected and still holds | kept from the merged side: Re-read against the GPU share added to stats.tick's load (protocol 0.216: EngineLoad::gpu_permille, ProcessGpu, WindowsProcessGpu, the header's GPU readout); nothing here describes the load's fields in a way it changes, still holds." }
 
 ["GETTING-STARTED#record"."dep:docs/UI-FEATURES.md#outputs"]
 stamp = { hash = "b3:ea0d58f40add2275", by = "agent:claude-cast", note = "Re-read against UI-FEATURES outputs (Cast added to the kind control): recording steps unchanged." }
@@ -8982,7 +8982,7 @@ stamp = { hash = "b3:6f0c0ff191865937", by = "agent:claude", note = "Add source'
 stamp = { hash = "b3:a626a35cd0d7a0b1", by = "agent:claude-seq-names", note = "Re-read the first-scene walkthrough against the docking change (DK-10 now notes the Sequence panel's sizes ride with the dock): the walkthrough never touches the Sequence panel or layouts' persistence, so it still holds" }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#header"]
-stamp = { hash = "b3:641fe14449675ae8", by = "agent:gpu-readout", note = "Re-read against the GPU share added to stats.tick's load (protocol 0.216: EngineLoad::gpu_permille, ProcessGpu, WindowsProcessGpu, the header's GPU readout); nothing here describes the load's fields in a way it changes, still holds." }
+stamp = { hash = "b3:c4cf4de9f349c511", by = "agent:claude", note = "HD-01 gained the 3D rendering page's profiles; this section never describes that page, so it still holds | merge: #1977 added the header readout's GPU share to HD-01 and the header-stats spec; the 3D rendering profiles text is unaffected and still holds | kept from the merged side: Re-read against the GPU share added to stats.tick's load (protocol 0.216: EngineLoad::gpu_permille, ProcessGpu, WindowsProcessGpu, the header's GPU readout); nothing here describes the load's fields in a way it changes, still holds." }
 
 ["GETTING-STARTED#scene"."dep:docs/UI-FEATURES.md#inspector"]
 stamp = { hash = "b3:03279c0edba828e0", by = "agent:claude", note = "Re-read against the Inspector change: it says the Inspector holds the exact numbers, which stays true with − and + on each field" }
@@ -9981,7 +9981,7 @@ stamp = { hash = "b3:bfd4be7f3c095278", by = "agent:hologram", note = "FL-11 now
 stamp = { hash = "b3:32acc60835408ca0", by = "agent:claude", note = "added FL-14 for the File failed badge" }
 
 ["UI-FEATURES#header"."body"]
-stamp = { hash = "b3:641fe14449675ae8", by = "agent:gpu-readout", note = "HD-04 adds the GPU share: busiest engine as Task Manager counts it, <1% below half a percent, Windows only from the GPU Engine counters, left out elsewhere; matches header.rs and the hosts." }
+stamp = { hash = "b3:c4cf4de9f349c511", by = "agent:claude", note = "HD-01's Settings › 3D rendering now opens with the Profile dropdown (Low/Medium/High built in and read-only, leaving model limits; Modified, Revert, Save as new, Save, Rename, Delete; kept as UI settings) matching rendering_profiles.rs and the e2e spec | merge: #1977 added the header readout's GPU share to HD-01 and the header-stats spec; the 3D rendering profiles text is unaffected and still holds | kept from the merged side: HD-04 adds the GPU share: busiest engine as Task Manager counts it, <1% below half a percent, Windows only from the GPU Engine counters, left out elsewhere; matches header.rs and the hosts." }
 
 ["UI-FEATURES#header"."file:crates/jstream-ui/src/about.rs"]
 stamp = { hash = "b3:ac16cb6f337012da", by = "agent:claude", note = "HD-10's About now says the facts sit on the property grid's columns in plain text with one muted row of links (C22); the outputs change doesn't touch the header's Go Live or stats" }
