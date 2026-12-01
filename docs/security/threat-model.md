@@ -844,7 +844,12 @@ somewhere it shouldn't.
   is refused unread, so one costs at most a few tens of thousands of steps); a sender's audio goes only to the
   `network_audio` source that names it, and its MIDI only to the MIDI state of its own
   name and the every-input one, which the `midi_*` sources draw (and whose clock gives
-  their beat). It moves anything only once the person turns on "Use this sender's MIDI"
+  their beat). Its `clock` state key, while "Use this sender's state" is on, is also
+  its tempo and the every-input one
+  ([ADR-0304](../adr/0304-shaders-read-the-song-and-a-daws-data.md)), as a MIDI clock
+  already is: the song's position shaders and beat-paced borders follow and the
+  `tempo.*` values, parsed on the receive thread with its tempo held to 1,000 BPM. It
+  runs no action. It moves anything only once the person turns on "Use this sender's MIDI"
   for that sender (the desktop app's checkbox, the daemon's `--jtunnel-midi`), off by
   default ([ADR-0123](../adr/0123-lan-inputs-jtunnel-and-visca.md) §3,
   [ADR-0207](../adr/0207-mute-actions-and-held-triggers.md),

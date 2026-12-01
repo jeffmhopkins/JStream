@@ -798,6 +798,7 @@ fn an_effect_draws_through_the_render_harness_and_reloads() {
     let clock = jstream_render::FilterClock {
         seconds: 0.0,
         beat: 0.0,
+        ..jstream_render::FilterClock::default()
     };
 
     // One line, half strength, a white tint: linear 0.5 is sRGB 188.
