@@ -743,3 +743,27 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     color = min(max(color, vec3<f32>(0.0)), vec3<f32>(MAX_RADIANCE));
     return vec4<f32>(color * alpha, alpha);
 }
+
+// ---- The ground's view depth (ADR-0313) -----------------------------------------------
+
+// The ground's `1 / w` (f / D, D its distance along the view) where it is at least half
+// opaque, max-blended into a scene's view depth as a card's and a model's are; 0, which
+// loses to anything, where the ray misses the plane, the camera is below it or it has
+// faded under half.
+@fragment
+fn fs_depth(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = frag.xy;
+    let f = max(u.forward.w, 1e-3);
+    let d = u.right.xyz * (p.x - u.right.w) + u.down.xyz * (p.y - u.down.w) + u.forward.xyz * f;
+    if u.eye.y >= 0.0 || d.y <= 1e-6 {
+        return vec4<f32>(0.0);
+    }
+    let t = -u.eye.y / d.y;
+    let across = length(d.xz) * t;
+    let far = across / max(u.look.z, 1.0);
+    let alpha = (1.0 - smoothstep(0.55, 1.0, far)) * clamp(u.look.w, 0.0, 1.0);
+    if alpha < 0.5 || t <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(1.0 / t, 0.0, 0.0, 0.0);
+}
