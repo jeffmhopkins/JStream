@@ -299,6 +299,7 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0296](0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md) | An output's failure reason is a third field marked as remote text by its description | accepted | agent |  |
 | [ADR-0298](0298-a-scene-can-be-drawn-with-pixels-of-its-own.md) | A nested scene can be drawn with pixels of its own | accepted | agent |  |
 | [ADR-0299](0299-a-project-file-changes-only-when-saved.md) | A project file changes only when it is saved | accepted | agent |  |
+| [ADR-0304](0304-shaders-read-the-song-and-a-daws-data.md) | Shaders read the song's position and a DAW's data | accepted | agent |  |
 | [ADR-0307](0307-a-shader-source-can-draw-a-3d-scenes-sky.md) | A shader source can draw a 3D scene's sky, as the panorama an environment light reads | accepted | agent |  |
 | [ADR-0308](0308-a-3d-scenes-environment-can-lay-a-ground.md) | A 3D scene's environment light can lay a procedural ground under it | accepted | agent |  |
 | [ADR-0310](0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md) | A floor's mirror is drawn single-sampled, at half size when blurred, and only when the floor is in view | accepted | agent |  |

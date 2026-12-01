@@ -340,8 +340,8 @@ fn uniforms(v: &Values, depth: &ViewDepth, clock: FilterClock) -> Option<Vec<u8>
 
 /// The `sys` uniform of the program prelude the shader is drawn with: the sizes, and
 /// how each of its inputs stores alpha.
-fn system(input: &Image, inputs: &[Image]) -> [u8; 96] {
-    let mut bytes = [0u8; 96];
+fn system(input: &Image, inputs: &[Image]) -> [u8; crate::filter::PROGRAM_SYSTEM_BYTES] {
+    let mut bytes = [0u8; crate::filter::PROGRAM_SYSTEM_BYTES];
     let size = [input.width() as f32, input.height() as f32];
     for (at, value) in [size[0], size[1], size[0], size[1]].iter().enumerate() {
         bytes[at * 4..at * 4 + 4].copy_from_slice(&value.to_le_bytes());
