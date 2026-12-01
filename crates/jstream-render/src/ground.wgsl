@@ -642,10 +642,14 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     if u.up.w > 0.5 {
         ambient = u.ambient.rgb;
         let count = min(u32(u.ambient.w), MAX_LIGHTS);
+        // As `model.wgsl`: a light's shadow map is read only where the light reaches.
         for (var i = 0u; i < count; i++) {
-            let seen_by = visibility(i, seen, flat_n, p);
-            if seen_by > 0.0 {
-                lit += seen_by * scene_light(u.lights[i], seen, shade_n, v, albedo, f0, roughness);
+            let unshadowed = scene_light(u.lights[i], seen, shade_n, v, albedo, f0, roughness);
+            if any(unshadowed != vec3<f32>(0.0)) {
+                let seen_by = visibility(i, seen, flat_n, p);
+                if seen_by > 0.0 {
+                    lit += seen_by * unshadowed;
+                }
             }
         }
     }
