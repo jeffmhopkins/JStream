@@ -20,9 +20,9 @@ use jstream_protocol::{
     Chord, Crop, Easing, Edit, EffectsSpace, EncoderProfile, EncoderProfileId, FilterChain,
     FilterId, FilterInfo, FilterOwner, Finite32, FolderId, INITIAL_PRESET, ItemGeometry, ItemId,
     ItemTransform, ItemTransition, KeyframeTiming, LabelId, MotionModifier, OutputId, OutputKind,
-    ProtocolError, PtzShot, Rev, SceneCamera, SceneId, SceneMeta, SceneOptions, SceneRole,
-    Settings, SourceAudio, SourceId, SourceKind, SourceMeta, TimelineInfo, TransitionPresetId,
-    Trigger, VideoMix, VideoMixId,
+    PixelSize, ProtocolError, PtzShot, Rev, SceneCamera, SceneId, SceneMeta, SceneOptions,
+    SceneRole, Settings, SourceAudio, SourceId, SourceKind, SourceMeta, TimelineInfo,
+    TransitionPresetId, Trigger, VideoMix, VideoMixId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,7 +34,7 @@ mod tests;
 /// The collection file's current `schema_version`. Bumping it ships a migration in the
 /// crate's private `MIGRATIONS` table and a fixture of the previous version that a test
 /// loads (R-API-003).
-pub const SCHEMA_VERSION: u32 = 25;
+pub const SCHEMA_VERSION: u32 = 26;
 
 fn is_srgb(blending: &Blending) -> bool {
     *blending == Blending::Srgb
@@ -65,8 +65,23 @@ type Migration = fn(&mut Value) -> Result<(), String>;
 const MIGRATIONS: [Migration; SCHEMA_VERSION as usize - 1] = [
     v1_to_v2, v2_to_v3, v3_to_v4, v4_to_v5, v5_to_v6, v6_to_v7, v7_to_v8, v8_to_v9, v9_to_v10,
     v10_to_v11, v11_to_v12, v12_to_v13, v13_to_v14, v14_to_v15, v15_to_v16, v16_to_v17, v17_to_v18,
-    v18_to_v19, v19_to_v20, v20_to_v21, v21_to_v22, v22_to_v23, v23_to_v24, v24_to_v25,
+    v18_to_v19, v19_to_v20, v20_to_v21, v21_to_v22, v22_to_v23, v23_to_v24, v24_to_v25, v25_to_v26,
 ];
+
+/// Version 26 adds the pixels a scene is drawn with where it is nested
+/// (`scenes[].resolution`, ADR-0298). A version 25 scene has none, so it upgrades
+/// unchanged, and the field there is refused.
+fn v25_to_v26(value: &mut Value) -> Result<(), String> {
+    let scenes = value.get("scenes").and_then(Value::as_array);
+    if scenes
+        .into_iter()
+        .flatten()
+        .any(|s| s.get("resolution").is_some())
+    {
+        return Err("a version 25 scene has no `resolution`".into());
+    }
+    Ok(())
+}
 
 /// Version 25 holds the default audio as sources (ADR-0276). A version 24 collection
 /// with no audio-only source (none of [`AUDIO_ONLY_KINDS`](crate::AUDIO_ONLY_KINDS))
@@ -984,6 +999,10 @@ struct FileScene {
     /// omitted for `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     reflections: bool,
+    /// The pixels it is drawn with where it is nested (ADR-0298, schema_version 26);
+    /// omitted for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resolution: Option<PixelSize>,
     /// Its camera (ADR-0094), or a keyframe scene's override of its parent's; omitted
     /// for none, so a file without cameras is unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1330,6 +1349,7 @@ impl Graph {
                     keep_warm: scene.options.keep_warm,
                     share_space: scene.options.share_space,
                     reflections: scene.options.reflections,
+                    resolution: scene.options.resolution,
                     camera: scene.camera,
                     camera_motion: scene.camera_motion.clone(),
                     camera_anchor: scene.camera_anchor.clone(),
@@ -1850,6 +1870,7 @@ fn rebuild(graph: &Graph, file: &File) -> Result<Vec<(String, Edit)>, LoadError>
             keep_warm: scene.keep_warm,
             share_space: scene.share_space,
             reflections: scene.reflections,
+            resolution: scene.resolution,
         };
         if !options.is_default() {
             edits.push((

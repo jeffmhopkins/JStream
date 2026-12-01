@@ -699,6 +699,13 @@ fn set_scene_options(
             "a keyframe scene is drawn as its parent, whose reflections it shows",
         ));
     }
+    if options.resolution.is_some() && state.scenes[si].variant_of().is_some() {
+        return Err(invalid(
+            at,
+            "resolution",
+            "a keyframe scene is drawn as its parent, whose resolution it has",
+        ));
+    }
     let old = std::mem::replace(&mut state.scenes[si].options, options.clone());
     Ok(vec![Edit::SceneSetOptions {
         scene_id: scene_id.clone(),

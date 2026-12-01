@@ -438,7 +438,12 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   with `TEXCOORD_0` or `TEXCOORD_1` through its `KHR_texture_transform`
   ([ADR-0274](../../docs/adr/0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md);
   a later set is drawn with the first and listed as ignored;
-  `a_texture_reads_its_set_through_its_transform`), `KHR_materials_unlit` and
+  `a_texture_reads_its_set_through_its_transform`; a blended or masked material's base
+  colour is halved to fit weighing each colour by its alpha, and its transparent texels
+  take the colour that shows near them, `ModelTexture::fill_transparent`, so its edges
+  show no colour the file hid under alpha 0, while an opaque material's keeps every
+  texel's own, `a_see_through_base_colour_adds_no_colour_to_its_edges`),
+  `KHR_materials_unlit` and
   `KHR_materials_emissive_strength`, with
   normals and tangents made where the file has none. A file with skins or animations
   is rigged ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md) decision 7)
@@ -974,7 +979,12 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   device; a control it leaves out keeps what the device has. `webcam_controls(kind,
   settings)` reads it, with the device as `webcam_device` gives it, as
   `CameraControlSetting`s, and the engine sets them on the device while it captures,
-  never restarting the capture. The kind keeps version 1:
+  never restarting the capture. `keep_open` (live, on by default) keeps the device
+  open from the moment the project opens, shown or not, so the source shows at once the
+  first time it is shown; off, the device opens only while the source is shown or in a
+  warm scene, and its light stays off until then. `webcam_keeps_open(kind, settings)`
+  reads it (`None` for any other kind), and the engine holds the device's capture.
+  The kind keeps version 1:
   before it had a setting, its sources couldn't start. It has audio too (#716): the
   input the platform pairs with the device, a webcam's microphone or a capture card's
   HDMI audio, which the engine records as an audio input's
