@@ -11919,6 +11919,7 @@ fn draw_view_depth(
     };
     compositor.render_view_depth(drawn, target)?;
     let casters = from.is_some_and(|(_, casters, _)| casters);
+    let mut batch: Vec<(jstream_render::ModelDepth<'_>, &jstream_sources::ShownModel)> = Vec::new();
     for DepthModel {
         model,
         shown,
@@ -11952,6 +11953,15 @@ fn draw_view_depth(
         if in_scene_depth && !model.has_blended() {
             continue;
         }
+        // A batch draws after every pose it holds is written, so another pose of a model
+        // already in it draws what is there first.
+        if shown.pose.is_some()
+            && batch.iter().any(|(drawn, other)| {
+                drawn.draw.model.same_upload(model) && !std::ptr::eq(*other, shown)
+            })
+        {
+            draw_depth_batch(compositor, &mut batch, target)?;
+        }
         pose((compositor, chains), model, shown);
         #[cfg(test)]
         match from {
@@ -11977,13 +11987,34 @@ fn draw_view_depth(
             reflection: None,
             probe: None,
         };
-        if in_scene_depth {
-            compositor.draw_model_blended_depth(&draw, target)?;
-        } else {
-            compositor.draw_model_depth(&draw, target)?;
-        }
+        batch.push((
+            jstream_render::ModelDepth {
+                draw,
+                blended_only: in_scene_depth,
+            },
+            shown,
+        ));
     }
+    // Every model in one pass and one submit, not one a model (#1983).
+    draw_depth_batch(compositor, &mut batch, target)?;
     Ok(Some(view))
+}
+
+/// Draws `batch`, the models [`draw_view_depth`] gathered, into `target` together and
+/// empties it.
+///
+/// # Errors
+/// What the compositor reports for drawing into the layer.
+fn draw_depth_batch(
+    compositor: &mut Compositor,
+    batch: &mut Vec<(jstream_render::ModelDepth<'_>, &jstream_sources::ShownModel)>,
+    target: &jstream_render::Image,
+) -> Result<(), RenderError> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let models: Vec<_> = batch.drain(..).map(|(model, _)| model).collect();
+    compositor.draw_models_depth(&models, target)
 }
 
 /// The layers of scene `id`'s surface buffer (ADR-0170 decision 4), in the order

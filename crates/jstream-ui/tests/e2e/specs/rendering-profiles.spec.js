@@ -81,3 +81,44 @@ test('3D rendering profiles apply, save, rename and delete', async ({ page, daem
   await expect(profile).toHaveValue('');
   await expect(dialog.getByRole('checkbox', { name: 'Shadows' })).not.toBeChecked();
 });
+
+// Two clients with the page open at once: each edit is made on the profiles as they are
+// kept when it is written, so neither undoes the other's, and each client keeps its own
+// choice of profile.
+test('3D rendering profiles from two clients keep each other\'s edits', async ({ page, browser, httpCredentials, daemon }) => {
+  const otherContext = await browser.newContext({ httpCredentials });
+  const other = await otherContext.newPage();
+  await connect(page, daemon);
+  await connect(other, daemon);
+  const a = await openRendering(page);
+  const b = await openRendering(other);
+  await expect(a.getByRole('combobox', { name: 'Profile' })).toHaveValue('Medium');
+  await expect(b.getByRole('combobox', { name: 'Profile' })).toHaveValue('Medium');
+
+  // Both pages read the profiles before either saves.
+  const saveNew = async (dialog, name) => {
+    await dialog.getByRole('button', { name: 'Save as new…' }).click();
+    await dialog.getByRole('textbox', { name: 'Name of the new profile' }).fill(name);
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await expect(dialog.getByRole('combobox', { name: 'Profile' })).toHaveValue(name);
+  };
+  await saveNew(a, 'From A');
+  await saveNew(b, 'From B');
+  // B's save kept A's profile, and B now lists both.
+  await expect(b.getByRole('combobox', { name: 'Profile' }).locator('option', { hasText: 'From A' })).toHaveCount(1);
+
+  // A, reopened, lists both too, and still shows its own choice.
+  await page.keyboard.press('Escape');
+  const again = await openRendering(page);
+  const profile = again.getByRole('combobox', { name: 'Profile' });
+  await expect(profile.locator('option', { hasText: 'From B' })).toHaveCount(1);
+  await expect(profile).toHaveValue('From A');
+
+  // A name the other client took since is refused rather than duplicated.
+  await b.getByRole('button', { name: 'Save as new…' }).click();
+  await b.getByRole('textbox', { name: 'Name of the new profile' }).fill('Laptop');
+  await saveNew(again, 'laptop');
+  await b.getByRole('button', { name: 'OK' }).click();
+  await expect(b.getByRole('alert')).toContainText('There is a profile called “laptop” already.');
+  await otherContext.close();
+});
