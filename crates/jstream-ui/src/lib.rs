@@ -47,6 +47,7 @@ pub mod projector;
 pub mod ptz_cameras;
 pub mod ptz_controllers;
 pub mod rendering;
+pub mod rendering_profiles;
 #[cfg(test)]
 mod saved_fields;
 pub mod screenshot;

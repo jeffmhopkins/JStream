@@ -1327,6 +1327,49 @@ fn an_audio_clips_level_follows_its_fades_in_amplitude() {
 }
 
 #[test]
+fn an_overlay_clips_fade_out_fits_inside_it() {
+    // #1969: the fade out runs over the clip's last `fade_out_ms`, as an audio clip's
+    // does, so the overlay is down by the clip's end.
+    let mut p = plan(vec![clip("A", 30)]);
+    let mut c = overlay(0, "O", 0, 19);
+    c.fade_out_ms = 4;
+    p.overlays = vec![c];
+    let mut g = Rig::new(p);
+    g.start(0, Landing::PlayOn);
+    assert_eq!(g.w.overlays, BTreeMap::from([(0, 0)]));
+    let e = g.at(14);
+    assert!(
+        !has(&e, |e| matches!(e, Effect::OverlayOff { .. })),
+        "{e:?}"
+    );
+    let e = g.at(15);
+    assert!(
+        has(&e, |e| matches!(
+            e,
+            Effect::OverlayOff {
+                clip: 0,
+                fade_ms: 4,
+                ..
+            }
+        )),
+        "the fade starts 4 ms before the end: {e:?}"
+    );
+    assert!(!has(&g.at(19), |e| matches!(e, Effect::OverlayOff { .. })));
+    // A jump into the fade finds it down; one just before puts it up.
+    assert!(spanning(&g.plan, 16, Edge::At).overlays.is_empty());
+    assert_eq!(spanning(&g.plan, 14, Edge::At).overlays.get(&0), Some(&14));
+    assert_eq!(
+        spanning(&g.plan, 15, Edge::Before).overlays.get(&0),
+        Some(&15)
+    );
+
+    // A clip that is all fade out still comes up, and fades over the rest of it.
+    let mut c = overlay(0, "O", 0, 10);
+    c.fade_out_ms = 10;
+    assert_eq!((c.up_ms(), c.fade_out_fit_ms()), (1, 9));
+}
+
+#[test]
 fn one_shots_are_not_replayed_on_a_jump() {
     let mut p = plan(vec![clip("A", 20)]);
     p.events = vec![ev(5, Act::Shot(1)), ev(12, Act::Shot(2))];
