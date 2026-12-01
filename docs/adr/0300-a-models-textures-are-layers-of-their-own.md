@@ -38,7 +38,7 @@ shows them under the model's row, but not its materials or textures.
    such material fails the source with a setting error naming the file.
 2. **The textures are listed.** `source.sizes` and `source.size_changed` list a model's
    materials that have a base-colour texture, in the file's order, each with the
-   texture's size (`SourceSize::textures`, protocol 0.220), at most 256. A material the
+   texture's size (`SourceSize::textures`, protocol 0.222), at most 256. A material the
    file leaves unnamed is listed as `material <n>`, its index in the file, the name
    loading gives it and a texture slot can name it by.
 3. **A texture is a layer.** The Sources panel lists those textures under the model's row,
@@ -68,5 +68,5 @@ shows them under the model's row, but not its materials or textures.
 - **A second read of the file.** A `model_texture` source reads its file again for its
   texture, and holds that texture uncompressed while it runs. The model's own textures
   are unchanged.
-- **Protocol 0.220.** One field is added to `SourceSize` and to `source.size_changed`;
+- **Protocol 0.222.** One field is added to `SourceSize` and to `source.size_changed`;
   older clients ignore it.

@@ -15,6 +15,7 @@ mod collection;
 mod fonts;
 mod frames;
 mod gpu_capture;
+mod ground;
 mod groups3d;
 mod history;
 mod item_actions;

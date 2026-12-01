@@ -77,8 +77,12 @@ covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/events.r
   `connect()` opens a session, and `handles()` counts the handles and sessions that keep
   the engine alive; `rev()`; `set_source_frame` stores the latest RGBA8
   frame of a source; `set_show_scene` marks (or clears) the internal show scene drawn
-  over program (*Snapshots*, The show scene) and saves the collection file at once,
-  since the file keeps the marker though it is no revision (*Collection file*, #1748),
+  over program (*Snapshots*, The show scene) and takes the change in at once (unsaved
+  until a save), since the file keeps the marker though it is no revision (*Collection
+  file*, #1748);
+  `with_recovery_folder` names where unsaved changes are kept, `collection_unsaved`,
+  `save_collection_file` and `discard_unsaved` let a host ask about them before it quits
+  (*Collection file*, ADR-0299),
   and whose items `State::set_show_scene_item_shown`
   shows and hides for the show runner, fading over program on their own (*Calls*);
   `output_stats` reads a running output's pipeline counters
@@ -167,8 +171,8 @@ covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/au
 - **Collection file** (`collection.rs`): loads the collection from the file the host
   names with `with_collection_file` (or creates it, with the four sample labels,
   `Graph::with_sample_labels`, the default recording output and the default microphone
-  and desktop audio sources, `Graph::with_default_audio`, at the same `rev`), and saves it atomically after every
-  change (see *Collection file* in [Design](#design)).
+  and desktop audio sources, `Graph::with_default_audio`, at the same `rev`), keeps each unsaved change in a recovery file, and writes the file
+  atomically only on a save (see *Collection file* in [Design](#design)).
 
 <a id="contents-plugins"></a>
 ## Contents: audio filters and plugins
@@ -945,7 +949,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `src/tests/transitions.rs`, `src/tests/fonts.rs`, `src/tests/cameras.rs`,
   `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`,
   `src/tests/remote_camera.rs`, `src/tests/warm_scenes.rs`,
-  `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/clock.rs`,
+  `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/ground.rs`,
+  `src/tests/clock.rs`,
   `src/tests/value_bindings.rs`, `src/tests/channels.rs`, `src/tests/mute.rs`,
   `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`, `tests/mcp.rs`,
   `tests/scenarios.rs`):
@@ -993,7 +998,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   groups the pass splits, once per scene and as deep, and a Move that changes only the
   camera of a 3D keyframe with a scene filter keeping the scene's chain while the camera
   glides, an item that can't glide going and coming back the same, in
-  `src/tests/groups3d.rs`), the render
+  `src/tests/groups3d.rs`), a ground drawn below the horizon and under a scene's items,
+  and none for an environment light without one (`src/tests/ground.rs`, whose ignored
+  `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), the render
   thread's output size (the primary display's capture filling the canvas with no
   scene, the program fitted from the canvas, a `display` source showing its capture,
   the same for a GPU capture of another size), a mix of another aspect ratio
@@ -1197,15 +1204,18 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `scene.set_camera` would refuse), the
   collection file (`src/tests/collection.rs`: created when missing with the sample
   labels at `rev` 0, batches, an undo
-  and a redo each saved, a saved collection loaded by a new engine with its `rev` and
+  and a redo each saved by `collection.save`, a saved collection loaded by a new engine with its `rev` and
   outputs, a `waveform` drawing another source saved and loaded with the source it
   draws made first, and loaded from a file from before `audio_source` existed
   (`a_source_drawing_a_source_round_trips`), refused files left
-  as they were, a failed save that the next change recovers, concurrent sessions
-  leaving the latest collection and no temporary file, and the show scene marker saved
-  as it is set and loaded by a new engine), projects
+  as they were, a failed save that leaves the changes unsaved for the next one, concurrent sessions
+  leaving the latest collection and no temporary file, and the show scene marker a
+  change to save, loaded by a new engine), projects
   (`src/tests/projects.rs`, ADR-0121: open, new and save as with their keys, assets,
-  undo and recent list, and ADR-0163's move of a default project, which takes its keys,
+  undo and recent list; ADR-0299: edits that wait for a save, the unsaved flag and its
+  event, an open or new refused over unsaved changes unless told, changes kept across a
+  crash and restored until a revert or a quit that drops them, and a save as that takes
+  them along; and ADR-0163's move of a default project, which takes its keys,
   assets and place in the recent list and keeps the old file renamed), `scene.switch` and the program
   scene's rules (in `tests.rs`, the differential script and `studio.rs`), a snapshot
   that follows program, transitions and preview (`src/tests/transitions.rs`: preset
@@ -2590,6 +2600,21 @@ Its view depth, shadow maps and floor reflection leave it out. While a transitio
 `draw_transition_skies` draws each end's sky through that end's camera, the shown
 scene's fading in, and `fill_tracks` puts them under the tracks.
 
+**Grounds.** A 3D scene whose first environment light has a `ground_plane`
+([ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)) has its
+ground drawn each frame by `draw_ground`, right after its sky and through the same
+camera, into a canvas-sized `GpuKey::Ground` layer that `sky_layers` puts over the sky
+layers, so `under_sky` places it under every item. `draw_ground_of` lights it with
+`light_scene`, which draws the scene's shadow maps first if no model has this frame, so
+the models after it read the same maps, and hands the lights back to `Chains`; it passes
+the environment light's sky, its item's opacity, the media time (which only water moves
+by) and whether the light is a backdrop, which the ground hazes into.
+`Chains::grounds_drawn` holds the frame that last drew each scene's ground, which is
+placed only in that frame. During a transition `draw_transition_skies` draws each end's
+ground through its camera too: the one it leaves stays whole under one the shown scene
+has too, and fades out otherwise
+(`a_ground_draws_below_the_horizon_and_under_the_items`, `no_ground_draws_nothing_new`).
+
 **The render snapshot.** `snapshot::plan` copies the program scene, the scene each
 `scene` video mix shows, the scenes they reach, the frames they place and the passes
 that draw them (`schedule`, made once here, once per root scene) into an immutable
@@ -3631,7 +3656,7 @@ there as well (`Objects`, `model_objects`, protocol 0.198): each glTF node's, el
 mesh's, box, which `source.sizes` sends as fractions of the model's whole box, so the
 size and depth beside them scale them, and its named materials' base-colour textures
 with their sizes, which `source.sizes` sends as `textures` (`model_textures`, protocol
-0.220, ADR-0300). The same pass brings the video filters' files
+0.222, ADR-0300). The same pass brings the video filters' files
 up to date (`sync_filter_assets`, protocol 0.205): one `filter.assets_changed` when any
 started or finished loading, failed or is no longer read, and a failed file's load,
 which changes no plan, runs it alone. A
@@ -5448,8 +5473,9 @@ a detach take the camera locks the same way, released before `camera.controls_ch
 After an edit, `Cameras::sync_controls` takes the feed map's mutex, then each feed's
 attachment's in turn, under the collection lock, and the engine emits what it returns
 there, as every edit's events are.
-The collection file's lock comes before the collection lock: a save holds it, takes the
-collection lock only to serialize, and writes with it released. An effect-pack update
+The collection file's lock comes before the collection lock: a save, or a change kept
+in the recovery file, holds it, takes the collection lock only to serialize, and writes
+with it released. An effect-pack update
 that moved filters through their renames (#1353) saves once the collection lock is
 released, while the packs' lock is still held, so the packs' lock comes before the
 file's; a save never takes the packs' lock.
@@ -5522,9 +5548,10 @@ plugin loads, before an event is emitted and before a subscription closes; under
 registry lock, an entry's grant lock is a leaf, which a plugin's session also takes
 alone. The plugin file's lock comes before the registry lock: a save holds it while it
 reads the plugins and writes `plugins.json`, and nothing takes it under the registry
-lock. The collection file's mutex comes before every other engine lock: a save holds it
-while it takes the collection lock to serialize, and `collection.open`, `collection.new`
-and `collection.save_as` hold it for the whole call, the stops of the outputs an open
+lock. The collection file's mutex comes before every other engine lock: a save or a
+change taken in holds it while it takes the collection lock to serialize, and
+`collection.open`, `collection.new`, `collection.revert` and `collection.save_as` hold it
+for the whole call, the stops of the outputs an open
 stops included, which take only the locks `output.stop` takes; the recent list's mutex
 is taken alone or after it, and the stream-key scope's mutex is a leaf, set under the
 collection lock when the file changes and read alone. A plugin's thread holds no engine lock while the plugin runs, so the plugin's
@@ -5715,36 +5742,57 @@ collection's channels, bindings and triggers are followed at once (the `jstream-
 thread starts with it), as an opened one's are. It is
 configured before `connect`, like the other builders.
 
-After each applied batch, undo or redo, `Engine::execute` saves the collection before
-the call returns, so the client whose call it was knows the file holds its `rev`. The save
-takes the collection file's mutex, then the collection lock only long enough to
-serialize the graph, and writes with only the file's mutex held: saves happen one at a
-time, never under the collection lock, and one whose `rev` the file already has (or
-passed, because a later change saved first) writes nothing. The show scene marker
-(ADR-0210) is saved in the file but is no revision, so `Engine::set_show_scene` saves at
-once, whatever `rev` the file holds (`Shared::save_marker`, #1748). The write is atomic: a
+The file is written only when someone saves it
+([ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)):
+`collection.save` (`Engine::save_collection_file`), `collection.save_as`,
+`collection.new`, and the start above that creates a missing file. After each applied
+batch, undo or redo, `Engine::execute` takes the change in (`Engine::autosave`) before the
+call returns: it takes the collection file's mutex, then the collection lock only long
+enough to serialize the graph, and works with only the file's mutex held, so one whose
+`rev` it has already seen does nothing. `CollectionFile::changed` hashes the JSON with its
+top-level `rev` left out (`collection::content`) and compares it with the file's: a
+different collection is *unsaved*, the same one (an undo back to it) saved again. The show
+scene marker (ADR-0210) is in the file but is no revision, so `Engine::set_show_scene`
+takes it in whatever the `rev` (`Shared::save_marker`, #1748). When the unsaved flag
+changes, every client gets `collection.unsaved_changed`, and `collection.info` reports it
+with `recovered`. `Engine::collection_unsaved` answers it for a host.
+
+**Recovery file.** With a folder named (`Engine::with_recovery_folder`, before
+`with_collection_file`), an unsaved collection is also written to
+`<folder>/<key scope>.json`, the scope being the project path's hash
+(`collection::recovery_path`), once per different content; a save, a revert, a change
+back to the saved collection or `Engine::discard_unsaved` (a host's quit without saving)
+removes it. Loading a project (`CollectionFile::open` at start, `CollectionFile::load` for
+`collection.open`) reads its recovery file too and, when it loads and differs from the
+file, uses it as the collection, unsaved and *recovered*, at the later of the two `rev`s;
+one that doesn't load is logged and left, and one equal to the file is removed. A failed
+write of the recovery file is logged at `error` and leaves the call's result as it is.
+
+Every write is atomic: a
 temporary `.<name>.<pid>.tmp` beside the file, flushed to disk, renamed over it, and on
 Unix the directory flushed too. The temporary file is user-only (mode `0600` on Unix, a
 protected DACL for SYSTEM and the user on Windows, which the rename keeps), so a file
 that only inherited its folder's ACL is replaced by a private one at the first save; it
-is not checked on load. A failed save is logged at
-`error` with the path and `rev`, removes the temporary file, and leaves the call's
-result as it is: the change stays applied and the next change saves again. Undo
+is not checked on load. A failed `collection.save` is `action_failed` with the path and
+the OS error, removes the temporary file, and leaves the changes unsaved. Undo
 history, idempotency keys and the program and preview scenes are not saved (see *Program scene*).
 
 `jstream-daemon`'s `--collection` option turns this on
 ([jstream-daemon › Design](../../apps/jstream-daemon/README.md#design)).
 
 **Projects** ([ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md),
-`projects.rs`). With a collection file named, `collection.open`, `collection.new` and
-`collection.save_as` switch the file the engine saves to, and `collection.info` reports
-it; without one they answer `unsupported`. Each holds the collection file's mutex for the
-whole call. An open reads and loads the file into a graph with the engine's kinds and a
-new loads an empty one with the sample labels, the default `recording` output and the
-default microphone and desktop audio sources (ADR-0276). Then the open file is saved, and a save
-that fails refuses the call. Then the new collection is written to its path before
-anything stops (a new one with `CollectionFile::create_new`, which never replaces a file),
-so a file that can't be read, loaded or written leaves everything as it was. Then pending
+`projects.rs`). With a collection file named, `collection.open`, `collection.new`,
+`collection.revert` (the open file again) and `collection.save_as` switch the open
+project, and `collection.info` reports it; without one they answer `unsupported`. Each
+holds the collection file's mutex for the whole call. An open, a new or a revert is
+refused while the project is unsaved, unless `discard_unsaved` (always, for a revert)
+drops the changes. An open reads and loads the file into a graph with the engine's kinds,
+restoring its recovery file unless it is the project already open; a revert never
+restores one. A new loads an empty one with the sample labels, the default `recording`
+output and the default microphone and desktop audio sources (ADR-0276), and writes it to
+its path before anything stops (`CollectionFile::create_new`, which never replaces a
+file). An open writes nothing, so a file that can't be read, loaded or written leaves
+everything as it was. Then pending
 stale stream keys are removed under the old scope, every running output stops through `output.stop` (with its events and audit
 entry), and, under the collection lock, `replace_collection` swaps the graph: `rev` one
 past the old one unless the file's is later, open gestures cancelled, timelines stopped,
@@ -5755,7 +5803,9 @@ file a new made. A save as refuses a path where anything is, copies each output'
 key to the new path's scope, rewrites asset references for the new folder
 (`move_collection_assets`), and makes the file with `create_new` under the collection
 lock, so no batch lands between the copy and the switch; a rewrite is a new `rev` and
-clears undo, and a save as that fails removes the copied keys. Each ends with `collection.file_changed`
+clears undo, and a save as that fails removes the copied keys. The new file holds the
+unsaved changes, so the old project's recovery file is removed, as it is after a
+switch. Each ends with `collection.file_changed`
 and puts the file first in the recent list (`with_recent_collections`, at most ten, kept
 in a JSON file the host names; `recent_collections` reads it for a host's startup).
 

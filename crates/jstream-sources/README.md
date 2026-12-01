@@ -591,7 +591,14 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `sky_picture_deg` wide (1 to 120, default 30) times its item's width over the canvas's,
   and lighting the scene by
   `sky_picture_light` (0 to 8, default 1)
-  ([ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)). Its frame is one transparent pixel: it
+  ([ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)).
+  `ground_surface` (`none`, the default, `grass`, `sand`, `water`, `rock`, `snow`,
+  `studio` or `grid`) lays a ground under a 3D scene at `ground_height_px` (±1,000,000,
+  default 1080), its pattern `ground_scale_px` big (10 to 100,000, default 300), tinted by
+  `ground_tint` (default white) and fading out by `ground_fade_px` (1000 to 10,000,000,
+  default 60,000), carried as `ShownEnvironment::ground_plane`, a `ShownGround` with its
+  `GroundSurface` ([ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md);
+  settings saved without them read as none). Its frame is one transparent pixel: it
   draws nothing, and `Source::light` hands the engine its settings, which the item that
   places it gives a position, an aim and a strength (`jstream-core`'s README).
 - `reflection_probe`

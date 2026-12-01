@@ -427,8 +427,8 @@ pub enum Query {
     /// whose platform downloads no codec, or that has no codec backend, lists none.
     #[serde(rename = "codec.downloads")]
     CodecDownloads,
-    /// Reads which project (collection file) the engine saves to, and the projects
-    /// opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails
+    /// Reads which project (collection file) is open, whether it has unsaved changes
+    /// (0.220, ADR-0299), and the projects opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails
     /// with `unsupported` when the host named no collection file.
     #[serde(rename = "collection.info")]
     CollectionInfo,
@@ -1099,6 +1099,15 @@ pub enum QueryResult {
         /// `path` among them. A file may have moved or gone since.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         recent: Vec<String>,
+        /// Whether the collection differs from the file at `path`, which keeps what was
+        /// last saved (0.220, ADR-0299). Omitted when it doesn't.
+        #[serde(default, skip_serializing_if = "is_false")]
+        unsaved: bool,
+        /// Whether those unsaved changes were restored when the project opened, from a
+        /// run that ended without saving them, and nothing has changed since (0.220).
+        /// Omitted when not.
+        #[serde(default, skip_serializing_if = "is_false")]
+        recovered: bool,
     },
     /// The result of `plugin.list` (0.58). Installed plugins are not collection state, so
     /// it carries no `rev`.
@@ -1363,7 +1372,7 @@ pub struct SourceSize {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ModelObject>,
     /// The base-colour textures of a 3D model's named materials, in the order its file
-    /// lists the materials (since 0.220, ADR-0300): each picture a texture slot can
+    /// lists the materials (since 0.222, ADR-0300): each picture a texture slot can
     /// replace, which a `model_texture` source shows on its own. At most 256. Omitted for
     /// every other source, a model with none, and while `size` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1426,7 +1435,7 @@ pub struct ModelObject {
 }
 
 /// The base-colour texture of one named material of a 3D model, in a [`SourceSize`]
-/// (since 0.220, ADR-0300).
+/// (since 0.222, ADR-0300).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MaterialTexture {
     /// The material's name in the model's file: what a texture slot's `on` names.
