@@ -221,11 +221,11 @@ test('an encoder profile and a vertical video mix are made, used and kept', asyn
   await form.getByLabel('Video codec').selectOption({ label: 'AV1' });
   await form.getByLabel('Rate control').selectOption('vbr');
   await form.getByLabel('Bit rate', { exact: true }).fill('6000');
-  await form.getByLabel('Peak bit rate').fill('5000');
+  await form.getByLabel('Peak bit rate', { exact: true }).fill('5000');
   await form.getByRole('button', { name: 'Save' }).click();
   // The form names the field the engine would refuse, and stays open.
   await expect(form.getByRole('alert')).toContainText('Peak bit rate');
-  await form.getByLabel('Peak bit rate').fill('9000');
+  await form.getByLabel('Peak bit rate', { exact: true }).fill('9000');
   await form.getByRole('button', { name: 'Save' }).click();
   // Saved, the editor moves to the new profile, which the list shows in a few words and
   // the editor in full.

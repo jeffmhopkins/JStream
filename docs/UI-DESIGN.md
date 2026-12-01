@@ -231,8 +231,8 @@ The property grid, as OBS's Properties lay a source's settings out:
 
 - In a dialog, labels sit in a 120 px column on the left, top-aligned with the first line
   of their control, in 12 px `--muted`.
-- Controls are at most 360 px wide. A number field is 88 px with its unit inside its
-  box; a slider fills the row with a 64 px number after it.
+- Controls are at most 360 px wide. A number field is 132 px with its unit and its − and
+  + inside its box; a slider fills the row with a 112 px number after it.
 - A setting's reset (↺) sits in a 20 px column of its own and shows only once the value
   differs from its default, so the right edges line up.
 - A setting a controller can drive (live, a number with both ends or a switch) has a
@@ -261,14 +261,16 @@ The property grid, as OBS's Properties lay a source's settings out:
 - Related rows are grouped under [eyebrow](#type) headings.
 - A panel's rows follow the same rule in less room: the Inspector's labels sit in an
   88 px column, its controls 28 px tall.
-- A number field has no − and + steppers: the number and its unit share one box, and a
-  drag across it, the arrow keys or typing change it. In a row of fields under one label
-  (Position's X and Y), each field's short caption sits inside its box before the
-  number, and a drag on the caption scrubs too. A pair leaves a 20 px gap between its
-  fields, where Size's link sits, so every pair lines up. Only the mixer's gain fields
-  keep steppers, for a single step without the keyboard. Every numeric input, in a
-  panel, a dialog or a kind's settings form, is this field, never a browser number
-  input (#1734).
+- A number field is one box: − on its left, then the number and its unit, then + on its
+  right. A drag across the number, the arrow keys, typing or a press on − or + change it,
+  so a single step needs no keyboard. In a row of fields under one label (Position's X
+  and Y), each field's short caption sits just before its box, and a drag on the caption
+  scrubs too. A pair leaves a 20 px gap between its fields, where Size's link sits, so
+  every pair lines up; in an Inspector narrower than 440 px the row's label sits above
+  its pair, so each field keeps room for a four-digit number. Every numeric input, in a panel, Settings, a dialog, a trigger
+  form or a kind's settings form, is this field, never a browser number input (#1734);
+  a slider keeps one beside it. A choice among a few fixed values (a frame rate divisor,
+  the UI scale's steps) stays a select or a stepped control of its own.
 
 <a id="copy"></a>
 ## Copy

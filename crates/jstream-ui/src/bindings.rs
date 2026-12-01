@@ -974,6 +974,18 @@ pub fn data_mod(form: &DataForm) -> Option<u8> {
     (n < crate::panels::data_read::MOD_SLOTS).then_some(n + 1)
 }
 
+/// Sets when the data trigger in `form` fires. A level (Rises to, Falls below) is a
+/// number field, so a value that isn't a finite number, such as Equals' text or a
+/// preset's empty value, becomes 0: what the field shows is what goes out.
+pub fn fires_when(form: &mut DataForm, on: String) {
+    let level = matches!(on.as_str(), "rises" | "falls");
+    let finite = form.value.trim().parse::<f32>().is_ok_and(f32::is_finite);
+    if level && !finite {
+        form.value = "0".into();
+    }
+    form.on = on;
+}
+
 /// The live-data trigger a person filled in, from `input` (blank for any sender), or why
 /// it isn't one, as the engine would say it.
 pub fn data_trigger(input: &str, form: &DataForm) -> Result<Trigger, String> {
@@ -1052,6 +1064,24 @@ mod tests {
         assert_eq!(
             data_trigger("", &mod_form),
             Err("The level must be a number.".into())
+        );
+        // A level takes a number: switching to one from text or nothing starts it at 0,
+        // and a number already there stays.
+        let mut level = DataPreset::Custom.fill();
+        level.key = "transport".into();
+        fires_when(&mut level, "rises".into());
+        assert_eq!(level.value, "0");
+        assert!(data_trigger("", &level).is_ok());
+        level.value = "half".into();
+        fires_when(&mut level, "falls".into());
+        assert_eq!(level.value, "0");
+        level.value = "0.25".into();
+        fires_when(&mut level, "rises".into());
+        assert_eq!(level.value, "0.25");
+        fires_when(&mut level, "equals".into());
+        assert_eq!(
+            (level.on.as_str(), level.value.as_str()),
+            ("equals", "0.25")
         );
         let mut custom = DataPreset::Custom.fill();
         assert!(data_trigger("", &custom).is_err(), "a key is needed");

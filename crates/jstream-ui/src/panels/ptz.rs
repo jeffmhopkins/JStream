@@ -831,7 +831,7 @@ pub fn Ptz() -> impl IntoView {
                         </div>
                     }
                 })}
-                <label class="ptz-lens-row ptz-speed">
+                <div class="ptz-lens-row ptz-speed">
                     <span class="ptz-lens-label">"Speed"</span>
                     <input
                         type="range"
@@ -845,8 +845,20 @@ pub fn Ptz() -> impl IntoView {
                             }
                         }
                     />
-                    <span class="ptz-speed-value">{move || speed.get().to_string()}</span>
-                </label>
+                    <crate::panels::number::NumberField
+                        named=Signal::stored("Speed".to_owned())
+                        value=Signal::derive(move || Some(f64::from(speed.get())))
+                        step=1.0
+                        decimals=0
+                        min=1.0
+                        max=f64::from(MAX_PTZ_PAN_SPEED)
+                        send=move |v| {
+                            speed.set(v as u8);
+                            true
+                        }
+                        live=crate::panels::number::into_draft(move |v| speed.set(v as u8))
+                    />
+                </div>
             </div>
         }
     };

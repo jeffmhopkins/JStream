@@ -18,6 +18,7 @@
 
 use crate::app::SessionContext;
 use crate::dialog::Info;
+use crate::panels::number::NumberField;
 use jstream_control::Control;
 use jstream_protocol::{
     Action, Call, CallResult, MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE,
@@ -365,13 +366,12 @@ fn antialiasing_label(samples: u32) -> String {
     }
 }
 
-/// A percentage typed into one of the page's model resolution fields, held to
-/// [`MODEL_RESOLUTION_RANGE`], or `None` for text that is no whole number.
-fn typed_percent(text: &str) -> Option<u32> {
-    let typed = text.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+/// A percentage from one of the page's model resolution fields, rounded and held to
+/// [`MODEL_RESOLUTION_RANGE`].
+fn percent(value: f64) -> u32 {
     let low = f64::from(*MODEL_RESOLUTION_RANGE.start());
     let high = f64::from(*MODEL_RESOLUTION_RANGE.end());
-    Some(typed.round().clamp(low, high) as u32)
+    value.round().clamp(low, high) as u32
 }
 
 /// What the steps option reads.
@@ -804,23 +804,22 @@ pub fn RenderingSettings() -> impl IntoView {
                                 <option value="fixed">"Fixed"</option>
                             </select>
                             <Show when=move || features.get().is_some_and(|now| now.model_resolution != 0)>
-                                <label class="action-amount">
-                                    <input
-                                        type="number"
+                                <span class="action-amount">
+                                    <NumberField
                                         id="setting-rendering-model-resolution-percent"
-                                        aria-label="Fixed 3D model resolution, in percent"
-                                        min=MODEL_RESOLUTION_RANGE.start().to_string()
-                                        max=MODEL_RESOLUTION_RANGE.end().to_string()
-                                        step="1"
-                                        prop:value=move || features.get().map(|now| now.model_resolution.to_string()).unwrap_or_default()
-                                        on:change=move |event| {
-                                            if let Some(chosen) = typed_percent(&event_target_value(&event)) {
-                                                models(chosen);
-                                            }
+                                        named=Signal::stored("Fixed 3D model resolution, in percent".to_owned())
+                                        unit="%"
+                                        value=Signal::derive(move || features.get().map(|now| f64::from(now.model_resolution)))
+                                        step=1.0
+                                        decimals=0
+                                        min=f64::from(*MODEL_RESOLUTION_RANGE.start())
+                                        max=f64::from(*MODEL_RESOLUTION_RANGE.end())
+                                        send=move |v| {
+                                            models(percent(v));
+                                            true
                                         }
                                     />
-                                    " %"
-                                </label>
+                                </span>
                             </Show>
                             <p class="help">"Fewer pixels draw faster and look softer."</p>
                         </div>
@@ -831,24 +830,25 @@ pub fn RenderingSettings() -> impl IntoView {
                             <Info text="The smallest size Automatic may draw 3D models at while the GPU can't keep up, from 50 (no limit) to 100 (always whole). A percentage between two of Automatic's sizes is its last step down. A fixed resolution is drawn as set." />
                         </label>
                         <div class="prop-control">
-                            <label class="action-amount">
-                                <input
-                                    type="number"
+                            <span class="action-amount">
+                                // Locked while a fixed resolution is set: Automatic's floor
+                                // doesn't apply then.
+                                <NumberField
                                     id="setting-rendering-min-model-resolution"
-                                    aria-label="Lowest automatic resolution, in percent"
-                                    min=MODEL_RESOLUTION_RANGE.start().to_string()
-                                    max=MODEL_RESOLUTION_RANGE.end().to_string()
-                                    step="1"
-                                    prop:disabled=move || features.get().is_some_and(|now| now.model_resolution != 0)
-                                    prop:value=move || features.get().map(|now| now.min_model_resolution.to_string()).unwrap_or_default()
-                                    on:change=move |event| {
-                                        if let Some(chosen) = typed_percent(&event_target_value(&event)) {
-                                            floor(chosen);
-                                        }
+                                    named=Signal::stored("Lowest automatic resolution, in percent".to_owned())
+                                    unit="%"
+                                    value=Signal::derive(move || features.get().map(|now| f64::from(now.min_model_resolution)))
+                                    locked=Signal::derive(move || features.get().is_some_and(|now| now.model_resolution != 0))
+                                    step=1.0
+                                    decimals=0
+                                    min=f64::from(*MODEL_RESOLUTION_RANGE.start())
+                                    max=f64::from(*MODEL_RESOLUTION_RANGE.end())
+                                    send=move |v| {
+                                        floor(percent(v));
+                                        true
                                     }
                                 />
-                                " %"
-                            </label>
+                            </span>
                             <p class="help">"Automatic never goes below this."</p>
                         </div>
                     </div>
@@ -1066,13 +1066,11 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_percentage_is_held_to_the_range() {
-        assert_eq!(super::typed_percent("90"), Some(90));
-        assert_eq!(super::typed_percent(" 87.6 "), Some(88));
-        assert_eq!(super::typed_percent("20"), Some(50));
-        assert_eq!(super::typed_percent("140"), Some(100));
-        assert_eq!(super::typed_percent("abc"), None);
-        assert_eq!(super::typed_percent(""), None);
+    fn a_percentage_is_held_to_the_range() {
+        assert_eq!(super::percent(90.0), 90);
+        assert_eq!(super::percent(87.6), 88);
+        assert_eq!(super::percent(20.0), 50);
+        assert_eq!(super::percent(140.0), 100);
     }
 
     /// The 3D model limits read as the engine's defaults, each one is set to any of its
