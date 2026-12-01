@@ -335,7 +335,10 @@ Contents ([Design](#design) explains the choices):
   dialogs' restore (`window_restore`, `restore_patch`) tested natively), the
   custom shader editor (`custom_shader.rs`: `ShaderEditor`, with the template, the
   `// @name` and `// @param` lines, the `effect.toml` they make (a source's too), the pack it opens,
-  the line an error names and the WGSL colouring (`highlight`) tested natively), the number
+  the line an error names and the WGSL colouring (`highlight`) tested natively), its
+  shader library (`shader_library.rs`: `LibraryPanel`, the built-in `ENTRIES` and their
+  categories, the person's own `library-*` packs and the `HearsPicker` of an audio shader,
+  tested natively), the number
   field the panels share (`number.rs`: `NumberField`, with − and + on either side of its
   number, which can sit inline with a short caption before its box,
   and `AxisRow`, a row of such fields under one label, as the Inspector's Position, Size
@@ -2547,7 +2550,9 @@ trunk needs the `wasm-bindgen` CLI at the version `Cargo.lock` resolves for
 `wasm-bindgen`. It uses one found on `PATH`, and otherwise downloads it; a release build
 also downloads `wasm-opt`. `dist/` holds `index.html`, the JavaScript glue, the `.wasm`
 and the stylesheet, with content hashes in their names, `fonts/`, copied as it is
-(`copy-dir` in `index.html`, so the fonts and `OFL.txt` keep their names), and
+(`copy-dir` in `index.html`, so the fonts and `OFL.txt` keep their names),
+`shader-previews/`, the shader library's pictures (`shaders/shader-previews`, also
+`copy-dir`), and
 `icon.png`, the desktop app's `apps/jstream-desktop/icons/icon.png` (`copy-file`), so
 the app has one icon: replacing that file changes the UI's mark, favicon and About
 dialog too. It is not

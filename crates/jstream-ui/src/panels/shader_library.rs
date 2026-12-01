@@ -22,7 +22,7 @@
 //! source already has is written again, so the canvas shows it a moment later, and the
 //! filter's or source's settings keep their values wherever a setting keeps its ID.
 //!
-//! Docs: docs/UI-FEATURES.md#filters, docs/adr/0302-a-shader-library.md
+//! Docs: docs/UI-FEATURES.md#filters, docs/adr/0302-a-shader-library-in-the-shader-editor.md
 
 use crate::app::SessionContext;
 use crate::panels::custom_shader::{self, Mode};
@@ -735,14 +735,14 @@ pub fn LibraryPanel(
                             view! {
                                 <span class="shader-lib-delete">
                                     <span>"Delete it? Anything added from it in Add filter or Add source stops drawing."</span>
-                                    <button type="button" class="danger" on:click=move |_| delete_user(p.clone())>"Delete"</button>
-                                    <button type="button" class="secondary" on:click=move |_| deleting.set(None)>"Keep"</button>
+                                    <button type="button" class="danger sm" on:click=move |_| delete_user(p.clone())>"Delete"</button>
+                                    <button type="button" class="secondary sm" on:click=move |_| deleting.set(None)>"Keep"</button>
                                 </span>
                             }.into_any()
                         } else {
                             let p = p3.clone();
                             view! {
-                                <button type="button" class="secondary shader-lib-remove" on:click=move |_| deleting.set(Some(p.clone()))>
+                                <button type="button" class="danger secondary sm shader-lib-remove" on:click=move |_| deleting.set(Some(p.clone()))>
                                     "Delete…"
                                 </button>
                             }.into_any()

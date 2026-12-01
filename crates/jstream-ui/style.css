@@ -2499,14 +2499,14 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .shader-lib-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; height: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken, rgba(0, 0, 0, 0.25)); color: var(--text); text-align: left; }
 .shader-lib-card:hover:not(:disabled) { border-color: var(--border); background: var(--menu-hover); }
 .shader-lib-card.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.shader-lib-preview { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; object-fit: cover; background: repeating-conic-gradient(#3a3a3a 0 25%, #2a2a2a 0 50%) 0 0 / 12px 12px; }
+.shader-lib-preview { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; object-fit: cover; background: var(--menu); }
 .shader-lib-initial { display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 600; color: var(--muted); background: var(--menu); }
 .shader-lib-name { font-size: 12px; font-weight: 600; }
 .shader-lib-about { font-size: 11px; line-height: 15px; color: var(--muted); }
 .shader-lib-badges { display: flex; flex-wrap: wrap; gap: 4px; }
 .shader-lib-badges .chip { padding: 0 6px; font-size: 10px; line-height: 16px; }
 .shader-lib-user { display: flex; flex-direction: column; gap: 4px; }
-.shader-lib-remove { align-self: flex-start; font-size: 11px; }
+.shader-lib-remove { align-self: flex-start; }
 .shader-lib-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
 .shader-lib-empty { grid-column: 1 / -1; padding: 24px 8px; color: var(--muted); font-size: 12px; text-align: center; }
 .shader-lib-hint { margin-right: auto; align-self: center; font-size: 12px; color: var(--muted); }
