@@ -1,8 +1,8 @@
 // Shared by every pass of a shader source (ADR-0093): a fullscreen triangle, the
-// source's `sys` uniform, two samplers, and colour and noise helpers (`colour.wgsl` and
-// `noise.wgsl`, which the host appends to this file). A pack's generated header comes
-// next: its `Params` as `p` at binding 3, and one texture per name the pass reads, from
-// binding 4 up, each with functions of its name. The pass's own file defines
+// source's `sys` uniform, two samplers, and colour, noise and sky helpers (`colour.wgsl`,
+// `noise.wgsl` and `sky.wgsl`, which the host appends to this file). A pack's generated
+// header comes next: its `Params` as `p` at binding 3, and one texture per name the pass
+// reads, from binding 4 up, each with functions of its name. The pass's own file defines
 // `@fragment fn fs(in: VsOut) -> @location(0) vec4<f32>` and returns premultiplied
 // linear colour.
 

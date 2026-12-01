@@ -137,7 +137,9 @@ pub const SOURCE_TEMPLATE: &str = r#"// @name Shader source
 // last shown, sys.clock the media clock's, sys.frame the frames since, and in.uv this
 // pixel, (0, 0) top left. The song, from a DAW's clock over JTunnel or a MIDI clock:
 // sys.beat (quarter notes), sys.beat_phase and sys.bar_phase (0 to 1), sys.bar,
-// sys.bpm and sys.playing (1 or 0). Return premultiplied linear light.
+// sys.bpm and sys.playing (1 or 0). Return premultiplied linear light. For a 3D scene's
+// sky, size it 2:1 and draw what sky_dir(in.uv) looks toward (y up, -z ahead); then
+// pick it as an environment light's Image.
 //
 // @param speed float 0..4 = 1 "Speed"
 // @param color_a color = #1b3a8cff "Colour A"

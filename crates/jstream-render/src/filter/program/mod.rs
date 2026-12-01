@@ -23,13 +23,15 @@ use crate::filter::pass::{Ctx, ShaderRef};
 use crate::image::{self, Image};
 
 /// The WGSL every shader-source pass starts with: the vertex stage, `sys`, the samplers,
-/// and the colour and noise helpers. Shader-source packs validate against it.
+/// and the colour, noise and sky helpers. Shader-source packs validate against it.
 pub const PROGRAM_PRELUDE: &str = concat!(
     include_str!("prelude.wgsl"),
     "\n",
     include_str!("../colour.wgsl"),
     "\n",
-    include_str!("noise.wgsl")
+    include_str!("noise.wgsl"),
+    "\n",
+    include_str!("sky.wgsl")
 );
 
 /// The most passes a program has.

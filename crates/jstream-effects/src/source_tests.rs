@@ -211,6 +211,11 @@ fn manifest_rules_for_sources_name_the_field() {
             "the shader prelude defines",
         ),
         (
+            "sky-helper-name",
+            MANIFEST.replace("images = { tint", "images = { sky_dir"),
+            "the shader prelude defines",
+        ),
+        (
             "helper-name",
             MANIFEST.replace("images = { tint", "images = { trail_wrap"),
             "a helper the name `trail` defines",
@@ -477,7 +482,9 @@ const EDITOR_SHADER: &str = r##"// @feedback
 //
 // Built in: sys.size is the picture's size in pixels, sys.time the seconds since it was
 // last shown, sys.clock the media clock's, sys.frame the frames since, and in.uv this
-// pixel, (0, 0) top left. Return premultiplied linear light.
+// pixel, (0, 0) top left. Return premultiplied linear light. For a 3D scene's sky, size
+// it 2:1 and draw what sky_dir(in.uv) looks toward (y up, -z ahead); then pick it as an
+// environment light's Image.
 //
 // @param speed float 0..4 = 1 "Speed"
 // @param color_a color = #1b3a8cff "Colour A"
