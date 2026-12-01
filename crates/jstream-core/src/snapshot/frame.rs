@@ -5,6 +5,10 @@
 //! floor mirror, its surface buffer and its probe faces. Each is worked out the first
 //! time it is asked for, so what is drawn first still draws first, and kept until
 //! [`SceneFrame::clear`] as [`super::compose_metered`] starts the next composition.
+//!
+//! Every key is an address into the shot being composed, or into the uploads and
+//! placements it reads, so a value holds only between [`SceneFrame::clear`] and the end of
+//! that composition: a caller outside [`super::compose_metered`] clears it first.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -120,6 +124,13 @@ impl SceneFrame {
         self.poses.clear();
         self.posed.clear();
         self.environments.clear();
+    }
+
+    /// Forgets which models were posed this composition, so each is posed again when
+    /// next drawn: an upload replaced mid-composition may sit where a posed one did
+    /// ([`crate::chain::Chains::upload_model`]).
+    pub(crate) fn forget_posed(&mut self) {
+        self.posed.clear();
     }
 
     /// The sky kept for the environment light placed at `key.0`, at `key.1`.

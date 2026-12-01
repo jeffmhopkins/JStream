@@ -3080,8 +3080,10 @@ view), an environment light's sky without its picture (`environment_at`), and wh
 rigged models were posed on the GPU (`pose`). The scene pass, its models, its view depth,
 its shadow maps, its floor mirror, its surface buffer and its probe faces read them in
 place of working them out again; each is worked out the first time it is asked for, so
-what draws first still draws first (`a_floor_mirrors_shared_models_in_one_pass` counts
-four layer poses worked out for fifteen asked).
+what draws first still draws first (`a_floor_mirrors_shared_models_in_one_pass` checks
+that at most four layer poses are worked out, fewer than are asked for). A model upload
+replaced mid-composition forgets which models were posed, so the new upload is posed
+again rather than drawn at rest.
 
 An item's effects (ADR-0065 §5, in v1 under
 [ADR-0068](../../docs/adr/0068-item-effects-in-v1.md)) run over its box, once per frame,
