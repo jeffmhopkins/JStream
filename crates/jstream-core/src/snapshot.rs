@@ -8271,12 +8271,24 @@ fn run_chains(
                     }
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
-                        (Some(mirror), Some(camera)) => draw_reflection(
+                        // The ground mirrored the scene in this plane this frame
+                        // (ADR-0312): the same picture, at whatever size it drew it.
+                        (Some((floor, _)), Some(_))
+                            if chains.ground_mirrors.get(&pass.scene)
+                                == Some(&(cache.frame(), floor)) =>
+                        {
+                            Some((
+                                GpuKey::Reflection(pass.scene.clone()),
+                                GpuKey::ReflectionDepth(pass.scene.clone()),
+                                floor,
+                            ))
+                        }
+                        (Some((floor, divisor)), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
                             (shot, at),
                             pass,
-                            (mirror, camera),
+                            ((floor, divisor, true), camera),
                             &lights,
                             (live, captures),
                         )
@@ -9976,8 +9988,10 @@ fn pass_models<'s>(
 /// [`GpuKey::ReflectionDepth`]: its cards with their cameras mirrored, and each model it
 /// shows drawn again through the mirrored camera into its [`GpuKey::ReflectedModel`],
 /// lit as it is but unshadowed, in place of its layer. An item without a camera isn't in
-/// the scene's space and isn't mirrored. Returns the two keys and the floor, or `None`
-/// for a camera that can't be mirrored or seen.
+/// the scene's space and isn't mirrored. A mirror read `blurred` (a filter's, faded and
+/// blurred) has its models drawn single-sampled; a sharp one (a glossy ground's) with the
+/// frame's anti-aliasing. Returns the two keys and the floor, or `None` for a camera that
+/// can't be mirrored or seen.
 ///
 /// # Errors
 /// What the compositor reports for making or drawing into the layers.
@@ -9986,7 +10000,7 @@ fn draw_reflection(
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
     (shot, at): (&Shot, MediaTime),
     pass: &Pass,
-    ((floor, divisor), camera): ((f32, u32), SceneCamera),
+    ((floor, divisor, blurred), camera): ((f32, u32, bool), SceneCamera),
     lights: &[jstream_render::SceneLight],
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
@@ -10001,12 +10015,15 @@ fn draw_reflection(
     if !floor_in_view(&view, floor, (shot.canvas.width, shot.canvas.height)) {
         return Ok(None);
     }
-    // The mirror is read faded and blurred: its models are drawn single-sampled and not
+    // A mirror read faded and blurred has its models drawn single-sampled and not
     // smoothed after, as a probe's faces are (ADR-0310), and the frame's are again after.
+    // A sharp one keeps the frame's.
     let samples = compositor.model_antialiasing();
     let post = compositor.model_post_antialiasing();
-    compositor.set_model_antialiasing(1);
-    compositor.set_model_post_antialiasing(jstream_render::PostAntialiasing::Off);
+    if blurred {
+        compositor.set_model_antialiasing(1);
+        compositor.set_model_post_antialiasing(jstream_render::PostAntialiasing::Off);
+    }
     let drawn = draw_reflection_models(
         compositor,
         (cache, chains),
@@ -10051,8 +10068,9 @@ fn floor_in_view(view: &jstream_protocol::CameraView, floor: f32, size: (u32, u3
 
 /// [`draw_reflection`] past its checks, with the models' anti-aliasing set for the
 /// mirror. Every draw of the mirror belongs in here: [`draw_reflection`] sets one sample
-/// and no post-process anti-aliasing around this call only (ADR-0310 decision 1), so a
-/// mirror draw made outside it would take the frame's settings.
+/// and no post-process anti-aliasing around this call only for a blurred mirror
+/// (ADR-0310 decision 1), so a mirror draw made outside it would take the frame's
+/// settings.
 fn draw_reflection_models(
     compositor: &mut Compositor,
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
@@ -10976,7 +10994,9 @@ fn draw_ground(
 /// Draws scene `scene`'s ground at `at` through `camera` into its [`GpuKey::Ground`]
 /// layer, at its environment light item's opacity times `fade`, lit by the scene's
 /// lights and their shadow maps, which it draws if no model has this frame, and records
-/// that it drew it this frame; nothing for a scene without a ground or a camera.
+/// that it drew it this frame; nothing for a scene without a ground or a camera. A
+/// glossy ground that mirrors the scene first draws the scene's pass mirrored in its
+/// plane (ADR-0312), as [`draw_reflection`] does for `floor_reflection`.
 ///
 /// # Errors
 /// What the compositor reports for the layer or the draw.
@@ -11005,9 +11025,36 @@ fn draw_ground_of(
         (view.as_ref(), true),
         (live, captures),
     );
+    let surface = ground_surface(plane.surface);
+    let mirrors = surface.mirrors() && plane.reflection > 0.0;
+    let mirrored = match scene_pass(shot, scene).filter(|_| mirrors) {
+        Some(pass) => draw_reflection(
+            compositor,
+            (&mut *cache, &*chains),
+            (shot, at),
+            pass,
+            ((plane.height_px, 1, false), camera),
+            &lights,
+            (live, captures),
+        )
+        .unwrap_or_else(|error| {
+            tracing::debug!(%scene, %error, "the ground's mirror not drawn this frame");
+            None
+        }),
+        None => None,
+    };
+    if mirrored.is_some() {
+        chains
+            .ground_mirrors
+            .insert(scene.clone(), (cache.frame(), plane.height_px));
+    }
     let drawn = {
         let cache = &*cache;
         let shadows = shadow_maps(cache, chains, scene);
+        let mirror = mirrored
+            .as_ref()
+            .and_then(|(image, _, _)| cache.get(image))
+            .map(|image| (image, plane.reflection));
         let (environment, _, opacity) =
             environment_at((shot, cache), (placed, light, sky), at, live);
         let [r, g, b] = plane.tint;
@@ -11015,7 +11062,7 @@ fn draw_ground_of(
             Some(target) => compositor
                 .draw_ground(
                     &jstream_render::GroundDraw {
-                        surface: ground_surface(plane.surface),
+                        surface,
                         height_px: plane.height_px,
                         scale_px: plane.scale_px,
                         fade_px: plane.fade_px,
@@ -11027,6 +11074,7 @@ fn draw_ground_of(
                         lights: &lights,
                         shadows: &shadows,
                         environment: Some(environment),
+                        mirror,
                     },
                     target,
                 )

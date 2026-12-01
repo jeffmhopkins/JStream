@@ -2614,7 +2614,14 @@ layers, so `under_sky` places it under every item. `draw_ground_of` lights it wi
 `light_scene`, which draws the scene's shadow maps first if no model has this frame, so
 the models after it read the same maps, and hands the lights back to `Chains`; it passes
 the environment light's sky, its item's opacity, the media time (which only water moves
-by) and whether the light is a backdrop, which the ground hazes into.
+by) and whether the light is a backdrop, which the ground hazes into. A ground whose
+surface mirrors (water, studio, grid) with a `reflection` above 0
+([ADR-0312](../../docs/adr/0312-a-glossy-ground-mirrors-the-scene.md)) first has its scene's
+pass drawn mirrored in its plane by `draw_reflection`, the `floor_reflection` drawing, into
+the scene's `GpuKey::Reflection` at the canvas size and with the frame's anti-aliasing,
+and reads it; `Chains::ground_mirrors` records the frame
+and plane, so a `floor_reflection` mirroring in the same plane that frame reuses it rather
+than drawing it again (`a_glossy_ground_mirrors_the_items_above_it`).
 `Chains::grounds_drawn` holds the frame that last drew each scene's ground, which is
 placed only in that frame. During a transition `draw_transition_skies` draws each end's
 ground through its camera too: the one it leaves stays whole under one the shown scene
@@ -3066,9 +3073,11 @@ on; the sharing models cost none. `drew_depth` hands
 both and the floor to the filter in `ViewDepth::reflection`
 (`a_floor_reflection_gets_its_scene_mirrored_in_its_floor`,
 `a_floor_card_reflects_what_stands_on_it`).
-The mirror's models are drawn with one sample and no post-process anti-aliasing, as a
-probe's faces are, and the frame's settings are put back after
-([ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md)).
+The filter's mirror, read blurred, has its models drawn with one sample and no
+post-process anti-aliasing, as a probe's faces are, and the frame's settings are put back
+after
+([ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md));
+a glossy ground's, read sharp, keeps the frame's settings and the canvas size.
 No mirror is drawn for a frame whose camera can't see the floor (`floor_in_view`: no
 ray through a corner of the canvas, four pixels out, heads towards the plane), and the
 filter then leaves the picture as it is (`the_floor_is_in_view_only_where_a_ray_reaches_it`).

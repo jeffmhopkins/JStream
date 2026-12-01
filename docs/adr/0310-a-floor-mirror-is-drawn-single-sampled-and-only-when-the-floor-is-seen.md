@@ -63,6 +63,11 @@ draw single-sampled and unsmoothed (ADR-0242 decision 4).
 - A blurred mirror's disc reads texels two pixels apart, so a blur of 2 to 4 shows a
   little blockier than it did at full size. From 2 the disc's taps already spread over
   a texel.
+- A glossy ground's mirror ([ADR-0312](0312-a-glossy-ground-mirrors-the-scene.md)) is drawn by the
+  same code and is skipped the same way when its plane isn't in view (decision 2). It is
+  read sharp, so it keeps the frame's anti-aliasing and the canvas size. A
+  `floor_reflection` on the same plane that frame reads that mirror instead of drawing
+  its own, whatever its blur.
 - Not decided here: scissoring the mirror to the part of the screen the floor covers.
   The mirror's models are drawn by the shared scene pass, which #1994 is reworking, so
   a scissor across its views is left for the extra views drawn as passes (#1983).
