@@ -373,7 +373,7 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   dialog opened again shows that window.
 - **Inspector** (`inspector.spec.js`): the selected Backdrop's X, Y, W, H and Rotation;
   a new width with the width and height link on scales the height and the canvas readout follows,
-  and with it off the other side stays; the fields have no steppers, and an arrow key is one edit Ctrl+Z on the canvas
+  and with it off the other side stays; X's + and − each step it once, and an arrow key is one edit Ctrl+Z on the canvas
   undoes; arrow keys step (Ctrl by 10), Escape drops typed text, a drag across the
   field is sent once on release, and text that isn't a number sends nothing while `−`
   and `,` are read; crop (with the folded "cropped" hint), opacity, the Fit select and
@@ -568,7 +568,7 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
 - **PTZ cameras** (`ptz.spec.js`, [ADR-0209](../../../../docs/adr/0209-value-bindings-aim-ptz-cameras.md)):
   with no camera listed, the panel's empty state naming `--ptz-camera`; with two
   (`--ptz-camera`), the picker, the head answering, a typed zoom aiming it, the control
-  button on each axis, a preset named and saved from its menu and Save, and the selected
+  button beside each axis's field and its − and +, a preset named and saved from its menu and Save, and the selected
   scene's shot set from the position and from a preset, then cleared, with the other
   camera keeping its own pose; a drive held on the pad's arrow key stopped when the
   focus leaves the pad, and a held Near stopped when the focus leaves it, read off the
@@ -608,13 +608,13 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   [ADR-0208](../../../../docs/adr/0208-several-actions-per-key-or-trigger.md)): on
   Settings › Keys & MIDI, + Key takes F8, the picker binds Switch to Intro and + Action
   adds Reset the loudness meter after it; Go live with no stream output says to add one
-  and adds nothing; a chip's ✕ unbinds one action and Remove the key. A typed MIDI note
-  40 on channel 10 is bound to Switch to Main, and the search finds it by its action
+  and adds nothing; a chip's ✕ unbinds one action and Remove the key. A MIDI note typed
+  as 39 and stepped to 40 with its +, on channel 10, is bound to Switch to Main, and the search finds it by its action
   and not by another's. With `liveSources` answering `midi.last_notes`, Learn takes the
   next pad played (note 38 on channel 10 from Pads). + Data trigger's Bitwig preset
   for a scene launched, from Bitwig, equal to 2, reads itself back and is bound to
-  Switch to Intro; the Mod preset reads Mod 20 as `values.19`, and a level that isn't a
-  number says so and keeps Next off ([ADR-0202](../../../../docs/adr/0202-live-data-triggers-and-note-learn.md)).
+  Switch to Intro; the Mod preset reads Mod 20 as `values.19`, its level field puts back
+  text that isn't a number, and its − steps the level to 0.49 ([ADR-0202](../../../../docs/adr/0202-live-data-triggers-and-note-learn.md)).
 - **Keyframes and hotkeys** (`keyframes.spec.js`): New keyframe on Main's row nests
   "Keyframe 1" under it with the diamond, selected, under the canvas banner, and Main's
   caret folds it away and back; in the keyframe, the eye and the X field write its

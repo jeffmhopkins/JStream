@@ -61,8 +61,13 @@ test('a typed MIDI note is bound and found by the filter', async ({ page, daemon
   const settings = await openKeys(page);
   await settings.getByRole('button', { name: '+ MIDI trigger' }).click();
   const form = settings.getByRole('group', { name: 'New MIDI trigger' });
-  await form.getByRole('spinbutton', { name: 'Number, 0 to 127' }).fill('40');
-  await form.getByRole('spinbutton', { name: 'Channel, 1 to 16, 0 for any' }).fill('10');
+  // The number fields are the shared stepper fields: typed and sent on Enter, or stepped.
+  await form.getByRole('textbox', { name: 'Number, 0 to 127' }).fill('39');
+  await form.getByRole('textbox', { name: 'Number, 0 to 127' }).blur();
+  await form.getByRole('button', { name: 'Increase Number, 0 to 127' }).click();
+  await expect(form.getByRole('textbox', { name: 'Number, 0 to 127' })).toHaveValue('40');
+  await form.getByRole('textbox', { name: 'Channel, 1 to 16, 0 for any' }).fill('10');
+  await form.getByRole('textbox', { name: 'Channel, 1 to 16, 0 for any' }).blur();
   await page.screenshot({ path: test.info().outputPath('midi-trigger.png') });
   await form.getByRole('button', { name: 'Next' }).click();
   const fresh = settings.getByRole('group', { name: 'Add an action to Note 40 · ch 10 · any input' });
@@ -91,8 +96,8 @@ test('Learn takes the next pad played as a note trigger', async ({ page, daemon 
   arriving({ notes: [pad(38, 6)] });
   await expect(form.getByRole('button', { name: 'Learn' })).toBeVisible();
   await expect(form.getByRole('combobox', { name: 'MIDI message' })).toHaveValue('note');
-  await expect(form.getByRole('spinbutton', { name: 'Number, 0 to 127' })).toHaveValue('38');
-  await expect(form.getByRole('spinbutton', { name: 'Channel, 1 to 16, 0 for any' })).toHaveValue('10');
+  await expect(form.getByRole('textbox', { name: 'Number, 0 to 127' })).toHaveValue('38');
+  await expect(form.getByRole('textbox', { name: 'Channel, 1 to 16, 0 for any' })).toHaveValue('10');
   await expect(form.getByRole('textbox', { name: 'Input, blank for any' })).toHaveValue('Pads');
 });
 
@@ -106,13 +111,17 @@ test('a Bitwig scene launched goes to a scene, as a data trigger', async ({ page
   await form.getByRole('textbox', { name: 'Value' }).fill('2');
   await expect(form.getByText('Fires on data track/* playing equal to 2 from Bitwig.')).toBeVisible();
 
-  // A Mod preset says what it reads; a level that isn't a number can't go on.
+  // A Mod preset says what it reads; its level is a number field, which puts back
+  // text that isn't a number and steps with − and +.
   await form.getByRole('combobox', { name: 'Data trigger preset' }).selectOption('mod_above');
-  await form.getByRole('spinbutton', { name: 'Mod, 1 to 32' }).fill('20');
+  await form.getByRole('textbox', { name: 'Mod, 1 to 32' }).fill('20');
+  await form.getByRole('textbox', { name: 'Mod, 1 to 32' }).blur();
   await expect(form.getByText('Fires on data params values.19 rising to 0.5 from Bitwig.')).toBeVisible();
   await form.getByRole('textbox', { name: 'Level' }).fill('half');
-  await expect(form.getByText('The level must be a number.')).toBeVisible();
-  await expect(form.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await form.getByRole('textbox', { name: 'Level' }).blur();
+  await expect(form.getByRole('textbox', { name: 'Level' })).toHaveValue('0.5');
+  await form.getByRole('button', { name: 'Decrease Level' }).click();
+  await expect(form.getByText('Fires on data params values.19 rising to 0.49 from Bitwig.')).toBeVisible();
 
   await form.getByRole('combobox', { name: 'Data trigger preset' }).selectOption('scene_launched');
   await form.getByRole('textbox', { name: 'Value' }).fill('2');

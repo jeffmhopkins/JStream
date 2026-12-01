@@ -17,6 +17,7 @@
 use crate::app::SessionContext;
 use crate::bindings::{self, DataForm, DataPreset, Needs, Pick, When};
 use crate::panels::learn::{KeyCapture, controls, moved, note_played, notes};
+use crate::panels::number::{NumberField, into_draft};
 use crate::store::Studio;
 use jstream_control::protocol::{Action, MidiControlInfo, MidiNoteInfo, Trigger};
 use leptos::prelude::*;
@@ -245,6 +246,14 @@ pub fn ActionPicker(
     let pick = RwSignal::new(Pick::GoLive);
     let chosen = RwSignal::new(String::new());
     let amount = RwSignal::new(10.0_f64);
+    // A set value goes from 0 to 100; an amount added may be negative.
+    let put_amount = move |v: f64| {
+        amount.set(if pick.get_untracked() == Pick::ChannelSet {
+            v.max(0.0)
+        } else {
+            v
+        });
+    };
     let when = StoredValue::new(when);
     let choices = move || {
         let needs = pick.get().needs();
@@ -353,22 +362,22 @@ pub fn ActionPicker(
                 </select>
             })}
             {move || (pick.get().needs() == Needs::ChannelAmount).then(|| view! {
-                <label class="action-amount">
-                    <input
-                        type="number"
-                        aria-label=move || if pick.get() == Pick::ChannelSet { "Value, in percent" } else { "Amount, in percent" }
-                        step="1"
-                        min=move || if pick.get() == Pick::ChannelSet { "0" } else { "-100" }
-                        max="100"
-                        prop:value=move || amount.get().to_string()
-                        on:input=move |event| {
-                            if let Ok(v) = event_target_value(&event).parse::<f64>() {
-                                amount.set(v);
-                            }
+                <span class="action-amount">
+                    <NumberField
+                        named=Signal::derive(move || if pick.get() == Pick::ChannelSet { "Value, in percent" } else { "Amount, in percent" }.to_owned())
+                        unit="%"
+                        value=Signal::derive(move || Some(amount.get()))
+                        step=1.0
+                        decimals=0
+                        min=-100.0
+                        max=100.0
+                        send=move |v| {
+                            put_amount(v);
+                            true
                         }
+                        live=into_draft(put_amount)
                     />
-                    " %"
-                </label>
+                </span>
             })}
             <span class="action-preview" aria-live="polite">{preview}</span>
             <button
@@ -428,25 +437,24 @@ pub fn MidiTriggerForm(
             }
         });
     };
-    let number_input =
-        |signal: RwSignal<u32>, label: &'static str, min: &'static str, max: &'static str| {
-            view! {
-                <input
-                    type="number"
-                    aria-label=label
-                    title=label
-                    min=min
-                    max=max
-                    step="1"
-                    prop:value=move || signal.get().to_string()
-                    on:input=move |event| {
-                        if let Ok(v) = event_target_value(&event).parse::<u32>() {
-                            signal.set(v);
-                        }
-                    }
-                />
-            }
-        };
+    let number_input = |signal: RwSignal<u32>, label: &'static str, max: f64| {
+        let put = move |v: f64| signal.set(v.round().clamp(0.0, max) as u32);
+        view! {
+            <NumberField
+                named=Signal::stored(label.to_owned())
+                value=Signal::derive(move || Some(f64::from(signal.get())))
+                step=1.0
+                decimals=0
+                min=0.0
+                max=max
+                send=move |v| {
+                    put(v);
+                    true
+                }
+                live=into_draft(put)
+            />
+        }
+    };
     view! {
         <div class="trigger-new midi-trigger-form" role="group" aria-label="New MIDI trigger">
             <select aria-label="MIDI message" on:change=move |event| kind.set(event_target_value(&event))>
@@ -454,8 +462,8 @@ pub fn MidiTriggerForm(
                 <option value="cc" selected=move || kind.get() == "cc">"Control change"</option>
                 <option value="program" selected=move || kind.get() == "program">"Program change"</option>
             </select>
-            {number_input(number, "Number, 0 to 127", "0", "127")}
-            <label>"Channel " {number_input(channel, "Channel, 1 to 16, 0 for any", "0", "16")}</label>
+            {number_input(number, "Number, 0 to 127", 127.0)}
+            <span class="midi-channel">"Channel " {number_input(channel, "Channel, 1 to 16, 0 for any", 16.0)}</span>
             <input
                 type="text"
                 aria-label="Input, blank for any"
@@ -512,6 +520,13 @@ pub fn DataTriggerForm(
         }
     };
     let is_mod = move || preset.get() == DataPreset::ModAbove;
+    let put_mod = move |v: f64| {
+        let n = v
+            .round()
+            .clamp(1.0, f64::from(crate::panels::data_read::MOD_SLOTS)) as u8;
+        form.update(|f| f.field = format!("values.{}", n - 1));
+    };
+    let put_level = move |v: f64| form.update(|f| f.value = v.to_string());
     let typed = move || preset.get() == DataPreset::Custom;
     view! {
         <div class="trigger-new data-trigger-form" role="group" aria-label="New data trigger">
@@ -528,23 +543,21 @@ pub fn DataTriggerForm(
                 on:input=move |event| input.set(event_target_value(&event))
             />
             <Show when=is_mod>
-                <label>"Mod "
-                    <input
-                        type="number"
-                        aria-label="Mod, 1 to 32"
-                        min="1"
-                        max="32"
-                        step="1"
-                        prop:value=move || form.with(|f| bindings::data_mod(f).unwrap_or(1)).to_string()
-                        on:input=move |event| {
-                            if let Ok(n) = event_target_value(&event).parse::<u8>()
-                                && (1..=crate::panels::data_read::MOD_SLOTS).contains(&n)
-                            {
-                                form.update(|f| f.field = format!("values.{}", n - 1));
-                            }
+                <span class="data-mod">"Mod "
+                    <NumberField
+                        named=Signal::stored("Mod, 1 to 32".to_owned())
+                        value=Signal::derive(move || Some(f64::from(form.with(|f| bindings::data_mod(f).unwrap_or(1)))))
+                        step=1.0
+                        decimals=0
+                        min=1.0
+                        max=f64::from(crate::panels::data_read::MOD_SLOTS)
+                        send=move |v| {
+                            put_mod(v);
+                            true
                         }
+                        live=into_draft(put_mod)
                     />
-                </label>
+                </span>
             </Show>
             <Show when=typed>
                 <input
@@ -567,12 +580,28 @@ pub fn DataTriggerForm(
                     <option value=id selected=move || form.with(|f| f.on == id)>{label}</option>
                 })}
             </select>
-            <Show when=move || form.with(|f| f.on != "changes")>
+            // Equals compares the field's text, so its value is typed; a level is a number.
+            <Show when=move || form.with(|f| f.on == "equals")>
                 <input
                     type="text"
-                    aria-label=move || if form.with(|f| f.on == "equals") { "Value" } else { "Level" }
+                    aria-label="Value"
                     prop:value=move || form.with(|f| f.value.clone())
                     on:input=move |event| set(|f, v| f.value = v, event)
+                />
+            </Show>
+            <Show when=move || form.with(|f| f.on == "rises" || f.on == "falls")>
+                <NumberField
+                    named=Signal::stored("Level".to_owned())
+                    value=Signal::derive(move || Some(form.with(|f| f.value.trim().parse::<f64>().unwrap_or(0.0))))
+                    step=0.01
+                    decimals=3
+                    min=-1_000_000.0
+                    max=1_000_000.0
+                    send=move |v| {
+                        put_level(v);
+                        true
+                    }
+                    live=into_draft(put_level)
                 />
             </Show>
             <button

@@ -1,6 +1,6 @@
 //! The number field the panels share (spec-panels.md G10): a value with a unit, which
-//! takes typed text, arrow keys and a pointer drag across it or its caption; the mixer's
-//! gain fields add − and + steppers. It sends one value per change: on Enter or blur for
+//! takes typed text, arrow keys, its − and + steppers and a pointer drag across it or
+//! its caption. It sends one value per change: on Enter or blur for
 //! typed text, per press for a stepper or an arrow key, and once on release for a drag,
 //! so each is one edit and one undo step. While a drag is under way, a field given
 //! `live` also hands it the dragged value at most once per animation frame (#1734), so
@@ -247,6 +247,9 @@ pub fn NumberField(
     /// The label above the field, also the input's accessible name.
     #[prop(optional)]
     label: &'static str,
+    /// The input's `id`, for a `<label for>` beside the field.
+    #[prop(optional)]
+    id: Option<&'static str>,
     /// The input's accessible name, for a field shown without a label (a row that
     /// names it already).
     #[prop(optional, into)]
@@ -255,25 +258,25 @@ pub fn NumberField(
     /// scrubs up and down, up for larger values.
     #[prop(optional)]
     vertical: bool,
-    /// Shows the label as a short caption inside the field's box, before the number, for
-    /// a row of small fields under one row label (an [`AxisRow`]). A drag on the caption
-    /// changes the value as a drag on the number does.
+    /// Shows the label as a short caption before the field's box, for a row of small
+    /// fields under one row label (an [`AxisRow`]). A drag on the caption changes the
+    /// value as a drag on the number does.
     #[prop(optional)]
     inline: bool,
     /// The caption shown in place of `label`, which stays the accessible name: "L" for
     /// Left.
     #[prop(optional)]
     caption: &'static str,
-    /// Adds − and + steppers on either side of the number. A field has none by default
-    /// (docs/UI-DESIGN.md#forms): dragging it, the arrow keys and typing change it.
-    #[prop(optional)]
-    steppers: bool,
     /// The unit after the number, such as `px`.
     #[prop(optional, into)]
     unit: String,
     /// The committed value; `None` disables the field.
     #[prop(into)]
     value: Signal<Option<f64>>,
+    /// While true the field shows its value but takes no change, for a setting that
+    /// doesn't apply for now.
+    #[prop(optional, into)]
+    locked: Option<Signal<bool>>,
     /// While true the field shows no number, only a dash, though the steppers, arrow
     /// keys and a drag still start from `value`: for a field that follows another
     /// value until it is set.
@@ -332,7 +335,7 @@ pub fn NumberField(
         again.track();
         shown()
     };
-    let disabled = move || value.get().is_none();
+    let disabled = move || value.get().is_none() || locked.is_some_and(|l| l.get());
     let put = move |v: f64| {
         let v = settle(v, min, max, decimals);
         if value.get_untracked() == Some(v) || !send(v) {
@@ -438,7 +441,7 @@ pub fn NumberField(
             .is_some_and(|el| el.value() != untrack(shown))
     };
     let on_down = move |event: ev::PointerEvent| {
-        if event.button() != 0 {
+        if event.button() != 0 || untrack(disabled) {
             return;
         }
         let Some(v) = value.get_untracked() else {
@@ -550,6 +553,7 @@ pub fn NumberField(
         view! {
             <input
                 type="text"
+                id=id
                 inputmode="decimal"
                 class="mono"
                 aria-label=name
@@ -569,21 +573,24 @@ pub fn NumberField(
     };
     let decrease = move || {
         view! {
-            <button type="button" tabindex="-1" aria-label=move || format!("Decrease {}", name())
+            <button type="button" class="dec" tabindex="-1" aria-label=move || format!("Decrease {}", name())
                 disabled=disabled on:click=move |_| nudge(-step)>"−"</button>
         }
     };
     let increase = move || {
         view! {
-            <button type="button" tabindex="-1" aria-label=move || format!("Increase {}", name())
+            <button type="button" class="inc" tabindex="-1" aria-label=move || format!("Increase {}", name())
                 disabled=disabled on:click=move |_| nudge(step)>"+"</button>
         }
     };
+    // The input comes first inside the label, before the steppers that CSS draws around
+    // it: a click on the label's text or the unit activates its first labelable element,
+    // which must be the input, never a stepper.
     if vertical {
         return view! {
             <label class="number-field vertical">
-                {increase()}
                 {field()}
+                {increase()}
                 {decrease()}
                 <span class="unit">{unit}</span>
             </label>
@@ -591,8 +598,8 @@ pub fn NumberField(
         .into_any();
     }
     let shown = if caption.is_empty() { label } else { caption };
-    // An inline field's caption sits inside its box, before the number, and a drag on it
-    // changes the value as a drag on the number does.
+    // An inline field's caption sits before its box, and a drag on it changes the value
+    // as a drag on the number does.
     let prefix = (inline && named.is_none()).then(|| {
         view! {
             <span class="field-label prefix" aria-hidden=caption_hidden
@@ -604,15 +611,14 @@ pub fn NumberField(
         view! { <span class="field-label" aria-hidden=caption_hidden>{shown}</span> }
     });
     view! {
-        <label class="number-field" class:inline=inline class:bare=!steppers on:click=on_click
-            data-map=map_id>
+        <label class="number-field" class:inline=inline on:click=on_click data-map=map_id>
             {above}
+            {prefix}
             <span class="stepper" data-map-amount=move || map_amount.and_then(|a| a.get())>
-                {steppers.then(decrease)}
-                {prefix}
                 {field()}
                 <span class="unit">{unit}</span>
-                {steppers.then(increase)}
+                {decrease()}
+                {increase()}
             </span>
         </label>
     }

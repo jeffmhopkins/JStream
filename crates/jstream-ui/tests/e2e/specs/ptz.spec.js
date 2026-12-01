@@ -35,9 +35,11 @@ test.describe('with cameras listed', () => {
     await zoom.press('Enter');
     await expect(zoom).toHaveValue('2000');
 
-    // Each axis has the control button, for mapping a controller or a channel to it.
+    // Each axis has the control button, for mapping a controller or a channel to it,
+    // beside its field's − and +.
     await expect(ptz.locator('.ptz-axis')).toHaveCount(4);
-    await expect(ptz.locator('.ptz-axis').first().getByRole('button')).toHaveCount(1);
+    await expect(ptz.locator('.ptz-axis').first().getByRole('button')).toHaveCount(3);
+    await expect(ptz.locator('.ptz-axis').first().locator('.stepper button')).toHaveCount(2);
 
     // Name preset 3 from its menu.
     await ptz.getByRole('button', { name: /^Recall preset 3/ }).click({ button: 'right' });

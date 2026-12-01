@@ -66,9 +66,13 @@ test('the box fields edit the item, with the W/H link keeping its shape', async 
   await expect(field(page, 'W')).toHaveValue('320');
   await expect(readout(page)).toHaveText('320 × 200');
 
-  // The fields have no steppers: an arrow key sends one edit, and Ctrl+Z on the canvas
-  // undoes it.
-  await expect(inspector(page).getByRole('button', { name: 'Increase X' })).toHaveCount(0);
+  // Each field has − and +: a press steps it once, one edit.
+  await inspector(page).getByRole('button', { name: 'Increase X' }).click();
+  await expect(field(page, 'X')).toHaveValue('641');
+  await inspector(page).getByRole('button', { name: 'Decrease X' }).click();
+  await expect(field(page, 'X')).toHaveValue('640');
+
+  // An arrow key sends one edit, and Ctrl+Z on the canvas undoes it.
   const before = await rev(page);
   await field(page, 'X').focus();
   await page.keyboard.press('ArrowUp');

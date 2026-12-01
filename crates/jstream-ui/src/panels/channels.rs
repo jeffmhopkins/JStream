@@ -15,7 +15,7 @@ use crate::app::SessionContext;
 use crate::dock::PanelId;
 use crate::icons::Icon;
 use crate::panels::learn::{controls, moved};
-use crate::panels::number::NumberField;
+use crate::panels::number::{NumberField, Scrubbing};
 use crate::store::{Collection, Studio, query};
 use crate::workspace::DockState;
 use jstream_control::protocol::{
@@ -494,11 +494,9 @@ fn ChannelCard(
     let hand = RwSignal::new(None::<f32>);
     let queued = StoredValue::new(None::<f32>);
     let sending = StoredValue::new(false);
-    let set_level = move |e: leptos::ev::Event| {
-        let Ok(v) = event_target_value(&e).parse::<f32>() else {
-            return;
-        };
-        let v = (v / 100.0).clamp(0.0, 1.0);
+    // Sets the value by hand, `percent` of the way up.
+    let put_level = move |percent: f32| {
+        let v = (percent / 100.0).clamp(0.0, 1.0);
         hand.set(Some(v));
         queued.set_value(Some(v));
         if sending.get_value() {
@@ -523,7 +521,18 @@ fn ChannelCard(
             sending.try_set_value(false);
         });
     };
+    let set_level = move |e: leptos::ev::Event| {
+        if let Ok(v) = event_target_value(&e).parse::<f32>() {
+            put_level(v);
+        }
+    };
     let let_go = move |_| hand.set(None);
+    // The field beside the slider: a drag holds the value as the slider does, and a step
+    // or a typed value sets it once.
+    let field_live = move |scrubbing: Scrubbing| match scrubbing {
+        Scrubbing::Moved(v) => put_level(v as f32),
+        Scrubbing::Ended | Scrubbing::Cancelled(_) => hand.set(None),
+    };
     let rename = move |e: leptos::ev::Event| {
         let text = event_target_value(&e);
         set(&|c| c.name = text.trim().to_owned());
@@ -843,7 +852,21 @@ fn ChannelCard(
                     on:input=set_level
                     on:change=let_go
                 />
-                <span class="mono chan-level">{move || format!("{:.0} %", level() * 100.0)}</span>
+                <NumberField
+                    named=Signal::stored("Value".to_owned())
+                    unit="%"
+                    value=Signal::derive(move || Some(f64::from(hand.get().unwrap_or_else(level) * 100.0).round()))
+                    step=1.0
+                    decimals=0
+                    min=0.0
+                    max=100.0
+                    send=move |v| {
+                        put_level(v as f32);
+                        hand.set(None);
+                        true
+                    }
+                    live=field_live
+                />
             </div>
             <p class="hint chan-driver">{driver}</p>
 

@@ -335,8 +335,8 @@ Contents ([Design](#design) explains the choices):
   custom shader editor (`custom_shader.rs`: `ShaderEditor`, with the template, the
   `// @name` and `// @param` lines, the `effect.toml` they make (a source's too), the pack it opens,
   the line an error names and the WGSL colouring (`highlight`) tested natively), the number
-  field the panels share (`number.rs`: `NumberField`, with no steppers unless asked for
-  (the mixer's gain fields), which can sit inline with a short caption inside its box,
+  field the panels share (`number.rs`: `NumberField`, with − and + on either side of its
+  number, which can sit inline with a short caption before its box,
   and `AxisRow`, a row of such fields under one label, as the Inspector's Position, Size
   and Scale are, #1219), the custom curve editor the Inspector and the
   preset form share (`curve.rs`, a point's range, the drawing's path and its frame, which grows to take in
@@ -952,8 +952,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   as it goes, through `live.set`, and is one undo step (#1734); so does a drag on the
   opacity's field or slider (`EditDrag`, ADR-0213, #1739).
 - **Number fields** (`NumberField`, spec-panels.md G10) show the number with its unit
-  in one box, with no − and + steppers but on the mixer's gain fields; an inline field's
-  short caption (X, W, L) sits inside the box before the number, and a drag on it
+  in one box between − and +, each press of which steps it once; an inline field's
+  short caption (X, W, L) sits just before the box, and a drag on it
   scrubs as a drag on the number does. Typed text is sent on Enter or blur, Escape puts the value back, and `−`
   (U+2212) and `,` are read as a minus and a decimal point; ArrowUp and ArrowDown step
   (Shift a tenth for steps under 1, Ctrl, Meta or Alt ten times). A drag across a

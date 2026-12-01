@@ -46,10 +46,10 @@ test('scene properties give a scene a camera, and Alt-drag orbits it', async ({ 
   const toggle = dialog.getByRole('checkbox', { name: '3D camera' });
   await expect(toggle).not.toBeChecked();
   await toggle.check();
-  await expect(dialog.getByLabel('Position X')).toHaveValue('960');
-  await expect(dialog.getByLabel('Target Z')).toHaveValue('0');
+  await expect(dialog.getByLabel('Position X', { exact: true })).toHaveValue('960');
+  await expect(dialog.getByLabel('Target Z', { exact: true })).toHaveValue('0');
   await expect(dialog.getByRole('checkbox', { name: 'Nearest on top' })).toBeChecked();
-  const near = dialog.getByLabel('Position Z');
+  const near = dialog.getByLabel('Position Z', { exact: true });
   await near.fill('1500');
   await near.press('Tab');
   await dialog.getByRole('button', { name: 'OK' }).click();
@@ -68,7 +68,7 @@ test('scene properties give a scene a camera, and Alt-drag orbits it', async ({ 
   // The dialog reads the camera back.
   dialog = await sceneProperties(page);
   await expect(dialog.getByRole('checkbox', { name: '3D camera' })).toBeChecked();
-  await expect(dialog.getByLabel('Position Z')).toHaveValue('1500');
+  await expect(dialog.getByLabel('Position Z', { exact: true })).toHaveValue('1500');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 
