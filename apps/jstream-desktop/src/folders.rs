@@ -11,6 +11,11 @@
 //!   path, which the page's toast names, with Open and Show in folder. Those two run the
 //!   `open_saved` and `show_saved` commands, which take only a path this run saved
 //!   ([`Saved`]): no page can open or show any other file through them.
+//! - **The webview's profile**, where the UI keeps what it holds in browser storage (the
+//!   layout, the open show), is the platform's default for the app, shared by every
+//!   installed copy as their data folder is. A portable app keeps its own in
+//!   [`WEBVIEW_DIR`] in its data folder instead ([`webview_profile`]), so it neither
+//!   starts with another copy's layout nor changes it (#1974).
 //!
 //! Docs: apps/jstream-desktop/README.md#design
 
@@ -54,6 +59,19 @@ pub fn default_project(exe_dir: Option<&Path>, data: &Path, documents: Option<&P
             .join(paths::DEFAULT_PROJECT),
         _ => data.join(COLLECTION),
     }
+}
+
+/// The folder in a portable app's data folder that holds its webview's profile.
+pub const WEBVIEW_DIR: &str = "webview";
+
+/// The webview profile folder for an exe in `exe_dir` with the data folder `data`:
+/// [`WEBVIEW_DIR`] in `data` when the app is portable, so the profile stays with the
+/// copy, and `None` otherwise, for the platform's default (on Windows
+/// `%LOCALAPPDATA%\dev.jstream.desktop\EBWebView`), which an installed app has always
+/// used and so keeps its layout.
+pub fn webview_profile(exe_dir: Option<&Path>, data: Option<&Path>) -> Option<PathBuf> {
+    data.filter(|_| paths::is_portable(exe_dir))
+        .map(|data| data.join(WEBVIEW_DIR))
 }
 
 /// Whether `name` is a file name a screenshot may be saved under: one plain `.png` name,
@@ -245,6 +263,24 @@ mod tests {
             default_project(Some(&exe), data, Some(documents)),
             data.join(COLLECTION)
         );
+        let _ = std::fs::remove_dir_all(exe);
+    }
+
+    /// #1974: a portable copy keeps its webview profile in its own data folder, so it
+    /// shares no browser storage (layout, open show) with another copy. An installed one
+    /// keeps the platform's default.
+    #[test]
+    fn only_a_portable_app_keeps_its_own_webview_profile() {
+        let data = Path::new("/data");
+        assert_eq!(webview_profile(None, Some(data)), None);
+        let exe = scratch("webview");
+        assert_eq!(webview_profile(Some(&exe), Some(data)), None);
+        std::fs::write(exe.join(paths::PORTABLE_MARKER), "").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            webview_profile(Some(&exe), Some(data)),
+            Some(data.join(WEBVIEW_DIR))
+        );
+        assert_eq!(webview_profile(Some(&exe), None), None);
         let _ = std::fs::remove_dir_all(exe);
     }
 
