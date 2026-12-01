@@ -400,6 +400,13 @@ foreign or `null`. On Linux and macOS the engine's line to the helper is a socke
 other process can join, and pages' frames cross through a folder made fresh for each
 helper with mode 0700, which the engine reads only up to the size of the page it opened.
 
+**Controls ([ADR-0293](../adr/0293-youtube-chat-follows-a-channel-and-has-three-views.md)):**
+the only scripts JStream runs in a page are the one that applies its custom CSS and a
+kind's built-in script (`PageSpec::script`), which is compiled into JStream: no setting,
+protocol call or page can set it, and the plain `browser` kind has none. It runs as the
+page's own scripts do and gives the page nothing more. Today only `youtube_chat` has one;
+it reads YouTube's public pages from `www.youtube.com` and sends nothing elsewhere.
+
 **Controls (#549, #721):** a page from a public origin is also refused loopback,
 private, link-local and local-name targets, redirects to them included, unless it is
 the source's own origin and the source sets `local_network`. It is decided per request

@@ -1112,8 +1112,10 @@ pixel of radius `r` spreads in the wide one by the share `wide(r)`, 0 under 0.75
 1 from 2 px, and in the narrow one by the rest. `gather.wgsl` draws the wide layer at
 half the layer's size, each texel for one pixel of its block of two by two, the corner
 alternating. It reads 48 taps on a golden-angle spiral over a disc of radius `R`, turned
-per pixel, from the full-size colour and depth. A tap adds its colour times
-`wide(r) R² / (48 r²)` where its own radius `r` reaches the pixel, a tap farther than the
+per pixel, from the full-size colour and depth, a tap past the layer's edge reading the
+edge pixel. A tap adds its colour times `wide(r) / n(r)`, `n(r)` the spiral's taps within
+`r` of its centre (about `48 r² / R²`, counted exactly so a surface of one blur adds up
+to its whole colour), where its own radius `r` reaches the pixel, a tap farther than the
 pixel reaching no farther than the pixel's own radius, so a soft near part spreads over
 a sharp far one and never the reverse. Taps narrower than the spacing `R / √48` add
 nothing; taps on a sharp nearer part scale a soft farther pixel's sum up by the share
@@ -1126,7 +1128,12 @@ three textures, takes the wide layer from the 3 × 3 texels around the pixel, ea
 weighted by how near its pixel is and how alike that pixel's radius is to this one's,
 and spreads the narrow layer itself: each of the 3 × 3 pixels around gives its share
 `1 - wide(r)` (all of it under the tap spacing), over itself alone at radius 0 up to all
-nine at about 1.8 px. The narrow layer goes under the wide one.
+nine at about 1.8 px, a neighbour past the edge being the edge pixel. The narrow layer
+goes under the wide one. Where 16 points on a spiral over the disc of radius `R` all hold
+the model, the two are scaled up to the pixel's own opacity where they fall short of it:
+the estimates run a percent or so short here and there, and over a layer placed on a
+bright backdrop (ADR-0287) that let a sky's stars speckle an opaque out-of-focus surface
+(`golden_model_depth_of_field_leaves_a_covered_layer_opaque`).
 All three read colours through `finite`, NaN as 0 and infinity as the half-float maximum, so
 one non-finite pixel isn't spread into a disc of dots.
 Where `R`

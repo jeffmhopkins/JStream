@@ -1105,6 +1105,7 @@ mod tests {
             size: jstream_media::FrameSize::new(16, 16).expect("size"),
             fps: 30,
             css: String::new(),
+            script: String::new(),
             local_network: false,
             page_api: None,
         };
@@ -1160,6 +1161,7 @@ mod tests {
             size: jstream_media::FrameSize::new(16, 16).expect("size"),
             fps: 30,
             css: String::new(),
+            script: String::new(),
             local_network: true,
             page_api: None,
         });
@@ -1182,6 +1184,7 @@ mod tests {
             size: jstream_media::FrameSize::new(16, 16).expect("size"),
             fps: 30,
             css: String::new(),
+            script: String::new(),
             local_network: true,
             page_api: None,
         });
@@ -1202,6 +1205,7 @@ mod tests {
             size: jstream_media::FrameSize::new(16, 16).expect("size"),
             fps: 30,
             css: String::new(),
+            script: String::new(),
             local_network: false,
             page_api: None,
         };
@@ -1363,6 +1367,7 @@ mod tests {
             size: jstream_media::FrameSize::new(16, 16).expect("size"),
             fps: 30,
             css: String::new(),
+            script: String::new(),
             local_network: true,
             page_api: None,
         });
@@ -1437,6 +1442,7 @@ mod tests {
             size: jstream_media::FrameSize::new(16, 16).expect("size"),
             fps: 30,
             css: String::new(),
+            script: String::new(),
             local_network: true,
             page_api: None,
         };
@@ -1478,6 +1484,7 @@ mod tests {
             size: jstream_media::FrameSize::new(16, 16).expect("size"),
             fps: 30,
             css: String::new(),
+            script: String::new(),
             local_network,
             page_api: None,
         }

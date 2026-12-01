@@ -26,8 +26,8 @@ use jstream_media::FrameSize;
 
 use crate::{PageApi, PageData, PageLocation, PageSpec, RefusedRequest};
 
-/// The longest message either side sends: a page opened with at most 128 KiB of HTML and
-/// 64 KiB of CSS, with room to spare.
+/// The longest message either side sends: a page opened with at most 128 KiB of HTML,
+/// 64 KiB of CSS and a 32 KiB script, with room to spare.
 pub(crate) const MAX_MESSAGE_BYTES: usize = 256 * 1024;
 
 /// The most samples one audio message carries: 4096 stereo frames.
@@ -282,6 +282,7 @@ impl ToHelper {
                 out.u32(spec.size.height());
                 out.u32(spec.fps);
                 out.str(&spec.css)?;
+                out.str(&spec.script)?;
                 out.u8(u8::from(spec.local_network));
                 out.u8(match spec.page_api {
                     None => 0,
@@ -371,6 +372,7 @@ impl ToHelper {
                     .map_err(|_| WireError::Malformed("a page size is invalid"))?;
                 let fps = body.u32()?;
                 let css = body.string()?;
+                let script = body.string()?;
                 let local_network = match body.u8()? {
                     0 => false,
                     1 => true,
@@ -394,6 +396,7 @@ impl ToHelper {
                         size,
                         fps,
                         css,
+                        script,
                         local_network,
                         page_api,
                     },
@@ -755,6 +758,7 @@ mod tests {
             size: FrameSize::new(1920, 1080).expect("size"),
             fps: 60,
             css: "body { color: red; } /* é */".into(),
+            script: "document.title = 'é';".into(),
             local_network: true,
             page_api: None,
         }
@@ -791,6 +795,7 @@ mod tests {
                 page: 4,
                 spec: PageSpec {
                     css: "x".repeat(crate::MAX_CSS_BYTES),
+                    script: "y".repeat(crate::MAX_SCRIPT_BYTES),
                     ..spec(PageLocation::Html("é".repeat(crate::MAX_HTML_BYTES / 2)))
                 },
             },

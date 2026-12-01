@@ -899,16 +899,32 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   backend's failure is `SourceError::Browser`. Dropping the source closes the page.
 - `youtube_chat` ("YouTube chat"): a preset of `browser` that shows a live video's chat
   through YouTube's public popout chat page, with no sign-in and no Google OAuth client
-  (ADR-0051 §1, kept by ADR-0058). `video` takes the video's ID or a `youtube.com/watch?v=`,
-  `youtube.com/live/`, `youtube.com/live_chat?v=` or `youtu.be/` link (with or without
-  `www.` or `m.`); the ID must be letters, digits, `-` and `_` only, so it can't reshape
-  the page's URL, and anything else is refused naming `video`. Empty is a blank page. A
-  channel's `/live` link names no video, so it is refused. `width` (400), `height`
-  (600), `fps` and `css` work as in `browser`; the default CSS (`YOUTUBE_CHAT_CSS`)
-  makes the page transparent and hides the header, ticker and message box, so only
-  messages show. It only shows chat: sending, featuring and moderating need the
-  optional API path. YouTube owns the page, so if YouTube changes it, the default CSS
-  may stop hiding things.
+  (ADR-0051 §1, kept by ADR-0058). `video` ("Live video or channel") takes the video's ID
+  or a `youtube.com/watch?v=`, `youtube.com/live/`, `youtube.com/live_chat?v=` or
+  `youtu.be/` link (with or without `www.` or `m.`); the ID must be letters, digits, `-`
+  and `_` only, so it can't reshape the page's URL. It also takes a channel: an `@handle`,
+  or a `youtube.com/@handle`, `/channel/<id>`, `/c/<name>` or `/user/<name>` link, with
+  anything after the channel's part (`/live`, `/streams`) dropped. A handle or name must
+  be letters (any script), digits, `_`, `-` and `.`, at most 100, and a channel ID
+  letters, digits, `-` and `_`. Anything else is refused naming `video`. Empty is a blank
+  page. A channel's source follows its live stream
+  ([ADR-0293](../../docs/adr/0293-youtube-chat-follows-a-channel-and-has-three-views.md)):
+  the page opens on `https://www.youtube.com/robots.txt`, a small page on the same
+  origin as the channel's, hidden, and its script reads the channel's `/live` page
+  (every 30 s while nothing is live, every 2 minutes while a chat shows) and moves to the
+  popout chat of the live or upcoming video it names, so the next stream's chat replaces
+  the last one's. `view` (not live) is `chat` ("Chat log", the default, and what a source
+  saved without it shows), `latest` ("Latest message": only the newest message) or
+  `emoji` ("Emoji wall": the messages hidden, and the emoji of each new one, at most 6 a
+  message and 150 on the page, floating up a transparent wall; the history the chat
+  loads with isn't thrown). Both are the page's built-in script (`youtube_chat.js`,
+  `PageSpec::script`), called with the view and channel as JSON; a blank page has none.
+  `width` (400), `height` (600), `fps` and `css` work as in `browser`; the default CSS
+  (`YOUTUBE_CHAT_CSS`) makes the page transparent and hides the header, ticker and
+  message box, so only messages show. It only shows chat: sending, featuring and
+  moderating need the optional API path. YouTube owns the pages, so if YouTube changes
+  them, the default CSS may stop hiding things, and the views and channel follow may
+  stop working.
 - `chat_message` (named "Chat message"): the featured live chat message (ADR-0041 §2,
   kept by [ADR-0058](../../docs/adr/0058-youtube-sign-in-with-a-jstream-client.md)). It
   belongs to the optional API path: messages come from the Live API's chat, which needs
@@ -1069,8 +1085,8 @@ by the test, node transforms and mirroring, materials and textures, refused exte
 URLs and overflowing accessors, attributes of another length and VEC3 tangents, a fanning hierarchy with full or empty primitives, an accessor or unindexed primitive past the caps, the texture cap before decoding, one read for a file many buffers name or spell differently, and the cap on all buffers together with a `.glb`'s chunk, and file URIs that would leave the model's folder, and each failure's message: another format named, an empty, cut-short or corrupt file, glTF 1.0, the missing extensions, a missing buffer or image file, nothing to draw and a cap's value and limit) and the `model` kind (`model/tests.rs`: shapes, live
 looks, the stand-in's size, buffers read beside a file and not outside its root, a missing buffer file's whole message with where it must be, an FBX file named as one, and the warning for parts not drawn), the
 `light` kind (`light/tests.rs`: its defaults, every setting changed live, bad values
-refused), the `reflection_probe` kind (`probe/tests.rs`: the same), reading an audio target from settings and taking a YouTube video
-ID from an ID or link (`youtube_chat.rs`), and in `source.rs` the
+refused), the `reflection_probe` kind (`probe/tests.rs`: the same), reading an audio target from settings, taking a YouTube video
+ID or channel from an ID, handle or link and the chat script's call (`youtube_chat.rs`), and in `source.rs` the
 asset checks refuse a file swapped in from outside the root (Unix) and a junction or
 symbolic link inside the root that leads outside it (Windows, both when the path is
 resolved and in the walk on its own, as a link swapped in after resolving would meet
@@ -1149,5 +1165,7 @@ over URL, setting and backend errors, live CSS, the `local_network` opt-in, the 
 API's opt-in and that a page is sent only what its grant covers, closing on
 drop, the audio hand-off, and a page that paints on the CPU shown as the source's frame.
 `tests/youtube_chat.rs` runs the `youtube_chat` preset the same way: the popout chat
-page a video or link opens, a blank page for an empty setting, refused links, the
-default CSS and live CSS.
+page a video or link opens, the start page a channel opens, the script each view and
+channel gives the page, a blank page with no script for an empty setting, refused links
+and views, the default CSS and live CSS. The script itself runs only in a browser, so no
+test here runs it.

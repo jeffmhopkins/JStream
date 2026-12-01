@@ -3456,6 +3456,61 @@ fn golden_model_depth_of_field_gathers_at_half_size_and_keeps_a_slight_blur_fine
     );
 }
 
+/// ADR-0165, ADR-0287: a layer the model covers whole stays opaque out of focus, at its
+/// edges too. The blurred layer of a scene's shared models is placed over the scene, so
+/// a pixel left a percent short of opaque lets a bright backdrop, a sky's stars, speckle
+/// a dark surface. A surface receding through blurs of 1 to 20 px, where the gather
+/// spreads a pixel over only a few taps, and the frame's edge, where taps fall outside,
+/// are where the passes ran short.
+#[test]
+fn golden_model_depth_of_field_leaves_a_covered_layer_opaque() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    // The focus four times the framing distance: a pixel at `1 / w` blurs by
+    // 4 * |1 - 4 / w| px, from under one pixel at the left to 20 px at the right.
+    let camera = focused_camera(framing_distance() * 4.0, 4.0);
+    let view = camera.view(canvas()).expect("a view");
+    let colour = vec![[0.02, 0.02, 0.02, 1.0]; (WIDTH * HEIGHT) as usize];
+    let depth: Vec<[f32; 4]> = (0..WIDTH * HEIGHT)
+        .map(|at| {
+            let t = (at % WIDTH) as f32 / (WIDTH - 1) as f32;
+            [0.2 + 1.3 * t, 0.0, 0.0, 1.0]
+        })
+        .collect();
+    let maker = opened.compositor.maker();
+    let colour =
+        crate::image::upload_unit_f16(&maker, WIDTH, HEIGHT, &colour).expect("the colour uploads");
+    let depth =
+        crate::image::upload_unit_f16(&maker, WIDTH, HEIGHT, &depth).expect("the depth uploads");
+    let mut focus = crate::filter::VideoFilter::of(
+        super::focus::KIND,
+        Box::new(super::focus::ModelFocus::default()),
+    );
+    focus.set_depth(Some(crate::filter::ViewDepth {
+        view: Some(view),
+        ..crate::filter::ViewDepth::new(std::sync::Arc::new(depth), view.focal_px())
+    }));
+    let out = opened
+        .compositor
+        .apply_filter(&mut focus, &colour, crate::filter::FilterClock::default())
+        .expect("the passes draw");
+    let shot = crate::filter::testing::read(&mut opened, &out);
+    let short: Vec<(u32, u32, u8)> = (0..HEIGHT)
+        .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
+        .filter_map(|(x, y)| {
+            let alpha = shot.pixel(x, y).expect("inside")[3];
+            (alpha < 255).then_some((x, y, alpha))
+        })
+        .collect();
+    assert!(
+        short.is_empty(),
+        "{} pixels short of opaque, first {:?}",
+        short.len(),
+        &short[..short.len().min(8)]
+    );
+}
+
 /// Draws an unlit white plane with `texture` (ADR-0107 decision 5) and reads it back.
 fn textured_plane(
     compositor: &mut Compositor,

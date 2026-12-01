@@ -350,6 +350,7 @@ setInterval(() => {
             size: FrameSize::new(args.size.0, args.size.1).map_err(|e| e.to_string())?,
             fps: args.fps,
             css: DEFAULT_CSS.to_owned(),
+            script: String::new(),
             local_network: false,
             page_api: None,
         };
