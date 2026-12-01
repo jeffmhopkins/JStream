@@ -13,6 +13,12 @@
 //! An `audio` source's `audio` input also gets `audio_band(i)` (band `i` of
 //! [`AUDIO_BANDS`], 0 to 1) and `audio_wave(i)` (sample `i` of the latest waveform, −1
 //! to 1).
+//!
+//! A `daw` source's `daw` input (ADR-0304) also gets `daw_mod(i)` (Mod `i` of
+//! [`DAW_MODS`], 0 to 1), `daw_bend()` (−1 to 1), `daw_pressure()`, `daw_note(n)` (MIDI
+//! note `n`'s held velocity, 0 while up), `daw_hit(n)` (its velocity when it last went
+//! down, halving every 100 ms) and `daw_cc(n)` (controller `n`), each 0 to 1 unless
+//! said.
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -28,12 +34,15 @@ use serde_json::Value;
 
 use crate::error::PackError;
 use crate::glsl::{self, Channel, ChannelKind, GlslPass};
-use crate::manifest::{self, AUDIO_INPUT, ParamKind, SOURCE_SIDE, SourceSection};
+use crate::manifest::{self, AUDIO_INPUT, DAW_INPUT, ParamKind, SOURCE_SIDE, SourceSection};
 use crate::pack::{MAX_SHADER_BYTES, read, real_path};
 use crate::shader::{self, FieldType, Layout};
 
 /// How many spectrum bands, and waveform samples, the `audio` input holds: its width.
 pub const AUDIO_BANDS: usize = jstream_render::PROGRAM_AUDIO_BANDS;
+
+/// How many Mods the `daw` input holds.
+pub const DAW_MODS: usize = jstream_render::PROGRAM_DAW_MODS;
 
 /// The largest image file a source reads.
 pub const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
@@ -54,6 +63,7 @@ pub struct ShaderSource {
     /// The `scene` parameters, by the slot each fills, in declaration order.
     scenes: Vec<String>,
     audio: bool,
+    daw: bool,
     files: Vec<PathBuf>,
 }
 
@@ -149,6 +159,9 @@ impl ShaderSource {
                     (ProgramInput::Slot(k), ChannelKind::Scene)
                 } else if name == AUDIO_INPUT && section.audio {
                     (ProgramInput::Audio, ChannelKind::Audio)
+                } else if name == DAW_INPUT && section.daw {
+                    // Data, as the audio image is: read as stored, row 0 first.
+                    (ProgramInput::Daw, ChannelKind::Audio)
                 } else {
                     // The manifest check names every input.
                     return Err(PackError::Manifest {
@@ -161,6 +174,9 @@ impl ShaderSource {
                 header.push_str(&input_header(name, n));
                 if name == AUDIO_INPUT && section.audio {
                     header.push_str(AUDIO_HELPERS);
+                }
+                if name == DAW_INPUT && section.daw {
+                    header.push_str(DAW_HELPERS);
                 }
                 inputs.push(input);
                 channels.push(Some(Channel {
@@ -242,6 +258,7 @@ impl ShaderSource {
             renames: section.renames.into_iter().collect(),
             scenes,
             audio: section.audio,
+            daw: section.daw,
             files,
         })
     }
@@ -265,6 +282,12 @@ impl ShaderSource {
     /// `audio_source` settings, and a pass may read [`ProgramInput::Audio`].
     pub fn hears(&self) -> bool {
         self.audio
+    }
+
+    /// Whether it reads what a DAW or MIDI controller is doing (`daw = true`,
+    /// ADR-0304): a pass may then read [`ProgramInput::Daw`].
+    pub fn reads_daw(&self) -> bool {
+        self.daw
     }
 
     /// Where each parameter with a uniform form sits in the `Params` uniform.
@@ -395,6 +418,14 @@ fn side(id: &str, label: &str, default: u32) -> ParamDescriptor {
         live: true,
     }
 }
+
+/// The `daw` input's helpers, as [`jstream_render::ProgramDaw`] lays its rows out.
+const DAW_HELPERS: &str = "fn daw_mod(i: i32) -> f32 { return daw_texel(vec2<i32>(clamp(i, 0, 31), 0)).r; }\n\
+     fn daw_bend() -> f32 { return daw_texel(vec2<i32>(32, 0)).r * 2.0 - 1.0; }\n\
+     fn daw_pressure() -> f32 { return daw_texel(vec2<i32>(33, 0)).r; }\n\
+     fn daw_note(n: i32) -> f32 { return daw_texel(vec2<i32>(n, 1)).r; }\n\
+     fn daw_hit(n: i32) -> f32 { return daw_texel(vec2<i32>(n, 1)).g; }\n\
+     fn daw_cc(n: i32) -> f32 { return daw_texel(vec2<i32>(n, 2)).r; }\n";
 
 /// The `audio` setting, as the `spectrum` kind has it.
 fn audio_param() -> ParamDescriptor {

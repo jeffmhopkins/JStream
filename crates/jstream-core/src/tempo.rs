@@ -16,9 +16,6 @@ use serde_json::{Value, json};
 /// How often the thread reads the tempo.
 pub(crate) const EVERY: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// The beats a bar `tempo.bar` counts: MIDI clock carries no meter.
-const BEATS_PER_BAR: u64 = 4;
-
 /// The least change of tempo that is published, in beats per minute: a clock's jitter
 /// moves its measured tempo by less.
 const BPM_STEP: f64 = 0.1;
@@ -52,7 +49,8 @@ impl Published {
             bpm,
             playing: Some(reading.playing && clock),
             beat: Some(beat),
-            bar: Some(beat / BEATS_PER_BAR),
+            // MIDI clock carries no meter, so its bar is 4 beats; a DAW's clock sends one.
+            bar: Some((beat as f64 / reading.bar_beats()).floor() as u64),
         }
     }
 
@@ -93,22 +91,50 @@ impl std::fmt::Debug for Tempo {
     }
 }
 
+/// The song as the render thread reads it for a frame (ADR-0148, ADR-0304).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Song {
+    /// Quarter notes since the start of the song.
+    pub(crate) beat: f64,
+    /// Quarter notes per minute while the clock runs at a known tempo; 0 otherwise.
+    pub(crate) bpm: f64,
+    /// Quarter notes in a bar.
+    pub(crate) bar: f64,
+    /// Whether it plays.
+    pub(crate) playing: bool,
+}
+
 impl Tempo {
-    /// The song's position at `at` on the media clock, in quarter notes since its start
-    /// (ADR-0148): the every-input clock's beat carried on to `at` while it plays, never
-    /// past its next clock, so a clock that goes quiet holds; where it stopped while it
-    /// is stopped; 0 before any clock. Reads without a lock or an allocation.
-    pub(crate) fn beat_at(&self, at: MediaTime) -> f64 {
+    /// The song at `at` on the media clock: its position in quarter notes since its
+    /// start (ADR-0148), the every-input clock's beat carried on to `at` while it plays,
+    /// never past the reading's reach, so a clock that goes quiet holds; where it stopped
+    /// while it is stopped; 0 before any clock. Its tempo and transport too (ADR-0304).
+    /// Reads without a lock or an allocation.
+    pub(crate) fn song_at(&self, at: MediaTime) -> Song {
         let ms = at
             .rescale(Timebase::MILLIS, Rounding::Down)
             .map_or(0, |t| u64::try_from(t.ticks()).unwrap_or(0));
-        beat_of(self.0.any().tempo(), ms)
+        song_of(self.0.any().tempo(), ms)
     }
 }
 
-/// The song's position at `now_ms` from `reading`, as [`Tempo::beat_at`] gives it.
+/// The song at `now_ms` from `reading`, as [`Tempo::song_at`] gives it.
+fn song_of(reading: Option<TempoReading>, now_ms: u64) -> Song {
+    reading.map_or_else(Song::default, |reading| {
+        let running = reading.clock(now_ms);
+        Song {
+            beat: reading.beat_at(now_ms).max(0.0),
+            bpm: reading.bpm.filter(|_| running).unwrap_or(0.0),
+            bar: reading.bar_beats(),
+            playing: reading.playing && running,
+        }
+    })
+}
+
+/// The song's position at `now_ms` from `reading`.
+#[cfg(test)]
 fn beat_of(reading: Option<TempoReading>, now_ms: u64) -> f64 {
-    reading.map_or(0.0, |reading| reading.beat_at(now_ms).max(0.0))
+    song_of(reading, now_ms).beat
 }
 
 /// The every-input tempo now, and the media clock's time, if it has one.
@@ -128,6 +154,8 @@ mod tests {
             bpm,
             playing,
             beat,
+            reach: jstream_sources::MIDI_REACH,
+            bar: 4.0,
         }
     }
 
@@ -145,7 +173,7 @@ mod tests {
         assert_eq!(beat_of(Some(stopped), 9_000), 8.0);
         let fresh = Tempo(Arc::new(MidiInputs::new()));
         assert_eq!(
-            fresh.beat_at(MediaTime::zero(Timebase::MILLIS)),
+            fresh.song_at(MediaTime::zero(Timebase::MILLIS)).beat,
             0.0,
             "no clock yet"
         );

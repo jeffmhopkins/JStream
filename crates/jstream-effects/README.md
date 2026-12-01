@@ -122,7 +122,9 @@ and at most 64 together, sharing one ID space) becomes a `source` kind
 `[[source.param]]` as for an effect; `width` and `height` (the defaults of the `width`
 and `height` settings every shader source has, live, 16 to 4096 pixels, 1920 by 1080
 when left out); an optional `common` WGSL file; `audio` (the `audio` bus and
-`audio_source` settings the `spectrum` kind has, not live); `images`, a table of up to
+`audio_source` settings the `spectrum` kind has, not live); `daw` (the `daw` input,
+[ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md), with no
+setting); `images`, a table of up to
 `MAX_IMAGES` (12) names to PNG or JPEG files in the pack, each at most 4 MiB and 2048
 pixels each way, decoded with the `png` and `zune-jpeg` crates `jstream-sources` uses;
 and 1 to 8 `[[source.pass]]` tables, each an `id`, a `shader`, a `scale` (1/16 to 1, the
@@ -131,7 +133,7 @@ name is an unbound channel). A source's parameters may also
 be of type `scene` (an effect's may not): a scene reference with no default, which
 fills an input slot instead of a uniform field. The names a pass can read, which follow
 the parameter-ID rules and are unique per source, are its passes' IDs, its image names,
-its `scene` parameters and, with `audio`, `audio`. None of them is a name the prelude
+its `scene` parameters, with `audio`, `audio`, and with `daw`, `daw`. None of them is a name the prelude
 defines (`sys`, `noise`, `luma` and the rest), or another name plus `_tex`, `_wrap`,
 `_texel` or `_size`, which that name's header defines. `width`, `height`, `audio` and
 `audio_source` are not parameter IDs a pack may declare. Image paths follow the shader
@@ -143,11 +145,14 @@ with a uniform form, laid out as for an effect, at binding 3) and, for each inpu
 order from binding 4, a texture and four functions of its name: `n(uv)`, `n_wrap(uv)`
 (repeating), `n_texel(px)` and `n_size()`, which return premultiplied linear colour; the
 `audio` input adds `audio_band(i)` and `audio_wave(i)` over its `AUDIO_BANDS` (64)
-columns. A pass reads only what it lists. The contract is the effect's, with the header's
+columns, and the `daw` input adds `daw_mod(i)` over its `DAW_MODS` (32) Mods, `daw_bend()`,
+`daw_pressure()`, `daw_note(n)`, `daw_hit(n)` and `daw_cc(n)` (ADR-0304). A pass reads
+only what it lists. The contract is the effect's, with the header's
 own declarations allowed, and an error names the file it is in (the `common` file or the
 pass's) with that file's line. Inputs map to `ProgramInput`s: a pass, an image (in name
-order), a slot (the `scene` parameters in declaration order), or `audio`, render's audio
-data image.
+order), a slot (the `scene` parameters in declaration order), `audio`, render's audio
+data image, or `daw`, render's DAW data image. The prelude's `sys` carries the song's
+position for every source (ADR-0304), with nothing to declare.
 **Shadertoy GLSL passes** (`glsl`, [ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md)).
 A pass whose `shader` ends in `.glsl` is a Shadertoy shader defining
 `void mainImage(out vec4 fragColor, in vec2 fragCoord)`, after the source's `common` file
@@ -159,7 +164,7 @@ the GLSL passes only). `glsl::translate` puts a generated GLSL prelude before it
 globals named by their IDs. Its inputs in order are `iChannel0` to `iChannel3`;
 `sampler2D` is a channel number, and `texture`, `textureLod`, `textureGrad`,
 `texelFetch` and `textureSize` are functions over one that read at level 0, rows counting
-up from the bottom (the audio image's rows as Shadertoy's sound texture's), images
+up from the bottom (the audio and DAW images' rows as stored, so the audio's as Shadertoy's sound texture's), images
 repeating and the rest clamped, an image or a scene as straight-alpha sRGB code values and
 a pass as it wrote. naga's GLSL front end reads it; every function, private global and
 constant is renamed with a `glsl_` prefix; naga's WGSL back end writes it out, without the
@@ -172,12 +177,13 @@ for a name the prelude or header defines adds that the name is built in.
 
 `ShaderSource` implements render's `ExternalProgram`; `video_filter(settings)` makes the
 filter that draws it, `size` reads `width` and `height` (a default for a value out of
-range), `scene_params` says which slot is which, `hears` whether it reads audio, and `migrate` is an
+range), `scene_params` says which slot is which, `hears` whether it reads audio, `reads_daw`
+whether it reads the DAW data image, and `migrate` is an
 effect's. The watcher stamps a source's `common`, pass and image files too, and reports a
 source kind changed when its descriptor, passes (WGSL, scale, inputs) or images do. Tests cover the descriptor,
 the manifest rules, errors naming their file and line, a bad image, the watcher, and a
-two-pass source with feedback, an image and a scene slot drawn on the test adapter;
-`glsl_tests.rs` draws GLSL passes there (orientation, sRGB, opacity, a buffer counting
+two-pass source with feedback, an image and a scene slot drawn on the test adapter, and a
+source that reads the DAW data image and the song drawn there; `glsl_tests.rs` draws GLSL passes there (orientation, sRGB, opacity, a buffer counting
 frames, images, scenes, settings, a `common` file defining its own `noise`, a WGSL pass
 reading a GLSL buffer) and checks GLSL errors and manifest rules.
 

@@ -47,7 +47,9 @@ becomes WGSL that passes the same validation, contract and memory caps as any pa
 ## Decision
 1. **A source's pass may be a `.glsl` file,** a Shadertoy shader. Its `inputs` are its
    channels in order, `iChannel0` to `iChannel3`, at most four; an empty name leaves a
-   channel unbound, reading transparent black. A source's `common` file may be `.glsl`
+   channel unbound, reading transparent black. A channel on `daw`
+   ([ADR-0304](0304-shaders-read-the-song-and-a-daws-data.md)) reads the DAW data image
+   as stored, as one on `audio` reads the audio image. A source's `common` file may be `.glsl`
    too, and goes into the source's GLSL passes only, as a WGSL `common` goes into its
    WGSL passes only. An effect stays WGSL.
 2. **It becomes WGSL when the pack loads.** A generated GLSL prelude declares

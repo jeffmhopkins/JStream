@@ -6,8 +6,9 @@
 //!
 //! A shader source (ADR-0135) is the same editor from Add source: a pack with one
 //! `[[source]]`, `shader`, of one pass in `shader.wgsl` ([`Mode::Source`]). Its
-//! `// @size`, `// @feedback` and `// @audio` lines and `scene` settings make the
-//! source's size, its last frame, its audio and the scenes it reads ([`source_toml`]).
+//! `// @size`, `// @feedback`, `// @audio` and `// @daw` lines and `scene` settings
+//! make the source's size, its last frame, its audio, the DAW data it reads (ADR-0304)
+//! and the scenes it reads ([`source_toml`]).
 //!
 //! The shader file is the whole of it. Its `// @name` line names the pack and its
 //! effect, and each `// @param` line declares one setting, which becomes a field of
@@ -123,7 +124,9 @@ pub const TEMPLATE: &str = r#"// @name Custom shader
 //
 // Built in: src(uv) is the input at uv (premultiplied linear light), texel(px) one of
 // its pixels, frame.in_size and frame.out_size the sizes in pixels, frame.time the
-// seconds on the media clock, and in.uv this pixel, (0, 0) top left.
+// seconds on the media clock, and in.uv this pixel, (0, 0) top left. The song, from a
+// DAW's clock over JTunnel or a MIDI clock: frame.beat (quarter notes),
+// frame.beat_phase and frame.bar_phase (0 to 1), frame.bar, frame.bpm and frame.playing.
 //
 // @param amount float 0..1 = 0.5 "Amount"
 // @param tint color = #ff9a3cff "Tint"
@@ -152,13 +155,19 @@ pub const SOURCE_TEMPLATE: &str = r#"// @name Shader source
 // change it later. `// @feedback` lets it read its own last frame as previous(uv)
 // (transparent at first), for trails. `// @audio` gives it Audio settings, and
 // audio_band(i) (64 bands, 0 to 1), audio_wave(i), sys.level, sys.peak and sys.onset.
+// `// @daw` lets it read what a DAW or MIDI controller is doing, each 0 to 1: daw_mod(i)
+// (a JTunnel sender's Mod i + 1, i from 0 to 31), daw_note(n) (MIDI note n's held
+// velocity), daw_hit(n) (its velocity when struck, halving every 100 ms), daw_cc(n),
+// daw_bend() (-1 to 1) and daw_pressure().
 // Give a setting a new ID with a `// @renamed <old> <new>` line; never delete the line.
 //
 // Built in: sys.size is the picture's size in pixels, sys.time the seconds since it was
 // last shown, sys.clock the media clock's, sys.frame the frames since, and in.uv this
-// pixel, (0, 0) top left. Return premultiplied linear light. For a 3D scene's sky, size
-// it 2:1 and draw what sky_dir(in.uv) looks toward (y up, -z ahead); then pick it as an
-// environment light's Image.
+// pixel, (0, 0) top left. The song, from a DAW's clock over JTunnel or a MIDI clock:
+// sys.beat (quarter notes), sys.beat_phase and sys.bar_phase (0 to 1), sys.bar,
+// sys.bpm and sys.playing (1 or 0). Return premultiplied linear light. For a 3D scene's
+// sky, size it 2:1 and draw what sky_dir(in.uv) looks toward (y up, -z ahead); then
+// pick it as an environment light's Image.
 //
 // Or paste a Shadertoy shader (GLSL with mainImage) over all of this: it runs as is.
 // `// @iChannel<n> <name>` lines say what iChannel0 to 3 read: previous (its last
@@ -244,9 +253,11 @@ pub struct Declared {
     /// A shader source's `// @audio`: it hears a bus or a source.
     pub audio: bool,
     /// A Shadertoy shader's `// @iChannel<n> <name>` lines (ADR-0301): what each of
-    /// `iChannel0` to `iChannel3` reads ([`PREVIOUS`], `audio` or a `scene` setting), or
+    /// `iChannel0` to `iChannel3` reads ([`PREVIOUS`], `audio`, `daw` or a `scene` setting), or
     /// `None` for a channel no line names. Empty without such lines.
     pub channels: Vec<Option<String>>,
+    /// A shader source's `// @daw`: it reads the DAW data image (ADR-0304).
+    pub daw: bool,
 }
 
 impl Declared {
@@ -504,7 +515,7 @@ fn size(text: &str) -> Result<(u32, u32), String> {
 }
 
 /// Reads a shader's `// @name`, `// @param` and `// @renamed` lines, and for a
-/// [`Mode::Source`] its `// @size`, `// @feedback` and `// @audio` lines. Every other
+/// [`Mode::Source`] its `// @size`, `// @feedback`, `// @audio` and `// @daw` lines. Every other
 /// line, comments included, is the shader's own; naga checks it when the pack loads.
 pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
     let mut name = None;
@@ -515,6 +526,7 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
     let mut audio = false;
     let glsl = is_shadertoy(wgsl);
     let mut channels: Vec<Option<(String, usize)>> = Vec::new();
+    let mut daw = false;
     for (at, line) in wgsl.lines().enumerate() {
         let fail = |message: String| LineError {
             line: at + 1,
@@ -524,15 +536,17 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
             continue;
         };
         // A source's own lines: a word after `@`, alone or with a value.
-        let source_line = ["@size", "@feedback", "@audio"].into_iter().find(|tag| {
-            text.strip_prefix(tag)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
-        });
+        let source_line = ["@size", "@feedback", "@audio", "@daw"]
+            .into_iter()
+            .find(|tag| {
+                text.strip_prefix(tag)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+            });
         if let Some(rest) = text.strip_prefix("@iChannel") {
             let (n, name) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
             let Some(n) = n.parse::<usize>().ok().filter(|n| *n < CHANNELS) else {
                 return Err(fail(
-                    "a channel line is `// @iChannel<0 to 3> <previous, audio or a scene setting>`"
+                    "a channel line is `// @iChannel<0 to 3> <previous, audio, daw or a scene setting>`"
                         .into(),
                 ));
             };
@@ -545,7 +559,7 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
             let name = name.trim();
             if name.is_empty() || name.contains(char::is_whitespace) {
                 return Err(fail(format!(
-                    "`@iChannel{n}` names what it reads: previous, audio or a scene setting"
+                    "`@iChannel{n}` names what it reads: previous, audio, daw or a scene setting"
                 )));
             }
             if channels.len() <= n {
@@ -562,6 +576,8 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
                 feedback = true;
             } else if name == "audio" {
                 audio = true;
+            } else if name == "daw" {
+                daw = true;
             }
         } else if let Some(tag) = source_line {
             if mode == Mode::Filter {
@@ -583,6 +599,7 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
                     )));
                 }
                 "@feedback" => feedback = true,
+                "@daw" => daw = true,
                 _ => audio = true,
             }
         } else if let Some(rest) = text.strip_prefix("@name") {
@@ -678,11 +695,11 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
         let scene = params
             .iter()
             .any(|p| p.id == *name && p.kind == ParamKind::Scene);
-        if name != PREVIOUS && name != "audio" && !scene {
+        if name != PREVIOUS && name != "audio" && name != "daw" && !scene {
             return Err(LineError {
                 line: *line,
                 message: format!(
-                    "`{name}` is not previous, audio or a `scene` setting this shader declares"
+                    "`{name}` is not previous, audio, daw or a `scene` setting this shader declares"
                 ),
             });
         }
@@ -711,6 +728,7 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
             .into_iter()
             .map(|c| c.map(|(name, _)| name))
             .collect(),
+        daw,
     })
 }
 
@@ -828,9 +846,10 @@ pub fn effect_toml(pack: &str, declared: &Declared) -> String {
 }
 
 /// The `effect.toml` for shader source pack `pack` (ADR-0135): one source, `shader`, at
-/// the `// @size` given (1920 × 1080 without one), hearing audio for `// @audio`, of one
-/// pass, [`PREVIOUS`], drawn by `shader.wgsl`. The pass reads itself for `// @feedback`,
-/// `audio` for `// @audio` and each `scene` setting.
+/// the `// @size` given (1920 × 1080 without one), hearing audio for `// @audio` and
+/// reading the DAW data for `// @daw`, of one pass, [`PREVIOUS`], drawn by
+/// `shader.wgsl`. The pass reads itself for `// @feedback`, `audio` for `// @audio`,
+/// `daw` for `// @daw` and each `scene` setting.
 pub fn source_toml(pack: &str, declared: &Declared) -> String {
     source_toml_of(pack, declared, SHADER_FILE)
 }
@@ -851,6 +870,9 @@ pub fn source_toml_of(pack: &str, declared: &Declared, file: &str) -> String {
     if declared.audio {
         out.push_str("audio = true\n");
     }
+    if declared.daw {
+        out.push_str("daw = true\n");
+    }
     out.push_str(&renames_toml(declared));
     out.push_str(&params_toml("source", &declared.params));
     let mut inputs: Vec<String> = Vec::new();
@@ -867,6 +889,9 @@ pub fn source_toml_of(pack: &str, declared: &Declared, file: &str) -> String {
         }
         if declared.audio {
             inputs.push("audio".to_owned());
+        }
+        if declared.daw {
+            inputs.push("daw".to_owned());
         }
     }
     if declared.channels.is_empty() {
@@ -1274,6 +1299,7 @@ pub fn highlight(text: &str) -> Vec<(Tok, &str)> {
                 "@size",
                 "@feedback",
                 "@audio",
+                "@daw",
             ]
             .iter()
             .any(|a| line.starts_with(a))
@@ -2190,6 +2216,25 @@ mod tests {
         assert!(source_toml("custom-3", &d).contains("width = 1920\nheight = 1080\n"));
     }
 
+    /// `// @daw` reads the DAW data image after the audio (ADR-0304), and a filter
+    /// refuses it, as it refuses every source line.
+    #[test]
+    fn a_source_reads_the_daw_data() {
+        let d = declared_as("// @audio\n// @daw\n", Mode::Source).expect("parses");
+        assert!(d.audio && d.daw);
+        let toml = source_toml("custom-4", &d);
+        assert!(toml.contains("audio = true\ndaw = true\n"), "{toml}");
+        assert!(toml.contains("inputs = [\"audio\", \"daw\"]\n"), "{toml}");
+        assert!(declared_as("// @daw", Mode::Filter).is_err());
+        assert!(declared_as("// @daw now", Mode::Source).is_err());
+        // A Shadertoy shader's channel on `daw` reads it as well.
+        let toy = "// @iChannel1 daw\nvoid mainImage(out vec4 o, in vec2 c) {}\n";
+        let d = declared_as(toy, Mode::Source).expect("parses");
+        assert!(d.daw);
+        let toml = source_toml_of("custom-4", &d, GLSL_FILE);
+        assert!(toml.contains("inputs = [\"\", \"daw\"]\n"), "{toml}");
+    }
+
     /// A source line or setting the engine would refuse names its line.
     #[test]
     fn a_bad_source_line_names_its_line() {
@@ -2344,7 +2389,7 @@ mod tests {
         let e = bad(&format!("// @iChannel0 sky\n{main}"), Mode::Source);
         assert!(
             e.message
-                .contains("`sky` is not previous, audio or a `scene` setting"),
+                .contains("`sky` is not previous, audio, daw or a `scene` setting"),
             "{e}"
         );
         let e = bad(

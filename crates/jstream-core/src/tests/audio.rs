@@ -1859,6 +1859,64 @@ fn a_jtunnel_senders_state_is_read_with_data_list_and_data_get() {
     assert_eq!(engine.jtunnel_stats().map(|s| s.state), Some(1));
 }
 
+/// ADR-0304 decision 1: a sender's `clock` state key is the engine's tempo, so the
+/// `tempo.*` values follow a DAW that sends no MIDI clock, and a bar counts its time
+/// signature's quarter notes.
+#[test]
+fn a_jtunnel_senders_daw_clock_is_the_tempo() {
+    use jstream_jtunnel::wire::{self, StatePiece};
+    use jstream_protocol::{Query, QueryResult};
+    let clock = FakeClock::new(Timebase::MICROS);
+    let audio = FakeAudioIo::new(clock.clone(), 48_000, ChannelLayout::Stereo).expect("audio");
+    let sender = jtunnel_sender();
+    let mut setup = crate::JtunnelSetup::new(vec![
+        crate::AcceptedSender::new("Bitwig", sender.local_addr().expect("an address"))
+            .expect("accepted"),
+    ])
+    .expect("a setup");
+    setup.bind = "127.0.0.1:0".parse().expect("an address");
+    setup.discover = None;
+    let engine = engine(&audio, &clock);
+    let control = connected(&engine);
+    engine.start_jtunnel(&setup).expect("a receiver");
+    let mut buf = [0; 64];
+    let (_, receiver) = sender.recv_from(&mut buf).expect("a subscribe");
+    let data = br#"{"available":true,"playing":true,"recording":false,"looping":false,"tempo":96.0,"beats":37.5,"seconds":23.4,"bar":13,"beat":1,"beatPhase":0.5,"timeSignature":[3,4],"loop":[0,0]}"#;
+    let piece = StatePiece {
+        stream_id: 1,
+        message_id: 1,
+        piece: 0,
+        pieces: 1,
+        key: "clock",
+        data,
+    };
+    let mut out = [0; wire::MAX_PACKET_BYTES];
+    let n = wire::write_state(&mut out, &piece).expect("a packet");
+    sender.send_to(&out[..n], receiver).expect("sent");
+    let tempo = || match super::query(
+        &control,
+        Query::ValuesList {
+            prefix: Some("tempo".into()),
+        },
+    ) {
+        Ok(QueryResult::ValuesList { values }) => values
+            .into_iter()
+            .map(|v| (v.name, v.value))
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        other => panic!("not a values list: {other:?}"),
+    };
+    assert!(
+        eventually(|| tempo().get("tempo.bpm") == Some(&json!(96.0))),
+        "{:?}",
+        tempo()
+    );
+    let values = tempo();
+    assert_eq!(values.get("tempo.playing"), Some(&json!(true)));
+    // 37.5 beats less the playout's lead: beat 37, in bar 12 of three beats each.
+    assert_eq!(values.get("tempo.beat"), Some(&json!(37)), "{values:?}");
+    assert_eq!(values.get("tempo.bar"), Some(&json!(12)), "{values:?}");
+}
+
 /// The next names packet (ADR-0181) `sender` receives, as each slot's name; subscribes
 /// between are skipped.
 fn next_names(sender: &std::net::UdpSocket) -> Vec<String> {

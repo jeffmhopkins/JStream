@@ -1617,7 +1617,7 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   A Shadertoy shader (text defining `void mainImage(…)`, `is_shadertoy`, ADR-0301) is
   written for a source as `shader.glsl` (`GLSL_FILE`, `source_toml_of`), and a filter
   refuses it; its `// @iChannel<n> <name>` lines (`Declared::channels`, `previous`,
-  `audio` or a `scene` setting) are the pass's inputs in channel order, an unnamed
+  `audio`, `daw` or a `scene` setting) are the pass's inputs in channel order, an unnamed
   channel an empty name. `open` reads `shader.glsl` as it reads `shader.wgsl`, and
   `error_line` finds a line in either.
   An FX button (the Outputs panel's rows, the Mixer's master card or strip) picks the program

@@ -60,7 +60,16 @@ fn the_drift_wraps_to_the_noise_period() {
         KIND,
         json!({"wind_x_px": 30.0, "noise_scale_px": 10.0}),
     ));
-    let at = |seconds| super::drift(&v, FilterClock { seconds, beat: 0.0 });
+    let at = |seconds| {
+        super::drift(
+            &v,
+            FilterClock {
+                seconds,
+                beat: 0.0,
+                ..FilterClock::default()
+            },
+        )
+    };
     assert_eq!(at(0.0), [0.0; 3]);
     assert!((at(2.0)[0] - 6.0).abs() < 1e-6);
     // 64 features later it is where it was.
@@ -123,6 +132,7 @@ fn apply(opened: &mut Opened, fog: &mut crate::VideoFilter, input: &Image) -> Sn
             FilterClock {
                 seconds: 0.0,
                 beat: 0.0,
+                ..FilterClock::default()
             },
         )
         .expect("apply_filter");

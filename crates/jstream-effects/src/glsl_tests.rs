@@ -72,6 +72,7 @@ fn draw(pack: &Pack, frames: usize, scene: Option<(u32, u32, &[u8])>) -> Option<
         let clock = jstream_render::FilterClock {
             seconds: frame as f64 / 60.0,
             beat: 0.0,
+            ..jstream_render::FilterClock::default()
         };
         let out = compositor
             .apply_filter(&mut filter, &stand_in, clock)
@@ -372,4 +373,31 @@ fn a_wgsl_shader_redefining_a_built_in_is_told_so() {
     );
     assert!(message.contains("redefinition of `noise`"), "{message}");
     assert!(message.contains("`noise` is built in"), "{message}");
+}
+
+#[test]
+fn a_shadertoy_pass_reads_the_daw_data_on_a_channel() {
+    let (_temp, pack) = load(
+        "glsl-daw",
+        &[
+            (
+                "effect.toml",
+                &manifest(
+                    "daw = true",
+                    &["id = \"image\"\nshader = \"image.glsl\"\ninputs = [\"daw\"]"],
+                ),
+            ),
+            (
+                "image.glsl",
+                "void mainImage(out vec4 o, in vec2 c) {\n    \
+                 o = vec4(texelFetch(iChannel0, ivec2(0, 0), 0).rgb, 1.0);\n}\n",
+            ),
+        ],
+    );
+    let pack = pack.expect("loads");
+    // With nothing playing the data reads 0, so the picture is black.
+    let Some(pixels) = draw(&pack, 1, None) else {
+        return;
+    };
+    near(&pixels, &[0, 0, 0, 255].repeat(256), 2);
 }
