@@ -435,7 +435,10 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.216 because `stats.tick`'s load carries the share of its busiest GPU engine
+`PROTOCOL_VERSION` is 0.217 because `pack.write` and `pack.read` carry `.glsl` files, a shader
+source's Shadertoy GLSL passes
+([ADR-0296](../../docs/adr/0296-shader-sources-take-shadertoy-glsl-passes.md));
+0.216 because `stats.tick`'s load carries the share of its busiest GPU engine
 the engine's process kept busy since the last tick (`EngineLoad::gpu_permille`), where the host
 can read it;
 0.215 because the device feeding a `remote_camera` source reports its camera

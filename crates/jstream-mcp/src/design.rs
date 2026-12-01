@@ -97,6 +97,13 @@ Properties (Edit shader…): one `[[source]]` `shader` with `width`, `height` an
 Its `// @size <w>x<h>` line sets the default size, `// @feedback` adds `previous` to \
 the pass's inputs, `// @audio` sets `audio = true` and adds `audio`, and a \
 `// @param <id> scene \"Label\"` line is a `scene` setting, also an input. \
+A Shadertoy shader (GLSL defining `void mainImage(out vec4 fragColor, in vec2 fragCoord)`) \
+runs as written: name the pass's file `shader.glsl` instead, keep the same annotations as \
+`//` comments, and add `// @iChannel<n> <name>` lines (`previous`, `audio` or a `scene` \
+setting) whose names, in channel order with `\"\"` for a gap, are the pass's `inputs`; \
+settings read by their IDs. A multi-buffer one is a pack written by hand: one `.glsl` \
+pass per buffer tab, the image tab last, each pass's `inputs` its channels, an optional \
+`common = \"common.glsl\"`. \
 Motion: animate with keyframe scenes. Build the graphic's off state as a scene (a \
 plate 10 px wide or cropped to nothing, text at opacity 0), add its on state with \
 `scene.create_variant`, override geometry, crop and opacity per item there, make a \

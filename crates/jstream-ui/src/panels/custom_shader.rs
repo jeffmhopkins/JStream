@@ -45,6 +45,34 @@ pub const EFFECT: &str = "shader";
 /// The shader's file in the pack.
 pub const SHADER_FILE: &str = "shader.wgsl";
 
+/// The file a Shadertoy shader is in (ADR-0296): text that defines `mainImage`.
+pub const GLSL_FILE: &str = "shader.glsl";
+
+/// The most channels a Shadertoy shader reads, `iChannel0` to `iChannel3`.
+const CHANNELS: usize = 4;
+
+/// Whether `text` is a Shadertoy shader (ADR-0296): GLSL that defines
+/// `void mainImage(…)`, which the editor writes as [`GLSL_FILE`] for a shader source.
+pub fn is_shadertoy(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("void")
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+            .and_then(|rest| rest.trim_start().strip_prefix("mainImage"))
+            .is_some_and(|rest| rest.trim_start().starts_with('('))
+    })
+}
+
+/// The file `text` is written as: [`GLSL_FILE`] for a Shadertoy shader, else
+/// [`SHADER_FILE`].
+pub fn shader_file(text: &str) -> &'static str {
+    if is_shadertoy(text) {
+        GLSL_FILE
+    } else {
+        SHADER_FILE
+    }
+}
+
 /// The manifest's file in the pack.
 pub const MANIFEST_FILE: &str = "effect.toml";
 
@@ -130,6 +158,10 @@ pub const SOURCE_TEMPLATE: &str = r#"// @name Shader source
 // last shown, sys.clock the media clock's, sys.frame the frames since, and in.uv this
 // pixel, (0, 0) top left. Return premultiplied linear light.
 //
+// Or paste a Shadertoy shader (GLSL with mainImage) over all of this: it runs as is.
+// `// @iChannel<n> <name>` lines say what iChannel0 to 3 read: previous (its last
+// frame), audio, or a scene setting. Settings read by their IDs, as `speed`.
+//
 // @param speed float 0..4 = 1 "Speed"
 // @param color_a color = #1b3a8cff "Colour A"
 // @param color_b color = #ff5c8aff "Colour B"
@@ -209,6 +241,10 @@ pub struct Declared {
     pub feedback: bool,
     /// A shader source's `// @audio`: it hears a bus or a source.
     pub audio: bool,
+    /// A Shadertoy shader's `// @iChannel<n> <name>` lines (ADR-0296): what each of
+    /// `iChannel0` to `iChannel3` reads ([`PREVIOUS`], `audio` or a `scene` setting), or
+    /// `None` for a channel no line names. Empty without such lines.
+    pub channels: Vec<Option<String>>,
 }
 
 impl Declared {
@@ -475,6 +511,8 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
     let mut size_at: Option<(u32, u32)> = None;
     let mut feedback = false;
     let mut audio = false;
+    let glsl = is_shadertoy(wgsl);
+    let mut channels: Vec<Option<(String, usize)>> = Vec::new();
     for (at, line) in wgsl.lines().enumerate() {
         let fail = |message: String| LineError {
             line: at + 1,
@@ -488,7 +526,42 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
             text.strip_prefix(tag)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
         });
-        if let Some(tag) = source_line {
+        if let Some(rest) = text.strip_prefix("@iChannel") {
+            let (n, name) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            let Some(n) = n.parse::<usize>().ok().filter(|n| *n < CHANNELS) else {
+                return Err(fail(
+                    "a channel line is `// @iChannel<0 to 3> <previous, audio or a scene setting>`"
+                        .into(),
+                ));
+            };
+            if mode == Mode::Filter || !glsl {
+                return Err(fail(format!(
+                    "`@iChannel{n}` is for a Shadertoy shader (one that defines `mainImage`) in a \
+                     shader source"
+                )));
+            }
+            let name = name.trim();
+            if name.is_empty() || name.contains(char::is_whitespace) {
+                return Err(fail(format!(
+                    "`@iChannel{n}` names what it reads: previous, audio or a scene setting"
+                )));
+            }
+            if channels.len() <= n {
+                channels.resize(n + 1, None);
+            }
+            if channels[n].is_some() {
+                return Err(fail(format!("the shader has one `@iChannel{n}` line")));
+            }
+            if channels.iter().flatten().any(|(c, _)| c == name) {
+                return Err(fail(format!("another channel reads `{name}`")));
+            }
+            channels[n] = Some((name.to_owned(), at + 1));
+            if name == PREVIOUS {
+                feedback = true;
+            } else if name == "audio" {
+                audio = true;
+            }
+        } else if let Some(tag) = source_line {
             if mode == Mode::Filter {
                 return Err(fail(format!(
                     "`{tag}` is for a shader source, from Add source; a filter's size is its input's"
@@ -598,6 +671,29 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
             )));
         }
     }
+    // A channel reads its last frame, the audio or a scene setting, wherever its line is.
+    for (name, line) in channels.iter().flatten() {
+        let scene = params
+            .iter()
+            .any(|p| p.id == *name && p.kind == ParamKind::Scene);
+        if name != PREVIOUS && name != "audio" && !scene {
+            return Err(LineError {
+                line: *line,
+                message: format!(
+                    "`{name}` is not previous, audio or a `scene` setting this shader declares"
+                ),
+            });
+        }
+    }
+    if glsl && mode == Mode::Filter {
+        return Err(LineError {
+            line: 1,
+            message: "a Shadertoy shader (one that defines `mainImage`) makes a picture: add it \
+                      from Add source › Shader, and give it a `scene` setting on a channel to \
+                      read a scene"
+                .into(),
+        });
+    }
     let fallback = match mode {
         Mode::Filter => DEFAULT_NAME,
         Mode::Source => DEFAULT_SOURCE_NAME,
@@ -609,6 +705,10 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
         size: size_at,
         feedback,
         audio,
+        channels: channels
+            .into_iter()
+            .map(|c| c.map(|(name, _)| name))
+            .collect(),
     })
 }
 
@@ -730,10 +830,17 @@ pub fn effect_toml(pack: &str, declared: &Declared) -> String {
 /// pass, [`PREVIOUS`], drawn by `shader.wgsl`. The pass reads itself for `// @feedback`,
 /// `audio` for `// @audio` and each `scene` setting.
 pub fn source_toml(pack: &str, declared: &Declared) -> String {
+    source_toml_of(pack, declared, SHADER_FILE)
+}
+
+/// [`source_toml`] for a source drawn by `file`: [`SHADER_FILE`], or [`GLSL_FILE`] for a
+/// Shadertoy shader, whose `// @iChannel<n>` lines, when it has any, are its inputs in
+/// channel order, an unnamed channel an empty name.
+pub fn source_toml_of(pack: &str, declared: &Declared, file: &str) -> String {
     let name = toml_string(&declared.name);
     let (width, height) = declared.size.unwrap_or((1920, 1080));
     let mut out = format!(
-        "# Made by the Custom shader editor from the `// @` lines of {SHADER_FILE}.\n\
+        "# Made by the Custom shader editor from the `// @` lines of {file}.\n\
          [pack]\nid = {}\nname = {name}\n\n[[source]]\nid = \"{EFFECT}\"\nname = {name}\n\
          version = {}\nwidth = {width}\nheight = {height}\n",
         toml_string(pack),
@@ -745,32 +852,43 @@ pub fn source_toml(pack: &str, declared: &Declared) -> String {
     out.push_str(&renames_toml(declared));
     out.push_str(&params_toml("source", &declared.params));
     let mut inputs: Vec<String> = Vec::new();
-    if declared.feedback {
-        inputs.push(PREVIOUS.to_owned());
+    if !declared.channels.is_empty() {
+        inputs.extend(
+            declared
+                .channels
+                .iter()
+                .map(|c| c.clone().unwrap_or_default()),
+        );
+    } else {
+        if declared.feedback {
+            inputs.push(PREVIOUS.to_owned());
+        }
+        if declared.audio {
+            inputs.push("audio".to_owned());
+        }
     }
-    if declared.audio {
-        inputs.push("audio".to_owned());
+    if declared.channels.is_empty() {
+        inputs.extend(
+            declared
+                .params
+                .iter()
+                .filter(|p| p.kind == ParamKind::Scene)
+                .map(|p| p.id.clone()),
+        );
     }
-    inputs.extend(
-        declared
-            .params
-            .iter()
-            .filter(|p| p.kind == ParamKind::Scene)
-            .map(|p| p.id.clone()),
-    );
     let inputs: Vec<String> = inputs.iter().map(|i| toml_string(i)).collect();
     out.push_str(&format!(
-        "\n[[source.pass]]\nid = \"{PREVIOUS}\"\nshader = \"{SHADER_FILE}\"\ninputs = [{}]\n",
+        "\n[[source.pass]]\nid = \"{PREVIOUS}\"\nshader = \"{file}\"\ninputs = [{}]\n",
         inputs.join(", ")
     ));
     out
 }
 
-/// The manifest `mode` makes from `declared`.
-fn manifest_of(mode: Mode, pack: &str, declared: &Declared) -> String {
+/// The manifest `mode` makes from `declared`, for a shader in `file`.
+fn manifest_of(mode: Mode, pack: &str, declared: &Declared, file: &str) -> String {
     match mode {
         Mode::Filter => effect_toml(pack, declared),
-        Mode::Source => source_toml(pack, declared),
+        Mode::Source => source_toml_of(pack, declared, file),
     }
 }
 
@@ -781,16 +899,18 @@ pub fn pack_files(pack: &str, wgsl: &str) -> Result<Vec<PackFile>, LineError> {
     pack_files_as(Mode::Filter, pack, wgsl)
 }
 
-/// [`pack_files`] for a pack that makes `mode`.
+/// [`pack_files`] for a pack that makes `mode`. A Shadertoy shader goes in
+/// [`GLSL_FILE`] (ADR-0296).
 pub fn pack_files_as(mode: Mode, pack: &str, wgsl: &str) -> Result<Vec<PackFile>, LineError> {
     let declared = declared_as(wgsl, mode)?;
+    let file = shader_file(wgsl);
     Ok(vec![
         PackFile {
             path: MANIFEST_FILE.to_owned(),
-            content: PackContent::Text(manifest_of(mode, pack, &declared)),
+            content: PackContent::Text(manifest_of(mode, pack, &declared, file)),
         },
         PackFile {
-            path: SHADER_FILE.to_owned(),
+            path: file.to_owned(),
             content: PackContent::Text(wgsl.to_owned()),
         },
     ])
@@ -878,7 +998,7 @@ pub fn fresh_pack(packs: &[PackInfo]) -> String {
 /// What `pack.read` found in a custom shader's pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
-    /// The shader's text.
+    /// The shader's text: WGSL, or a source's Shadertoy GLSL (ADR-0296).
     pub wgsl: String,
     /// Whether its manifest is the one the shader's annotations make. When it isn't (a
     /// pack written by hand), saving replaces it, which the editor says first.
@@ -888,8 +1008,8 @@ pub struct Opened {
 }
 
 /// Opens pack `pack` in the editor from what `pack.read` returned: only a pack of
-/// `effect.toml` and `shader.wgsl`, with nothing else. `Err` says why another pack
-/// can't open here.
+/// `effect.toml` and `shader.wgsl` (or a source's `shader.glsl`), with nothing else.
+/// `Err` says why another pack can't open here.
 pub fn open(pack: &str, files: &[PackFileInfo]) -> Result<Opened, String> {
     let text = |path: &str| {
         files
@@ -903,7 +1023,8 @@ pub fn open(pack: &str, files: &[PackFileInfo]) -> Result<Opened, String> {
              editor can’t open it. Edit its folder instead."
         ));
     }
-    let (Some(manifest), Some(wgsl)) = (text(MANIFEST_FILE), text(SHADER_FILE)) else {
+    let shader = text(SHADER_FILE).or_else(|| text(GLSL_FILE));
+    let (Some(manifest), Some(wgsl)) = (text(MANIFEST_FILE), shader) else {
         return Err(format!(
             "The shader editor opens a pack of `{MANIFEST_FILE}` and `{SHADER_FILE}`. Edit \
              this one’s folder instead."
@@ -914,7 +1035,8 @@ pub fn open(pack: &str, files: &[PackFileInfo]) -> Result<Opened, String> {
     } else {
         Mode::Filter
     };
-    let made_here = declared_as(&wgsl, mode).is_ok_and(|d| manifest_of(mode, pack, &d) == manifest);
+    let made_here = declared_as(&wgsl, mode)
+        .is_ok_and(|d| manifest_of(mode, pack, &d, shader_file(&wgsl)) == manifest);
     Ok(Opened {
         wgsl,
         made_here,
@@ -922,11 +1044,13 @@ pub fn open(pack: &str, files: &[PackFileInfo]) -> Result<Opened, String> {
     })
 }
 
-/// The line of `shader.wgsl` a `pack.write` error names, if it names one: the engine
-/// reports a shader's problem as `shader.wgsl: line <n>: …`.
+/// The line of `shader.wgsl` (or `shader.glsl`) a `pack.write` error names, if it names
+/// one: the engine reports a shader's problem as `shader.wgsl: line <n>: …`.
 pub fn error_line(message: &str) -> Option<usize> {
-    let at = message.find(SHADER_FILE)?;
-    let rest = message[at + SHADER_FILE.len()..]
+    let (at, file) = [SHADER_FILE, GLSL_FILE]
+        .into_iter()
+        .find_map(|file| message.find(file).map(|at| (at, file)))?;
+    let rest = message[at + file.len()..]
         .trim_start_matches(':')
         .trim_start();
     let rest = rest.strip_prefix("line ")?;
@@ -2163,5 +2287,103 @@ mod tests {
         );
         assert_eq!(error_line("effect.toml: pack.id: bad"), None);
         assert_eq!(error_line("shader.wgsl: no entry point `fs`"), None);
+    }
+
+    const TOY: &str = "// @name Toy\n// @param sky scene \"Sky\"\n// @param gain float 0..1 = 0.5\n\
+                       // @iChannel0 previous\n// @iChannel2 sky\n\
+                       void mainImage(out vec4 o, in vec2 c) { o = texture(iChannel2, c / iResolution.xy) * gain; }\n";
+
+    #[test]
+    fn a_shadertoy_shader_is_written_as_glsl_with_its_channels() {
+        assert!(is_shadertoy(TOY));
+        assert!(is_shadertoy("void  mainImage( out vec4 o, in vec2 c ) {}"));
+        assert!(!is_shadertoy(SOURCE_TEMPLATE));
+        assert!(!is_shadertoy("// void mainImage\nvoid mainImager() {}"));
+        let files = pack_files_as(Mode::Source, "custom-2", TOY).expect("files");
+        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["effect.toml", "shader.glsl"]);
+        let PackContent::Text(toml) = &files[0].content else {
+            panic!("text");
+        };
+        assert!(
+            toml.ends_with(
+                "\n[[source.pass]]\nid = \"previous\"\nshader = \"shader.glsl\"\ninputs = [\"previous\", \"\", \"sky\"]\n"
+            ),
+            "{toml}"
+        );
+        assert!(!toml.contains("audio = true"), "{toml}");
+        // A channel on the audio gives the source its Audio settings.
+        let audio = TOY.replace("// @iChannel0 previous", "// @iChannel0 audio");
+        let declared = declared_as(&audio, Mode::Source).expect("declared");
+        assert!(declared.audio);
+        assert_eq!(
+            declared.channels,
+            [Some("audio".to_owned()), None, Some("sky".to_owned())]
+        );
+        // Without channel lines a Shadertoy shader reads what a WGSL one would.
+        let plain = "// @feedback\nvoid mainImage(out vec4 o, in vec2 c) { o = vec4(1.0); }\n";
+        let toml = source_toml_of(
+            "custom-2",
+            &declared_as(plain, Mode::Source).expect("ok"),
+            GLSL_FILE,
+        );
+        assert!(toml.ends_with("inputs = [\"previous\"]\n"), "{toml}");
+    }
+
+    #[test]
+    fn channel_lines_name_their_problems() {
+        let bad = |text: &str, mode: Mode| declared_as(text, mode).unwrap_err();
+        let main = "void mainImage(out vec4 o, in vec2 c) {}\n";
+        let e = bad(&format!("// @iChannel4 previous\n{main}"), Mode::Source);
+        assert_eq!(e.line, 1);
+        assert!(e.message.contains("@iChannel<0 to 3>"), "{e}");
+        let e = bad("// @iChannel0 previous\n@fragment fn fs() {}", Mode::Source);
+        assert!(e.message.contains("is for a Shadertoy shader"), "{e}");
+        let e = bad(&format!("// @iChannel0 sky\n{main}"), Mode::Source);
+        assert!(
+            e.message
+                .contains("`sky` is not previous, audio or a `scene` setting"),
+            "{e}"
+        );
+        let e = bad(
+            &format!("// @iChannel0 previous\n// @iChannel0 audio\n{main}"),
+            Mode::Source,
+        );
+        assert_eq!(e.line, 2);
+        let e = bad(
+            &format!("// @iChannel0 previous\n// @iChannel1 previous\n{main}"),
+            Mode::Source,
+        );
+        assert!(
+            e.message.contains("another channel reads `previous`"),
+            "{e}"
+        );
+        let e = bad(&format!("// @iChannel0\n{main}"), Mode::Source);
+        assert!(e.message.contains("names what it reads"), "{e}");
+        // A filter takes no Shadertoy shader: it is a source's.
+        let e = bad(main, Mode::Filter);
+        assert!(e.message.contains("Add source › Shader"), "{e}");
+    }
+
+    #[test]
+    fn a_shadertoy_pack_opens_and_its_errors_name_their_line() {
+        let files = pack_files_as(Mode::Source, "custom-2", TOY).expect("files");
+        let info: Vec<PackFileInfo> = files
+            .iter()
+            .map(|f| {
+                let PackContent::Text(text) = &f.content else {
+                    panic!("text");
+                };
+                file(&f.path, text)
+            })
+            .collect();
+        let opened = open("custom-2", &info).expect("opens");
+        assert_eq!(opened.mode, Mode::Source);
+        assert!(opened.made_here);
+        assert_eq!(opened.wgsl, TOY);
+        assert_eq!(
+            error_line("invalid argument at `files`: shader.glsl: line 6: Unknown variable: x"),
+            Some(6)
+        );
     }
 }

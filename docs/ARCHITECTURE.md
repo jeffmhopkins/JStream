@@ -1398,7 +1398,8 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **Design guidance:** the server instructions end with how to build graphics that look
   finished (the title-safe area, backdrops, shapes, type, colour, lower-third, ticker,
   countdown and grouping recipes, fitting boxes to text, a custom shader or shader
-  source the UI's shader editor opens, animating with keyframe
+  source the UI's shader editor opens, a Shadertoy shader as a source's `.glsl` pass
+  (ADR-0296), animating with keyframe
   scenes, continuous motion with `item.set_motion` (an `audio` modifier to follow sound, a
   `midi` one to follow a controller, a `data` one to follow a sender's live data, and a
   value binding, `binding.set_value`, for a filter's or source's setting, a fader, a send

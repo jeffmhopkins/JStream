@@ -1577,6 +1577,12 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   default size. `custom_shader::open` opens a pack as a source when its manifest has a
   `[[source]]` table. The Properties dialog of a custom shader source has Edit shader…;
   a source has no Save as pack….
+  A Shadertoy shader (text defining `void mainImage(…)`, `is_shadertoy`, ADR-0296) is
+  written for a source as `shader.glsl` (`GLSL_FILE`, `source_toml_of`), and a filter
+  refuses it; its `// @iChannel<n> <name>` lines (`Declared::channels`, `previous`,
+  `audio` or a `scene` setting) are the pass's inputs in channel order, an unnamed
+  channel an empty name. `open` reads `shader.glsl` as it reads `shader.wgsl`, and
+  `error_line` finds a line in either.
   An FX button (the Outputs panel's rows, the Mixer's master card or strip) picks the program
   output's chain (owner `master`) or an output's (ADR-0080) instead, and shows the
   panel; the same rows and dialogs edit it with that owner. Both chains show, and the

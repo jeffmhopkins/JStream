@@ -8200,7 +8200,7 @@ source: crates/jstream-mcp/src/tests.rs
             ],
             "properties": {
               "path": {
-                "description": "Its path in the pack, `/`-separated: `effect.toml`, or a `.wgsl`, `.png`, `.jpg`\nor `.jpeg` file, under the asset-path rules (no `..`, no absolute path, no\ncomponent that starts with `.`, no `\\` or `:`, no Windows reserved name).",
+                "description": "Its path in the pack, `/`-separated: `effect.toml`, or a `.wgsl`, `.glsl`\n(Shadertoy GLSL, for a shader source's pass), `.png`, `.jpg` or `.jpeg` file,\nunder the asset-path rules (no `..`, no absolute path, no component that starts\nwith `.`, no `\\` or `:`, no Windows reserved name).",
                 "type": "string"
               }
             },
