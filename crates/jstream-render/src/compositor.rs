@@ -1853,47 +1853,23 @@ impl Compositor {
             .iter()
             .filter(|model| !crate::model::off_target(&model.draw, target))
             .collect();
-        let mut color_cleared = false;
-        let mut depth_cleared = false;
-        let step = |this: &mut Self,
-                    model: &SharedModel<'_>,
-                    phase: crate::model::SharePhase,
-                    prims: Option<&[usize]>,
-                    clear_color: bool,
-                    clear_depth: bool|
-         -> Result<(), RenderError> {
-            let share = crate::model::Share {
-                depth: &depth,
-                clear_color,
-                clear_depth,
-                phase,
-                opacity: model.opacity,
-                blend: model.blend,
-                force_transparent: model.is_transparent(),
-                prims,
-                surface: pass_surface
-                    .as_ref()
-                    .map(|views| [&views[0], &views[1], &views[2]]),
-                writes_surface: model.reflects,
-                multi: pass_colour
-                    .as_ref()
-                    .map(|(colour, samples)| (colour, *samples)),
-                temporal: temporal.as_ref().map(|(velocity, jitter, tick)| {
-                    // Which model of the pass this is: its place in `models` and what it
-                    // draws, kept from frame to frame for its motion.
-                    use std::hash::{Hash, Hasher};
-                    let at = (std::ptr::from_ref(model).addr() - models.as_ptr().addr())
-                        / std::mem::size_of::<SharedModel<'_>>().max(1);
-                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    (history_key, at, model.draw.model.identity()).hash(&mut hasher);
-                    crate::model::TemporalStep {
-                        jitter: *jitter,
-                        velocity,
-                        key: hasher.finish(),
-                        tick: *tick,
-                    }
-                }),
-            };
+        let pass = crate::model::SharedPass {
+            target,
+            depth: &depth,
+            clear_color: !keep_color,
+            surface: pass_surface
+                .as_ref()
+                .map(|views| [&views[0], &views[1], &views[2]]),
+            multi: pass_colour
+                .as_ref()
+                .map(|(colour, samples)| (colour, *samples)),
+            temporal: temporal
+                .as_ref()
+                .map(|(velocity, jitter, tick)| (*jitter, velocity, *tick)),
+        };
+        // Each model is made ready once for all its steps (#1865).
+        let mut prepared = Vec::with_capacity(seen.len());
+        for model in &seen {
             let chains: Vec<Option<Arc<Mips>>> = model
                 .draw
                 .textures
@@ -1901,9 +1877,9 @@ impl Compositor {
                 .map(|texture| {
                     texture
                         .image
-                        .filter(|image| image.owner().is(&this.owner))
+                        .filter(|image| image.owner().is(&self.owner))
                         .map(|image| {
-                            this.built_chain(image, this.mip_format, "jstream-render-model-texture")
+                            self.built_chain(image, self.mip_format, "jstream-render-model-texture")
                         })
                 })
                 .collect();
@@ -1925,121 +1901,86 @@ impl Compositor {
                 .probe
                 .map(|probe| probe.image)
                 .filter(|_| model.draw.lighting == jstream_media::model::Lighting::Scene);
-            let (sky, probe) = (this.panorama_chain(sky), this.panorama_chain(probe));
+            let (sky, probe) = (self.panorama_chain(sky), self.panorama_chain(probe));
             let panoramas = Panoramas {
                 sky: sky.as_ref().map(|(image, mips)| (*image, &**mips)),
                 probe: probe.as_ref().map(|(image, mips)| (*image, &**mips)),
             };
-            this.models.draw_shared_step(
-                &this.gpu,
-                &this.owner,
-                &model.draw,
-                target,
-                (live.as_slice(), panoramas),
-                share,
-            )
-        };
-        // The steps go to the GPU in one submit (one more for a pass of many steps), not
-        // one each, after what the pass draws over is seeded and before it is resolved.
-        self.models.begin_batch(&self.gpu);
-        let stepped = (|| -> Result<(), RenderError> {
-            // A faded or additive item writes no depth, even where its materials are
-            // opaque: a model behind it must still be shaded there (ADR-0263).
-            let occludes = |model: &&&SharedModel<'_>| {
-                !model.is_transparent() && model.draw.model.has_opaque()
+            // Which model of the pass this is for a temporal pass's motion: its place in
+            // `models` and what it draws, kept from frame to frame.
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let at = (std::ptr::from_ref(*model).addr() - models.as_ptr().addr())
+                    / std::mem::size_of::<SharedModel<'_>>().max(1);
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (history_key, at, model.draw.model.identity()).hash(&mut hasher);
+                hasher.finish()
             };
-            for model in seen.iter().filter(occludes) {
-                step(
-                    self,
-                    model,
-                    crate::model::SharePhase::Prepass,
-                    None,
-                    !keep_color && !color_cleared,
-                    !depth_cleared,
-                )?;
-                color_cleared = true;
-                depth_cleared = true;
+            prepared.push(self.models.prepare_shared(
+                &self.gpu,
+                &self.owner,
+                &pass,
+                model,
+                (live.as_slice(), panoramas),
+                key,
+            )?);
+        }
+        // A faded or additive item writes no depth, even where its materials are opaque:
+        // a model behind it must still be shaded there (ADR-0263). Every model's prepass,
+        // then every model's shading.
+        let occluders: Vec<usize> = seen
+            .iter()
+            .enumerate()
+            .filter(|(_, model)| !model.is_transparent() && model.draw.model.has_opaque())
+            .map(|(index, _)| index)
+            .collect();
+        let mut steps: Vec<crate::model::SharedStep<'_>> = occluders
+            .iter()
+            .map(|&index| crate::model::SharedStep::Prepass(index))
+            .chain(
+                occluders
+                    .iter()
+                    .map(|&index| crate::model::SharedStep::Shade(index)),
+            )
+            .collect();
+        // Then every transparent primitive, across models, far to near, in runs of one
+        // model's.
+        let mut order: Vec<(f64, usize, usize)> = prepared
+            .iter()
+            .enumerate()
+            .flat_map(|(index, model)| {
+                model
+                    .transparent
+                    .iter()
+                    .map(move |&(depth, prim)| (depth, index, prim))
+            })
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let prims: Vec<usize> = order.iter().map(|bit| bit.2).collect();
+        let mut run_at = 0;
+        while run_at < order.len() {
+            let model_index = order[run_at].1;
+            let mut run_end = run_at + 1;
+            while run_end < order.len() && order[run_end].1 == model_index {
+                run_end += 1;
             }
-            for model in seen.iter().filter(occludes) {
-                step(
-                    self,
-                    model,
-                    crate::model::SharePhase::Shade,
-                    None,
-                    false,
-                    false,
-                )?;
-            }
-            // Every transparent primitive, across models, far to near.
-            let mut order: Vec<(f64, usize, usize)> = Vec::new();
-            for (index, model) in seen.iter().enumerate() {
-                let Some(camera) = model.draw.camera else {
-                    continue;
-                };
-                let canvas = crate::model::canvas_of(target);
-                let view = camera.view(canvas).map_err(|err| RenderError::Invalid {
-                    what: "placement",
-                    detail: err.to_string(),
-                })?;
-                let solid = model
-                    .draw
-                    .geometry
-                    .solid(model.draw.model.bounds(), Some(&view))
-                    .map_err(|err| RenderError::Invalid {
-                        what: "placement",
-                        detail: err.to_string(),
-                    })?;
-                for (depth, prim) in model
-                    .draw
-                    .model
-                    .transparent_order(&solid, model.is_transparent())
-                {
-                    order.push((depth, index, prim));
-                }
-            }
-            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-            let mut run_at = 0;
-            while run_at < order.len() {
-                let model_index = order[run_at].1;
-                let mut run_end = run_at + 1;
-                while run_end < order.len() && order[run_end].1 == model_index {
-                    run_end += 1;
-                }
-                let prims: Vec<usize> = order[run_at..run_end].iter().map(|bit| bit.2).collect();
-                step(
-                    self,
-                    seen[model_index],
-                    crate::model::SharePhase::Transparent,
-                    Some(&prims),
-                    !keep_color && !color_cleared,
-                    !depth_cleared,
-                )?;
-                color_cleared = true;
-                depth_cleared = true;
-                run_at = run_end;
-            }
-            // Every model was off the target: one step that draws nothing still clears
-            // what the first step would have, so no earlier frame's models stay there.
-            // It is a model left out, whose pose is the one known to be off the target.
-            let culled = models
-                .iter()
-                .find(|model| !seen.iter().any(|kept| std::ptr::eq(*kept, *model)));
-            if let (false, Some(culled)) = (depth_cleared, culled) {
-                step(
-                    self,
-                    culled,
-                    crate::model::SharePhase::Transparent,
-                    Some(&[]),
-                    !keep_color,
-                    true,
-                )?;
-                depth_cleared = true;
-            }
-            Ok(())
-        })();
+            steps.push(crate::model::SharedStep::Transparent(
+                model_index,
+                &prims[run_at..run_end],
+            ));
+            run_at = run_end;
+        }
+        // The steps go to the GPU in one submit (one more for a pass of many models), not
+        // one each, after what the pass draws over is seeded and before it is resolved.
+        // With every model off the target, the pass still clears what its first step
+        // would have, so no earlier frame's models stay there.
+        self.models.begin_batch(&self.gpu);
+        let drawn = self
+            .models
+            .draw_shared(&self.gpu, &self.owner, &pass, &prepared, &steps);
         self.models.end_batch(&self.gpu);
-        stepped?;
-        if let (Some(multi), true) = (&multi, depth_cleared) {
+        drawn?;
+        if let Some(multi) = &multi {
             self.models.end_shared_multi(
                 &self.gpu,
                 multi,
@@ -2049,17 +1990,13 @@ impl Compositor {
                     .map(|views| [&views[0], &views[1], &views[2]]),
             );
             target.mark_changed();
-        } else if let (Some((velocity, _, tick)), true) = (&temporal, depth_cleared) {
+        } else if let Some((velocity, _, tick)) = &temporal {
             self.models
                 .end_temporal(&self.gpu, target, (velocity, history_key, *tick));
-        } else if multi.is_none() && depth_cleared {
+        } else {
             self.models.smooth_shared(&self.gpu, target);
         }
         if let Some(layers) = surface {
-            // No step drew, so none cleared the buffer: it holds no surface.
-            if !depth_cleared {
-                self.models.clear_surface(&self.gpu, &self.owner, layers)?;
-            }
             for layer in layers {
                 layer.mark_changed();
                 layer.set_content(None);

@@ -578,6 +578,47 @@ fn written_materials(
     hasher.finish()
 }
 
+/// Writes a draw's material drives into `model`'s uniforms (ADR-0171 decision 4), and
+/// puts back the last draw's: each draw submits on its own, or in a batch where no other
+/// draw wrote this model's materials otherwise, so a write lands before its draw only.
+/// A material with a live texture binds its own uniform (ADR-0107 decision 5), driven
+/// the same way.
+fn write_materials(
+    gpu: &Gpu,
+    model: &Uploaded,
+    drives: &[MaterialDrive<'_>],
+    live: Option<&LiveSet>,
+) {
+    for (index, m) in model.materials.iter().enumerate() {
+        use std::sync::atomic::Ordering;
+        let driven = driven_values(&m.values, &m.name, drives);
+        match driven {
+            Some(values) => {
+                gpu.queue
+                    .write_buffer(&m.uniform, 0, &material_bytes(&values));
+                m.driven.store(true, Ordering::Relaxed);
+            }
+            None => {
+                if m.driven.swap(false, Ordering::Relaxed) {
+                    gpu.queue
+                        .write_buffer(&m.uniform, 0, &material_bytes(&m.values));
+                }
+            }
+        }
+        let Some(live) = live else {
+            continue;
+        };
+        let was = m.live_driven.swap(driven.is_some(), Ordering::Relaxed);
+        if driven.is_some() || was {
+            for (slot, uniform) in live.uniforms(index) {
+                let region = live.regions.get(slot).copied().flatten();
+                let values = live_values(driven.unwrap_or(m.values), region);
+                gpu.queue.write_buffer(uniform, 0, &material_bytes(&values));
+            }
+        }
+    }
+}
+
 /// `values` as the bytes of a uniform, on the stack.
 fn material_bytes(values: &[f32; MATERIAL_VALUES]) -> [u8; MATERIAL_VALUES * 4] {
     bytemuck::cast(*values)
@@ -2151,11 +2192,7 @@ impl ModelRuntime {
             draw,
             (target, view_depth),
             (live, panoramas),
-            DrawMode {
-                how,
-                share: None,
-                behind,
-            },
+            DrawMode { how, behind },
         )
     }
 
@@ -2562,7 +2599,6 @@ impl ModelRuntime {
             (&[], panoramas),
             DrawMode {
                 how: DrawAs::InTexture,
-                share: None,
                 behind: None,
             },
         )
@@ -2642,7 +2678,7 @@ impl ModelRuntime {
     /// The clip transform the model `temporal` names had on the pass's frame before
     /// (ADR-0266), and `clip` kept as its transform now: `clip` itself on its first
     /// frame. Models no pass has drawn for a while are forgotten.
-    fn motion_before(&mut self, temporal: TemporalStep<'_>, clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
+    fn motion_before(&mut self, temporal: TemporalStep, clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
         const FORGET_AFTER: u64 = 600;
         let pass = self.temporal_tick;
         if self.motion.len() > 512 {
@@ -2767,29 +2803,341 @@ impl ModelRuntime {
         }
     }
 
-    /// One step of a shared scene pass: `share` says whether this is the depth prepass,
-    /// the opaque shading, or some of the transparent primitives.
-    pub(crate) fn draw_shared_step(
+    /// Makes one model of a shared scene pass ready for every step of it (#1865): its
+    /// view, clip transform, lighting, frame uniform, frame textures and live textures'
+    /// groups are worked out here, once, not once a step. `live` and `panoramas` are as
+    /// [`Self::draw`] takes them, and `key` names the model of the pass from frame to
+    /// frame for a temporal pass's motion (ADR-0266).
+    pub(crate) fn prepare_shared<'s>(
         &mut self,
         gpu: &Gpu,
         owner: &Owner,
-        draw: &ModelDraw<'_>,
-        target: &Image,
+        pass: &SharedPass<'_>,
+        shared: &'s SharedModel<'_>,
         (live, panoramas): (&[LiveView<'_>], Panoramas<'_>),
-        share: Share<'_>,
-    ) -> Result<(), RenderError> {
-        self.draw_as(
-            gpu,
+        key: u64,
+    ) -> Result<SharedPrepared<'s>, RenderError> {
+        let draw = &shared.draw;
+        let model = &draw.model.inner;
+        if !model.owner.is(owner) {
+            return Err(RenderError::Invalid {
+                what: "model",
+                detail: "the model was uploaded by another compositor".into(),
+            });
+        }
+        let temporal = pass
+            .temporal
+            .map(|(jitter, _, tick)| TemporalStep { jitter, key, tick });
+        let Setup {
+            camera,
+            solid,
+            maps,
+            chains,
+            frame,
+            ..
+        } = self.setup(
             owner,
             draw,
-            (target, None),
-            (live, panoramas),
-            DrawMode {
-                how: DrawAs::Layer,
-                share: Some(share),
-                behind: None,
-            },
-        )
+            pass.target,
+            false,
+            panoramas,
+            (
+                shared.opacity,
+                pass.surface.is_some() && !shared.reflects,
+                temporal,
+            ),
+        )?;
+        let frame_bind = self.frame_bind_for(gpu, maps, chains);
+        let live_binds =
+            (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
+        let written = written_materials(model, draw.materials, live_binds.as_deref());
+        // A model placed without a camera has no depth to sort by: its transparent
+        // primitives are left out, as they were.
+        let transparent = if camera.is_some() {
+            draw.model
+                .transparent_order(&solid, shared.is_transparent())
+        } else {
+            Vec::new()
+        };
+        Ok(SharedPrepared {
+            model,
+            identity: draw.model.identity(),
+            drives: draw.materials,
+            frame,
+            frame_bind,
+            live_binds,
+            written,
+            additive: shared.blend == BlendMode::Additive,
+            transparent,
+        })
+    }
+
+    /// Draws a shared scene pass's `steps` (ADR-0263) of the `models`
+    /// [`Self::prepare_shared`] made ready: every run of steps of one phase in one render
+    /// pass, the first clearing what `pass` says, into the open batch's command buffer
+    /// ([`Self::begin_batch`]), or one of its own submitted after them when none is open.
+    /// Each model takes one slot of the frame uniform in a batch and writes its
+    /// materials once. The batch is submitted first when it is full, or when a model's
+    /// materials were written otherwise for an earlier step of it (another item showing
+    /// the same model), since every write lands before the whole batch runs: the phase's
+    /// render pass ends there and goes on in a new one. With no steps, one render pass
+    /// still clears, so no earlier frame's models stay.
+    pub(crate) fn draw_shared(
+        &mut self,
+        gpu: &Gpu,
+        owner: &Owner,
+        pass: &SharedPass<'_>,
+        models: &[SharedPrepared<'_>],
+        steps: &[SharedStep<'_>],
+    ) -> Result<(), RenderError> {
+        let Some(view) = pass
+            .target
+            .target()
+            .filter(|_| pass.target.owner().is(owner))
+        else {
+            return Err(RenderError::Invalid {
+                what: "layer",
+                detail: "the target is not a layer this compositor made".into(),
+            });
+        };
+        if let Some(step) = steps.iter().find(|step| step.model() >= models.len()) {
+            return Err(RenderError::Invalid {
+                what: "model",
+                detail: format!(
+                    "a shared step names model {} of {}",
+                    step.model(),
+                    models.len()
+                ),
+            });
+        }
+        let at = self.pipelines_at(gpu, pass.multi.map_or(1, |(_, samples)| samples));
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        let opened = self.batch.is_none();
+        let mut batch = self.batch.take().unwrap_or_else(Batch::new);
+        // Each model's slot of the frame uniform in the batch as it stands.
+        let mut slots: Vec<Option<u32>> = vec![None; models.len()];
+        let mut from = 0;
+        let mut first = true;
+        while first || from < steps.len() {
+            let phase = steps
+                .get(from)
+                .map_or(SharePhase::Transparent, SharedStep::phase);
+            let mut to = from;
+            while let Some(step) = steps.get(to).filter(|step| step.phase() == phase) {
+                let index = step.model();
+                if slots[index].is_none() {
+                    let model = &models[index];
+                    if batch.used + 1 >= FRAME_SLOTS as u32
+                        || batch.conflicts(model.identity, model.written)
+                    {
+                        break;
+                    }
+                    batch.used += 1;
+                    batch.written.push((model.identity, model.written));
+                    slots[index] = Some(batch.used);
+                    gpu.queue.write_buffer(
+                        &self.frame,
+                        u64::from(batch.used) * self.frame_stride,
+                        f32_bytes(&model.frame),
+                    );
+                    write_materials(gpu, model.model, model.drives, model.live_binds.as_deref());
+                }
+                to += 1;
+            }
+            if to == from && from < steps.len() {
+                // The step's model needs the batch submitted first.
+                batch.submit(gpu);
+                slots.fill(None);
+                continue;
+            }
+            self.record_shared(
+                batch.encoder(gpu),
+                (pass, view),
+                (at, first, phase),
+                (models, &slots),
+                &steps[from..to],
+            );
+            first = false;
+            from = to;
+        }
+        if opened {
+            batch.submit(gpu);
+        } else {
+            self.batch = Some(batch);
+        }
+        drop(submitting);
+        pass.target.mark_changed();
+        pass.target.set_content(None);
+        Ok(())
+    }
+
+    /// Records one render pass of a shared scene pass: `steps`, all of `phase`, at the
+    /// slots of the frame uniform `slots` gave their models. The pass's `first` render
+    /// pass clears its depth, its surface buffer unless a temporal pass cleared it, and
+    /// its colour when the pass says.
+    fn record_shared(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        (pass, view): (&SharedPass<'_>, &wgpu::TextureView),
+        (at, first, phase): (usize, bool, SharePhase),
+        (models, slots): (&[SharedPrepared<'_>], &[Option<u32>]),
+        steps: &[SharedStep<'_>],
+    ) {
+        let attachment = |view, clear: bool| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: if clear {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    store: wgpu::StoreOp::Store,
+                },
+            })
+        };
+        // A multisampled pass keeps its samples between render passes, resolved after
+        // the last (ADR-0264).
+        let colour = attachment(
+            pass.multi.map_or(view, |(colour, _)| colour),
+            first && pass.clear_color,
+        );
+        // Drawn for a temporal pass, the compositor clears the surface buffer first
+        // (ADR-0266): its prepass draws only depth and motion.
+        let surface_clear = first && pass.temporal.is_none();
+        let with_surface = pass.surface.is_some();
+        let attachments = match pass.surface {
+            Some(views) => [
+                colour,
+                attachment(views[0], surface_clear),
+                attachment(views[1], surface_clear),
+                attachment(views[2], surface_clear),
+            ],
+            None => [colour, None, None, None],
+        };
+        let attachments = if with_surface {
+            &attachments[..]
+        } else {
+            &attachments[..1]
+        };
+        // A temporal pass's prepass draws its depth and the motion buffer only.
+        let velocity = pass
+            .temporal
+            .filter(|_| phase == SharePhase::Prepass)
+            .map(|(_, velocity, _)| [attachment(velocity, false)]);
+        let attachments = match &velocity {
+            Some(target) => &target[..],
+            None => attachments,
+        };
+        let pipelines = &self.layer[at].1;
+        let [prepass, opaque, blended] = if with_surface {
+            &pipelines.surface
+        } else {
+            &pipelines.plain
+        };
+        let additive = if with_surface {
+            &pipelines.additive_surface
+        } else {
+            &pipelines.additive
+        };
+        let prepass = if velocity.is_some() {
+            &pipelines.prepass_velocity
+        } else {
+            prepass
+        };
+        let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("jstream-render-model-shared"),
+            color_attachments: attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: pass.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: if first {
+                        wgpu::LoadOp::Clear(0.0)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    // Cards test the scene depth after the pass.
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        #[cfg(test)]
+        SHARED_RENDER_PASSES.with(|count| count.set(count.get() + 1));
+        match phase {
+            SharePhase::Prepass => render.set_pipeline(prepass),
+            SharePhase::Shade => render.set_pipeline(opaque),
+            SharePhase::Transparent => {}
+        }
+        let mut drawing_additive = None;
+        for step in steps {
+            let model = &models[step.model()];
+            let Some(slot) = slots[step.model()] else {
+                continue;
+            };
+            let uploaded = model.model;
+            let offset = u32::try_from(u64::from(slot) * self.frame_stride).unwrap_or(0);
+            render.set_bind_group(0, &model.frame_bind, &[offset]);
+            render.set_bind_group(
+                2,
+                uploaded.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
+                &[],
+            );
+            let draw_one = |render: &mut wgpu::RenderPass<'_>, p: &GpuPrimitive| {
+                let Some(material) = uploaded.materials.get(p.material) else {
+                    return;
+                };
+                let bind = model
+                    .live_binds
+                    .as_ref()
+                    .and_then(|live| live.bind(p, &uploaded.materials))
+                    .unwrap_or(&material.bind);
+                render.set_bind_group(1, bind, &[]);
+                render.set_bind_group(2, uploaded.pose_for(p, &self.rest_pose), &[]);
+                render.set_vertex_buffer(0, p.vertices.slice(..));
+                render.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                render.draw_indexed(0..p.index_count, 0, 0..1);
+            };
+            let is_opaque = |p: &&GpuPrimitive| {
+                !uploaded
+                    .materials
+                    .get(p.material)
+                    .is_some_and(|m| m.blended)
+            };
+            match *step {
+                // Every model's prepass before any model's shading, so the equal test
+                // keeps the nearest of all of them (ADR-0263).
+                SharedStep::Prepass(_) => {
+                    for p in uploaded.primitives.iter().filter(is_opaque) {
+                        draw_one(&mut render, p);
+                    }
+                }
+                // Last to first, as a model's own layer shades them ([`Self::draw_as`]).
+                // An additive item never reaches here: all of it is transparent.
+                SharedStep::Shade(_) => {
+                    for p in uploaded.primitives.iter().rev().filter(is_opaque) {
+                        draw_one(&mut render, p);
+                    }
+                }
+                SharedStep::Transparent(_, prims) => {
+                    if drawing_additive != Some(model.additive) {
+                        render.set_pipeline(if model.additive { additive } else { blended });
+                        drawing_additive = Some(model.additive);
+                    }
+                    for &index in prims {
+                        if let Some(primitive) = uploaded.primitives.get(index) {
+                            draw_one(&mut render, primitive);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Draws `draw` into `target`: through its camera, or, [`DrawAs::InTexture`], laid
@@ -2805,7 +3153,7 @@ impl ModelRuntime {
         (live, panoramas): (&[LiveView<'_>], Panoramas<'_>),
         mode: DrawMode<'_>,
     ) -> Result<(), RenderError> {
-        let DrawMode { how, share, behind } = mode;
+        let DrawMode { how, behind } = mode;
         let in_texture = matches!(how, DrawAs::InTexture);
         let model = &draw.model.inner;
         if !model.owner.is(owner) {
@@ -2842,27 +3190,354 @@ impl ModelRuntime {
             None => None,
         };
         // The other models' depth it goes behind (ADR-0291): a view depth this compositor
-        // made, of the layer's size and part of the canvas. A shared step, a lit card and
-        // a surface on its own are never drawn behind one.
-        let behind = match behind.filter(|_| {
-            share.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_))
-        }) {
-            Some(image) => Some(
-                image
-                    .depth_target()
-                    .filter(|_| {
-                        image.owner().is(owner)
-                            && (image.width(), image.height()) == (width, height)
-                    })
-                    .ok_or_else(|| RenderError::Invalid {
-                        what: "layer",
-                        detail: "the depth a model goes behind is not a depth layer this \
+        // made, of the layer's size and part of the canvas. A lit card and a surface on its
+        // own are never drawn behind one.
+        let behind =
+            match behind.filter(|_| matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_))) {
+                Some(image) => Some(
+                    image
+                        .depth_target()
+                        .filter(|_| {
+                            image.owner().is(owner)
+                                && (image.width(), image.height()) == (width, height)
+                        })
+                        .ok_or_else(|| RenderError::Invalid {
+                            what: "layer",
+                            detail: "the depth a model goes behind is not a depth layer this \
                                  compositor made of the model's layer's size"
-                            .into(),
-                    })?,
-            ),
-            None => None,
+                                .into(),
+                        })?,
+                ),
+                None => None,
+            };
+        let Setup {
+            camera,
+            solid,
+            clip,
+            maps,
+            chains,
+            frame,
+        } = self.setup(
+            owner,
+            draw,
+            target,
+            in_texture,
+            panoramas,
+            (1.0, false, None),
+        )?;
+        // A layer that still holds this very draw is left as it is (ADR-0246).
+        // One drawn behind other models is drawn again each frame: what they hide moves
+        // with them.
+        let keeps = behind.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
+        if keeps {
+            let mut asked = std::mem::take(&mut self.asked);
+            asked.fill(
+                (model, draw, owner),
+                (f32_bytes(&frame), maps, chains.map(|chain| chain.is_some())),
+                (self.samples, self.post),
+            );
+            asked.hold(target, view_depth.map(|(depth, _)| depth), &how);
+            let held = self
+                .kept
+                .iter()
+                .any(|kept| kept.target.ptr_eq(&asked.target) && *kept == asked);
+            self.asked = asked;
+            if held {
+                return Ok(());
+            }
+        }
+        let frame_bind = self.frame_bind_for(gpu, maps, chains);
+        let live_binds =
+            (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
+        let beside = match how {
+            DrawAs::LayerWithSurface(layers) => {
+                let views = surface_views(owner, layers)?;
+                if (layers[0].width(), layers[0].height()) != (width, height) {
+                    return Err(RenderError::Invalid {
+                        what: "layer",
+                        detail: "a model's surface layers are not its layer's size".into(),
+                    });
+                }
+                Some((layers, views))
+            }
+            _ => None,
         };
+        // A lit card's quad covers its whole target, with no edge to smooth (ADR-0242).
+        let samples = if in_texture { 1 } else { self.samples };
+        let multi = (samples > 1).then(|| {
+            let resolve = beside.as_ref().map(|_| &self.surface_resolve);
+            self.msaa
+                .get(gpu, ((width, height), samples), resolve, self.now)
+        });
+        let own_depth = match &multi {
+            Some(multi) => multi.depth.clone(),
+            None => self.depth_view(gpu, width, height),
+        };
+        let depth = &own_depth;
+        let at = self.pipelines_at(gpu, samples);
+        // Blended primitives far to near by their centres.
+        self.order.clear();
+        for (index, p) in model.primitives.iter().enumerate() {
+            if model.materials.get(p.material).is_some_and(|m| m.blended) {
+                self.order.push((solid.in_view(p.center)[2], index));
+            }
+        }
+        self.order
+            .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        // A surface buffer's model draws are steps of an open batch (ADR-0286): it takes
+        // the batch's next slot of the frame uniform and records into its command buffer.
+        // The batch is submitted first when it is full, or when this model's materials
+        // were written otherwise for an earlier step of it (another item showing the same
+        // model), since every write lands before the whole batch runs. Any other draw
+        // submits what the batch holds, then submits on its own.
+        let mut batch = self.batch.take();
+        if !matches!(how, DrawAs::Surface(_))
+            && let Some(mut open) = batch.take()
+        {
+            open.submit(gpu);
+            self.batch = Some(open);
+        }
+        let slot = match batch.as_mut() {
+            Some(open) => {
+                let written = written_materials(model, draw.materials, live_binds.as_deref());
+                if open.used + 1 >= FRAME_SLOTS as u32
+                    || open.conflicts(draw.model.identity(), written)
+                {
+                    open.submit(gpu);
+                }
+                open.used += 1;
+                open.written.push((draw.model.identity(), written));
+                u64::from(open.used)
+            }
+            None => 0,
+        };
+        let slot_offset = u32::try_from(slot * self.frame_stride).unwrap_or(0);
+        gpu.queue
+            .write_buffer(&self.frame, u64::from(slot_offset), f32_bytes(&frame));
+        write_materials(gpu, model, draw.materials, live_binds.as_deref());
+        // A surface on its own reads the same materials, live textures and drives.
+        if let DrawAs::Surface(targets) = how {
+            let drawn = self.draw_surface(
+                gpu,
+                owner,
+                (model, &frame_bind, live_binds.as_deref()),
+                (targets, (batch.as_mut(), slot_offset)),
+            );
+            self.batch = self.batch.take().or(batch);
+            drop(submitting);
+            return drawn;
+        }
+        let mut own = None;
+        let encoder = match batch.as_mut() {
+            Some(open) => open.encoder(gpu),
+            None => own.insert(gpu.work_encoder("jstream-render-model")),
+        };
+        // Behind other models, its depth starts as theirs (ADR-0291): each sample holds
+        // the nearest of them there, so a fragment they hide fails the test below.
+        // Only where the model can reach: elsewhere its depth stays cleared, which the
+        // resolve reads as no depth of its own either.
+        if let Some(behind) = behind {
+            let reach = model
+                .pose
+                .is_none()
+                .then(|| drawn_box(&clip, model.bounds, (width, height)))
+                .flatten();
+            self.depth_resolve
+                .record_seed(gpu, encoder, behind, (depth, samples), reach);
+        }
+        {
+            let cleared = |view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            };
+            // Multisampled (ADR-0242), the colour's samples resolve into the layer as
+            // the pass ends and are not kept; the surface's are kept for its resolve.
+            let colour = match &multi {
+                Some(multi) => Some(wgpu::RenderPassColorAttachment {
+                    view: &multi.colour,
+                    depth_slice: None,
+                    resolve_target: Some(view),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Discard,
+                    },
+                }),
+                None => cleared(view),
+            };
+            let surface_views = match (&multi, &beside) {
+                (
+                    Some(Drawn {
+                        surface: Some((views, _)),
+                        ..
+                    }),
+                    Some(_),
+                ) => Some([&views[0], &views[1], &views[2]]),
+                (_, Some((_, views))) => Some(*views),
+                _ => None,
+            };
+            let attachments = match surface_views {
+                Some(views) => [
+                    colour,
+                    cleared(views[0]),
+                    cleared(views[1]),
+                    cleared(views[2]),
+                ],
+                None => [colour, None, None, None],
+            };
+            let with_surface = beside.is_some();
+            let attachments = if with_surface {
+                &attachments[..]
+            } else {
+                &attachments[..1]
+            };
+            let pipelines = &self.layer[at].1;
+            let [prepass, opaque, blended] = if with_surface {
+                &pipelines.surface
+            } else {
+                &pipelines.plain
+            };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("jstream-render-model"),
+                color_attachments: attachments,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: if behind.is_some() {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(0.0)
+                        },
+                        // Kept when a later pass reads it: the view depth.
+                        store: if view_depth.is_some() && camera.is_some() {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &frame_bind, &[slot_offset]);
+            pass.set_bind_group(
+                2,
+                model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
+                &[],
+            );
+            let draw_one = |pass: &mut wgpu::RenderPass<'_>, p: &GpuPrimitive| {
+                let Some(material) = model.materials.get(p.material) else {
+                    return;
+                };
+                let bind = live_binds
+                    .as_ref()
+                    .and_then(|live| live.bind(p, &model.materials))
+                    .unwrap_or(&material.bind);
+                pass.set_bind_group(1, bind, &[]);
+                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
+                pass.set_vertex_buffer(0, p.vertices.slice(..));
+                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..p.index_count, 0, 0..1);
+            };
+            // Depth first, then shading only where it is the nearest: a pixel several
+            // surfaces cover is shaded once, not once a surface.
+            let is_opaque =
+                |p: &&GpuPrimitive| !model.materials.get(p.material).is_some_and(|m| m.blended);
+            pass.set_pipeline(prepass);
+            for p in model.primitives.iter().filter(is_opaque) {
+                draw_one(&mut pass, p);
+            }
+            // Last to first: where two primitives lie in one plane both pass the equal
+            // test and the later draw replaces the earlier, so this order shows the
+            // first of them, as one pass that kept the first nearest fragment did.
+            // Inside one primitive its triangles still draw in index order, so of two
+            // of its own triangles in one plane the later now shows.
+            pass.set_pipeline(opaque);
+            for p in model.primitives.iter().rev().filter(is_opaque) {
+                draw_one(&mut pass, p);
+            }
+            pass.set_pipeline(blended);
+            for &(_, index) in &self.order {
+                draw_one(&mut pass, &model.primitives[index]);
+            }
+        }
+        if let (
+            Some(Drawn {
+                surface: Some((_, bind)),
+                ..
+            }),
+            Some((_, views)),
+        ) = (&multi, &beside)
+        {
+            self.surface_resolve.record(encoder, bind, *views);
+        }
+        // A model's own layer is smoothed as the shared pass is (ADR-0265).
+        if !in_texture && !matches!(how, DrawAs::Surface(_)) {
+            self.smoothing
+                .record_in_place(gpu, encoder, self.post, (target.texture(), view));
+        }
+        if let Some((_, depth_view)) = view_depth {
+            self.record_view_depth(
+                gpu,
+                encoder,
+                (model, camera.is_some()),
+                (depth, samples),
+                (behind, depth_view),
+            );
+        }
+        if let Some(own) = own {
+            gpu.submit_work(own);
+        }
+        self.batch = self.batch.take().or(batch);
+        target.mark_changed();
+        // Outside the model's box on the target the layer is transparent: what places
+        // or filters it draws only over the rest (#1070).
+        let content = (!in_texture && model.pose.is_none())
+            .then(|| drawn_box(&clip, model.bounds, (width, height)))
+            .flatten();
+        target.set_content(content);
+        if let Some((layers, _)) = beside {
+            for layer in layers {
+                layer.mark_changed();
+                layer.set_content(content);
+            }
+        }
+        // Its view depth holds the model where the layer does, and nothing elsewhere.
+        if let Some((depth, _)) = view_depth {
+            depth.mark_changed();
+            depth.set_content(content);
+        }
+        drop(submitting);
+        if keeps {
+            self.keep(target, view_depth.map(|(depth, _)| depth), &how);
+        }
+        Ok(())
+    }
+
+    /// What every draw of `draw` into `target` works out first: its camera's view, its
+    /// solid and clip transform, the frame textures it reads, and its frame uniform's
+    /// values, drawn at `opacity`, writing no surface when `no_surface`, and moved for a
+    /// temporal pass. Records how much of each live texture's resolution it needs.
+    fn setup<'p>(
+        &mut self,
+        owner: &Owner,
+        draw: &ModelDraw<'p>,
+        target: &Image,
+        in_texture: bool,
+        panoramas: Panoramas<'p>,
+        (opacity, no_surface, temporal): (f32, bool, Option<TemporalStep>),
+    ) -> Result<Setup<'p>, RenderError> {
+        let model = &draw.model.inner;
         // The canvas the model is placed on is the target's extent: a layer drawn with
         // fewer pixels than its canvas (ADR-0197) holds the same picture, less sharp. A
         // layer that holds a part of its canvas (ADR-0251) sees the whole canvas through
@@ -3016,463 +3691,26 @@ impl ModelRuntime {
                 floor_cut(draw.floor, camera.as_ref()),
                 probe.as_ref(),
             ),
-            share.map_or((1.0, false), |share| {
-                (
-                    share.opacity,
-                    share.surface.is_some() && !share.writes_surface,
-                )
-            }),
+            (opacity, no_surface),
         );
         // Drawn for a temporal pass (ADR-0266), the samples move by the frame's jitter,
         // and the motion transforms hold where the model is now and was before.
         let mut frame = frame;
-        if let Some(temporal) = share.and_then(|share| share.temporal) {
+        if let Some(temporal) = temporal {
             let prev = self.motion_before(temporal, clip);
-            let moved = jittered(clip, temporal.jitter, (width, height));
+            let moved = jittered(clip, temporal.jitter, (target.width(), target.height()));
             frame[..16].copy_from_slice(moved.as_flattened());
             let at = ((FRAME_BYTES - MOTION_BYTES / 2) / 4) as usize;
             frame[at..at + 16].copy_from_slice(prev.as_flattened());
         }
-        let frame = frame;
-        // A layer that still holds this very draw is left as it is (ADR-0246).
-        // One drawn behind other models is drawn again each frame: what they hide moves
-        // with them.
-        let keeps = share.is_none()
-            && behind.is_none()
-            && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
-        if keeps {
-            let mut asked = std::mem::take(&mut self.asked);
-            asked.fill(
-                (model, draw, owner),
-                (f32_bytes(&frame), maps, chains.map(|chain| chain.is_some())),
-                (self.samples, self.post),
-            );
-            asked.hold(target, view_depth.map(|(depth, _)| depth), &how);
-            let held = self
-                .kept
-                .iter()
-                .any(|kept| kept.target.ptr_eq(&asked.target) && *kept == asked);
-            self.asked = asked;
-            if held {
-                return Ok(());
-            }
-        }
-        let frame_bind = self.frame_bind_for(gpu, maps, chains);
-        let live_binds =
-            (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
-        let beside = match how {
-            DrawAs::LayerWithSurface(layers) => {
-                let views = surface_views(owner, layers)?;
-                if (layers[0].width(), layers[0].height()) != (width, height) {
-                    return Err(RenderError::Invalid {
-                        what: "layer",
-                        detail: "a model's surface layers are not its layer's size".into(),
-                    });
-                }
-                Some((layers, views))
-            }
-            _ => None,
-        };
-        // A lit card's quad covers its whole target, with no edge to smooth (ADR-0242).
-        // A shared pass draws at its own multisampled colour's samples (ADR-0264).
-        let samples = match share {
-            _ if in_texture => 1,
-            Some(share) => share.multi.map_or(1, |(_, samples)| samples),
-            None => self.samples,
-        };
-        let multi = (samples > 1 && share.is_none()).then(|| {
-            let resolve = beside.as_ref().map(|_| &self.surface_resolve);
-            self.msaa
-                .get(gpu, ((width, height), samples), resolve, self.now)
-        });
-        // A shared pass draws into its scene depth: no depth of the target's size is
-        // made or kept for it (a probe's face, a mirror).
-        let own_depth = match (&multi, share) {
-            (_, Some(share)) => share.depth.clone(),
-            (Some(multi), None) => multi.depth.clone(),
-            (None, None) => self.depth_view(gpu, width, height),
-        };
-        let depth = &own_depth;
-        let at = self.pipelines_at(gpu, samples);
-        // Blended primitives far to near by their centres. A shared pass that draws the
-        // whole item as transparent (its opacity or its blend) sorts every primitive.
-        self.order.clear();
-        let force_transparent = share.is_some_and(|share| share.force_transparent);
-        for (index, p) in model.primitives.iter().enumerate() {
-            let blended = model.materials.get(p.material).is_some_and(|m| m.blended);
-            if force_transparent || blended {
-                self.order.push((solid.in_view(p.center)[2], index));
-            }
-        }
-        self.order
-            .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let lock = gpu.submit.clone();
-        let submitting = lock.lock();
-        // A step of an open batch takes the next slot of the frame uniform and records
-        // into the batch's command buffer. The batch is submitted first when it is full,
-        // or when this model's materials were written otherwise for an earlier step of it
-        // (another item showing the same model), since every write lands before the
-        // whole batch runs. A surface buffer's model draws are steps of a batch too
-        // (ADR-0286). Any other draw submits on its own, after the batch.
-        let mut batch = self.batch.take();
-        if share.is_none()
-            && !matches!(how, DrawAs::Surface(_))
-            && let Some(mut open) = batch.take()
-        {
-            open.submit(gpu);
-            self.batch = Some(open);
-        }
-        let slot = match batch.as_mut() {
-            Some(open) => {
-                let written = written_materials(model, draw.materials, live_binds.as_deref());
-                if open.used + 1 >= FRAME_SLOTS as u32
-                    || open.conflicts(draw.model.identity(), written)
-                {
-                    open.submit(gpu);
-                }
-                open.used += 1;
-                open.written.push((draw.model.identity(), written));
-                u64::from(open.used)
-            }
-            None => 0,
-        };
-        let slot_offset = u32::try_from(slot * self.frame_stride).unwrap_or(0);
-        gpu.queue
-            .write_buffer(&self.frame, u64::from(slot_offset), f32_bytes(&frame));
-        // This draw's material drives (ADR-0171 decision 4), and the last draw's put
-        // back: each draw submits on its own, or in a batch where no other draw wrote
-        // this model's materials, so a write lands before its draw only.
-        // A material with a live texture binds its own uniform (ADR-0107 decision 5),
-        // driven the same way.
-        for (index, m) in model.materials.iter().enumerate() {
-            use std::sync::atomic::Ordering;
-            let driven = driven_values(&m.values, &m.name, draw.materials);
-            match driven {
-                Some(values) => {
-                    gpu.queue
-                        .write_buffer(&m.uniform, 0, &material_bytes(&values));
-                    m.driven.store(true, Ordering::Relaxed);
-                }
-                None => {
-                    if m.driven.swap(false, Ordering::Relaxed) {
-                        gpu.queue
-                            .write_buffer(&m.uniform, 0, &material_bytes(&m.values));
-                    }
-                }
-            }
-            let Some(live) = live_binds.as_ref() else {
-                continue;
-            };
-            let was = m.live_driven.swap(driven.is_some(), Ordering::Relaxed);
-            if driven.is_some() || was {
-                for (slot, uniform) in live.uniforms(index) {
-                    let region = live.regions.get(slot).copied().flatten();
-                    let values = live_values(driven.unwrap_or(m.values), region);
-                    gpu.queue.write_buffer(uniform, 0, &material_bytes(&values));
-                }
-            }
-        }
-        // A surface on its own reads the same materials, live textures and drives.
-        if let DrawAs::Surface(targets) = how {
-            let drawn = self.draw_surface(
-                gpu,
-                owner,
-                (model, &frame_bind, live_binds.as_deref()),
-                (targets, (batch.as_mut(), slot_offset)),
-            );
-            self.batch = self.batch.take().or(batch);
-            drop(submitting);
-            return drawn;
-        }
-        let mut own = None;
-        let encoder = match batch.as_mut() {
-            Some(open) => open.encoder(gpu),
-            None => own.insert(gpu.work_encoder("jstream-render-model")),
-        };
-        // Behind other models, its depth starts as theirs (ADR-0291): each sample holds
-        // the nearest of them there, so a fragment they hide fails the test below.
-        // Only where the model can reach: elsewhere its depth stays cleared, which the
-        // resolve reads as no depth of its own either.
-        if let Some(behind) = behind {
-            let reach = model
-                .pose
-                .is_none()
-                .then(|| drawn_box(&clip, model.bounds, (width, height)))
-                .flatten();
-            self.depth_resolve
-                .record_seed(gpu, encoder, behind, (depth, samples), reach);
-        }
-        {
-            let color_load = if share.is_some_and(|share| !share.clear_color) {
-                wgpu::LoadOp::Load
-            } else {
-                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-            };
-            let cleared = |view| {
-                Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: color_load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })
-            };
-            // Multisampled (ADR-0242), the colour's samples resolve into the layer as
-            // the pass ends and are not kept; the surface's are kept for its resolve.
-            let colour = match &multi {
-                Some(multi) => Some(wgpu::RenderPassColorAttachment {
-                    view: &multi.colour,
-                    depth_slice: None,
-                    resolve_target: Some(view),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Discard,
-                    },
-                }),
-                None => match share.and_then(|share| share.multi) {
-                    // A multisampled shared pass keeps its samples between steps.
-                    Some((colour, _)) => Some(wgpu::RenderPassColorAttachment {
-                        view: colour,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: color_load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    }),
-                    None => cleared(view),
-                },
-            };
-            let surface_views = match (&multi, &beside) {
-                (
-                    Some(Drawn {
-                        surface: Some((views, _)),
-                        ..
-                    }),
-                    Some(_),
-                ) => Some([&views[0], &views[1], &views[2]]),
-                (_, Some((_, views))) => Some(*views),
-                _ => None,
-            };
-            // A shared scene pass's surface buffer (ADR-0263), cleared with its depth
-            // and kept across the models' steps.
-            let shared_surface = share.and_then(|share| share.surface);
-            // Drawn for a temporal pass, the compositor clears it first (ADR-0266): the
-            // prepass steps draw only depth and motion.
-            let surface_clear =
-                share.is_none_or(|share| share.clear_depth && share.temporal.is_none());
-            let kept = |view| {
-                Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: if surface_clear {
-                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-                        } else {
-                            wgpu::LoadOp::Load
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })
-            };
-            let attachments = match (surface_views, shared_surface) {
-                (Some(views), _) => [
-                    colour,
-                    cleared(views[0]),
-                    cleared(views[1]),
-                    cleared(views[2]),
-                ],
-                (None, Some(views)) => [colour, kept(views[0]), kept(views[1]), kept(views[2])],
-                (None, None) => [colour, None, None, None],
-            };
-            let with_surface = beside.is_some() || shared_surface.is_some();
-            let attachments = if with_surface {
-                &attachments[..]
-            } else {
-                &attachments[..1]
-            };
-            let pipelines = &self.layer[at].1;
-            let [prepass, opaque, blended] = if with_surface {
-                &pipelines.surface
-            } else {
-                &pipelines.plain
-            };
-            let additive = if with_surface {
-                &pipelines.additive_surface
-            } else {
-                &pipelines.additive
-            };
-            let phase = share.map(|share| share.phase);
-            // A temporal pass's prepass draws its depth and the motion buffer only.
-            let motion = share
-                .and_then(|share| share.temporal)
-                .filter(|_| matches!(phase, Some(SharePhase::Prepass)));
-            let motion_target = motion.map(|temporal| {
-                [Some(wgpu::RenderPassColorAttachment {
-                    view: temporal.velocity,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })]
-            });
-            let attachments = match &motion_target {
-                Some(target) => &target[..],
-                None => attachments,
-            };
-            let prepass = if motion.is_some() {
-                &pipelines.prepass_velocity
-            } else {
-                prepass
-            };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("jstream-render-model"),
-                color_attachments: attachments,
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: if behind.is_some() || share.is_some_and(|share| !share.clear_depth) {
-                            wgpu::LoadOp::Load
-                        } else {
-                            wgpu::LoadOp::Clear(0.0)
-                        },
-                        // Kept when a later pass reads it: the view depth, or a shared
-                        // scene depth that cards test.
-                        store: if share.is_some() || (view_depth.is_some() && camera.is_some()) {
-                            wgpu::StoreOp::Store
-                        } else {
-                            wgpu::StoreOp::Discard
-                        },
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_bind_group(0, &frame_bind, &[slot_offset]);
-            pass.set_bind_group(
-                2,
-                model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
-                &[],
-            );
-            let draw_one = |pass: &mut wgpu::RenderPass<'_>, p: &GpuPrimitive| {
-                let Some(material) = model.materials.get(p.material) else {
-                    return;
-                };
-                let bind = live_binds
-                    .as_ref()
-                    .and_then(|live| live.bind(p, &model.materials))
-                    .unwrap_or(&material.bind);
-                pass.set_bind_group(1, bind, &[]);
-                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
-                pass.set_vertex_buffer(0, p.vertices.slice(..));
-                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..p.index_count, 0, 0..1);
-            };
-            // Depth first, then shading only where it is the nearest: a pixel several
-            // surfaces cover is shaded once, not once a surface. A shared scene pass
-            // draws every model's prepass before any model's shading, so the equal
-            // test keeps the nearest of all of them (ADR-0263).
-            let is_opaque =
-                |p: &&GpuPrimitive| !model.materials.get(p.material).is_some_and(|m| m.blended);
-            let draw_opaque = !matches!(phase, Some(SharePhase::Transparent));
-            let draw_transparent = !matches!(phase, Some(SharePhase::Prepass | SharePhase::Shade));
-            if draw_opaque && !matches!(phase, Some(SharePhase::Shade)) {
-                pass.set_pipeline(prepass);
-                for p in model.primitives.iter().filter(is_opaque) {
-                    draw_one(&mut pass, p);
-                }
-            }
-            // Last to first: where two primitives lie in one plane both pass the equal
-            // test and the later draw replaces the earlier, so this order shows the
-            // first of them, as one pass that kept the first nearest fragment did.
-            // Inside one primitive its triangles still draw in index order, so of two
-            // of its own triangles in one plane the later now shows.
-            if draw_opaque && !matches!(phase, Some(SharePhase::Prepass)) {
-                // An additive item never reaches here in a shared pass: all of it is
-                // transparent (ADR-0263).
-                pass.set_pipeline(opaque);
-                for p in model.primitives.iter().rev().filter(is_opaque) {
-                    draw_one(&mut pass, p);
-                }
-            }
-            if draw_transparent {
-                let pipeline = if share.is_some_and(|share| share.blend == BlendMode::Additive) {
-                    additive
-                } else {
-                    blended
-                };
-                pass.set_pipeline(pipeline);
-                if let Some(prims) = share.and_then(|share| share.prims) {
-                    for &index in prims {
-                        if let Some(primitive) = model.primitives.get(index) {
-                            draw_one(&mut pass, primitive);
-                        }
-                    }
-                } else {
-                    for &(_, index) in &self.order {
-                        draw_one(&mut pass, &model.primitives[index]);
-                    }
-                }
-            }
-        }
-        if let (
-            Some(Drawn {
-                surface: Some((_, bind)),
-                ..
-            }),
-            Some((_, views)),
-        ) = (&multi, &beside)
-        {
-            self.surface_resolve.record(encoder, bind, *views);
-        }
-        // A model's own layer is smoothed as the shared pass is (ADR-0265).
-        if share.is_none() && !in_texture && !matches!(how, DrawAs::Surface(_)) {
-            self.smoothing
-                .record_in_place(gpu, encoder, self.post, (target.texture(), view));
-        }
-        if let Some((_, depth_view)) = view_depth {
-            self.record_view_depth(
-                gpu,
-                encoder,
-                (model, camera.is_some()),
-                (depth, samples),
-                (behind, depth_view),
-            );
-        }
-        if let Some(own) = own {
-            gpu.submit_work(own);
-        }
-        self.batch = self.batch.take().or(batch);
-        target.mark_changed();
-        // Outside the model's box on the target the layer is transparent: what places
-        // or filters it draws only over the rest (#1070).
-        let content = (share.is_none() && !in_texture && model.pose.is_none())
-            .then(|| drawn_box(&clip, model.bounds, (width, height)))
-            .flatten();
-        target.set_content(content);
-        if let Some((layers, _)) = beside {
-            for layer in layers {
-                layer.mark_changed();
-                layer.set_content(content);
-            }
-        }
-        // Its view depth holds the model where the layer does, and nothing elsewhere.
-        if let Some((depth, _)) = view_depth {
-            depth.mark_changed();
-            depth.set_content(content);
-        }
-        drop(submitting);
-        if keeps {
-            self.keep(target, view_depth.map(|(depth, _)| depth), &how);
-        }
-        Ok(())
+        Ok(Setup {
+            camera,
+            solid,
+            clip,
+            maps,
+            chains,
+            frame,
+        })
     }
 
     /// Remembers that `target`, with its view depth and the surface layers of `how`,
@@ -3854,7 +4092,6 @@ impl ModelRuntime {
             (live, panoramas),
             DrawMode {
                 how: DrawAs::Surface(targets),
-                share: None,
                 behind: None,
             },
         )
@@ -4542,54 +4779,92 @@ pub(crate) enum SharePhase {
     Transparent,
 }
 
-/// One model drawn into a scene's shared colour and depth (ADR-0263), rather than into
-/// a layer of its own.
+/// What a shared scene pass draws into (ADR-0263): the scene's colour and depth, shared
+/// by its models rather than a layer each.
 #[derive(Clone, Copy)]
-pub(crate) struct Share<'a> {
-    /// The scene depth. Not cleared between models.
+pub(crate) struct SharedPass<'a> {
+    /// The layer the pass draws into, or resolves into when multisampled.
+    pub(crate) target: &'a Image,
+    /// The scene depth, cleared by the pass's first render pass.
     pub(crate) depth: &'a wgpu::TextureView,
+    /// Whether the pass clears its colour first rather than drawing over it.
     pub(crate) clear_color: bool,
-    pub(crate) clear_depth: bool,
-    pub(crate) phase: SharePhase,
-    /// The item's opacity, multiplied in the shader.
-    pub(crate) opacity: f32,
-    /// `Additive` selects the additive pipeline; anything else is source-over.
-    pub(crate) blend: BlendMode,
-    /// Draw every primitive in the transparent phase, not only blended materials.
-    /// An item under full opacity, or whose blend is not `normal`, is transparent
-    /// even where its materials are opaque.
-    pub(crate) force_transparent: bool,
-    /// Primitive indices for this transparent draw, in far-to-near order. `None`
-    /// draws [`ModelRuntime`]'s own order.
-    pub(crate) prims: Option<&'a [usize]>,
     /// The scene's surface buffer, which the pass writes as it shades the opaque
     /// primitives (ADR-0170 decision 4, ADR-0263): cleared with the depth.
     pub(crate) surface: Option<[&'a wgpu::TextureView; 3]>,
-    /// Whether this model's surface goes into [`Self::surface`]: it reflects its
-    /// scene. One that doesn't writes no surface there, so the buffer holds none where
-    /// it is nearest.
-    pub(crate) writes_surface: bool,
-    /// The multisampled colour the pass draws into in place of the target, kept between
-    /// steps and resolved into the target after the last (ADR-0264), and its samples.
-    /// `None` draws into the target single-sampled.
+    /// The multisampled colour the pass draws into in place of the target, resolved
+    /// into the target after it (ADR-0264), and its samples. `None` draws into the
+    /// target single-sampled.
     pub(crate) multi: Option<(&'a wgpu::TextureView, u32)>,
-    /// The temporal pass this shared pass is drawn for (ADR-0266): its jitter, the
-    /// motion buffer the prepass writes, and what this model's motion is kept under.
-    pub(crate) temporal: Option<TemporalStep<'a>>,
+    /// The temporal pass this shared pass is drawn for (ADR-0266): the frame's jitter,
+    /// the motion buffer the prepass writes, and the target's own pass count.
+    pub(crate) temporal: Option<([f32; 2], &'a wgpu::TextureView, u64)>,
 }
 
-/// What a shared pass step drawn for a temporal pass needs (ADR-0266).
+/// A model of a shared scene pass, made ready once for all its steps
+/// ([`ModelRuntime::prepare_shared`]).
+pub(crate) struct SharedPrepared<'a> {
+    model: &'a Uploaded,
+    /// Its upload, which two items showing one model share.
+    identity: usize,
+    drives: &'a [MaterialDrive<'a>],
+    /// Its frame uniform's values.
+    frame: Vec<f32>,
+    frame_bind: wgpu::BindGroup,
+    live_binds: Option<Arc<LiveSet>>,
+    /// What it writes into its materials ([`written_materials`]).
+    written: u64,
+    /// Its transparent primitives draw with the additive pipeline.
+    additive: bool,
+    /// Its transparent primitives, far to near by their centres, with their depths:
+    /// every primitive when the whole item is transparent.
+    pub(crate) transparent: Vec<(f64, usize)>,
+}
+
+/// One step of a shared scene pass: a model, by its place in the pass's prepared
+/// models, and which part of it is drawn.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SharedStep<'a> {
+    /// Its opaque primitives' depth.
+    Prepass(usize),
+    /// Its opaque primitives' shading.
+    Shade(usize),
+    /// These of its primitives, far to near, blended.
+    Transparent(usize, &'a [usize]),
+}
+
+impl SharedStep<'_> {
+    fn model(&self) -> usize {
+        match *self {
+            Self::Prepass(model) | Self::Shade(model) | Self::Transparent(model, _) => model,
+        }
+    }
+
+    fn phase(&self) -> SharePhase {
+        match self {
+            Self::Prepass(_) => SharePhase::Prepass,
+            Self::Shade(_) => SharePhase::Shade,
+            Self::Transparent(..) => SharePhase::Transparent,
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The render passes shared scene passes have recorded on this thread.
+    pub(crate) static SHARED_RENDER_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// What a shared pass's model drawn for a temporal pass needs (ADR-0266).
 #[derive(Clone, Copy)]
-pub(crate) struct TemporalStep<'a> {
+struct TemporalStep {
     /// The offset of this frame's samples, in pixels.
-    pub(crate) jitter: [f32; 2],
-    /// The motion buffer (`Rg16Float`, the target's size), written by the prepass.
-    pub(crate) velocity: &'a wgpu::TextureView,
+    jitter: [f32; 2],
     /// Which model of which pass this is, from frame to frame.
-    pub(crate) key: u64,
+    key: u64,
     /// The target's own pass count: a model's transform moves to "before" when it
     /// changes, and is motion only from the pass just before.
-    pub(crate) tick: u64,
+    tick: u64,
 }
 
 /// A target's temporal pass counts (ADR-0266): its own, the runtime's at its last
@@ -4680,10 +4955,22 @@ pub(crate) enum DepthOf {
 /// What [`ModelRuntime::draw_as`] draws, and the shared-pass step when this draw is one.
 pub(crate) struct DrawMode<'a> {
     pub(crate) how: DrawAs<'a>,
-    pub(crate) share: Option<Share<'a>>,
     /// The view depth of the other models of its scene this model's own layer goes
     /// behind (ADR-0291), of the layer's size and part of the canvas.
     pub(crate) behind: Option<&'a Image>,
+}
+
+/// What [`ModelRuntime::setup`] works out for a draw.
+struct Setup<'p> {
+    camera: Option<jstream_protocol::CameraView>,
+    solid: Solid,
+    clip: [[f32; 4]; 4],
+    /// The frame textures it reads: shadow maps, sky and probe.
+    maps: [Option<&'p Image>; FRAME_TEXTURES],
+    /// The mip chains read in place of `maps`' panoramas.
+    chains: [Option<&'p (wgpu::Texture, wgpu::TextureView)>; FRAME_TEXTURES],
+    /// The frame uniform's values.
+    frame: Vec<f32>,
 }
 
 /// What [`ModelRuntime::draw_as`] draws.

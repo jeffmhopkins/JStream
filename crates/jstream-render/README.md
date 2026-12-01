@@ -1185,17 +1185,24 @@ triangles still draw in index order, so of two of its own in one plane the later
 Blended primitives follow, far to near by their centres, testing without writing. Across
 models that share a scene, that order is one list: every model's opaque primitives, then
 every transparent primitive far to near, into the scene's colour and depth (ADR-0264).
-Those steps are recorded into one command buffer and submitted together
-(`ModelRuntime::begin_batch` and `end_batch`, around the steps of `paint_shared_models`),
-not one submit a step: a submit is a fixed cost on the drawing thread, in the driver and
-on the GPU, and a pass of 25 models took about 50, a floor's mirror and each probe face
-as many again. Each step writes its frame uniform into a slot of its own (`FRAME_SLOTS`
-of them, bound at a dynamic offset; slot 0 is a draw's that submits alone), so every
-write lands before the batch runs. A model's material and live-texture uniforms are the
-model's, not the step's: a step that would write them differently from an earlier step
-of the batch (two items of one model with different drives) submits the batch first, and
-so does a full batch and any draw that isn't a step of it
-(`a_shared_pass_submits_its_steps_together`).
+Each model of the pass is made ready once (`ModelRuntime::prepare_shared`: its view,
+clip transform, lighting, frame uniform, frame textures and live textures' groups), not
+once a step, and its transparent primitives' order comes from the same view. The steps
+are then drawn by `ModelRuntime::draw_shared`, apart from a model's own layer
+(`draw_as`): every run of steps of one phase in one render pass, so a pass is three render
+passes (prepass, shading, transparent) whatever its models
+(`a_shared_pass_draws_each_phase_in_one_render_pass`), recorded into one command buffer and
+submitted together (`ModelRuntime::begin_batch` and `end_batch`, around
+`paint_shared_models`'s call), not one submit a step: a submit is a fixed cost on the
+drawing thread, in the driver and on the GPU, and a pass of 25 models took about 50, a
+floor's mirror and each probe face as many again. Each model writes its frame uniform into
+a slot of its own in the batch (`FRAME_SLOTS` of them, bound at a dynamic offset; slot 0
+is a draw's that submits alone), so every write lands before the batch runs. A model's
+material and live-texture uniforms are the model's, not the item's: an item that would
+write them differently from an earlier item of the batch (two items of one model with
+different drives) submits the batch first, and so does a full batch, ending the render
+pass there and going on in a new one; any draw that isn't part of the batch submits it
+first too (`a_shared_pass_submits_its_steps_together`).
 A model that keeps a layer of its own still has this depth to itself. In a 3D scene with
 other models it is drawn behind them
 ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)):
