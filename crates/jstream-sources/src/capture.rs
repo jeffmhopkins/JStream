@@ -164,6 +164,7 @@ impl CaptureKind {
         });
         let mut params = vec![target];
         if flavor == Flavor::Device {
+            params.push(keep_open_param());
             params.extend(format_params(param_id));
             params.push(controls_param(param_id));
         }
@@ -204,6 +205,43 @@ impl CaptureKind {
         })?;
         Ok((!target.is_empty()).then(|| target.to_owned()))
     }
+}
+
+/// The `webcam` setting that keeps its device open from the moment the project opens.
+const KEEP_OPEN: &str = "keep_open";
+
+/// A `webcam`'s `keep_open`: on, the engine opens the device as soon as the project
+/// opens and keeps it running, so the first time the source is shown starts nothing; off,
+/// the device opens only while the source is shown or in a warm scene. Live: turning it
+/// off closes an unshown device at once, without building the source again.
+fn keep_open_param() -> jstream_protocol::ParamDescriptor {
+    let mut p = param(
+        KEEP_OPEN,
+        "Keep the device open",
+        ParamType::Bool,
+        json!(true),
+    );
+    p.description = Some(
+        "Open the webcam or capture card as soon as the project opens, and keep it \
+         running while the project is open, so the source shows at once the first time \
+         it is shown. Off, the device opens only while the source is shown, and its \
+         light stays off until then."
+            .into(),
+    );
+    p.live = true;
+    p
+}
+
+/// Whether a source of `kind_id` with these settings keeps its device open from the
+/// moment the project opens: `None` when `kind_id` is not `webcam`. A missing or
+/// mistyped `keep_open` reads as its default, on.
+pub fn webcam_keeps_open(kind_id: &str, settings: &Settings) -> Option<bool> {
+    (kind_id == WEBCAM).then(|| {
+        settings
+            .get(KEEP_OPEN)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true)
+    })
 }
 
 /// A `webcam`'s format parameters: its resolution, frame rate and pixel format, each
