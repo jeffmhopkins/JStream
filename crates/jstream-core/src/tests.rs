@@ -384,6 +384,99 @@ fn a_scene_whose_source_or_filters_change_is_primed() {
     );
 }
 
+/// An engine with scenes a, b and c each showing `webcam`, b on program (and a, Preview,
+/// warm), its primes so far taken, and a call that patches the webcam's settings.
+fn three_scenes_on_a_webcam() -> (Engine, impl Fn()) {
+    let engine = Engine::new();
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            create("b"),
+            create("c"),
+            webcam(),
+            add("a", "cam", "webcam"),
+            add("b", "cam_b", "webcam"),
+            add("c", "cam_c", "webcam"),
+        ]),
+    )
+    .expect("applies");
+    block_on(control.call(switch_call("b"))).expect("switches");
+    engine.take_primes();
+    let patch = move || {
+        batch(
+            &control,
+            Batch::single(Edit::SourceSetSettings {
+                source_id: SourceId::new("webcam"),
+                patch: jstream_protocol::Settings::default(),
+            }),
+        )
+        .expect("applies");
+    };
+    (engine, patch)
+}
+
+/// A settings patch a scene's throttle skipped (a drag's last value) is primed once its
+/// second is up, on the stats tick, and only once.
+#[test]
+fn a_skipped_settings_patch_is_primed_when_its_second_is_up() {
+    use std::time::Instant;
+    let every = crate::engine::SETTINGS_PRIME_EVERY;
+    let (engine, patch) = three_scenes_on_a_webcam();
+    patch();
+    // b is on program, and a is warm: only c is drawn here.
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
+    patch();
+    assert!(engine.take_primes().is_empty(), "primed a moment ago");
+    assert!(
+        engine.take_settings_due(Instant::now()).is_empty(),
+        "its second isn't up"
+    );
+    let later = Instant::now() + every;
+    assert_eq!(engine.take_settings_due(later), [SceneId::new("c")]);
+    assert!(
+        engine.take_settings_due(later + every).is_empty(),
+        "primed once"
+    );
+}
+
+/// A filter added after a skipped settings patch draws the latest settings itself, so
+/// no trailing prime follows it.
+#[test]
+fn a_filter_added_after_a_skipped_patch_leaves_nothing_to_follow() {
+    use jstream_protocol::{FilterChain, FilterId, FilterOwner, Settings};
+    use std::time::Instant;
+    let (engine, patch) = three_scenes_on_a_webcam();
+    patch();
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
+    patch();
+    assert!(engine.take_primes().is_empty(), "primed a moment ago");
+    let control = connected(&engine);
+    batch(
+        &control,
+        Batch::single(Edit::FilterAdd {
+            owner: FilterOwner::Source {
+                source_id: SourceId::new("webcam"),
+            },
+            chain: FilterChain::Video,
+            filter_id: FilterId::new("sharp"),
+            kind: "sharpen".into(),
+            settings: Settings::default(),
+            enabled: None,
+            index: None,
+        }),
+    )
+    .expect("applies");
+    assert_eq!(engine.take_primes(), [SceneId::new("c")]);
+    assert!(
+        engine
+            .take_settings_due(Instant::now() + 5 * crate::engine::SETTINGS_PRIME_EVERY)
+            .is_empty(),
+        "the filter's prime drew it"
+    );
+}
+
 /// A rendering change held for its program scene's prime, and a later one that undoes it,
 /// apply in the order they were called: the last call's switches are the ones left,
 /// though the later change alone would change nothing in force when it is called.

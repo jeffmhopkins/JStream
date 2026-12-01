@@ -2429,8 +2429,11 @@ mark none, as no scene draws them; as for a batch's new items, the program scene
 warm one are left out. A settings patch (`source.set_settings`, `filter.set_settings`)
 marks a scene at most once a second (`SETTINGS_PRIME_EVERY`), so a slider dragged, or a
 control a source stores every few hundred milliseconds, draws it about once a second
-rather than once a patch; a filter added, removed, turned on or off or moved always marks
-it. Not primed: a scene that only nests a scene showing
+rather than once a patch. A scene a patch skipped is marked once its second is up, on the
+stats tick (`State::mark_settings_due`, `prime_settings_due`), so a drag's last value is
+drawn ahead too, unless a mark meanwhile drew it
+(`a_skipped_settings_patch_is_primed_when_its_second_is_up`); a filter added, removed,
+turned on or off or moved always marks it. Not primed: a scene that only nests a scene showing
 such a source, which is compiled where it is first drawn (its preview, while it is
 edited); a source's filters while the source has no frame; and each
 compositor's own uploads and bakes (a still's texture, a sky seed's cube maps, a model's
