@@ -732,6 +732,10 @@ impl Resources for Wide {
         let v = bytes.first().copied().unwrap_or(0);
         Ok((64, 32, vec![v; 64 * 32 * 4]))
     }
+
+    fn size(&self, _: &[u8]) -> Option<(u32, u32)> {
+        Some((64, 32))
+    }
 }
 
 /// Refuses an image whose first byte is 0, after a wait for the first of them, so the
@@ -752,6 +756,10 @@ impl Resources for Failing {
             [0, ..] => Err(LoadError(format!("{name} is broken"))),
             _ => Wide.decode(bytes, name),
         }
+    }
+
+    fn size(&self, bytes: &[u8]) -> Option<(u32, u32)> {
+        Wide.size(bytes)
     }
 }
 
@@ -816,6 +824,102 @@ fn textures_built_at_once_keep_their_order_and_the_first_error() {
         let err = load(&textured(&broken), &mut Failing).expect_err("refused");
         assert_eq!(err.0, "image 1 is broken");
     }
+}
+
+/// Decodes as [`Wide`] does, but says each image's header is `.0` texels square (or
+/// can't be read, for `None`), and counts the most decodes under way at once.
+struct Headers(
+    Option<u32>,
+    std::sync::atomic::AtomicUsize,
+    std::sync::atomic::AtomicUsize,
+);
+
+impl Headers {
+    fn new(side: Option<u32>) -> Self {
+        Self(side, Default::default(), Default::default())
+    }
+}
+
+impl Resources for Headers {
+    fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
+        Err(LoadError(format!("no file {uri}")))
+    }
+
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = self.1.fetch_add(1, SeqCst) + 1;
+        self.2.fetch_max(now, SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        self.1.fetch_sub(1, SeqCst);
+        Wide.decode(bytes, name)
+    }
+
+    fn size(&self, _: &[u8]) -> Option<(u32, u32)> {
+        self.0.map(|side| (side, side))
+    }
+}
+
+/// Decodes run at once only while what they hold, twice their headers' RGBA size,
+/// stays within the memory limit: an image past it alone, or whose header can't be
+/// read, is decoded while no other is. The textures are the same either way (#1942).
+#[test]
+fn decodes_at_once_hold_no_more_than_the_memory_limit() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let file = textured(&[[9, 9, 9, 9]; 8]);
+    let mib = |n: u64| ModelLimits {
+        bytes: n << 20,
+        ..ModelLimits::DEFAULT
+    };
+    // 16384 square is 1 GiB of RGBA, 2 GiB held: past 512 MiB alone.
+    let mut alone = Headers::new(Some(16384));
+    let (model, _) = load_within(&file, &mut alone, mib(512)).expect("loads");
+    assert_eq!(model.textures().len(), 8);
+    assert_eq!(alone.2.load(SeqCst), 1, "one at a time");
+    let mut unknown = Headers::new(None);
+    let (same, _) = load_within(&file, &mut unknown, mib(512)).expect("loads");
+    assert_eq!(unknown.2.load(SeqCst), 1, "one at a time");
+    assert_eq!(same.textures(), model.textures());
+    // 2048 square is 16 MiB, 32 MiB held: two fit 64 MiB, and three don't.
+    let mut two = Headers::new(Some(2048));
+    let (same, _) = load_within(&file, &mut two, mib(64)).expect("loads");
+    assert!(two.2.load(SeqCst) <= 2, "{} at once", two.2.load(SeqCst));
+    assert_eq!(same.textures(), model.textures());
+}
+
+/// Panics decoding an image whose first byte is 0, after a wait so others are under
+/// way; any other decodes as [`Wide`] does. Every header says 16384 texels square.
+struct Panicking;
+
+impl Resources for Panicking {
+    fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
+        Err(LoadError(format!("no file {uri}")))
+    }
+
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert_ne!(bytes.first(), Some(&0), "a decoder bug");
+        Wide.decode(bytes, name)
+    }
+
+    fn size(&self, _: &[u8]) -> Option<(u32, u32)> {
+        Some((16384, 16384))
+    }
+}
+
+/// A decoder that panics unwinds the load, as before decodes were counted, rather than
+/// leaving the others waiting for memory it never gives back.
+#[test]
+fn a_decoder_panic_unwinds_rather_than_hangs() {
+    let file = textured(&[[9, 9, 9, 9], [0, 0, 0, 0], [9, 9, 9, 9], [9, 9, 9, 9]]);
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let loaded = std::panic::catch_unwind(|| load(&file, &mut Panicking).map(|_| ()));
+        done.send(loaded.is_err()).expect("the test waits");
+    });
+    let panicked = ended
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the load ends");
+    assert!(panicked, "the panic reaches the caller");
 }
 
 /// Past the slack the memory limit leaves textures while they are read, the file is

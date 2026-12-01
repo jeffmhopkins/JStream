@@ -825,7 +825,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   once the new session has been up for 30 s when the previous one dropped again soon
   after reconnecting. A
   publish, encoder, render or mixer failure after `active`, or giving up
-  reconnecting, settles `failed`.
+  reconnecting, settles `failed`, and `Outputs` keeps why for `output.status` until the
+  output leaves `failed` (`Outputs::fail`, protocol 0.217).
 - **Drop counts** (`drops.rs`): the sources a `stats.tick` sums. `output.start`
   registers the capture cell, both encode sessions, each mixer input, the mix
   bus, and the packets the output thread drops (muxer rejects and what a stop's
@@ -1566,7 +1567,7 @@ audit entry and errors.
 - **Queries** that read the collection, and the kind queries, go to `Graph::query`,
   `output.list` and the `outputs` of `state.get` included; the graph holds the built-in
   kinds the engine gave it (`kinds.rs`), and the CLAP filter kinds a scan added. `output.status` reads the outputs' runtime state
-  (`not_found` for an unknown one), `cleartext` from its kind
+  (`not_found` for an unknown one) with a `failed` one's `reason`, `cleartext` from its kind
   (`OutputKind::sends_key_in_cleartext`), and fills `key_set` from the key store after
   the collection lock is released (`internal` if the store fails). `video.snapshot` is answered here, not by
   the graph.
@@ -4705,6 +4706,16 @@ be made or written fails it after. The running pipeline keeps the file it record
 `recording_file` while the output runs and the `active` `output.state_changed` names it
 too; a `record` output's status also carries the engine's own folder,
 `recordings_folder`, when the host named one (protocol 0.201).
+
+**Why an output failed.** Every path that settles `failed` with a cause goes through
+`fail_output`, which keeps the cause in `Outputs` (`Outputs::fail`, cut to
+`MAX_OUTPUT_FAILURE_CHARS` with `…`) and puts it in the `failed` `output.state_changed`'s
+`reason`: the pipeline's fatal error for a running output (`publish_failed`: a publish
+error, a recording's write failure, a cast its device ended), and the error a failed
+start returns as `action_failed` (`abandon_start`). `output.status` repeats it while the
+output stays `failed`; any other state clears it. A teardown that unwinds settles
+`failed` with no reason (protocol 0.217,
+[ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)).
 
 **Stream keys.** `with_key_store` injects the OS credential store
 (`jstream_platform::StreamKeyStore`). `output.set_key` checks that the output is in the

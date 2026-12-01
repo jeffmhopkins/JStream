@@ -86,8 +86,9 @@ $cli = 'target\release\jstream-cli.exe'
    Check: the events show `output.state_changed` going `starting`, then `active`, and
    the streaming service shows the stream arriving. A start without a key or target
    fails with `action_failed` and says which. `reconnecting` means the connection
-   dropped and the output is retrying; `failed` means it stopped on an error (keep
-   the daemon's log for the issue).
+   dropped and the output is retrying; `failed` means it stopped on an error, and its
+   `output.state_changed` and `output status` say why in `reason` (keep that and the
+   daemon's log for the issue).
 6. **Take a snapshot:** the `video` tool with `{"op": {"type": "video.snapshot"}}`
    returns the program mix as an image. The CLI's `video snapshot` prints only its size;
    `--json video snapshot` includes the PNG as base64.
