@@ -102,7 +102,8 @@ Contents (the window runs on Windows, on WebView2, on macOS, on WKWebView
   to the page as `bootstrap::drop_script` events ([Design](#design)).
 - **Log file** (`logs.rs`), in the data folder `jstream-platform`'s `paths` module finds:
   a new user-only file at each start, through `create_private_file` on Windows and
-  `jstream-crash`'s `create_new` elsewhere.
+  `jstream-crash`'s `create_new` elsewhere, with the last starts' logs moved aside and
+  kept ([Usage](#usage)).
 - **Crash reports**: `jstream-crash`'s panic hook, which writes a redacted report beside
   the log file, and on Windows a minidump for a native crash
   ([ADR-0258](../../docs/adr/0258-a-native-crash-writes-a-local-minidump-on-windows.md))
@@ -112,7 +113,7 @@ Contents (the window runs on Windows, on WebView2, on macOS, on WKWebView
 - **Tests** (unit tests in each module, run on every platform: the server behind the
   token and the webview's origin, the bundle's paths, types and CSP, the bootstrap
   script's escaping, the command line, the virtual camera's status values, the
-  capped log file (user-only, checked on Unix), the update check's request and the
+  capped log file (user-only, checked on Unix, and the last starts' logs kept), the update check's request and the
   replies it gives a releases list, a rate limit and a malformed message, the network
   setting (off until saved on, user-only, off when malformed; announcing on until saved
   off, each switch keeping the other), the JTunnel setting (off
@@ -277,10 +278,12 @@ folder, and its log `logs\cef.log`.
   encoding is kept in `last-recording.json` in the data folder
   (`Engine::with_last_recording_file`), the file the daemon names too, so a recording in
   any project takes the settings last recorded with.
-- **Logs.** `logs\jstream-desktop.log` in the data folder, replaced at each start by a
-  new, user-only file (a protected DACL for SYSTEM and the user on Windows, mode `0600`
-  on Unix, in a folder created `0700`, #780) and capped at 10 MiB, filtered by `RUST_LOG` (default `info`). A debug build also logs to
-  its console; a release build has no console window. The audit log goes in the same
+- **Logs.** `logs\jstream-desktop.log` in the data folder, a new, user-only file at each
+  start (a protected DACL for SYSTEM and the user on Windows, mode `0600` on Unix, in a
+  folder created `0700`, #780), capped at 10 MiB. The last 4 starts' logs are kept
+  beside it as `jstream-desktop.1.log` (the newest) to `jstream-desktop.4.log`, so a
+  problem's log survives reopening the app; on Unix they are kept `0600` too. It is
+  filtered by `RUST_LOG` (default `info`). A debug build also logs to its console; a release build has no console window. The audit log goes in the same
   folder, as the daemon's does. The token is never logged.
 - **Crash reports.** A panic writes `logs\crash-<UTC time>-<pid>-<n>.txt` in the data
   folder; the newest 10 are kept. An effect pack whose shader panics the validator
