@@ -83,6 +83,7 @@ fn main() -> ExitCode {
         startup.ptz_file,
         startup.ptz_controllers,
         startup.ptz_cameras_file,
+        jstream_desktop::folders::webview_profile(exe_dir.as_deref(), data.as_deref()),
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

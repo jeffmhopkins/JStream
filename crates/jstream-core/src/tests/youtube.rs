@@ -805,6 +805,7 @@ fn a_youtube_output_publishes_to_its_broadcasts_ingest() {
         output_id: OutputId::new("live"),
         state: OutputState::Active,
         recording_file: None,
+        reason: None,
     }));
     let wire = serde_json::to_string(&seen).expect("serializes");
     assert!(!wire.contains(STREAM_KEY), "{wire}");
