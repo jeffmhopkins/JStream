@@ -506,7 +506,7 @@ fn recording_captures(
     let draw: OpenPreviewDraw = Arc::new(move || {
         let seen = seen_tx.clone();
         let draw: PreviewDraw = Box::new(
-            move |shot: &Shot, _: &LiveParams, captures: &dyn Captures, size, _, out, _| {
+            move |_, shot: &Shot, _: &LiveParams, captures: &dyn Captures, size, _, out, _| {
                 let drawn: Vec<CaptureSpec> = shot
                     .captures()
                     .iter()
@@ -1682,7 +1682,7 @@ fn an_editors_view_is_drawn_by_the_preview_thread() {
     let draw: OpenPreviewDraw = Arc::new(move || {
         let seen = seen_tx.clone();
         let draw: PreviewDraw = Box::new(
-            move |_: &Shot, live: &LiveParams, _: &dyn Captures, size, _, out, _| {
+            move |_, _: &Shot, live: &LiveParams, _: &dyn Captures, size, _, out, _| {
                 let _ = seen.send(live.view().cloned());
                 out.clear();
                 out.resize(size.width() as usize * size.height() as usize * 4, 0);
