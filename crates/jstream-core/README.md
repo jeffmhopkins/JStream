@@ -2609,7 +2609,8 @@ layers, so `under_sky` places it under every item. `draw_ground_of` lights it wi
 the models after it read the same maps, and hands the lights back to `Chains`; it passes
 the environment light's sky, its item's opacity, the media time (which only water moves
 by) and whether the light is a backdrop, which the ground hazes into. A ground whose
-surface mirrors (water, studio, grid) with a `reflection` above 0 first has its scene's
+surface mirrors (water, studio, grid) with a `reflection` above 0
+([ADR-0312](../../docs/adr/0312-a-glossy-ground-mirrors-the-scene.md)) first has its scene's
 pass drawn mirrored in its plane by `draw_reflection`, the `floor_reflection` drawing, into
 the scene's `GpuKey::Reflection`, and reads it; `Chains::ground_mirrors` records the frame
 and plane, so a `floor_reflection` mirroring in the same plane that frame reuses it rather

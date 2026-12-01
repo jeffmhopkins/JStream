@@ -189,7 +189,7 @@ stamp = { hash = "b3:c06c302493ca4828", by = "agent:claude", note = "The retarge
 stamp = { hash = "b3:378d8c3d2304d8c5", by = "agent:claude-cast", note = "Re-read the data model tree: added the Cast { device_id, remote_device_name } output kind that jstream-graph now holds." }
 
 ["ARCH#gpu-pipeline"."body"]
-stamp = { hash = "b3:e07a700b8e27c1fe", by = "agent:ground-thread", note = "Added that water, studio and grid grounds mirror the scene's items from the floor_reflection-style mirrored draw, read at each pixel's mirror pixel, rippled and blurred; the rest of the section unchanged." }
+stamp = { hash = "b3:fe8a4a92f0cb7c99", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): the ground's mirror sentence now links ADR-0312; the rest unchanged." }
 
 ["ARCH#gpu-pipeline"."dep:docs/adr/0004-wgpu-with-native-interop.md"]
 stamp = { hash = "b3:4dd2ed0785be217e" }
@@ -222,7 +222,7 @@ stamp = { hash = "b3:24d871a723779e92", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:eb23ae8b9161e1e2", by = "agent:gltf-gaps", note = "Uniform and buffer bytes are now bytemuck casts of the same f32 arrays (model frame, materials, palette, sky, probe, mips, downscale, NV12 params) instead of per-value to_le_bytes copies; same bytes on every little-endian target. Re-read: nothing in this section names how uniform bytes are built, layouts and sizes are unchanged." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/README.md"]
-stamp = { hash = "b3:00bda60e12ec60f2", by = "agent:ground-thread", note = "Added that water, studio and grid grounds mirror the scene's items from the floor_reflection-style mirrored draw, read at each pixel's mirror pixel, rippled and blurred; the rest of the section unchanged." }
+stamp = { hash = "b3:fa43df3af4040e62", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): the ground's mirror sentence now links ADR-0312; the rest unchanged." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/composite.rs"]
 stamp = { hash = "b3:180ad23d23def296", by = "agent:grok", note = "Two or more sharing models draw into the scene depth; one model and a filtered model keep a layer and its view depth. | kept from the merged side: Model texture text now says each slot's source goes on the parts it names by material, node or mesh (ADR-0250)" }
@@ -585,7 +585,7 @@ stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Re-r
 stamp = { hash = "b3:08d8e34aeafad2b6", by = "agent:claude", note = "Re-read after merging main into #1895: the compact_textures sentence (uploads and chains in 8-bit sRGB, sky nebulae packed, panorama chains whole, ADR-0270) still matches compositor.rs, mips.rs, image.rs and sky.rs; macOS and Windows devices also request RG11B10UFLOAT_RENDERABLE." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/ground.rs"]
-stamp = { hash = "b3:57b835af0a37664a", by = "agent:ground-thread", note = "Added that water, studio and grid grounds mirror the scene's items from the floor_reflection-style mirrored draw, read at each pixel's mirror pixel, rippled and blurred; the rest of the section unchanged." }
+stamp = { hash = "b3:c85024d2fcc32a7e", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): the ground's mirror sentence now links ADR-0312; the rest unchanged." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/ground.wgsl"]
 stamp = { hash = "b3:e820a485392bcc75", by = "agent:ground-thread", note = "Added that water, studio and grid grounds mirror the scene's items from the floor_reflection-style mirrored draw, read at each pixel's mirror pixel, rippled and blurred; the rest of the section unchanged." }
@@ -2316,7 +2316,7 @@ stamp = { hash = "b3:a62400ef2b0e1ee2", by = "agent:claude", note = "Only jtunne
 stamp = { hash = "b3:48f96dfbd0ad2608", by = "agent:claude", note = "Live sources bullet names build_of; Snapshot bullet names prime_scene_then for warm scenes; new Warm readiness bullet for warm_ready.rs; checked against live.rs, snapshot.rs, warm_ready.rs. | merge: Re-read: live.rs keeps build_of and installed beside main's failed field; Snapshot bullet keeps prime_scene_then; Warm readiness bullet cites ADR-0288. Merge brought in, none contradicting it: #1872 reflections in one shared pass; #1877 file load errors; #1886 textures compressed as they load; #1889 held rendering, prime_then/then_in_turn and take_primes; #1895 compact textures (ADR-0270); #1902 GPU memory log by cache kind and label; #1908 floor mirror reuses shared pass depth; #1913 filter and effect pack load errors; #1918 web page and video source errors; #1919 merge train (preview.set_view activity and audit throttling, post-AA at 0.209); #1920 default audio devices as mixer sources; #1925 temporal AA steadies still texels; #1926 fog ADR text; #1935 phone camera source; #1936 cast output; #1937 a shot works out its sharing models once; #1938 multisampled pass leaves its surface buffer to a batch. | kept from the merged side: Edited: a model source is built under the rendering settings' limits with whether its textures are compressed (Context.limits.model, ADR-0269); live.rs's model_limits carries model_compress_textures, and the rest of the sources text holds. | merge: The model source line now reads #1919's runtime limits with whether textures are compressed (Context.limits.model, ADR-0269); live.rs's model_limits sets compress_textures from the setting on top of #1919's limits, rebuilt by set_features as before. | kept from the merged side: Train (#1879, #1876, #1878, #1912): re-read; it now says a model source is built under the rendering settings' model limits and again when they change (#1876), beside main's Runtime text; live.rs and snapshot.rs carry #1876's limits, #1878's view drawing and #1912's post pass setting, each as described in their sections. | merge: main's #1918: a running web page or video that shows nothing says why through the same error; the train's model-limits sentence holds | kept from the merged side: failed cleared when a rebuild is queued; NotBuilt/UnknownKind not failures; text updated | kept from the merged side: Live sources now says a running source hands up Source::failure (a page that didn't load, a video that stopped decoding) as its error, else its warning, and that the stats tick brings source.sizes up to date; checked against live.rs problem() (failed build first, then failure(), then warning()) and engine.rs emit_sampled." }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:d9560d75dcebb945", by = "agent:ground-thread", note = "Re-read: snapshot.rs's change (draw_ground_of drawing the mirror, floor_reflection reusing it) is within the Snapshot entry; it still holds." }
+stamp = { hash = "b3:542d542daa660d3f", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): snapshot.rs's comments now cite ADR-0312; the Snapshot entry still holds." }
 
 ["CRATE-jstream-core#contents-sources"."file:crates/jstream-core/src/snapshot/groups.rs"]
 stamp = { hash = "b3:21fd4f392d245f9c", by = "agent:issues-thread", note = "3D group paragraph edited: a group shares a scene's space once (a second item draws it flat), nesting counted in groups, a legacy-transform child boxed by groups::legacy_box, and a transition's ends kept in group space (TrackGroups) and placed each frame by sample_track/groups::resolved_track with the group's live values and motion; matches place_items, visuals_into, layer_pose and fill_tracks" }
@@ -2385,7 +2385,7 @@ stamp = { hash = "b3:e73d91de750f94aa", by = "agent:claude", note = "Re-read: te
 stamp = { hash = "b3:f5b9d0da7f8a7792", by = "agent:claude", note = "tests.rs switch test now expects studio.warm_changed and the parity test leaves warm out (the mock keeps no budget); transitions.rs preview test expects the warm event; named warm tests unchanged. | merge: Merged main (#1901: a staged preview's hardware encoder takes the stage's GPU encode targets). Re-read: main's text on pipeline.rs and the new gpu_capture test sits beside this branch's warm-scene text; no contradiction. | merge: Re-read: warm_scenes.rs and gpu_capture.rs warm tests still listed; tests.rs keeps the primed-scene test (scene c) beside main's held-rendering order test; main's camera, cast and source-error tests added. Merge brought in, none contradicting it: #1872 reflections in one shared pass; #1877 file load errors; #1886 textures compressed as they load; #1889 held rendering, prime_then/then_in_turn and take_primes; #1895 compact textures (ADR-0270); #1902 GPU memory log by cache kind and label; #1908 floor mirror reuses shared pass depth; #1913 filter and effect pack load errors; #1918 web page and video source errors; #1919 merge train (preview.set_view activity and audit throttling, post-AA at 0.209); #1920 default audio devices as mixer sources; #1925 temporal AA steadies still texels; #1926 fog ADR text; #1935 phone camera source; #1936 cast output; #1937 a shot works out its sharing models once; #1938 multisampled pass leaves its surface buffer to a batch. | kept from the merged side: Re-read the gpu_capture.rs list: added the staged preview encoding from GPU encode targets, and the skip count without TEXTURE_FORMAT_NV12 is now five; preview.rs helpers made pub(super) only." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/ground.rs"]
-stamp = { hash = "b3:53d29a56f2d6e2da", by = "agent:ground-thread", note = "Added the mirroring test (a studio floor reflecting a card stood on it) to ground.rs's line; checked against src/tests/ground.rs." }
+stamp = { hash = "b3:4a8cbaec6eb0fc47", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): the ground.rs test line lists the studio floor mirroring a card; checked against src/tests/ground.rs." }
 
 ["CRATE-jstream-core#contents-tests"."file:crates/jstream-core/src/tests/groups3d.rs"]
 stamp = { hash = "b3:0373dd31b0976ca6", by = "agent:claude", note = "New tests: groups3d a_camera_only_glide_moves_only_the_scene_it_goes_to (#1801), transitions a_held_screen_moves_from_the_time_its_shown_end_does (#1797), and preview_show_moves_a_stream_to_another_scene_on_its_encoder now holds the sessions across the show (#1807); the files are listed already and the descriptions hold" }
@@ -2724,7 +2724,7 @@ stamp = { hash = "b3:dd9dbcda681737d4", by = "agent:claude", note = "Re-stamped 
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-stamped after the train merges dropped this PR's stamp. Re-read the audio clip paragraph and test list against show_audio.rs, shows.rs and tests/shows.rs: opacity-0 show-audio items for when_shown or media sources, seeks, the floor, live values under gestures and bindings, hand takeover, the release on stop, a clip on a second track keeping its source up, and no faders moved in rehearsal. | kept from the merged side: Re-read: tests/shows.rs changed only by folder: None in a TimelineInfo literal; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#snapshots"."body"]
-stamp = { hash = "b3:7202abad05ac5d5e", by = "agent:ground-thread", note = "Grounds paragraph: a mirroring ground (water, studio, grid, reflection > 0) first has its pass drawn mirrored by draw_reflection into GpuKey::Reflection, and Chains::ground_mirrors lets a floor_reflection in the same plane that frame reuse it; checked against draw_ground_of and the chain-step reflection match in snapshot.rs, and chain.rs." }
+stamp = { hash = "b3:832db97d9795eef3", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): the Grounds paragraph's mirror text (draw_reflection before a mirroring ground, Chains::ground_mirrors reused by floor_reflection) now cites ADR-0312; checked against snapshot.rs and chain.rs." }
 
 ["CRATE-jstream-core#snapshots"."dep:crates/jstream-protocol/README.md#filters"]
 stamp = { hash = "b3:e29de3cf1d63fcb3", by = "agent:claude-settings", note = "This branch: one set of blend modes and a project blending space (ADR-0126, protocol 0.101, schema 12). r2 N1: the _srgb modes' range now reads 0.75 to 0.100, the last version before 0.101, in the BlendMode doc and the protocol README (schema snapshot regenerated)." }
@@ -2742,7 +2742,7 @@ stamp = { hash = "b3:ffbef5e057bca1eb", by = "agent:claude-perf3d", note = "Re-r
 stamp = { hash = "b3:e829ec614842f33e", by = "agent:claude", note = "Re-read after cargo fmt and clippy fixes only (map instead of filter_map, allow reason); the section's claims still hold." }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/chain.rs"]
-stamp = { hash = "b3:511aa5e3a226492d", by = "agent:ground-thread", note = "Grounds paragraph: a mirroring ground (water, studio, grid, reflection > 0) first has its pass drawn mirrored by draw_reflection into GpuKey::Reflection, and Chains::ground_mirrors lets a floor_reflection in the same plane that frame reuse it; checked against draw_ground_of and the chain-step reflection match in snapshot.rs, and chain.rs." }
+stamp = { hash = "b3:f66a2c321823771d", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): the Grounds paragraph's mirror text (draw_reflection before a mirroring ground, Chains::ground_mirrors reused by floor_reflection) now cites ADR-0312; checked against snapshot.rs and chain.rs." }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/effect_packs.rs"]
 stamp = { hash = "b3:3b91c5d147a8a964", by = "agent:claude", note = "added the failed asset reason and asset_states paragraph, and pack.list error paragraph" }
@@ -2769,7 +2769,7 @@ stamp = { hash = "b3:413aa99979862ab5", by = "agent:claude-timelines", note = "A
 stamp = { hash = "b3:5ae57d8cd8b5fcc1", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to snapshot.rs, chain.rs, effect_packs.rs, pack_store.rs, pack_source.rs, filter_assets.rs, live.rs, audio_sources.rs, forget.rs, kinds.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#filters, README.md#geometry, matching what it relies on" }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot.rs"]
-stamp = { hash = "b3:d9560d75dcebb945", by = "agent:ground-thread", note = "Grounds paragraph: a mirroring ground (water, studio, grid, reflection > 0) first has its pass drawn mirrored by draw_reflection into GpuKey::Reflection, and Chains::ground_mirrors lets a floor_reflection in the same plane that frame reuse it; checked against draw_ground_of and the chain-step reflection match in snapshot.rs, and chain.rs." }
+stamp = { hash = "b3:542d542daa660d3f", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): the Grounds paragraph's mirror text (draw_reflection before a mirroring ground, Chains::ground_mirrors reused by floor_reflection) now cites ADR-0312; checked against snapshot.rs and chain.rs." }
 
 ["CRATE-jstream-core#snapshots"."file:crates/jstream-core/src/snapshot/probes.rs"]
 stamp = { hash = "b3:3a5418ec66495a9c", by = "agent:aa-thread", note = "This PR: the shared scene pass is multisampled at the models' samples and resolved once (ADR-0264, superseding ADR-0263), and a probe's faces get no post-process or temporal pass, as probes.rs turns the post pass off and draw_shared_models is never temporal. | kept from the merged side: Re-read the shared-pass, surface-buffer, floor-mirror and probe paragraphs against ADR-0263: reflecting models share and the pass writes GpuKey::Surface (shared_surface, seed_surface); the mirror's sharing models are drawn in draw_mirrored_shared; probe faces draw every model in one shared pass; ProbeModel is gone" }
@@ -2871,7 +2871,7 @@ stamp = { hash = "b3:8f0201c656807e00", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:d5bb4b0b98d3e3b9", by = "agent:claude", note = "Re-read for #1939: the daemon's failure and reason text (sinks, publish, key store) is unchanged; outputs now also report the reason in events, which this section doesn't contradict" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#snapshots"]
-stamp = { hash = "b3:7202abad05ac5d5e", by = "agent:ground-thread", note = "Re-read after core Snapshots gained the ground's mirror; the daemon's snapshot-thread priming is unchanged." }
+stamp = { hash = "b3:832db97d9795eef3", by = "agent:ground-thread", note = "Re-read after core Snapshots' mirror text moved to ADR-0312; the daemon's snapshot-thread priming is unchanged." }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#wasm-plugins"]
 stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in full after the train merge. Its stale inputs were core's audit-log and logging sections (mute sentences, MIDI binding debug log), which change nothing it says; its option list names --jtunnel-midi and --ptz-camera, both parsed in args.rs." }
@@ -3888,7 +3888,7 @@ stamp = { hash = "b3:a96b4c4771b730e7", by = "agent:claude", note = "Re-read: me
 stamp = { hash = "b3:c5007e5fd499178c", by = "agent:claude-cast", note = "Re-read against the crate-map change: GPU frames are unaffected. | merge: Merged main: the crate map's only change is this branch's jstream-core cast mention; GPU frames are unaffected. | kept from the merged side: Crate map's jstream-outputs row grew the cast sockets; the GPU frame design is unchanged" }
 
 ["CRATE-jstream-platform#gpu-frames"."dep:docs/ARCHITECTURE.md#gpu-pipeline"]
-stamp = { hash = "b3:e07a700b8e27c1fe", by = "agent:ground-thread", note = "Re-read after ARCH gpu-pipeline gained the ground's mirror sentence; GPU frame import and hand-off are unaffected." }
+stamp = { hash = "b3:fe8a4a92f0cb7c99", by = "agent:ground-thread", note = "Re-read after ARCH gpu-pipeline's mirror sentence gained the ADR-0312 link; GPU frames unaffected." }
 
 ["CRATE-jstream-platform#gpu-frames"."dep:docs/RULES.md#unsafe"]
 stamp = { hash = "b3:4e4a50b071e5d372", by = "agent:wave-owner", note = "Merged main (wave/m1 and wave/m2) into wave/m3. The crate map, against wave/m3, gains main's MediaDecoders and paths in the platform row, the jstream-browser row, platform-windows without the CEF backend, the outputs row, the ADR-0058 links and the apps row's desktop, daemon and browser-helper text, beside wave/m3's CLAP rows. RULES#unsafe, against wave/m3, adds main's jstream-browser (ADR-0046) and jstream-browser-helper (ADR-0048, its RunWinMain export) to the unsafe list beside wave/m3's jstream-plugin-clap, and keeps the plugin-clap reachability rule. The GPU-frame types and who may use unsafe with them still hold." }
@@ -5907,7 +5907,7 @@ stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Re-r
 stamp = { hash = "b3:08d8e34aeafad2b6", by = "agent:claude", note = "Re-read compact uploads, compact chains (MipFormat, sampler-free level groups, panorama chains full), the sky bake resource row and device features after merging main into #1895; checked against mips.rs, ingest.rs (now on gpu.work_encoder), compositor.rs and gpu.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/ground.rs"]
-stamp = { hash = "b3:57b835af0a37664a", by = "agent:ground-thread", note = "Ground bullet: GroundDraw::mirror, GroundSurface::mirrors (water, studio, grid), the mirror pixel read at 2cx - x moved by the relief's tilt and blurred by roughness over five taps, the kept layer also going by the mirror's generation, and the new golden; checked against ground.rs and ground.wgsl." }
+stamp = { hash = "b3:c85024d2fcc32a7e", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): the Ground bullet's mirror sentence (mirror pixel 2cx - x, tilt shift, five-tap roughness blur, kept check on the mirror's generation) now links ADR-0312; checked against ground.rs and ground.wgsl." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/ground.wgsl"]
 stamp = { hash = "b3:e820a485392bcc75", by = "agent:ground-thread", note = "Ground bullet: GroundDraw::mirror, GroundSurface::mirrors (water, studio, grid), the mirror pixel read at 2cx - x moved by the relief's tilt and blurred by roughness over five taps, the kept layer also going by the mirror's generation, and the new golden; checked against ground.rs and ground.wgsl." }
@@ -6390,7 +6390,7 @@ stamp = { hash = "b3:e2466de961093c0f", by = "agent:grok", note = "Re-read where
 stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Added Pixel units (ADR-0211, #1680): px and px/s settings of built-in kinds scaled by the input's texels per extent pixel in VideoFilter::fit before the pass draws, per axis or by the geometric mean, ints rounded, caps kept; border frame_slice, depth kinds and pack effects unscaled; reach in texels, video_filter_outset in extent pixels, pad in texels. Bounded filters now say reach is in input texels." }
 
 ["CRATE-jstream-render#purpose"."body"]
-stamp = { hash = "b3:0246148a53a1f10b", by = "agent:ground-thread", note = "Re-read after the ground gained its mirror input (ADR-0308 decision 8); the crate still draws what it says and the ARCH gpu-pipeline change is the same ground pass. Purpose unchanged." }
+stamp = { hash = "b3:4a68c4681c58f3da", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): ground.rs's doc comment cites ADR-0312; purpose unchanged." }
 
 ["CRATE-jstream-render#purpose"."dep:crates/jstream-platform/README.md#gpu-frames"]
 stamp = { hash = "b3:a96b4c4771b730e7", by = "agent:claude", note = "Re-read against the edited gpu-frames section and tests.rs (bounded-blocks test now 16 MiB): purpose names neither, still holds." }
@@ -6399,7 +6399,7 @@ stamp = { hash = "b3:a96b4c4771b730e7", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:a2b6fb6e591a93b7" }
 
 ["CRATE-jstream-render#purpose"."dep:docs/ARCHITECTURE.md#gpu-pipeline"]
-stamp = { hash = "b3:e07a700b8e27c1fe", by = "agent:ground-thread", note = "Re-read after the ground gained its mirror input (ADR-0308 decision 8); the crate still draws what it says and the ARCH gpu-pipeline change is the same ground pass. Purpose unchanged." }
+stamp = { hash = "b3:fe8a4a92f0cb7c99", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): ground.rs's doc comment cites ADR-0312; purpose unchanged." }
 
 ["CRATE-jstream-render#purpose"."dep:docs/adr/0004-wgpu-with-native-interop.md"]
 stamp = { hash = "b3:4dd2ed0785be217e" }
@@ -6771,7 +6771,7 @@ stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Re-r
 stamp = { hash = "b3:08d8e34aeafad2b6", by = "agent:claude", note = "Re-read the uploads and sky bake entries after merging main (#1886, #1917, #1925) into #1895: compact uploads as Rgba8UnormSrgb and the packed Rg11b10Ufloat nebula bake still match image.rs, ingest.rs and sky.rs; main's work-encoder change only alters how ingest and chain rebuilds get their encoder." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/ground.rs"]
-stamp = { hash = "b3:57b835af0a37664a", by = "agent:ground-thread", note = "Re-read after the ground gained its mirror input (ADR-0308 decision 8); the crate still draws what it says and the ARCH gpu-pipeline change is the same ground pass. Purpose unchanged." }
+stamp = { hash = "b3:c85024d2fcc32a7e", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): ground.rs's doc comment cites ADR-0312; purpose unchanged." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/ground.wgsl"]
 stamp = { hash = "b3:e820a485392bcc75", by = "agent:ground-thread", note = "Re-read after the ground gained its mirror input (ADR-0308 decision 8); the crate still draws what it says and the ARCH gpu-pipeline change is the same ground pass. Purpose unchanged." }
@@ -7146,7 +7146,7 @@ stamp = { hash = "b3:aceb644f3fe0ca67", by = "agent:claude", note = "Contents li
 stamp = { hash = "b3:d8e958873d7d4f75", by = "agent:lane-d", note = "Added UiSettingsView and Server::ui_settings: the host reads UI settings and watches for changes; the purpose list (ui_settings.rs) still holds." }
 
 ["CRATE-jstream-sources#purpose"."body"]
-stamp = { hash = "b3:1291780d500e1d13", by = "agent:ground-thread", note = "Added ground_reflection (0 to 1, default 1) carried in ShownGround.reflection; checked against light.rs's param, parser and the light test." }
+stamp = { hash = "b3:bf09c4117b0955b0", by = "agent:ground-thread", note = "Ground mirroring (ADR-0312, moved out of an edit to accepted ADR-0308 as governance requires): ground_reflection (0 to 1, default 1) now links ADR-0312; checked against light.rs." }
 
 ["CRATE-jstream-sources#purpose"."dep:docs/ARCHITECTURE.md#crate-map/jstream-sources"]
 stamp = { hash = "b3:2479fd3ec2ea0017", by = "agent:claude", note = "Adds the midi_particles kind (#1224's note particles) beside the other ADR-0137 MIDI kinds: same input and channel settings, same CPU painter at 30 fps that settles while nothing moves. The crate map's jstream-sources row and the kinds list now name it" }

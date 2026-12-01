@@ -8263,7 +8263,7 @@ fn run_chains(
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
                         // The ground mirrored the scene in this plane this frame
-                        // (ADR-0308 decision 8): the same picture.
+                        // (ADR-0312): the same picture.
                         (Some(floor), Some(_))
                             if chains.ground_mirrors.get(&pass.scene)
                                 == Some(&(cache.frame(), floor)) =>
@@ -10902,7 +10902,7 @@ fn draw_ground(
 /// lights and their shadow maps, which it draws if no model has this frame, and records
 /// that it drew it this frame; nothing for a scene without a ground or a camera. A
 /// glossy ground that mirrors the scene first draws the scene's pass mirrored in its
-/// plane (ADR-0308 decision 8), as [`draw_reflection`] does for `floor_reflection`.
+/// plane (ADR-0312), as [`draw_reflection`] does for `floor_reflection`.
 ///
 /// # Errors
 /// What the compositor reports for the layer or the draw.

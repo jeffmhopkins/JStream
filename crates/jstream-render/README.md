@@ -179,7 +179,8 @@ and calls this crate.
   roughness, reflectance and a normal from the relief. It is shaded as `model.wgsl`
   shades a scene-lit surface (the lights packed by `SceneLighting`, the maps by
   `shadow_view`, the sky by `environment_values`). Where `GroundSurface::mirrors` (water,
-  studio, grid), the scene's items mirrored in the plane cover the sky it reflects: the
+  studio, grid), the scene's items mirrored in the plane cover the sky it reflects
+  ([ADR-0312](../../docs/adr/0312-a-glossy-ground-mirrors-the-scene.md)): the
   mirrored picture is read at the pixel's mirror pixel (`2 cx - x`, as `floor_reflection`
   reads it), moved by the relief's tilt and spread over a five-tap disc by the roughness,
   both shrinking with distance (`golden_ground_mirrors_the_scene_on_glossy_surfaces`). It

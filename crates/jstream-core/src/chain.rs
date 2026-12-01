@@ -1121,7 +1121,7 @@ pub(crate) struct Chains {
     /// as a scene places it only in the frame that drew it.
     pub(crate) grounds_drawn: BTreeMap<jstream_protocol::SceneId, u64>,
     /// The cache frame that last drew each scene mirrored in its ground's plane
-    /// (ADR-0308 decision 8) into its [`GpuKey::Reflection`], with that plane's height: a
+    /// (ADR-0312) into its [`GpuKey::Reflection`], with that plane's height: a
     /// `floor_reflection` mirroring in the same plane that frame reads it as it is.
     pub(crate) ground_mirrors: BTreeMap<jstream_protocol::SceneId, (u64, f32)>,
     /// The average colour of each arrival picture a backdrop shows now (ADR-0188),

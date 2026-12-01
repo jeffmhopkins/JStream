@@ -1627,7 +1627,8 @@ pass meets each pixel's ray with a level plane and shades a procedural surface t
 shadow maps and sky, hazing into the horizon and fading out far away, into a layer placed
 over the sky and under every item, with no view depth either; it too is skipped while
 its layer holds the ground asked for, and water redraws each frame. Water, the studio
-floor and the grid also mirror the scene's items: the engine draws the scene through its
+floor and the grid also mirror the scene's items
+([ADR-0312](adr/0312-a-glossy-ground-mirrors-the-scene.md)): the engine draws the scene through its
 camera mirrored in the ground's plane, as for `floor_reflection`, and the ground reads that
 picture at each pixel's mirror pixel, rippled and blurred by its surface. Its
 model-to-clip map is composed in `f64` relative to the camera, so a far camera doesn't

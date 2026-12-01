@@ -132,7 +132,7 @@ fn no_ground_draws_nothing_new() {
     assert_eq!(low, [0, 0, 0, 0xff], "the bottom is empty");
 }
 
-/// A glossy ground mirrors the scene's items (ADR-0308 decision 8): with the red card
+/// A glossy ground mirrors the scene's items (ADR-0312): with the red card
 /// stood back on a studio floor, the floor under the card turns red where it reflects
 /// it; at a `ground_reflection` of 0 it doesn't.
 #[test]

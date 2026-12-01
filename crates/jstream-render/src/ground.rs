@@ -42,7 +42,7 @@ pub enum GroundSurface {
 }
 
 impl GroundSurface {
-    /// Whether it is glossy enough to mirror the scene's items (ADR-0308 decision 8):
+    /// Whether it is glossy enough to mirror the scene's items (ADR-0312):
     /// water, the studio floor and the grid's floor.
     #[must_use]
     pub fn mirrors(self) -> bool {
