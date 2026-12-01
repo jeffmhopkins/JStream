@@ -367,6 +367,8 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("collection.open", N),
     ("collection.new", N),
     ("collection.save_as", N),
+    ("collection.save", N),
+    ("collection.revert", N),
     ("collection.info", N),
     // History, on the plugin's own session.
     ("history.undo", Class(E)),

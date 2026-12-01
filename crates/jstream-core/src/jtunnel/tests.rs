@@ -1136,3 +1136,46 @@ fn a_burst_of_state_arrives_whole() {
     );
     assert_eq!(data.list()[0].1.len(), count);
 }
+
+/// ADR-0304 decision 1: a `clock` message is a tempo reading, its beat moved back by the
+/// lead while it plays, its bar the time signature's quarter notes; one JStream can't use
+/// is none.
+#[test]
+fn a_daw_clock_message_is_a_tempo_reading() {
+    let reading = super::daw_clock(
+        br#"{"available":true,"playing":true,"tempo":120.0,"beats":10.0,"timeSignature":[6,8]}"#,
+        5_000,
+        40,
+    )
+    .expect("a reading");
+    assert_eq!(reading.at_ms, 5_000);
+    assert_eq!(reading.bpm, Some(120.0));
+    assert!(reading.playing);
+    // 40 ms at 120 BPM is 0.08 of a beat.
+    assert!((reading.beat - 9.92).abs() < 1e-9, "{}", reading.beat);
+    assert_eq!(reading.bar, 3.0, "6/8 is three quarter notes");
+    assert!((reading.reach - 0.3).abs() < 1e-9, "0.15 s at 120 BPM");
+    // It runs on between messages, and holds once past its reach.
+    assert!((reading.beat_at(5_100) - 10.12).abs() < 1e-9);
+    assert!((reading.beat_at(9_000) - 10.22).abs() < 1e-9);
+
+    let stopped = super::daw_clock(
+        br#"{"available":true,"playing":false,"tempo":90,"beats":4}"#,
+        0,
+        40,
+    )
+    .expect("a reading");
+    assert!(!stopped.playing);
+    assert_eq!(stopped.beat, 4.0, "a stopped song isn't moved back");
+    assert_eq!(stopped.bar, 4.0, "no time signature reads 4/4");
+
+    for refused in [
+        &br#"{"available":false}"#[..],
+        br#"{"available":true,"beats":1}"#,
+        br#"{"available":true,"tempo":0,"beats":1}"#,
+        br#"{"available":true,"tempo":120}"#,
+        b"not json",
+    ] {
+        assert_eq!(super::daw_clock(refused, 0, 0), None);
+    }
+}

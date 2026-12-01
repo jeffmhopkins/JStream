@@ -296,8 +296,13 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   through a `MidiFeed` (`feed(name)`): its own state, the every-input one and the
   bound one, looked up once, and a `jstream-midi` `Tempo` tracker its clock and
   transport messages run, which publishes a `TempoReading` (time, last timing clock,
-  BPM, beat, playing) to its own and the every-input state (`MidiState::tempo`)
-  through a sequence-numbered cell, without a lock. Only a
+  BPM, beat, playing, how far `beat_at` may carry the beat on, `MIDI_REACH` (one
+  clock) for MIDI, and the quarter notes in a bar, `DEFAULT_BAR` (4) for MIDI) to its
+  own and the every-input state (`MidiState::tempo`)
+  through a sequence-numbered cell, without a lock. `MidiFeed::publish_tempo`
+  publishes a reading the input's sender gave another way, a DAW's clock over JTunnel
+  ([ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md)), the same
+  way. Only a
   timing clock (`F8`) counts as a running clock. The every-input state takes one feed's
   clock at a time, until that clock has been silent for `CLOCK_TIMEOUT_MS` (500); a
   lone stop or song position doesn't take it from a clock that runs. `set_clock` gives it the
@@ -438,7 +443,12 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   with `TEXCOORD_0` or `TEXCOORD_1` through its `KHR_texture_transform`
   ([ADR-0274](../../docs/adr/0274-a-model-reads-its-second-texture-coordinates-and-texture-transforms.md);
   a later set is drawn with the first and listed as ignored;
-  `a_texture_reads_its_set_through_its_transform`), `KHR_materials_unlit` and
+  `a_texture_reads_its_set_through_its_transform`; a blended or masked material's base
+  colour is halved to fit weighing each colour by its alpha, and its transparent texels
+  take the colour that shows near them, `ModelTexture::fill_transparent`, so its edges
+  show no colour the file hid under alpha 0, while an opaque material's keeps every
+  texel's own, `a_see_through_base_colour_adds_no_colour_to_its_edges`),
+  `KHR_materials_unlit` and
   `KHR_materials_emissive_strength`, with
   normals and tangents made where the file has none. A file with skins or animations
   is rigged ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md) decision 7)
@@ -516,8 +526,17 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`textures_built_at_once_keep_their_order_and_the_first_error`). A model of 21
   textures 2048 px a side loads in about 1.2 s on 4 cores, compressed
   (`textured_model_load_time`, ignored: a measurement). One
-  image a material reads as two kinds (a normal map and colour) is two textures. `color` (multiplying a file's own), `metallic`, `roughness`,
-  `double_sided` (the last three for a shape only), `lighting` (`studio`, `unlit`,
+  image a material reads as two kinds (a normal map and colour) is two textures, kept
+  as one when they come out the same, and the texture cap counts images
+  (`an_image_read_opaque_and_blended_is_held_once_when_alike`). A texture's sampler
+  wrap modes (`wrapS`, `wrapT`: clamp, mirror, else repeat) are read into its
+  `TextureRef` (`a_textures_wrap_modes_are_read`), and only a blended or masked base
+  colour's mips weigh colour by alpha (ADR-0305). `color` (multiplying a file's own), `metallic`, `roughness`,
+  `double_sided`, `transparency` (`opaque`, the default and what older settings read
+  as, `blend` or `cutout`: the shape's material's alpha mode, so its colour's and its
+  texture slots' alpha show;
+  [ADR-0305](../../docs/adr/0305-a-models-alpha-is-shown-as-its-material-says.md),
+  `a_shapes_transparency_is_its_alpha_mode`; the last four for a shape only), `lighting` (`studio`, `unlit`,
   or `scene`, lit by the `light` sources of its 3D scene), and `casts_shadows` and
   `receives_shadows` (both default on,
   [ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md) decision 3; settings
@@ -578,7 +597,14 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   `sky_picture_deg` wide (1 to 120, default 30) times its item's width over the canvas's,
   and lighting the scene by
   `sky_picture_light` (0 to 8, default 1)
-  ([ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)). Its frame is one transparent pixel: it
+  ([ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)).
+  `ground_surface` (`none`, the default, `grass`, `sand`, `water`, `rock`, `snow`,
+  `studio` or `grid`) lays a ground under a 3D scene at `ground_height_px` (±1,000,000,
+  default 1080), its pattern `ground_scale_px` big (10 to 100,000, default 300), tinted by
+  `ground_tint` (default white) and fading out by `ground_fade_px` (1000 to 10,000,000,
+  default 60,000), carried as `ShownEnvironment::ground_plane`, a `ShownGround` with its
+  `GroundSurface` ([ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md);
+  settings saved without them read as none). Its frame is one transparent pixel: it
   draws nothing, and `Source::light` hands the engine its settings, which the item that
   places it gives a position, an aim and a strength (`jstream-core`'s README).
 - `reflection_probe`

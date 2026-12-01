@@ -78,8 +78,11 @@ Matroska and WebM). AAC plays as AAC-LC: HE-AAC that the file declares doesn't p
 a movie with it plays without sound. The virtual camera needs the v4l2loopback module
 ([The virtual camera](#vcam)).
 
-Your scenes, sources and outputs are one project file. **File › Save project as…** saves
-them to a new file, **File › Open project…** and **Open recent** switch to another, and
+Your scenes, sources and outputs are one project file. Changes go into it only when you
+press **File › Save project** (Ctrl+S, ⌘S on a Mac); until then the File menu says
+**unsaved**, and JStream asks before closing or switching projects. If JStream stops
+without saving, it brings the changes back at the next start and asks whether to keep
+them. **File › Save project as…** saves them to a new file, **File › Open project…** and **Open recent** switch to another, and
 **File › New project…** starts an empty one. JStream opens the last project at start.
 Opening one stops any output that is running, and each project keeps its own stream keys.
 
@@ -380,8 +383,10 @@ depends_on = ["apps/jstream-desktop/README.md#usage", "docs/RULES.md#R-SEC-004"]
 -->
 
 - **Logs.** `%APPDATA%\JStream\logs` (or `data\logs` in portable mode) holds
-  `jstream-desktop.log`, rewritten at each start, and `cef.log`, the browser sources'
-  log. Copy them before starting JStream again.
+  `jstream-desktop.log`, the log of JStream's current or last run, and `cef.log`, the
+  browser sources' log. The four runs before it are kept as `jstream-desktop.1.log`
+  (the newest) to `jstream-desktop.4.log`, so starting JStream again doesn't lose the
+  log of a run that went wrong.
 - **Crash reports.** If JStream crashes, it writes `crash-<time>-….txt` in the same
   folder. Stream keys and tokens are removed from it, and nothing is ever uploaded: you
   choose whether to send it.

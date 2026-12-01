@@ -21,7 +21,9 @@
 //!   page, so the page gets no HTML drop with paths. Each step of the drag (over, drop,
 //!   leave) is handed to the page instead as an event with the paths and the pointer's
 //!   position in CSS pixels ([`bootstrap::drop_script`]). The app reads no dropped file.
-//! - Closing the main window quits the app, closing any projector with it. When the app
+//! - Closing the main window quits the app, closing any projector with it. While the open
+//!   project has unsaved changes the close is held and the page asks Save, Don't save or
+//!   Cancel first ([`crate::closing`], ADR-0299). When the app
 //!   exits, the host stops: the server closes its connections and the engine stops, each
 //!   step against a deadline and logged with how long it took (`Host::stop`).
 //!
@@ -270,7 +272,11 @@ pub fn run(
         );
     }
     let start = start_url()?;
-    let mut builder = tauri::Builder::default().manage(crate::folders::Saved::default());
+    let mut builder = tauri::Builder::default()
+        .manage(crate::folders::Saved::default())
+        .manage(crate::closing::Guard::new(
+            host.as_ref().map(Host::engine).unwrap_or_default(),
+        ));
     if let Some(file) = network_file {
         let live = host.as_ref().map(|host| {
             let (switch, runtime) = host.network_switch();
@@ -304,7 +310,8 @@ pub fn run(
             crate::screenshots::save_screenshot,
             crate::screenshots::open_saved,
             crate::screenshots::show_saved,
-            crate::zoom::set_zoom
+            crate::zoom::set_zoom,
+            crate::closing::answer_close
         ])
         // Asynchronous so the update check's request to GitHub doesn't block the
         // window. File requests are answered on this call, as they were before.
@@ -367,9 +374,23 @@ pub fn run(
         } if label == MAIN => forward_drag(app, &label, drag, &mut dragged),
         RunEvent::WindowEvent {
             label,
-            event: WindowEvent::CloseRequested { .. },
+            event: WindowEvent::CloseRequested { api, .. },
             ..
-        } => tracing::info!(window = %label, "shutdown: a window was asked to close"),
+        } => {
+            tracing::info!(window = %label, "shutdown: a window was asked to close");
+            // Unsaved changes: the window stays, and the page asks what to do with them.
+            if label == MAIN && app.state::<crate::closing::Guard>().hold() {
+                api.prevent_close();
+                let asked = app
+                    .get_webview_window(&label)
+                    .map(|window| window.eval(bootstrap::close_script()));
+                if !matches!(asked, Some(Ok(()))) {
+                    tracing::warn!(
+                        "could not ask the page about unsaved changes; the next close goes ahead"
+                    );
+                }
+            }
+        }
         RunEvent::WindowEvent {
             label,
             event: WindowEvent::Destroyed,

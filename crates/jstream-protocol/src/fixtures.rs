@@ -511,6 +511,10 @@ pub(crate) fn edits() -> Vec<Edit> {
                 keep_warm: true,
                 share_space: true,
                 reflections: false,
+                resolution: Some(PixelSize {
+                    width: 512,
+                    height: 512,
+                }),
             },
         },
         Edit::SceneSetCamera {
@@ -2360,13 +2364,21 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::PrivacySet { on: true },
         Action::CollectionOpen {
             path: "C:/Users/me/Videos/Show/show.json".into(),
+            discard_unsaved: false,
+        },
+        Action::CollectionOpen {
+            path: "/home/me/shows/talk.json".into(),
+            discard_unsaved: true,
         },
         Action::CollectionNew {
             path: "/home/me/shows/talk.json".into(),
+            discard_unsaved: false,
         },
         Action::CollectionSaveAs {
             path: "D:/Projects/show copy.json".into(),
         },
+        Action::CollectionSave,
+        Action::CollectionRevert,
         Action::PreviewSubscribe {
             channel: 2,
             max_width: None,
@@ -3850,6 +3862,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                         keep_warm: true,
                         share_space: false,
                         reflections: false,
+                        resolution: None,
                     },
                     camera: None,
                 },
@@ -4668,6 +4681,14 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 "C:/Users/me/Videos/Show/show.json".into(),
                 "C:/Users/me/AppData/Roaming/JStream/collection.json".into(),
             ],
+            unsaved: false,
+            recovered: false,
+        },
+        QueryResult::CollectionInfo {
+            path: "/home/me/shows/talk.json".into(),
+            recent: vec!["/home/me/shows/talk.json".into()],
+            unsaved: true,
+            recovered: true,
         },
         QueryResult::CodecDownloads {
             downloads: vec![crate::CodecDownloadInfo {
@@ -4950,6 +4971,9 @@ pub(crate) fn events() -> Vec<Event> {
             client_id: ClientId::new("c1"),
             request_id: Some(RequestId::new("r7")),
         });
+    }
+    for unsaved in [true, false] {
+        events.push(Event::CollectionUnsavedChanged { unsaved });
     }
     for cause in [crate::KindsCause::ClapScan, crate::KindsCause::EffectPacks] {
         events.push(Event::KindsChanged { cause });

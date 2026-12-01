@@ -1852,6 +1852,7 @@ mod property {
                     keep_warm: false,
                     share_space: rng.below(2) == 0,
                     reflections: rng.below(2) == 0,
+                    resolution: None,
                 },
             },
             65 => Edit::SourceSetMeta {

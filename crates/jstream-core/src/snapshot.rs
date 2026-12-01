@@ -814,6 +814,10 @@ pub(crate) struct Shot {
     /// keyframe scene's is its parent's, and a group, or a group's view, has none. A
     /// scene without one isn't here, and is transparent.
     backgrounds: BTreeMap<SceneId, Color>,
+    /// The pixels each copied scene with a `resolution` of its own is drawn with where it
+    /// is nested (ADR-0298): a keyframe scene's is its parent's. A scene without one isn't
+    /// here.
+    resolutions: BTreeMap<SceneId, FrameSize>,
     /// The camera each copied 3D scene draws through (ADR-0094), by scene. A scene
     /// without one isn't here, and is 2D.
     cameras: BTreeMap<SceneId, PassCamera>,
@@ -1265,6 +1269,7 @@ impl Default for Shot {
             probes: BTreeMap::new(),
             reflective: BTreeSet::new(),
             backgrounds: BTreeMap::new(),
+            resolutions: BTreeMap::new(),
             cameras: BTreeMap::new(),
             frames: BTreeMap::new(),
             chains: BTreeMap::new(),
@@ -1406,9 +1411,18 @@ impl Shot {
     }
 
     /// The song's position at `at`, in quarter notes since its start, from the engine's
-    /// MIDI clock (ADR-0148): 0 without one.
+    /// MIDI clock or a DAW's clock over JTunnel (ADR-0148, ADR-0304): 0 without one.
+    #[cfg(test)]
     fn beat_at(&self, at: MediaTime) -> f64 {
-        self.tempo.as_ref().map_or(0.0, |tempo| tempo.beat_at(at))
+        self.song_at(at).beat
+    }
+
+    /// The song's position, tempo and transport at `at` (ADR-0304): at rest without a
+    /// clock.
+    fn song_at(&self, at: MediaTime) -> crate::tempo::Song {
+        self.tempo
+            .as_ref()
+            .map_or_else(Default::default, |tempo| tempo.song_at(at))
     }
 
     /// What the copied scene `id` clears to under its items: its background, or
@@ -2144,6 +2158,7 @@ impl PartialEq for Shot {
             && self.probes == other.probes
             && self.reflective == other.reflective
             && self.backgrounds == other.backgrounds
+            && self.resolutions == other.resolutions
             && self.cameras == other.cameras
             && self.frames == other.frames
             && self.chains == other.chains
@@ -2269,19 +2284,24 @@ const SOURCE_ITEM: &str = "jstream-source-preview-item";
 /// revision (a new frame, an installed asset, a timed wake) reuses the copy instead of
 /// copying the whole collection again under the engine's lock. A collection replaced
 /// wholesale, not edited, is a new revision line: [`Self::clear`] forgets every copy.
+/// Live values (ADR-0213) change what is drawn without an edit, so they too make the
+/// copies again ([`Self::values_changed`]), or a source's preview would hold its filters'
+/// settings until the gesture was committed.
 #[derive(Default)]
 pub(crate) struct SourceCopies {
     copies: BTreeMap<SourceId, SourceCopy>,
+    /// Moved on each time the live values drawn over the collection change.
+    values: u64,
     /// How many copies have been made, for the tests to tell a reuse from a rebuild.
     #[cfg(test)]
     built: usize,
 }
 
-/// One source's copy: the revision of the collection it was made from, and the copy
-/// with the source's own scene added, or `None` when the copy refused that scene (it
-/// is not tried again at that revision).
+/// One source's copy: the revision of the collection and the live values it was made
+/// from, and the copy with the source's own scene added, or `None` when the copy
+/// refused that scene (it is not tried again at that revision and values).
 struct SourceCopy {
-    rev: Rev,
+    rev: (Rev, u64),
     planned: Option<(Graph, SceneId)>,
 }
 
@@ -2297,8 +2317,14 @@ impl SourceCopies {
         self.copies.clear();
     }
 
-    /// The copy of `graph` for `source_id` at `graph`'s revision, made now if there is
-    /// none yet.
+    /// Notes that the live values drawn over the collection changed, so the next plan
+    /// of each source copies the collection as now drawn.
+    pub(crate) fn values_changed(&mut self) {
+        self.values = self.values.wrapping_add(1);
+    }
+
+    /// The copy of `graph` for `source_id` at `graph`'s revision and the current live
+    /// values, made now if there is none yet.
     ///
     /// Kind changes don't move the revision: an effect pack's poll changes the graph's
     /// kinds (`Graph::with_kinds`, `without_kinds`) with no edit, so a copy can keep the
@@ -2306,7 +2332,7 @@ impl SourceCopies {
     /// effect from `assets.effects()`, never from the graph's kinds. A plan that read the
     /// kinds would need the copy made again when they change.
     fn copy(&mut self, graph: &Graph, source_id: &SourceId) -> Option<(&Graph, &SceneId)> {
-        let rev = graph.rev();
+        let rev = (graph.rev(), self.values);
         let stale = self
             .copies
             .get(source_id)
@@ -3209,6 +3235,18 @@ impl<'a> Planner<'a, '_> {
             .and_then(|parent| self.state.scene(parent))
             .unwrap_or(scene);
         scene.options().background_rgba().map(Color::from_rgba8)
+    }
+
+    /// The pixels the planned scene `id` is drawn with where it is nested, if it has a
+    /// resolution of its own (ADR-0298): a keyframe scene's parent's.
+    fn resolution(&self, id: &SceneId) -> Option<FrameSize> {
+        let (scene, _) = self.drawn(id)?;
+        let scene = scene
+            .variant_of()
+            .and_then(|parent| self.state.scene(parent))
+            .unwrap_or(scene);
+        let size = scene.options().resolution?;
+        FrameSize::new(size.width, size.height).ok()
     }
 
     /// Whether the planned scene `id`'s surfaces reflect each other (ADR-0170 decision
@@ -4140,6 +4178,8 @@ impl<'a> Planner<'a, '_> {
                             .iter()
                             .all(|inner| inner.blend().is_normal())
                         && self.scene_chain(scene_id).is_none()
+                        // One drawn with pixels of its own is one picture (ADR-0298).
+                        && self.resolution(scene_id).is_none()
                         && !self.filters_scene(source)
                         && !item.effects().iter().any(|effect| {
                             effect.enabled()
@@ -4294,6 +4334,9 @@ impl<'a> Planner<'a, '_> {
         out.scenes.insert(id.clone(), placed);
         if let Some(background) = self.background(id) {
             out.backgrounds.insert(id.clone(), background);
+        }
+        if let Some(resolution) = self.resolution(id) {
+            out.resolutions.insert(id.clone(), resolution);
         }
         if self.reflective(id) {
             out.reflective.insert(id.clone());
@@ -4718,13 +4761,16 @@ pub(crate) enum GpuKey {
     /// A 3D model item's own view depth, through its scene's camera (ADR-0107 decision
     /// 7): what the scene's pass tests the items after it against.
     ModelDepth(SceneId, ItemId),
+    /// A 3D scene's ground (ADR-0308), seen through its camera, at the canvas size, and
+    /// placed over its sky and under its items.
+    Ground(SceneId),
 }
 
 /// A shadow map drawn for a scene in this run of the chains (ADR-0151 decision 3).
 impl GpuKey {
     /// The names of the kinds [`Self::kind`] numbers, for the GPU memory log, and last
     /// the slot retired images count under.
-    pub(crate) const KINDS: [&'static str; 24] = [
+    pub(crate) const KINDS: [&'static str; 25] = [
         "frame",
         "capture",
         "layer",
@@ -4748,11 +4794,12 @@ impl GpuKey {
         "probe_map",
         "probe_face",
         "model_depth",
+        "ground",
         "retired",
     ];
 
     /// The slot of [`Self::KINDS`] that retired images count under.
-    pub(crate) const RETIRED: usize = 23;
+    pub(crate) const RETIRED: usize = 24;
 
     /// Which of [`Self::KINDS`] this key is.
     pub(crate) fn kind(&self) -> usize {
@@ -4780,6 +4827,7 @@ impl GpuKey {
             Self::ProbeMap(..) => 20,
             Self::ProbeFace(..) => 21,
             Self::ModelDepth(..) => 22,
+            Self::Ground(_) => 23,
         }
     }
 }
@@ -5061,6 +5109,10 @@ struct Pass {
     /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
+    /// The pixels its scene asks to be drawn with where it is nested (ADR-0298), which
+    /// [`pinned`] says whether it gets; `None` for a scene without a resolution of its
+    /// own.
+    resolution: Option<FrameSize>,
 }
 
 /// The committed cameras a pass resolves its camera from (ADR-0094 §6), so that live
@@ -5441,6 +5493,7 @@ fn schedule(shot: &Shot, program: &SceneId) -> Vec<Pass> {
             reads_shadows: false,
             reflection: None,
             surface: false,
+            resolution: None,
         }];
     }
     let mut passes = Vec::new();
@@ -5796,6 +5849,7 @@ fn visit_into(
         reads_shadows,
         reflection,
         surface,
+        resolution: shot.resolutions.get(id).copied(),
     });
 }
 
@@ -7357,8 +7411,8 @@ pub(crate) fn compose_metered(
         readback,
     } = to;
     let canvas = shot.canvas()?;
-    // Read once, so every chain of the frame is on the same beat (ADR-0148).
-    let beat = shot.beat_at(at);
+    // Read once, so every chain of the frame is on the same beat (ADR-0148, ADR-0304).
+    let song = shot.song_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
     // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284), and
@@ -7530,7 +7584,7 @@ pub(crate) fn compose_metered(
         (&mut *cache, &mut *chains, &mut *meter),
         shot,
         (live, captures),
-        (at, beat),
+        (at, song),
     );
     meter.gpu_unit_none(compositor);
     meter.phase_since(Phase::Chains, chaining);
@@ -7550,7 +7604,7 @@ pub(crate) fn compose_metered(
             compositor,
             (cache, chains, meter),
             stage,
-            (at, beat),
+            (at, song),
             (output, readback),
         );
     }
@@ -7614,7 +7668,7 @@ pub(crate) fn compose_metered(
                     compositor,
                     (cache, chains, meter),
                     stage,
-                    (at, beat),
+                    (at, song),
                     (output, readback),
                 ),
                 None => Err(RenderError::Invalid {
@@ -7659,13 +7713,20 @@ pub(crate) fn compose_metered(
                 (at, canvas),
                 (live, captures),
             )?;
+            draw_ground(
+                compositor,
+                (&mut *cache, &mut *chains),
+                (shot, pass),
+                (at, canvas),
+                (live, captures),
+            )?;
         }
     }
     meter.gpu_unit_none(compositor);
     if let Some(transition) = tracks {
         draw_transition_skies(
             compositor,
-            (&mut *cache, &*chains),
+            (&mut *cache, &mut *chains),
             (shot, transition),
             (at, canvas),
             (live, captures),
@@ -7895,7 +7956,7 @@ pub(crate) fn compose_metered(
             compositor,
             (cache, chains, meter),
             stage,
-            (at, beat),
+            (at, song),
             (output, readback),
         ),
         // Every path without a stage returned above.
@@ -7919,7 +7980,7 @@ fn finish_stage(
     compositor: &mut Compositor,
     (cache, chains, meter): (&mut ResourceCache<GpuKey>, &mut Chains, &mut DrawMeter),
     stage: &Stage<'_>,
-    (at, beat): (MediaTime, f64),
+    (at, song): (MediaTime, crate::tempo::Song),
     (output, readback): (FrameSize, bool),
 ) -> Result<Output, RenderError> {
     let started = Instant::now();
@@ -7930,7 +7991,7 @@ fn finish_stage(
         if chains.stage(&key) {
             let running = Instant::now();
             meter.gpu_unit_chain(compositor, owner);
-            chains.run_one(compositor, cache, (owner, chain), (at, beat));
+            chains.run_one(compositor, cache, (owner, chain), (at, song));
             meter.gpu_unit_none(compositor);
             meter.chain(owner, running);
         }
@@ -7984,20 +8045,28 @@ fn composite(
     composite_from(compositor, meter, shown, readback, Instant::now())
 }
 
+/// Tells `chains` that `shot` is drawn in `cache`'s current frame, before any shot of
+/// it is ([`Chains::want`]): a frame that draws several shots keeps every one's
+/// filters, rather than the first retiring those only a later one has.
+pub(crate) fn want_chains(chains: &mut Chains, cache: &ResourceCache<GpuKey>, shot: &Shot) {
+    chains.want(cache.frame(), shot.chains.keys().chain(shot.stages.keys()));
+}
+
 /// Runs `shot`'s video chains, once per frame of the cache however many mixes draw it
 /// ([`Chains::begin`]), each after the passes of the scenes it reads, which are drawn
-/// into their [`GpuKey::reference`] layers first ([`schedule_chains`]).
+/// into their [`GpuKey::reference`] layers first ([`schedule_chains`]). A later shot of
+/// the frame (a monitored scene, after the mixes) runs only the chains, item boxes and
+/// passes no earlier shot ran ([`Chains::first_step`]), and reads the rest's output.
 ///
 /// # Errors
 /// What the compositor reports for a scene layer or pass. That fails the frame, as a
-/// failed nested pass does: the chains after it don't run, and since [`Chains::begin`]
-/// has marked the frame, no later mix of the tick runs them either.
+/// failed nested pass does: the chains after it don't run.
 fn run_chains(
     compositor: &mut Compositor,
     (cache, chains, meter): (&mut ResourceCache<GpuKey>, &mut Chains, &mut DrawMeter),
     shot: &Shot,
     (live, captures): (&LiveParams, &dyn Captures),
-    (at, beat): (MediaTime, f64),
+    (at, song): (MediaTime, crate::tempo::Song),
 ) -> Result<(), RenderError> {
     // A Move blending an item's effects gives its chain this frame's settings (ADR-0127),
     // and motion moves the settings it drives from there (ADR-0138).
@@ -8009,12 +8078,22 @@ fn run_chains(
             .unwrap_or_default(),
         at,
     );
-    if !chains.begin(compositor, cache, &shot.chains, &shot.stages, &blended) {
-        return Ok(());
-    }
+    // A later shot of the frame runs only what no earlier one did: a monitored scene
+    // the program stage draws after the mixes has chains and boxes of its own, and
+    // reads the output of those it shares with them.
+    let mut ran = chains.begin(compositor, cache, &shot.chains, &shot.stages, &blended);
     let canvas = shot.canvas()?;
     for step in &shot.chain_steps {
         let started = Instant::now();
+        let first = match step {
+            ChainStep::Run(owner) => chains.first_step(owner, false),
+            ChainStep::Box(owner) => chains.first_step(owner, true),
+            ChainStep::Pass(pass) => !chains.holds_layer(&pass.key),
+        };
+        if !first {
+            continue;
+        }
+        ran = true;
         match step {
             ChainStep::Run(source) => {
                 if let Some(chain) = shot.chains.get(source) {
@@ -8027,7 +8106,7 @@ fn run_chains(
                         other => other,
                     };
                     meter.gpu_unit_chain(compositor, timed);
-                    chains.run_one(compositor, cache, (source, chain), (at, beat));
+                    chains.run_one(compositor, cache, (source, chain), (at, song));
                     meter.chain(timed, started);
                 }
             }
@@ -8076,6 +8155,13 @@ fn run_chains(
                 draw_sky(
                     compositor,
                     (&mut *cache, &*chains),
+                    (shot, pass),
+                    (at, canvas),
+                    (live, captures),
+                )?;
+                draw_ground(
+                    compositor,
+                    (&mut *cache, &mut *chains),
                     (shot, pass),
                     (at, canvas),
                     (live, captures),
@@ -8243,6 +8329,9 @@ fn run_chains(
                 meter.pass(&pass.scene, started.elapsed());
             }
         }
+    }
+    if !ran {
+        return Ok(());
     }
     // The reflection probes due, now that every item's layer is drawn (ADR-0170
     // decision 3). A capture that can't be drawn leaves the last one.
@@ -10779,6 +10868,127 @@ fn draw_sky_of(
     Ok(())
 }
 
+/// Draws `pass`'s ground (ADR-0308) at `at` through the camera its items are seen
+/// through, which [`under_sky`] then places over its sky and under its items; nothing
+/// for a scene whose first environment light lays no ground.
+///
+/// # Errors
+/// What the compositor reports for the layer or the draw.
+fn draw_ground(
+    compositor: &mut Compositor,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &mut Chains),
+    (shot, pass): (&Shot, &Pass),
+    (at, canvas): (MediaTime, FrameSize),
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Result<(), RenderError> {
+    // Only a scene with a ground works out its camera for one.
+    let grounded = first_environment(shot, &pass.scene)
+        .0
+        .is_some_and(|(_, _, sky)| sky.ground_plane.is_some());
+    if !grounded {
+        return Ok(());
+    }
+    let camera = moved_camera(
+        live.camera(pass),
+        pass.camera.as_ref(),
+        (shot, at, shot.pass_shown(pass)),
+        (live, captures),
+        chains,
+    );
+    draw_ground_of(
+        compositor,
+        (cache, chains),
+        (shot, &pass.scene),
+        camera,
+        (at, canvas, 1.0),
+        (live, captures),
+    )
+}
+
+/// Draws scene `scene`'s ground at `at` through `camera` into its [`GpuKey::Ground`]
+/// layer, at its environment light item's opacity times `fade`, lit by the scene's
+/// lights and their shadow maps, which it draws if no model has this frame, and records
+/// that it drew it this frame; nothing for a scene without a ground or a camera.
+///
+/// # Errors
+/// What the compositor reports for the layer or the draw.
+fn draw_ground_of(
+    compositor: &mut Compositor,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &mut Chains),
+    (shot, scene): (&Shot, &SceneId),
+    camera: Option<SceneCamera>,
+    (at, canvas, fade): (MediaTime, FrameSize, f32),
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Result<(), RenderError> {
+    let (Some((placed, light, sky)), _) = first_environment(shot, scene) else {
+        return Ok(());
+    };
+    let (Some(plane), Some(camera)) = (sky.ground_plane, camera) else {
+        return Ok(());
+    };
+    let key = GpuKey::Ground(scene.clone());
+    cache.layer(compositor, &key, canvas.width(), canvas.height())?;
+    let view = camera.view(shot.canvas).ok();
+    let (lights, shadowed) = light_scene(
+        compositor,
+        (&mut *cache, &mut *chains),
+        (shot, at),
+        scene,
+        (view.as_ref(), true),
+        (live, captures),
+    );
+    let drawn = {
+        let cache = &*cache;
+        let shadows = shadow_maps(cache, chains, scene);
+        let (environment, _, opacity) =
+            environment_at((shot, cache), (placed, light, sky), at, live);
+        let [r, g, b] = plane.tint;
+        match cache.get(&key) {
+            Some(target) => compositor
+                .draw_ground(
+                    &jstream_render::GroundDraw {
+                        surface: ground_surface(plane.surface),
+                        height_px: plane.height_px,
+                        scale_px: plane.scale_px,
+                        fade_px: plane.fade_px,
+                        tint: Color { r, g, b, a: 1.0 },
+                        opacity: opacity * fade,
+                        time_s: at.as_secs_f64(),
+                        hazes: sky.backdrop,
+                        camera,
+                        lights: &lights,
+                        shadows: &shadows,
+                        environment: Some(environment),
+                    },
+                    target,
+                )
+                .map(|()| true),
+            None => Ok(false),
+        }
+    };
+    chains.lights = lights;
+    chains.shadowed = shadowed;
+    if drawn? {
+        chains.grounds_drawn.insert(scene.clone(), cache.frame());
+    }
+    Ok(())
+}
+
+/// A ground's surface in the compositor's terms.
+fn ground_surface(surface: jstream_sources::GroundSurface) -> jstream_render::GroundSurface {
+    use jstream_render::GroundSurface as Drawn;
+    use jstream_sources::GroundSurface as Set;
+    match surface {
+        Set::Grass => Drawn::Grass,
+        Set::Sand => Drawn::Sand,
+        Set::Water => Drawn::Water,
+        Set::Rock => Drawn::Rock,
+        Set::Snow => Drawn::Snow,
+        Set::Studio => Drawn::Studio,
+        Set::Grid => Drawn::Grid,
+    }
+}
+
 /// The light scene `scene_id`'s arrival picture shines into it at `at` (ADR-0188): a
 /// directional light from where its backdrop shows the picture, in the picture's average
 /// colour, at the environment light's intensity times its item's opacity times its
@@ -11169,13 +11379,39 @@ fn claim_drawn_layer(
     pass: &Pass,
     canvas: FrameSize,
 ) -> Result<(), RenderError> {
-    if drawn_small(shot, pass) {
+    if let Some(size) = pinned(pass) {
+        // Drawn with the pixels its scene asks for, placed at the canvas's size
+        // (ADR-0298).
+        cache.layer(compositor, &pass.key, size.width(), size.height())?;
+        cache.set_extent(&pass.key, canvas);
+    } else if drawn_small(shot, pass) {
         let planned = layer_need(shot, Some(&*cache), &pass.key, MAX_NESTING);
         cache.layer_drawn(compositor, &pass.key, canvas, planned)?;
     } else {
         cache.layer(compositor, &pass.key, canvas.width(), canvas.height())?;
     }
     Ok(())
+}
+
+/// The pixels nested pass `pass` is drawn with when its scene has a resolution of its
+/// own (ADR-0298): a 2D scene's layer below the program that places no layer drawn in
+/// the canvas's own pixels ([`Placement::Layer`]), whatever reads it. A video chain or a
+/// model reads its texels as it reads any source's frame. A 3D scene's, and one that
+/// draws a view depth, a reflection, a surface buffer or shadow maps, keeps the canvas's
+/// pixels, as [`drawn_small`] says.
+fn pinned(pass: &Pass) -> Option<FrameSize> {
+    let size = pass.resolution?;
+    (matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)
+        && pass.camera.is_none()
+        && pass.view_depth.is_none()
+        && pass.reflection.is_none()
+        && !pass.surface
+        && !pass.reads_shadows
+        && !pass
+            .layers
+            .iter()
+            .any(|layer| matches!(layer.placement, Placement::Layer(_))))
+    .then_some(size)
 }
 
 /// Whether nested pass `pass` may draw into a layer with fewer pixels than the canvas
@@ -11186,7 +11422,8 @@ fn claim_drawn_layer(
 /// does a 3D scene's, and one that places a layer drawn in the canvas's own pixels
 /// ([`Placement::Layer`]).
 fn drawn_small(shot: &Shot, pass: &Pass) -> bool {
-    matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)
+    pinned(pass).is_none()
+        && matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)
         && pass.camera.is_none()
         && pass.view_depth.is_none()
         && pass.reflection.is_none()
@@ -11426,7 +11663,7 @@ fn layer_need(
         if placed == 0.0 {
             continue;
         }
-        let parent = if levels > 0 && drawn_small(shot, pass) {
+        let parent = if levels > 0 && (drawn_small(shot, pass) || pinned(pass).is_some()) {
             let held = cache
                 .and_then(|cache| cache.get(&pass.key))
                 .map(|layer| layer.width() as f32 / shot.canvas.width.max(1) as f32);
@@ -11550,24 +11787,29 @@ fn sky_layers<'a>(
     (cache, chains): (&'a ResourceCache<GpuKey>, &Chains),
     canvas: FrameSize,
 ) -> Vec<&'a jstream_render::Image> {
-    let Some((drawn, left)) = chains.skies_drawn.borrow().get(scene).copied() else {
-        return Vec::new();
-    };
-    let frame = Some(cache.frame());
-    if drawn != frame {
-        return Vec::new();
-    }
     let sized = |key: GpuKey| {
         cache
             .get(&key)
             .filter(|image| (image.width(), image.height()) == (canvas.width(), canvas.height()))
     };
+    // The ground (ADR-0308) goes over the sky, when it was drawn this frame.
+    let ground = (chains.grounds_drawn.get(scene) == Some(&cache.frame()))
+        .then(|| sized(GpuKey::Ground(scene.clone())))
+        .flatten();
+    let Some((drawn, left)) = chains.skies_drawn.borrow().get(scene).copied() else {
+        return ground.into_iter().collect();
+    };
+    let frame = Some(cache.frame());
+    if drawn != frame {
+        return ground.into_iter().collect();
+    }
     let leaving = (left == frame)
         .then(|| sized(GpuKey::SkyLeaving(scene.clone())))
         .flatten();
     leaving
         .into_iter()
         .chain(sized(GpuKey::Sky(scene.clone())))
+        .chain(ground)
         .collect()
 }
 
@@ -12483,7 +12725,7 @@ fn fill_tracks<'a>(
 /// What the compositor reports for a layer or a draw.
 fn draw_transition_skies(
     compositor: &mut Compositor,
-    (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
+    (cache, chains): (&mut ResourceCache<GpuKey>, &mut Chains),
     (shot, transition): (&Shot, &Transitioning),
     (at, canvas): (MediaTime, FrameSize),
     (live, captures): (&LiveParams, &dyn Captures),
@@ -12497,11 +12739,49 @@ fn draw_transition_skies(
                 .is_some_and(|(_, _, sky)| sky.backdrop)
         })
     };
-    if !backdrop(from) && !backdrop(to.as_ref()) {
+    let grounded = |scene: Option<&SceneId>| {
+        scene.is_some_and(|scene| {
+            first_environment(shot, scene)
+                .0
+                .is_some_and(|(_, _, sky)| sky.ground_plane.is_some())
+        })
+    };
+    if !backdrop(from) && !backdrop(to.as_ref()) && !grounded(from) && !grounded(to.as_ref()) {
         return Ok(());
     }
     let elapsed = transition::elapsed_ms(transition.start, at);
     let cameras = moving_cameras((shot, transition), chains, at, (live, captures));
+    // Each end's ground (ADR-0308) fades as its sky does: the one it leaves stays whole
+    // under one the scene it shows has too.
+    let lands = grounded(to.as_ref());
+    let progress_now = if transition.end_ms > 0.0 {
+        cameras.timing.progress(elapsed).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if let Some(from) = from {
+        draw_ground_of(
+            compositor,
+            (&mut *cache, &mut *chains),
+            (shot, from),
+            cameras.sky_camera(true, elapsed),
+            (at, canvas, if lands { 1.0 } else { 1.0 - progress_now }),
+            (live, captures),
+        )?;
+    }
+    if let Some(to) = to {
+        draw_ground_of(
+            compositor,
+            (&mut *cache, &mut *chains),
+            (shot, to),
+            cameras.sky_camera(false, elapsed),
+            (at, canvas, if from.is_some() { progress_now } else { 1.0 }),
+            (live, captures),
+        )?;
+    }
+    if !backdrop(from) && !backdrop(to.as_ref()) {
+        return Ok(());
+    }
     // The fade follows the preset's easing, as the moving camera and the tracks do.
     let progress = if transition.end_ms > 0.0 {
         cameras.timing.progress(elapsed).clamp(0.0, 1.0)
@@ -13723,8 +14003,8 @@ pub(crate) mod tests {
     }
 
     /// A previewed source is planned on a copy of the collection made once per
-    /// revision: planning it again at the same revision reuses the copy, and an edit
-    /// makes a new one that shows the edit (#969 N2).
+    /// revision and live values: planning it again at the same revision reuses the copy,
+    /// and an edit or new live values make a new one (#969 N2).
     #[test]
     fn a_source_preview_copies_the_collection_once_per_revision() {
         use jstream_graph::Graph;
@@ -13793,10 +14073,18 @@ pub(crate) mod tests {
         assert_eq!(copies.built, 2);
         assert_eq!(again, resized);
 
+        // Live values drawn over the collection change it with no edit: the next plan
+        // copies it again, so a source's preview follows a drag before it is committed.
+        copies.values_changed();
+        plan(&mut copies, &graph);
+        assert_eq!(copies.built, 3, "new live values make a new copy");
+        plan(&mut copies, &graph);
+        assert_eq!(copies.built, 3);
+
         // A source no longer previewed lets its copy go.
         copies.retain(&BTreeSet::new());
         plan(&mut copies, &graph);
-        assert_eq!(copies.built, 3);
+        assert_eq!(copies.built, 4);
     }
 
     /// A display or window that only a `scene` mix shows is among the shot's captures,
@@ -15774,6 +16062,93 @@ pub(crate) mod tests {
             })
             .expect("the chains draw it");
         assert!(!super::drawn_small(&chained, pass), "a chain reads it");
+    }
+
+    /// A nested scene with a resolution of its own (ADR-0298) is drawn with exactly those
+    /// pixels, of any shape, whether the cache draws small or not and whether a chain
+    /// reads it, placed at the canvas's size, and looks as it does drawn whole. Its
+    /// keyframe scenes have their parent's; the program scene keeps the canvas's.
+    #[test]
+    fn a_nested_scene_with_a_resolution_is_drawn_with_it() {
+        use serde_json::json;
+        let pinned = |shot: &Shot| {
+            let key = layer("monitor", 1);
+            shot.passes
+                .iter()
+                .chain(shot.chain_steps.iter().filter_map(|step| match step {
+                    super::ChainStep::Pass(pass) => Some(&**pass),
+                    _ => None,
+                }))
+                .find(|pass| pass.key == key)
+                .and_then(super::pinned)
+        };
+        let mut chained = chained_monitor();
+        assert_eq!(pinned(&chained), None, "none of its own");
+        let resolution = |scene: &str| {
+            serde_json::from_value::<Edit>(json!({"type": "scene.set_options",
+                "scene_id": scene, "resolution": {"width": 64, "height": 128}}))
+            .expect("an edit")
+        };
+        let planned = {
+            use jstream_graph::Graph;
+            let mut graph = Graph::new().with_kinds(crate::kinds::builtin());
+            let edits = [
+                json!({"type": "scene.create", "scene_id": "program", "name": "Program"}),
+                json!({"type": "scene.create", "scene_id": "monitor", "name": "Monitor"}),
+                json!({"type": "source.create", "source_id": "mon", "name": "Monitor",
+                       "kind": {"type": "scene", "scene_id": "monitor"}}),
+                json!({"type": "item.add", "scene_id": "program", "item_id": "mon",
+                       "source_id": "mon"}),
+                json!({"type": "source.create", "source_id": "red", "name": "Red",
+                       "kind": {"type": "builtin", "kind": "color"}}),
+                json!({"type": "item.add", "scene_id": "monitor", "item_id": "red",
+                       "source_id": "red"}),
+            ]
+            .into_iter()
+            .map(|edit| serde_json::from_value::<Edit>(edit).expect("an edit"))
+            .collect::<Vec<_>>();
+            graph.apply(&edits, None).expect("edits");
+            graph
+                .apply(&[resolution("monitor")], None)
+                .expect("a resolution");
+            graph
+                .apply(&[resolution("program")], None)
+                .expect("the program scene's too");
+            super::plan(&graph, &BTreeMap::new())
+        };
+        let size = FrameSize::new(64, 128).ok();
+        assert_eq!(pinned(&planned), size);
+        let program = planned
+            .passes
+            .iter()
+            .find(|pass| pass.depth == 0)
+            .expect("the program's pass");
+        assert_eq!(super::pinned(program), None, "the program keeps the canvas");
+
+        // Drawn with those pixels, a chain over the program reading it or not.
+        chained.resolutions.insert(
+            SceneId::new("monitor"),
+            FrameSize::new(64, 128).expect("a size"),
+        );
+        chained.chain_steps = super::schedule_chains(&chained);
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let canvas = FrameSize::new(1920, 1080).expect("invariant: non-zero");
+        let key = layer("monitor", 1);
+        for small in [true, false] {
+            let mut cache = ResourceCache::new();
+            cache.draw_uploads_small(small);
+            for _ in 0..2 {
+                let out = frame_at(&mut compositor, &mut cache, &chained, None, canvas);
+                assert_eq!(out.pixel(960 - 60, 540), Some(RED), "the monitor's left");
+                assert_eq!(out.pixel(960 + 60, 540), Some(GREEN), "the monitor's right");
+                let image = cache.get(&key).expect("a layer");
+                assert_eq!(
+                    (image.width(), image.height(), image.extent()),
+                    (64, 128, (1920, 1080))
+                );
+            }
+        }
     }
 
     /// Frame after frame of the same shot reuses every texture: the nested-scene layers

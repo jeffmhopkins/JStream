@@ -48,7 +48,15 @@ pub(crate) fn run(
 ) -> Snapshot {
     let output = opened
         .compositor
-        .apply_filter(filter, input, FilterClock { seconds, beat: 0.0 })
+        .apply_filter(
+            filter,
+            input,
+            FilterClock {
+                seconds,
+                beat: 0.0,
+                ..FilterClock::default()
+            },
+        )
         .expect("apply_filter");
     read(opened, &output)
 }

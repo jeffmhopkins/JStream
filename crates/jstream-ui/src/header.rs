@@ -20,7 +20,10 @@ use crate::panels::outputs::{
     OutputRow, Vcam, go_live_targets, is_running, live_outputs, load, start_blocker,
     start_or_stop_all, vcam_feeding,
 };
-use crate::project::{OpenProject, ProjectAsk, ProjectDialog, open_now, project_name};
+use crate::project::{
+    AfterSave, OpenProject, ProjectAsk, ProjectDialog, RecoveredDialog, UnsavedDialog, is_save_key,
+    open_now, project_name, save_now,
+};
 use crate::projector::{self, Request, Target};
 use crate::settings::{SettingsDialog, SettingsPage};
 use crate::store::Studio;
@@ -439,8 +442,14 @@ pub fn Header(
     let connection_open = RwSignal::new(false);
     let update_open = RwSignal::new(false);
     let in_desktop = crate::host::desktop().is_some();
-    // The project dialog, with the path its field starts with.
-    let project_ask = RwSignal::new(None::<(ProjectAsk, String, String)>);
+    // The project dialog, with the path its field starts with, the folder Browse… opens
+    // in, and whether it drops the open project's unsaved changes.
+    let project_ask = RwSignal::new(None::<(ProjectAsk, String, String, bool)>);
+    // "Save changes?", with what waits on the answer (ADR-0299).
+    let unsaved_ask = RwSignal::new(None::<AfterSave>);
+    // "Unsaved changes restored", said once per page for a recovered project.
+    let recovered_open = RwSignal::new(false);
+    let recovered_told = StoredValue::new(false);
     let project = use_context::<OpenProject>().unwrap_or_default().0;
     let protocol = Signal::derive(move || info.with(|i| i.protocol.clone()));
     let loads = StoredValue::new(0_u64);
@@ -508,7 +517,10 @@ pub fn Header(
                         reload();
                         reload_project();
                     }
-                    Event::CollectionFileChanged { .. } => reload_project(),
+                    Event::CollectionFileChanged { .. }
+                    | Event::CollectionUnsavedChanged { .. } => {
+                        reload_project();
+                    }
                     Event::OutputStateChanged {
                         output_id, state, ..
                     } => {
@@ -581,22 +593,111 @@ pub fn Header(
                 .count()
         })
     };
+    let unsaved = move || project.with_untracked(|p| p.as_ref().is_some_and(|p| p.unsaved));
+    let open_name = move || {
+        project.with_untracked(|p| {
+            p.as_ref()
+                .map(|p| project_name(&p.path))
+                .unwrap_or_default()
+        })
+    };
+    // What a step does once unsaved changes are saved or dropped (`discard`).
+    let proceed = move |after: AfterSave, discard: bool| match after {
+        AfterSave::Ask(ask) => {
+            let (start, folder) = project.with_untracked(|p| {
+                let open = p.as_ref().map(|p| p.path.as_str());
+                (ask.suggested(open), ProjectAsk::browse_folder(open))
+            });
+            project_ask.set(Some((ask, start, folder, discard)));
+        }
+        AfterSave::Recent(path) => {
+            if running() > 0 {
+                project_ask.set(Some((ProjectAsk::Open, path, String::new(), discard)));
+            } else {
+                open_now(session.get(), studio, path, discard);
+            }
+        }
+        AfterSave::Quit => crate::host::answer_close(if discard {
+            crate::host::CloseAnswer::Discard
+        } else {
+            crate::host::CloseAnswer::Close
+        }),
+    };
+    // A step that replaces the open project asks about unsaved changes first.
+    let guarded = move |after: AfterSave| {
+        if unsaved() {
+            unsaved_ask.set(Some(after));
+        } else {
+            proceed(after, false);
+        }
+    };
     let ask_project = move |ask: ProjectAsk| {
         open.set(None);
-        let (start, folder) = project.with_untracked(|p| {
-            let open = p.as_ref().map(|p| p.path.as_str());
-            (ask.suggested(open), ProjectAsk::browse_folder(open))
-        });
-        project_ask.set(Some((ask, start, folder)));
+        if ask.switches() {
+            guarded(AfterSave::Ask(ask));
+        } else {
+            proceed(AfterSave::Ask(ask), false);
+        }
     };
     let open_recent = move |path: String| {
         open.set(None);
-        if running() > 0 {
-            project_ask.set(Some((ProjectAsk::Open, path, String::new())));
-        } else {
-            open_now(session.get(), studio, path);
+        guarded(AfterSave::Recent(path));
+    };
+    let save_project = move || {
+        open.set(None);
+        if project.with_untracked(Option::is_some) {
+            save_now(session.get(), studio, open_name());
         }
     };
+    // File › Save project's key. A chord the person bound to something else keeps it.
+    let save_key = window_event_listener(leptos::ev::keydown, move |event| {
+        if event.default_prevented()
+            || event.repeat()
+            || !is_save_key(
+                &event.key(),
+                event.ctrl_key(),
+                event.meta_key(),
+                event.alt_key(),
+                event.shift_key(),
+            )
+        {
+            return;
+        }
+        let bound = crate::hotkeys::of_event(&event).is_some_and(|chord| {
+            studio.collection.with_untracked(|c| {
+                c.as_ref()
+                    .is_some_and(|c| !c.hotkey_actions(&chord).is_empty())
+            })
+        });
+        if bound || project.with_untracked(Option::is_none) {
+            return;
+        }
+        // The browser's own Save page… never opens over the app.
+        event.prevent_default();
+        save_project();
+    });
+    on_cleanup(move || save_key.remove());
+    // The desktop app asks before it closes with unsaved changes (ADR-0299).
+    let closing = crate::host::on_close_requested(move || {
+        if unsaved() {
+            unsaved_ask.set(Some(AfterSave::Quit));
+        } else {
+            crate::host::answer_close(crate::host::CloseAnswer::Close);
+        }
+    });
+    on_cleanup(move || {
+        if let Some(closing) = closing {
+            closing.remove();
+        }
+    });
+    // A project restored with unsaved changes says so, once.
+    Effect::new(move |_| {
+        let recovered = project.with(|p| p.as_ref().is_some_and(|p| p.recovered));
+        if recovered && !recovered_told.get_value() {
+            recovered_told.set_value(true);
+            recovered_open.set(true);
+        }
+    });
     let targets = move || rows.with(|rows| go_live_targets(rows.iter()));
     let live = move || rows.with(|rows| live_outputs(rows.iter()));
     let record = move || rows.with(|rows| RecordButton::of(rows));
@@ -735,12 +836,21 @@ pub fn Header(
                                 <span class="project-name">
                                     {move || project.with(|p| p.as_ref().map(|p| project_name(&p.path)).unwrap_or_default())}
                                 </span>
+                                <Show when=move || project.with(|p| p.as_ref().is_some_and(|p| p.unsaved))>
+                                    <span class="project-unsaved" title="Unsaved changes: File › Save project writes them to the file">
+                                        " · unsaved"
+                                    </span>
+                                </Show>
                             </p>
                             <button class="menuitem" role="menuitem" on:click=move |_| ask_project(ProjectAsk::New)>
                                 "New project…"
                             </button>
                             <button class="menuitem" role="menuitem" on:click=move |_| ask_project(ProjectAsk::Open)>
                                 "Open project…"
+                            </button>
+                            <button class="menuitem" role="menuitem" on:click=move |_| save_project()>
+                                <span>"Save project"</span>
+                                <span class="hint">{if crate::host::on_macos() { "⌘S" } else { "Ctrl+S" }}</span>
                             </button>
                             <button class="menuitem" role="menuitem" on:click=move |_| ask_project(ProjectAsk::SaveAs)>
                                 "Save project as…"
@@ -1001,7 +1111,29 @@ pub fn Header(
             <Show when=move || update_open.get()>
                 <UpdateDialog close=move || update_open.set(false) />
             </Show>
-            {move || project_ask.get().map(|(ask, start, folder)| {
+            {move || unsaved_ask.get().map(|after| view! {
+                <UnsavedDialog
+                    name=open_name()
+                    after=after
+                    then=move |discard| {
+                        if let Some(after) = unsaved_ask.get_untracked() {
+                            unsaved_ask.set(None);
+                            proceed(after, discard);
+                        }
+                    }
+                    close=move || {
+                        // Cancel on closing the app keeps the window open.
+                        if unsaved_ask.get_untracked() == Some(AfterSave::Quit) {
+                            crate::host::answer_close(crate::host::CloseAnswer::Cancel);
+                        }
+                        unsaved_ask.set(None);
+                    }
+                />
+            })}
+            <Show when=move || recovered_open.get()>
+                <RecoveredDialog name=open_name() close=move || recovered_open.set(false) />
+            </Show>
+            {move || project_ask.get().map(|(ask, start, folder, discard)| {
                 // Open lists the recent projects other than the open one to pick from.
                 let recent: Vec<String> = if ask == ProjectAsk::Open {
                     project.with_untracked(|p| {
@@ -1018,6 +1150,7 @@ pub fn Header(
                     start=start
                     folder=folder
                     recent=recent
+                    discard=discard
                     running=running()
                     close=move || project_ask.set(None)
                 />

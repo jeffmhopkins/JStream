@@ -22,8 +22,8 @@ use jstream_media::model::rig::{
 };
 use jstream_media::model::{
     AlphaMode, MAX_TRIANGLES, MORPH_DELTA_BYTES, Material, Model, ModelLimits, ModelTexture,
-    ModelVertex, Morph, Primitive, TextureColor, TextureRef, TextureUse, UV_IDENTITY, VERTEX_BYTES,
-    compute_tangents,
+    ModelVertex, Morph, Primitive, TextureAlpha, TextureColor, TextureRef, TextureUse, UV_IDENTITY,
+    VERTEX_BYTES, Wrap, compute_tangents,
 };
 use jstream_protocol::{AssetRoot, check_asset_path};
 use serde::Deserialize;
@@ -215,6 +215,8 @@ struct Document {
     materials: Vec<MaterialDef>,
     #[serde(default)]
     textures: Vec<Texture>,
+    #[serde(default)]
+    samplers: Vec<TextureSampler>,
     #[serde(default)]
     images: Vec<Image>,
     #[serde(default)]
@@ -522,6 +524,29 @@ struct MaterialDef {
 struct Texture {
     #[serde(default)]
     source: Option<usize>,
+    #[serde(default)]
+    sampler: Option<usize>,
+}
+
+/// A texture sampler: only its wrap modes are read. Its filters are left to the
+/// renderer, which filters every texture linearly through its mips.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct TextureSampler {
+    #[serde(default)]
+    wrap_s: Option<u32>,
+    #[serde(default)]
+    wrap_t: Option<u32>,
+}
+
+/// A glTF wrap mode: 33071 clamps to the edge, 33648 mirrors, and 10497 (the default)
+/// or any other value repeats.
+fn wrap(mode: Option<u32>) -> Wrap {
+    match mode {
+        Some(33071) => Wrap::Clamp,
+        Some(33648) => Wrap::Mirror,
+        _ => Wrap::Repeat,
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -735,7 +760,9 @@ pub(crate) fn load_within(
         resources,
         ..
     } = builder;
-    let mut textures = build_textures(textures, &buffers, &*resources, &limits)?;
+    let images: Vec<usize> = textures.iter().map(|p| p.image).collect();
+    let textures = build_textures(textures, &buffers, &*resources, &limits)?;
+    let (mut textures, material_list) = merge_alike(textures, &images, material_list);
     ignored.1 = fit_textures(
         &mut textures,
         limits.bytes.saturating_sub(bytes),
@@ -752,6 +779,45 @@ pub(crate) fn load_within(
             other => LoadError::new(format!("it is not a valid model: {other}")),
         })?;
     Ok((model, ignored))
+}
+
+/// Keeps one of the textures built from the same image that came out the same (a base
+/// colour read both opaque and blended whose image has no transparent texel to fill),
+/// and points `materials` at it, so the model holds and counts it once.
+fn merge_alike(
+    built: Vec<ModelTexture>,
+    images: &[usize],
+    mut materials: Vec<Material>,
+) -> (Vec<ModelTexture>, Vec<Material>) {
+    let mut kept: Vec<ModelTexture> = Vec::with_capacity(built.len());
+    let mut kept_images: Vec<usize> = Vec::with_capacity(built.len());
+    let mut to = Vec::with_capacity(built.len());
+    for (texture, &image) in built.into_iter().zip(images) {
+        let same = kept
+            .iter()
+            .zip(&kept_images)
+            .position(|(k, &i)| i == image && *k == texture);
+        to.push(same.unwrap_or_else(|| {
+            kept.push(texture);
+            kept_images.push(image);
+            kept.len() - 1
+        }));
+    }
+    for m in &mut materials {
+        for slot in [
+            &mut m.base_color_texture,
+            &mut m.metallic_roughness_texture,
+            &mut m.normal_texture,
+            &mut m.occlusion_texture,
+            &mut m.emissive_texture,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            slot.texture = to[slot.texture];
+        }
+    }
+    (kept, materials)
 }
 
 /// The default scene's root nodes.
@@ -2036,8 +2102,14 @@ impl Builder<'_> {
                 Material {
                     name: def.name.clone().unwrap_or_else(|| format!("material {i}")),
                     base_color: pbr.base_color_factor,
-                    base_color_texture: self
-                        .texture(pbr.base_color_texture.as_ref(), Role::Color)?,
+                    base_color_texture: self.texture(
+                        pbr.base_color_texture.as_ref(),
+                        if alpha_mode == AlphaMode::Opaque {
+                            Role::Color
+                        } else {
+                            Role::Coverage
+                        },
+                    )?,
                     metallic: pbr.metallic_factor,
                     roughness: pbr.roughness_factor,
                     metallic_roughness_texture: self
@@ -2087,10 +2159,21 @@ impl Builder<'_> {
                 0
             }
         };
+        let sampler = self
+            .doc
+            .textures
+            .get(info.index)
+            .and_then(|t| t.sampler)
+            .and_then(|s| self.doc.samplers.get(s));
+        let wrap = [
+            wrap(sampler.and_then(|s| s.wrap_s)),
+            wrap(sampler.and_then(|s| s.wrap_t)),
+        ];
         let reference = |texture: usize| TextureRef {
             texture,
             set,
             transform: transform.map_or(UV_IDENTITY, TextureTransform::matrix),
+            wrap,
         };
         let Some(image) = self.doc.textures.get(info.index).and_then(|t| t.source) else {
             // A texture with no image (or only an extension's): drawn without it.
@@ -2102,7 +2185,10 @@ impl Builder<'_> {
         if let Some(&built) = self.texture_of.get(&(image, role)) {
             return Ok(Some(reference(built)));
         }
-        if self.textures.len() >= self.limits.textures {
+        // The cap counts images: one read in two roles (a base colour both opaque and
+        // blended, say) is one texture to whoever made the file.
+        let images: BTreeSet<usize> = self.texture_of.keys().map(|(i, _)| *i).collect();
+        if !images.contains(&image) && images.len() >= self.limits.textures {
             return Err(LoadError::over_cap(
                 "the model's texture count",
                 format!(
@@ -2269,19 +2355,28 @@ fn build_textures(
             ..
         } = pending[at];
         let (width, height, rgba) = resources.decode(files[at], part)?;
-        let (width, height, rgba) = shrink(width, height, rgba, limits.texture_side);
+        let coverage = role == Role::Coverage;
+        let (width, height, rgba) = shrink(width, height, rgba, limits.texture_side, coverage);
         let color = match role {
-            Role::Color => TextureColor::Srgb,
+            Role::Color | Role::Coverage => TextureColor::Srgb,
             Role::Data | Role::Normal => TextureColor::Linear,
         };
-        let mut texture = ModelTexture::new(width, height, rgba, color)
+        let alpha = if coverage {
+            TextureAlpha::Coverage
+        } else {
+            TextureAlpha::Ignored
+        };
+        let mut texture = ModelTexture::with_alpha(width, height, rgba, color, alpha)
             .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
+        if coverage {
+            texture.fill_transparent();
+        }
         // Compressed here, once and off the render thread, so the model holds (and its
         // memory limit counts) what the GPU will (ADR-0269).
         if limits.compress_textures {
             texture.compress(match role {
                 Role::Normal => TextureUse::Normal,
-                Role::Color | Role::Data => TextureUse::Color,
+                Role::Color | Role::Coverage | Role::Data => TextureUse::Color,
             });
         }
         Ok(texture)
@@ -2414,8 +2509,12 @@ impl Drop for Release<'_> {
 /// What a material reads a texture as: its colour space and how it is compressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Role {
-    /// sRGB colour: base colour, emissive.
+    /// sRGB colour: an opaque material's base colour, emissive.
     Color,
+    /// The base colour of a blended or masked material, whose alpha is coverage: sRGB,
+    /// and a transparent texel's colour is not its own but that of the texels that show
+    /// near it, so a sampler filtering into it adds no other colour to their edges.
+    Coverage,
     /// Linear data: metalness and roughness, occlusion.
     Data,
     /// A normal map: linear, and BC5 when compressed.
@@ -2472,27 +2571,38 @@ fn flat_deltas(
     out
 }
 
-/// Halves a texture until neither side is past `max_side`.
+/// Halves a texture until neither side is past `max_side`. With `coverage` (alpha is how
+/// much of a texel shows) each colour is weighted by its texel's alpha, so a
+/// transparent texel's colour lends nothing to the texel it is averaged into.
 fn shrink(
     mut width: u32,
     mut height: u32,
     mut rgba: Vec<u8>,
     max_side: u32,
+    coverage: bool,
 ) -> (u32, u32, Vec<u8>) {
     while width > max_side || height > max_side {
         let (nw, nh) = ((width / 2).max(1), (height / 2).max(1));
         let mut out = Vec::with_capacity((nw * nh * 4) as usize);
         for y in 0..nh {
             for x in 0..nw {
-                for c in 0..4 {
-                    let mut sum = 0u32;
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        let sx = (x * 2 + dx).min(width - 1);
-                        let sy = (y * 2 + dy).min(height - 1);
-                        sum += u32::from(rgba[((sy * width + sx) * 4 + c) as usize]);
+                let mut sum = [0u32; 4];
+                let mut weights = 0u32;
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let sx = (x * 2 + dx).min(width - 1);
+                    let sy = (y * 2 + dy).min(height - 1);
+                    let at = ((sy * width + sx) * 4) as usize;
+                    let weight = if coverage { u32::from(rgba[at + 3]) } else { 1 };
+                    for c in 0..3 {
+                        sum[c] += u32::from(rgba[at + c]) * weight;
                     }
-                    out.push((sum / 4) as u8);
+                    sum[3] += u32::from(rgba[at + 3]);
+                    weights += weight;
                 }
+                for channel in &sum[..3] {
+                    out.push(channel.checked_div(weights).unwrap_or(0) as u8);
+                }
+                out.push((sum[3] / 4) as u8);
             }
         }
         (width, height, rgba) = (nw, nh, out);

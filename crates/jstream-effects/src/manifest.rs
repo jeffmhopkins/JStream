@@ -52,6 +52,9 @@ pub(crate) const SOURCE_SETTINGS: [&str; 4] = ["width", "height", "audio", "audi
 /// The name a shader source reads its audio as.
 pub(crate) const AUDIO_INPUT: &str = "audio";
 
+/// The name a shader source reads the DAW data image as (ADR-0304).
+pub(crate) const DAW_INPUT: &str = "daw";
+
 /// The manifest as written.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,6 +87,10 @@ pub(crate) struct SourceSection {
     /// `audio` input.
     #[serde(default)]
     pub audio: bool,
+    /// Whether the source reads what a DAW or MIDI controller is doing: its `daw`
+    /// input (ADR-0304).
+    #[serde(default)]
+    pub daw: bool,
     /// The pack's images it reads, by the name a pass reads them as.
     #[serde(default)]
     pub images: BTreeMap<String, String>,
@@ -111,7 +118,7 @@ pub(crate) struct PassSection {
     pub shader: String,
     #[serde(default = "default_scale")]
     pub scale: f64,
-    /// The names it reads: passes, images, `scene` parameters and `audio`.
+    /// The names it reads: passes, images, `scene` parameters, `audio` and `daw`.
     #[serde(default)]
     pub inputs: Vec<String>,
 }
@@ -350,8 +357,9 @@ fn check(path: &Path, manifest: &Manifest) -> Result<(), PackError> {
 
 /// Checks one shader source, whose ID shares `ids` with the pack's effects.
 /// The names the shader-source prelude and header define, which no pass, image or scene
-/// parameter may take: its bindings, entry points, helpers and `audio`'s helpers.
-const PRELUDE_NAMES: [&str; 19] = [
+/// parameter may take: its bindings, entry points, helpers, and `audio`'s and `daw`'s
+/// helpers.
+const PRELUDE_NAMES: [&str; 27] = [
     "sys",
     "lin",
     "rep",
@@ -363,6 +371,8 @@ const PRELUDE_NAMES: [&str; 19] = [
     "hash22",
     "noise",
     "fbm",
+    "sky_dir",
+    "sky_uv",
     "to_premul_linear",
     "unpremul",
     "premul",
@@ -371,6 +381,12 @@ const PRELUDE_NAMES: [&str; 19] = [
     "luma",
     "audio_band",
     "audio_wave",
+    "daw_mod",
+    "daw_bend",
+    "daw_pressure",
+    "daw_note",
+    "daw_hit",
+    "daw_cc",
 ];
 
 /// What the header appends to an input's name for its texture and helpers.
@@ -426,6 +442,9 @@ fn check_source<'a>(
     };
     if source.audio {
         claim(AUDIO_INPUT, at("audio"))?;
+    }
+    if source.daw {
+        claim(DAW_INPUT, at("daw"))?;
     }
     if source.params.len() > MAX_PARAMS {
         return Err((
@@ -519,7 +538,7 @@ fn check_source<'a>(
             if !names.contains(input.as_str()) {
                 return Err((
                     at("inputs"),
-                    format!("`{input}` names no pass, image, scene parameter or audio"),
+                    format!("`{input}` names no pass, image, scene parameter, audio or daw"),
                 ));
             }
             if !read.insert(input.as_str()) {
