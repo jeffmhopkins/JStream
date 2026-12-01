@@ -4126,7 +4126,7 @@ impl ModelRuntime {
             });
         };
         let canvas = canvas_of(target);
-        // Each draw's model, which primitives, frame uniform and drawn box, until the
+        // Each draw's model, which primitives, frame uniform, drawn box and clip transform (which leaves out primitives off the view, #1986), until the
         // first that fails.
         let mut frames = Vec::with_capacity(draws.len());
         let mut failed = None;
@@ -4170,7 +4170,7 @@ impl ModelRuntime {
                 .is_none()
                 .then(|| drawn_box(&clip, model.bounds, (target.width(), target.height())))
                 .flatten();
-            frames.push((model, of, frame, drawn));
+            frames.push((model, of, frame, drawn, clip));
         }
         if !frames.is_empty() {
             let tested = self.depth_test_view(gpu, target.width(), target.height());
@@ -4178,7 +4178,7 @@ impl ModelRuntime {
             let submitting = lock.lock();
             // The first slot is a lone draw's, so these take the ones after it.
             for chunk in frames.chunks(FRAME_SLOTS as usize - 1) {
-                for (slot, (_, _, frame, _)) in chunk.iter().enumerate() {
+                for (slot, (_, _, frame, _, _)) in chunk.iter().enumerate() {
                     let offset = (slot as u64 + 1) * self.frame_stride;
                     gpu.queue
                         .write_buffer(&self.frame, offset, f32_bytes(frame));
@@ -4211,7 +4211,7 @@ impl ModelRuntime {
                         multiview_mask: None,
                     });
                     pass.set_pipeline(&self.depth_tested);
-                    for (slot, (model, of, _, _)) in chunk.iter().enumerate() {
+                    for (slot, (model, of, _, _, clip)) in chunk.iter().enumerate() {
                         let offset =
                             u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
                         pass.set_bind_group(0, &self.frame_bind, &[offset]);
@@ -4219,13 +4219,13 @@ impl ModelRuntime {
                             let Some(material) = model.materials.get(p.material) else {
                                 continue;
                             };
-                            if of.blended_only && !material.blended {
+                            if (of.blended_only && !material.blended) || culled(model, p, clip) {
                                 continue;
                             }
                             pass.set_bind_group(1, &material.bind, &[]);
                             pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                             pass.set_vertex_buffer(0, p.vertices.slice(..));
-                            pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                            pass.set_index_buffer(p.indices.slice(..), p.index_format);
                             pass.draw_indexed(0..p.index_count, 0, 0..1);
                         }
                     }
@@ -4235,7 +4235,7 @@ impl ModelRuntime {
             // The target holds what it held and each unposed model's box more.
             let content = frames
                 .iter()
-                .fold(target.content(), |held, (_, _, _, drawn)| {
+                .fold(target.content(), |held, (_, _, _, drawn, _)| {
                     held.zip(*drawn).map(|(held, drawn)| union(held, drawn))
                 });
             target.mark_changed();

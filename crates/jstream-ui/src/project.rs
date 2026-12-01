@@ -1,5 +1,13 @@
 //! Projects in the File menu (ADR-0121): New project…, Open project…, Save project
-//! as…, the recent projects, and the open project's name.
+//! (Ctrl+S), Save project as…, the recent projects, and the open project's name, marked
+//! while it has unsaved changes.
+//!
+//! The project file changes only when the person saves (ADR-0299): edits change the
+//! engine's collection, and the engine keeps them beside the file until then. So New,
+//! Open and Open recent ask first, while there are unsaved changes, whether to save them
+//! ([`UnsavedDialog`]), and so does closing the desktop app. A project that opens with
+//! changes the engine restored from a run that ended without saving them says so once
+//! ([`RecoveredDialog`]), and offers to drop them.
 //!
 //! The engine says which file it saves to (`collection.info`) and tells every client
 //! when that changes (`collection.file_changed`), so the menu follows a switch made by
@@ -29,6 +37,11 @@ pub struct Project {
     pub path: String,
     /// The projects opened most recently, most recent first, the open one among them.
     pub recent: Vec<String>,
+    /// Whether the collection has changes the file doesn't hold yet.
+    pub unsaved: bool,
+    /// Whether those changes were restored from a run that ended without saving them,
+    /// with nothing changed since.
+    pub recovered: bool,
 }
 
 /// The open project, provided by the shell: `None` until `collection.info` answers, and
@@ -148,13 +161,25 @@ impl ProjectAsk {
         }
     }
 
-    /// The call it sends for `path`.
-    pub fn action(self, path: String) -> Action {
+    /// The call it sends for `path`, dropping the open project's unsaved changes when
+    /// `discard` (the person chose Don't save).
+    pub fn action(self, path: String, discard: bool) -> Action {
         match self {
-            ProjectAsk::New => Action::CollectionNew { path },
-            ProjectAsk::Open => Action::CollectionOpen { path },
+            ProjectAsk::New => Action::CollectionNew {
+                path,
+                discard_unsaved: discard,
+            },
+            ProjectAsk::Open => Action::CollectionOpen {
+                path,
+                discard_unsaved: discard,
+            },
             ProjectAsk::SaveAs => Action::CollectionSaveAs { path },
         }
+    }
+
+    /// Whether it replaces the open project, so unsaved changes are asked about first.
+    pub fn switches(self) -> bool {
+        self != ProjectAsk::SaveAs
     }
 
     /// What a switch costs, when outputs are running: an open and a new stop them.
@@ -189,21 +214,233 @@ pub async fn info(control: &dyn Control) -> Option<Project> {
         .ok()?;
     match answer.result {
         CallResult::Query {
-            result: QueryResult::CollectionInfo { path, recent },
-        } => Some(Project { path, recent }),
+            result:
+                QueryResult::CollectionInfo {
+                    path,
+                    recent,
+                    unsaved,
+                    recovered,
+                },
+        } => Some(Project {
+            path,
+            recent,
+            unsaved,
+            recovered,
+        }),
         _ => None,
     }
 }
 
 /// Sends `ask` for `path` and says what went wrong, if anything.
-async fn send(control: &dyn Control, ask: ProjectAsk, path: String) -> Result<(), String> {
+async fn send(
+    control: &dyn Control,
+    ask: ProjectAsk,
+    path: String,
+    discard: bool,
+) -> Result<(), String> {
     control
         .call(Call::Action {
-            action: ask.action(path),
+            action: ask.action(path, discard),
         })
         .await
         .map(drop)
         .map_err(|error| describe(ask, &error))
+}
+
+/// `collection.save`, or what went wrong.
+async fn save(control: &dyn Control) -> Result<(), String> {
+    control
+        .call(Call::Action {
+            action: Action::CollectionSave,
+        })
+        .await
+        .map(drop)
+        .map_err(|error| format!("The project wasn't saved: {error}"))
+}
+
+/// Saves the open project at once, as File › Save project and Ctrl+S do, and says so.
+pub fn save_now(session: Option<crate::session::Session>, studio: Studio, name: String) {
+    let Some(session) = session else {
+        return;
+    };
+    spawn_local(async move {
+        match save(&*session.control).await {
+            Ok(()) => studio.notify(format!("Saved {name}")),
+            Err(problem) => {
+                studio.problem.try_set(Some(problem));
+            }
+        }
+    });
+}
+
+/// Whether a key press is Ctrl+S (⌘S on macOS): File › Save project.
+pub fn is_save_key(key: &str, ctrl: bool, meta: bool, alt: bool, shift: bool) -> bool {
+    (ctrl || meta) && !alt && !shift && key.eq_ignore_ascii_case("s")
+}
+
+/// What waits on the answer to "Save changes?": the step the person took.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AfterSave {
+    /// New project… or Open project…: its dialog opens next.
+    Ask(ProjectAsk),
+    /// A project from Open recent.
+    Recent(String),
+    /// Closing the desktop app.
+    Quit,
+}
+
+impl AfterSave {
+    /// What Don't save says it gives up for.
+    fn verb(&self) -> &'static str {
+        match self {
+            AfterSave::Ask(ProjectAsk::New) => "starting a new project",
+            AfterSave::Ask(_) | AfterSave::Recent(_) => "opening another project",
+            AfterSave::Quit => "closing JStream",
+        }
+    }
+}
+
+/// "Save changes to … ?": Save saves and then goes on, Don't save goes on dropping the
+/// changes, Cancel stays. `then` gets whether the changes are dropped, and closes the
+/// dialog itself.
+#[component]
+pub fn UnsavedDialog(
+    /// The open project's name.
+    name: String,
+    /// What the person was doing.
+    after: AfterSave,
+    /// Closes the dialog and goes on, dropping the unsaved changes when given `true`.
+    then: impl Fn(bool) + Copy + Send + Sync + 'static,
+    /// Closes the dialog without going on: Cancel.
+    close: impl Fn() + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    let session = use_context::<SessionContext>().and_then(|s| s.get());
+    let control = StoredValue::new_local(session.map(|session| session.control));
+    let busy = RwSignal::new(false);
+    let problem = RwSignal::new(None::<String>);
+    let save_then = move || {
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        busy.set(true);
+        problem.set(None);
+        spawn_local(async move {
+            let saved = save(&*control).await;
+            busy.try_set(false);
+            match saved {
+                Ok(()) => then(false),
+                Err(reason) => {
+                    problem.try_set(Some(reason));
+                }
+            }
+        });
+    };
+    let detail = format!(
+        "{name} has changes that aren't saved. If you don't save them before {}, they're lost.",
+        after.verb()
+    );
+    view! {
+        <Modal label="Save changes" class="project-dialog unsaved-dialog" cancel=close>
+            <div class="modal-header">
+                <div class="modal-titles">
+                    <h2 class="modal-title">{format!("Save changes to {name}?")}</h2>
+                </div>
+                <button type="button" class="modal-close" aria-label="Close" on:click=move |_| close()>"×"</button>
+            </div>
+            <div class="project-body">
+                <p>{detail}</p>
+                {move || problem.get().map(|text| view! { <p class="project-problem" role="alert">{text}</p> })}
+            </div>
+            <div class="modal-footer">
+                <button type="button" on:click=move |_| close()>"Cancel"</button>
+                <button
+                    type="button"
+                    class="danger"
+                    disabled=move || busy.get()
+                    on:click=move |_| then(true)
+                >
+                    "Don't save"
+                </button>
+                <button
+                    type="button"
+                    class="primary"
+                    data-primary
+                    disabled=move || busy.get()
+                    on:click=move |_| save_then()
+                >
+                    "Save"
+                </button>
+            </div>
+        </Modal>
+    }
+}
+
+/// Said once when a project opens with changes the engine restored from a run that ended
+/// without saving them: Keep carries on with them, unsaved; Discard changes loads the
+/// saved file again (`collection.revert`).
+#[component]
+pub fn RecoveredDialog(
+    /// The open project's name.
+    name: String,
+    /// Closes the dialog.
+    close: impl Fn() + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    let session = use_context::<SessionContext>().and_then(|s| s.get());
+    let studio = expect_context::<Studio>();
+    let control = StoredValue::new_local(session.map(|session| session.control));
+    let busy = RwSignal::new(false);
+    let problem = RwSignal::new(None::<String>);
+    let discard = move || {
+        let Some(control) = control.get_value() else {
+            return;
+        };
+        busy.set(true);
+        problem.set(None);
+        spawn_local(async move {
+            let reverted = control
+                .call(Call::Action {
+                    action: Action::CollectionRevert,
+                })
+                .await;
+            busy.try_set(false);
+            match reverted {
+                Ok(_) => {
+                    studio.notify("Went back to the saved project".to_owned());
+                    close();
+                }
+                Err(error) => {
+                    problem.try_set(Some(format!("The changes weren't discarded: {error}")));
+                }
+            }
+        });
+    };
+    let detail = format!(
+        "JStream didn't close normally, so it brought back the changes to {name} that \
+         weren't saved. Keep them and save when you're ready, or discard them to go back to \
+         the saved project."
+    );
+    view! {
+        <Modal label="Unsaved changes restored" class="project-dialog unsaved-dialog" cancel=close>
+            <div class="modal-header">
+                <div class="modal-titles">
+                    <h2 class="modal-title">"Unsaved changes restored"</h2>
+                </div>
+                <button type="button" class="modal-close" aria-label="Close" on:click=move |_| close()>"×"</button>
+            </div>
+            <div class="project-body">
+                <p>{detail}</p>
+                {move || problem.get().map(|text| view! { <p class="project-problem" role="alert">{text}</p> })}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="danger" disabled=move || busy.get() on:click=move |_| discard()>
+                    "Discard changes"
+                </button>
+                <button type="button" class="primary" data-primary on:click=move |_| close()>
+                    "Keep them"
+                </button>
+            </div>
+        </Modal>
+    }
 }
 
 /// A refused call, as the dialog says it.
@@ -220,14 +457,20 @@ fn describe(ask: ProjectAsk, error: &ControlError) -> String {
     }
 }
 
-/// Opens `path` at once, as Open recent does when nothing is running.
-pub fn open_now(session: Option<crate::session::Session>, studio: Studio, path: String) {
+/// Opens `path` at once, as Open recent does when nothing is running, dropping the open
+/// project's unsaved changes when `discard`.
+pub fn open_now(
+    session: Option<crate::session::Session>,
+    studio: Studio,
+    path: String,
+    discard: bool,
+) {
     let Some(session) = session else {
         return;
     };
     let name = project_name(&path);
     spawn_local(async move {
-        match send(&*session.control, ProjectAsk::Open, path).await {
+        match send(&*session.control, ProjectAsk::Open, path, discard).await {
             Ok(()) => studio.notify(format!("Opened {name}")),
             Err(problem) => {
                 studio.problem.try_set(Some(problem));
@@ -251,6 +494,9 @@ pub fn ProjectDialog(
     /// The projects opened recently, most recent first, which Open lists to pick from.
     #[prop(optional)]
     recent: Vec<String>,
+    /// Drop the open project's unsaved changes: the person chose Don't save.
+    #[prop(optional)]
+    discard: bool,
     /// Closes the dialog.
     close: impl Fn() + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
@@ -272,7 +518,7 @@ pub fn ProjectDialog(
         problem.set(None);
         spawn_local(async move {
             let name = project_name(&target);
-            let sent = send(&*control, ask, target).await;
+            let sent = send(&*control, ask, target, discard).await;
             busy.try_set(false);
             match sent {
                 Ok(()) => {
@@ -491,11 +737,19 @@ mod tests {
         assert_eq!(ProjectAsk::browse_folder(open), "/home/me/shows");
         assert_eq!(ProjectAsk::browse_folder(None), "");
         assert_eq!(
-            ProjectAsk::SaveAs.action("/p.json".into()),
+            ProjectAsk::SaveAs.action("/p.json".into(), true),
             Action::CollectionSaveAs {
                 path: "/p.json".into()
             }
         );
+        assert_eq!(
+            ProjectAsk::Open.action("/p.json".into(), true),
+            Action::CollectionOpen {
+                path: "/p.json".into(),
+                discard_unsaved: true,
+            }
+        );
+        assert!(ProjectAsk::New.switches() && !ProjectAsk::SaveAs.switches());
     }
 
     #[test]
@@ -510,6 +764,35 @@ mod tests {
             ProjectAsk::New
                 .warning(0)
                 .is_some_and(|w| w == "A new project clears undo history for everyone connected.")
+        );
+    }
+
+    #[test]
+    fn ctrl_s_saves_and_nothing_else_does() {
+        assert!(is_save_key("s", true, false, false, false));
+        assert!(is_save_key("S", false, true, false, false), "⌘S on macOS");
+        assert!(
+            !is_save_key("s", false, false, false, false),
+            "a plain s is typing"
+        );
+        assert!(
+            !is_save_key("s", true, false, false, true),
+            "Ctrl+Shift+S is not Save"
+        );
+        assert!(!is_save_key("s", true, false, true, false));
+        assert!(!is_save_key("d", true, false, false, false));
+    }
+
+    #[test]
+    fn dont_save_names_what_it_gives_the_changes_up_for() {
+        assert_eq!(AfterSave::Quit.verb(), "closing JStream");
+        assert_eq!(
+            AfterSave::Ask(ProjectAsk::New).verb(),
+            "starting a new project"
+        );
+        assert_eq!(
+            AfterSave::Recent("/a.json".into()).verb(),
+            "opening another project"
         );
     }
 }

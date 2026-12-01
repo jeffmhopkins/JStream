@@ -85,14 +85,24 @@ Commands:
   device list                      list the paired devices (query device.list)
   device revoke <device-id>        revoke a paired device and close its
                                    connections (action device.revoke)
-  collection info                  the project file the engine saves to, and the
-                                   recent ones (query collection.info)
-  collection open <path>           open a project; outputs stop and undo is
-                                   cleared (action collection.open)
-  collection new <path>            create an empty project and open it (action
+  collection info                  the open project file, whether it has unsaved
+                                   changes, and the recent ones (query
+                                   collection.info)
+  collection open <path> [--discard-unsaved]
+                                   open a project; outputs stop and undo is
+                                   cleared; refused while the open project has
+                                   unsaved changes, unless told to drop them
+                                   (action collection.open)
+  collection new <path> [--discard-unsaved]
+                                   create an empty project and open it (action
                                    collection.new)
-  collection save-as <path>        save the project to a new file and keep
-                                   saving there (action collection.save_as)
+  collection save                  write the changes to the project file
+                                   (action collection.save)
+  collection revert                drop the unsaved changes and load the
+                                   project file again (action collection.revert)
+  collection save-as <path>        save the project to a new file, which is the
+                                   open project from then on (action
+                                   collection.save_as)
   edit [--expected-rev <rev>] [--idempotency-key <key>] <edit>...
                                    apply the edits as one atomic batch
   events [--count <n>]             print events as they arrive; stop after <n>
@@ -410,12 +420,16 @@ fn parse_command(args: &[String]) -> Result<Command, CliError> {
             output_id: OutputId::new(*id),
         }),
         ["collection", "info"] => Command::Query(Query::CollectionInfo),
-        ["collection", "open", path] => Command::Action(Action::CollectionOpen {
+        ["collection", "open", path, rest @ ..] => Command::Action(Action::CollectionOpen {
             path: (*path).to_owned(),
+            discard_unsaved: discard_flag(rest)?,
         }),
-        ["collection", "new", path] => Command::Action(Action::CollectionNew {
+        ["collection", "new", path, rest @ ..] => Command::Action(Action::CollectionNew {
             path: (*path).to_owned(),
+            discard_unsaved: discard_flag(rest)?,
         }),
+        ["collection", "save"] => Command::Action(Action::CollectionSave),
+        ["collection", "revert"] => Command::Action(Action::CollectionRevert),
         ["collection", "save-as", path] => Command::Action(Action::CollectionSaveAs {
             path: (*path).to_owned(),
         }),
@@ -478,6 +492,18 @@ fn parse_set_key(id: &str, args: &[&str]) -> Result<Command, CliError> {
         output_id: OutputId::new(id),
         key_file,
     })
+}
+
+/// The optional `--discard-unsaved` after `collection open` and `collection new`.
+fn discard_flag(args: &[&str]) -> Result<bool, CliError> {
+    match args {
+        [] => Ok(false),
+        ["--discard-unsaved"] => Ok(true),
+        _ => Err(usage(
+            "`collection open` and `collection new` take a path and, to drop the open \
+             project's unsaved changes, `--discard-unsaved`",
+        )),
+    }
 }
 
 fn parse_events(mut args: &[&str]) -> Result<Command, CliError> {
@@ -1180,15 +1206,33 @@ mod tests {
         assert_eq!(
             ok(&["collection", "open", "/p/show.json"]).command,
             Command::Action(Action::CollectionOpen {
-                path: "/p/show.json".into()
+                path: "/p/show.json".into(),
+                discard_unsaved: false,
+            })
+        );
+        assert_eq!(
+            ok(&["collection", "open", "/p/show.json", "--discard-unsaved"]).command,
+            Command::Action(Action::CollectionOpen {
+                path: "/p/show.json".into(),
+                discard_unsaved: true,
             })
         );
         assert_eq!(
             ok(&["collection", "new", "/p/new.json"]).command,
             Command::Action(Action::CollectionNew {
-                path: "/p/new.json".into()
+                path: "/p/new.json".into(),
+                discard_unsaved: false,
             })
         );
+        assert_eq!(
+            ok(&["collection", "save"]).command,
+            Command::Action(Action::CollectionSave)
+        );
+        assert_eq!(
+            ok(&["collection", "revert"]).command,
+            Command::Action(Action::CollectionRevert)
+        );
+        assert!(err(&["collection", "new", "/p/n.json", "--force"]).contains("--discard-unsaved"));
         assert_eq!(
             ok(&["collection", "save-as", "/p/copy.json"]).command,
             Command::Action(Action::CollectionSaveAs {

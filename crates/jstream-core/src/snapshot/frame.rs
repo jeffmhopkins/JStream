@@ -25,7 +25,8 @@ pub(crate) struct SceneFrame {
     poses: HashMap<PoseKey, Option<Posed>>,
     /// Each environment light's sky, without its picture, by its placement's address.
     environments: Vec<((usize, MediaTime), Sky)>,
-    /// The rigged models posed on the GPU, by model and palette address.
+    /// The rigged models posed on the GPU, by model address, with the address of the
+    /// palette each holds now.
     posed: Vec<(usize, usize)>,
     /// How many of each were worked out, for tests.
     #[cfg(test)]
@@ -153,14 +154,22 @@ impl SceneFrame {
         self.environments.push((key, sky));
     }
 
-    /// Whether the rigged model at `model` is first posed with the palette at `palette`
-    /// this composition, which it then counts as posed.
+    /// Whether the rigged model at `model` must be posed with the palette at `palette`:
+    /// it isn't already, since another palette may have been written over it this
+    /// composition (two items showing one model in different poses). It then counts as
+    /// posed with `palette`.
     pub(crate) fn first_pose(&mut self, model: usize, palette: usize) -> bool {
-        if self.posed.contains(&(model, palette)) {
-            return false;
+        match self.posed.iter_mut().find(|(kept, _)| *kept == model) {
+            Some((_, kept)) if *kept == palette => false,
+            Some((_, kept)) => {
+                *kept = palette;
+                true
+            }
+            None => {
+                self.posed.push((model, palette));
+                true
+            }
         }
-        self.posed.push((model, palette));
-        true
     }
 
     /// The camera kept for `key`, if one was worked out.
@@ -223,5 +232,24 @@ impl SceneFrame {
             self.worked.poses += 1;
         }
         self.poses.insert(key, posed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SceneFrame;
+
+    /// A model posed with one palette, then another, is posed again when the first
+    /// comes back: the GPU holds the palette written last.
+    #[test]
+    fn a_model_is_posed_again_when_its_palette_changes_back() {
+        let mut frame = SceneFrame::default();
+        assert!(frame.first_pose(1, 10));
+        assert!(!frame.first_pose(1, 10));
+        assert!(frame.first_pose(1, 20));
+        assert!(frame.first_pose(1, 10));
+        assert!(frame.first_pose(2, 10));
+        frame.forget_posed();
+        assert!(frame.first_pose(1, 10));
     }
 }
