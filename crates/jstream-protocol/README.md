@@ -223,7 +223,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `FrameQuality`, `probe_frames`, `DEFAULT_PROBE_FRAMES`, `MAX_PROBE_FRAMES` and
   `MAX_PSNR_DB`), with `QueryResult`
   and the `SceneSummary`, `SceneInfo`, `SourceInfo`, `ItemInfo`, `DeviceInfo`,
-  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject` and, since 0.221, `MaterialTexture`) and `ActivityEntry` shapes the reads report
+  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject` and, since 0.220, `MaterialTexture`) and `ActivityEntry` shapes the reads report
   (`activity.rs` holds the last, with `MAX_ACTIVITY_ENTRIES`,
   `MAX_ACTIVITY_SUMMARY_CHARS` and `HOTKEYS_CLIENT_NAME`, the desktop hotkeys' client name
   that Agent activity leaves out). `state.get` carries the `Canvas` and the `Blending` (since 0.101), and
@@ -435,9 +435,12 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.221 because `source.sizes` and `source.size_changed` list a 3D model's
+`PROTOCOL_VERSION` is 0.220 because `source.sizes` and `source.size_changed` list a 3D model's
 materials' base-colour textures (`SourceSize::textures`, ADR-0300), so a client can offer each as a
 layer of its own;
+0.219 because a scene can be drawn with pixels of its own where it is
+nested (`SceneOptions`' `resolution`,
+[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md));
 0.217 because an output that fails says why: `output.state_changed` with
 `failed` and `output.status` while the output stays `failed` carry a `reason`, text from outside
 JStream as a whole ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md));
@@ -1954,10 +1957,16 @@ scene's `scene`-lit models and lit cards reflect each other through its
 `reflection_probe` items, each by its own roughness and metalness
 ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
 decision 2), and since 0.172 lets its `scene`-lit models reflect what is on screen
-while the `screen_space_reflections` switch, off by default, is on (decision 4). `scene.set_options` replaces them all the
+while the `screen_space_reflections` switch, off by default, is on (decision 4), and
+since 0.219 `resolution` (`PixelSize`, default none), the pixels the scene is drawn
+with wherever it is nested, each side from 16 to 4096 (`SCENE_RESOLUTION_SIDES`): its
+items are still laid out on the canvas and it is still placed at the canvas's size, its
+filters work in those pixels, and a 3D scene and the program scene keep the canvas's
+([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)).
+`scene.set_options` replaces them all the
 same way, a keyframe scene has its own except a background, which it shows from its
-parent and is refused, and `keep_warm` and `reflections`, which its parent decides and
-are refused, and `state.get` reports them flattened beside the scene's other
+parent and is refused, and `keep_warm`, `reflections` and `resolution`, which its
+parent decides and are refused, and `state.get` reports them flattened beside the scene's other
 fields, each omitted while it has its default. A scene's **camera**
 (`scene.set_camera {scene_id, camera?}`, since 0.70,
 [ADR-0094](../../docs/adr/0094-scene-cameras.md)) makes it a 3D scene: `SceneCamera`'s
@@ -2595,7 +2604,7 @@ Queries read and never change `rev`. Those that read the collection state carry 
   else its mesh's, and its box as `min` and `max` fractions 0 to 1 of the model's own
   box, x right, y down, z toward the viewer as `depth` is), up to 256 in file order, so
   an editor can list a model's parts and outline one. Omitted when it has none. Since
-  0.221 a 3D model also lists its materials that have a base-colour texture, as
+  0.220 a 3D model also lists its materials that have a base-colour texture, as
   `textures` (`MaterialTexture`: the material's name, `material <n>` for one its file
   leaves unnamed, and the texture's `size`), up to
   256 in file order, so an editor can offer each texture as a layer of its own
@@ -3009,7 +3018,7 @@ After `welcome`, the server pushes every event to every client.
   `depth`, as `source.sizes` reports it, since 0.157; `duration_ms`, likewise, since
   0.177: a length becoming known (once a play reaches the end of a file whose container
   didn't say) is a change too, even when the size stays the same; `objects`, as
-  `source.sizes` reports them, since 0.198; `textures`, likewise, since 0.221;
+  `source.sizes` reports them, since 0.198; `textures`, likewise, since 0.220;
   `error` and `warning`, likewise, since
   0.202: a source failing to start, or starting again after a failure, is a change too.
 - `filter.assets_changed {assets}` (since 0.205) says a file a video filter reads

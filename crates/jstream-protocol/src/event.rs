@@ -90,7 +90,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         objects: Vec<crate::ModelObject>,
         /// Its materials' textures, as
-        /// [`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.221).
+        /// [`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.220).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         textures: Vec<crate::MaterialTexture>,
         /// Why it shows nothing, as [`SourceSize::error`](crate::SourceSize::error)

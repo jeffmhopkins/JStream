@@ -5512,7 +5512,7 @@ pub(crate) fn model_objects(objects: &Option<crate::snapshot::Objects>) -> Vec<M
         .collect()
 }
 
-/// A model's materials' textures as `source.sizes` lists them (protocol 0.221,
+/// A model's materials' textures as `source.sizes` lists them (protocol 0.220,
 /// ADR-0300). Empty for a model with none.
 pub(crate) fn model_textures(
     objects: &Option<crate::snapshot::Objects>,
@@ -5564,6 +5564,10 @@ struct WarmCaptures {
     /// were gathered.
     kept: Vec<bool>,
     captures: Arc<BTreeSet<CaptureKey>>,
+    /// The video devices the collection's `webcam` sources keep open (`keep_open`),
+    /// planned with the warm scenes and run with their captures whatever is shown, so a
+    /// webcam or capture card is open from the moment the project opens ([`held_devices`]).
+    held: BTreeSet<CaptureKey>,
     /// Every source the warm scenes draw, which the live sources keep from resting.
     sources: BTreeSet<SourceId>,
     /// The 3D models those sources show now, which the program stage keeps uploaded
@@ -5639,6 +5643,43 @@ fn probe_bytes(
     Some(face * face * 14 * 8)
 }
 
+/// The captures of the video devices `graph`'s `webcam` sources keep open (`keep_open`,
+/// on by default), as the running sources of `live` capture them: each device once, since
+/// a device opens once. A device whose sources ask it for different formats is left out,
+/// so a capture held in one format never switches the shared device (#1265) away from the
+/// format a shown source asked for; it opens as it is shown, as before.
+fn held_devices(graph: &Graph, live: &LiveSources) -> BTreeSet<CaptureKey> {
+    // Per device: the one capture its sources share, and whether one keeps it open;
+    // `None` once two of them differ.
+    let mut devices: BTreeMap<Option<String>, Option<(CaptureKey, bool)>> = BTreeMap::new();
+    for source in graph.state().sources() {
+        let jstream_protocol::SourceKind::Builtin { kind } = source.kind() else {
+            continue;
+        };
+        let Some(keep) = jstream_sources::webcam_keeps_open(kind, source.settings()) else {
+            continue;
+        };
+        let Some(key) = live.capture_key(source.id()) else {
+            continue;
+        };
+        let jstream_sources::CaptureSpec::Device(device, _) = &key.spec else {
+            continue;
+        };
+        let entry = devices
+            .entry(device.clone())
+            .or_insert_with(|| Some((key.clone(), false)));
+        match entry {
+            Some((held, kept)) if *held == key => *kept |= keep,
+            _ => *entry = None,
+        }
+    }
+    devices
+        .into_values()
+        .flatten()
+        .filter_map(|(key, keep)| keep.then_some(key))
+        .collect()
+}
+
 impl WarmCaptures {
     /// The captures of `scenes` in `graph`, as the running sources of `live` capture
     /// them, and the sources they draw, planned again when what they depend on changed,
@@ -5667,7 +5708,7 @@ impl WarmCaptures {
         }
         let kept = self.trim(graph, live, limit);
         if !fresh || kept != self.kept {
-            let mut captures = BTreeSet::new();
+            let mut captures = self.held.clone();
             let mut sources = BTreeSet::new();
             for (scene, _) in self.planned.iter().zip(&kept).filter(|(_, kept)| **kept) {
                 captures.extend(scene.captures.iter().cloned());
@@ -5753,6 +5794,7 @@ impl WarmCaptures {
             })
             .collect();
         self.seen.retain(|id, _| graph.state().source(id).is_some());
+        self.held = held_devices(graph, live);
         self.of = Some(key);
     }
 
@@ -8860,7 +8902,12 @@ impl State {
         } else {
             Some(self.graph.with_values(&settings))
         };
-        had || self.shown.is_some()
+        let changed = had || self.shown.is_some();
+        if changed {
+            // The sources' previews are planned on copies of the collection as drawn.
+            self.source_copies.values_changed();
+        }
+        changed
     }
 
     /// Has the live sources, the audio mix and the render plan follow the collection as

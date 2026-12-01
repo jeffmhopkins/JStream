@@ -1363,7 +1363,7 @@ pub struct SourceSize {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ModelObject>,
     /// The base-colour textures of a 3D model's named materials, in the order its file
-    /// lists the materials (since 0.221, ADR-0300): each picture a texture slot can
+    /// lists the materials (since 0.220, ADR-0300): each picture a texture slot can
     /// replace, which a `model_texture` source shows on its own. At most 256. Omitted for
     /// every other source, a model with none, and while `size` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1426,7 +1426,7 @@ pub struct ModelObject {
 }
 
 /// The base-colour texture of one named material of a 3D model, in a [`SourceSize`]
-/// (since 0.221, ADR-0300).
+/// (since 0.220, ADR-0300).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MaterialTexture {
     /// The material's name in the model's file: what a texture slot's `on` names.
@@ -1634,7 +1634,22 @@ pub struct SceneOptions {
     /// decides it, so `scene.set_options` refuses it there. Omitted for `false`, the default.
     #[serde(skip_serializing_if = "is_false")]
     pub reflections: bool,
+    /// How many pixels it is drawn with where another scene, a video mix's scene, a
+    /// model's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to
+    /// 4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and
+    /// it is still placed at the canvas's size, so a resolution of another shape than
+    /// the canvas changes only how many texels each way stand for it. Its own and its
+    /// source's video filters work in these pixels, as they do in any other source's.
+    /// A 3D scene and the program scene are drawn with the canvas's pixels whatever it
+    /// says. Omitted for none, the default: the scene is drawn with as many pixels as it
+    /// is shown with, up to the canvas's (ADR-0249). A keyframe scene is drawn as its
+    /// parent, which decides it, so `scene.set_options` refuses it there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<PixelSize>,
 }
+
+/// The sides a scene's `resolution` may have, in pixels (ADR-0298).
+pub const SCENE_RESOLUTION_SIDES: std::ops::RangeInclusive<u32> = 16..=4096;
 
 impl Default for SceneOptions {
     fn default() -> Self {
@@ -1644,6 +1659,7 @@ impl Default for SceneOptions {
             keep_warm: false,
             share_space: false,
             reflections: false,
+            resolution: None,
         }
     }
 }
@@ -1662,13 +1678,28 @@ impl SceneOptions {
             .and_then(crate::organise::parse_rgba)
     }
 
-    /// The first field that isn't valid, and why: a background that isn't a colour.
+    /// The first field that isn't valid, and why: a background that isn't a colour, or
+    /// a resolution with a side outside [`SCENE_RESOLUTION_SIDES`].
     pub fn problem(&self) -> Option<(&'static str, String)> {
-        let background = self.background.as_deref()?;
-        crate::organise::parse_rgba(background).is_none().then(|| {
-            (
+        if let Some(background) = self.background.as_deref()
+            && crate::organise::parse_rgba(background).is_none()
+        {
+            return Some((
                 "background",
                 "must be a colour as `#rrggbb` or `#rrggbbaa`".into(),
+            ));
+        }
+        let size = self.resolution?;
+        (!SCENE_RESOLUTION_SIDES.contains(&size.width)
+            || !SCENE_RESOLUTION_SIDES.contains(&size.height))
+        .then(|| {
+            (
+                "resolution",
+                format!(
+                    "each side must be from {} to {} pixels",
+                    SCENE_RESOLUTION_SIDES.start(),
+                    SCENE_RESOLUTION_SIDES.end()
+                ),
             )
         })
     }

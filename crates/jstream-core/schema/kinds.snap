@@ -6588,6 +6588,14 @@ source: crates/jstream-core/src/kinds.rs
         "live": false
       },
       {
+        "id": "keep_open",
+        "type": "bool",
+        "default": true,
+        "label": "Keep the device open",
+        "description": "Open the webcam or capture card as soon as the project opens, and keep it running while the project is open, so the source shows at once the first time it is shown. Off, the device opens only while the source is shown, and its light stays off until then.",
+        "live": true
+      },
+      {
         "id": "resolution",
         "type": "capture_format",
         "part": "resolution",

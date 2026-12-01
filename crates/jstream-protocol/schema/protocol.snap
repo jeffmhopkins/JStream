@@ -7172,7 +7172,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Replaces a scene's options (ADR-0089, since 0.65): whether its audio reaches the\nMixer when it is nested, its background colour, and since 0.116 whether the\nstudio keeps it warm (ADR-0117 §7), and since 0.165 whether its surfaces reflect\neach other (ADR-0170 decision 2). Every field left out takes its default. A\nkeyframe scene has options of its own, except a background, which it shows from\nits parent, and `keep_warm` and `reflections`, which its parent decides. `invalid`\nfor a background that isn't a colour, or a background, `keep_warm` or\n`reflections` on a keyframe scene. Inverse: `scene.set_options` with the previous options.",
+          "description": "Replaces a scene's options (ADR-0089, since 0.65): whether its audio reaches the\nMixer when it is nested, its background colour, and since 0.116 whether the\nstudio keeps it warm (ADR-0117 §7), and since 0.165 whether its surfaces reflect\neach other (ADR-0170 decision 2), and since 0.219 the pixels it is drawn with\nwhere it is nested (ADR-0298). Every field left out takes its default. A\nkeyframe scene has options of its own, except a background, which it shows from\nits parent, and `keep_warm`, `reflections` and `resolution`, which its parent\ndecides. `invalid` for a background that isn't a colour, a `resolution` side\noutside 16 to 4096, or a background, `keep_warm`, `reflections` or `resolution` on\na keyframe scene. Inverse: `scene.set_options` with the previous options.",
           "properties": {
             "background": {
               "description": "Its background colour (ADR-0024 §4, ADR-0089 §4, since 0.65): sRGB `#rrggbb`, or\n`#rrggbbaa` with straight alpha, drawn under its items wherever the scene is\ndrawn, nested or not. Omitted for none, the default, which is transparent: where\na video mix shows a transparent pixel, the output is black. A keyframe scene\nshows its parent's, so `scene.set_options` refuses one of its own, and a group\ndraws none: it is part of the scene that holds it.",
@@ -7192,6 +7192,17 @@ source: crates/jstream-protocol/src/fixtures.rs
             "reflections": {
               "description": "Whether its surfaces reflect each other (ADR-0170 decision 2, since 0.165): a\n`scene`-lit model or lit card inside a `reflection_probe`'s box reflects the\nprobe's capture of the scene, by its own roughness and metalness, in place of\nthe environment; since 0.172 a `scene`-lit model also reflects what is on screen\nwhile the `screen_space_reflections` switch, off by default, is on (decision 4). Off, the scene's probes capture nothing and its surfaces reflect\nonly the environment, as before. A keyframe scene is drawn as its parent, which\ndecides it, so `scene.set_options` refuses it there. Omitted for `false`, the default.",
               "type": "boolean"
+            },
+            "resolution": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PixelSize"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How many pixels it is drawn with where another scene, a video mix's scene, a\nmodel's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and\nit is still placed at the canvas's size, so a resolution of another shape than\nthe canvas changes only how many texels each way stand for it. Its own and its\nsource's video filters work in these pixels, as they do in any other source's.\nA 3D scene and the program scene are drawn with the canvas's pixels whatever it\nsays. Omitted for none, the default: the scene is drawn with as many pixels as it\nis shown with, up to the canvas's (ADR-0249). A keyframe scene is drawn as its\nparent, which decides it, so `scene.set_options` refuses it there."
             },
             "scene_id": {
               "$ref": "#/$defs/SceneId",
@@ -8687,7 +8698,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               "description": "The source."
             },
             "textures": {
-              "description": "Its materials' textures, as\n[`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.221).",
+              "description": "Its materials' textures, as\n[`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.220).",
               "items": {
                 "$ref": "#/$defs/MaterialTexture"
               },
@@ -11371,7 +11382,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "MaterialTexture": {
-      "description": "The base-colour texture of one named material of a 3D model, in a [`SourceSize`]\n(since 0.221, ADR-0300).",
+      "description": "The base-colour texture of one named material of a 3D model, in a [`SourceSize`]\n(since 0.220, ADR-0300).",
       "properties": {
         "material": {
           "description": "The material's name in the model's file: what a texture slot's `on` names.",
@@ -18626,6 +18637,17 @@ source: crates/jstream-protocol/src/fixtures.rs
           "description": "Whether its surfaces reflect each other (ADR-0170 decision 2, since 0.165): a\n`scene`-lit model or lit card inside a `reflection_probe`'s box reflects the\nprobe's capture of the scene, by its own roughness and metalness, in place of\nthe environment; since 0.172 a `scene`-lit model also reflects what is on screen\nwhile the `screen_space_reflections` switch, off by default, is on (decision 4). Off, the scene's probes capture nothing and its surfaces reflect\nonly the environment, as before. A keyframe scene is drawn as its parent, which\ndecides it, so `scene.set_options` refuses it there. Omitted for `false`, the default.",
           "type": "boolean"
         },
+        "resolution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PixelSize"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How many pixels it is drawn with where another scene, a video mix's scene, a\nmodel's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and\nit is still placed at the canvas's size, so a resolution of another shape than\nthe canvas changes only how many texels each way stand for it. Its own and its\nsource's video filters work in these pixels, as they do in any other source's.\nA 3D scene and the program scene are drawn with the canvas's pixels whatever it\nsays. Omitted for none, the default: the scene is drawn with as many pixels as it\nis shown with, up to the canvas's (ADR-0249). A keyframe scene is drawn as its\nparent, which decides it, so `scene.set_options` refuses it there."
+        },
         "role": {
           "$ref": "#/$defs/SceneRole",
           "description": "What it is for: a `group` that clients hide from the scene list, or a `scene`.\nOmitted for a `scene`."
@@ -19558,7 +19580,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "description": "The source."
         },
         "textures": {
-          "description": "The base-colour textures of a 3D model's named materials, in the order its file\nlists the materials (since 0.221, ADR-0300): each picture a texture slot can\nreplace, which a `model_texture` source shows on its own. At most 256. Omitted for\nevery other source, a model with none, and while `size` is.",
+          "description": "The base-colour textures of a 3D model's named materials, in the order its file\nlists the materials (since 0.220, ADR-0300): each picture a texture slot can\nreplace, which a `model_texture` source shows on its own. At most 256. Omitted for\nevery other source, a model with none, and while `size` is.",
           "items": {
             "$ref": "#/$defs/MaterialTexture"
           },
@@ -22050,5 +22072,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.221"
+  "title": "JStream protocol 0.220"
 }
