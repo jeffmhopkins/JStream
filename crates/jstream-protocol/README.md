@@ -435,12 +435,12 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.219 because a scene can be drawn with pixels of its own where it is
-nested (`SceneOptions`' `resolution`,
-[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md));
-0.218 because `pack.write` and `pack.read` carry `.glsl` files, a shader
+`PROTOCOL_VERSION` is 0.220 because `pack.write` and `pack.read` carry `.glsl` files, a shader
 source's Shadertoy GLSL passes
 ([ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md));
+0.219 because a scene can be drawn with pixels of its own where it is
+nested (`SceneOptions`' `resolution`,
+[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md));
 0.217 because an output that fails says why: `output.state_changed` with
 `failed` and `output.status` while the output stays `failed` carry a `reason`, text from outside
 JStream as a whole ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md));

@@ -2822,7 +2822,7 @@ runs `pack.write`, `pack.delete`, `pack.list` and `pack.read` under the packs' l
 folder they fail with `unsupported`. A write checks the pack ID (a folder name on every
 platform), its files (at most 64, the asset-path rules for each component, no
 dot-component or trailing dot or space, `effect.toml`, `.wgsl` and `.glsl` (a shader
-source's Shadertoy passes, protocol 0.218,
+source's Shadertoy passes, protocol 0.220,
 [ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md)) files as text and
 `.png`, `.jpg` and `.jpeg` images as base64 of at most 2 MiB, decoded strictly by
 `snapshot::decode_base64`; no path is both a file and a folder) and their size as sent
