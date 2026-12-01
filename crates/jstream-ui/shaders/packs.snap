@@ -452,6 +452,47 @@ type = "float"
 default = 0.0
 min = -0.5
 max = 0.5
+=== color/beat-color
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "beat-color"
+name = "Beat colour"
+
+[[effect]]
+id = "shader"
+name = "Beat colour"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "step"
+label = "Hue step (degrees)"
+type = "float"
+default = 45.0
+min = 0.0
+max = 180.0
+
+[[effect.param]]
+id = "per_bar"
+label = "Step each bar"
+type = "bool"
+default = false
+
+[[effect.param]]
+id = "flash"
+label = "Flash"
+type = "float"
+default = 0.25
+min = 0.0
+max = 1.0
+
+[[effect.param]]
+id = "tempo"
+label = "Tempo with no clock"
+type = "float"
+default = 120.0
+min = 40.0
+max = 240.0
 === blur/gaussian-blur
 # Made by the Custom shader editor from the `// @` lines of shader.wgsl.
 [pack]
@@ -1349,6 +1390,49 @@ type = "float"
 default = 0.6
 min = 0.0
 max = 1.0
+=== distort/beat-bump
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "beat-bump"
+name = "Beat bump"
+
+[[effect]]
+id = "shader"
+name = "Beat bump"
+version = 1
+shader = "shader.wgsl"
+
+[[effect.param]]
+id = "zoom"
+label = "Punch"
+type = "float"
+default = 0.06
+min = 0.0
+max = 0.3
+
+[[effect.param]]
+id = "split"
+label = "Colour split"
+type = "float"
+default = 0.004
+min = 0.0
+max = 0.02
+
+[[effect.param]]
+id = "decay"
+label = "Settle speed"
+type = "float"
+default = 7.0
+min = 1.0
+max = 20.0
+
+[[effect.param]]
+id = "tempo"
+label = "Tempo with no clock"
+type = "float"
+default = 120.0
+min = 40.0
+max = 240.0
 === retro/crt
 # Made by the Custom shader editor from the `// @` lines of shader.wgsl.
 [pack]
@@ -3197,6 +3281,203 @@ alpha = true
 id = "previous"
 shader = "shader.wgsl"
 inputs = ["audio"]
+=== music/beat-pulse
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "beat-pulse"
+name = "Beat pulse"
+
+[[source]]
+id = "shader"
+name = "Beat pulse"
+version = 1
+width = 1280
+height = 720
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#ff3d7fff"
+alpha = true
+
+[[source.param]]
+id = "ring"
+label = "Ring"
+type = "color"
+default = "#4cc9f0ff"
+alpha = true
+
+[[source.param]]
+id = "tempo"
+label = "Tempo with no clock"
+type = "float"
+default = 120.0
+min = 40.0
+max = 240.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== music/bar-steps
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "bar-steps"
+name = "Bar steps"
+
+[[source]]
+id = "shader"
+name = "Bar steps"
+version = 1
+width = 1280
+height = 720
+
+[[source.param]]
+id = "tempo"
+label = "Tempo with no clock"
+type = "float"
+default = 120.0
+min = 40.0
+max = 240.0
+
+[[source.param]]
+id = "density"
+label = "Pattern density"
+type = "float"
+default = 0.45
+min = 0.0
+max = 1.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== music/mod-bars
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "mod-bars"
+name = "Mod meters"
+
+[[source]]
+id = "shader"
+name = "Mod meters"
+version = 1
+width = 1280
+height = 720
+daw = true
+
+[[source.param]]
+id = "glow"
+label = "Glow"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["daw"]
+=== music/piano-roll
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "piano-roll"
+name = "Piano roll"
+
+[[source]]
+id = "shader"
+name = "Piano roll"
+version = 1
+width = 1280
+height = 720
+daw = true
+
+[[source.param]]
+id = "low"
+label = "Lowest note"
+type = "int"
+default = 36
+min = 0
+max = 120
+
+[[source.param]]
+id = "range"
+label = "Notes shown"
+type = "int"
+default = 48
+min = 12
+max = 96
+
+[[source.param]]
+id = "speed"
+label = "Scroll speed"
+type = "float"
+default = 2.0
+min = 0.5
+max = 8.0
+
+[[source.param]]
+id = "color"
+label = "Colour"
+type = "color"
+default = "#f72585ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous", "daw"]
+=== music/note-sparks
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "note-sparks"
+name = "Note sparks"
+
+[[source]]
+id = "shader"
+name = "Note sparks"
+version = 1
+width = 1280
+height = 720
+daw = true
+
+[[source.param]]
+id = "low"
+label = "Lowest note"
+type = "int"
+default = 24
+min = 0
+max = 120
+
+[[source.param]]
+id = "range"
+label = "Notes across"
+type = "int"
+default = 72
+min = 12
+max = 104
+
+[[source.param]]
+id = "rise"
+label = "Rise speed"
+type = "float"
+default = 2.0
+min = 0.0
+max = 6.0
+
+[[source.param]]
+id = "trails"
+label = "Trails"
+type = "float"
+default = 0.93
+min = 0.5
+max = 0.99
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = ["previous", "daw"]
 === sky/sunset
 # Made by the Custom shader editor from the `// @` lines of shader.wgsl.
 [pack]

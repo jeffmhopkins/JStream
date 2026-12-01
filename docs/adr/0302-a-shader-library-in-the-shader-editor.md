@@ -39,13 +39,15 @@ original work under the project's licence.
    paragraph after its `// @name` line is its description. The category says whether it
    is a filter or a source. Categories: for filters, Colour and looks, Blur and sharpen,
    Keying, Stylize, Distort, and Retro and glitch; for sources, Patterns and noise,
-   Space, 3D (raymarched), Fractals, Particles, Feedback, Audio visualizers, Sky, Test
-   patterns and Scene effects; and User, for both. Each has a preview,
+   Space, 3D (raymarched), Fractals, Particles, Feedback, Audio visualizers, Beat and DAW
+   (shaders that follow the song and read the DAW data image,
+   [ADR-0304](0304-shaders-read-the-song-and-a-daws-data.md)), Sky, Test patterns and
+   Scene effects; and User, for both. Each has a preview,
    `shaders/shader-previews/<id>.png`, which trunk copies into the bundle.
 2. **The editor picks from it.** The editor's header has Library…, which shows the library in
    place of the text: the categories its mode can use down the side, then User, and the
    open category's shaders as cards with their preview, name, description and what they
-   need (hears audio, trails, reads a scene). Picking a card puts its text in the editor,
+   need (hears audio, reads the DAW, trails, reads a scene). Picking a card puts its text in the editor,
    which writes the pack at once, so the canvas shows it; settings that keep their ID keep
    their values. Use this shader keeps it; Cancel puts back the text from before. A shader
    that is still the template, as a new one from Add filter or Add source is, opens on the
@@ -68,7 +70,8 @@ original work under the project's licence.
 5. **Every built-in shader is checked.** `jstream-ui`'s test checks each entry's annotations
    and keeps `shaders/packs.snap`, the manifest the editor writes for each. `jstream-effects`
    loads each pack from that snapshot and draws it on the test adapter, with a made-up
-   photograph for filters and scenes and made-up music for audio, and fails if one draws a
+   photograph for filters and scenes, made-up music for audio, a song at 120 BPM for all
+   and a made-up arpeggio and Mods for the DAW data image, and fails if one draws a
    single flat colour. With `JSTREAM_LIBRARY_PREVIEWS` set it writes the previews again.
 
 <a id="consequences"></a>

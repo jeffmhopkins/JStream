@@ -6,12 +6,15 @@
 //! `crates/jstream-ui/shaders/shader-previews/<id>.png`. With `JSTREAM_LIBRARY_SHOTS=<dir>` it
 //! writes two larger frames of each, `<dir>/<id>-1.png` and `-2.png`, for a person to
 //! look through.
+//!
+//! Every entry is drawn with a song playing at 120 BPM; one that hears audio gets
+//! made-up music, and one that reads the DAW data image (ADR-0304) a made-up arpeggio.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jstream_protocol::Settings;
-use jstream_render::{Compositor, FilterClock, Image, ProgramAudio};
+use jstream_render::{Compositor, FilterClock, Image, ProgramAudio, ProgramDaw};
 use serde_json::json;
 
 use crate::tests::{Temp, compositor, read, settings};
@@ -39,6 +42,10 @@ impl Entry {
 
     fn audio(&self) -> bool {
         self.manifest.lines().any(|l| l.trim() == "audio = true")
+    }
+
+    fn daw(&self) -> bool {
+        self.manifest.lines().any(|l| l.trim() == "daw = true")
     }
 
     fn feedback(&self) -> bool {
@@ -176,9 +183,53 @@ fn audio(t: f64) -> ProgramAudio {
     }
 }
 
+/// The song at `t` seconds: 120 BPM in 4/4, playing from 0.
+fn song(t: f64) -> FilterClock {
+    FilterClock {
+        seconds: t,
+        beat: t * 2.0,
+        bpm: 120.0,
+        bar: 4.0,
+        playing: true,
+    }
+}
+
+/// A DAW at `t` seconds: Mods sweeping at different rates, a C minor arpeggio of
+/// sixteenth notes up and down two octaves, a held bass note, and a mod wheel.
+fn daw(t: f64) -> ProgramDaw {
+    let mut daw = ProgramDaw::default();
+    for (i, m) in daw.mods.iter_mut().enumerate() {
+        *m = 0.5 + 0.5 * ((t as f32) * (0.7 + i as f32 * 0.13) + i as f32).sin();
+    }
+    let arp = [
+        48usize, 51, 55, 60, 63, 67, 72, 75, 79, 75, 72, 67, 63, 60, 55, 51,
+    ];
+    let step = (t * 8.0) as usize;
+    // The last few steps' notes, struck and fading as a note's hit halves every 100 ms.
+    for back in 0..6 {
+        let Some(n) = step.checked_sub(back) else {
+            break;
+        };
+        let since = t - n as f64 / 8.0;
+        let note = arp[n % arp.len()];
+        let hit = 0.9 * 0.5f32.powf((since * 10.0) as f32);
+        daw.hit[note] = daw.hit[note].max(hit);
+        if back == 0 {
+            daw.held[note] = 0.9;
+        }
+    }
+    daw.held[36] = 0.8;
+    daw.hit[36] = 0.8 * 0.5f32.powf(((t % 2.0) * 10.0) as f32);
+    daw.controllers[1] = 0.5 + 0.5 * (t as f32 * 0.5).sin();
+    daw.bend = (t as f32 * 1.3).sin() * 0.3;
+    daw.pressure = 0.4;
+    daw
+}
+
 /// Draws `entry` at `w` by `h` until `seconds`, and returns its last frame as sRGB RGBA8.
 /// A shader that reads its last frame is drawn every frame from 0; any other only at 0
-/// and at `seconds`.
+/// and at `seconds`. Every one hears a song at 120 BPM, and one that reads the DAW data
+/// image a made-up arpeggio and moving Mods.
 fn draw(
     compositor: &mut Compositor,
     entry: &Entry,
@@ -222,10 +273,10 @@ fn draw(
         if entry.audio() {
             filter.set_audio(audio(t));
         }
-        let clock = FilterClock {
-            seconds: t,
-            beat: 0.0,
-        };
+        if entry.daw() {
+            filter.set_daw(&daw(t));
+        }
+        let clock = song(t);
         let out = compositor
             .apply_filter(&mut filter, &input, clock)
             .unwrap_or_else(|e| panic!("{} fails to draw: {e}", entry.path));

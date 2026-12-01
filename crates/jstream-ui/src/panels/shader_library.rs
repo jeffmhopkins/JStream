@@ -70,6 +70,8 @@ pub enum Category {
     Feedback,
     /// Shaders that hear audio.
     Audio,
+    /// Shaders that follow the song's beat and a DAW's Mods and notes.
+    Music,
     /// Skies for 3D scenes and backdrops.
     Sky,
     /// Colour bars, grids, countdowns.
@@ -83,7 +85,7 @@ pub enum Category {
 impl Category {
     /// Every category, in the order the library lists them: the filters' first, then the
     /// sources', then User.
-    pub const ALL: [Category; 17] = [
+    pub const ALL: [Category; 18] = [
         Category::Color,
         Category::Blur,
         Category::Keying,
@@ -97,6 +99,7 @@ impl Category {
         Category::Particles,
         Category::Feedback,
         Category::Audio,
+        Category::Music,
         Category::Sky,
         Category::Utility,
         Category::Scenes,
@@ -119,6 +122,7 @@ impl Category {
             Category::Particles => "Particles",
             Category::Feedback => "Feedback",
             Category::Audio => "Audio visualizers",
+            Category::Music => "Beat and DAW",
             Category::Sky => "Sky",
             Category::Utility => "Test patterns",
             Category::Scenes => "Scene effects",
@@ -142,6 +146,7 @@ impl Category {
             Category::Particles => "particles",
             Category::Feedback => "feedback",
             Category::Audio => "audio",
+            Category::Music => "music",
             Category::Sky => "sky",
             Category::Utility => "utility",
             Category::Scenes => "scenes",
@@ -213,6 +218,11 @@ impl Entry {
         self.text.lines().any(|l| l.trim() == "// @audio")
     }
 
+    /// Whether it reads what a DAW or MIDI controller is doing: a `// @daw` line.
+    pub fn reads_daw(&self) -> bool {
+        self.text.lines().any(|l| l.trim() == "// @daw")
+    }
+
     /// Whether it reads a scene: a `scene` setting.
     pub fn reads_scene(&self) -> bool {
         custom_shader::declared_as(self.text, self.mode()).is_ok_and(|d| {
@@ -238,7 +248,7 @@ pub const ENTRIES: &[Entry] = entries! {
     Color "color" [
         "color-grade", "teal-orange", "bleach-bypass", "cross-process", "faded-film",
         "day-for-night", "black-and-white", "sepia", "duotone", "hue-shift", "posterize",
-        "invert", "thermal",
+        "invert", "thermal", "beat-color",
     ]
     Blur "blur" ["gaussian-blur", "zoom-blur", "motion-blur", "tilt-shift", "sharpen", "glow"]
     Keying "keying" ["chroma-key", "luma-key", "color-isolate"]
@@ -246,7 +256,7 @@ pub const ENTRIES: &[Entry] = entries! {
         "vignette", "pixelate", "edge-detect", "emboss", "halftone", "oil-paint", "toon",
         "crosshatch",
     ]
-    Distort "distort" ["ripple", "swirl", "fisheye", "kaleidoscope", "mirror", "wave", "heat-haze"]
+    Distort "distort" ["ripple", "swirl", "fisheye", "kaleidoscope", "mirror", "wave", "heat-haze", "beat-bump"]
     Retro "retro" [
         "crt", "vhs", "film-grain", "glitch", "chromatic-aberration", "dither", "old-film",
         "scanlines",
@@ -264,6 +274,7 @@ pub const ENTRIES: &[Entry] = entries! {
         "spectrum-bars", "spectrum-ring", "oscilloscope", "beat-rings", "spectrogram",
         "audio-plasma", "audio-orb",
     ]
+    Music "music" ["beat-pulse", "bar-steps", "mod-bars", "piano-roll", "note-sparks"]
     Sky "sky" ["sunset", "night-sky", "aurora", "volumetric-clouds"]
     Utility "utility" ["color-bars", "grid", "checkerboard", "linear-gradient", "countdown"]
     Scenes "scenes" [
@@ -664,6 +675,7 @@ pub fn LibraryPanel(
                 let chosen = move || picked.get() == Some(Picked::Entry(id));
                 let badges = [
                     e.hears_audio().then_some("Hears audio"),
+                    e.reads_daw().then_some("Reads the DAW"),
                     e.text.lines().any(|l| l.trim() == "// @feedback").then_some("Trails"),
                     e.reads_scene().then_some("Reads a scene"),
                 ];
