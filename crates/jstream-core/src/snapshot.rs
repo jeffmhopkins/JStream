@@ -12170,7 +12170,60 @@ fn draw_view_depth(
     }
     // Every model in one pass and one submit, not one a model (#1983).
     draw_depth_batch(compositor, &mut batch, target)?;
+    // The scene's ground, where it drew one this frame (ADR-0313): through its own
+    // camera only, as a shadow map's casters and the mirror's view don't include it.
+    if from.is_none() && chains.grounds_drawn.get(&pass.scene) == Some(&cache.frame()) {
+        draw_ground_depth(
+            compositor,
+            (shot, cache),
+            &pass.scene,
+            (at, camera),
+            live,
+            target,
+        )?;
+    }
     Ok(Some(view))
+}
+
+/// Max-blends scene `scene`'s ground into `target`, its view depth through `camera`
+/// (ADR-0313), at its environment light item's opacity; nothing for a scene without a
+/// ground.
+///
+/// # Errors
+/// What the compositor reports for the draw.
+fn draw_ground_depth(
+    compositor: &mut Compositor,
+    (shot, cache): (&Shot, &ResourceCache<GpuKey>),
+    scene: &SceneId,
+    (at, camera): (MediaTime, SceneCamera),
+    live: &LiveParams,
+    target: &jstream_render::Image,
+) -> Result<(), RenderError> {
+    let (Some((placed, light, sky)), _) = first_environment(shot, scene) else {
+        return Ok(());
+    };
+    let Some(plane) = sky.ground_plane else {
+        return Ok(());
+    };
+    let (_, _, opacity) = environment_at((shot, cache), (placed, light, sky), at, live);
+    compositor.draw_ground_depth(
+        &jstream_render::GroundDraw {
+            surface: ground_surface(plane.surface),
+            height_px: plane.height_px,
+            scale_px: plane.scale_px,
+            fade_px: plane.fade_px,
+            tint: Color::WHITE,
+            opacity,
+            time_s: 0.0,
+            hazes: sky.backdrop,
+            camera,
+            lights: &[],
+            shadows: &[],
+            environment: None,
+            mirror: None,
+        },
+        target,
+    )
 }
 
 /// Draws `batch`, the models [`draw_view_depth`] gathered, into `target` together and
