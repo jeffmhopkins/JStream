@@ -62,6 +62,8 @@ pub struct CanvasItem {
     pub geometry: Option<ItemGeometry>,
     /// Whether it is drawn.
     pub visible: bool,
+    /// Its opacity, from 0 (nothing drawn) to 1.
+    pub opacity: f32,
     /// Its crop, in source pixels.
     pub crop: Crop,
     /// Its source's own size in pixels, while the engine knows it.
@@ -95,6 +97,12 @@ pub struct Layout {
 }
 
 impl CanvasItem {
+    /// Whether the canvas picture shows anything of it: it is visible and not fully
+    /// transparent. Only such an item takes a click where something else is drawn.
+    pub fn drawn(&self) -> bool {
+        self.visible && self.opacity > 0.0
+    }
+
     /// The bounds of the 3D model it shows, from its source's size and depth, which the
     /// canvas outlines and hits it by in a 3D scene (ADR-0107 decision 8). `None` for
     /// any other item, or while the engine knows no depth for its source.
@@ -117,16 +125,17 @@ impl Layout {
             .filter_map(|item| Some((&item.item_id, item.geometry.as_ref()?)))
     }
 
-    /// [`Self::boxes`] that the canvas shows and a press can reach: the visible items, and
-    /// a hidden one only while it is `selected`. A hidden item draws nothing, so it takes
-    /// no clicks and no marquee or snap over what is drawn there (#1732).
+    /// [`Self::boxes`] that the canvas shows and a press can reach: the drawn items
+    /// ([`CanvasItem::drawn`]), and a hidden or fully transparent one only while it is
+    /// `selected`. Such an item draws nothing, so it takes no marquee or snap over what is
+    /// drawn there (#1732), and a click only where no drawn item is ([`Self::hit_boxes`]).
     pub fn seen_boxes<'a>(
         &'a self,
         selected: &'a [ItemId],
     ) -> impl DoubleEndedIterator<Item = (&'a ItemId, &'a ItemGeometry)> {
         self.items
             .iter()
-            .filter(|item| item.visible || selected.contains(&item.item_id))
+            .filter(|item| item.drawn() || selected.contains(&item.item_id))
             .filter_map(|item| Some((&item.item_id, item.geometry.as_ref()?)))
     }
 
@@ -137,8 +146,33 @@ impl Layout {
     ) -> impl DoubleEndedIterator<Item = (&'a ItemId, &'a ItemGeometry, &'a Shape)> {
         self.items
             .iter()
-            .filter(|item| item.visible || selected.contains(&item.item_id))
+            .filter(|item| item.drawn() || selected.contains(&item.item_id))
             .filter_map(|item| Some((&item.item_id, item.geometry.as_ref()?, &item.shape)))
+    }
+
+    /// What a click can hit, as two passes in stacking order: first the drawn items
+    /// ([`CanvasItem::drawn`]), then the selected ones that draw nothing. A click picks the
+    /// topmost of the first pass under it, and falls to the second only where no drawn
+    /// item is, so a hidden or transparent item never takes a click from what the picture
+    /// shows, yet one selected in the Sources list can still be dragged.
+    pub fn hit_boxes<'a>(
+        &'a self,
+        selected: &'a [ItemId],
+    ) -> [Vec<(&'a ItemId, &'a ItemGeometry, &'a Shape)>; 2] {
+        let pass = |drawn: bool| {
+            self.items
+                .iter()
+                .filter(|item| {
+                    if drawn {
+                        item.drawn()
+                    } else {
+                        !item.drawn() && selected.contains(&item.item_id)
+                    }
+                })
+                .filter_map(|item| Some((&item.item_id, item.geometry.as_ref()?, &item.shape)))
+                .collect()
+        };
+        [pass(true), pass(false)]
     }
 
     /// [`Self::boxes`], each with what a 3D scene outlines and hits it by
@@ -227,6 +261,7 @@ impl Layout {
                     _ => None,
                 },
                 visible: item.visible,
+                opacity: item.opacity.get(),
                 crop: item.crop,
                 source_size: collection.source_size(sizes, &item.source_id),
                 source_depth: depths.get(&item.source_id).copied(),
@@ -650,6 +685,67 @@ mod tests {
         assert_eq!(ids(layout.seen_boxes(&selected).collect()), vec![boxed]);
         assert_eq!(layout.seen_shapes(&selected).count(), 1);
         assert_eq!(layout.boxes().count(), 1, "boxes() still lists every box");
+    }
+
+    /// A click hits only what the picture shows, topmost first: a hidden or fully
+    /// transparent item never takes it from a drawn one under it, and a selected one that
+    /// draws nothing is reached only where nothing drawn is.
+    #[test]
+    fn a_click_hits_only_drawn_items_topmost_first() {
+        let control = engine();
+        let mut layout = load(&control, "s2");
+        let under = layout.items[1].clone();
+        let mut top = under.clone();
+        top.item_id = ItemId::from("top");
+        layout.items.push(top);
+        let (bottom, top) = (ItemId::from("box"), ItemId::from("top"));
+        let first = |layout: &Layout, selected: &[ItemId]| -> Vec<Vec<ItemId>> {
+            layout
+                .hit_boxes(selected)
+                .into_iter()
+                .map(|pass| pass.into_iter().map(|(id, _, _)| id.clone()).collect())
+                .collect()
+        };
+        let hit = |layout: &Layout, selected: &[ItemId]| -> Option<ItemId> {
+            let centre = crate::canvas::transform::Point { x: 960.0, y: 540.0 };
+            layout.hit_boxes(selected).into_iter().find_map(|pass| {
+                crate::canvas::transform::topmost_at(
+                    pass.into_iter().map(|(id, g, _)| (id, g)),
+                    centre,
+                )
+                .cloned()
+            })
+        };
+        assert_eq!(
+            hit(&layout, &[]),
+            Some(top.clone()),
+            "the topmost drawn item"
+        );
+        // Hidden on top, selected or not: the click goes to the drawn item under it.
+        layout.items[2].visible = false;
+        assert_eq!(hit(&layout, &[]), Some(bottom.clone()));
+        assert_eq!(
+            hit(&layout, std::slice::from_ref(&top)),
+            Some(bottom.clone())
+        );
+        // Fully transparent counts as hidden; any opacity above it is drawn.
+        layout.items[2].visible = true;
+        layout.items[2].opacity = 0.0;
+        assert_eq!(
+            hit(&layout, std::slice::from_ref(&top)),
+            Some(bottom.clone())
+        );
+        layout.items[2].opacity = 0.05;
+        assert_eq!(hit(&layout, &[]), Some(top.clone()));
+        // With nothing drawn there, a selected hidden item is still reached.
+        layout.items[1].visible = false;
+        layout.items[2].visible = false;
+        assert_eq!(hit(&layout, &[]), None);
+        assert_eq!(hit(&layout, std::slice::from_ref(&top)), Some(top.clone()));
+        assert_eq!(
+            first(&layout, std::slice::from_ref(&top)),
+            vec![vec![], vec![top]]
+        );
     }
 
     /// The gestures `live.list` reports open.

@@ -1116,13 +1116,18 @@ pub fn Canvas() -> impl IntoView {
     }
     // The item under `point`: the topmost box, or in a 3D scene the one the engine
     // draws on top through the camera.
-    // A hidden item is hit only while selected (#1732).
+    // Only what the picture shows takes a click: a hidden or fully transparent item is
+    // hit only while selected, and then only where no drawn item is (#1732).
     let hit = move |current: &Layout, point: Point| -> Option<ItemId> {
         let selected = chosen.get_untracked();
-        match seen_in(current) {
-            Some(view) => camera::topmost_at(current.seen_shapes(&selected), &view, point).cloned(),
-            None => transform::topmost_at(current.seen_boxes(&selected), point).cloned(),
-        }
+        let view = seen_in(current);
+        current.hit_boxes(&selected).into_iter().find_map(|pass| {
+            match &view {
+                Some(view) => camera::topmost_at(pass.into_iter(), view, point),
+                None => transform::topmost_at(pass.into_iter().map(|(id, g, _)| (id, g)), point),
+            }
+            .cloned()
+        })
     };
     // The handle of the one selected item under `point`: in crop mode the resize
     // handles sit on its picture and crop, with Alt the box's do; the picture is given
