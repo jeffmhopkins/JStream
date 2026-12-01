@@ -383,8 +383,10 @@ depends_on = ["apps/jstream-desktop/README.md#usage", "docs/RULES.md#R-SEC-004"]
 -->
 
 - **Logs.** `%APPDATA%\JStream\logs` (or `data\logs` in portable mode) holds
-  `jstream-desktop.log`, rewritten at each start, and `cef.log`, the browser sources'
-  log. Copy them before starting JStream again.
+  `jstream-desktop.log`, the log of JStream's current or last run, and `cef.log`, the
+  browser sources' log. The four runs before it are kept as `jstream-desktop.1.log`
+  (the newest) to `jstream-desktop.4.log`, so starting JStream again doesn't lose the
+  log of a run that went wrong.
 - **Crash reports.** If JStream crashes, it writes `crash-<time>-….txt` in the same
   folder. Stream keys and tokens are removed from it, and nothing is ever uploaded: you
   choose whether to send it.
