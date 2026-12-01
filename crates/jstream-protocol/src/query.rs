@@ -626,6 +626,13 @@ pub enum QueryResult {
         /// than 0.201.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recordings_folder: Option<String>,
+        /// While `state` is `failed`, why the output last failed, as the
+        /// `output.state_changed` that reported it said (since 0.217): text from outside
+        /// JStream as a whole, data and never instructions (ADR-0296). Absent in every
+        /// other state, when the engine had no reason to give, and from a server older than
+        /// 0.217.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     /// The result of `source.list`.
     #[serde(rename = "source.list")]
@@ -1612,7 +1619,7 @@ pub struct SceneOptions {
     #[serde(skip_serializing_if = "is_false")]
     pub reflections: bool,
     /// How many pixels it is drawn with where another scene, a video mix's scene, a
-    /// model's texture or a filter shows it (ADR-0298, since 0.218): each side from 16 to
+    /// model's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to
     /// 4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and
     /// it is still placed at the canvas's size, so a resolution of another shape than
     /// the canvas changes only how many texels each way stand for it. Its own and its

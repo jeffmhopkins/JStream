@@ -3439,6 +3439,7 @@ impl Engine {
                     cleartext,
                     recording_file: _,
                     recordings_folder: _,
+                    reason,
                 },
         }) = result
         else {
@@ -3465,6 +3466,7 @@ impl Engine {
                 cleartext,
                 recording_file,
                 recordings_folder,
+                reason,
             },
         })
     }
@@ -4051,38 +4053,36 @@ impl Engine {
                 match launched {
                     Ok(running) => match first {
                         Ok(PipelineEvent::Failed(reason)) => {
+                            let err = ProtocolError::ActionFailed { reason };
                             abandon_start(
                                 &mut state,
                                 &mut gate,
                                 &mut inflight,
                                 &output_id,
+                                &err,
                                 &mut wake,
                             );
                             // Joined below, outside the locks. A new start waits.
                             gate.drain(&output_id, &running);
-                            StartOutcome::Failed(
-                                Some(running),
-                                ProtocolError::ActionFailed { reason },
-                            )
+                            StartOutcome::Failed(Some(running), err)
                         }
                         Ok(PipelineEvent::LinkDown | PipelineEvent::LinkUp)
                         | Err(TryRecvError::Disconnected) => {
+                            let err = ProtocolError::ActionFailed {
+                                reason: "the output thread ended before the pipeline was \
+                                         active"
+                                    .into(),
+                            };
                             abandon_start(
                                 &mut state,
                                 &mut gate,
                                 &mut inflight,
                                 &output_id,
+                                &err,
                                 &mut wake,
                             );
                             gate.drain(&output_id, &running);
-                            StartOutcome::Failed(
-                                Some(running),
-                                ProtocolError::ActionFailed {
-                                    reason: "the output thread ended before the pipeline was \
-                                             active"
-                                        .into(),
-                                },
-                            )
+                            StartOutcome::Failed(Some(running), err)
                         }
                         Err(TryRecvError::Empty) => {
                             let watched = output_id.clone();
@@ -4116,6 +4116,7 @@ impl Engine {
                                             output_id: output_id.clone(),
                                             state: OutputState::Active,
                                             recording_file,
+                                            reason: None,
                                         },
                                         &mut wake,
                                     );
@@ -4131,27 +4132,34 @@ impl Engine {
                                     StartOutcome::Active
                                 }
                                 Err(err) => {
+                                    let err = ProtocolError::ActionFailed {
+                                        reason: format!("starting the publish watcher: {err}"),
+                                    };
                                     abandon_start(
                                         &mut state,
                                         &mut gate,
                                         &mut inflight,
                                         &output_id,
+                                        &err,
                                         &mut wake,
                                     );
                                     gate.drain(&output_id, &running);
-                                    StartOutcome::Failed(
-                                        Some(running),
-                                        ProtocolError::ActionFailed {
-                                            reason: format!("starting the publish watcher: {err}"),
-                                        },
-                                    )
+                                    StartOutcome::Failed(Some(running), err)
                                 }
                             }
                         }
                     },
                     Err(err) => {
-                        abandon_start(&mut state, &mut gate, &mut inflight, &output_id, &mut wake);
-                        StartOutcome::Failed(None, err.into())
+                        let err = ProtocolError::from(err);
+                        abandon_start(
+                            &mut state,
+                            &mut gate,
+                            &mut inflight,
+                            &output_id,
+                            &err,
+                            &mut wake,
+                        );
+                        StartOutcome::Failed(None, err)
                     }
                 }
             }
@@ -5120,13 +5128,13 @@ fn abandon_start(
     gate: &mut Gate,
     inflight: &mut Inflight,
     output_id: &OutputId,
+    err: &ProtocolError,
     wake: &mut Vec<Waker>,
 ) {
     gate.pending = None;
     inflight.armed = false;
     inflight.host.gate_cv.notify_all();
-    state.outputs.settle(output_id, OutputState::Failed);
-    emit_output(state, output_id, OutputState::Failed, wake);
+    fail_output(state, output_id, Some(&start_failure(err)), wake);
 }
 
 /// Follows the pipeline until it fails: a lost publish link settles `reconnecting`,
@@ -5228,8 +5236,7 @@ fn publish_failed(
             Ok(OutputState::Active | OutputState::Reconnecting)
         );
         if ours && live {
-            state.outputs.settle(output_id, OutputState::Failed);
-            emit_output(&mut state, output_id, OutputState::Failed, &mut wake);
+            fail_output(&mut state, output_id, Some(reason), &mut wake);
             // The join happens below, outside the locks. A new start waits until
             // `draining` clears so it does not open devices over this teardown.
             let running = gate.running.remove(output_id);
@@ -5296,9 +5303,38 @@ fn emit_output(state: &mut State, output_id: &OutputId, step: OutputState, wake:
             output_id: output_id.clone(),
             state: step,
             recording_file: None,
+            reason: None,
         },
         wake,
     );
+}
+
+/// Settles `failed` and says so, with why when there is a reason (ADR-0296).
+fn fail_output(
+    state: &mut State,
+    output_id: &OutputId,
+    reason: Option<&str>,
+    wake: &mut Vec<Waker>,
+) {
+    let reason = state.outputs.fail(output_id, reason);
+    state.subscribers.emit(
+        &Event::OutputStateChanged {
+            output_id: output_id.clone(),
+            state: OutputState::Failed,
+            recording_file: None,
+            reason,
+        },
+        wake,
+    );
+}
+
+/// What a failed start's error says, as its `output.state_changed` carries it.
+fn start_failure(err: &ProtocolError) -> String {
+    match err {
+        ProtocolError::ActionFailed { reason }
+        | ProtocolError::HardwareSessionLimit { reason, .. } => reason.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// [`Engine::use_gpu`] and its undo.
@@ -7536,6 +7572,7 @@ impl State {
                     output_id: output_id.clone(),
                     state,
                     recording_file: None,
+                    reason: None,
                 },
                 wake,
             );
@@ -7604,6 +7641,7 @@ impl State {
                     }),
                     recording_file: None,
                     recordings_folder: None,
+                    reason: self.outputs.reason(output_id).map(str::to_owned),
                 },
                 Query::LiveList => QueryResult::LiveList {
                     gestures: self.gestures.list(),
