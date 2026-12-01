@@ -31,7 +31,7 @@ pub const PRELUDE: &str = concat!(
 );
 
 /// Bytes of the `Frame` uniform in `prelude.wgsl`.
-const FRAME_BYTES: u64 = 48;
+const FRAME_BYTES: u64 = 64;
 
 /// Media-clock seconds are wrapped to a day before they reach a shader, so an `f32`
 /// keeps better than 10 ms of precision.
@@ -72,6 +72,12 @@ pub(crate) trait Pass: Send {
     /// Hands a shader source its audio levels for the next frame. Other kinds ignore it.
     fn set_audio(&mut self, audio: super::ProgramAudio) {
         let _ = audio;
+    }
+
+    /// Hands a shader source the DAW data it reads this frame (ADR-0304). Other kinds
+    /// ignore it.
+    fn set_daw(&mut self, daw: &super::ProgramDaw) {
+        let _ = daw;
     }
 
     /// Tells the filter its input is padded by `pad` transparent pixels on every side
@@ -872,7 +878,12 @@ impl Ctx<'_> {
             .vec2([aux.width() as f32, aux.height() as f32])
             .f32(seconds)
             .f32(alpha(draw.input))
-            .f32(alpha(aux))
+            .f32(alpha(aux));
+        let frame = self
+            .clock
+            .song()
+            .into_iter()
+            .fold(frame, super::params::Uniforms::f32)
             .finish();
         debug_assert_eq!(frame.len() as u64, FRAME_BYTES);
         let (frame_buffer, params_buffer) =

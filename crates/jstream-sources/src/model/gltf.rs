@@ -22,8 +22,8 @@ use jstream_media::model::rig::{
 };
 use jstream_media::model::{
     AlphaMode, MAX_TRIANGLES, MORPH_DELTA_BYTES, Material, Model, ModelLimits, ModelTexture,
-    ModelVertex, Morph, Primitive, TextureColor, TextureRef, TextureUse, UV_IDENTITY, VERTEX_BYTES,
-    compute_tangents,
+    ModelVertex, Morph, Primitive, TextureAlpha, TextureColor, TextureRef, TextureUse, UV_IDENTITY,
+    VERTEX_BYTES, Wrap, compute_tangents,
 };
 use jstream_protocol::{AssetRoot, check_asset_path};
 use serde::Deserialize;
@@ -215,6 +215,8 @@ struct Document {
     materials: Vec<MaterialDef>,
     #[serde(default)]
     textures: Vec<Texture>,
+    #[serde(default)]
+    samplers: Vec<TextureSampler>,
     #[serde(default)]
     images: Vec<Image>,
     #[serde(default)]
@@ -522,6 +524,29 @@ struct MaterialDef {
 struct Texture {
     #[serde(default)]
     source: Option<usize>,
+    #[serde(default)]
+    sampler: Option<usize>,
+}
+
+/// A texture sampler: only its wrap modes are read. Its filters are left to the
+/// renderer, which filters every texture linearly through its mips.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct TextureSampler {
+    #[serde(default)]
+    wrap_s: Option<u32>,
+    #[serde(default)]
+    wrap_t: Option<u32>,
+}
+
+/// A glTF wrap mode: 33071 clamps to the edge, 33648 mirrors, and 10497 (the default)
+/// or any other value repeats.
+fn wrap(mode: Option<u32>) -> Wrap {
+    match mode {
+        Some(33071) => Wrap::Clamp,
+        Some(33648) => Wrap::Mirror,
+        _ => Wrap::Repeat,
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -735,7 +760,9 @@ pub(crate) fn load_within(
         resources,
         ..
     } = builder;
-    let mut textures = build_textures(textures, &buffers, &*resources, &limits)?;
+    let images: Vec<usize> = textures.iter().map(|p| p.image).collect();
+    let textures = build_textures(textures, &buffers, &*resources, &limits)?;
+    let (mut textures, material_list) = merge_alike(textures, &images, material_list);
     ignored.1 = fit_textures(
         &mut textures,
         limits.bytes.saturating_sub(bytes),
@@ -752,6 +779,45 @@ pub(crate) fn load_within(
             other => LoadError::new(format!("it is not a valid model: {other}")),
         })?;
     Ok((model, ignored))
+}
+
+/// Keeps one of the textures built from the same image that came out the same (a base
+/// colour read both opaque and blended whose image has no transparent texel to fill),
+/// and points `materials` at it, so the model holds and counts it once.
+fn merge_alike(
+    built: Vec<ModelTexture>,
+    images: &[usize],
+    mut materials: Vec<Material>,
+) -> (Vec<ModelTexture>, Vec<Material>) {
+    let mut kept: Vec<ModelTexture> = Vec::with_capacity(built.len());
+    let mut kept_images: Vec<usize> = Vec::with_capacity(built.len());
+    let mut to = Vec::with_capacity(built.len());
+    for (texture, &image) in built.into_iter().zip(images) {
+        let same = kept
+            .iter()
+            .zip(&kept_images)
+            .position(|(k, &i)| i == image && *k == texture);
+        to.push(same.unwrap_or_else(|| {
+            kept.push(texture);
+            kept_images.push(image);
+            kept.len() - 1
+        }));
+    }
+    for m in &mut materials {
+        for slot in [
+            &mut m.base_color_texture,
+            &mut m.metallic_roughness_texture,
+            &mut m.normal_texture,
+            &mut m.occlusion_texture,
+            &mut m.emissive_texture,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            slot.texture = to[slot.texture];
+        }
+    }
+    (kept, materials)
 }
 
 /// The default scene's root nodes.
@@ -2093,10 +2159,21 @@ impl Builder<'_> {
                 0
             }
         };
+        let sampler = self
+            .doc
+            .textures
+            .get(info.index)
+            .and_then(|t| t.sampler)
+            .and_then(|s| self.doc.samplers.get(s));
+        let wrap = [
+            wrap(sampler.and_then(|s| s.wrap_s)),
+            wrap(sampler.and_then(|s| s.wrap_t)),
+        ];
         let reference = |texture: usize| TextureRef {
             texture,
             set,
             transform: transform.map_or(UV_IDENTITY, TextureTransform::matrix),
+            wrap,
         };
         let Some(image) = self.doc.textures.get(info.index).and_then(|t| t.source) else {
             // A texture with no image (or only an extension's): drawn without it.
@@ -2108,7 +2185,10 @@ impl Builder<'_> {
         if let Some(&built) = self.texture_of.get(&(image, role)) {
             return Ok(Some(reference(built)));
         }
-        if self.textures.len() >= self.limits.textures {
+        // The cap counts images: one read in two roles (a base colour both opaque and
+        // blended, say) is one texture to whoever made the file.
+        let images: BTreeSet<usize> = self.texture_of.keys().map(|(i, _)| *i).collect();
+        if !images.contains(&image) && images.len() >= self.limits.textures {
             return Err(LoadError::over_cap(
                 "the model's texture count",
                 format!(
@@ -2281,7 +2361,12 @@ fn build_textures(
             Role::Color | Role::Coverage => TextureColor::Srgb,
             Role::Data | Role::Normal => TextureColor::Linear,
         };
-        let mut texture = ModelTexture::new(width, height, rgba, color)
+        let alpha = if coverage {
+            TextureAlpha::Coverage
+        } else {
+            TextureAlpha::Ignored
+        };
+        let mut texture = ModelTexture::with_alpha(width, height, rgba, color, alpha)
             .map_err(|err| LoadError::new(format!("image {image}: {err}")))?;
         if coverage {
             texture.fill_transparent();
