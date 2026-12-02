@@ -291,7 +291,7 @@ pub(crate) struct LiveSet {
     /// What each texture is on, by slot: a material's, a node's or a mesh's name, or
     /// `None` for every part no other names, and which of its maps it takes the place
     /// of (ADR-0309).
-    on: Vec<(Option<String>, TextureMap)>,
+    on: Vec<OnMap>,
     /// The region of its parts' texture coordinates each spans, by slot.
     regions: Vec<Option<[f32; 4]>>,
     /// One per material and set of slots some part takes: that material's group with
@@ -346,7 +346,10 @@ const NOT_TAKEN: Taken = [None; 3];
 /// The slots a part with `material`'s name and `names` (its node's and mesh's) takes, of
 /// textures on `on`: for each map, the first of that map's textures that names one of
 /// them, else the first of them that names nothing (ADR-0250, ADR-0309).
-fn taken(on: &[(Option<String>, TextureMap)], material: &str, names: &[String]) -> Taken {
+/// Each live texture's part name (`on`) and the map it takes the place of.
+type OnMap = (Option<String>, TextureMap);
+
+fn taken(on: &[OnMap], material: &str, names: &[String]) -> Taken {
     TextureMap::ALL.map(|map| {
         let of = || {
             on.iter()
@@ -929,7 +932,7 @@ fn texel_density(primitive: &jstream_media::model::Primitive) -> f32 {
 /// needed whole.
 fn live_minification(
     model: &Uploaded,
-    (on, slot, region): (&[(Option<String>, TextureMap)], usize, Option<[f32; 4]>),
+    (on, slot, region): (&[OnMap], usize, Option<[f32; 4]>),
     clip: &[[f32; 4]; 4],
     canvas: Canvas,
     texels: (u32, u32),
@@ -2570,7 +2573,7 @@ impl ModelRuntime {
                     .unwrap_or((&self.clear.0, &self.clear.1))
             })
             .collect();
-        let on: Vec<(Option<String>, TextureMap)> = textures
+        let on: Vec<OnMap> = textures
             .iter()
             .map(|texture| (texture.on.map(str::to_owned), texture.map))
             .collect();
@@ -3821,7 +3824,7 @@ impl ModelRuntime {
         // How much of a live texture's resolution this draw needs, for a picture drawn
         // only as large as it is seen (ADR-0249).
         if !in_texture {
-            let on: Vec<(Option<String>, TextureMap)> = draw
+            let on: Vec<OnMap> = draw
                 .textures
                 .iter()
                 .map(|texture| (texture.on.map(str::to_owned), texture.map))
