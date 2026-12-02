@@ -93,18 +93,17 @@ Every PR that bumps `PROTOCOL_VERSION` goes into the earliest open wave, so bump
 `main` in the order they land. Nobody hands out numbers: git serializes them.
 
 1. **A bump takes the next number itself**: one more than its wave's when it is built. It
-   sets `minor`, every doc and schema snapshot that names it, and the opening line of
-   the protocol README's [version paragraph](../../crates/jstream-protocol/README.md#versions),
-   which reads `` `PROTOCOL_VERSION` is 0.N because `` followed by this bump's reason. The
-   test `the_readme_opens_on_the_current_version` holds that line to the number. It goes
+   sets `minor`, every doc and schema snapshot that names it, and adds the top line of the
+   [protocol changelog](../../crates/jstream-protocol/CHANGELOG.md),
+   `- **0.N**: ` followed by what this version changes for a client. The test
+   `the_changelog_opens_on_the_current_version` holds that line to the number. It goes
    out of draft and turns on auto-merge like any other PR, without waiting on another
    bump.
 2. **The first to land keeps the number.** Two bumps that took the same number each
-   rewrote that one line with a different reason, so once one lands the other conflicts
-   and GitHub won't merge it. Its thread merges the wave in
-   (`git merge origin/wave/<name>`), keeps the landed bump's reason as
-   the next clause of the paragraph, and takes the next number everywhere its own change
-   named the old one, all in one push. That push starts a review round
+   added a line in the same place, so once one lands the other conflicts and GitHub
+   won't merge it. Its thread merges the wave in (`git merge origin/wave/<name>`), keeps
+   the landed bump's line below its own, and takes the next number everywhere its own
+   change named the old one, all in one push. That push starts a review round
    ([Without churn](#churn)).
 3. **A conflicting bump comes first.** Its thread merges the wave in before anything else
    it is doing. The owner watches the wave's open bumps and tells a thread as soon as its
