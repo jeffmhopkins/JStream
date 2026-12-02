@@ -47,7 +47,7 @@ teardown, error mapping) is in its module's rustdoc, under **Behaviour**:
 | `install_native_dump` | | `dump.rs` | a local minidump for a native crash, from the unhandled-exception filter, user-only like a crash report ([ADR-0258](../../docs/adr/0258-a-native-crash-writes-a-local-minidump-on-windows.md), [ADR-0261](../../docs/adr/0261-a-native-crash-dump-is-user-only-on-windows.md)) |
 | `check_media_foundation` | | `n_edition.rs` | whether Media Foundation is present, and the advice for N editions |
 | `PluginBlock`, `ProAudioThread`, `WindowsPluginHosts` | `PluginHosts` | `plugin_block.rs`, `plugin_hosts.rs` | CLAP filters hosted out of process: the shared block, the audio thread and the host processes ([ADR-0035](../../docs/adr/0035-clap-plugins-out-of-process.md)) |
-| `pick_path` | | `dialog.rs` | the desktop app's Browse dialogs: a file, a save or a folder |
+| `pick_path` | | `dialog.rs` | the desktop app's Browse dialogs: a file or a save, filtered by type, or a folder, which takes no file types (#2050) |
 | `user_folder` | | `folders.rs` | the known Documents, Downloads and Videos folders, where the desktop app keeps its default project, saves screenshots ([ADR-0163](../../docs/adr/0163-projects-and-screenshots-in-the-persons-folders.md)) and, in `Videos\JStream`, records ([ADR-0262](../../docs/adr/0262-a-recording-output-records-into-a-folder.md)) |
 
 Not here yet: packet-level decoders for HEVC and AV1 (`MfCodecs` decodes H.264 only;
