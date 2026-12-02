@@ -1,5 +1,4 @@
-//! The media server a Cast device fetches the live stream from
-//! (docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md).
+//! The media server a Cast device fetches the live stream from.
 //!
 //! It binds to the engine's address on the network that reaches the device, on a port
 //! the system picks, and runs only while its [`MediaServer`] lives. A connection from

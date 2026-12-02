@@ -1,8 +1,5 @@
-//! JStream's AAC-LC encoder: safe Rust, encode only, for Linux's AAC path
-//! (docs/adr/0140-source-types-and-decoding-scope-v3.md), within the limits of
-//! docs/adr/0062-aac-lc-encoder-patent-check.md.
-//!
-//! Docs: crates/jstream-aac/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/adr/0140-source-types-and-decoding-scope-v3.md, docs/adr/0062-aac-lc-encoder-patent-check.md
+//! JStream's AAC-LC encoder: safe Rust, encode only. It is the AAC encoder on Linux;
+//! Windows and macOS use their operating systems' encoders.
 //!
 //! It produces the MPEG-4 AAC-LC object type (audio object type 2) with only tools of
 //! the MPEG-2 AAC LC profile (ISO/IEC 13818-7, 1997): the MDCT filterbank with sine and
@@ -13,8 +10,12 @@
 //! loops in `quant`, rate control and M/S in `encoder`, TNS in `tns`, intensity stereo in
 //! `intensity`, sectioning in `huffman`, the filterbank in `mdct`.
 //!
-//! JStream holds no AAC patent licence. Via Licensing Alliance (Via LA) administers the
-//! AAC patent pool; ADR-0062 records what is and isn't known about the patents.
+//! **Licensing.** JStream holds no AAC patent licence. Via Licensing Alliance (Via LA)
+//! administers the AAC patent pool. Nothing here may say AAC-LC is free of patents. The
+//! limits above bind every change: each technique follows the standard's informative
+//! text or work published before 2003, and adding a tool outside the list needs a new
+//! maintainer decision first. The decision and its obligations are
+//! `docs/DECISIONS.md#D-023`.
 //!
 //! [`Encoder`] takes 44.1 or 48 kHz mono or stereo `f32` samples and gives one raw access
 //! unit (a `raw_data_block`, no ADTS header) per [`FRAME_LEN`] samples, with the

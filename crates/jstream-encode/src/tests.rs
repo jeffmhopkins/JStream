@@ -266,7 +266,7 @@ fn frames_held_past_their_period_are_late_and_bytes_are_counted() {
 }
 
 /// An encoder opened for NV12 takes RGBA and BGRA frames too: the session converts
-/// them on its own thread, so the platform's encoder only ever sees NV12 (ADR-0117 §4).
+/// them on its own thread, so the platform's encoder only ever sees NV12.
 #[test]
 fn an_nv12_session_converts_rgb_frames_on_its_thread() {
     let session = VideoSession::open(&FakeCodecs, video_config(3), options(64)).unwrap();

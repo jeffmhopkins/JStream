@@ -37,11 +37,11 @@ pub enum Error {
     #[error("the plugin ran out of fuel")]
     OutOfFuel,
     /// The invocation (or the load) ran past its wall-time deadline and was interrupted
-    /// (ADR-0069's `cpu_limit`).
+    /// (the engine reports `cpu_limit`).
     #[error("the plugin ran past its time limit")]
     Deadline,
     /// The plugin asked to grow its memory or table past its cap, or its module starts
-    /// above it, and was stopped (ADR-0069's `memory_limit`).
+    /// above it, and was stopped (the engine reports `memory_limit`).
     #[error("the plugin reached its memory or table cap")]
     MemoryLimit(#[source] Source),
     /// The plugin trapped: a WASM trap, a host function it misused (a pointer outside its

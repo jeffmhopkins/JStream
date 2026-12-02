@@ -1,4 +1,4 @@
-//! A bus monitor's playback (ADR-0028, D22): what a monitor hears goes from the mixer
+//! A bus monitor's playback: what a monitor hears goes from the mixer
 //! thread to an output device's audio thread.
 //!
 //! The mixer thread hands each block it monitors ([`Mixer::monitor_block`]) to a

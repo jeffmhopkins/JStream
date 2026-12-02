@@ -208,7 +208,7 @@ impl LoudnessMeter {
             .fold((0, 0.0), |(c, e), (&bc, &be)| (c + bc, e + be))
     }
 
-    /// Restarts the integrated measure (the `audio.reset_loudness` action of ADR-0028).
+    /// Restarts the integrated measure (the `audio.reset_loudness` action).
     /// Momentary and short-term carry on.
     pub fn reset_integrated(&mut self) {
         self.bin_count.fill(0);

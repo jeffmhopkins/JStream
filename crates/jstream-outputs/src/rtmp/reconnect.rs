@@ -6,8 +6,6 @@
 //! waits for a reconnect. Packets sent meanwhile are dropped and counted, never queued
 //! (docs/RULES.md#R-RT-004). Once a new session is published it re-sends the cached
 //! `onMetaData` and sequence headers and resumes video at the next keyframe.
-//!
-//! Docs: crates/jstream-outputs/README.md#purpose
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
