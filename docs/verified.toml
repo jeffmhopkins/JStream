@@ -36,7 +36,7 @@ stamp = { hash = "b3:56a4a1a4596d8464", by = "agent:mac-browser", note = "The su
 stamp = { hash = "b3:dbacb2dd7907964d" }
 
 ["ARCH#crate-map"."file:apps/jstream-daemon/Cargo.toml#jstream-meta"]
-stamp = { hash = "b3:f15b80c6adc1b5ff", by = "agent:claude", note = "#1129: jstream-daemon still links core and server (now server's tls feature); layer and dependency rows unchanged" }
+stamp = { hash = "b3:a474b46836a06de0", by = "agent:fake-cast-receiver", note = "Crate map unchanged: jstream-daemon's new edges are dev-dependencies for tests/receiver's fake Cast device, outside the layer rules' runtime links" }
 
 ["ARCH#crate-map"."file:apps/jstream-desktop/Cargo.toml#jstream-meta"]
 stamp = { hash = "b3:667bdf2b24de0729", by = "agent:claude", note = "The apps row: jstream-desktop links jstream-browser with cef on Windows, macOS and Linux and no longer links jstream-sources (Cargo.toml drops it; host.rs uses jstream_browser::BrowserBackend). The helper is an executable on Linux and macOS (ADR-0095, ADR-0157). | kept from the merged side: jstream-desktop's package.metadata.jstream table is unchanged in this PR (only its macOS target dependencies and the cef feature comment changed); its crate-map row still holds. The ADR was renumbered 0156 to 0157 in this PR (number clash with #1521); every reference here says 0157." }
@@ -1290,7 +1290,7 @@ stamp = { hash = "b3:dbacb2dd7907964d" }
 stamp = { hash = "b3:5aafaf1567b2b8d5", by = "agent:perf-thread", note = "main.rs only gains mod bench; jstream-cli is still a remote client that does not link the engine" }
 
 ["ARCH#shape"."file:apps/jstream-daemon/Cargo.toml#jstream-meta"]
-stamp = { hash = "b3:f15b80c6adc1b5ff", by = "agent:claude", note = "#1129: daemon row adds --lan's TLS listener for paired devices (ADR-0104); the diagram and other hosts unchanged by this PR" }
+stamp = { hash = "b3:a474b46836a06de0", by = "agent:fake-cast-receiver", note = "Shape unchanged: jstream-daemon gains only test dev-dependencies (jstream-cast, rcgen, rustls, socket2), no runtime link" }
 
 ["ARCH#shape"."file:apps/jstream-daemon/src/main.rs"]
 stamp = { hash = "b3:d3288e3da350c32c", by = "agent:claude", note = "Re-read the shape diagram against main.rs's feature-gated heap module: the daemon still only wires the engine, nothing in the shape changes" }
@@ -2895,7 +2895,7 @@ stamp = { hash = "b3:3b6ea6964a57061b", by = "agent:claude", note = "Renumbered 
 stamp = { hash = "b3:c3fc9191ab5fcd08", by = "agent:source-resolution", note = "Re-read: the daemon wires backends and serves; core's snapshots gaining a scene's own size and collection v27 change nothing it does. | merge: Merged wave/alpha18 (#2009 save/revert, #2004 desktop logs); this PR changes nothing in the daemon | kept from the merged side: Edited Collection file and audit log: serve.rs calls with_recovery_folder(RECOVERY_DIR) before with_collection_file; checked ARCH persistence's new Unsaved changes bullet agrees. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason), which left serve.rs and ARCH persistence as this branch had them; renumbered protocol 0.218 to 0.220 and ADR-0298 to ADR-0299 per the alpha.18 registry. Re-read. | merge: Merged #2007 (protocol 0.219: SceneOptions' resolution, a nested scene drawn at its own pixels, ADR-0298), whose ARCH persistence change adds a scene's resolution to the file; the daemon's collection file text still holds. | kept from the merged side: Re-read: the daemon's design is unaffected; core's nested-layer sizing and collection v26 change nothing the daemon does." }
 
 ["CRATE-jstream-daemon#design"."file:apps/jstream-daemon/Cargo.toml"]
-stamp = { hash = "b3:62a703e2d4f46321", by = "agent:claude", note = "Added the heap-stats bullet (stats_alloc's counting allocator, the JSTREAM_HEAP_STATS file and its fields, realloc counted as allocated or freed) and stats_alloc to Dependencies, feature-only" }
+stamp = { hash = "b3:3d712a940a69d54a", by = "agent:fake-cast-receiver", note = "Design unchanged: Cargo.toml only gains dev-dependencies (jstream-cast, rcgen, rustls, socket2) for the fake Cast device in tests/receiver" }
 
 ["CRATE-jstream-daemon#design"."file:apps/jstream-daemon/build.rs"]
 stamp = { hash = "b3:921cf5fc80e14748", by = "agent:mac1-audio", note = "This PR's change to build.rs: a macOS-only block passing -Wl,-sectcreate,__TEXT,__info_plist,Info.plist to the binary with rerun-if-changed, plus a comment saying Purpose describes it. Design needn't: it covers the Windows Media Foundation delay-load, whose bullet (link-arg-bins scope, DLL list, delayimp.lib) still matches the file; Purpose's build-script bullet describes the embedding" }
@@ -2993,8 +2993,11 @@ stamp = { hash = "b3:5c2b51f837551c47", by = "agent:mac1-audio", note = "This PR
 ["CRATE-jstream-daemon#purpose"."file:apps/jstream-daemon/tests/receiver/binary.rs"]
 stamp = { hash = "b3:95ed28bd15e72c71", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
+["CRATE-jstream-daemon#purpose"."file:apps/jstream-daemon/tests/receiver/cast.rs"]
+stamp = { hash = "b3:485a02f6f61d7c19", by = "agent:fake-cast-receiver", note = "Purpose still holds: the change only adds tests/receiver/cast.rs (a fake Cast device) and three ignored cast tests; no host code changed" }
+
 ["CRATE-jstream-daemon#purpose"."file:apps/jstream-daemon/tests/receiver/main.rs"]
-stamp = { hash = "b3:22e4ddc884c264d6", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:8b6460152a5f924a", by = "agent:fake-cast-receiver", note = "Purpose still holds: the change only adds tests/receiver/cast.rs (a fake Cast device) and three ignored cast tests; no host code changed" }
 
 ["CRATE-jstream-daemon#purpose"."file:apps/jstream-daemon/tests/receiver/probe.rs"]
 stamp = { hash = "b3:b3fdeb6d5713702a", by = "agent:mac-e2e", note = "This PR's whole change to probe.rs: the receiver-up check gains a macOS netstat version; Purpose's tests list (tests/receiver on Linux and macOS) holds" }
@@ -3003,13 +3006,16 @@ stamp = { hash = "b3:b3fdeb6d5713702a", by = "agent:mac-e2e", note = "This PR's 
 stamp = { hash = "b3:32c9928094e5d21e", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["CRATE-jstream-daemon#receiver-e2e"."body"]
-stamp = { hash = "b3:855d21f7a9018dcf", by = "agent:mac1-vt", note = "macOS harness text: the engine composites on MetalGpu's device and VideoToolbox reads its encode targets with no copy, as the daemon does | merge: Merging #1767 left tests/receiver/main.rs as this PR has it, MetalGpu::new() as the macOS interop; the e2e steps described are unchanged and still hold | merge: The train merge (alpha13 folding in #1767) left tests/receiver/main.rs as this PR has it, MetalGpu::new() as the macOS interop; the e2e steps still hold | merge: Train merge brought #1765, which touches no daemon test; tests/receiver/main.rs still uses MetalGpu::new() on macOS and the e2e steps hold | kept from the merged side: the macOS harness takes MetalGpu like serve.rs; text now says the engine composites on that device and still reads the program back for the encoders" }
+stamp = { hash = "b3:3ce18e381a616162", by = "agent:fake-cast-receiver", note = "Added the fake Cast device (cast.rs) and its three tests: a healthy cast says starting/active once with no cast.devices_changed (#1943), a takeover fails saying someone else cast, a silent device fails about 15 s later; checked against cast.rs and main.rs" }
 
 ["CRATE-jstream-daemon#receiver-e2e"."file:apps/jstream-daemon/tests/receiver/binary.rs"]
 stamp = { hash = "b3:95ed28bd15e72c71", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
 
+["CRATE-jstream-daemon#receiver-e2e"."file:apps/jstream-daemon/tests/receiver/cast.rs"]
+stamp = { hash = "b3:485a02f6f61d7c19", by = "agent:fake-cast-receiver", note = "Added the fake Cast device (cast.rs) and its three tests: a healthy cast says starting/active once with no cast.devices_changed (#1943), a takeover fails saying someone else cast, a silent device fails about 15 s later; checked against cast.rs and main.rs" }
+
 ["CRATE-jstream-daemon#receiver-e2e"."file:apps/jstream-daemon/tests/receiver/main.rs"]
-stamp = { hash = "b3:22e4ddc884c264d6", by = "agent:recordings-thread", note = "re-read against the 0.201 change (optional recording_file and recordings_folder on output.status, recording_file on the active output.state_changed); nothing in this section describes those fields or the touched code paths, so it still holds" }
+stamp = { hash = "b3:8b6460152a5f924a", by = "agent:fake-cast-receiver", note = "Added the fake Cast device (cast.rs) and its three tests: a healthy cast says starting/active once with no cast.devices_changed (#1943), a takeover fails saying someone else cast, a silent device fails about 15 s later; checked against cast.rs and main.rs" }
 
 ["CRATE-jstream-daemon#receiver-e2e"."file:apps/jstream-daemon/tests/receiver/probe.rs"]
 stamp = { hash = "b3:b3fdeb6d5713702a", by = "agent:mac-e2e", note = "This PR's whole change to probe.rs: listening() reads /proc/net/tcp on Linux only, and on macOS parses netstat -an -p tcp for 127.0.0.1.<port> in LISTEN or ESTABLISHED; the section's 'runs on Linux and macOS' holds" }

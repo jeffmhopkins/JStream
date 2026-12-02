@@ -119,8 +119,8 @@ to the desktop app), and only an app may link both `jstream-core` and `jstream-s
 covers = ["apps/jstream-daemon/tests/receiver/**", "xtask/src/e2e_stream.rs"]
 -->
 
-`tests/receiver/` streams to a real RTMP server and records to MP4, and checks what
-arrives, so going live and recording are tested end to end without a YouTube account.
+`tests/receiver/` streams to a real RTMP server, records to MP4 and casts to a fake
+Cast device, and checks what arrives, so going live and recording are tested end to end without a YouTube account.
 `tests/e2e.rs` already drives the daemon's wiring, but on fake codecs and a
 hand-written sink, so nothing it sends can be decoded. Here the engine is the one
 `live.rs` builds, and only capture and the microphone are fakes. Their fake clock is
@@ -212,6 +212,23 @@ macOS it refuses the OpenH264 options. They check:
     first checks that `security` reads the list from that home, and stops if it
     doesn't. The item's output ID is one no real collection uses, and the test clears
     it at the end, pass or fail.
+
+- **A cast to a fake Cast device** (`cast.rs`). The fake stands in for a TV, so the
+  cast output is tested on every real part but the TV: it answers the engine's mDNS
+  query for `_googlecast._tcp.local` on port 5353 (shared with the system's own
+  responder, if any), takes the Cast v2 channel over TLS on a self-signed certificate,
+  plays the Default Media Receiver (`LAUNCH`, `LOAD`, `MEDIA_STATUS`, pings both
+  ways), and its player reads the playlist about once a second and fetches every
+  segment from the engine's media server, as the receiver app does. Like a TV, it
+  repeats its receiver and media status to every sender each second. The tests:
+  - A healthy cast is found by `cast.devices`, launches, loads the stream and plays,
+    and the device keeps fetching new segments with no failed fetch. Over 12 s of
+    play the output says `starting` and `active` once and nothing more, and no
+    `cast.devices_changed` goes out (#1943). `output.stop` stops the app on the
+    device.
+  - Someone else casting to the device fails the output, saying so.
+  - A device that goes silent, as one losing power does, fails the output with "the
+    device stopped answering" about 15 s later.
 
 They don't cover what needs hardware: VA-API, NVENC, QSV, AMF, Media Foundation,
 VideoToolbox's hardware encoders (the in-process tests ask for software, and CI's Mac runners have none), the virtual camera,
