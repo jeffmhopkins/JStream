@@ -319,3 +319,61 @@ fn morph_weights_that_dont_fit_are_refused() {
         Err(RigError::TooLarge { .. })
     ));
 }
+
+/// #2054: posing into kept buffers gives what a fresh pose gives, for every kind of
+/// channel and a clip out of range, and once they have grown to the rig a pose writes
+/// into the same palette without growing it again.
+#[test]
+fn a_pose_into_kept_buffers_is_a_fresh_pose_and_grows_nothing() {
+    let (s, c) = (0.5f32).sin_cos();
+    let turn = Channel {
+        node: 1,
+        ..channel(
+            Path::Rotation,
+            Interpolation::Linear,
+            &[0.0, 2.0],
+            &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, s, c],
+        )
+    };
+    let slide = channel(
+        Path::Translation,
+        Interpolation::CubicSpline,
+        &[0.0, 2.0],
+        &[
+            0.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 0.0,
+            0.0,
+        ],
+    );
+    let swell = Channel {
+        node: 1,
+        ..channel(
+            Path::Weights,
+            Interpolation::Linear,
+            &[0.0, 2.0],
+            &[0.0, 1.0, 1.0, 0.0],
+        )
+    };
+    let rig = Rig::with_morphs(
+        vec![
+            root(),
+            RigNode {
+                parent: Some(0),
+                rest: trs([0.0, 1.0, 0.0]),
+            },
+        ],
+        vec![slot(0), slot(1)],
+        vec![weights_on(1, &[0.0, 0.0])],
+        vec![clip(vec![turn, slide, swell]), clip(vec![])],
+    )
+    .unwrap();
+    let (mut posing, mut out) = (Posing::default(), Vec::new());
+    for (clip, seconds) in [(0, 0.5), (0, 1.5), (1, 0.0), (7, 1.0), (0, 3.0)] {
+        rig.pose_into(clip, seconds, &mut posing, &mut out);
+        assert_eq!(out, rig.pose(clip, seconds), "clip {clip} at {seconds}");
+    }
+    let at = out.as_ptr();
+    for seconds in [0.1, 0.7, 1.9] {
+        rig.pose_into(0, seconds, &mut posing, &mut out);
+        assert_eq!(out.as_ptr(), at);
+    }
+}

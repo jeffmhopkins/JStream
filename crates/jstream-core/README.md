@@ -2758,7 +2758,8 @@ A 3D scene's camera may move on its own
 ([ADR-0113](../../docs/adr/0113-camera-motion-and-follow-pointer.md)), and a 2D scene
 with a `follow_pointer` effect draws through the framing camera so it can
 ([ADR-0120](../../docs/adr/0120-follow-pointer-is-a-filter.md)): its pass, and a
-transition's ends, carry the family's `CameraMoves`, which `compose` applies to the
+transition's ends, carry the family's `CameraMoves` (worked out once a plan for each
+scene, and shared by every model and lit card drawn through its camera, #2054), which `compose` applies to the
 camera as it draws (a follow camera's springs in that compositor's `Chains`, stepped
 once per frame time, then the camera's motion, whose `midi` and `data` modifiers read
 the shot's bindings, ADR-0176), with the zoom steps from the live

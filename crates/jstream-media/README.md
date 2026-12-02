@@ -98,7 +98,8 @@ Contents:
   keys against their times, and the caps: 256 joints a skin, 4096 nodes, 4096 slots,
   16 Mi key values. `Rig::pose(clip, seconds)` works out the palette for a time (a
   rotation slerped, the short way), and `Rig::rest` the rest pose's, both in the scene's
-  axes: kept in glTF's y up, each slot turned by the flip on both sides. `rig::skin`
+  axes; `Rig::pose_into` is the same pose into buffers its caller keeps (a `rig::Posing`
+  and the palette), which allocates nothing once they have grown to the rig (#2054): kept in glTF's y up, each slot turned by the flip on both sides. `rig::skin`
   places one vertex as the GPU does. `Rig::with_morphs` adds `MorphWeights`, one set
   of morph weights a node, which a clip's `Path::Weights` channels move (one value a
   target each key, at most 64 targets a node and 16 Ki weights a rig): the palette holds

@@ -1449,6 +1449,18 @@ impl Shot {
 }
 
 impl Shot {
+    /// What moves the camera item `item` of scene `scene` is drawn through, when it is
+    /// boxed with one.
+    #[cfg(test)]
+    pub(crate) fn item_camera_moves(
+        &self,
+        scene: &SceneId,
+        item: &ItemId,
+    ) -> Option<&Arc<CameraMoves>> {
+        let owner = ChainOwner::Item(scene.clone(), item.clone());
+        self.boxes.get(&owner)?.camera.as_ref()?.moves.as_ref()
+    }
+
     /// Whether the shot draws on the engine's MIDI clock (ADR-0148).
     #[cfg(test)]
     pub(crate) fn follows_tempo(&self) -> bool {
@@ -2492,6 +2504,7 @@ fn plan_inner(
         fades: None,
         glide: None,
         appearing: None,
+        moves: Vec::new(),
     };
     let mut finished = running.is_some();
     let mut end_ms = None;
@@ -2870,6 +2883,7 @@ pub(crate) fn glide_fades(
         fades: None,
         glide: None,
         appearing: None,
+        moves: Vec::new(),
     };
     let (planned, _) = planner.transition(running, &mut shot);
     if end_time(running.start, planned.end_ms).is_none_or(|end| now >= end) {
@@ -2902,6 +2916,7 @@ fn on_screen_until_end(
         fades: None,
         glide: None,
         appearing: None,
+        moves: Vec::new(),
     };
     let (planned, pairs) = planner.transition(running, &mut shot);
     // Ended as [`plan_program`] finds it.
@@ -3069,6 +3084,10 @@ impl Look {
 /// What [`plan_program`] asks for each source it reaches; `None` shows nothing.
 pub(crate) type LookUp<'a> = dyn FnMut(&SourceId) -> Option<Look> + 'a;
 
+/// A scene, and whether it was planned quiet: what [`Planner::camera_moves`] keeps its
+/// answer by.
+type KeptMovesKey = (SceneId, bool);
+
 struct Planner<'a, 'f> {
     state: &'a State,
     look: &'f mut LookUp<'f>,
@@ -3090,6 +3109,10 @@ struct Planner<'a, 'f> {
     /// that draws it as it is runs (ADR-0237): each fades in the scene's own pass as
     /// its track would draw it.
     appearing: Option<(SceneId, ShowFades)>,
+    /// What moves each scene's camera ([`Self::camera_moves`]), by the scene and whether
+    /// it was planned [`Self::quiet`]: worked out once a plan, though every model and lit
+    /// card of the scene asks (#2054).
+    moves: Vec<(KeptMovesKey, Option<Arc<CameraMoves>>)>,
 }
 
 impl<'a> Planner<'a, '_> {
@@ -3213,6 +3236,16 @@ impl<'a> Planner<'a, '_> {
     /// (ADR-0113), `None` when it has neither. The followed item is the one the scene
     /// draws, at its effective geometry, and its capture the one the shot places for it.
     fn camera_moves(&mut self, id: &SceneId, out: &mut Shot) -> Option<Arc<CameraMoves>> {
+        let key = (id.clone(), self.quiet);
+        if let Some((_, moves)) = self.moves.iter().find(|(k, _)| *k == key) {
+            return moves.clone();
+        }
+        let moves = self.work_out_camera_moves(id, out);
+        self.moves.push((key, moves.clone()));
+        moves
+    }
+
+    fn work_out_camera_moves(&mut self, id: &SceneId, out: &mut Shot) -> Option<Arc<CameraMoves>> {
         let state = self.state;
         let (scene, _) = self.drawn(id)?;
         let family = scene.variant_of().unwrap_or(scene.id()).clone();

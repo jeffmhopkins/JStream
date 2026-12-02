@@ -15,6 +15,7 @@ pub(crate) use texture::ModelTextureKind;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use jstream_media::model::rig::{Mat4, Posing};
 use jstream_media::model::shapes::Shape;
 use jstream_media::model::{AlphaMode, Lighting, Material, Model, ObjectPose};
 use jstream_media::{FrameSize, MediaTime, Rounding, Timebase, VideoFrame};
@@ -470,6 +471,7 @@ impl SourceKind for ModelKind {
                     ignored.join(", ")
                 )
             }),
+            posing: Default::default(),
         }))
     }
 }
@@ -1013,6 +1015,9 @@ struct ModelSource {
     /// What of the file isn't drawn, for a person to read ([`Source::warning`]): made
     /// once, at the build, as `sync_sizes` asks for it often.
     warning: Option<String>,
+    /// What posing the rig works in, and the palette it last worked out, kept so a pose
+    /// allocates only when it changes the one shown (#2054).
+    posing: (Posing, Vec<Mat4>),
 }
 
 impl ModelSource {
@@ -1027,7 +1032,13 @@ impl ModelSource {
         };
         let duration = rig.clips().get(clip).map_or(0.0, |c| c.duration);
         let seconds = self.play.seconds(at, duration);
-        shown.pose = Some(rig.pose(clip, seconds).into());
+        let (posing, palette) = &mut self.posing;
+        rig.pose_into(clip, seconds, posing, palette);
+        // The same pose again keeps the one shown: no copy, and what is kept of its
+        // draws by its identity stays.
+        if shown.pose.as_deref() != Some(palette.as_slice()) {
+            shown.pose = Some(Arc::from(palette.as_slice()));
+        }
     }
 
     /// Whether the picture moves on from `at`: a clip playing, not yet held at its end.

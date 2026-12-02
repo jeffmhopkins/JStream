@@ -361,45 +361,58 @@ impl Rig {
 
     /// The palette at rest.
     pub fn rest(&self) -> Vec<Mat4> {
-        let locals: Vec<[f64; 16]> = self.nodes.iter().map(|n| rest_local(&n.rest)).collect();
-        let weights: Vec<f32> = self.morphs.iter().flat_map(|m| m.rest.clone()).collect();
-        self.palette(&locals, &weights)
+        let mut out = Vec::new();
+        self.rest_into(&mut Posing::default(), &mut out);
+        out
     }
 
     /// The palette for clip `clip` at `seconds` into it, which the caller has looped or
     /// held: a time before the first key takes the first, one after the last the last.
     /// A clip out of range poses the rest.
     pub fn pose(&self, clip: usize, seconds: f64) -> Vec<Mat4> {
+        let mut out = Vec::new();
+        self.pose_into(clip, seconds, &mut Posing::default(), &mut out);
+        out
+    }
+
+    /// [`Self::pose`] into `out`, working in `posing`: kept from one pose to the next,
+    /// the two allocate nothing once they have grown to the rig (#2054).
+    pub fn pose_into(&self, clip: usize, seconds: f64, posing: &mut Posing, out: &mut Vec<Mat4>) {
         let Some(clip) = self.clips.get(clip) else {
-            return self.rest();
+            return self.rest_into(posing, out);
         };
-        let mut trs: Vec<Option<Trs>> = self
-            .nodes
-            .iter()
-            .map(|n| match n.rest {
-                Rest::Matrix(_) => None,
-                Rest::Trs {
-                    translation,
-                    rotation,
-                    scale,
-                } => Some(Trs {
-                    translation,
-                    rotation,
-                    scale,
-                }),
-            })
-            .collect();
-        let mut weights: Vec<f32> = self.morphs.iter().flat_map(|m| m.rest.clone()).collect();
+        let Posing {
+            trs,
+            locals,
+            weights,
+            values,
+            ..
+        } = posing;
+        trs.clear();
+        trs.extend(self.nodes.iter().map(|n| match n.rest {
+            Rest::Matrix(_) => None,
+            Rest::Trs {
+                translation,
+                rotation,
+                scale,
+            } => Some(Trs {
+                translation,
+                rotation,
+                scale,
+            }),
+        }));
+        weights.clear();
+        weights.extend(self.morphs.iter().flat_map(|m| m.rest.iter().copied()));
         for c in &clip.channels {
             if c.path == Path::Weights {
                 // Checked at build: every weights channel's node has a set.
                 if let Some(set) = self.morphs.iter().position(|m| m.node == c.node) {
                     let (at, width) = (self.morph_at[set], self.morphs[set].rest.len());
-                    for (w, v) in weights[at..at + width]
-                        .iter_mut()
-                        .zip(sample(c, width, seconds))
-                    {
-                        *w = v as f32;
+                    values.clear();
+                    values.resize(width, 0.0);
+                    sample(c, seconds, values);
+                    for (w, v) in weights[at..at + width].iter_mut().zip(values.iter()) {
+                        *w = *v as f32;
                     }
                 }
                 continue;
@@ -407,55 +420,81 @@ impl Rig {
             let Some(Some(node)) = trs.get_mut(c.node) else {
                 continue;
             };
-            let value = sample(c, path_width(c.path), seconds);
+            let mut value = [0.0; 4];
+            sample(c, seconds, &mut value[..path_width(c.path)]);
             match c.path {
                 Path::Translation => node.translation = [value[0], value[1], value[2]],
-                Path::Rotation => node.rotation = unit([value[0], value[1], value[2], value[3]]),
+                Path::Rotation => node.rotation = unit(value),
                 Path::Scale => node.scale = [value[0], value[1], value[2]],
                 Path::Weights => {}
             }
         }
-        let locals: Vec<[f64; 16]> = self
-            .nodes
-            .iter()
-            .zip(&trs)
-            .map(|(n, t)| match t {
-                Some(t) => compose(t.translation, t.rotation, t.scale),
-                None => rest_local(&n.rest),
-            })
-            .collect();
-        self.palette(&locals, &weights)
+        locals.clear();
+        locals.extend(self.nodes.iter().zip(trs.iter()).map(|(n, t)| match t {
+            Some(t) => compose(t.translation, t.rotation, t.scale),
+            None => rest_local(&n.rest),
+        }));
+        self.palette(posing, out);
     }
 
-    fn palette(&self, locals: &[[f64; 16]], weights: &[f32]) -> Vec<Mat4> {
-        let mut worlds: Vec<[f64; 16]> = Vec::with_capacity(locals.len());
-        for (n, local) in self.nodes.iter().zip(locals) {
+    /// [`Self::rest`] into `out`, working in `posing`.
+    fn rest_into(&self, posing: &mut Posing, out: &mut Vec<Mat4>) {
+        posing.locals.clear();
+        posing
+            .locals
+            .extend(self.nodes.iter().map(|n| rest_local(&n.rest)));
+        posing.weights.clear();
+        posing
+            .weights
+            .extend(self.morphs.iter().flat_map(|m| m.rest.iter().copied()));
+        self.palette(posing, out);
+    }
+
+    /// The palette of `posing`'s node locals and morph weights, into `out`.
+    fn palette(&self, posing: &mut Posing, out: &mut Vec<Mat4>) {
+        let Posing {
+            locals,
+            worlds,
+            weights,
+            ..
+        } = posing;
+        worlds.clear();
+        for (n, local) in self.nodes.iter().zip(locals.iter()) {
             let world = match n.parent {
                 Some(parent) => multiply(&worlds[parent], local),
                 None => *local,
             };
             worlds.push(world);
         }
-        let mut out: Vec<Mat4> = self
-            .slots
-            .iter()
-            .map(|s| {
-                let m = multiply(&worlds[s.node], &s.inverse_bind);
-                // y up to y down on both sides: negate row 1 and column 1.
-                std::array::from_fn(|i| {
-                    let (c, r) = (i / 4, i % 4);
-                    let sign = if (c == 1) != (r == 1) { -1.0 } else { 1.0 };
-                    (m[i] * sign) as f32
-                })
+        out.clear();
+        out.extend(self.slots.iter().map(|s| {
+            let m = multiply(&worlds[s.node], &s.inverse_bind);
+            // y up to y down on both sides: negate row 1 and column 1.
+            std::array::from_fn(|i| {
+                let (c, r) = (i / 4, i % 4);
+                let sign = if (c == 1) != (r == 1) { -1.0 } else { 1.0 };
+                (m[i] * sign) as f32
             })
-            .collect();
+        }));
         for chunk in weights.chunks(16) {
             let mut m = [0.0f32; 16];
             m[..chunk.len()].copy_from_slice(chunk);
             out.push(m);
         }
-        out
     }
+}
+
+/// What [`Rig::pose_into`] works in: each node's transform and matrices, and the morph
+/// weights, kept by whoever poses a rig frame after frame so a pose allocates nothing
+/// once they have grown to it (#2054).
+#[derive(Clone, Debug, Default)]
+pub struct Posing {
+    trs: Vec<Option<Trs>>,
+    locals: Vec<[f64; 16]>,
+    worlds: Vec<[f64; 16]>,
+    weights: Vec<f32>,
+    /// One weights channel's values.
+    values: Vec<f64>,
 }
 
 /// The weight at float `index` of `palette` (ADR-0278), as [`Rig::weight_base`] counts
@@ -494,7 +533,7 @@ pub fn skin(palette: &[Mat4], joints: [u16; 4], weights: [f32; 4], p: [f32; 3]) 
     out
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Trs {
     translation: [f64; 3],
     rotation: [f64; 4],
@@ -562,28 +601,33 @@ fn unit(q: [f64; 4]) -> [f64; 4] {
     q.map(|c| c / length)
 }
 
-/// A channel's value at `t` seconds, as `f64`s, `width` of them a key.
-fn sample(c: &Channel, width: usize, t: f64) -> Vec<f64> {
+/// A channel's value at `t` seconds, as `f64`s, into `out`: as many as a key holds.
+fn sample(c: &Channel, t: f64, out: &mut [f64]) {
+    let width = out.len();
     let cubic = c.interpolation == Interpolation::CubicSpline;
-    // The value of key `k`: the middle of its three parts for a cubic spline.
-    let value = |k: usize| -> Vec<f64> {
+    // Float `i` of part `p` of key `k`; a cubic spline's key holds three parts, else one.
+    let part = |k: usize, p: usize, i: usize| -> f64 {
         let at = if cubic {
-            k * 3 * width + width
+            k * 3 * width + p * width
         } else {
             k * width
         };
-        c.values[at..at + width]
-            .iter()
-            .map(|&v| f64::from(v))
-            .collect()
+        f64::from(c.values[at + i])
+    };
+    // Float `i` of key `k`'s value: the middle of its three parts for a cubic spline.
+    let value = |k: usize, i: usize| part(k, usize::from(cubic), i);
+    let held = |k: usize, out: &mut [f64]| {
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = value(k, i);
+        }
     };
     let last = c.times.len() - 1;
     let first_time = f64::from(c.times[0]);
     if t <= first_time || last == 0 {
-        return value(0);
+        return held(0, out);
     }
     if t >= f64::from(c.times[last]) {
-        return value(last);
+        return held(last, out);
     }
     // The key at or before `t`: the last whose time isn't past it.
     let k = c
@@ -594,60 +638,58 @@ fn sample(c: &Channel, width: usize, t: f64) -> Vec<f64> {
     let (t0, t1) = (f64::from(c.times[k]), f64::from(c.times[k + 1]));
     let span = t1 - t0;
     let s = if span > 0.0 { (t - t0) / span } else { 0.0 };
+    let rotation = c.path == Path::Rotation && width == 4;
     match c.interpolation {
-        Interpolation::Step => value(k),
+        Interpolation::Step => held(k, out),
+        Interpolation::Linear if rotation => {
+            let q = slerp(
+                std::array::from_fn(|i| value(k, i)),
+                std::array::from_fn(|i| value(k + 1, i)),
+                s,
+            );
+            out.copy_from_slice(&q);
+        }
         Interpolation::Linear => {
-            let (a, b) = (value(k), value(k + 1));
-            if c.path == Path::Rotation {
-                slerp(&a, &b, s)
-            } else {
-                a.iter().zip(&b).map(|(a, b)| a + (b - a) * s).collect()
+            for (i, o) in out.iter_mut().enumerate() {
+                let (a, b) = (value(k, i), value(k + 1, i));
+                *o = a + (b - a) * s;
             }
         }
         Interpolation::CubicSpline => {
-            let part = |k: usize, p: usize| -> Vec<f64> {
-                let at = k * 3 * width + p * width;
-                c.values[at..at + width]
-                    .iter()
-                    .map(|&v| f64::from(v))
-                    .collect()
-            };
-            let (v0, out0) = (part(k, 1), part(k, 2));
-            let (in1, v1) = (part(k + 1, 0), part(k + 1, 1));
             let (s2, s3) = (s * s, s * s * s);
             let h00 = 2.0 * s3 - 3.0 * s2 + 1.0;
             let h10 = s3 - 2.0 * s2 + s;
             let h01 = -2.0 * s3 + 3.0 * s2;
             let h11 = s3 - s2;
-            let out: Vec<f64> = (0..width)
-                .map(|i| h00 * v0[i] + h10 * span * out0[i] + h01 * v1[i] + h11 * span * in1[i])
-                .collect();
-            if c.path == Path::Rotation {
-                unit([out[0], out[1], out[2], out[3]]).to_vec()
-            } else {
-                out
+            for (i, o) in out.iter_mut().enumerate() {
+                let (v0, out0) = (part(k, 1, i), part(k, 2, i));
+                let (in1, v1) = (part(k + 1, 0, i), part(k + 1, 1, i));
+                *o = h00 * v0 + h10 * span * out0 + h01 * v1 + h11 * span * in1;
+            }
+            if rotation {
+                let q = unit([out[0], out[1], out[2], out[3]]);
+                out.copy_from_slice(&q);
             }
         }
     }
 }
 
 /// Spherical interpolation between two unit quaternions, the short way round.
-fn slerp(a: &[f64], b: &[f64], s: f64) -> Vec<f64> {
-    let a = unit([a[0], a[1], a[2], a[3]]);
-    let mut b = unit([b[0], b[1], b[2], b[3]]);
+fn slerp(a: [f64; 4], b: [f64; 4], s: f64) -> [f64; 4] {
+    let a = unit(a);
+    let mut b = unit(b);
     let mut dot: f64 = (0..4).map(|i| a[i] * b[i]).sum();
     if dot < 0.0 {
         b = b.map(|c| -c);
         dot = -dot;
     }
     if dot > 0.9995 {
-        let mixed: [f64; 4] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s);
-        return unit(mixed).to_vec();
+        return unit(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s));
     }
     let theta = dot.clamp(-1.0, 1.0).acos();
     let sin = theta.sin();
     let (wa, wb) = (((1.0 - s) * theta).sin() / sin, (s * theta).sin() / sin);
-    (0..4).map(|i| a[i] * wa + b[i] * wb).collect()
+    std::array::from_fn(|i| a[i] * wa + b[i] * wb)
 }
 
 #[cfg(test)]

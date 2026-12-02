@@ -555,7 +555,9 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   and on. A playing clip poses the model at `t × animation_speed` seconds of the media
   clock since the source started, looped over the clip or held at its end, so every
   machine shows the same pose at the same time and a restart starts it again;
-  `ShownModel::pose` is that palette, the rest pose's while no clip plays, and
+  `ShownModel::pose` is that palette, the rest pose's while no clip plays, worked out in
+  buffers the source keeps (`rig::Posing`) and copied out only when it differs from the
+  one shown, so a held clip keeps the same palette (#2054), and
   `next_change` asks for the next program frame while it moves. `Source::describe` (a
   no-op by default) lets a running source add to its kind's descriptor; a model's adds
   its file's animation names to `animation`'s description, which `kind.describe` with

@@ -424,6 +424,11 @@ fn an_animation_plays_on_the_media_clock_loops_or_holds_and_a_wrong_name_is_refu
     assert!((slid(&mut source, 500) - 2.0).abs() < 1e-5);
     assert!((slid(&mut source, 5000) - 4.0).abs() < 1e-5);
     assert_eq!(source.next_change(ms(5000)), None);
+    // Held, the same pose again is the one shown, not a copy of it (#2054).
+    let held = source.model().expect("a model").pose.expect("posed");
+    source.frame(ms(6000)).expect("a frame");
+    let again = source.model().expect("a model").pose.expect("posed");
+    assert!(std::sync::Arc::ptr_eq(&held, &again));
     // No animation stands it at rest.
     let mut still = create(json!({ "file": file("set/slide.gltf") }), &ctx).expect("loads");
     still.frame(ms(1000)).expect("a frame");
