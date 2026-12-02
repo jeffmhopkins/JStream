@@ -4233,7 +4233,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture",
-        "description": "A source whose picture, live and after its own filters, replaces the base-colour texture: a webcam, a browser page, a shader, a scene. Not another model, whose picture is drawn only where an item places it. Missing or not yet drawing, it reads transparent. Texture 2 to 16 put more pictures on other parts of the same model.",
+        "description": "A source whose picture, live and after its own filters, replaces the base-colour texture (or, by Texture map, the emissive or normal map): a webcam, a browser page, a shader, a scene. Not another model, whose picture is drawn only where an item places it. Missing or not yet drawing, it reads transparent. Texture 2 to 16 put more pictures on other parts, or other maps, of the same model.",
         "group": "Textures",
         "live": true
       },
@@ -4260,12 +4260,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_2",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 2",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 2 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 2 map names), as Texture does, on the part Texture 2 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4292,12 +4315,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_2",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 2 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_3",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 3",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 3 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 3 map names), as Texture does, on the part Texture 3 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4324,12 +4370,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_3",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 3 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_4",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 4",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 4 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 4 map names), as Texture does, on the part Texture 4 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4356,12 +4425,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_4",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 4 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_5",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 5",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 5 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 5 map names), as Texture does, on the part Texture 5 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4388,12 +4480,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_5",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 5 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_6",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 6",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 6 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 6 map names), as Texture does, on the part Texture 6 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4420,12 +4535,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_6",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 6 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_7",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 7",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 7 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 7 map names), as Texture does, on the part Texture 7 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4452,12 +4590,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_7",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 7 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_8",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 8",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 8 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 8 map names), as Texture does, on the part Texture 8 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4484,12 +4645,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_8",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 8 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_9",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 9",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 9 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 9 map names), as Texture does, on the part Texture 9 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4516,12 +4700,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_9",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 9 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_10",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 10",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 10 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 10 map names), as Texture does, on the part Texture 10 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4548,12 +4755,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_10",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 10 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_11",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 11",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 11 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 11 map names), as Texture does, on the part Texture 11 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4580,12 +4810,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_11",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 11 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_12",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 12",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 12 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 12 map names), as Texture does, on the part Texture 12 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4612,12 +4865,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_12",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 12 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_13",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 13",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 13 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 13 map names), as Texture does, on the part Texture 13 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4644,12 +4920,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_13",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 13 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_14",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 14",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 14 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 14 map names), as Texture does, on the part Texture 14 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4676,12 +4975,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_14",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 14 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_15",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 15",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 15 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 15 map names), as Texture does, on the part Texture 15 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4708,12 +5030,35 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "texture_map_15",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 15 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
+        "group": "Textures",
+        "live": true
+      },
+      {
         "id": "texture_16",
         "type": "source",
         "media": "video",
         "default": null,
         "label": "Texture 16",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 16 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 16 map names), as Texture does, on the part Texture 16 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4736,6 +5081,29 @@ source: crates/jstream-core/src/kinds.rs
         "default": "",
         "label": "Texture 16 region",
         "description": "The part of what the texture is on that the whole picture covers, for a file whose screens share one texture's coordinates: `x y width height`, each from 0 to 1 of those coordinates (`0.5 0 0.5 0.5` is their top right quarter). Empty covers all of them.",
+        "group": "Textures",
+        "live": true
+      },
+      {
+        "id": "texture_map_16",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Texture 16 map",
+        "description": "Which of the parts' maps the picture takes the place of: the base colour, the emissive map (it glows, at full strength where the material doesn't glow) or the normal map (read as a normal map's image holds it).",
         "group": "Textures",
         "live": true
       },
@@ -4870,7 +5238,29 @@ source: crates/jstream-core/src/kinds.rs
         "max_len": 256,
         "default": "",
         "label": "Material",
-        "description": "The material whose base-colour texture it shows, by its name in the file. Empty shows the first material's that has one.",
+        "description": "The material whose texture it shows, by its name in the file. Empty shows the first material's that has one.",
+        "live": false
+      },
+      {
+        "id": "map",
+        "type": "enum",
+        "options": [
+          {
+            "value": "base_color",
+            "label": "Base colour"
+          },
+          {
+            "value": "emissive",
+            "label": "Emissive"
+          },
+          {
+            "value": "normal",
+            "label": "Normal map"
+          }
+        ],
+        "default": "base_color",
+        "label": "Map",
+        "description": "Which of the material's textures it shows: its base colour, its emissive map or its normal map, each as the file holds it.",
         "live": false
       }
     ]

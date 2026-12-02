@@ -47,8 +47,9 @@ and calls this crate.
   [ADR-0177](../../docs/adr/0177-models-upload-off-the-render-thread.md)), and `Compositor::draw_model` draws one placement of it (`ModelDraw`: the
   item's geometry, the scene's camera, the lighting, and for a scene-lit model the
   scene's lights, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md),
-  and their shadow maps, ADR-0151, maybe another source's picture as its texture and
-  one it reflects, `LiveTexture` and `reflection`, ADR-0107 decision 5, and how this
+  and their shadow maps, ADR-0151, maybe another source's picture as its texture (or
+  emissive or normal map, ADR-0309) and one it reflects, `LiveTexture` and `reflection`,
+  ADR-0107 decision 5, and how this
   placement changes its materials, `ModelDraw::materials`)
   into a canvas-sized layer with its own depth test, blurred by its own depth when the
   camera has a depth of field ([ADR-0165](../../docs/adr/0165-depth-of-field-on-models.md)).
@@ -1426,13 +1427,21 @@ level, so lettering and lit strips stay as sharp. A fragment's light is held to
 layer, its resolve and what blends over it stay finite.
 
 **Live textures and reflections** (ADR-0107 decision 5). Each of `ModelDraw::textures`
-replaces the base-colour texture of the parts it is on with another image
+replaces a map of the parts it is on with another image
 ([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)):
-a part (a primitive) takes the first whose `on` is its material's glTF name or its node's
-or mesh's (`Primitive::names`), else the first with no `on` (`slot_of`), read over its
-`region` of the part's first texture coordinates, whatever set and transform the file's
-own texture had (the material uniform's sixth `vec4`,
-`live_values`, `a_live_texture_spans_its_region`). `draw_model` samples each through a mip chain of the whole
+the base colour's, or by its `map` (`TextureMap`) the emissive map's or the normal
+map's ([ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md)).
+For each map a part (a primitive) takes the first of that map's textures whose `on` is
+its material's glTF name or its node's or mesh's (`Primitive::names`), else the first
+with no `on` (`taken`, one slot a map), each read over its `region` of the part's first
+texture coordinates, whatever set and transform the file's own texture had (for the base
+colour the material uniform's sixth `vec4`; for the other two their own coordinate rows,
+`live_values`, `a_live_texture_spans_its_region`). A live emissive map glows at full
+strength where the material's emissive factor is zero
+(`golden_model_a_live_emissive_map_glows`); a live normal map is marked (`card.z`) and
+read back to a normal map image's values, unpremultiplied and encoded to sRGB again
+(`live_normal`), with normal mapping on at full scale where the material has none
+(`golden_model_a_live_normal_map_shapes_the_light`). `draw_model` samples each through a mip chain of the whole
 image (`Region::whole`, kept on the image like a 3D item's and rebuilt only when the
 image changed), bound with the material's own base-colour sampler. Each of a material's
 five textures is read through a sampler of its `TextureRef`'s wrap modes (repeat, clamp
@@ -1444,7 +1453,7 @@ and emissive maps at bindings 7 to 10
 ([ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md)), and the
 material's uniform marks it a premultiplied linear picture (`card.y`), which the shader
 divides by its alpha before multiplying. The material bind groups that carry it are
-(`LiveSet`, one per material and slot some part takes) are kept on the `GpuModel` while
+(`LiveSet`, one per material and set of slots some part takes) are kept on the `GpuModel` while
 the chains' textures and what each is on stay the same, so a steady frame makes none. A texture with no image binds a transparent 1x1. A
 `reflection` image takes the environment's slot (`reflection_values`: no gradient,
 intensity 1, the camera's axes, or the viewing frame's in a 2D scene), so it is read as a
@@ -1482,7 +1491,7 @@ one that sets winning (ADR-0171 decision 5), and set the glow's strength
 [ADR-0260](../../docs/adr/0260-a-replace-sets-a-models-glow-strength.md)) the same way. The draw writes each changed material's uniform before it
 encodes, and a later draw that doesn't change it restores it, so another placement of
 the same model draws it as it is. A material with a live texture binds a uniform of its
-own for each slot, which is driven the same way
+own for each set of slots its parts take, which is driven the same way
 (`golden_model_a_draw_drives_its_materials_by_name_and_only_for_itself`).
 
 **Shadows** ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md) decision

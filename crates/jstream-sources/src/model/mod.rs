@@ -20,7 +20,7 @@ use jstream_media::model::{AlphaMode, Lighting, Material, Model, ObjectPose};
 use jstream_media::{FrameSize, MediaTime, Rounding, Timebase, VideoFrame};
 use jstream_protocol::{
     AssetRoot, EnumOption, KindDescriptor, Media, ParamDescriptor, ParamType, Reference, Settings,
-    SourceId, not_a_reference,
+    SourceId, TextureMap, not_a_reference,
 };
 use serde_json::{Value, json};
 
@@ -136,10 +136,11 @@ impl ModelKind {
                         Value::Null,
                     ),
                     "A source whose picture, live and after its own filters, replaces the \
-                     base-colour texture: a webcam, a browser page, a shader, a scene. \
-                     Not another model, whose picture is drawn only where an item places \
-                     it. Missing or not yet drawing, it reads transparent. Texture 2 to \
-                     16 put more pictures on other parts of the same model.",
+                     base-colour texture (or, by Texture map, the emissive or normal map): \
+                     a webcam, a browser page, a shader, a scene. Not another model, whose \
+                     picture is drawn only where an item places it. Missing or not yet \
+                     drawing, it reads transparent. Texture 2 to 16 put more pictures on \
+                     other parts, or other maps, of the same model.",
                 )),
                 live(described(
                     param(
@@ -280,20 +281,55 @@ impl ModelKind {
     }
 }
 
-/// The ids of texture slot `n` (from 1), of what it is on and of its region: slot 1 is
-/// `texture`, `texture_material` and `texture_region` (ADR-0250).
-fn slot_ids(n: usize) -> (String, String, String) {
+/// The ids of texture slot `n` (from 1), of what it is on, of its region and of the map
+/// it takes the place of: slot 1 is `texture`, `texture_material`, `texture_region`
+/// (ADR-0250) and `texture_map` (ADR-0309).
+fn slot_ids(n: usize) -> (String, String, String, String) {
     match n {
         1 => (
             "texture".into(),
             "texture_material".into(),
             "texture_region".into(),
+            "texture_map".into(),
         ),
         n => (
             format!("texture_{n}"),
             format!("texture_material_{n}"),
             format!("texture_region_{n}"),
+            format!("texture_map_{n}"),
         ),
+    }
+}
+
+/// The map parameter of texture slot `n`, labelled `label` (ADR-0309).
+fn map_param(id: &str, label: &str) -> ParamDescriptor {
+    ParamDescriptor {
+        description: Some(
+            "Which of the parts' maps the picture takes the place of: the base colour, \
+             the emissive map (it glows, at full strength where the material doesn't \
+             glow) or the normal map (read as a normal map's image holds it)."
+                .into(),
+        ),
+        live: true,
+        group: Some("Textures".to_owned()),
+        ..param(
+            id,
+            label,
+            ParamType::Enum {
+                options: [
+                    ("base_color", "Base colour"),
+                    ("emissive", "Emissive"),
+                    ("normal", "Normal map"),
+                ]
+                .into_iter()
+                .map(|(value, label)| EnumOption {
+                    value: value.into(),
+                    label: label.into(),
+                })
+                .collect(),
+            },
+            json!("base_color"),
+        )
     }
 }
 
@@ -354,11 +390,11 @@ fn with_texture_slots(mut params: Vec<ParamDescriptor>) -> Vec<ParamDescriptor> 
     };
     let mut slots = Vec::new();
     for n in 2..=MAX_LIVE_TEXTURES {
-        let (texture, on, region) = slot_ids(n);
+        let (texture, on, region, map) = slot_ids(n);
         slots.push(ParamDescriptor {
             description: Some(format!(
-                "Another source whose picture replaces a base-colour texture, as Texture \
-                 does, on the part Texture {n} on names."
+                "Another source whose picture replaces a base-colour texture (or the map \
+                 Texture {n} map names), as Texture does, on the part Texture {n} on names."
             )),
             live: true,
             group: group(),
@@ -390,11 +426,13 @@ fn with_texture_slots(mut params: Vec<ParamDescriptor>) -> Vec<ParamDescriptor> 
             )
         });
         slots.push(region_param(&region, &format!("Texture {n} region")));
+        slots.push(map_param(&map, &format!("Texture {n} map")));
     }
     params[first].group = group();
     if let Some(on) = params.get_mut(first + 1) {
         on.group = group();
     }
+    slots.insert(0, map_param("texture_map", "Texture map"));
     slots.insert(0, region_param("texture_region", "Texture region"));
     params.splice(first + 2..first + 2, slots);
     params
@@ -549,7 +587,14 @@ impl Look {
         // Settings saved before a slot existed have none.
         let mut textures = Vec::new();
         for n in 1..=MAX_LIVE_TEXTURES {
-            let (texture, on, region) = slot_ids(n);
+            let (texture, on, region, map) = slot_ids(n);
+            let map = match settings.get(&map) {
+                None => TextureMap::BaseColor,
+                Some(value) => value
+                    .as_str()
+                    .and_then(TextureMap::parse)
+                    .ok_or_else(|| bad(&map, "must be base_color, emissive or normal"))?,
+            };
             let region = match settings.get(&region) {
                 None => None,
                 Some(value) => value.as_str().and_then(parse_region).ok_or_else(|| {
@@ -569,7 +614,12 @@ impl Look {
                 }
             };
             if let Some(source) = named_source(settings, &texture)? {
-                textures.push(ShownTexture { source, on, region });
+                textures.push(ShownTexture {
+                    source,
+                    on,
+                    region,
+                    map,
+                });
             }
         }
         // The colour setting is sRGB; a material's base colour is linear.
@@ -789,18 +839,19 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
         return Ok((None, Vec::new()));
     };
     let side = texture_side(settings)?;
-    let (model, ignored) = load_file(root, &path, side, ctx)?;
+    let (model, ignored, _) = load_file(root, &path, side, ctx)?;
     Ok((Some(Base::File(model)), ignored))
 }
 
 /// Reads and builds the glTF file at `path` under `root`, its textures at most `side`
-/// texels a side, with what of it isn't drawn: blocks on I/O, decoding and checking.
+/// texels a side, with what of it isn't drawn and how many times a texture was halved
+/// to fit the model's memory limit: blocks on I/O, decoding and checking.
 fn load_file(
     root: AssetRoot,
     path: &str,
     side: u32,
     ctx: &Context,
-) -> Result<(Model, Vec<String>), SourceError> {
+) -> Result<(Model, Vec<String>, u32), SourceError> {
     let path = path.to_owned();
     // A model file may be as large as the memory a model may take, when that is more
     // than any other asset's.
@@ -857,11 +908,12 @@ fn load_file(
             "the model's largest textures were halved to fit its memory limit"
         );
     }
+    let halvings = ignored.1;
     let ignored: Vec<String> = ignored.0.into_iter().collect();
     if !ignored.is_empty() {
         tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
     }
-    Ok((model, ignored))
+    Ok((model, ignored, halvings))
 }
 
 /// The files a `.gltf` names, read beside it under the same asset root.

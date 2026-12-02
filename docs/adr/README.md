@@ -309,6 +309,7 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0306](0306-a-scene-can-have-a-size-of-its-own.md) | A scene can have a size of its own | accepted | agent |  |
 | [ADR-0307](0307-a-shader-source-can-draw-a-3d-scenes-sky.md) | A shader source can draw a 3D scene's sky, as the panorama an environment light reads | accepted | agent |  |
 | [ADR-0308](0308-a-3d-scenes-environment-can-lay-a-ground.md) | A 3D scene's environment light can lay a procedural ground under it | accepted | agent |  |
+| [ADR-0309](0309-a-models-emissive-and-normal-maps-are-layers-too.md) | A model's emissive and normal maps are layers too | accepted | agent |  |
 | [ADR-0310](0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md) | A floor's mirror is drawn single-sampled, at half size when blurred, and only when the floor is in view | accepted | agent |  |
 | [ADR-0311](0311-3d-render-target-formats.md) | 3D render target formats: a smaller surface buffer and a packed opaque sky | accepted | agent |  |
 | [ADR-0312](0312-a-glossy-ground-mirrors-the-scene.md) | A glossy ground mirrors the scene's items | accepted | agent |  |

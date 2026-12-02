@@ -534,7 +534,8 @@ fn a_page_that_does_not_load_reports_why_until_it_loads() {
 }
 
 /// Protocol 0.222 (ADR-0300 decision 2): a model lists its named materials that have a
-/// base-colour texture, with the texture's size, and leaves out the rest.
+/// base-colour texture, with the texture's size, and leaves out the rest; since 0.224
+/// (ADR-0309) their emissive and normal maps too, after the base colour's.
 #[test]
 fn a_model_lists_its_named_materials_textures() {
     use jstream_media::model::{
@@ -555,16 +556,19 @@ fn a_model_lists_its_named_materials_textures() {
         base_color_texture: texture.map(TextureRef::new),
         ..Material::default()
     };
+    let glowing = Material {
+        normal_texture: Some(TextureRef::new(1)),
+        emissive_texture: Some(TextureRef::new(1)),
+        ..material("screen", Some(0))
+    };
     let texture =
         ModelTexture::new(4, 2, vec![255; 4 * 2 * 4], TextureColor::Srgb).expect("texture");
+    let maps =
+        ModelTexture::new(2, 2, vec![128; 2 * 2 * 4], TextureColor::Linear).expect("texture");
     let model = Model::new(
         (0..3).map(triangle).collect(),
-        vec![
-            material("plain", None),
-            material("screen", Some(0)),
-            material("", Some(0)),
-        ],
-        vec![texture],
+        vec![material("plain", None), glowing, material("", Some(0))],
+        vec![texture, maps],
     )
     .expect("model");
     let shown = jstream_sources::ShownModel {
@@ -579,15 +583,18 @@ fn a_model_lists_its_named_materials_textures() {
     };
     let known = crate::snapshot::model_objects(&shown);
     let listed = crate::engine::model_textures(&known);
+    let listing = |map, width, height| jstream_protocol::MaterialTexture {
+        material: "screen".into(),
+        map,
+        size: jstream_protocol::PixelSize { width, height },
+    };
     assert_eq!(
         listed,
-        [jstream_protocol::MaterialTexture {
-            material: "screen".into(),
-            size: jstream_protocol::PixelSize {
-                width: 4,
-                height: 2,
-            },
-        }]
+        [
+            listing(jstream_protocol::TextureMap::BaseColor, 4, 2),
+            listing(jstream_protocol::TextureMap::Emissive, 2, 2),
+            listing(jstream_protocol::TextureMap::Normal, 2, 2),
+        ]
     );
     assert!(
         crate::engine::model_objects(&known).is_empty(),

@@ -12,7 +12,7 @@ use jstream_protocol::{Canvas, Finite32, FitMode, ItemGeometry, SceneCamera, Siz
 use super::{LightKind, Lighting, MAX_SCENE_LIGHTS, ModelDraw, SceneLight, SharedModel};
 use crate::compositor::IDLE_TICKS;
 use crate::tests::open;
-use crate::{Color, Compositor, Crop, Item, Placement, Scene, Snapshot};
+use crate::{Color, Compositor, Crop, Image, Item, Placement, Scene, Snapshot};
 
 const WIDTH: u32 = 160;
 const HEIGHT: u32 = 100;
@@ -3606,6 +3606,155 @@ fn textured_plane_driven(
     render(compositor, &items)
 }
 
+/// A plane of `material` drawn with `lighting` and live textures `textures`.
+fn material_plane(
+    compositor: &mut Compositor,
+    material: Material,
+    lighting: Lighting,
+    textures: &[super::LiveTexture<'_>],
+) -> Snapshot {
+    let plane = Shape::Plane.model(material).expect("the plane builds");
+    let uploaded = compositor.upload_model(&plane).expect("the model uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let geometry = boxed(80.0, 50.0, 80.0);
+    compositor
+        .draw_model(
+            &ModelDraw {
+                model: &uploaded,
+                geometry,
+                camera: None,
+                lighting,
+                lights: None,
+                shadows: &[],
+                environment: None,
+                floor: None,
+                textures,
+                materials: &[],
+                reflection: None,
+                probe: None,
+            },
+            &layer,
+        )
+        .expect("the model draws");
+    let items = [crate::tests::item(
+        &layer,
+        Placement::Layer(geometry),
+        Crop::NONE,
+        1.0,
+    )];
+    render(compositor, &items)
+}
+
+/// An 8 × 8 picture of `top` over its top half and `bottom` under it.
+fn halves(compositor: &mut Compositor, top: [u8; 4], bottom: [u8; 4]) -> Image {
+    let rgba: Vec<u8> = (0..8)
+        .flat_map(|y| (0..8).flat_map(move |_| if y < 4 { top } else { bottom }))
+        .collect();
+    compositor
+        .upload_rgba8(8, 8, &rgba)
+        .expect("the picture uploads")
+}
+
+/// ADR-0309: a live texture in place of the emissive map glows from the part, at full
+/// strength on a material that doesn't glow, over a black base colour; and leaves the
+/// base colour as it was.
+#[test]
+fn golden_model_a_live_emissive_map_glows() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let picture = halves(compositor, [255, 0, 0, 255], [0, 0, 255, 255]);
+    let black = Material {
+        base_color: [0.0, 0.0, 0.0, 1.0],
+        unlit: true,
+        ..Material::default()
+    };
+    let live = |map| super::LiveTexture {
+        image: Some(&picture),
+        on: None,
+        region: None,
+        map,
+    };
+    let glowing = material_plane(
+        compositor,
+        black.clone(),
+        Lighting::Unlit,
+        &[live(super::TextureMap::Emissive)],
+    );
+    assert_near(rgb(&glowing, 80, 30), [255, 0, 0], (80, 30));
+    assert_near(rgb(&glowing, 80, 70), [0, 0, 255], (80, 70));
+    let plain = material_plane(compositor, black, Lighting::Unlit, &[]);
+    assert_near(rgb(&plain, 80, 30), [0, 0, 0], (80, 30));
+}
+
+/// ADR-0309: a live texture in place of the normal map is read as a normal map's image
+/// holds it: a flat one (128, 128, 255) lights the part as no normal map does, and one
+/// tilted shades it otherwise; a base colour picture and a normal map picture on the
+/// same part each take their own map.
+#[test]
+fn golden_model_a_live_normal_map_shapes_the_light() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let grey = Material {
+        base_color: [0.5, 0.5, 0.5, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        ..Material::default()
+    };
+    let flat = halves(compositor, [128, 128, 255, 255], [128, 128, 255, 255]);
+    let tilted = halves(compositor, [255, 128, 128, 255], [0, 128, 128, 255]);
+    let normal = |image| super::LiveTexture {
+        image: Some(image),
+        on: None,
+        region: None,
+        map: super::TextureMap::Normal,
+    };
+    let bare = material_plane(compositor, grey.clone(), Lighting::Studio, &[]);
+    let level = material_plane(compositor, grey.clone(), Lighting::Studio, &[normal(&flat)]);
+    let shaped = material_plane(
+        compositor,
+        grey.clone(),
+        Lighting::Studio,
+        &[normal(&tilted)],
+    );
+    let (a, b) = (rgb(&bare, 80, 30), rgb(&level, 80, 30));
+    assert!(
+        a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 6),
+        "a flat normal map lights as none does: {a:?} against {b:?}"
+    );
+    let (top, bottom) = (rgb(&shaped, 80, 30), rgb(&shaped, 80, 70));
+    let sum = |c: [u8; 3]| c.iter().map(|v| u32::from(*v)).sum::<u32>();
+    assert!(
+        sum(top).abs_diff(sum(bottom)) > 30,
+        "normals tilted apart shade apart: {top:?} against {bottom:?}"
+    );
+    // Both maps at once, each in its own place.
+    let red = halves(compositor, [255, 0, 0, 255], [255, 0, 0, 255]);
+    let both = material_plane(
+        compositor,
+        grey,
+        Lighting::Studio,
+        &[
+            normal(&flat),
+            super::LiveTexture {
+                image: Some(&red),
+                on: None,
+                region: None,
+                map: super::TextureMap::BaseColor,
+            },
+        ],
+    );
+    let [r, g, b] = rgb(&both, 80, 50);
+    assert!(
+        r > 2 * g.max(b) && r > 40,
+        "red base colour: {:?}",
+        [r, g, b]
+    );
+}
+
 /// ADR-0107 decision 5: a live texture replaces the base colour of the material it
 /// names, or of every material, and follows its picture as that changes; one for
 /// another material leaves the model's own, and a picture that isn't there reads
@@ -3635,6 +3784,7 @@ fn golden_model_a_live_texture_replaces_the_base_colour() {
         image: Some(&picture),
         on,
         region: None,
+        map: super::TextureMap::BaseColor,
     };
     let shot = textured_plane(compositor, Some(live(None)));
     assert_near(rgb(&shot, 80, 30), [255, 0, 0], (80, 30));
@@ -3649,6 +3799,7 @@ fn golden_model_a_live_texture_replaces_the_base_colour() {
             image: None,
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         }),
     );
     assert_near(rgb(&missing, 80, 50), [0, 0, 0], (80, 50));
@@ -3681,6 +3832,7 @@ fn golden_model_a_live_texture_replaces_the_base_colour() {
                 image: Some(&layer),
                 on: None,
                 region: None,
+                map: super::TextureMap::BaseColor,
             }),
         );
         let want = if colour.g > 0.5 {
@@ -3737,11 +3889,13 @@ fn a_model_shows_a_live_texture_on_each_part_it_names() {
             image: Some(&red),
             on: Some("right"),
             region: None,
+            map: super::TextureMap::BaseColor,
         },
         super::LiveTexture {
             image: Some(&blue),
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         },
     ];
     compositor
@@ -3809,6 +3963,7 @@ fn a_live_texture_spans_its_region() {
             image: Some(&picture),
             on: None,
             region: Some([0.0, 0.5, 1.0, 0.5]),
+            map: super::TextureMap::BaseColor,
         }),
     );
     // The plane spans rows 10 to 90: its lower half, rows 50 to 90, is the picture.
@@ -3821,6 +3976,7 @@ fn a_live_texture_spans_its_region() {
             image: Some(&picture),
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         }),
     );
     let whole = picture.take_need();
@@ -3847,6 +4003,7 @@ fn a_live_texture_records_the_resolution_its_model_needs() {
             image: Some(&picture),
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         }),
     );
     let need = picture.take_need();
@@ -4461,6 +4618,7 @@ fn a_surface_reads_the_live_texture_its_layer_shows() {
             image: Some(&red),
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         }],
         reflection: None,
         probe: None,

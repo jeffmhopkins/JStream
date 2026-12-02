@@ -4040,6 +4040,7 @@ mod tests {
                     source: SourceId::new(source),
                     on: material.map(str::to_owned),
                     region: None,
+                    map: jstream_protocol::TextureMap::BaseColor,
                 }],
                 ..shown
             }

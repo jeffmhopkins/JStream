@@ -43,7 +43,7 @@ use crate::store::{Collection, SourceProblem, Studio, apply, plan_delete, plan_s
 use crate::texture_layers;
 use jstream_control::protocol::{
     BusInfo, DeleteTarget, Edit, FilterId, FilterInfo, ItemId, LabelId, Reference, SceneId,
-    SceneInfo, SceneRole, SourceId, SourceInfo, SourceKind,
+    SceneInfo, SceneRole, SourceId, SourceInfo, SourceKind, TextureMap,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -356,16 +356,17 @@ fn object_row(
     }
 }
 
-/// One named material's base-colour texture of a model item's source (ADR-0300),
-/// under the model's row. A click opens the scene that layers it: the one the model's
-/// texture slot on that material shows, or, the first time, a new one made with the
-/// file's texture placed in it and put in the model's first free slot. There the
+/// One named material's base-colour texture of a model item's source (ADR-0300), or its
+/// emissive or normal map (ADR-0309), under the model's row. A click opens the scene
+/// that layers it: the one the model's texture slot on that material and map shows,
+/// or, the first time, a new one made with the file's texture placed in it and put in
+/// the model's first free slot. There the
 /// texture takes filters, layers, animation and shaders like any picture, and the model
 /// shows the result live.
 fn texture_row(
     studio: Studio,
     session: SessionContext,
-    (model, material): (SourceId, String),
+    (model, material, map): (SourceId, String, TextureMap),
     depth: usize,
 ) -> impl IntoView {
     let layered = {
@@ -373,7 +374,7 @@ fn texture_row(
         Memo::new(move |_| {
             studio.collection.with(|c| {
                 c.as_ref()
-                    .and_then(|c| texture_layers::layer_scene(c, &model, &material))
+                    .and_then(|c| texture_layers::layer_scene(c, &model, &material, map))
             })
         })
     };
@@ -390,23 +391,31 @@ fn texture_row(
             })
         })
     };
+    let what = match map {
+        TextureMap::BaseColor => "Texture",
+        TextureMap::Emissive => "Emissive map",
+        TextureMap::Normal => "Normal map",
+    };
     let title = {
         let material = material.clone();
         move || {
             if layered.with(Option::is_some) {
-                format!("Texture of “{material}”: open the scene that layers it")
+                format!("{what} of “{material}”: open the scene that layers it")
             } else if can_layer.get() {
                 format!(
-                    "Texture of “{material}”: open it as a scene of its own, to add filters, \
+                    "{what} of “{material}”: open it as a scene of its own, to add filters, \
                      layers or a shader that the model shows"
                 )
             } else {
-                format!("Texture of “{material}”: every texture slot of this model is in use")
+                format!("{what} of “{material}”: every texture slot of this model is in use")
             }
         }
     };
     let disabled = move || layered.with(Option::is_none) && !can_layer.get();
-    let label = material.clone();
+    let label = match texture_layers::map_words(map) {
+        None => material.clone(),
+        Some(words) => format!("{material} · {words}"),
+    };
     let open_layer = move |_| {
         if let Some(scene) = layered.get_untracked() {
             studio.select_scene(scene);
@@ -422,7 +431,7 @@ fn texture_row(
         let (scene, item) = (ids.scene.clone(), ids.item.clone());
         let edits = studio.collection.with_untracked(|c| {
             c.as_ref()
-                .and_then(|c| texture_layers::layer_edits(c, &model, &material, ids))
+                .and_then(|c| texture_layers::layer_edits(c, &model, (&material, map), ids))
         });
         if let Some(edits) = edits {
             studio.apply(&s, edits);
@@ -993,21 +1002,27 @@ pub fn Sources() -> impl IntoView {
                 })
                 .collect_view()
         });
-        // A model's named materials' textures, each a layer of its own (ADR-0300).
-        let textures: Vec<String> = studio.textures.with_untracked(|known| {
+        // A model's named materials' textures, each a layer of its own (ADR-0300), their
+        // emissive and normal maps too (ADR-0309).
+        let textures: Vec<(String, TextureMap)> = studio.textures.with_untracked(|known| {
             known
                 .get(&source_id)
-                .map(|textures| textures.iter().map(|t| t.material.clone()).collect())
+                .map(|textures| {
+                    textures
+                        .iter()
+                        .map(|t| (t.material.clone(), t.map))
+                        .collect()
+                })
                 .unwrap_or_default()
         });
         let texture_rows = open.then(|| {
             textures
                 .iter()
-                .map(|material| {
+                .map(|(material, map)| {
                     texture_row(
                         studio,
                         session,
-                        (source_id.clone(), material.clone()),
+                        (source_id.clone(), material.clone(), *map),
                         depth + 1,
                     )
                 })

@@ -167,6 +167,7 @@ fn texture_and_reflection_name_sources_live() {
         "texture_material_3": "",
         "texture_material_2": "left",
         "texture_region_3": "0.5, 0 0.5 0.25",
+        "texture_map_3": "emissive",
         "reflection": source_ref("sky"),
     }));
     source.update(&named).expect("the maps are live");
@@ -174,13 +175,21 @@ fn texture_and_reflection_name_sources_live() {
     let textures: Vec<String> = shown
         .textures
         .iter()
-        .map(|t| format!("{} {:?} {:?}", t.source.as_str(), t.on, t.region))
+        .map(|t| {
+            format!(
+                "{} {:?} {:?} {}",
+                t.source.as_str(),
+                t.on,
+                t.region,
+                t.map.as_str()
+            )
+        })
         .collect();
     assert_eq!(
         textures,
         [
-            r#"cam Some("screen") None"#,
-            "page None Some([0.5, 0.0, 0.5, 0.25])"
+            r#"cam Some("screen") None base_color"#,
+            "page None Some([0.5, 0.0, 0.5, 0.25]) emissive"
         ]
     );
     assert_eq!(shown.reflection.as_ref().map(|id| id.as_str()), Some("sky"));
@@ -191,6 +200,8 @@ fn texture_and_reflection_name_sources_live() {
         ("texture_region", json!("0 0 1")),
         ("texture_region_4", json!("0.5 0 0.6 1")),
         ("texture_region_5", json!("0 0 0 1")),
+        ("texture_map", json!("glow")),
+        ("texture_map_7", json!(1)),
         ("reflection", json!(3)),
     ] {
         let err = create(json!({ "shape": "cube", id: value }), &Context::default())
@@ -203,8 +214,9 @@ fn texture_and_reflection_name_sources_live() {
     }
 }
 
-/// ADR-0250: the kind offers sixteen texture slots, each a live source, what it is on
-/// and its region, all in the group `Textures`, the first two as before.
+/// ADR-0250: the kind offers sixteen texture slots, each a live source, what it is on,
+/// its region and (ADR-0309) the map it takes the place of, all in the group
+/// `Textures`, the first two as before.
 #[test]
 fn the_kind_offers_sixteen_texture_slots() {
     let kind = super::ModelKind::new();
@@ -216,11 +228,12 @@ fn the_kind_offers_sixteen_texture_slots() {
         .expect("a texture");
     assert_eq!(ids[first + 1], "texture_material");
     assert_eq!(ids[first + 2], "texture_region");
-    assert_eq!(ids[first + 3], "texture_2");
-    assert_eq!(ids[first + 47], "texture_region_16");
-    assert_eq!(ids[first + 48], "reflection");
+    assert_eq!(ids[first + 3], "texture_map");
+    assert_eq!(ids[first + 4], "texture_2");
+    assert_eq!(ids[first + 63], "texture_map_16");
+    assert_eq!(ids[first + 64], "reflection");
     assert!(
-        params[first..first + 48]
+        params[first..first + 64]
             .iter()
             .all(|p| p.live && p.group.as_deref() == Some("Textures"))
     );

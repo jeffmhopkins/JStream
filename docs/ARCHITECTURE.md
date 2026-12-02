@@ -1146,7 +1146,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   3D model's depth (0.157, [ADR-0107](adr/0107-3d-models.md) decision 8) and a media
   file's length once known (`duration_ms`, 0.177), its named objects (0.198) and its
   named materials' textures (0.222,
-  [ADR-0300](adr/0300-a-models-textures-are-layers-of-their-own.md));
+  [ADR-0300](adr/0300-a-models-textures-are-layers-of-their-own.md)), their emissive and
+  normal maps too, each saying which map it is (0.224,
+  [ADR-0309](adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md));
   `activity.list` (protocol 0.51) → the engine's last 100 audit entries, each with a
   sentence saying what it did ([ADR-0083](adr/0083-activity-log-over-the-protocol.md));
   `profile.get` (protocol 0.73, [ADR-0103](adr/0103-per-item-performance-profile.md)) →
@@ -1599,7 +1601,9 @@ adds light casting none, [ADR-0179](adr/0179-cards-that-only-add-light-cast-no-s
 environment light's sky, a gradient or a source's picture as a panorama, in place of the
 studio gradient). A model's texture slots each name another source whose picture, after its
 own filters, replaces the base colour of the parts it is on, by material, node or mesh
-name ([ADR-0250](adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), sampled through a mip chain of the whole picture
+name ([ADR-0250](adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), or by
+its map their emissive or normal map
+([ADR-0309](adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md)), sampled through a mip chain of the whole picture
 kept on that image and rebuilt only when it changes; its `reflection` names a source read
 as a panorama in place of the studio gradient or the scene's sky. Each is planned like a
 placed source though no item shows it, and the model's layer is drawn after the chains

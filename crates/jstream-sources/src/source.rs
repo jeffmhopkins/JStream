@@ -286,7 +286,8 @@ pub struct ShownModel {
 pub const MAX_LIVE_TEXTURES: usize = 16;
 
 /// One live texture of a model (ADR-0107 decision 5, ADR-0250): a source's picture in
-/// place of the base-colour texture of the parts it is on.
+/// place of a map of the parts it is on, their base colour's, emissive map's or normal
+/// map's (ADR-0309).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShownTexture {
     /// The source whose picture it is.
@@ -298,6 +299,9 @@ pub struct ShownTexture {
     /// The part of those parts' texture coordinates the whole picture covers, as
     /// `[x, y, width, height]` of the 0 to 1 square; `None` for all of them.
     pub region: Option<[f32; 4]>,
+    /// Which of those parts' maps it takes the place of (ADR-0309). A part takes a
+    /// texture for each map, as above among that map's textures.
+    pub map: jstream_protocol::TextureMap,
 }
 
 /// Draws a source's next frame, off any lock the caller of [`Source::frame`] holds.

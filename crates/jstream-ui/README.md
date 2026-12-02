@@ -168,7 +168,7 @@ Contents ([Design](#design) explains the choices):
   scene changes in studio mode, or the program scene outside it), the `Selection`,
   each source's size (`Sizes`, from `source.sizes` and `source.size_changed`, and a
   3D model's depth, `SourceDepths`, its named objects, `SourceObjects`, and its named
-  materials' textures, `SourceTextures` (ADR-0300), from the same,
+  materials' textures, each with its map, `SourceTextures` (ADR-0300, ADR-0309), from the same,
   and each source that failed to load or loaded in part, `SourceProblems`, from their
   `error` and `warning`; a media file's `duration_ms` isn't
   kept, since nothing in the UI shows it yet;
@@ -581,12 +581,13 @@ Contents ([Design](#design) explains the choices):
   `pose_of`, `with_pose`, which drops an object at rest, and `edit`, the
   `source.set_settings` that sets one object, all tested natively.
 - **Texture layers** (`texture_layers.rs`, [ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)):
-  a model's material textures as layers: `layer_scene`, the scene a scene source in
-  the model's texture slot on a material shows; `free_slot`, its first texture slot
-  that holds no source; and `layer_edits`, the batch that makes a texture's layer scene
-  (the scene, a `model_texture` source of the model's file and material stretched over
-  its canvas, a scene source of it, and the slot set to that source on the material),
-  all tested natively against the mock engine.
+  a model's material textures as layers, the base colour's and (ADR-0309) the emissive
+  and normal maps: `layer_scene`, the scene a scene source in the model's texture slot
+  on a material and map shows; `free_slot`, its first texture slot that holds no
+  source; and `layer_edits`, the batch that makes a texture's layer scene (the scene, a
+  `model_texture` source of the model's file, material and map stretched over its
+  canvas, a scene source of it, and the slot set to that source on the material and
+  map), all tested natively against the mock engine.
 - **Canvas** (`canvas/`): the canvas editor. It draws the selected scene's item boxes
   over that scene's live picture (the program mix while it is on program), edits their geometry with the pointer and the keyboard, and undoes and
   redoes ([Canvas](#canvas)); `Monitor` (`monitor.rs`), a monitor of the program mix
@@ -732,12 +733,13 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   posed box and gizmo (OB-12, ADR-0268). Selecting items drops the pick.
   A 3D model whose file has named materials with a base-colour texture
   (`source.sizes`'s `textures`, `SourceTextures`) lists them under its row too, after
-  its objects (OB-15, ADR-0300). A click opens the scene that layers that texture, the
-  one a scene source in the model's texture slot on that material shows
-  (`texture_layers::layer_scene`); the first click makes it in one batch
-  (`texture_layers::layer_edits`): a scene with a `model_texture` source of the file's
-  texture stretched over its canvas, a scene source of it, and that source in the
-  model's first free slot (`free_slot`) on the material. The row is disabled when no
+  its objects (OB-15, ADR-0300), and their emissive and normal maps as rows of their own
+  (“hull · emissive”, “hull · normal map”, ADR-0309). A click opens the scene that
+  layers that texture, the one a scene source in the model's texture slot on that
+  material and map shows (`texture_layers::layer_scene`); the first click makes it in
+  one batch (`texture_layers::layer_edits`): a scene with a `model_texture` source of
+  the file's texture stretched over its canvas, a scene source of it, and that source
+  in the model's first free slot (`free_slot`) on the material and map. The row is disabled when no
   slot is free or the model has no file.
   A source whose file failed to load has a "Failed" badge on its row, and one that
   loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the

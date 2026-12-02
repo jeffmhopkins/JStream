@@ -132,7 +132,8 @@ struct Material {
     // x: 1 for a lit card (ADR-0151 decision 10), whose base and emissive textures are
     // its picture in premultiplied linear light, so it emits its own colour. y: 1 when
     // the base texture is another source's picture (ADR-0107 decision 5), a mip chain in
-    // premultiplied linear light.
+    // premultiplied linear light. z: 1 when the normal map is another source's picture
+    // (ADR-0309), read back to the values a normal map's file holds.
     card: vec4<f32>,
     // A live texture's region (ADR-0250): the texture coordinates `uv * xy + zw` read
     // the picture, so the part of the coordinates the region gives spans all of it.
@@ -151,6 +152,19 @@ fn tex_uv(slot: u32, uv: vec4<f32>) -> vec2<f32> {
     let r1 = material.uv[slot * 2u + 1u];
     let c = select(uv.xy, uv.zw, r0.w > 0.5);
     return vec2<f32>(dot(r0.xy, c) + r0.z, dot(r1.xy, c) + r1.z);
+}
+
+// A live normal map's texel (ADR-0309): a picture in premultiplied linear light, its
+// colour unpremultiplied and encoded to sRGB again, as an image of a normal map holds
+// it. A clear texel is the flat normal.
+fn live_normal(texel: vec4<f32>) -> vec3<f32> {
+    if texel.a <= 1e-6 {
+        return vec3<f32>(0.5, 0.5, 1.0);
+    }
+    let c = clamp(texel.rgb / texel.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    let low = c * 12.92;
+    let high = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(high, low, c <= vec3<f32>(0.0031308));
 }
 
 // The texture coordinates the base colour texture is read at: a live texture's, the
@@ -827,7 +841,11 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
             // Only red and green are read, and z made from them: a BC5 normal map holds
             // no blue (ADR-0269), and an RGBA8 one's blue is the same z.
-            let xy = textureSampleBias(normal_tex, normal_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS).xy * 2.0 - vec2<f32>(1.0);
+            var held = textureSampleBias(normal_tex, normal_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS);
+            if material.card.z > 0.5 {
+                held = vec4<f32>(live_normal(held), 1.0);
+            }
+            let xy = held.xy * 2.0 - vec2<f32>(1.0);
             let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
             let m = vec3<f32>(xy * material.surface.z, z);
             // The scene's y is down, glTF's normal maps are y-up in texture space: the

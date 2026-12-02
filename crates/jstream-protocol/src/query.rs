@@ -1434,14 +1434,57 @@ pub struct ModelObject {
     pub max: [f32; 3],
 }
 
-/// The base-colour texture of one named material of a 3D model, in a [`SourceSize`]
-/// (since 0.222, ADR-0300).
+/// One texture of one material of a 3D model, in a [`SourceSize`] (since 0.222,
+/// ADR-0300): its base colour's, or since 0.224 its normal map's or emissive map's
+/// (ADR-0309).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MaterialTexture {
     /// The material's name in the model's file: what a texture slot's `on` names.
     pub material: String,
+    /// Which of the material's maps the texture is (since 0.224, ADR-0309). A server
+    /// before 0.224 lists only base colours, without it, so it reads as `base_color`.
+    #[serde(default)]
+    pub map: TextureMap,
     /// The texture's size, as the model loaded it.
     pub size: PixelSize,
+}
+
+/// One of a 3D model material's maps that a texture slot can take the place of, and
+/// `source.sizes` lists a texture of (since 0.224, ADR-0309).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TextureMap {
+    /// The base colour's: the picture is the part's colour.
+    #[default]
+    BaseColor,
+    /// The emissive map's: the picture glows from the part.
+    Emissive,
+    /// The normal map's: the picture, read as a normal map's file holds it, shapes the
+    /// light on the part.
+    Normal,
+}
+
+impl TextureMap {
+    /// Every map, in the order `source.sizes` lists a material's textures.
+    pub const ALL: [TextureMap; 3] = [
+        TextureMap::BaseColor,
+        TextureMap::Emissive,
+        TextureMap::Normal,
+    ];
+
+    /// Its name in settings and on the wire: `base_color`, `emissive` or `normal`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TextureMap::BaseColor => "base_color",
+            TextureMap::Emissive => "emissive",
+            TextureMap::Normal => "normal",
+        }
+    }
+
+    /// The map named `name`, as [`TextureMap::as_str`] gives it.
+    pub fn parse(name: &str) -> Option<TextureMap> {
+        TextureMap::ALL.into_iter().find(|map| map.as_str() == name)
+    }
 }
 
 /// One scene in a `scene.list` result.
