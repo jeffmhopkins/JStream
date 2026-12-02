@@ -316,4 +316,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0313](0313-the-ground-is-in-the-view-depth.md) | A 3D scene's ground is in its view depth | accepted | agent |  |
 | [ADR-0314](0314-a-floor-mirror-is-drawn-only-over-the-floor.md) | A floor's mirror is drawn only over the floor | accepted | agent |  |
 | [ADR-0316](0316-a-nested-3d-scene-is-drawn-at-its-own-size.md) | A nested 3D scene is drawn at its own size | accepted | agent |  |
+| [ADR-0320](0320-the-quality-probe-keeps-its-oldest-references.md) | The quality probe keeps its oldest references | accepted | agent |  |
 <!-- @generated end adr-index -->

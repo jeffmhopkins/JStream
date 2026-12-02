@@ -2118,7 +2118,7 @@ stamp = { hash = "b3:7340afc60977b334", by = "agent:lane-d-wave-sync", note = "m
 stamp = { hash = "b3:786a087a115707a4", by = "agent:claude", note = "Session bullet: a session's cameras detach when it ends, and send_binary takes camera frames after hello (session.rs)." }
 
 ["CRATE-jstream-core#contents-media"."body"]
-stamp = { hash = "b3:0855d5219bf61a74", by = "agent:claude", note = "Runtime bullet now says the render thread also runs each webcam a source keeps open (keep_open); preview/devices text still holds. | merge: The merge added output.status keeping a failed output's reason (#1993); the runtime bullet's kept-open webcam text is unaffected. | kept from the merged side: Outputs bullet now says Outputs keeps why a failed output failed for output.status (Outputs::fail, 0.217); checked against outputs.rs" }
+stamp = { hash = "b3:b2b6541e2075104b", by = "agent:claude", note = "Re-read the quality-probe paragraph against #2046: it now says the probe keeps the oldest references (a decoder can hold ~38 pictures back), drops references older than a decoded picture, and that a timeout names what it got, and cites ADR-0320 beside ADR-0145; the tap, credits, timeout and measuring are unchanged." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/activity.rs"]
 stamp = { hash = "b3:b0dde17f176fcfac", by = "agent:claude", note = "ST5's activity.rs change makes the show scene a root of the activity gains; the mixer bullet's 'heard only while the Program mix shows it' holds, since overlays are part of what the program mix draws; Audio routing has the detail." }
@@ -2181,7 +2181,7 @@ stamp = { hash = "b3:698a780a35622e03", by = "agent:ptz-flake", note = "A UDP en
 stamp = { hash = "b3:2935a83985a6b8de", by = "agent:claude", note = "follow_axes' rustdoc now says a lone pan or tilt takes the other from the last bound pose first (review N1/N4); the README already said so." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/quality.rs"]
-stamp = { hash = "b3:30e6474ead184318", by = "agent:claude", note = "Review B1/N1 on #1424: the probe no longer asks for a second keyframe (the subscription's own request starts it), and a readback made only for a GPU session's probe counts no drops (MixFrame::probe_only, take_unread). The probe paragraph now says the subscription comes first with no second request; the rest holds." }
+stamp = { hash = "b3:da93cda0fc917154", by = "agent:claude", note = "Re-read the quality-probe paragraph against #2046: it now says the probe keeps the oldest references (a decoder can hold ~38 pictures back), drops references older than a decoded picture, and that a timeout names what it got, and cites ADR-0320 beside ADR-0145; the tap, credits, timeout and measuring are unchanged." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/captures.rs"]
 stamp = { hash = "b3:80ca33945219d7cb", by = "agent:claude", note = "Runtime bullet now says the render thread also runs each webcam a source keeps open (keep_open); preview/devices text still holds." }
@@ -3756,7 +3756,7 @@ stamp = { hash = "b3:19e71c2225cc4610", by = "agent:claude", note = "New crate: 
 stamp = { hash = "b3:c69287ef170e0374", by = "agent:r9bzj2", note = "Re-read after time_of_beat became total (None for a beat too far ahead, checked add); the extrapolation description still holds" }
 
 ["CRATE-jstream-mux#purpose"."body"]
-stamp = { hash = "b3:58e5f293bd798f39", by = "agent:f6b", note = "Edited for fmp4's VideoConfig (avc1/avcC, hvc1/hvcC complete arrays, av01/av1C), the ftyp brands, the per-codec first-keyframe rule, HevcDecoderConfig::to_bytes_complete, and removed HEVC/AV1 in MP4 from Not yet. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
+stamp = { hash = "b3:b0d4ef7ac31d3d10", by = "agent:claude", note = "Re-read against #2045: the fMP4 bullet now says a padded AV1 stream gets its coded size in av01 plus pasp and clap cropping it to the track's picture (tkhd keeps the picture size), and the av1 bullet lists max_frame_size; FLV and the rest are unchanged." }
 
 ["CRATE-jstream-mux#purpose"."dep:crates/jstream-media/README.md#purpose"]
 stamp = { hash = "b3:6a8eb07c88c19299", by = "agent:png-alpha", note = "Re-read: it relies on jstream-media's Packet and MediaTime; the media change is model textures only (alpha weighting, wrap modes)." }
@@ -3780,7 +3780,7 @@ stamp = { hash = "b3:1a2554756d148b5f" }
 stamp = { hash = "b3:bd98f8ff4ce4393e" }
 
 ["CRATE-jstream-mux#purpose"."file:crates/jstream-mux/src/av1.rs"]
-stamp = { hash = "b3:10c2e8324584c92e" }
+stamp = { hash = "b3:b7266eb0c113eaa8", by = "agent:claude", note = "Re-read against #2045: the fMP4 bullet now says a padded AV1 stream gets its coded size in av01 plus pasp and clap cropping it to the track's picture (tkhd keeps the picture size), and the av1 bullet lists max_frame_size; FLV and the rest are unchanged." }
 
 ["CRATE-jstream-mux#purpose"."file:crates/jstream-mux/src/bits.rs"]
 stamp = { hash = "b3:8e78714f72aa8281" }
@@ -3792,7 +3792,7 @@ stamp = { hash = "b3:a2f64c693fbc8b72" }
 stamp = { hash = "b3:544b671cf32ab627" }
 
 ["CRATE-jstream-mux#purpose"."file:crates/jstream-mux/src/fmp4.rs"]
-stamp = { hash = "b3:cc0a59a78a4e59e7", by = "agent:f6b", note = "Edited for fmp4's VideoConfig (avc1/avcC, hvc1/hvcC complete arrays, av01/av1C), the ftyp brands, the per-codec first-keyframe rule, HevcDecoderConfig::to_bytes_complete, and removed HEVC/AV1 in MP4 from Not yet. Re-verified after merging the alpha.13 train (up to d3d82ca), whose stamps were kept; the train's encoder-session text sits beside this change." }
+stamp = { hash = "b3:c33217fe15d507e2", by = "agent:claude", note = "Re-read against #2045: the fMP4 bullet now says a padded AV1 stream gets its coded size in av01 plus pasp and clap cropping it to the track's picture (tkhd keeps the picture size), and the av1 bullet lists max_frame_size; FLV and the rest are unchanged." }
 
 ["CRATE-jstream-mux#purpose"."file:crates/jstream-mux/src/h264.rs"]
 stamp = { hash = "b3:655a50861b8f8ac2" }
@@ -4665,7 +4665,7 @@ stamp = { hash = "b3:acd093cfd0afc703", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:bb14df987402d78f", by = "agent:f7-builder", note = "Re-read against the direct NVENC/AMF encoders: the MfCodecs row now says the GPU path tries the vendor's encoder (codec/direct/) before the MFT, with JSTREAM_DIRECT_ENCODERS=off; R-UNSAFE-004's exception for the hand-written NVENC/AMF declarations (ADR-0217); the tests paragraph lists the direct encoders' platform-independent tests and the _directly hw-tests; open questions add the hardware run each vendor still needs" }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/codec/direct/amf/mod.rs"]
-stamp = { hash = "b3:75de8e14bc11f027", by = "agent:f7-builder", note = "Re-read against the direct NVENC/AMF encoders: the MfCodecs row now says the GPU path tries the vendor's encoder (codec/direct/) before the MFT, with JSTREAM_DIRECT_ENCODERS=off; R-UNSAFE-004's exception for the hand-written NVENC/AMF declarations (ADR-0217); the tests paragraph lists the direct encoders' platform-independent tests and the _directly hw-tests; open questions add the hardware run each vendor still needs" }
+stamp = { hash = "b3:d19863618ccab7ce", by = "agent:claude", note = "Re-read against the AMF change for #2045 (it now logs optional properties the runtime refuses and the AV1 session's alignment mode at info): the contents table's MfCodecs/AMF row and the direct-encoder notes still hold; no behaviour a reader sees changed." }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/codec/direct/mod.rs"]
 stamp = { hash = "b3:635a7a779a5a7311", by = "agent:f7-builder", note = "AMF passed its hw-tests run on a Radeon 780M (5 direct tests, live 1080p30 at 0.52 ms vs MFT 0.98 ms), so Vendor::proven is true for AMD and the MfCodecs row says AMF's run has passed, NVENC's not yet; opening a direct encoder now logs its name, since output.status doesn't carry it" }
