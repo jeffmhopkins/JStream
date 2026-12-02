@@ -39,7 +39,16 @@ async function addCustomShader(page) {
   await add.getByRole('listbox', { name: 'Filter type' }).getByRole('option', { name: 'Custom shader' }).click();
   await add.getByRole('button', { name: 'Add filter' }).click();
   await expect(add).toBeHidden();
-  return page.getByRole('dialog', { name: 'Custom shader' });
+  const editor = page.getByRole('dialog', { name: 'Custom shader' });
+  await startFromTemplate(editor);
+  return editor;
+}
+
+/** A shader still the template opens on the library (ADR-0302); Start from the
+ * template closes it on the code. */
+async function startFromTemplate(editor) {
+  await editor.getByRole('button', { name: 'Start from the template' }).click();
+  await expect(editor.getByRole('textbox', { name: 'Shader (WGSL)' })).toBeVisible();
 }
 
 /** Answers the kind and pack calls from the packs written so far. A shader holding
@@ -174,6 +183,8 @@ test('Save as pack… writes the shader under a new ID and moves the filter to i
   await amount.press('Tab');
   await window.getByRole('button', { name: 'Edit shader…' }).click();
   await expect(editor.locator('.modal-sub')).toHaveText('Effect pack “custom-1”');
+  // Still the template, so it opens on the library again.
+  await startFromTemplate(editor);
   const code = editor.getByRole('textbox', { name: 'Shader (WGSL)' });
 
   // A rename: the manifest goes to version 2 with the old ID in `renames`.
@@ -241,6 +252,7 @@ test('Add source › Shader writes a source pack, places it and opens the editor
   await expect(props).toBeVisible();
   const editor = page.getByRole('dialog', { name: 'Custom shader' });
   await expect(editor.locator('.modal-sub')).toHaveText('Effect pack “custom-1”');
+  await startFromTemplate(editor);
   const code = editor.getByRole('textbox', { name: 'Shader (WGSL)' });
   await expect(code).toHaveValue(/^\/\/ @name Shader source\n\/\/ @size 1920x1080\n/);
   await expect(editor.locator('.shader-shade .hl-annotation').first()).toHaveText('// @name Shader source');
