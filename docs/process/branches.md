@@ -31,6 +31,13 @@ candidate is built from a wave and how a release is tagged is in [release.md](re
 A feature pull request that adds its own rule or CI step still goes to its wave: the
 `governance` check judges it there, and again on the wave's pull request into `main`.
 
+<a id="classes"></a>
+What a pull request must say depends on its kind. A **fix** links the issue it closes and
+ships a regression test ([R-TEST-001](../RULES.md#R-TEST-001)). A **feature** names the
+user-facing doc it updated. A **risky change** (the protocol, the project file format, a
+security boundary) says how an older client or an older project file behaves. While a
+beta wave has candidates out, it takes fixes only ([Candidates](release.md#candidates)).
+
 A stacked pull request keeps the one below it as its base; only the bottom of a stack
 targets a wave. To move an open pull request, change its base on GitHub, merge the new
 base in and push: changing the base alone runs no CI. Never close and reopen a pull
@@ -58,7 +65,8 @@ passed review starts a new review round. So:
   own diff doesn't change, `review-gate` carries the pass to the new head. A conflict
   resolution that changes the pull request's own lines, any other commit in the push, or
   a pull request that hadn't passed gets a normal round. A stacked pull request's pass
-  carries the same way once the one below it lands and it merges the wave in.
+  carries the same way once the one below it lands and it merges the wave in, when its
+  review named the base it was made against.
 - **Draft until it is ready.** CI skips drafts.
 
 <a id="owner"></a>
@@ -101,8 +109,8 @@ A wave lands when it is feature-complete. The steps:
    the next wave before the landing pull request merges.
 
 Every pull request still open against a wave when it lands is moved to the next wave
-first; GitHub deletes the landed wave's branch, and a pull request still on it would be
-moved to `main` without a CI run.
+first. The landed wave's branch is kept (the `waves` ruleset forbids deleting it), so a
+pull request left on it targets a branch that will never land again.
 
 <a id="protocol"></a>
 ## Protocol versions

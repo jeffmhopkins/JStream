@@ -94,7 +94,9 @@ Only the maintainer, or an agent the maintainer asked, releases.
 4. **Check the release page**: each package downloads and its checksum matches; the zip
    starts on a clean Windows machine, the `.dmg` on a Mac once allowed in Privacy &
    Security, the `.deb` and AppImage on a Linux desktop, and the Stream Deck plugin
-   installs by double-click and pairs. Add the [release notes](#notes).
+   installs by double-click and pairs. The pitch still matches the product: the README's
+opening, the repository description, and the one-line descriptions the packages carry.
+Add the [release notes](#notes).
 5. **Open the next wave** if it isn't open yet, and move Dependabot to it
    ([Landing a wave](branches.md#landing)).
 
@@ -105,6 +107,9 @@ A fix that can't wait for the next beta, including a security fix (security fixe
 the latest beta only), is a pull request straight into `main` that also bumps the version
 to `0.1.0-beta.N.M`. Once it lands, tag it as in [Cutting a release](#cut), and the
 wave owner merges `main` into the open wave ([The wave owner](branches.md#owner)).
+Until [issue 2110](https://github.com/jeffmhopkins/JStream/issues/2110) is fixed, a
+hotfix release fails at the `streamdeck` job: the Stream Deck plugin's version mapping
+cannot express `beta.N.M`, and `publish` waits for every job.
 Dependabot's security updates open against `main` for the same reason.
 
 <a id="signing"></a>
