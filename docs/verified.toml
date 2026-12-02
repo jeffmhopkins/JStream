@@ -9444,7 +9444,7 @@ stamp = { hash = "b3:00b685dbbd52f3e0", by = "agent:claude", note = "round 1 fix
 stamp = { hash = "b3:9fa6832a864cf026", by = "agent:claude", note = "new section: the steps match release-pass.ps1's -AutomatedOnly, -Zip and -Expect, windows-pass.ps1's -Unattended, and that the release pass's zip holds snapshot-display.png" }
 
 ["RUNBOOK-AGENT-PRE-PASS#windows"."dep:docs/runbooks/windows-hardware-pass.md#release-pass"]
-stamp = { hash = "b3:ffaa304e6c32df31", by = "agent:release-thread", note = "Re-read: release-pass's profile.get row now accepts warm/PTZ counters left out while empty, and the script now parses on PowerShell 5.1 and writes its zip; the steps here (download, -AutomatedOnly -Zip -Expect, report marking) still hold." }
+stamp = { hash = "b3:296687d4764dcb37", by = "agent:claude", note = "Re-read the Windows pre-pass steps against #2047: the release pass still runs the projects check with the same command line and asks nothing; only the script's collection.new arguments changed, so the steps hold." }
 
 ["RUNBOOK-AGENT-PRE-PASS#windows"."dep:docs/runbooks/windows-hardware-pass.md#script"]
 stamp = { hash = "b3:9bfd53a3bcfea856", by = "agent:claude", note = "new section: the steps match release-pass.ps1's -AutomatedOnly, -Zip and -Expect, windows-pass.ps1's -Unattended, and that the release pass's zip holds snapshot-display.png" }
