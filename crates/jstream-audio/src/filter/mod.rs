@@ -1,9 +1,9 @@
-//! Audio filter kernels, as pure DSP over interleaved stereo blocks at the engine rate:
-//! [`Gain`], [`NoiseGate`], [`Compressor`] (with an optional sidechain key),
-//! [`Limiter`] (look-ahead) and [`Delay`]. Filter chains run on the mixer thread, so each kernel allocates its fixed-size state in its constructor and nothing
-//! after that allocates, locks or blocks (R-RT-001). Each reports its latency in frames
-//! through [`AudioFilter::latency_frames`], which the mixer compensates. The mixer runs
-//! them in each input's, bus's, master's and output tap's filter chain (`FilterSpec`).
+//! Audio filter kernels, as pure DSP over interleaved stereo blocks at the engine rate: [`Gain`],
+//! [`NoiseGate`], [`Compressor`] (with an optional sidechain key), [`Limiter`] (look-ahead) and
+//! [`Delay`]. Filter chains run on the mixer thread, so each kernel allocates its fixed-size state
+//! in its constructor and nothing after that allocates, locks or blocks (R-RT-001). Each reports
+//! its latency in frames through [`AudioFilter::latency_frames`], which the mixer compensates. The
+//! mixer runs them in each input's, bus's, master's and output tap's filter chain (`FilterSpec`).
 
 mod compressor;
 mod delay;

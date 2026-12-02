@@ -22,9 +22,9 @@ virtual-camera output is not here: it runs in `jstream-core`'s runtime.
 | `rtmp/transport.rs` | `connect`: TCP or TLS (rustls on `ring`, the OS trust store), write deadlines, `shutdown` |
 | `rtmp/handshake.rs` | The simple, unsigned RTMP handshake |
 | `rtmp/chunk.rs` | The chunk stream's encoder and decoder, pure and I/O-free |
-| `rtmp/publisher.rs` | `RtmpPublisher`: protocol control, `connect` to `publish`, media messages |
+| `rtmp/publisher.rs` | `RtmpPublisher`: protocol control, `connect` to `publish`, media messages; cleans the server's untrusted status text |
 | `rtmp/reconnect.rs` | `ReconnectingPublisher`, `ReconnectPolicy`: backoff, cached headers, resume at a keyframe |
-| `rtmp/error.rs` | `RtmpError`, which cleans the server's untrusted text |
+| `rtmp/error.rs` | `RtmpError` |
 | `record/recorder.rs` | `Recorder`: fMP4 to a `.part` file, synced per fragment, moved into place on finish |
 | `record/folder.rs` | `new_recording_in`: a new, timestamped name in a folder for each start |
 | `record/error.rs` | `RecordError` |
