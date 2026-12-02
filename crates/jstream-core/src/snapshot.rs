@@ -9122,8 +9122,22 @@ fn render_models<'a>(
         .collect();
     // Under depth of field the models are drawn apart from the sky, blurred once, and
     // placed flat over it before the cards (ADR-0287).
+    // The cards are drawn by the pass, between its transparent primitives, so a card
+    // behind glass is under it (ADR-0303 decision 5); under depth of field they are placed
+    // over the blurred models after it.
+    let cards_in_pass = !has_depth_of_field(camera) && split < items.len();
     let drawn = if has_depth_of_field(camera) {
         compositor.draw_shared_models_focused(layer, &shared, surface, camera)
+    } else if cards_in_pass {
+        let sky: &[&jstream_render::Image] = if in_pass_sky { &sky } else { &[] };
+        compositor
+            .draw_shared_models_with_cards(
+                layer,
+                &shared,
+                (surface, sky),
+                &scene(size, background, &items[split..]),
+            )
+            .map(|()| None)
     } else {
         match surface {
             _ if in_pass_sky => {
@@ -9168,7 +9182,8 @@ fn render_models<'a>(
     } else {
         &items[split..]
     };
-    if !after.is_empty()
+    if !cards_in_pass
+        && !after.is_empty()
         && let Err(err) = compositor.render_over(&scene(size, background, after), layer)
     {
         restore(compositor);
@@ -12559,10 +12574,13 @@ fn draw_view_depth(
             reflection: None,
             probe: None,
         };
+        // A light's shadow map keeps a blended caster's fragments by a hash of their
+        // alpha, so it casts a partial shadow (ADR-0303 decision 4).
         batch.push((
             jstream_render::ModelDepth {
                 draw,
                 blended_only: in_scene_depth,
+                hashed: casters,
             },
             shown,
         ));

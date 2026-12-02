@@ -303,6 +303,7 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0300](0300-a-models-textures-are-layers-of-their-own.md) | A model's textures are layers of their own | accepted | agent |  |
 | [ADR-0301](0301-shader-sources-take-shadertoy-glsl-passes.md) | Shader sources take Shadertoy GLSL passes | accepted | agent |  |
 | [ADR-0302](0302-a-shader-library-in-the-shader-editor.md) | A shader library in the shader editor | accepted | agent |  |
+| [ADR-0303](0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md) | See-through 3D surfaces are drawn by their kind of alpha | accepted | agent |  |
 | [ADR-0304](0304-shaders-read-the-song-and-a-daws-data.md) | Shaders read the song's position and a DAW's data | accepted | agent |  |
 | [ADR-0305](0305-a-models-alpha-is-shown-as-its-material-says.md) | A model shows alpha as its material says, and reads its textures as the file wraps them | accepted | agent |  |
 | [ADR-0306](0306-a-scene-can-have-a-size-of-its-own.md) | A scene can have a size of its own | accepted | agent |  |
