@@ -85,7 +85,11 @@ Contents:
     holds every parameter set and the frames only repeat them) or AV1 (`av01` with
     `av1C`). `ftyp` adds the `avc1` brand for H.264 (and audio-only files) and `av01` for
     AV1; HEVC has none. H.264 and HEVC frames keep their in-band parameter sets and AV1
-    keyframes their sequence header, as encoders emit them. Audio is track 2, or track 1
+    keyframes their sequence header, as encoders emit them. An AV1 stream whose sequence
+    header codes frames larger than the track's picture (AMD's AMF codes a 1080-line
+    canvas as 1082 lines, #2045) gets the coded size in its `av01` entry, then a `pasp`
+    (square pixels) and a `clap` that crop it to the picture from the top left; `tkhd`
+    keeps the picture's size. Audio is track 2, or track 1
     without video (`mp4a` with an `esds` holding the `AudioSpecificConfig`, ticking at the
     sample rate). Timestamps are each packet's dts and pts rescaled to the track's time
     scale, rounded to nearest, from a configurable origin, so the tracks stay in sync
@@ -121,7 +125,8 @@ Contents:
 - **`av1`:** OBU splitting (`av1::obus`), `av1::to_sample` (which rejects a temporal unit
   holding only delimiters and padding, so no empty frame is written), and `Av1CodecConfig`, the AV1
   ISOBMFF `AV1CodecConfigurationRecord`, with its profile, level, tier, bit depth,
-  monochrome flag and chroma subsampling read from the sequence header OBU, which it
+  monochrome flag, chroma subsampling and largest frame size (`max_frame_size`) read
+  from the sequence header OBU, which it
   stores as `configOBUs` (with a size field). No initial presentation delay is written.
 - **`aac`:** `AudioSpecificConfig`, built from object type, rate and channels, or kept as
   the encoder produced it.
