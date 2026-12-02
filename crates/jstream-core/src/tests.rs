@@ -2,6 +2,452 @@
 //! batches, `expected_rev`, idempotency keys, queries (held to the shared parity
 //! fixture), events, the placeholder outputs, and a differential run against
 //! `jstream-control`'s mock engine.
+//!
+//! # What the tests cover
+//!
+//! - **Tests** (`tests.rs`, `src/tests/history.rs`, `src/tests/live_values.rs`,
+//!   `src/tests/audio.rs`, `src/tests/audio_routing.rs`, `src/tests/sources.rs`,
+//!   `src/tests/transitions.rs`, `src/tests/fonts.rs`, `src/tests/cameras.rs`,
+//!   `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`,
+//!   `src/tests/remote_camera.rs`, `src/tests/warm_scenes.rs`, `src/tests/rendering.rs`,
+//!   `src/tests/groups3d.rs`, `src/tests/ground.rs`, `src/tests/nested_3d.rs`,
+//!   `src/tests/clock.rs`, `src/tests/value_bindings.rs`, `src/tests/channels.rs`,
+//!   `src/tests/mute.rs`, `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`,
+//!   `tests/mcp.rs`, `tests/scenarios.rs`): the protocol rules through `InProcessControl`,
+//!   undo and redo across two clients (conflicts, `expected_rev`, idempotency, the limit, a
+//!   running output, a session's end, folders and labels), live values (no `rev` or
+//!   collection change, a commit as one `rev` and one undo step with its events in order,
+//!   values held until a render reader adopts the commit, a failed commit, cancel and
+//!   expiry with their audit entries, validation and limits, takeover, a deleted item,
+//!   coalesced `live.changed`, a source's live setting drawn until committed or cancelled,
+//!   and dropped with its source; a filter's live setting, an opacity, a source's and the
+//!   master's fader and a send drawn and heard until committed or cancelled, one undo step,
+//!   a non-live filter setting and a fader value carrying more than its gain refused, a
+//!   live send to a send that doesn't exist refused, and values dropped with their filter
+//!   or send) and a live value drawn over the shot in `snapshot.rs`, the internal show
+//!   scene drawn over program and over a fade, gone when its item is hidden, its items
+//!   counted as drawn and redrawn as they move, scaled into an output of another size, left
+//!   out of `scene.list` and `state.get`, and refused as program, preview, a `scene` source
+//!   or a mix's scene, an overlay fading out and in by its own effect while a program fade
+//!   runs under it, and the show runner's fade of a given length, cut at 0 and reversed
+//!   partway without a jump (`src/tests/show_scene.rs`), events naming the show scene
+//!   reaching no subscriber (`events.rs`), the shared parity fixture, a differential run
+//!   against `jstream-control`'s mock, many sessions on many threads, a headless
+//!   `video.snapshot` on whatever adapter opens (the software one in CI), frame sheets (a
+//!   `scene.switch_and_watch` showing a fade as it plays, judged so either blending space
+//!   passes, and counting its times from the switch when the sheet starts late, overdue
+//!   pictures kept an interval apart, a scene drawn alone, a scene sheet that hears a loud
+//!   mix, the limits and the cap on sheets at once, in `tests/frames.rs`; the layout,
+//!   tiling and downscale in `frames.rs`), nested-scene scheduling (order, depth bound,
+//!   cycles) and its pixels through two levels in `snapshot.rs`, 3D groups drawn through
+//!   `video.snapshot` (a sharing group's child sorting in front of a scene item a flat
+//!   group sits under, moving and fading with the group item, a camera anchored to the
+//!   group riding with it, its children staying in its space through a Move, also one
+//!   started after a Fade onto the scene ended but before a plan let it go, and an item
+//!   shown and hidden with a Fade on a filtered 3D keyframe drawn through its camera in the
+//!   keyframe's pass with the chain still running, two items hidden one after the other
+//!   while another moves keeping it too, as do two shown one after the other beside an item
+//!   that can't glide, a second show or hide carrying a half-done fade on with no jump, no
+//!   sequence of overlapping shows, hides and view switches showing through an item that
+//!   covers the canvas or, between views that move only the camera, dropping the chain, and
+//!   an effect setting changed after the first frame reaching a 3D card, a legacy-transform
+//!   child placed through its group; and, from the planned shot, a group's motion and a
+//!   child's own moving it in the group's space during a Move, and a Move splitting the
+//!   groups the pass splits, once per scene and as deep, and a Move that changes only the
+//!   camera of a 3D keyframe with a scene filter keeping the scene's chain while the camera
+//!   glides, an item that can't glide going and coming back the same, in
+//!   `src/tests/groups3d.rs`), a ground drawn below the horizon and under a scene's items,
+//!   none for an environment light without one, a studio floor mirroring a card standing on
+//!   it, and a depth fog fogging the far ground (`src/tests/ground.rs`, whose ignored
+//!   `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), a nested
+//!   3D scene with a size showing only its box, with its ground and a model's own layer
+//!   where the box has them (`src/tests/nested_3d.rs`), the render thread's output size
+//!   (the primary display's capture filling the canvas with no scene, the program fitted
+//!   from the canvas, a `display` source showing its capture, the same for a GPU capture of
+//!   another size), a mix of another aspect ratio letterboxed and a `scene` mix drawing its
+//!   own scene, the scene each mix plans and the captures only a mix shows, the program
+//!   stage's output size following the canvas, captures uploaded at their own size (NV12
+//!   converted on the GPU with its matrix and range), and nested-scene layers reused frame
+//!   after frame then freed after the fence, render-snapshot generations, the reader slot
+//!   and the collector in `runtime/render.rs`, the render thread adopting a published
+//!   snapshot (CPU stand-in), an output starting a capture for each display, window and
+//!   Spout sender on program (an empty `spout` target receiving the active sender), one per
+//!   source even when two show the same target, asking for the pointer as each source's
+//!   `show_cursor` says, stopping it when its source leaves and starting it again after a
+//!   failed start or a lost target, and opening each webcam on program from the fake video
+//!   devices, shared between sources, kept open after it leaves while its source keeps it
+//!   open (`keep_open`) and closed once none does or the output stops, closed when
+//!   unplugged with the output staying up, and shared with a preview stream that showed it
+//!   first, and a webcam's `camera_controls` set on its device as they change, a number and
+//!   `"auto"` alike (`src/tests/cpu_pipeline/captures.rs`; `camera_controls.rs`'s own tests
+//!   cover the diff, which sends only new or changed controls the platform knows, and the
+//!   thread setting each control's latest value, on the first device listed for an empty
+//!   `device`), one open of a device shared by two readers, each taking each frame once,
+//!   closed with its last reader, a reader that joins counting frames from then on, a frame
+//!   another reader took and a newer one replaced counted as skipped for the reader that
+//!   missed it, a lost device failing every reader and not shared again, a device the GPU
+//!   view opened moved to the CPU path in place when a CPU reader joins, its counters
+//!   carried on, and `DeviceLost` for every reader when it doesn't open again there, one
+//!   open on the CPU path refused by the GPU view, a device switched in place to the format
+//!   a later open asks for every reader, on the CPU path when it is there even when the GPU
+//!   view asks, and kept in its format when it doesn't list the new one, MJPEG included
+//!   (`runtime/devices.rs`), the format a webcam opens in, with and without an MJPEG
+//!   decoder, and with the resolution, frame rate and pixel format its settings ask for,
+//!   falling back to the engine's choice when the device offers none that matches, the
+//!   engine's choice of rate following the canvas rate and NV12 winning over YUY2 at the
+//!   same size and rate, its frames, decoded or not, read as RGBA, a webcam opening on the
+//!   video-device backend's GPU path in an uncompressed format, MJPEG and a refused format
+//!   on the CPU path, a webcam on the CPU path left running, and not opened twice, when the
+//!   GPU path is left, and one on the GPU path, running or still starting, moved to the CPU
+//!   path, closed before it opens again, and which replaced frames count as drops: none
+//!   from a capture faster than the canvas, one beside each repeat, and a device's once
+//!   across its captures (`runtime/captures.rs`), which capture path an output takes and
+//!   each fallback, the video-device backend asked onto the platform's device and
+//!   `SharedVideoDevices` passing that through, an output compositing GPU capture frames
+//!   (opaque, whatever alpha the texture holds), a browser page painting on the engine's
+//!   context, composited as premultiplied red by the stage and drawn by `video.snapshot`
+//!   with no output running, the page keeping the context when the stage stops,
+//!   `video.snapshot` capturing a display itself with no output running, waiting for its
+//!   first frame and keeping it across snapshots, an output leaving the GPU path mid-run
+//!   when every GPU frame fails to import or the context breaks (the pages staying on the
+//!   engine's context, and failing when that fallback fails, or at its deadline when it
+//!   hangs, still repeating the last frame meanwhile), a recording started after that
+//!   fallback, whose encoder could take GPU frames, encoding the readback with every output
+//!   staying up, an output surviving a lost device (its own, reopened on a new one; the
+//!   context's, left at once) and failing at the third loss in a minute, and an output
+//!   whose encoder takes GPU frames getting NV12 encode targets with no readback, getting
+//!   no more of them while the GPU has not finished two earlier ticks' and those ticks
+//!   counted as dropped, riding out 20 composite errors in a row with no fallback, and
+//!   failing at once when the context's device is lost, and a staged H.264 preview whose
+//!   hardware encoder takes GPU frames encoding from the stage's encode targets, named in
+//!   `profile.get`, on a software device that stands in for the platform's
+//!   (`src/tests/gpu_capture.rs`; the last five skip without `TEXTURE_FORMAT_NV12`), the
+//!   same output getting two-plane encode targets (`GpuFrame::planar`, an `R8Unorm` and an
+//!   `Rg8Unorm` texture as on Metal) whose planes then hold the program's colour (the same
+//!   file), an effect-pack filter that runs too long on the GPU being quarantined with no
+//!   device loss (the same file; it skips on a GPU without timestamp queries, and draws 64
+//!   times the pixels on a hardware GPU), a page's GPU frame drawing only on its own
+//!   context in `snapshot.rs`, the same capture output on WGC and the DX12 device of a real
+//!   Windows machine, with `capture.targets` there naming a display and a window that each
+//!   start a WGC capture (`src/tests/windows_gpu.rs`, behind `hw-tests` and ignored), the
+//!   pipeline against the platform fakes (on whatever adapter opens, the software one in
+//!   CI, and again on a CPU stand-in for the compositor so the stage-failure, late-tick,
+//!   teardown, final-tick, link-loss, stalled-stop and blocked-send stop tests, and the
+//!   final tick's count of what a blocked send leaves queued, run without one),
+//!   `connect_rtmp` against a slow fake RTMP server on loopback, one that hangs up and is
+//!   reconnected to, one that stops reading while a stop's deadline runs out, and one that
+//!   reads only a trickle of one large tag, and `connect_rtmp` with a plain `rtmp://` URL
+//!   to another machine logging one warning that names the host and nothing from the path,
+//!   and none for `rtmps://` or loopback, a publish opener connecting that fake server on
+//!   every start (start, media, stop, twice) and one that cannot connect, a recording
+//!   output writing MP4 to a temp dir (renamed into place on stop, refused when the file
+//!   exists or the path is not absolute on this machine, no `.part` file left by a failed
+//!   start), a folder recording output making its folder and recording each start to a new
+//!   `JStream_…mp4`, an empty folder recording into the engine's own folder or failing
+//!   without one, and a recording with no profile taking the last recording's encoding (so
+//!   no longer sharing the stream's session) and saving it to its file, a cast output with
+//!   a fake device (segments into its live window, the load once two are there, the output
+//!   failing when the device ends the cast, a start that can't open, a codec other than
+//!   H.264 refused, the one-second keyframe default, and `cast.devices` scanning once and
+//!   saying when it is done), recording while streaming on one shared encoder session (and
+//!   separate sessions on separate profiles, and on a half-rate video mix held to its rate
+//!   without being starved), a quality probe's checks (an unknown output, too many frames,
+//!   a stopped output) and, on a running recording, its copied frames meeting the fake
+//!   decoder's pictures by `pts` (which then fail it for their 16 × 16 size), a second
+//!   hardware session refused as `hardware_session_limit` naming the holder, under `prefer`
+//!   or `require`, with `avoid` opening software beside it and `prefer` still falling back
+//!   when no hardware session is open, and an HEVC start the machine lists no hardware
+//!   encoder for kept at `prefer` and failing as `action_failed`, and a start beside a
+//!   stopping holder whose session is still closing refused as `hardware_session_limit`
+//!   naming it, and the warning naming the output when `prefer` opens in software, hardware
+//!   refused or absent, and none for hardware or `avoid`, and one warning per output naming
+//!   it when a hardware encoder falls back at its first frame
+//!   (`src/tests/cpu_pipeline/hardware_sessions.rs`), a virtual camera publishing the
+//!   program as BGRA at the canvas size (fitted into a canvas of another size, started
+//!   again after a stop, running beside a stream, refused without a camera in the backends
+//!   or while another output uses it, a refused start keeping the sink, a failed publish
+//!   failing only that output), a render panic failing both outputs, overload drops from a
+//!   fake encoder and the mixer reported in `stats.tick`, a running output listed in each
+//!   `stats.tick` with what it sent and left out once stopped, a lost link making it `poor`
+//!   and its bytes stop counting, render and mixer panics reported as `failed` on the CPU
+//!   stand-in (`tests/scenarios.rs` reaches it through the hidden
+//!   `Engine::with_cpu_compositor`), audio sources becoming mixer inputs on the CPU
+//!   stand-in (`src/tests/audio.rs`: the defaults while there is none, sources added and
+//!   deleted while an output runs, an unavailable device or application that leaves the
+//!   output running, a failed stream reopened, an application found again under a new
+//!   process ID, a settings change reopening its input, a `desktop_audio` with a `device`
+//!   recording that output's loopback (`desktop_audio_with_a_device_records_that_output`),
+//!   a `browser` page recorded beside the defaults and its presets opening once the backend
+//!   arrives, a `webcam` recording its device's paired input beside the defaults (the first
+//!   device, or by ID), a device with no paired input and one not connected unavailable
+//!   with their reasons, the output staying active, and its input closed while its audio is
+//!   off, closed when its last send is removed and opened again by a send, and closed when
+//!   it is deleted (`a_webcam_records_its_paired_audio_input`), a `network_audio` source
+//!   recording a loopback JTunnel sender once its first frame arrives, one naming a sender
+//!   not accepted and one with the receiver off unavailable with their reasons,
+//!   `jtunnel.senders` off by default and then listing a sender that answered a fake mDNS
+//!   responder, with `jtunnel.senders_changed`, a receiver started again with another
+//!   sender accepted (which subscribes to it at once), stopped and started again
+//!   (`a_jtunnel_setting_applies_live_with_no_restart`), a sender's state read with
+//!   `data.list` and `data.get`, a sender's `clock` key setting the `tempo.*` values with
+//!   its time signature's bars (`a_jtunnel_senders_daw_clock_is_the_tempo`), a sender's
+//!   params named after an item's, a camera's and two value bindings' readers of its
+//!   `params` key, a disabled one and another sender's naming nothing, sent again beside
+//!   the next keepalive, cleared with an empty list once unbound, and none sent to a sender
+//!   whose state is off (`what_reads_a_senders_params_names_them_on_the_sender`), a CLAP
+//!   filter on the master chain run on its own fake host by the program stage's thread, put
+//!   on the host's block, and its host stopped when the filter is removed
+//!   (`a_master_clap_filter_runs_on_a_host`), a media file's sound reaching its own input
+//!   beside the defaults, silent while hidden, routed and metered, quieted by a `gain`
+//!   filter on its source and loud again once it is removed, closed while its audio is off
+//!   and removed with the source, the program mix reaching the engine's audio scope while
+//!   an output runs, and a bus a `waveform` draws reaching its own scope while the program
+//!   mix, with no send from that source, stays silent
+//!   (`a_bus_a_source_draws_feeds_its_scope_while_an_output_runs`), and a source a
+//!   `waveform` draws reaching its own scope after its fader while the program mix carries
+//!   another source, then silence once it is muted
+//!   (`a_source_a_source_draws_feeds_its_scope_after_its_fader`), and a bus's monitor
+//!   playing that bus on its device while the master's hears nothing of it, unavailable on
+//!   a device that isn't there, and closed once taken away or when the output stops
+//!   (`a_bus_monitor_plays_its_bus_on_its_device_while_an_output_runs`)), the audio filter
+//!   kinds and their kernels (`filters.rs`: defaults, range edges, and a chain updated in
+//!   place or rebuilt on a real mixer, a keyed compressor rebuilt when its key is set,
+//!   resolved or cleared, and new settings a full command queue refuses kept off the record
+//!   and tried again; a CLAP filter bypassed until its fake host is ready, kept on the same
+//!   host when the chain is rebuilt, kept on a crashed host's block until the restart, a
+//!   missing plugin reported once, a running host told to stop when its filter is dropped,
+//!   a disabled filter taken off its block and not restarted, and the master chain running
+//!   one on the block of a host run elsewhere (`ClapHosts`), its settings reaching the
+//!   plugin, and its host stopped when it is dropped; `plugins/filter.rs`: settings sent to
+//!   a ready host's parameter ring once each, and only CLAP ids with finite values), item
+//!   opacity in linear light through a nested scene (`snapshot.rs`), the output edits and
+//!   the stream-key actions against `jstream-platform`'s `MemoryKeyStore` (with
+//!   `secrets_are_redacted`, which captures the engine's traces and audit entries), the
+//!   audit entries of a run of batches and actions (`batches_and_actions_are_audited`) and
+//!   `AuditFile`'s lines and rotation (`audit.rs`), the user-only files (`private_file.rs`:
+//!   a new file never replaces one, appending to an existing one, a directory refused, mode
+//!   `0600` on Unix, and on Windows a DACL that passes `check_private_file`), replacing the
+//!   stale temporary file a crashed save left (`collection.rs`), and the audit entries of
+//!   undo and redo (`undo_and_redo_are_audited`), the preview streams
+//!   (`src/tests/preview.rs`: no subscription without a binary channel, JPEG without an
+//!   encoder following the mix's changes and the canvas size, H.264 from the platform fakes
+//!   starting at a keyframe and JPEG beside it for a client that asks, a full-size PNG for
+//!   a client that asks for it alone, the subscription checks and limit, unsubscribe and
+//!   the session's end, and a reader that stops reading holding a bounded queue and
+//!   resuming in order, a live value sent at once with the same `rev`, a display and a
+//!   webcam the program shows captured by the preview itself, the webcam opened once, and a
+//!   scene's stream: a scene off program shown and followed, then no longer planned once
+//!   closed or once its session ends, a scene the collection doesn't have refused, a
+//!   deleted scene's stream ended, its display drawn from the preview's own capture, and
+//!   nothing captured for it by the program stage; a draft source's stream: a webcam not in
+//!   the collection drawn from the preview's capture and closed with the stream, the
+//!   collection untouched, a draft of the program's webcam sharing its one open beside a
+//!   draft display, and a kind that captures nothing, an unknown kind, a refused setting
+//!   and a scene with a source refused; an H.264 stream of the program and one of a scene
+//!   off program, and a JPEG scene stream beside a PNG program stream, drawn by the program
+//!   stage, which opens for them with no output and stops once they close, with the preview
+//!   thread's own drawing failing; `preview.show` moving a staged H.264 stream to another
+//!   scene and back on the same encoder session, then into the session of another stream
+//!   showing that scene, and a hub stream to another scene, each going on with a keyframe
+//!   and its times, and refusing a channel not open, a source's stream and a missing scene;
+//!   `preview.request_keyframe` making the next picture a keyframe, and succeeding on a
+//!   channel not open; `preview.set_view` moving a staged scene stream to the preview
+//!   thread, which draws it with the view, the view going with `preview.show` and the
+//!   stream back to the stage, and refusing a channel not open, the program's or a source's
+//!   stream and a camera `scene.set_camera` would refuse), the collection file
+//!   (`src/tests/collection.rs`: created when missing with the sample labels at `rev` 0,
+//!   batches, an undo and a redo each saved by `collection.save`, a saved collection loaded
+//!   by a new engine with its `rev` and outputs, a `waveform` drawing another source saved
+//!   and loaded with the source it draws made first, and loaded from a file from before
+//!   `audio_source` existed (`a_source_drawing_a_source_round_trips`), refused files left
+//!   as they were, a failed save that leaves the changes unsaved for the next one,
+//!   concurrent sessions leaving the latest collection and no temporary file, and the show
+//!   scene marker a change to save, loaded by a new engine), projects
+//!   (`src/tests/projects.rs`: open, new and save as with their keys, assets, undo and
+//!   recent list: edits that wait for a save, the unsaved flag and its event, an open or
+//!   new refused over unsaved changes unless told, changes kept across a crash and restored
+//!   until a revert or a quit that drops them, and a save as that takes them along;'s move
+//!   of a default project, which takes its keys, assets and place in the recent list and
+//!   keeps the old file renamed), `scene.switch` and the program scene's rules (in
+//!   `tests.rs`, the differential script and `studio.rs`), a snapshot that follows program,
+//!   transitions and preview (`src/tests/transitions.rs`: preset resolution, a fade that
+//!   ends on the clock, a cut (including one that still stores a duration) showing the new
+//!   scene on the next frame, an item's effects planned with the scene once a transition
+//!   onto it ends, a switch mid-transition, and a GPU snapshot mid-fade), keyframe scenes
+//!   (`src/tests/keyframes.rs`: a variant drawing its parent's items with its overrides and
+//!   following the parent, a `move` between a parent and its variant pairing by item where
+//!   pairing by source would cross, and pairing an item only where its overridden effects
+//!   look the same on both sides, a `move` that blends a glow's radius from 80 to 4 padding
+//!   the item's layer for 80, an undo of a keyframe effects step refused once another
+//!   client changed those effects, and the overrides a batch drops reported and restored by
+//!   undo, with a no-op clear that is no undo step, and a live value on a keyframe scene
+//!   shown only where the keyframe draws the item, the parent's own showing there through
+//!   fields it doesn't override, committed as its override and dropped with the keyframe, a
+//!   variant drawing a group's child through a view of the group, live values included, and
+//!   a `move` moving that child between the two sides, flattened or, for a group placed in
+//!   a box, inside the group's layer from one side's override to the other's or to the
+//!   group's own value, and on from where it is when a switch retargets the Move, a group
+//!   nested in that group moving inside its own layer, a group under a scene chain and item
+//!   effects, whose layers no track shows are left out of the shot while a `scene` video
+//!   mix showing the group or the new side still plans that scene in full, chain and boxes,
+//!   and a child appearing or disappearing with the group item's timing, and a `data`
+//!   motion modifier moving an item while a sender's transport plays and back once it
+//!   stops, a preview with no output running smoothing a `midi` modifier over a held
+//!   clock's steps, and the `shown` clock starting for an item in a scene with a chain and
+//!   for an item with effects; `snapshot.rs` draws such a child where its track is at the
+//!   frame's time; `activity.rs` silences what a keyframe hides in a group; `transition.rs`
+//!   pairs a source placed twice by item), YouTube on `jstream-youtube`'s `FakeTransport`
+//!   and fixtures (`src/tests/youtube.rs`: sign-in through a real loopback redirect,
+//!   sign-out, the broadcast actions and lists, quota and refused tokens, a `youtube`
+//!   output publishing to its broadcast's ingest on the CPU stand-in, with the key and
+//!   tokens in no event or response, its audience in `youtube.stats`, and the quota
+//!   estimate slowing and stopping the audience reads and starting again on a new day), and
+//!   an MCP agent (`jstream-mcp`, a dev-dependency) driving the engine in-process. The
+//!   audio routing (`audio.rs` and `src/tests/audio_routing.rs`): a mixer's buses, faders,
+//!   mutes and sends following batches and undo, `meters.tick` while a mixer is attached
+//!   and none after, `audio.reset_loudness`, the master's true peak and loudness, and a
+//!   `when_shown` source's activity gain following scene switches, shown and hidden items
+//!   and undo (`activity.rs` checks reachability itself), and a drawn bus's scope pointed
+//!   at the mixer bus its sends feed, none for the program mix, a missing bus refused and
+//!   the scope dropped with the bus's references, still gone once every source is built
+//!   (`a_drawn_bus_gets_a_scope_fed_from_its_mixer_bus`), and a drawn source's scope fed
+//!   from its mixer input, silence while it is muted or has none, a source with no audio of
+//!   its own (a waveform, a `scene` source) or a missing one refused, and its delete
+//!   refused until its `delete.plan` clears the reference and drops the scope, which stays
+//!   dropped once every source is built
+//!   (`a_drawn_source_gets_a_scope_fed_from_its_mixer_input`); `src/tests/audio.rs` also
+//!   checks that a recording audio source is metered, and that turning its audio off closes
+//!   its input and its meter and turning it on opens them again. Value bindings
+//!   (`src/tests/value_bindings.rs`): a MIDI fader bound to the master drives the gain the
+//!   mixer is given, smoothed, only once it moves, while `state.get` keeps the stored 0 dB
+//!   and lists the binding, and clearing it gives the stored gain back; the driver's own
+//!   test (`value_bindings.rs`) waits for a control to move and follows it. A JTunnel
+//!   sender left out of `MidiInputs::bindable` moves no value binding, named or listening
+//!   to every input, until it is let in; `channels.rs` and `reactive.rs` show the same for
+//!   a channel's input and a `midi` modifier, while an input let in still moves them, and a
+//!   sender switched off mid-hold lets go of a channel listening to every input. These
+//!   tests name their inputs bindable. Channels (`src/tests/channels.rs`): a held note
+//!   drives a channel to 1 and its release to 0, `channel.set_value` takes over,
+//!   `channel.switch` holds the off value, a missing channel's action fails, a binding's
+//!   `amount` gives half the throw at 0.5, and a collection file's channel reads its
+//!   default as soon as the file loads; `channels.rs`'s own tests cover combining, fades,
+//!   averaging, the order of channels reading channels and a scene's reset. Mutes
+//!   (`src/tests/mute.rs`): `source.mute` and `bus.mute` move `rev` with no undo step, an
+//!   unchanged mute emits nothing, a missing or soundless target is refused, a binding goes
+//!   with its bus, and a held MIDI pad bound to push to talk unmutes and mutes again on its
+//!   release; `action_bindings.rs`'s own tests cover what fires a press and a release. A
+//!   `width` and `height` modifier stretching one side is `motion.rs`'s. The live sources
+//!   (`src/tests/sources.rs`): a colour source built, rebuilt and dropped, a text source
+//!   built and rebuilt, drawn sharper when enlarged and left at its own size when a legacy
+//!   scale of `1e35` overflows (`an_enlarged_text_item_draws_its_source_at_a_density`,
+//!   `a_legacy_scale_that_draws_nothing_leaves_the_text_at_its_own_size`), a stored frame
+//!   winning over the live source, a kind that isn't built showing the capture, a missing
+//!   file showing nothing, an animated image advancing on the clock, on the sources thread
+//!   by itself and after a clock swap, and a video filter's file that fails to load
+//!   reported by `filter.assets` and `filter.assets_changed` with its reason, and cleared
+//!   by a good file (`a_filter_file_that_fails_to_load_reports_why`), a `waveform` source
+//!   painted by the sources thread (`a_waveform_source_is_painted_by_the_sources_thread`)
+//!   only while a mix draws it (`a_waveform_no_mix_draws_is_not_painted`), and a `timer`
+//!   that keeps counting through a style change and a new density, showing the count from
+//!   the first plan after each, and starts again when its mode changes
+//!   (`a_timer_keeps_counting_through_a_style_change_and_a_density`), and a countdown that
+//!   starts again at its duration when its `restart` counter changes
+//!   (`a_timer_restarts_when_its_restart_counter_changes`), and a countdown that starts
+//!   again each time its scene goes on program and keeps that count through a rebuild for
+//!   its look (`a_timer_starts_again_when_its_scene_goes_on_program`), keeps counting when
+//!   it is on both scenes of a switch
+//!   (`a_timer_on_both_scenes_keeps_counting_through_a_switch`), and starts again for
+//!   `source.restart` and counts on from a `source.seek`
+//!   (`source_restart_and_seek_start_a_timer_again`), and one on the internal show scene
+//!   that counts on through a program switch and starts again when its item is shown again
+//!   (`a_timer_on_the_show_scene_starts_again_when_its_item_is_shown`), and a `media`
+//!   file's `duration_ms` in `source.sizes` and a `source.seek` that holds whether it comes
+//!   just before or just after the switch that shows the file, also on a file held at its
+//!   start on the upcoming scene, and is `not_found` for a missing source
+//!   (`a_seek_holds_through_the_switch_that_shows_the_file`), and a show's jump into a
+//!   timed clip, and within it, seeking its file
+//!   (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in
+//!   another format or missing reporting why in `source.sizes` and `source.size_changed`,
+//!   and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`,
+//!   `a_source_whose_file_fails_to_load_reports_why`), and a model listing only its named
+//!   materials that have a base-colour texture, with their sizes, and their emissive and
+//!   normal maps after it (`a_model_lists_its_named_materials_textures`), and a browser
+//!   page that didn't load reporting why on the next stats tick, and the error clearing
+//!   once it loads (`a_page_that_does_not_load_reports_why_until_it_loads`), and a `.glb`
+//!   named by its absolute path loading as one under the collection's folder does
+//!   (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays
+//!   warm past a budget of 0 and the GPU limit until cleared or deleted
+//!   (`src/tests/warm_scenes.rs`,
+//!   `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`), and so does a scene
+//!   `scene.warm` warmed, reported ready, until it goes on program
+//!   (`a_warmed_scene_is_warm_past_both_limits_until_it_goes_on_program`); `scene.warm`
+//!   refuses a keyframe scene and keeps the eight warmed last
+//!   (`warming_refuses_a_keyframe_and_keeps_the_most_recent_requests`); a webcam its source
+//!   keeps open is captured before any scene shows it, once per device, and not at all for
+//!   a device asked for in two formats
+//!   (`a_webcam_kept_open_is_captured_before_it_is_shown`,
+//!   `a_device_is_held_once_and_not_in_two_formats`); a warmed scene becomes ready once it
+//!   is drawn ahead on a shared software device (`src/tests/gpu_capture.rs`,
+//!   `a_warmed_scene_is_ready_once_it_is_drawn_ahead_on_the_shared_device`). Effect packs
+//!   over the protocol (`src/tests/packs.rs`): a pack written, read, rewritten and deleted,
+//!   with its activity entries, and a setting renamed by a pack's new version: a live
+//!   filter's value moves to the new ID in one revision, is saved at the new version, and
+//!   the client's earlier batch then fails to undo with `undo_conflict`
+//!   (`a_reload_moves_live_filters_through_the_renames`); a filter deleted before the
+//!   renames can't come back with its old IDs: the undo is an `undo_conflict`
+//!   (`undoing_a_delete_from_before_the_renames_is_an_undo_conflict`); a filter loaded from
+//!   the file before its changed pack follows the renames from the version the file
+//!   recorded once the pack loads
+//!   (`a_loaded_filter_follows_the_renames_once_its_pack_loads`); and a collection holding
+//!   a shader source opens before its pack loads, keeps the source as saved, then moves its
+//!   settings through the renames once the pack loads and again on a reload
+//!   (`a_shader_source_loads_before_its_pack_and_follows_its_renames`); and a pack that
+//!   fails to load listed by `pack.list` with why, an unreadable manifest's folder by its
+//!   name (`pack_list_says_why_a_pack_failed_to_load`). The parity tests add the fixture's
+//!   `mic` kind, which no built-in kind matches.
+//! - **Device cameras** (`src/cameras.rs`, `src/tests/remote_camera.rs`): `camera.attach`
+//!   answers a channel and the source's format for a `remote_camera` source only, and
+//!   refuses another kind, a missing source and more than two audio channels; a second
+//!   session attaching takes the camera over and the first hears `camera.detached`; a
+//!   camera frame of another kind, codec or over the size limit is refused, and one before
+//!   a keyframe or on a channel the session doesn't feed is dropped; a feed's decoder shows
+//!   its newest picture and asks for a keyframe when it can't decode; only the feeding
+//!   session reports its camera controls, a bad list is refused, `camera.controls` answers
+//!   the report and `camera.controls_changed` carries it, an edit of `camera_controls`
+//!   reaches the device as `camera.apply_controls` and an edit of any other setting
+//!   doesn't, and the controls go with the feed.
+//! - **PTZ** (`src/ptz/tests.rs`, `src/tests/ptz.rs`): a VISCA head emulator on loopback
+//!   (`FakeHead`, VISCA over IP, raw UDP or raw TCP) that takes each command as a head does
+//!   and answers inquiries with its pose; each transport aiming the head and its pose
+//!   reaching `ptz.list`; actions becoming the VISCA commands names; a queued drive
+//!   replacing the one before it; the checks and refusals; a reply from another address
+//!   dropped and counted, and a silent head reported, with its resent and unanswered
+//!   command in `ptz_cameras`; the daemon's camera syntax; the speed curve; and through the
+//!   engine, the actions, the list and `profile.get`'s `ptz_cameras` (listed while the head
+//!   runs, then gone), program switches firing shots (a keyframe scene's over its parent's,
+//!   a camera not listed skipped, a longer transition pacing a pose), a preview moving only
+//!   the cameras the program doesn't frame, and MIDI controls bound to a head's zoom and
+//!   pan aiming it, pan keeping the tilt the head answered (`value_bindings_aim_ptz_axes`).
+//! - **The drawn camera** (`src/tests/cameras.rs`, `src/drawn_camera.rs`): a metered frame
+//!   of a 3D scene whose camera motion slides it is what `scene.drawn_camera` answers, the
+//!   moved camera rather than the stored one, with none before any frame, none for a 2D
+//!   scene and `not_found` for a missing one (GPU, skipped without an adapter); and the
+//!   recorder's publishes (at most every `PUBLISH_MIN`, again every `REFRESH_EVERY`, a
+//!   scene no longer drawn gone, a stopped drawer stale, the most recent drawer winning,
+//!   and a steady frame keeping each scene's entry in place and publishing nothing).
+//! - **PTZ controllers and the live aim** (`src/ptz/controller/tests.rs`,
+//!   `src/aim/tests.rs`, `src/tests/cameras.rs`, `src/tests/transitions.rs`): a VISCA
+//!   controller emulator on loopback over all three transports, driving, aiming, zooming
+//!   and reading a keyframe scene's family camera, presets, home, the replies to what a
+//!   scene camera can't do and to what isn't VISCA, a message to another address ignored;
+//!   the allowlist dropping an address not on it; program and preview targets following the
+//!   studio; an endpoint's drive stopping when it closes, when its controller goes quiet
+//!   (only the axes its own drive left moving, on the scene cut away from too) and when a
+//!   TCP controller hangs up, with `profile.get` counting it; the daemon's endpoint syntax
+//!   and setup checks. The aim itself: the turn, tilt limit and zoom on a camera, the speed
+//!   curves, a drive to its limit, a glide arriving on every axis together, a drive
+//!   stopping with its session; and through the engine, the actions, the query, the
+//!   refusals and binding, and the program mix drawing a panned camera (GPU).
 
 mod activity;
 mod audio;
@@ -270,8 +716,7 @@ pub(crate) fn check_stale_expected_rev_is_rejected() {
 /// A batch that makes a scene or gives one new items or effects marks it to be primed
 /// once the call's lock is released, so a switch to it compiles nothing; the program
 /// scene isn't (the stage draws it anyway), nor one an item only moved within, nor a
-/// warm scene, which asks for a prime of its own that says when it is ready
-/// (ADR-0288).
+/// warm scene, which asks for a prime of its own that says when it is ready.
 #[test]
 fn a_scene_given_new_items_is_primed_and_the_program_is_not() {
     let engine = Engine::new();
@@ -696,7 +1141,7 @@ fn a_batch_applies_atomically_and_bumps_rev_by_one() {
 }
 
 /// A CLAP scan adds each plugin as an audio-filter kind, which `kind.list` and
-/// `kind.describe` report and which can't be created as a source (ADR-0035).
+/// `kind.describe` report and which can't be created as a source.
 #[test]
 fn scanned_clap_plugins_are_audio_filter_kinds() {
     use jstream_platform::plugin_host::fake::{FakePluginHosts, fake_param};
@@ -1070,7 +1515,7 @@ fn a_clap_rescan_does_not_hold_up_the_session_that_asked() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The engine takes scene filters and item effects (ADR-0065), which run on the scene's
+/// The engine takes scene filters and item effects, which run on the scene's
 /// composite and the item's box, reports them, and refuses a missing owner as the graph
 /// does.
 #[test]
@@ -1150,7 +1595,7 @@ fn scene_filters_and_item_effects_are_taken() {
         .expect("s");
     assert_eq!(s.filters.video.len(), 1);
     assert_eq!(s.items[0].effects.len(), 1);
-    // `stats.tick` counts what they add to each frame (ADR-0065 §7).
+    // `stats.tick` counts what they add to each frame.
     let mut events = control.events();
     engine.emit_stats_tick();
     let chains = drain(&mut events)
@@ -1300,7 +1745,7 @@ fn effect_packs_become_video_filter_kinds() {
 }
 
 /// The engine describes its built-in kinds, and validates and completes settings against
-/// them (ADR-0025).
+/// them.
 #[test]
 fn kinds_are_described_and_settings_checked() {
     let engine = Engine::new();
@@ -1513,7 +1958,7 @@ fn events_reach_every_subscriber_in_order() {
 /// `scene.switch` puts a scene on program without an edit: no `rev`, `studio.changed`
 /// to every client, `studio.get` reads it back. The first scene goes on program by
 /// itself, a deleted program scene gives way to the first one left, and reordering
-/// scenes doesn't move it (ADR-0030).
+/// scenes doesn't move it.
 #[test]
 fn scene_switch_changes_program_without_an_edit() {
     let engine = Engine::new();
@@ -1574,7 +2019,7 @@ fn scene_switch_changes_program_without_an_edit() {
     let switch = block_on(agent.call(switch_call("b"))).expect("switch");
     assert_eq!(switch.result, CallResult::action());
     assert_eq!(engine.rev(), Rev(1), "a switch is not an edit");
-    // The old program scene is Preview now, so it is warm (ADR-0288).
+    // The old program scene is Preview now, so it is warm.
     assert_eq!(
         drain(&mut events),
         vec![
@@ -1626,7 +2071,7 @@ fn scene_switch_changes_program_without_an_edit() {
     .expect("delete");
     let seen = drain(&mut events);
     assert!(matches!(seen[0], Event::StateChanged { rev: Rev(3), .. }));
-    // `a` was warm as Preview; on program now, nothing is (ADR-0288).
+    // `a` was warm as Preview; on program now, nothing is.
     assert_eq!(
         seen[1..],
         [
@@ -1660,7 +2105,7 @@ fn privacy_call(on: bool) -> Call {
     }
 }
 
-/// JStream has no privacy screen (ADR-0080 §4): the deprecated `privacy.set` is refused
+/// JStream has no privacy screen: the deprecated `privacy.set` is refused
 /// as unsupported and changes nothing, `privacy.get` always answers off, and no client
 /// hears `privacy.changed`.
 #[test]
@@ -1903,7 +2348,7 @@ fn live(gesture_id: &str, values: Vec<Edit>) -> Call {
 /// checks applied: a refused one would compare equal on both sides and test nothing.
 const ORGANISED_DELETE: &str = "organised-delete";
 
-/// The differential script's folder, label and metadata calls (ADR-0024 §3 and §4, #387),
+/// The differential script's folder, label and metadata calls,
 /// run after the rest on scene `z` and sources `cam` and `tagged`: each check that
 /// refuses one, what the reads report, the in-use deletes, undo and redo, and a filed
 /// scene's and a labelled source's delete, applied and then undone with their metadata.
@@ -2140,7 +2585,7 @@ fn organise_script() -> Vec<Call> {
     ]
 }
 
-/// The differential script's keyframe calls (ADR-0024 §2, ADR-0049), run last on scene
+/// The differential script's keyframe calls, run last on scene
 /// `kp` and its keyframe `kk`: overrides written by placement edits and cleared, what a
 /// keyframe refuses, `live.set` on one, the refused parent delete, and a keyframe with a
 /// role deleted and undone. An `item.remove` that drops an override is left out: the
@@ -2315,7 +2760,7 @@ fn the_engine_answers_like_the_mock() {
             }
             // The mock keeps no warm budget, so it reports only the Preview and warmed
             // scenes; the engine's kept-warm, bound and recent ones are tested in
-            // `tests/warm_scenes.rs` (ADR-0288).
+            // `tests/warm_scenes.rs`.
             CallResult::Query {
                 result: QueryResult::StudioGet { .. },
             } => {
@@ -2424,7 +2869,7 @@ fn the_engine_answers_like_the_mock() {
                 output_id: OutputId::new("yt"),
             },
         },
-        // Live values (ADR-0032): one `live.set` per gesture, so the engine's coalescing
+        // Live values: one `live.set` per gesture, so the engine's coalescing
         // sends each at once, as the mock does.
         Call::Batch(edits(vec![create("z"), add("z", "iz", "cam")])),
         live("g1", vec![moved("iz", 5.0)]),
@@ -2459,7 +2904,7 @@ fn the_engine_answers_like_the_mock() {
                 gesture_id: GestureId::new("g9"),
             },
         },
-        // No plugin is installed (ADR-0069): each answers `not_found`. `plugin.install`
+        // No plugin is installed: each answers `not_found`. `plugin.install`
         // isn't sent: the engine loads the package, which the mock can't
         // (`tests/automation.rs`).
         Call::Action {
@@ -2891,7 +3336,7 @@ fn output_publish_failure_settles_failed() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(failed, "publish failure left the output running");
-    // The event and `output.status` both say why (#1939, ADR-0296).
+    // The event and `output.status` both say why.
     let reasons: Vec<_> = drain(&mut events)
         .into_iter()
         .filter_map(|event| match event {
@@ -3067,7 +3512,7 @@ fn output_start_returns_after_a_panicking_teardown() {
         }));
     let control = connected(&engine);
     // A microphone source, so the pipeline has an input stream to drop: a collection
-    // records only the devices its sources name (ADR-0276).
+    // records only the devices its sources name.
     block_on(control.call(Call::Batch(Batch::single(audio::audio_source(
         "mic",
         "audio_input",
@@ -3196,7 +3641,7 @@ fn dropping_the_engine_stops_the_pipeline() {
         }));
     let control = connected(&engine);
     // A microphone source, so the pipeline has an input stream to drop: a collection
-    // records only the devices its sources name (ADR-0276).
+    // records only the devices its sources name.
     block_on(control.call(Call::Batch(Batch::single(audio::audio_source(
         "mic",
         "audio_input",
@@ -3302,7 +3747,7 @@ fn the_render_snapshot_follows_the_program_mix() {
 
 /// The render thread's program mix follows program: a switch republishes it with the
 /// new scene, a switch to the scene already on program publishes nothing, and deleting
-/// the program scene moves the mix to the first scene left (ADR-0030).
+/// the program scene moves the mix to the first scene left.
 #[test]
 fn the_render_snapshot_follows_scene_switch() {
     let engine = Engine::new();
@@ -5098,7 +5543,7 @@ mod cpu_pipeline {
     }
 
     /// Adds a microphone source, so a started output opens an input stream: a
-    /// collection records only the devices its sources name (ADR-0276).
+    /// collection records only the devices its sources name.
     fn with_microphone(control: &InProcessControl) {
         block_on(control.call(jstream_protocol::Call::Batch(
             jstream_protocol::Batch::single(super::audio::audio_source("mic", "audio_input", None)),
@@ -6122,7 +6567,7 @@ mod cpu_pipeline {
         assert_eq!(boxes(&std::fs::read(&take2).expect("take 2"))[0], "ftyp");
     }
 
-    /// `rec` as a folder recording output (ADR-0262) into `folder`.
+    /// `rec` as a folder recording output into `folder`.
     fn record_into(control: &InProcessControl, folder: &str) {
         batch(
             control,
@@ -6157,7 +6602,7 @@ mod cpu_pipeline {
         names
     }
 
-    /// ADR-0262: a folder recording output makes its folder, missing parents too, and
+    /// A folder recording output makes its folder, missing parents too, and
     /// each start records to a new `JStream_<date>_<time>.mp4` there, so a second start
     /// right after the first never overwrites it.
     #[test]
@@ -6286,7 +6731,7 @@ mod cpu_pipeline {
         });
     }
 
-    /// ADR-0262: an empty folder is the engine's own recordings folder, which the host
+    /// An empty folder is the engine's own recordings folder, which the host
     /// names; an engine without one fails the start, before it begins.
     #[test]
     fn an_empty_folder_records_into_the_engines_own() {
@@ -6308,7 +6753,7 @@ mod cpu_pipeline {
         assert_eq!(files_in(&own).len(), 1, "{:?}", files_in(&own));
     }
 
-    /// ADR-0262: a recording with no encoder profile of its own records with the
+    /// A recording with no encoder profile of its own records with the
     /// encoding of the last recording, which the engine keeps in its file: after one on
     /// another profile it no longer shares the stream's default session.
     #[test]
@@ -6455,7 +6900,7 @@ mod cpu_pipeline {
     }
 
     // --- Item: outputs that encode the same mix with the same profile share one
-    // encoder session (ADR-0080), so a recording can run while streaming.
+    // encoder session, so a recording can run while streaming.
 
     /// The `yt` publish output and the `rec` recording output to `path`, on one engine.
     fn streaming_and_recording(
@@ -6575,7 +7020,7 @@ mod cpu_pipeline {
         assert_eq!(encoder_status(&control, "yt").2, 0);
     }
 
-    /// `quality.probe` (ADR-0145) checks its call, refuses an output that isn't running,
+    /// `quality.probe` checks its call, refuses an output that isn't running,
     /// and on a running one meets the frames the render thread copied with the decoded
     /// pictures by `pts`: the fake decoder's pictures are 16 × 16, so the first pair
     /// found fails the probe for its size, which only a matched pair can do.
@@ -6626,7 +7071,7 @@ mod cpu_pipeline {
         block_on(control.call(output_call("rec", false))).expect("rec stop");
     }
 
-    /// A recording with an audio chain of its own (ADR-0080) gets an output tap and its
+    /// A recording with an audio chain of its own gets an output tap and its
     /// own audio encode, while its video still shares the stream's session; both
     /// outputs get audio, and the recording's file finishes.
     #[test]
@@ -6697,7 +7142,7 @@ mod cpu_pipeline {
         block_on(control.call(output_call("yt", false))).expect("yt stop");
     }
 
-    /// A recording with a video chain of its own (ADR-0080 §2) never shares: it gets an
+    /// A recording with a video chain of its own never shares: it gets an
     /// encoder session of its own, which `output.status` reports as dedicated, beside
     /// the stream's, and frames reach both.
     #[test]
@@ -7175,7 +7620,7 @@ mod cpu_pipeline {
     }
 
     /// Opting the collection into 60 fps opens the stage at that rate. The virtual
-    /// camera stays on its 30 fps contract (ADR-0119).
+    /// camera stays on its 30 fps contract.
     #[test]
     fn a_60_fps_collection_opens_the_stage_at_60_and_the_camera_at_30() {
         let fakes = fakes();
@@ -7303,7 +7748,7 @@ mod cpu_pipeline {
 
     /// With a host's [`ThreadPriority`](jstream_platform::ThreadPriority), the stage's
     /// render thread is raised for video and its mixer for audio, each on itself, and
-    /// both go back as the stage stops (ADR-0117 §8).
+    /// both go back as the stage stops.
     #[test]
     fn the_stage_raises_its_render_and_mixer_threads() {
         use jstream_platform::ThreadRole;
@@ -8028,8 +8473,7 @@ pub(crate) fn check_secrets_are_redacted() {
             Query::OutputStatus {
                 output_id: OutputId::new("out_yt"),
             },
-            // The activity log's sentence names the action and the output, never the key
-            // (ADR-0083).
+            // The activity log's sentence names the action and the output, never the key.
             Query::ActivityList {
                 after_seq: None,
                 limit: None,
@@ -8065,7 +8509,7 @@ pub(crate) fn check_secrets_are_redacted() {
 }
 
 /// `scene.switch` is audited like every action, naming its scene, and a switch to an
-/// unknown scene with its error code (ADR-0030).
+/// unknown scene with its error code.
 #[test]
 fn scene_switch_is_audited() {
     let audit = Arc::new(crate::AuditMemory::new());
@@ -8102,8 +8546,7 @@ fn scene_switch_is_audited() {
     );
 }
 
-/// The deprecated `privacy.set` is audited like every action, with its refusal
-/// (ADR-0080 §4).
+/// The deprecated `privacy.set` is audited like every action, with its refusal.
 #[test]
 fn a_refused_privacy_set_is_audited() {
     let audit = Arc::new(crate::AuditMemory::new());
@@ -8291,7 +8734,7 @@ fn plugin_list_is_empty_until_a_plugin_is_installed() {
     );
 }
 
-/// `kind.describe` with a `source_id` (ADR-0151 decision 7): the source must exist and
+/// `kind.describe` with a `source_id`: the source must exist and
 /// be of the kind, and a kind with nothing of its own to add describes as it would alone.
 #[test]
 fn a_kind_is_described_for_one_of_its_sources() {

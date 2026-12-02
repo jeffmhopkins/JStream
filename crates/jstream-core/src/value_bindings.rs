@@ -1,14 +1,13 @@
-//! Value bindings as the engine applies them
-//! ([ADR-0178](../../../docs/adr/0178-value-bindings-drive-any-number.md)).
+//! Value bindings as the engine applies them.
 //!
 //! A value binding reads a MIDI control, a live-data field, a channel or an audio level as
 //! a `midi`, `data`, `channel` or `audio` motion modifier reads it (the readers in
 //! `channels.rs`; an audio level is measured on each tick and follows its attack and
-//! release, ADR-0206), follows it with the same one-pole [`Smoothing`] and maps it with
+//! release), follows it with the same one-pole [`Smoothing`] and maps it with
 //! the same [`Midi`] parameters.
 //! The engine's `jstream-values` thread ticks the [`ValueDriver`] about 30 times a
 //! second while the collection holds a binding, and about 60 while a value is still
-//! moving (ADR-0190). Each tick turns every moved binding's
+//! moving. Each tick turns every moved binding's
 //! value into its target's setter edit ([`jstream_graph::value_edit`]); when the set of
 //! edits changes, the engine draws and hears the collection with them on top of the open
 //! gestures' settings, through the shown graph a `live.set` of a source setting uses.
@@ -16,20 +15,17 @@
 //!
 //! # Behaviour
 //!
-//! **Value bindings** (`value_bindings.rs`, ADR-0178): each binding waits until its
+//! **Value bindings** (`value_bindings.rs`): each binding waits until its
 //! control first reads something other than it read when the engine started following
 //! it (a controller rests at 0 until it sends, and a data field until it changes), so a
 //! collection opens with its stored values; from then on it drives its target. Each
 //! target takes the value of its `replace` binding that moved last, or its stored value
 //! when none has, plus every moved `add` binding's smoothed, mapped value, kept within
-//! the target's range; a binding that isn't `enabled` drives nothing
-//! ([ADR-0203](../../../docs/adr/0203-mappings-add-or-replace.md)). Changing only a binding's
+//! the target's range; a binding that isn't `enabled` drives nothing.
+//! Changing only a binding's
 //! target or mapping keeps its smoothing and whether it has moved. A binding whose
 //! target is missing drives nothing. Removing a binding shows the stored value again.
-//! A binding with an `amount` moves from its `from` by that channel's level
-//! ([ADR-0183](../../../docs/adr/0183-virtual-control-channels.md) decision 7).
-//!
-//! Docs: docs/adr/0178-value-bindings-drive-any-number.md
+//! A binding with an `amount` moves from its `from` by that channel's level.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -51,7 +47,7 @@ pub(crate) const EVERY: Duration = Duration::from_micros(33_334);
 struct Driven {
     binding: ValueBinding,
     reader: crate::channels::ReaderOf,
-    /// The channel that sets how much it drives (ADR-0183 decision 7), if it names one.
+    /// The channel that sets how much it drives, if it names one.
     amount: Option<Arc<jstream_sources::ChannelCell>>,
     midi: Midi,
     smoothing: Smoothing,
@@ -78,12 +74,12 @@ pub(crate) struct ValueDriver {
     /// Counts the changes of the bindings' values, so the last moved `replace` binding
     /// on a target is known.
     clock: u64,
-    /// The PTZ positions the last tick gave (ADR-0209): a camera, an axis and the count,
+    /// The PTZ positions the last tick gave: a camera, an axis and the count,
     /// in binding order.
     aims: Vec<PtzAim>,
 }
 
-/// One PTZ axis a value binding drives, and the count it gives it now (ADR-0209).
+/// One PTZ axis a value binding drives, and the count it gives it now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PtzAim {
     /// The camera, by name.
@@ -100,7 +96,7 @@ impl ValueDriver {
         &self.edits
     }
 
-    /// The PTZ positions the bindings give now, in binding order (ADR-0209).
+    /// The PTZ positions the bindings give now, in binding order.
     pub(crate) fn aims(&self) -> &[PtzAim] {
         &self.aims
     }
@@ -122,7 +118,7 @@ impl ValueDriver {
         self.last = Some(now);
         self.keep(graph, midi, data, heard);
         // Each moved binding's value, then each target's: the last moved `replace`
-        // binding's value or else the stored one, plus every `add` binding's (ADR-0203).
+        // binding's value or else the stored one, plus every `add` binding's.
         let mut aims = Vec::new();
         for driven in self.driven.values_mut() {
             driven.reader.sample(dt_s, now);
@@ -331,7 +327,7 @@ mod tests {
             .apply(&[bound(100, 7, "master")], None)
             .expect("binds");
         let (midi, data) = (MidiInputs::new(), LiveData::new());
-        // Its MIDI may move things (ADR-0123 §3).
+        // Its MIDI may move things.
         midi.set_bindable(["Pad"].map(String::from));
         let mut driver = ValueDriver::default();
         let t0 = Instant::now();
@@ -467,7 +463,7 @@ mod tests {
             )
             .expect("binds");
         let (midi, data) = (MidiInputs::new(), LiveData::new());
-        // The pad is a sender whose MIDI is let in (ADR-0220).
+        // The pad is a sender whose MIDI is let in.
         midi.set_bindable(["Pad".to_owned()]);
         let mut driver = ValueDriver::default();
         let t0 = Instant::now();

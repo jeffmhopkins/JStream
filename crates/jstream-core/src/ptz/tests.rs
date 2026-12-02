@@ -404,7 +404,7 @@ fn actions_become_visca_commands() {
     );
 }
 
-/// The queue never builds a backlog (ADR-0146 §3): a drive or an aim replaces an unsent
+/// The queue never builds a backlog: a drive or an aim replaces an unsent
 /// one in its place, a stop drops the unsent drives and goes first, and past
 /// `MAX_QUEUE` the oldest unsent command goes.
 #[test]
@@ -451,7 +451,7 @@ fn the_queue_merges_drives_and_aims_and_a_stop_goes_first() {
 }
 
 /// A head stops when its setup is dropped mid-drive, and when the session of the client
-/// whose drive set it moving ends (ADR-0146 §3).
+/// whose drive set it moving ends.
 #[test]
 fn a_drive_stops_when_its_client_leaves_or_the_head_is_dropped() {
     // A command sent again because its reply was late reaches the head twice in a row:
@@ -579,7 +579,7 @@ fn actions_are_checked_and_refused_for_unknown_cameras() {
     );
 }
 
-/// A reply from any address but the camera's is dropped and counted (ADR-0123 §4), and
+/// A reply from any address but the camera's is dropped and counted, and
 /// a head that never answers shows as unreachable with an error.
 #[test]
 fn foreign_replies_are_dropped_and_silence_is_reported() {
@@ -622,7 +622,7 @@ fn foreign_replies_are_dropped_and_silence_is_reported() {
     assert!(!info.reachable);
     assert_eq!(info.pose, None);
     assert_eq!(info.error.as_deref(), Some("no reply"));
-    // `profile.get` says why (ADR-0155): the home went twice, and nothing answered.
+    // `profile.get` says why: the home went twice, and nothing answered.
     let profile = ptz.profile().remove(0);
     assert_eq!(profile.camera, "mute");
     assert_eq!(profile.transport, "udp");
@@ -668,7 +668,7 @@ fn cameras_parse_and_are_checked() {
     assert!(PtzSetup::new(vec![a, b2]).is_ok());
 }
 
-/// The fastest step up to half a second, then slower, never below 1 (ADR-0146 §7).
+/// The fastest step up to half a second, then slower, never below 1.
 #[test]
 fn pose_shots_slow_down_with_the_transition() {
     assert_eq!(matched_speed(0), 24);

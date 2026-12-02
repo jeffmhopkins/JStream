@@ -1,4 +1,4 @@
-//! Live values (ADR-0032): `live.set`, `live.cancel`, `live.list`, committing with
+//! Live values: `live.set`, `live.cancel`, `live.list`, committing with
 //! `ends_gesture`, and the handover from the render parameter channel to the committed
 //! snapshot, through `InProcessControl`.
 
@@ -540,7 +540,7 @@ fn stored_color(control: &dyn Control) -> Option<serde_json::Value> {
     }
 }
 
-/// ADR-0091: a source's `live` settings are live values. The engine draws them at once,
+/// A source's `live` settings are live values. The engine draws them at once,
 /// the collection doesn't change, the commit is one rev and one undo step, and a cancel
 /// leaves nothing.
 #[test]
@@ -632,7 +632,7 @@ fn deleting_a_source_drops_its_live_settings() {
 }
 
 /// A scene `main` placing the webcam as item `a`, a microphone `mic` sending into the
-/// master and into bus `vod`, and a limiter `lim` on the master stage (ADR-0213).
+/// master and into bus `vod`, and a limiter `lim` on the master stage.
 fn mix(control: &dyn Control) {
     let more: Vec<Edit> = serde_json::from_value(serde_json::json!([
         {"type": "source.create", "source_id": "mic", "name": "Mic",
@@ -707,7 +707,7 @@ fn drawn_mix(engine: &Engine) -> (Option<serde_json::Value>, f32, f32, f32, f32)
     })
 }
 
-/// ADR-0213: a filter's live setting, an item's opacity and the gains are live values.
+/// A filter's live setting, an item's opacity and the gains are live values.
 /// The engine draws and hears them at once, the collection doesn't change, the commit
 /// is one rev and one undo step, and a cancel leaves nothing.
 #[test]
@@ -769,7 +769,7 @@ fn filter_settings_opacity_and_gains_are_drawn_until_committed_or_cancelled() {
     assert_eq!(drawn_mix(&engine), stored, "one undo step puts it all back");
 }
 
-/// ADR-0213: a filter setting its kind doesn't mark live, and a fader value that sets
+/// A filter setting its kind doesn't mark live, and a fader value that sets
 /// more than its gain, are refused, and nothing in the message applies.
 #[test]
 fn only_live_filter_settings_and_gains_alone_are_live_values() {
@@ -799,7 +799,7 @@ fn only_live_filter_settings_and_gains_alone_are_live_values() {
     assert!(live_list(&control).is_empty());
 }
 
-/// ADR-0213: removing a filter, a send or a bus drops the live values addressed to it.
+/// Removing a filter, a send or a bus drops the live values addressed to it.
 #[test]
 fn removing_a_filter_or_send_drops_its_live_values() {
     let engine = Engine::new();
@@ -828,7 +828,7 @@ fn removing_a_filter_or_send_drops_its_live_values() {
     assert_eq!(live_list(&control)[0].values, [opacity(0.5)]);
 }
 
-/// ADR-0213 decision 1: a live `send.set` changes an existing send's gain, and never
+/// A live `send.set` changes an existing send's gain, and never
 /// adds one, which would route the source into a new bus with no undo step.
 #[test]
 fn a_live_send_to_a_missing_send_is_refused() {

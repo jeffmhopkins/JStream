@@ -12,6 +12,498 @@
 //! renders, reads back and encodes the PNG. The call's future completes when that thread
 //! answers, so the GPU wait and the encode never block the caller's executor thread
 //! or other sessions. This is control-plane work, not the render thread (R-RT-002).
+//!
+//! # Snapshots
+//!
+//! `video.snapshot` returns the program mix as a PNG (see `jstream-protocol`): the
+//! program scene, read under the collection lock when the shot is copied, so a snapshot
+//! after a `scene.switch` shows the new scene, or the transition onto it at the snapshot's
+//! time. An empty collection is an opaque black canvas.
+//!
+//! The canvas is the collection's (`State::canvas`, default 1920×1080, changed by
+//! `canvas.set_size`), copied into the shot with the items, so every scene of a snapshot,
+//! nested ones included, is composited at that size; the PNG is that canvas scaled to fit
+//! 1280. Each item is drawn in its stored placement form: a geometry by the shared formula,
+//!       a legacy transform evaluated against the frame's size. Hidden items are skipped
+//!       (but a show scene item still fading out, *The show scene*). A source with no
+//!       stored frame is skipped, not drawn as a placeholder. Each item is drawn at its
+//!       `opacity`, multiplied into its premultiplied colour in linear light, so a nested
+//!       scene's layer fades as one image; during a transition each track's sampled opacity
+//!       runs between its items' own. Each item is drawn with its blend mode, in the
+//!       collection's blending space, which each shot carries and sets on the compositor
+//!       before it draws; a transition's track takes its endpoint's, and a pair whose ends
+//!       differ switches halfway. A nested scene's items blend with its own layer, so a
+//!       transition flattens a nested scene into its items only when it and they are all
+//!       `normal`.
+//!
+//! **Priming.** When a collection is opened, when the engine gets its backends, and when
+//! `studio.set_rendering` changes a switch (one turned on draws with pipelines no scene
+//! needed before: a shadow map's, a screen-space reflection's), every scene of it is
+//! planned alone, as a frame sheet of that scene plans it (reaching no source), and queued
+//! to the snapshot thread (`SnapshotWorker::prime`), which draws each once, at most 256
+//! pixels on its longer side, with no captures and no readback, and throws the picture
+//! away. A snapshot or a frame sheet queued behind scenes to prime is drawn before them, so
+//! a preview waits for no more than the scene being primed. The draw makes the pipelines
+//! the scene draws with, and every compositor on the engine's context shares them
+//! (see `jstream-render`), so the program stage compiles no shader on its first frame of
+//! a scene it never showed: on Direct3D 12 a 3D scene's shaders take seconds, which was a
+//! stall at the output's start or at the switch. A scene with a camera also has what a 3D
+//! scene alone draws with made (`Compositor::warm_3d`, after setting the samples its models
+//! draw with, so their multisampled pipelines are made too, and whether its textures are
+//! compact, so the sky bake's pipeline is the one it will use), whether or not anything in
+//! it draws yet. A primed draw has images and filters of its own, dropped after it, so it
+//! leaves the snapshots' cache and GPU memory as they were. It runs only with a GPU context
+//! to share (`SharedGpu::lends`, and the snapshot thread skips the job when the context
+//! won't open, so nothing is drawn on a software device of its own); a scene that fails to
+//! draw is logged at `debug`. A rendering change reaches the program stage only after the
+//! program scene was primed with it (see *Program scene*), so its next frame finds that
+//! scene's new pipelines made; the other scenes are primed after. A program frame that
+//! waited for a pipeline is logged at `info` ("a program frame stalled on pipeline
+//! compiles", with how many it made and waited for, the time that took and the frame's, and
+//! the first 8 by label, each made or waited for and how long it took), from
+//! `jstream_render::pipeline_waits_on_this_thread` and
+//! `jstream_render::take_pipeline_stalls_on_this_thread`, which is how a stall the priming
+//! missed shows. A batch, undo or redo that makes a scene or gives one new items or effects
+//! (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`) primes that
+//! scene once the call's lock is released (`State::take_primes`), unless it is on program,
+//! whose stage draws it anyway, or warm, whose own prime draws it again
+//! (`SnapshotWorker::prime_scene_then`, see *Program scene*)
+//! (`a_scene_given_new_items_is_primed_and_the_program_is_not`). A queued job's answer (a
+//! `Then`) runs once the queue's lock is let go, so it may take the collection lock. Such a
+//! prime takes the place of one of the same scene still queued, so a scene built up over
+//! many batches is drawn about once (`a_scenes_newer_prime_replaces_the_one_waiting`).
+//! Without a context to share they wait for the first call that has one. A source's
+//! settings or filters changing (`source.set_settings`, or a `filter.*` edit on a source's
+//! chain) marks every scene with an item of that source, and a filter edit on a scene's,
+//! item's or keyframe's chain marks that scene (`State::prime_scenes_showing`,
+//! `a_scene_whose_source_or_filters_change_is_primed`); the master's and an output's chains
+//! mark none, as no scene draws them; as for a batch's new items, the program scene and a
+//! warm one are left out. A settings patch (`source.set_settings`, `filter.set_settings`)
+//! marks a scene at most once a second (`SETTINGS_PRIME_EVERY`), so a slider dragged, or a
+//! control a source stores every few hundred milliseconds, draws it about once a second
+//! rather than once a patch. A scene a patch skipped is marked once its second is up, on
+//! the stats tick (`State::mark_settings_due`, `prime_settings_due`), so a drag's last
+//! value is drawn ahead too, unless a mark meanwhile drew it
+//! (`a_skipped_settings_patch_is_primed_when_its_second_is_up`); a filter added, removed,
+//! turned on or off or moved always marks it. Not primed: a scene that only nests a scene
+//! showing such a source, which is compiled where it is first drawn (its preview, while it
+//! is edited); a source's filters while the source has no frame; and each compositor's own
+//! uploads and bakes (a still's texture, a sky seed's cube maps, a model's buffers), which
+//! the stage still makes when it first draws the scene, a model's on its `jstream-models`
+//! thread unless a warm scene already keeps it uploaded (below).
+//!
+//! **Nested scenes.** A `scene` source shows its scene composited at the canvas size, then
+//! placed like any image. The shot is scheduled inside out: each nested scene is one pass
+//! into its own layer (`Compositor::render_into`), which stays on the GPU as premultiplied
+//! linear `Rgba16Float` (no sRGB round trip, no readback) and is kept for the next frame
+//! while the program still nests it. Each pass clears to its scene's background (a keyframe
+//! scene's is its parent's, and a group has none), so a nested scene without one is
+//! transparent where it draws nothing and the scene under it shows through; the program
+//! scene's pass clears to its background over opaque black (`Color::over_black`). While a
+//! transition runs, its tracks are drawn over the two scenes' backgrounds mixed by the time
+//! since it started (`Transitioning::background`). Both blend in the project's blending
+//! space, as the composite does. A scene placed more than once at the same depth is
+//! composited once. Depth is bounded: the program scene is depth 0, and a scene source more
+//! than 8 levels below it draws nothing (logged at `debug`). A scene with a scene filter is
+//! composited once per frame at depth 0 wherever it shows, so the count restarts below it,
+//! and a scene a `scene_mask` reads restarts it at 1. It is one limit,
+//! `snapshot::MAX_NESTING`, for the render thread and `video.snapshot` alike, and ARCH ›
+//! Data model states it for clients. Width is not bounded: each distinct `(scene, depth)`
+//! keeps its own FP16 layer, so a program with *k* distinct nested scene sources holds *k*
+//! such textures. Each is the canvas's size, except a 2D scene's that only items (other
+//! scenes', an item's effects box) and a transition's tracks place, whether a mix or the
+//! chains draw it, and that no video chain or model reflection reads as texels
+//! (`Shot::reads_texels`; a model's texture records what it needs as an item does), which
+//! the program stage and the preview hold at the size those items draw it, down to a
+//! sixteenth of the canvas each way and up, placed at the canvas's size: its items are laid
+//! out on the canvas and scaled onto the layer (`snapshot::drawn_small`, `layer_need`,
+//! `scale_items`). A nested 2D scene with a `resolution` of its own has a layer of exactly
+//! that size wherever it is drawn below the program, read as texels or not, placed at the
+//! canvas's size with its items scaled onto it the same way, unless it draws a view depth,
+//! reflection, surface buffer or shadow maps, or places a layer drawn in the canvas's
+//! pixels (a 3D scene's are below); it is never drawn straight into the scene that places
+//! it nor passed through as its one picture (`Shot::resolutions`, `snapshot::pinned`). One
+//! with a `size` of its own is pinned the same way, with that many pixels unless its
+//! resolution says otherwise, and its layer stands for the box of that size centred on the
+//! canvas: `layout_of` gives the box and its top-left, which `scale_items` moves the items
+//! by before scaling them (`Shot::sizes`). A nested 3D scene with either option, drawn this
+//! frame only nested (not the program, a mix's scene, the show scene or a running
+//! transition's end), is seen on pixels of its own (`Shot::seen`, `see_nested`,
+//! `OwnPixels`): its resolution or size, reshaped to its box's shape with as many pixels
+//! when the resolution has another, which its pass (its composite too, for its chain), view
+//! depth, sky, ground, floor mirror, surface buffer and its models' own layers have
+//! (`Shot::seen_size`, `Shot::seen_canvas`; `see_nested` gives its model items' boxes those
+//! pixels). Its items stay where they are in its space and are not scaled; its camera is
+//! framed on its box by `Lens` in `moved_camera` (the field of view's half-angle tangent
+//! times the box's height over the canvas's, the blur in its pixels), and `unlensed`
+//! reports the scene's own camera. Such a scene that only shows one capture, or one picture
+//! over no background, covering its canvas this frame (to a hundredth of a pixel, unturned
+//! or turned a half turn) has no layer at all: its key holds that picture's image, placed
+//! at the canvas's size (`passes_through`, `share_pass`, `ResourceCache::share`). A flipped
+//! or turned-over one is placed mirrored by the items that show it (`fills_canvas`,
+//! `Chains::mirrored`, `mirror_layer`), and is drawn into a layer while a transition, a box
+//! or a model shows it. The graph already rejects cycles at every edit that adds nesting;
+//! if a copied shot had one, the scene source that closes it draws nothing. A group that
+//! shares its 3D scene's space is the exception: it has no pass or layer, and its children
+//! are drawn in the scene's own pass, each placed through the group item's pose (*Contents:
+//! live sources and snapshots*). Its nesting counts toward the same limit, and a deeper one
+//! draws flat.
+//!
+//! **The show scene.** The internal show scene (`State::show_scene`, set by
+//! `Engine::set_show_scene`, see ARCH › Data model) is planned with the program mix when it
+//! shows anything (`Shot::show`, its passes scheduled like a mix's), and drawn wherever the
+//! program mix is (`Shot::show_of`): every output, with or without an output stage, and the
+//! program monitor, but not a `scene` mix or a scene's own preview. The program root, its
+//! scene's pass or a running transition's tracks, is drawn into the canvas-sized
+//! `GpuKey::UnderShow` layer, which is placed over the canvas under the show scene's own
+//! items; the scenes they nest are passes beside program's (one that program nests at the
+//! same depth is drawn once), and its background is never drawn. Its items count as drawn
+//! items like any pass's (`Shot::drawn_passes`): their `shown` clock, their motion's
+//! redraws, their sources reached as program reaches them (so a `timer` on it counts on
+//! through a program switch and starts again when the show scene shows it again), and the
+//! sizes their sources are decoded and captured at. A show scene with no item shown is not
+//! planned at all, so a frame without overlays is drawn exactly as before, and one with
+//! overlays costs one more canvas-sized composite. Its nesting counts from it, as a program
+//! scene's does. An item of it fading on its own (`snapshot::plan_program` takes the
+//! studio's fades) carries its `ShowFade` on its layer (`Layer::fading`), and one going is
+//! still planned until its fade ends; the plan wakes at each fade's end. The render thread
+//! samples the fade over the pose the layer has at rest (its live values, motion and groups
+//! applied, `faded`): a box appears or disappears as a transition's unpaired item does
+//! (`Track::Appear` or `Track::Disappear`, so `scale` and `slide` move it), and a legacy or
+//! model placement only fades. Program's own transition never sees these fades, so an
+//! overlay's fade and a program cut or fade run at once. A show scene drawn through a scene
+//! chain draws its chain's output, which no item fade reaches.
+//!
+//! **Sky backdrops.** A 3D scene whose first environment light has `backdrop` on has its
+//! sky drawn before each of its colour passes, through the camera that pass's items are
+//! seen through, into a canvas-sized `GpuKey::Sky` layer (`draw_sky`), which `under_sky`
+//! puts under its items, flat and seen through no camera, only in the cache frame that drew
+//! it. A sky drawn at full opacity (its item's opacity times its fade) gets a packed layer,
+//! half the memory, where the device can draw one and the `compact_textures` switch is on,
+//! and one under full opacity (or with the switch off) a plain layer, which keeps its alpha
+//! and full precision. The compositor leaves the layer as it is when it still holds the sky
+//! asked for (the same values, a camera looking the same way), so a scene whose camera and
+//! sky hold still pays for its sky once, not once a frame. When the sky's layers are all
+//! that lies under a sharing scene's models (no other camera-less item, a transparent
+//! background, no depth of field) and they are the scene layer's size, `render_models`
+//! doesn't composite them: the shared pass draws them itself after its opaque models'
+//! depth, where none covers a sample (`Compositor::draw_shared_models_under_sky`), which
+//! saves compositing the sky into the layer and copying it into a multisampled pass's
+//! samples. Without depth of field, `render_models` hands the pass its cards too
+//! (`Compositor::draw_shared_models_with_cards`, with or without that sky), which draws
+//! them between its transparent primitives by distance, so a card behind glass is under it;
+//! under depth of field they are composited after the blurred models as before.
+//! `Chains::skies` keeps one `SkyState` per scene family (`sky_family`, the parent of a
+//! keyframe scene, so every view of a scene shows one sky, warp and arrival), and
+//! `Chains::skies_drawn` the frames that drew each drawn scene's sky and leaving-sky
+//! layers, which it places only in those frames. A sky state holds the warp it streams at
+//! now, which moves toward the setting, as its item's motion modifiers drive it
+//! (`sourced::environment`), at its ramp's pace (dropping while it is above it, which zooms
+//! the deep sky back in), and how far its stars have travelled, advanced once a frame by
+//! the warp's mean rate times the media time since the last (a step back or of over a
+//! second jumps to the setting and moves nothing; a step of no time, a held clock, keeps
+//! the warp as it is). With its warp aimed ahead it also keeps the rotation that lays the
+//! sky out around the scene's straight ahead, taken as a warp starts and adjusted while at
+//! warp to hold the travel within its limit (`warp_aim.rs` holds the rotations), and the
+//! sky it cross-fades from for half a second after a warp starts, which `draw_sky_of`
+//! draws, still, into a `GpuKey::SkyLeaving` layer that `sky_layers` puts under the
+//! `GpuKey::Sky` one (`a_warp_aimed_ahead_cross_fades_the_backdrop_to_straight_ahead`).
+//! With arrival pictures, planning puts the frames of the visible items of the light's
+//! `sky_pictures` scene in the shot (`Shot::sky_pictures`, by the light's source), one
+//! arrival each, or one of up to four pictures for an item showing a nested scene
+//! (`SkyPart`s: each with how much its item's width scales `sky_picture_deg`,
+//! `picture_scale`, and its turn and tilt from the first, which `part_direction` places),
+//! and the state keeps the arrival shown and where it is pinned (`Arrival`): none while the
+//! deep sky is gone at warp (`deep_shown`), and another, at random, picked once as it
+//! starts to show again with the warp still, dropping or lower than the step before (so a
+//! warp that follows a channel down fades it in too;
+//! `a_backdrop_arrives_at_another_picture_after_each_warp`,
+//! `a_warp_followed_down_picks_its_arrival_as_the_sky_shows`); a warp aimed ahead keeps it
+//! where it is seen, turned into the sky it lays out (`Arrival::relaid`), so it fades as
+//! the warp builds. Going into warp it is gone by 0.05, as the stars start to move, and
+//! dropping out it comes back with the deep sky (`picture_shown`, passed as each picture's
+//! opacity over the deep sky's fade, `picture_opacity`,
+//! `an_arrival_picture_is_gone_as_the_stars_start_to_move`); `draw_sky_of` passes its
+//! pictures to the backdrop, the upload loop takes the average colour of the shown
+//! arrival's last picture once per version (`note_picture_mean`, kept in
+//! `Chains::picture_means`, and kept while another mix or monitored scene draws without it,
+//! so the program never asks a let-go still for its pixels again on every frame; only past
+//! 32 kept does a draw drop those it doesn't show), and `light_scene` and a probe's capture
+//! add a directional light from that picture in that colour (`arrival_light`,
+//! `an_arrival_picture_shows_ahead_and_lights_the_scene`,
+//! `an_arrival_of_a_planet_and_its_sun_lights_from_the_sun`; the arrival test's keyframe of
+//! the scene keeps the one sky state and its arrival, which lights the view too). Its
+//! stars, star brightness, nebula, galaxy band and colours are drawn as those modifiers
+//! drive them too. Its view depth, shadow maps and floor reflection leave it out. While a
+//! transition runs, `draw_transition_skies` draws each end's sky through that end's camera,
+//! the shown scene's fading in, and `fill_tracks` puts them under the tracks.
+//!
+//! **Grounds.** A 3D scene whose first environment light has a `ground_plane` has its
+//! ground drawn each frame by `draw_ground`, right after its sky and through the same
+//! camera, into a canvas-sized `GpuKey::Ground` layer that `sky_layers` puts over the sky
+//! layers, so `under_sky` places it under every item. `draw_ground_of` lights it with
+//! `light_scene`, which draws the scene's shadow maps first if no model has this frame, so
+//! the models after it read the same maps, and hands the lights back to `Chains`; it passes
+//! the environment light's sky, its item's opacity, the media time (which only water moves
+//! by) and whether the light is a backdrop, which the ground hazes into. A ground whose
+//! surface mirrors (water, studio, grid) with a `reflection` above 0 first has its scene's
+//! pass drawn mirrored in its plane by `draw_reflection`, the `floor_reflection` drawing,
+//! into the scene's `GpuKey::Reflection` at the canvas size and with the frame's
+//! anti-aliasing, and reads it; `Chains::ground_mirrors` records the frame and plane, so a
+//! `floor_reflection` mirroring in the same plane that frame reuses it rather than drawing
+//! it again (`a_glossy_ground_mirrors_the_items_above_it`). A scene whose chain reads its
+//! view depth gets the ground there too: `draw_view_depth`, through the scene's own camera
+//! and in a frame that drew the ground, ends with `draw_ground_depth`, so fog, ambient
+//! occlusion and `floor_reflection` see it (`depth_fog_sees_the_ground`); a camera's depth
+//! of field blurs the ground's layer itself, in the compositor. `Chains::grounds_drawn`
+//! holds the frame that last drew each scene's ground, which is placed only in that frame.
+//! During a transition `draw_transition_skies` draws each end's ground through its camera
+//! too: the one it leaves stays whole under one the shown scene has too, and fades out
+//! otherwise (`a_ground_draws_below_the_horizon_and_under_the_items`,
+//! `no_ground_draws_nothing_new`).
+//!
+//! **The render snapshot.** `snapshot::plan` copies the program scene, the scene each
+//! `scene` video mix shows, the scenes they reach, the frames they place and the passes
+//! that draw them (`schedule`, made once here, once per root scene) into an immutable
+//! `Shot`. The program scene is the one `scene.switch` put on program (*Program scene*), or
+//! the transition running onto it, whose tracks the shot holds in place of the program's
+//! pass. A `program` or `preview` mix draws the program's passes, or the transition while
+//! one runs (no mix draws studio mode's preview scene yet), and so does a mix the shot
+//! doesn't have, such as one deleted while an output still renders it. The mixes' scenes
+//! are planned after the transition, so a scene a Move inside a group left out of the shot
+//! (`Shot::keep_read`) is planned again in full, with its chain and its items' boxes, for a
+//! mix that shows it. The engine re-plans after every applied batch, undo and redo, a
+//! `scene.switch` that moves program, a transition's end, every `set_source_frame`, a
+//! collection file's load, a live source's build and a live source's next frame (see *Live
+//! sources*), under the collection lock, and `RenderHub::publish` stores it through
+//! `arc-swap` as the next render generation only when it draws something new (the canvas,
+//! the scenes, their placements, the scene each mix shows, the frames' versions or the
+//! transition differ). So a batch that changes nothing on program or any mix, or a frame
+//! for a source no such scene shows, publishes nothing. Each stored frame carries a
+//! version, so a cache re-uploads it only when it changed. `video.snapshot` reads `rev`,
+//! the published snapshot, the live values and the media clock's time together under the
+//! lock and hands them to the snapshot thread, which draws a running transition at that
+//! time.
+//!
+//! `snapshot::compose` draws one mix of a `Shot`, with the live values over it, for the
+//! render, snapshot and preview threads through a `jstream-render` `ResourceCache` keyed by
+//! `GpuKey`: a source's upload (or the import of a `browser` page's texture, see *Live
+//! sources*), each capture's (an upload of a CPU frame, or an import of the platform's
+//! texture, `ResourceCache::import_opaque`; a capture is opaque on both paths, its alpha
+//! read as 255, but for a `spout` source whose `alpha` is `straight` or `premultiplied`,
+//! whose texture is imported with that alpha; a premultiplied one's capture starts with
+//! `CaptureOptions::premultiplied`, so its texture is the `Unorm` format
+//! `import_premultiplied` takes), a nested scene's layer at its depth, and the mix's scene
+//! at the canvas size. An unchanged frame is not uploaded again, and each nested scene is
+//! redrawn into the layer it had (`render_into`), so a steady frame allocates no texture. A
+//! source's frame that no video chain reads and no model stands on (`Shot::drawn_only`),
+//! stored or taken from its frame slot, goes through `ResourceCache::upload_drawn`: the
+//! program stage's and the preview's caches (`draw_uploads_small`) hold it at the size its
+//! items draw it, never under what `Shot::scales` plans for it over every mix (so a mix
+//! that isn't due on a tick, and only claims its layers, doesn't let it shrink), and its
+//! first upload at that plan, so a 1080p still in a small box keeps a small texture. A
+//! capture's CPU frame is held the same way (`ResourceCache::upload_frame_drawn`) when
+//! `Shot::capture_need` gives its planned need: how much its placements enlarge it over
+//! every mix and every item whose effects draw it. It gives none, and the frame is uploaded
+//! whole, when a video chain reads the capture or a model shows or reflects it. So a 1080p
+//! webcam shown as a small picture is converted straight into the texels it is drawn with.
+//! The snapshot thread's cache draws every upload whole. A still image's frame
+//! (`Pixels::Still`, from a source whose `Source::still` is `Some`) is uploaded through
+//! `upload_if_needed` and `upload_drawn_if_needed`, which read its pixels only when the
+//! cache has to upload: `still::ShownStill` holds them while a draw may need them, and the
+//! `jstream-stills` thread lets go of them once the program stage's cache says it has what
+//! it needs, so a shown still costs its texture and no decoded copy. That cache keeps the
+//! still's upload while no mix draws it, for as long as the still is shown
+//! (`ResourceCache::keep_while` on `ShownStill::alive`, which turns false when the source
+//! is deleted or rebuilt), so a cut back to it draws it at once. A program-stage draw that
+//! needs the pixels again (a larger placement, a program stage opened again) finds none,
+//! asks for them, and draws the texture it has (or nothing, with none, which it logs once
+//! per shown still) until the thread has decoded the file again
+//! (`jstream_sources::Still::frame`, logged at info). So that a cut to a warm scene never
+//! draws its stills as nothing, the engine also publishes the still each warm scene's
+//! source shows (`LiveSources::warm_stills`, the same frame a plan of the scene draws,
+//! showing one no plan showed yet), and after each tick's draws the program stage uploads
+//! whole each one its cache holds no texture of, at most two a tick, asking for the pixels
+//! when they are gone, and keeps it as it keeps a drawn still's upload
+//! (`snapshot::keep_warm_stills`;
+//! `a_warm_still_draws_on_the_first_program_frame_after_the_cut`). The show scene is never
+//! warm: the stills its shown items draw are uploaded with the program's, and one an item
+//! shows for the first time since the program stage opened can still come some frames late,
+//! as on a scene that isn't warm; the render thread only reads atomics and unparks the
+//! thread, never decodes, and never frees the pixels, which the thread does once no draw
+//! reads them (R-RT-002, R-RT-003). The decode takes the still's own decode lock, never the
+//! one `frame_if_held` takes, so a plan never waits for it. The snapshot thread's and the
+//! preview streams' compositors read the pixels themselves, decoding the file again when no
+//! one holds them (`ShownStill::read`). A file that fails to decode again (or now has
+//! another size) is logged once and tried again every 5 s; the still keeps drawing what its
+//! cache holds. On a render tick, a mix that isn't due claims its layers without drawing
+//! (`snapshot::claim_layers`), so mixes at different rates keep theirs between the ticks
+//! they draw on. Images no frame references are retired and freed after the GPU has
+//! finished with them. The mix's scene is drawn at the canvas: straight to the output when
+//! that is the canvas size (`video.snapshot`, and the program at the program stage's size,
+//! which is the canvas the stage opened with), else into a layer that a last pass fits
+//! inside the output, centred, with black bars where the aspect ratios differ, never
+//! stretched (the render thread draws at each mix's encoder size). A transition replaces
+//! the program scene's pass in every mix that shows the program: `compose` samples each
+//! track at the frame's time and draws the sampled items over opaque black, bottom first,
+//! the nested scenes they show composited first. Without a scene to draw, the primary
+//! display's capture is scaled to fill the canvas, which is fitted the same way, or the
+//! output is black. A 3D scene's camera may move on its own, and a 2D scene with a
+//! `follow_pointer` effect draws through the framing camera so it can: its pass, and a
+//! transition's ends, carry the family's `CameraMoves` (worked out once a plan for each
+//! scene, and shared by every model and lit card drawn through its camera), which `compose`
+//! applies to the camera as it draws (a follow camera's springs in that compositor's
+//! `Chains`, stepped once per frame time, then the camera's motion, whose `midi` and `data`
+//! modifiers read the shot's bindings), with the zoom steps from the live values. Such a
+//! shot changes with time, so it redraws each frame. Each compositor keeps its own springs.
+//! The preview thread draws with the captures, so its follow camera follows the pointer
+//! apart from the render thread, from rest. The snapshot thread now draws with captures of
+//! its own (*Snapshots* below), so it gets the pointer too; its springs are its
+//! compositor's own, stepped only as it draws, so `video.snapshot` and a frame sheet can
+//! show a follow camera short of where the program's has moved, starting from rest, aimed
+//! at the box's centre, on the first picture.
+//!
+//! **The output stage**. Planning the program stage's shot (not a preview's) copies the
+//! master stage's video chain into `Shot::stages` once for the program and once for each
+//! video mix, keyed `ChainOwner::Master(mix)` over `GpuKey::Mixed(mix)`, and each output's
+//! own chain, keyed `ChainOwner::Output(id)`, over the master chain's output for the mix it
+//! shows (`snapshot::shown_mix`: its mix if the collection has it, else the program, as its
+//! encoder session is keyed; a virtual camera, drawn as the program at the canvas size, is
+//! always planned over the program, whatever mix it names), or over the mix itself when the
+//! master chain is empty. The render thread draws each output's frame with
+//! `View::output(mix, owner)`, `owner` being the output whose session is its own. When the
+//! frame's mix has a master chain or its owner a chain of its own, `compose` draws the mix
+//! at the canvas size into `GpuKey::Mixed` instead of straight to the output, runs the
+//! master chain over it, then the owner's, and fits the last output inside the output's
+//! frame, centred, with black bars. `Chains::stage` records what the cache's frame has
+//! drawn, so a mix that two outputs draw at different sizes is composited and its master
+//! chain run once per tick, as asks, and each output chain runs once. A failed stage chain
+//! draws a black frame: the unfiltered mix never leaves in its place. A frame without
+//! either chain draws as before, with no extra layer. The editing canvas, previews and
+//! `video.snapshot` draw with `View::default`, before the master stage, and so does the
+//! program stage's render thread for a monitored scene (`View::monitored`, which only marks
+//! it drawn by that thread). The stage's chains count toward `Shot::changes_with_time`, and
+//! `Chains::begin` keeps their filters with the shot's other chains, so a stateful kind
+//! sees each frame of its mix in order. Their filters hold no scene, source or bus
+//! reference (the graph refuses one), so none reads a scene, but one may read a file: the
+//! asset sync below lists the master's and outputs' video filters with the rest, and
+//! `plan_stages` hands each its asset, so a LUT grades the program or one output.
+//!
+//! A filter that reads an asset (`apply_lut`'s `lut`, a `.cube` file or a tiled PNG, and
+//! `image_mask`'s `image`, whose first frame is the mask, and `border`'s `frame`, the image
+//! of its 9-slice frame) gets it through the live sources (`filter_assets.rs`). Each sync
+//! lists the assets the collection's video filters name, a source's, a scene's, an item's,
+//! the master stage's or an output's, enabled or not, so enabling one needs no load. The
+//! `jstream-sources` thread reads and decodes each new one, as it builds sources, and an
+//! asset no filter names any more is let go. A plan hands each chain filter the asset it
+//! names, numbered by its load, and each compositor makes the filter's reference image from
+//! it once: the LUT's tile layout (`jstream_render::lut_image`) or the mask or frame
+//! uploaded as straight sRGB. A reference kind keeps no state between frames, so a new load
+//! makes the filter again with the new image, and the old filter, which holds the old
+//! image, is retired through the cache. A file that can't be read or decoded is logged and
+//! its filter passes its input through until the setting changes. Its reason is kept on the
+//! asset (`LoadError::message`: the file, what is wrong and, for a LUT, that a LUT filter
+//! reads a 3D `.cube` text file or a tiled PNG table), and `LiveSources::asset_states`
+//! lists every asset as loading, loaded or failed: the engine answers `filter.assets` from
+//! it and sends `filter.assets_changed` when it changes (`State::sync_filter_assets`, run
+//! after every plan and after a failed load, which changes no plan). Moving the collection
+//! file reloads every `collection` asset.
+//!
+//! A `scene_mask` reads its `scene` as drawn this frame. Planning collects that scene like
+//! a nested one, and `Shot` holds the order a frame runs its chains in (`schedule_chains`):
+//! each chain after the passes of the scenes it reads, and each such pass after the chains
+//! of the sources it places and the scenes it nests, so a chain that masks with a scene of
+//! filtered sources sees them filtered this frame. The scene is drawn at depth 1, as a
+//! nested scene, into its own layer (`GpuKey::reference`, at the canvas size), and those
+//! passes run once per frame with the chains, before any mix draws; `claim_layers` keeps
+//! their layers too. That layer is the one a mix nesting the same scene at depth 1 draws
+//! into, so a mix pass whose layer the chains already drew this frame reads it as it is
+//! instead of drawing it again (`Chains::reuse`): a group shown both as itself and through
+//! a `scene` source's chain, as a reflection is, costs one pass. The filter holds a clone
+//! of the layer and is made again only when the layer is remade, the old one retired
+//! through the cache. A scene pass that fails (its layer can't be made, or the draw fails)
+//! fails the frame, as a failed nested pass does, and the chains after it don't run that
+//! tick. The graph refuses a cycle through a filter's scene reference. Were one there, the
+//! chain that closes it would find no layer on its first frame and draw nothing, logged
+//! once, and would read the frame before after that. A `display`, `window` or `webcam`
+//! source with no stored frame shows what the pipeline captures for it on the render
+//! thread, and nothing in `video.snapshot`, which has no capture; a stored frame wins. The
+//! `Shot` lists what the passes of the program, or the tracks of a running transition, and
+//! of every mix capture (`Shot::captures`, a `jstream-sources` `CaptureSpec` each: a
+//! display or window by its capture-backend target ID, or the primary display; a video
+//! device by its ID, or the first one listed), with the source it is for and its
+//! `show_cursor` setting (`snapshot::CaptureKey`). Each display or window source has a
+//! capture of its own, whichever mixes show it, so a backend that keeps a grant per source
+//! (the ScreenCast portal's restore token, `Capture::start_with` with
+//! `CaptureOptions::for_source`) keeps each source's apart. The cost: two sources showing
+//! the same monitor or window run two captures of it, each with its own stream, mailbox and
+//! upload or import; one source shown by several mixes still runs one. A video device opens
+//! once, so sources with the same `device` share one capture, whose key names no source.
+//! The primary display that fills an output with no scene belongs to no source and has a
+//! capture of its own. A window source with no window chosen shows nothing. The capture is
+//! part of what the shot draws, so a new target publishes a new snapshot.
+//!
+//! # Keyframe scenes, groups and cameras in a plan
+//!
+//! **Warm readiness** (`warm_ready.rs`): `WarmReady`, whether each warm scene is ready (its
+//! sources settled and, on a shared GPU context, drawn ahead with what it draws now), for
+//! `studio.get`'s `warm` and `studio.warm_changed` (see Program scene). A keyframe scene
+//! draws its parent's items at their effective values (`State::shown_items`), effects
+//! included where it overrides them, so it follows every edit to the parent; so does what
+//! the scene reaches for audio (`activity.rs`). A group in its tree whose children it
+//! overrides is planned as a view of the group through the keyframe, with its own layer,
+//! chains and boxes, under an internal scene ID (`view_id`, a control character, the
+//! group's length and both IDs; a collection scene with that ID wins) and drawn at
+//! `State::items_through`; a group it doesn't override is drawn as itself, so the layer
+//! stays shared. A placed scene switched to a keyframe of its own (`scene.set_keyframe`,
+//! Keyframe tracks) is drawn through the same kind of view, unless the placing keyframe
+//! overrides its tree. A Move within the family flattens a group over the whole canvas into
+//! its children, which pair by item and move between the two sides' values. A group that
+//! doesn't flatten (placed elsewhere, or with a blend, chain, effects or motion) moves as
+//! one item. Its children move inside its layer, unless it is shown through its `scene`
+//! source's own video chain, which moves it as one picture with nothing inside it moving:
+//! `transition.rs` plans them by item between the group's two sides (a view through each
+//! keyframe, or the group itself) with the group item's timing, as the `transition::Inside`
+//! of its visual, at any depth. The shot draws the group from a scene of its own
+//! (`inner_id`, a control character and the track's index; a collection scene with that ID
+//! draws the group as it is) whose layers carry their track and the transition's start,
+//! sampled when the pass is drawn, through the group's chain and its item's effects. The
+//! layers either side planned for the group, with their chains and boxes, are then left out
+//! of the shot unless another track reads them (`Shot::keep_read`), so they don't run each
+//! frame. A `scene` video mix that shows one of those scenes plans it again in full, chain
+//! and boxes, since the mixes are planned after the transition. A switch mid-Move holds the
+//! children where they are on screen and moves them on from there. A scene with a camera is
+//! planned with it on its pass (`Pass.camera`, the variant's override or its parent's, a
+//! live value winning), and every item it draws carries it to the compositor; a Move
+//! between two 3D scenes moves the camera too (*Transitions*). A group that shares a 3D
+//! scene's space (`snapshot/groups.rs`) has no layer there: `Planner::collect` plans each
+//! of its children (nested sharing groups in turn, while fewer than `MAX_NESTING` groups
+//! hold it) into the scene's own pass, in the group item's place in stacking order, with
+//! its boxes and lights keyed by that scene and the chain of group items (`GroupLink`s) it
+//! is placed through. A group shares a scene's space once: a second item of the scene
+//! placing the same group draws it flat. As each frame is drawn, every link is resolved as
+//! any item is (live values, then motion) and the child's own resolved geometry is placed
+//! through them with `jstream_protocol::GroupPose`, its opacity multiplied by theirs, so
+//! the scene's sort, lights, models and focus take it as an item of the scene. A child with
+//! a legacy transform is placed as the box its transform draws for its image
+//! (`groups::legacy_box`), as a transition's ends take it. A transition splits the same
+//! groups as the pass (`Planner::visuals_into`, once per scene, the same nesting count) and
+//! each child is a track of its own: its ends keep its place in its group's space
+//! (`TrackGroups`), and each frame `sample_track` places them through the links as they are
+//! then, with the child's own motion in its group's space (`groups::resolved_track`), so
+//! the group's live values and motion move it while the transition runs
+//! (`a_3d_groups_motion_moves_its_children_during_a_transition`). A scene whose family
+//! anchors its camera to such a group item (`PassCamera.anchor`) has its camera, after
+//! camera motion and the live aim, placed through that item the same way; `placed_camera`
+//! is that camera as committed, where a transition from the scene starts. A family with a
+//! follow camera ignores its anchor. Each colour pass a frame draws through a camera (a
+//! nested scene's, the root's, the show scene's and a chain phase's) notes that camera in
+//! the frame's meter by the pass's scene (`DrawMeter::drew_camera`), which
+//! `scene.drawn_camera` reads, unless it draws through an editor's view
+//! (`LiveParams::with_view`): `moved_camera` then gives the view itself, for the pass of
+//! the scene the view names (`PassCamera::scene`), with no glide, motion, aim, group or
+//! autofocus applied. `Shot::chain_cost` is what its scene chains, item effects and, for
+//! the running outputs, output stage add to each frame, for `stats.tick`'s `chains`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
@@ -111,22 +603,22 @@ pub enum SourceFrameError {
 pub(crate) struct Frame {
     width: u32,
     height: u32,
-    /// The size it is placed at: its own, unless its source draws it at a density
-    /// (ADR-0073), when it has more pixels than that.
+    /// The size it is placed at: its own, unless its source draws it at a density,
+    /// when it has more pixels than that.
     extent: [u32; 2],
     pixels: Pixels,
     /// Which `set_source_frame` stored it or which new frame a live source produced,
     /// counted per engine. Two frames with the same version are the same bytes, so a
     /// shot compares and a cache re-uploads by it.
     version: u64,
-    /// The 3D model its source shows (ADR-0107), whose layer an item draws in place of
+    /// The 3D model its source shows, whose layer an item draws in place of
     /// this frame, the model's transparent stand-in.
     model: Option<ShownModel>,
-    /// The light its source puts where an item places it (ADR-0143 decision 1), for
+    /// The light its source puts where an item places it, for
     /// the models of a 3D scene lit by their scene. The frame itself is transparent.
     light: Option<ShownLight>,
-    /// The reflection probe its source puts where an item places it (ADR-0170 decision
-    /// 3). The frame itself is transparent.
+    /// The reflection probe its source puts where an item places it.
+    /// The frame itself is transparent.
     probe: Option<ShownProbe>,
 }
 
@@ -144,7 +636,7 @@ enum Pixels {
         frame: GpuFrame,
         context: ContextKey,
     },
-    /// A live source's frame slot (ADR-0117 §3): each draw uploads what it holds then,
+    /// A live source's frame slot: each draw uploads what it holds then,
     /// by that frame's own version, so a new frame of the same size needs no plan.
     Slot(Arc<crate::slot::FrameSlot>),
     /// A live source's still image (#1139): its pixels are held only while a draw
@@ -165,7 +657,7 @@ impl PartialEq for Frame {
 }
 
 /// What tells two shown models apart: a new version is a new model to upload, the
-/// lighting is drawn with it, and a new pose (ADR-0151 decision 7) is a new frame of its
+/// lighting is drawn with it, and a new pose is a new frame of its
 /// animation. Cheaper than comparing the models.
 fn model_key(model: Option<&ShownModel>) -> Option<(u64, Lighting, bool, Option<*const u8>)> {
     model.map(|shown| {
@@ -179,11 +671,11 @@ fn model_key(model: Option<&ShownModel>) -> Option<(u64, Lighting, bool, Option<
 }
 
 /// A model's depth in the pixels of `extent`, the size its stand-in is placed at: its
-/// bounds front to back, at the scale its width and height are (ADR-0107 decision 8). A
+/// bounds front to back, at the scale its width and height are. A
 /// model with no width or height but some depth takes the extent's larger side.
 /// A model's whole box and its named objects in the model's space, as `source.sizes`
 /// lists them (protocol 0.198), with its named materials' base-colour textures
-/// (protocol 0.222, ADR-0300) and emissive and normal maps (protocol 0.224, ADR-0309).
+/// (protocol 0.222) and emissive and normal maps (protocol 0.224).
 pub(crate) type Objects = (
     jstream_media::model::Bounds,
     Arc<[jstream_media::model::Object]>,
@@ -334,14 +826,14 @@ impl Frame {
         }
     }
 
-    /// The size it is placed at, which `source.sizes` reports (ADR-0073).
+    /// The size it is placed at, which `source.sizes` reports.
     pub(crate) fn extent(&self) -> Option<FrameSize> {
         FrameSize::new(self.extent[0], self.extent[1]).ok()
     }
 
     /// The depth of a source with depth, in the pixels of [`Self::extent`]: a model's
-    /// bounds front to back, at the scale its width and height are placed at (ADR-0107
-    /// decision 8), which `source.sizes` reports. `None` for any other frame.
+    /// bounds front to back, at the scale its width and height are placed at,
+    /// which `source.sizes` reports. `None` for any other frame.
     pub(crate) fn depth(&self) -> Option<u32> {
         Some(model_depth(self.model.as_ref()?, self.extent))
     }
@@ -362,7 +854,7 @@ impl Frame {
     }
 
     /// A live source's texture on `context`, the program stage's GPU context: sRGB code
-    /// values already multiplied by alpha, as a browser page paints (ADR-0021).
+    /// values already multiplied by alpha, as a browser page paints.
     pub(crate) fn from_gpu(frame: GpuFrame, context: ContextKey, version: u64) -> Self {
         let size = frame.info().size;
         Self {
@@ -377,20 +869,19 @@ impl Frame {
         }
     }
 
-    /// The same frame as the stand-in of `model`, the 3D model its source shows
-    /// (ADR-0107).
+    /// The same frame as the stand-in of `model`, the 3D model its source shows.
     pub(crate) fn with_model(self, model: Option<ShownModel>) -> Self {
         Self { model, ..self }
     }
 
     /// The same frame as the stand-in of `light`, the light its source puts in a 3D
-    /// scene (ADR-0143).
+    /// scene.
     pub(crate) fn with_light(self, light: Option<ShownLight>) -> Self {
         Self { light, ..self }
     }
 
     /// The same frame as the stand-in of `probe`, the reflection probe its source puts
-    /// in a 3D scene (ADR-0170 decision 3).
+    /// in a 3D scene.
     pub(crate) fn with_probe(self, probe: Option<ShownProbe>) -> Self {
         Self { probe, ..self }
     }
@@ -421,7 +912,7 @@ impl Frame {
         }
     }
 
-    /// Its size in pixels: what it holds on the GPU once uploaded (ADR-0150).
+    /// Its size in pixels: what it holds on the GPU once uploaded.
     pub(crate) fn pixel_size(&self) -> [u32; 2] {
         [self.width, self.height]
     }
@@ -479,15 +970,15 @@ pub(crate) enum SourceRef {
     Capture(CaptureKey),
     /// A source's frame or capture after its video chain, kept in [`Shot::chains`].
     Filtered(SourceId),
-    /// A `scene` source's video chain over the scene it places, planned under that ID
-    /// (ADR-0065 §4): [`ChainOwner::Placed`]'s output, kept in [`Shot::chains`].
+    /// A `scene` source's video chain over the scene it places, planned under that ID:
+    /// [`ChainOwner::Placed`]'s output, kept in [`Shot::chains`].
     Placed(SourceId, SceneId),
-    /// An item's box after its effects (ADR-0065), as that scene draws the item: what a
+    /// An item's box after its effects, as that scene draws the item: what a
     /// transition's track shows for an item with effects.
     Boxed(SceneId, ItemId),
 }
 
-/// A light item a scene places (ADR-0143), as planning found it: with or without a
+/// A light item a scene places, as planning found it: with or without a
 /// transition running, so a scene-lit model is lit through a switch too.
 #[derive(Clone, Debug, PartialEq)]
 struct Lit {
@@ -501,38 +992,38 @@ struct Lit {
     crop: Crop,
     opacity: f32,
     motion: TrackMotion,
-    /// The 3D groups it is placed through, outermost first (ADR-0164), or `None` for a
+    /// The 3D groups it is placed through, outermost first, or `None` for a
     /// light of the scene itself.
     groups: Groups,
 }
 
 #[derive(Debug, PartialEq)]
 struct Placed {
-    /// The item, whose live values (ADR-0032) override `placement` and `crop`.
+    /// The item, whose live values override `placement` and `crop`.
     item: ItemId,
     /// The keyframe scene that draws it, if the scene is one: which live values apply.
     through: Option<Through>,
     source: SourceRef,
     placement: Placement,
     crop: Crop,
-    /// The item's straight alpha multiplier (ADR-0023), in [0, 1].
+    /// The item's straight alpha multiplier, in [0, 1].
     opacity: f32,
-    /// How it composites onto what is below it (ADR-0082).
+    /// How it composites onto what is below it.
     blend: BlendMode,
     /// Its effects' box, when an effect of it runs: the layer then shows the effects'
     /// output in place of `source`.
     effects: Option<Boxed>,
-    /// A group's child that a Move within a family moves inside the group's layer
-    /// (ADR-0049 §3): its track and the transition's start, which replace the fields
+    /// A group's child that a Move within a family moves inside the group's layer:
+    /// its track and the transition's start, which replace the fields
     /// above (`placement` holds its end) and its live values.
     moving: Option<Moving>,
     /// An item of the show scene fading in or out on its own ([`ShowFade`]), sampled
     /// over its pose as each frame is drawn.
     fading: Option<ShowFade>,
-    /// Its motion modifiers (ADR-0099), evaluated as each frame is drawn: both sides'
+    /// Its motion modifiers, evaluated as each frame is drawn: both sides'
     /// for a moving child, its own on both sides otherwise.
     motion: TrackMotion,
-    /// The 3D groups it is placed through, outermost first (ADR-0164): a child of a
+    /// The 3D groups it is placed through, outermost first: a child of a
     /// group that shares its scene's space, planned into that scene's pass. `None` for
     /// the scene's own items.
     groups: Groups,
@@ -545,19 +1036,19 @@ type Moving = (MediaTime, Track);
 pub(crate) type ShowFades = BTreeMap<ItemId, ShowFade>;
 
 /// The longest side of an item's effects layer, in pixels: a larger box plus outset is
-/// drawn into it scaled down uniformly (ADR-0065 §5).
+/// drawn into it scaled down uniformly.
 const MAX_LAYER_SIDE: u32 = 8192;
 
 /// Layer pixels per canvas pixel for a box whose longest side with its outset on both
 /// sides is `padded`: 1, or less to fit [`MAX_LAYER_SIDE`]. With an outset, the box's
 /// side and the pad are each rounded up, which can add up to 3 pixels, so it leaves
-/// 2 pixels of room: the padded layer never passes the largest side (ADR-0219 decision 3).
+/// 2 pixels of room: the padded layer never passes the largest side.
 fn fit_scale(padded: f32, outset: f32) -> f32 {
     let room = if outset > 0.0 { 2.0 } else { 0.0 };
     ((MAX_LAYER_SIDE as f32 - room) / padded).min(1.0)
 }
 
-/// The layer an item with effects is drawn into (ADR-0065 §5): its box as planned, in
+/// The layer an item with effects is drawn into: its box as planned, in
 /// canvas pixels, scaled down to fit [`MAX_LAYER_SIDE`] with the effects' outset on
 /// every side when larger. The effects grow it by the outset where the first of them
 /// that draws past its input runs (`Chain::pad_at`), and the result is placed over the
@@ -576,14 +1067,14 @@ pub(crate) struct Boxed {
     /// The size of the image the item shows, when known: what turns a legacy transform
     /// into its box.
     input: Option<[u32; 2]>,
-    /// Whether the effects run over the canvas after the item is placed (ADR-0106): the
+    /// Whether the effects run over the canvas after the item is placed: the
     /// layer is then the canvas, `size` is the canvas's and `outset` is 0.
     canvas: bool,
-    /// Whether the item shows a 3D model (ADR-0107 decision 6): its layer is the
+    /// Whether the item shows a 3D model: its layer is the
     /// canvas, which the model is drawn into through the scene's camera, and it is
     /// placed flat as [`Placement::Layer`], sorting by the model's pose.
     model: bool,
-    /// Whether the item is a card lit by its 3D scene (ADR-0151 decision 10): what it
+    /// Whether the item is a card lit by its 3D scene: what it
     /// shows is drawn flat into a layer of its own, then lit there, texel by texel,
     /// where the box sits in the scene, before any effects run.
     lit: bool,
@@ -632,7 +1123,7 @@ impl Boxed {
         })
     }
 
-    /// The layer for an item whose effects run in canvas space (ADR-0106): the canvas,
+    /// The layer for an item whose effects run in canvas space: the canvas,
     /// scaled down to fit [`MAX_LAYER_SIDE`] when larger, with no outset, since what the
     /// effects draw outside the canvas is never seen.
     fn over_canvas(canvas: Canvas, input: Option<[u32; 2]>) -> Option<Self> {
@@ -655,7 +1146,7 @@ impl Boxed {
     }
 
     /// The size in pixels of the layer the item is drawn into: `layer`, or for a model
-    /// `percent` of its width and of its height, rounded up (ADR-0197). Such a layer
+    /// `percent` of its width and of its height, rounded up. Such a layer
     /// still stands for the whole canvas and is placed over it ([`Self::extent`]).
     fn pixels(&self, percent: u32) -> [u32; 2] {
         if !self.model || percent >= 100 {
@@ -669,9 +1160,9 @@ impl Boxed {
     /// The size the layer is placed at, which its pixels are sampled across
     /// ([`jstream_render::Image::set_extent`]): its pixels at [`Self::scale`] 1, and the
     /// box's size in canvas pixels for a layer scaled down to fit [`MAX_LAYER_SIDE`], so
-    /// that layer's effects count their pixel settings in canvas pixels, as the pad does
-    /// (ADR-0219, #1720). A model's is its layer's, which stands for the canvas however
-    /// many pixels it is drawn with (ADR-0197).
+    /// that layer's effects count their pixel settings in canvas pixels, as the pad does.
+    /// A model's is its layer's, which stands for the canvas however
+    /// many pixels it is drawn with.
     fn extent(&self) -> Option<FrameSize> {
         if self.model || self.scale >= 1.0 {
             return FrameSize::new(self.layer[0], self.layer[1]).ok();
@@ -714,7 +1205,7 @@ impl Boxed {
     }
 
     /// What `by`, an item's motion, moves inside its layer: its crop, cut there, and over
-    /// the canvas (ADR-0106) its placement too, since that layer stays where it is and
+    /// the canvas its placement too, since that layer stays where it is and
     /// [`Self::around`] drops the box. Else the rest moves the box where it is placed.
     fn moved_inside(
         &self,
@@ -728,7 +1219,7 @@ impl Boxed {
 
     /// Where the item is drawn inside its layer: centred at the box's planned size,
     /// flat and unrotated, with `geometry`'s fit and flips, so the effects see the
-    /// cropped, fitted box in its own frame (ADR-0050 §7).
+    /// cropped, fitted box in its own frame.
     fn inside(&self, geometry: &ItemGeometry) -> Option<ItemGeometry> {
         if self.canvas {
             // Placed where it is on the canvas, turned, tilted and flipped as it is, in
@@ -794,7 +1285,7 @@ impl Boxed {
     }
 }
 
-/// An item with effects as a shot draws it (ADR-0065 §5): what the item shows, where
+/// An item with effects as a shot draws it: what the item shows, where
 /// it is placed as planned, and its layer.
 #[derive(Clone, Debug, PartialEq)]
 struct ItemBox {
@@ -805,15 +1296,15 @@ struct ItemBox {
     placement: Placement,
     crop: Crop,
     boxed: Boxed,
-    /// Its motion modifiers (ADR-0099): their crop is cut inside the box, and the rest
-    /// moves the box where it is placed, except over the canvas (ADR-0106), where they
+    /// Its motion modifiers: their crop is cut inside the box, and the rest
+    /// moves the box where it is placed, except over the canvas, where they
     /// move the item inside its layer ([`Boxed::moved_inside`]).
     motion: motion::Motion,
-    /// For a model's layer (ADR-0107) or a lit card's (ADR-0151 decision 10), the camera
+    /// For a model's layer or a lit card's, the camera
     /// of the scene it is in, which the model is drawn through or the card is lit from,
     /// as a pass resolves its own; `None` in a 2D scene.
     camera: Option<PassCamera>,
-    /// The 3D groups it is placed through (ADR-0164), as [`Placed::groups`].
+    /// The 3D groups it is placed through, as [`Placed::groups`].
     groups: Groups,
 }
 
@@ -826,48 +1317,48 @@ struct ItemBox {
 pub(crate) struct Shot {
     /// The collection's canvas: the size every scene, nested ones included, is drawn at.
     canvas: Canvas,
-    /// The space every scene of the collection mixes in (ADR-0126).
+    /// The space every scene of the collection mixes in.
     blending: Blending,
-    /// The scene on program (ADR-0030). `None` when the collection has no scene.
+    /// The scene on program. `None` when the collection has no scene.
     program: Option<SceneId>,
     scenes: BTreeMap<SceneId, Vec<Placed>>,
-    /// The light items each scene places, bottom first (ADR-0143), whether it was copied
+    /// The light items each scene places, bottom first, whether it was copied
     /// whole or planned as a transition's end. A scene placing none isn't here.
     lights: BTreeMap<SceneId, Vec<Lit>>,
-    /// The arrival pictures of each environment light with some (ADR-0188), by its
+    /// The arrival pictures of each environment light with some, by its
     /// source: what each visible item of its `sky_pictures` scene shows, bottom first,
     /// one arrival each: a picture, or the pictures of a nested scene, whose frames are
     /// in [`Self::frames`].
     pub(crate) sky_pictures: BTreeMap<SourceId, Vec<Vec<SkyPart>>>,
-    /// The reflection probe items each copied scene places (ADR-0170 decision 3), in
+    /// The reflection probe items each copied scene places, in
     /// stacking order, as [`Self::lights`] holds its lights.
     probes: BTreeMap<SceneId, Vec<Lit>>,
     /// The copied scenes whose surfaces reflect each other (`reflections`, ADR-0170
     /// decision 2): a keyframe scene's is its parent's.
     reflective: BTreeSet<SceneId>,
-    /// The background each copied scene has, by scene, straight sRGB (ADR-0089 §4): a
+    /// The background each copied scene has, by scene, straight sRGB: a
     /// keyframe scene's is its parent's, and a group, or a group's view, has none. A
     /// scene without one isn't here, and is transparent.
     backgrounds: BTreeMap<SceneId, Color>,
     /// The pixels each copied scene with a `resolution` of its own is drawn with where it
-    /// is nested (ADR-0298): a keyframe scene's is its parent's. A scene without one isn't
+    /// is nested: a keyframe scene's is its parent's. A scene without one isn't
     /// here.
     resolutions: BTreeMap<SceneId, FrameSize>,
-    /// The own size of each copied scene that has one (ADR-0306), in canvas pixels: a
+    /// The own size of each copied scene that has one, in canvas pixels: a
     /// keyframe scene's is its parent's. A scene without one isn't here.
     sizes: BTreeMap<SceneId, FrameSize>,
     /// How each nested 3D scene with a resolution or a size of its own is seen where it
-    /// is nested (ADR-0316): the pixels its camera draws it with and what frames that
+    /// is nested: the pixels its camera draws it with and what frames that
     /// camera on its box. A scene drawn whole somewhere this shot (the program, a mix's
     /// scene, the show scene) isn't here, nor is a 2D scene or one without either option.
     seen: BTreeMap<SceneId, OwnPixels>,
-    /// The camera each copied 3D scene draws through (ADR-0094), by scene. A scene
+    /// The camera each copied 3D scene draws through, by scene. A scene
     /// without one isn't here, and is 2D.
     cameras: BTreeMap<SceneId, PassCamera>,
     /// The frames the copied scenes place, by source.
     frames: BTreeMap<SourceId, Frame>,
-    /// The video chains of the sources they place that have one (ADR-0026), and of the
-    /// scenes they draw that have one (ADR-0065).
+    /// The video chains of the sources they place that have one, and of the
+    /// scenes they draw that have one.
     chains: BTreeMap<ChainOwner, Chain>,
     /// [`schedule`] of the program scene, made once here so drawing a frame schedules
     /// nothing. Empty without a program scene.
@@ -895,49 +1386,48 @@ pub(crate) struct Shot {
     /// [`schedule_chains`]: the order the video chains run in once per frame, with the
     /// passes of the scenes they read, made once here like `passes`.
     chain_steps: Vec<ChainStep>,
-    /// The items with effects, by their chain's owner (ADR-0065).
+    /// The items with effects, by their chain's owner.
     boxes: BTreeMap<ChainOwner, ItemBox>,
-    /// The output stage's video chains (ADR-0080): the master stage's over each mix an
+    /// The output stage's video chains: the master stage's over each mix an
     /// output may draw, and each output's own, with the image each reads. They run as
     /// an output's frame is drawn ([`compose`] with [`View::stage`]), not in the chain
     /// phase, and never on the editing canvas or a preview.
     stages: BTreeMap<ChainOwner, Chain>,
-    /// Whether an item it draws has a motion modifier (ADR-0099), so what it draws
+    /// Whether an item it draws has a motion modifier, so what it draws
     /// changes with time.
     moves: bool,
-    /// When each item it draws was first drawn, the origin of its `shown` clock
-    /// (ADR-0099), as the engine set it ([`Shot::set_shown`]). An item missing here is
+    /// When each item it draws was first drawn, the origin of its `shown` clock,
+    /// as the engine set it ([`Shot::set_shown`]). An item missing here is
     /// at its start.
     shown: BTreeMap<ItemId, MediaTime>,
-    /// The effect settings each item chain's motion drives (ADR-0138).
+    /// The effect settings each item chain's motion drives.
     driven: BTreeMap<ChainOwner, crate::driven::Driven>,
-    /// The source settings each light or model item's motion drives (ADR-0171
-    /// decision 4).
+    /// The source settings each light or model item's motion drives.
     sourced: BTreeMap<ItemId, crate::sourced::SourceDrives>,
     /// The engine's MIDI inputs, whose clock gives the song's position each frame
-    /// ([`FilterClock::beat`](jstream_render::FilterClock), ADR-0148); `None` in a
+    /// ([`FilterClock::beat`](jstream_render::FilterClock)); `None` in a
     /// shot planned without them, which is always at the start of the song.
     tempo: Option<crate::tempo::Tempo>,
-    /// The 3D rendering switches it was planned with (ADR-0170 decision 1): with
+    /// The 3D rendering switches it was planned with: with
     /// `shadows` off, no light casts a shadow.
     features: jstream_protocol::RenderFeatures,
-    /// Its items' audio modifiers (ADR-0100), with the level the render thread's
+    /// Its items' audio modifiers, with the level the render thread's
     /// follower stores for each tick ([`crate::reactive`]).
     audio: crate::reactive::Bindings,
     /// When each item's `triggered` modifiers were last fired (#1107), as the engine set
     /// it ([`Shot::set_fired`]). A modifier never fired here is still.
     fired: motion::Fired,
-    /// What each model source it draws shows on its surfaces and reflects (ADR-0107
-    /// decision 5), by the model's source. A model with neither isn't here.
+    /// What each model source it draws shows on its surfaces and reflects,
+    /// by the model's source. A model with neither isn't here.
     maps: BTreeMap<SourceId, ModelMaps>,
-    /// Each scene's models that can share its scene pass (ADR-0263), worked out once
+    /// Each scene's models that can share its scene pass, worked out once
     /// for the shot the first time a frame asks ([`Shot::scene_models`]), so no frame
     /// walks a pass's layers, boxes and frames again for each model (#1870).
     scene_models: std::sync::OnceLock<BTreeMap<SceneId, SceneModels>>,
 }
 
-/// The models of one scene's pass that can be drawn into its shared colour and depth
-/// (ADR-0263), whatever its camera: each one's item and source have a model, the item
+/// The models of one scene's pass that can be drawn into its shared colour and depth,
+/// whatever its camera: each one's item and source have a model, the item
 /// and its source run no filters, and its blend is `normal` or `additive`. Whether the
 /// camera lets them share ([`camera_shares`]) is asked of each frame's camera.
 #[derive(Debug, Default)]
@@ -954,30 +1444,30 @@ struct SceneModel {
     /// Whether it is lit by its scene (`Lighting::Scene`).
     lit: bool,
     /// Whether a running transition's track draws it through the track's camera into
-    /// its own layer (ADR-0180), so the shared pass doesn't draw it (#1885). It still
+    /// its own layer, so the shared pass doesn't draw it. It still
     /// counts towards the two that make a scene share, so its neighbour keeps the same
     /// draw while a Move runs.
     tracked: bool,
     /// Whether it writes its scene's surface buffer as it is drawn: it is lit by the
-    /// scene, reflects, and its scene's chain reads the buffer (ADR-0170 decision 4).
-    /// Its own layer then holds the whole canvas (ADR-0251).
+    /// scene, reflects, and its scene's chain reads the buffer.
+    /// Its own layer then holds the whole canvas.
     surfaces: bool,
 }
 
 impl SceneModels {
-    /// Whether the scene's models share, seen through `camera` (ADR-0263 decision 1):
+    /// Whether the scene's models share, seen through `camera`:
     /// two or more can. One alone shares only where its own layer would hold the whole
-    /// canvas ([`Self::shares_focused`], ADR-0290); otherwise it keeps a layer that
-    /// may hold only the part of the canvas it covers (ADR-0251), which costs less.
+    /// canvas ([`Self::shares_focused`]); otherwise it keeps a layer that
+    /// may hold only the part of the canvas it covers, which costs less.
     fn shares(&self, camera: SceneCamera) -> bool {
         self.shares_focused(has_depth_of_field(camera))
     }
 
     /// [`Self::shares`], for a camera with depth of field or without. The scene's one
-    /// model shares where its own layer would hold the whole canvas (ADR-0290): it
+    /// model shares where its own layer would hold the whole canvas: it
     /// writes the scene's surface buffer, or the camera has depth of field, either of
-    /// which keeps its layer from holding only the part of the canvas it covers
-    /// (ADR-0251). The shared pass draws it for less then.
+    /// which keeps its layer from holding only the part of the canvas it covers.
+    /// The shared pass draws it for less then.
     fn shares_focused(&self, focus: bool) -> bool {
         match self.models.len() {
             0 => false,
@@ -993,14 +1483,14 @@ impl SceneModels {
 }
 
 /// Whether a scene seen through `camera` can draw its models into one shared depth: it
-/// is 3D. Depth of field blurs the shared models once (ADR-0287), so it doesn't stop
+/// is 3D. Depth of field blurs the shared models once, so it doesn't stop
 /// them sharing.
 fn camera_shares(camera: Option<SceneCamera>) -> bool {
     camera.is_some()
 }
 
 /// Whether `camera` has depth of field (`blur_px` above 0, or a fixed aperture), which
-/// blurs a scene's shared models once after the pass (ADR-0287).
+/// blurs a scene's shared models once after the pass.
 fn has_depth_of_field(camera: SceneCamera) -> bool {
     camera.blur_px.get() > 0.0 || camera.fixed_aperture
 }
@@ -1010,7 +1500,7 @@ fn has_depth_of_field(camera: SceneCamera) -> bool {
 /// for a source that shows nothing, or a reflection that names nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ModelMaps {
-    /// One per live texture of the model's source, in its order (ADR-0250).
+    /// One per live texture of the model's source, in its order.
     textures: Vec<Option<SourceRef>>,
     reflection: Option<SourceRef>,
 }
@@ -1022,30 +1512,30 @@ impl ModelMaps {
     }
 }
 
-/// A transition as a shot draws it (ADR-0029): each item's track in drawing order and
+/// A transition as a shot draws it: each item's track in drawing order and
 /// the image it shows, sampled at the frame's time since `start`.
 #[derive(Debug, PartialEq)]
 struct Transitioning {
     start: MediaTime,
-    /// Each track with the camera its visual is seen through, its motion modifiers
-    /// (ADR-0099), and the 3D groups its ends are placed through (ADR-0164 §4).
+    /// Each track with the camera its visual is seen through, its motion modifiers,
+    /// and the 3D groups its ends are placed through.
     tracks: Vec<(GpuKey, Track, Seen, TrackMotion, TrackGroups)>,
     /// The backgrounds it fades between, from the scene it leaves to the one it shows,
     /// over `end_ms`.
     backgrounds: (Color, Color),
     /// The cameras its tracks are seen through.
     cameras: TrackCameras,
-    /// What moves the cameras of the scene it leaves and the one it shows (ADR-0113 §3):
+    /// What moves the cameras of the scene it leaves and the one it shows:
     /// a Move into or out of a follow camera moves with it.
     moves: (Option<Arc<CameraMoves>>, Option<Arc<CameraMoves>>),
     /// The scene families of the scene it leaves and the one it shows, whose live aims
-    /// turn their cameras as it runs (ADR-0152); `None` for what was on screen when a
+    /// turn their cameras as it runs; `None` for what was on screen when a
     /// transition was cut short.
     families: (Option<SceneId>, Option<SceneId>),
-    /// The scenes it leaves and shows, whose sky backdrops it draws under its tracks
-    /// (ADR-0167); `None` for what was on screen when a transition was cut short.
+    /// The scenes it leaves and shows, whose sky backdrops it draws under its tracks;
+    /// `None` for what was on screen when a transition was cut short.
     skies: (Option<SceneId>, Option<SceneId>),
-    /// The item chains whose settings a Move blends between two looks (ADR-0127).
+    /// The item chains whose settings a Move blends between two looks.
     blends: Vec<EffectBlend>,
     end_ms: f32,
     /// The pictures of whole scenes among its tracks ([`Visual::is_whole_scene`]): each
@@ -1069,7 +1559,7 @@ impl Transitioning {
     }
 }
 
-/// One item's effects as a Move blends their settings (ADR-0127): from the leaving
+/// One item's effects as a Move blends their settings: from the leaving
 /// side's to the arriving chain's, with the item's own progress.
 #[derive(Debug, PartialEq)]
 struct EffectBlend {
@@ -1086,7 +1576,7 @@ struct EffectBlend {
 }
 
 impl Transitioning {
-    /// Each blended chain's settings `at`, one per filter (ADR-0127).
+    /// Each blended chain's settings `at`, one per filter.
     fn blended(&self, at: MediaTime) -> Vec<(&ChainOwner, Vec<Settings>)> {
         self.blended_ms(transition::elapsed_ms(self.start, at))
     }
@@ -1112,8 +1602,8 @@ impl Transitioning {
     }
 }
 
-/// The blends of `tracks` and of the children moving inside each group among them
-/// (ADR-0127), for the chains `chains` holds.
+/// The blends of `tracks` and of the children moving inside each group among them,
+/// for the chains `chains` holds.
 fn effect_blends(
     tracks: &[(Visual, Track)],
     chains: &BTreeMap<ChainOwner, Chain>,
@@ -1147,7 +1637,7 @@ fn effect_blends(
 
 /// Grows the layer of `owner`'s item, and its chain's pad, to hold what its effects
 /// draw at the settings `from` a Move blends from as well as at their own: an effect's
-/// outset follows its settings (ADR-0136), and the blend passes through
+/// outset follows its settings, and the blend passes through
 /// both looks.
 fn widen(shot: &mut Shot, owner: &ChainOwner, from: &[Settings]) {
     let (Some(chain), Some(planned)) = (shot.chains.get_mut(owner), shot.boxes.get_mut(owner))
@@ -1155,7 +1645,7 @@ fn widen(shot: &mut Shot, owner: &ChainOwner, from: &[Settings]) {
         return;
     };
     let boxed = planned.boxed;
-    // What motion drives (ADR-0138) keeps its room too.
+    // What motion drives keeps its room too.
     // From the chain's own settings and from the look the Move leaves, since what
     // motion drives adds to the blend between them.
     let driven: Vec<Vec<Settings>> = shot
@@ -1182,7 +1672,7 @@ fn widen(shot: &mut Shot, owner: &ChainOwner, from: &[Settings]) {
     chain.pad = chain.pad_at_also(boxed.scale, &also);
 }
 
-/// The cameras a transition's tracks are seen through (ADR-0094 decision 7).
+/// The cameras a transition's tracks are seen through.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct TrackCameras {
     /// The cameras it moves between, from the scene it leaves (or the one camera of what
@@ -1199,10 +1689,10 @@ struct TrackCameras {
     /// The depth run a stinger's items sort in: one past every run held from the
     /// screen, so a stinger's never sort with those of one it cut short.
     overlay_run: u32,
-    /// The cameras of the keyframes a Move passes through on its way (ADR-0166
-    /// decision 2), a 2D one seen through the framing camera.
+    /// The cameras of the keyframes a Move passes through on its way,
+    /// a 2D one seen through the framing camera.
     via: Via<SceneCamera>,
-    /// Whether the moving camera circles its target (ADR-0166 decision 3).
+    /// Whether the moving camera circles its target.
     orbit: bool,
 }
 
@@ -1241,7 +1731,7 @@ impl TrackCameras {
 
 impl TrackCameras {
     /// The camera the sky backdrop of one end of the transition is seen through
-    /// `elapsed_ms` into it (ADR-0167): a Move's one moving camera for either end, as its
+    /// `elapsed_ms` into it: a Move's one moving camera for either end, as its
     /// tracks share it; a Fade's own camera of that end, the scene it leaves's when
     /// `leaving`.
     fn sky_camera(&self, leaving: bool, elapsed_ms: f32) -> Option<SceneCamera> {
@@ -1258,7 +1748,7 @@ impl TrackCameras {
         }
     }
 
-    /// The depth run `track` sorts in (ADR-0094 decision 4): a stinger's items one of
+    /// The depth run `track` sorts in: a stinger's items one of
     /// their own (`overlay_run`), kept when a switch takes them from the screen, so they
     /// stay over the scenes under them through an equal camera; everything else `0`.
     fn depth_run(&self, track: &Track, seen: Seen) -> u32 {
@@ -1286,7 +1776,7 @@ impl Transitioning {
     }
 }
 
-/// One picture of an arrival (ADR-0188, ADR-0198): what its item shows, how wide and where.
+/// One picture of an arrival: what its item shows, how wide and where.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SkyPart {
     /// The source whose frame it shows.
@@ -1387,9 +1877,9 @@ fn plan_scene_models(shot: &Shot) -> BTreeMap<SceneId, SceneModels> {
                 continue;
             }
             // The shared pass draws `normal` source-over and `additive` added. Any other
-            // blend reads the picture under the whole model, so it keeps its layer
-            // (ADR-0263). A model that reflects its scene shares too: the pass writes
-            // the scene's surface buffer as it shades it (ADR-0263 decision 9).
+            // blend reads the picture under the whole model, so it keeps its layer.
+            // A model that reflects its scene shares too: the pass writes
+            // the scene's surface buffer as it shades it.
             if !matches!(layer.blend, BlendMode::Normal | BlendMode::Additive) {
                 continue;
             }
@@ -1436,7 +1926,7 @@ fn plan_scene_models(shot: &Shot) -> BTreeMap<SceneId, SceneModels> {
 
 impl Shot {
     /// How many pixels the rendering switches ask 3D models to be drawn with
-    /// (`RenderFeatures::model_resolution`, ADR-0197): 0 for the render thread to choose.
+    /// (`RenderFeatures::model_resolution`): 0 for the render thread to choose.
     pub(crate) fn model_resolution(&self) -> u32 {
         self.features.model_resolution
     }
@@ -1461,20 +1951,20 @@ impl Shot {
         self.boxes.get(&owner)?.camera.as_ref()?.moves.as_ref()
     }
 
-    /// Whether the shot draws on the engine's MIDI clock (ADR-0148).
+    /// Whether the shot draws on the engine's MIDI clock.
     #[cfg(test)]
     pub(crate) fn follows_tempo(&self) -> bool {
         self.tempo.is_some()
     }
 
     /// The song's position at `at`, in quarter notes since its start, from the engine's
-    /// MIDI clock or a DAW's clock over JTunnel (ADR-0148, ADR-0304): 0 without one.
+    /// MIDI clock or a DAW's clock over JTunnel: 0 without one.
     #[cfg(test)]
     fn beat_at(&self, at: MediaTime) -> f64 {
         self.song_at(at).beat
     }
 
-    /// The song's position, tempo and transport at `at` (ADR-0304): at rest without a
+    /// The song's position, tempo and transport at `at`: at rest without a
     /// clock.
     fn song_at(&self, at: MediaTime) -> crate::tempo::Song {
         self.tempo
@@ -1567,7 +2057,7 @@ impl Shot {
             .fold(0, u64::wrapping_add)
     }
 
-    /// What each of its frame slots holds now (ADR-0117 §3): a frame sheet draws its
+    /// What each of its frame slots holds now: a frame sheet draws its
     /// pictures later, and each must show the frames it was taken with.
     pub(crate) fn pin(&self) -> Pinned {
         Pinned(
@@ -1583,7 +2073,7 @@ impl Shot {
 
     /// Whether what this shot draws may change with time alone: a transition runs, a
     /// source has a video chain, whose filters may move or hold frames (scroll, video
-    /// delay), or an item it draws has motion (ADR-0099). Every chain counts, which
+    /// delay), or an item it draws has motion. Every chain counts, which
     /// redraws a still filtered picture too.
     pub(crate) fn changes_with_time(&self) -> bool {
         self.transitioning() || !self.chains.is_empty() || !self.stages.is_empty() || self.moves
@@ -1602,7 +2092,7 @@ impl Shot {
         self.frames.get(source)?.model.as_ref()
     }
 
-    /// Whether `image` is the layer of an item that shows a 3D model (ADR-0107): drawn
+    /// Whether `image` is the layer of an item that shows a 3D model: drawn
     /// in the canvas's pixels, so placed flat as [`Placement::Layer`].
     fn is_model_box(&self, image: &GpuKey) -> bool {
         let Some((scene, item)) = image.boxed_item() else {
@@ -1614,7 +2104,7 @@ impl Shot {
     }
 
     /// The chain of its source's video filters over the layer of the model item
-    /// `owner` (ADR-0107 decision 6), when the shot runs one.
+    /// `owner`, when the shot runs one.
     fn shown_chain(&self, owner: &ChainOwner) -> Option<ChainOwner> {
         let ChainOwner::Item(scene, item) = owner else {
             return None;
@@ -1626,8 +2116,7 @@ impl Shot {
         self.chains.contains_key(&shown).then_some(shown)
     }
 
-    /// Whether `image` is the layer of an item whose effects run over the canvas
-    /// (ADR-0106).
+    /// Whether `image` is the layer of an item whose effects run over the canvas.
     fn is_canvas_box(&self, image: &GpuKey) -> bool {
         // A track or layer draws a box through its chain's output, `Filtered`; its
         // `ItemBox` is the layer the item is drawn into first (#1125 review N16).
@@ -1653,7 +2142,7 @@ impl Shot {
             .flat_map(|pass| &pass.layers)
             .any(|layer| !layer.motion.is_still() || links_move(layer.groups.as_deref()))
             || self.boxes.values().any(|boxed| !boxed.motion.is_empty())
-            // A light or model whose source settings its motion drives (ADR-0171).
+            // A light or model whose source settings its motion drives.
             || !self.sourced.is_empty()
             || self
                 .transition
@@ -1669,11 +2158,11 @@ impl Shot {
             || self.cameras_move()
     }
 
-    /// Whether a camera it draws through moves on its own (ADR-0113): a follow camera,
-    /// camera motion, or a glide through a Move (ADR-0226).
+    /// Whether a camera it draws through moves on its own: a follow camera,
+    /// camera motion, or a glide through a Move.
     fn cameras_move(&self) -> bool {
         let moves = |moves: &Option<Arc<CameraMoves>>| moves.as_ref().is_some_and(|m| m.moves());
-        // A camera gliding through a Move moves too (ADR-0226).
+        // A camera gliding through a Move moves too.
         self.cameras
             .values()
             .any(|camera| moves(&camera.moves) || camera.glide.is_some())
@@ -1684,7 +2173,7 @@ impl Shot {
     }
 
     /// When the items of `pass` were first drawn: the earliest, the origin of its
-    /// camera's `shown` clock (ADR-0113 §1).
+    /// camera's `shown` clock.
     fn pass_shown(&self, pass: &Pass) -> Option<MediaTime> {
         pass.layers
             .iter()
@@ -1693,7 +2182,7 @@ impl Shot {
     }
 
     /// Every item this shot draws, in any pass or transition track: whose `shown`
-    /// clock runs (ADR-0099).
+    /// clock runs.
     pub(crate) fn drawn_items(&self) -> BTreeSet<ItemId> {
         // A scene with a chain is drawn by a chain phase's pass, its items with it.
         let chain_passes = self.chain_steps.iter().filter_map(|step| match step {
@@ -1704,7 +2193,7 @@ impl Shot {
             .drawn_passes()
             .chain(chain_passes)
             .flat_map(|pass| &pass.layers)
-            // A 3D group's item is drawn through its children (ADR-0164).
+            // A 3D group's item is drawn through its children.
             .flat_map(|layer| {
                 std::iter::once(&layer.item).chain(
                     layer
@@ -1743,7 +2232,7 @@ impl Shot {
     }
 
     /// Its items' audio modifiers, whose levels the render thread's follower sets once a
-    /// tick (ADR-0100).
+    /// tick.
     pub(crate) fn audio(&self) -> &crate::reactive::Bindings {
         &self.audio
     }
@@ -1777,9 +2266,9 @@ impl Shot {
     }
 
     /// What `item`'s modifier `modifier` makes of a setting's `own` value at `at`, alone,
-    /// as an effect's or a source setting's drive reads it (ADR-0138, ADR-0171 decision
-    /// 4): `own` plus its value, or for a `replace` modifier the value it sets, pulled
-    /// toward `own` by its amount (ADR-0203).
+    /// as an effect's or a source setting's drive reads it:
+    /// `own` plus its value, or for a `replace` modifier the value it sets, pulled
+    /// toward `own` by its amount.
     fn source_value(
         &self,
         item: &ItemId,
@@ -1799,12 +2288,12 @@ impl Shot {
     }
 
     /// Whether `item`'s modifier `modifier` paints a colour setting, with the colour it
-    /// sets now (ADR-0171 decision 5).
+    /// sets now.
     fn tint(&self, item: &ItemId, modifier: &jstream_anim::Modifier) -> crate::sourced::Tint {
         self.audio.tint(item, &modifier.id)
     }
 
-    /// The modifiers `item` drives its source's settings with (ADR-0171 decision 4);
+    /// The modifiers `item` drives its source's settings with;
     /// empty for none.
     fn source_drives(
         &self,
@@ -1813,8 +2302,8 @@ impl Shot {
         self.sourced.get(item).map_or(&[], |d| d)
     }
 
-    /// `blended`, each chain a Move blends with its settings this frame (ADR-0127), with
-    /// the settings motion drives (ADR-0138) moved by their modifiers at `at`: on the
+    /// `blended`, each chain a Move blends with its settings this frame, with
+    /// the settings motion drives moved by their modifiers at `at`: on the
     /// blend for a chain that has one, else on the plan's. A chain whose driven settings
     /// all add 0 is left as it was.
     fn drive<'a>(
@@ -1849,7 +2338,7 @@ impl Shot {
         blended
     }
 
-    /// The settings chain `owner` draws with `at`, motion's included (ADR-0138), for
+    /// The settings chain `owner` draws with `at`, motion's included, for
     /// tests: `None` when the shot has no such chain.
     #[cfg(test)]
     pub(crate) fn drawn_settings(
@@ -1872,7 +2361,7 @@ impl Shot {
         self.stages.get(owner)
     }
 
-    /// The output stage an output's frame of `mix` goes through (ADR-0080): the mix's
+    /// The output stage an output's frame of `mix` goes through: the mix's
     /// layer, the master chain over it and `owner`'s own chain, or `None` when neither
     /// chain runs, so the mix is drawn straight to the output as before.
     fn stage_of(&self, mix: Option<&VideoMixId>, owner: Option<&OutputId>) -> Option<Stage<'_>> {
@@ -1906,7 +2395,7 @@ impl Shot {
     }
 
     /// The effect-pack kinds this shot's chains draw, its sources', scenes' and items'
-    /// and its master and output stages' (ADR-0080), which a GPU device loss while it is
+    /// and its master and output stages', which a GPU device loss while it is
     /// drawn is blamed on (#349).
     pub(crate) fn pack_kinds(&self) -> std::collections::BTreeSet<String> {
         self.chains
@@ -1982,8 +2471,8 @@ impl Shot {
         })
     }
 
-    /// The camera scene `scene` glides through `elapsed_ms` into the Move it glides with
-    /// (ADR-0226), before its camera motion, or `None` when it doesn't glide, for tests.
+    /// The camera scene `scene` glides through `elapsed_ms` into the Move it glides with,
+    /// before its camera motion, or `None` when it doesn't glide, for tests.
     #[cfg(test)]
     pub(crate) fn gliding_camera(&self, scene: &SceneId, elapsed_ms: f32) -> Option<SceneCamera> {
         let glide = self.cameras.get(scene)?.glide.as_ref()?;
@@ -2042,7 +2531,7 @@ impl Shot {
     }
 
     /// The settings each chain a running Move blends draws with `elapsed_ms` after its
-    /// start (ADR-0127), or `None` without a transition.
+    /// start, or `None` without a transition.
     #[cfg(test)]
     pub(crate) fn blended_effects(
         &self,
@@ -2082,7 +2571,7 @@ impl Shot {
         })
     }
 
-    /// The layers a transition moves inside a group's layer (ADR-0049 §3), each item
+    /// The layers a transition moves inside a group's layer, each item
     /// with its track, ordered by the scene that holds them, for tests.
     #[cfg(test)]
     pub(crate) fn moving(&self) -> Vec<(ItemId, Track)> {
@@ -2106,7 +2595,7 @@ impl Shot {
     }
 
     /// What the program pass of scene `id` draws at `at`, bottom first, with each
-    /// item's motion (ADR-0099) and no live values: each item with its placement, crop
+    /// item's motion and no live values: each item with its placement, crop
     /// and opacity, or `None` when no program pass draws the scene, for tests.
     #[cfg(test)]
     pub(crate) fn moved_at(
@@ -2129,8 +2618,8 @@ impl Shot {
         )
     }
 
-    /// What autofocus measures for scene family `family`'s `camera` at `at` (ADR-0176
-    /// decision 5), for tests.
+    /// What autofocus measures for scene family `family`'s `camera` at `at`,
+    /// for tests.
     #[cfg(test)]
     pub(crate) fn centre_distance(
         &self,
@@ -2142,7 +2631,7 @@ impl Shot {
     }
 
     /// The running transition's tracks sampled `elapsed_ms` into it at `at`, with their
-    /// motion (ADR-0099) and their 3D groups' (ADR-0164 §4), in drawing order, or `None`
+    /// motion and their 3D groups', in drawing order, or `None`
     /// without one, for tests.
     #[cfg(test)]
     pub(crate) fn tracks_moved_at(
@@ -2230,9 +2719,9 @@ impl PartialEq for Shot {
             && self.shown == other.shown
             && self.audio == other.audio
             && self.fired == other.fired
-            // An edit to an effect modifier alone changes only this (ADR-0138).
+            // An edit to an effect modifier alone changes only this.
             && self.driven == other.driven
-            // And an edit to a source modifier alone this (ADR-0171).
+            // And an edit to a source modifier alone this.
             && self.sourced == other.sourced
             && self.tempo == other.tempo
             && self.features == other.features
@@ -2275,13 +2764,13 @@ pub(crate) struct Planning {
     pub(crate) end_ms: Option<f32>,
 }
 
-/// Copies the program scene `program` (ADR-0030), the scene each `scene` video mix
+/// Copies the program scene `program`, the scene each `scene` video mix
 /// shows, and the scenes they nest out of `graph`, and schedules them, asking `look`
 /// what each source an item they reach places shows: its frame and when that frame is
 /// next replaced, or what the pipeline captures for it. A video filter that reads an
 /// asset gets it from `assets`, the ones loaded now.
 ///
-/// With a `running` transition (ADR-0029) toward `program` that has not ended at `now`,
+/// With a `running` transition toward `program` that has not ended at `now`,
 /// the shot draws the transition instead of the program scene: its tracks, planned from
 /// what it starts from and the program scene as the collection holds them now, and the
 /// nested scenes they show. A video mix that shows the program shows the transition too.
@@ -2314,7 +2803,7 @@ pub(crate) fn plan_with(
 
 /// Copies the scene `scene_id` and the scenes it nests out of `graph` as the program
 /// scene of a shot of its own, with no transition and no video mix, for a preview
-/// stream of that scene (ADR-0045). The preview thread captures the displays and
+/// stream of that scene. The preview thread captures the displays and
 /// windows it shows itself; the program stage never reads this shot.
 pub(crate) fn plan_scene(
     graph: &Graph,
@@ -2343,7 +2832,7 @@ const SOURCE_ITEM: &str = "jstream-source-preview-item";
 /// revision (a new frame, an installed asset, a timed wake) reuses the copy instead of
 /// copying the whole collection again under the engine's lock. A collection replaced
 /// wholesale, not edited, is a new revision line: [`Self::clear`] forgets every copy.
-/// Live values (ADR-0213) change what is drawn without an edit, so they too make the
+/// Live values change what is drawn without an edit, so they too make the
 /// copies again ([`Self::values_changed`]), or a source's preview would hold its filters'
 /// settings until the gesture was committed.
 #[derive(Default)]
@@ -2518,8 +3007,8 @@ fn plan_inner(
             .then(|| planner.moves_only_the_camera(running, &planned, &shot))
             .flatten();
         if let Some(fades) = glides {
-            // Only the camera moves (ADR-0226), and items only appear or go where they
-            // are (ADR-0237): the program scene is drawn as it is, with its chain,
+            // Only the camera moves, and items only appear or go where they
+            // are: the program scene is drawn as it is, with its chain,
             // through a camera that follows the Move's, those items fading in its pass.
             finished = false;
             end_ms = Some(planned.end_ms);
@@ -2706,8 +3195,7 @@ fn plan_inner(
             GpuKey::Capture(spec) => Some(spec.clone()),
             _ => None,
         }));
-    // A model's texture or reflection reads a capture though no layer shows it
-    // (ADR-0107 decision 5).
+    // A model's texture or reflection reads a capture though no layer shows it.
     shot.captures.extend(
         shot.maps
             .values()
@@ -2737,7 +3225,7 @@ fn plan_inner(
     }
 }
 
-/// Works out [`Shot::seen`] (ADR-0316): each 3D scene with a resolution or a size of its
+/// Works out [`Shot::seen`]: each 3D scene with a resolution or a size of its
 /// own that only nested passes draw (a scene, video mix, filter, model texture or
 /// reflection that places it), not the program, a mix's scene, the show scene or a
 /// running transition's ends. Its models' own layers then hold its pixels, as its pass
@@ -2790,7 +3278,7 @@ fn see_nested(shot: &mut Shot) {
     shot.seen = seen;
 }
 
-/// The output stage's video chains (ADR-0080): the master stage's over the program and
+/// The output stage's video chains: the master stage's over the program and
 /// over each video mix, when it has an enabled filter, and each output's own over what
 /// the master stage made of the mix it shows ([`shown_mix`]), as its encoder session is
 /// keyed (`engine::encode_key`).
@@ -2836,7 +3324,7 @@ pub(crate) fn shown_mix(state: &State, output: &GraphOutput) -> Option<VideoMixI
 }
 
 /// What is on screen at `now` while `running` runs toward `program`, as the starting
-/// point of a switch that retargets it (ADR-0029 §7): the items its tracks still draw
+/// point of a switch that retargets it: the items its tracks still draw
 /// then, sampled with the function the render thread draws them with.
 pub(crate) fn on_screen(
     graph: &Graph,
@@ -2864,7 +3352,7 @@ pub(crate) fn still_on_screen(
 }
 
 /// The fades still running at `now` of `running`, an in-place Move that draws the
-/// program scene as it is (ADR-0237): what another item's show or hide that cuts it short
+/// program scene as it is: what another item's show or hide that cuts it short
 /// carries on. Empty when it has ended; `None` when it is drawn track by track, so the
 /// next one must be too, to go on from where its items are.
 pub(crate) fn glide_fades(
@@ -2935,7 +3423,7 @@ fn on_screen_until_end(
         planned.on_screen_seen(elapsed_ms, canvas_size(state.canvas()), |visual, track| {
             let camera = match &visual.image {
                 // A whole scene's picture is drawn flat, already seen through its own
-                // scene's camera (ADR-0180 decision 2): what a Move from it moves
+                // scene's camera: what a Move from it moves
                 // from, not the framing camera of a 2D side.
                 SourceRef::Scene(scene) if visual.is_whole_scene() => planner
                     .camera(scene)
@@ -2973,7 +3461,7 @@ fn filtered_size(out: &Shot, id: &SourceId) -> Option<[u32; 2]> {
     Some([width, height])
 }
 
-/// The size `scene` source `id`'s chain draws over `scene` (ADR-0065 §4): the scene's
+/// The size `scene` source `id`'s chain draws over `scene`: the scene's
 /// picture, through the chain.
 fn placed_size(out: &Shot, id: &SourceId, scene: &SceneId, canvas: Canvas) -> [u32; 2] {
     let [width, height] = scene_size(out, scene, canvas);
@@ -3022,7 +3510,7 @@ fn key(image: &SourceRef, shot: &Shot) -> GpuKey {
         }
         SourceRef::Boxed(scene, item) => {
             let owner = ChainOwner::Item(scene.clone(), item.clone());
-            // A model's layer with no effects is shown as drawn (ADR-0107), or as its
+            // A model's layer with no effects is shown as drawn, or as its
             // source's filters drew over it.
             if shot.chains.contains_key(&owner) {
                 GpuKey::Filtered(owner)
@@ -3100,18 +3588,18 @@ struct Planner<'a, 'f> {
     assets: &'a FilterAssets,
     /// The earliest time a frame in the shot is replaced.
     wake: Option<MediaTime>,
-    /// Plans without reaching any source (ADR-0166 decision 2): set while a Move's
+    /// Plans without reaching any source: set while a Move's
     /// `via` stops are planned, which are read only for their values, so a source only
     /// a stop shows isn't shown, heard or woken by `look`.
     quiet: bool,
     /// The show scene and its items fading on their own, set while it is planned.
     fades: Option<(&'a SceneId, &'a ShowFades)>,
     /// The scene whose camera glides, and along what, while a Move moves only its
-    /// camera (ADR-0226): the scene the Move goes to, which a mix of that scene shares.
-    /// Another scene of its family a mix shows keeps its own camera (ADR-0244, #1801).
+    /// camera: the scene the Move goes to, which a mix of that scene shares.
+    /// Another scene of its family a mix shows keeps its own camera.
     glide: Option<(SceneId, Arc<CameraGlide>)>,
     /// The program scene and its items that appear or go where they are, while a Move
-    /// that draws it as it is runs (ADR-0237): each fades in the scene's own pass as
+    /// that draws it as it is runs: each fades in the scene's own pass as
     /// its track would draw it.
     appearing: Option<(SceneId, ShowFades)>,
     /// What moves each scene's camera ([`Self::camera_moves`]), by the scene and whether
@@ -3122,7 +3610,7 @@ struct Planner<'a, 'f> {
 
 impl<'a> Planner<'a, '_> {
     /// The fade of `item_id` when it is an item of the show scene's own pass, or of the
-    /// program scene's while a Move draws it as it is (ADR-0237), placed from the scene
+    /// program scene's while a Move draws it as it is, placed from the scene
     /// itself (never through a 3D group), and fading on its own; its end wakes the
     /// plan, which then plans the item at rest.
     fn fading(&mut self, scene: &SceneId, from: &SceneId, item_id: &ItemId) -> Option<ShowFade> {
@@ -3162,8 +3650,8 @@ impl<'a> Planner<'a, '_> {
 
     /// The ID to plan scene `scene_id` under, placed by an item of a scene drawn
     /// through `keyframe`: the group's view when the keyframe overrides one of its
-    /// children, at any depth (ADR-0040 §2); else its view through the keyframe scene
-    /// its placements draw it through, when it has one (keyframe tracks, ADR-0116);
+    /// children, at any depth; else its view through the keyframe scene
+    /// its placements draw it through, when it has one (keyframe tracks);
     /// else the scene itself.
     fn nested(&self, keyframe: Option<&GraphScene>, scene_id: &SceneId) -> SceneId {
         let state = self.state;
@@ -3189,7 +3677,7 @@ impl<'a> Planner<'a, '_> {
         }
     }
 
-    /// The camera the planned scene `id` draws through, if it is a 3D scene (ADR-0094):
+    /// The camera the planned scene `id` draws through, if it is a 3D scene:
     /// its own, or a keyframe scene's parent's where it has no override.
     ///
     /// A keyframe scene always has one, even of a 2D parent, so that a live camera on
@@ -3205,8 +3693,7 @@ impl<'a> Planner<'a, '_> {
             (parent.clone(), committed)
         });
         // A follow camera on a scene with no camera of its own supplies the framing
-        // camera, so the scene draws as it does in 2D until the pointer moves it
-        // (ADR-0120).
+        // camera, so the scene draws as it does in 2D until the pointer moves it.
         let family = scene.variant_of().unwrap_or(scene.id()).clone();
         let supplied = self
             .state
@@ -3237,8 +3724,8 @@ impl<'a> Planner<'a, '_> {
         Some(scene.variant_of().unwrap_or(scene.id()).clone())
     }
 
-    /// The camera motion and follow camera of the planned scene `id`'s family
-    /// (ADR-0113), `None` when it has neither. The followed item is the one the scene
+    /// The camera motion and follow camera of the planned scene `id`'s family,
+    /// `None` when it has neither. The followed item is the one the scene
     /// draws, at its effective geometry, and its capture the one the shot places for it.
     fn camera_moves(&mut self, id: &SceneId, out: &mut Shot) -> Option<Arc<CameraMoves>> {
         let key = (id.clone(), self.quiet);
@@ -3260,7 +3747,7 @@ impl<'a> Planner<'a, '_> {
         if motion.is_still() && follow.is_none() {
             return None;
         }
-        // Its controllers and live data follow as an item's do (ADR-0176).
+        // Its controllers and live data follow as an item's do.
         out.audio.record_camera(
             &family,
             parent.camera_motion(),
@@ -3302,10 +3789,10 @@ impl<'a> Planner<'a, '_> {
         }))
     }
 
-    /// The cameras `running`'s tracks are seen through (ADR-0094 decision 7).
+    /// The cameras `running`'s tracks are seen through.
     /// The cameras `running`'s tracks are seen through. `pairs` is whether it moves
     /// ([`Self::transition`]'s answer): a Move between a 2D side and a 3D one sees the 2D
-    /// side through the framing camera, which draws it as 2D does (ADR-0128).
+    /// side through the framing camera, which draws it as 2D does.
     fn track_cameras(&self, running: &Running, pairs: bool) -> TrackCameras {
         let canvas = self.state.canvas();
         let committed = |id: &SceneId| self.camera(id).and_then(|camera| camera.placed(canvas));
@@ -3317,7 +3804,7 @@ impl<'a> Planner<'a, '_> {
             }
             ends => ends,
         };
-        // A path's stops (ADR-0166 decision 2), only where the Move moves within a
+        // A path's stops, only where the Move moves within a
         // family and has a camera to move.
         let via = if pairs && running.by_item && ends.0.is_some() && ends.1.is_some() {
             let framing = SceneCamera::framing(self.state.canvas());
@@ -3363,7 +3850,7 @@ impl<'a> Planner<'a, '_> {
 
     /// The background the planned scene `id` draws under its items, if it has one: a
     /// keyframe scene shows its parent's, and a group none, since it is drawn in the
-    /// scene that holds it (ADR-0089 §4).
+    /// scene that holds it.
     fn background(&self, id: &SceneId) -> Option<Color> {
         let (scene, _) = self.drawn(id)?;
         if scene.role() == SceneRole::Group {
@@ -3377,12 +3864,12 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// The pixels the planned scene `id` is drawn with where it is nested, if it has a
-    /// resolution of its own (ADR-0298): a keyframe scene's parent's.
+    /// resolution of its own: a keyframe scene's parent's.
     fn resolution(&self, id: &SceneId) -> Option<FrameSize> {
         self.parents_option(id, |options| options.resolution)
     }
 
-    /// The own size of the planned scene `id`, if it has one (ADR-0306): a keyframe
+    /// The own size of the planned scene `id`, if it has one: a keyframe
     /// scene's parent's.
     fn own_size(&self, id: &SceneId) -> Option<FrameSize> {
         self.parents_option(id, |options| options.size)
@@ -3404,8 +3891,8 @@ impl<'a> Planner<'a, '_> {
         FrameSize::new(size.width, size.height).ok()
     }
 
-    /// Whether the planned scene `id`'s surfaces reflect each other (ADR-0170 decision
-    /// 2): its parent's option for a keyframe scene.
+    /// Whether the planned scene `id`'s surfaces reflect each other:
+    /// its parent's option for a keyframe scene.
     fn reflective(&self, id: &SceneId) -> bool {
         let Some((scene, _)) = self.drawn(id) else {
             return false;
@@ -3427,8 +3914,8 @@ impl<'a> Planner<'a, '_> {
     /// frames and nested scenes either side shows go into `out`.
     ///
     /// Within a family, a group that moves as one item carries its children's tracks
-    /// inside its layer, from their values on one side to those on the other
-    /// (ADR-0049 §3), and is drawn from a scene of the shot that holds them.
+    /// inside its layer, from their values on one side to those on the other,
+    /// and is drawn from a scene of the shot that holds them.
     /// The committed cameras `running` moves between: what was on screen's, and the
     /// shown scene's, `None` for a 2D side.
     fn move_ends(&self, running: &Running) -> (Option<SceneCamera>, Option<SceneCamera>) {
@@ -3439,11 +3926,11 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// Whether every one of `visuals`, the 2D side of a Move into or out of 3D, draws the
-    /// same through the framing camera as in 2D (ADR-0128): flat, with no tilt, turn or
+    /// same through the framing camera as in 2D: flat, with no tilt, turn or
     /// depth, and not a billboard. A tilted item's own perspective projects about its own
     /// centre, the camera about the canvas's, so even at the framing camera's focal
     /// length an item off the centre would jump; and a billboard, flat in 2D, turns to
-    /// face any camera (ADR-0151 decision 2).
+    /// face any camera.
     fn framed_alike(visuals: &[Visual]) -> bool {
         visuals.iter().all(|visual| {
             let g = &visual.at.geometry;
@@ -3455,14 +3942,14 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// Whether `running`, planned as `planned` into `out`, moves nothing but the camera
-    /// within a 3D scene's family whose scene has a video chain (ADR-0226): a Move
+    /// within a 3D scene's family whose scene has a video chain: a Move
     /// within the family ([`Self::moves_within_3d_family`]) whose every track is an item
     /// staying where it is (or, for one that can't glide, going and coming back the
     /// same), or one of the scene's own items appearing or going on its own where the
-    /// shown scene places it (ADR-0237), with no effect to blend, and whose camera rides
+    /// shown scene places it, with no effect to blend, and whose camera rides
     /// with no 3D group. Such a Move is drawn as the scene itself, chain and all,
-    /// through a gliding camera, rather than track by track with its chain paused
-    /// (ADR-0180). `Some` gives the items that appear or go, each with its fade, which
+    /// through a gliding camera, rather than track by track with its chain paused.
+    /// `Some` gives the items that appear or go, each with its fade, which
     /// its layer in the scene's pass samples as its track would; `None` when the Move
     /// is drawn track by track.
     fn moves_only_the_camera(
@@ -3472,7 +3959,7 @@ impl<'a> Planner<'a, '_> {
         out: &Shot,
     ) -> Option<ShowFades> {
         // An item that can't glide (one whose effects cover the canvas, such as a
-        // model's layer, ADR-0106) goes and comes back: still when it comes back as it
+        // model's layer) goes and comes back: still when it comes back as it
         // went, with the same effects.
         fn comes_back(tracks: &[(Visual, Track)], visual: &Visual, at: &Endpoint) -> bool {
             tracks.iter().any(|(other, track)| {
@@ -3507,7 +3994,7 @@ impl<'a> Planner<'a, '_> {
                 // was going on screen beside the one coming back. One whose effects
                 // cover the canvas can't glide, so it goes and comes back on any Move,
                 // which the scene draws as its other side: drawn track by track, it
-                // would only swap halves (ADR-0106).
+                // would only swap halves.
                 Track::Disappear { from, .. } => {
                     visual.inside.is_none()
                         && if in_place || visual.covers_canvas {
@@ -3550,7 +4037,7 @@ impl<'a> Planner<'a, '_> {
             return None;
         }
         // An item of the scene itself that appears or goes on its own, where the shown
-        // scene places it, fades in the scene's pass (ADR-0237); every other track
+        // scene places it, fades in the scene's pass; every other track
         // stays still.
         let shown: BTreeSet<ItemId> = self
             .items_of(&running.to)
@@ -3585,8 +4072,7 @@ impl<'a> Planner<'a, '_> {
             }
         }
         // The fades of the Move this one cut short go on from where they were: one going
-        // the same way keeps its course, and one turned back picks up where it is
-        // (ADR-0237 decision 2).
+        // the same way keeps its course, and one turned back picks up where it is.
         for (item, before) in &running.carried {
             match fades.get_mut(item) {
                 Some(fade) if fade.visible == before.visible => *fade = *before,
@@ -3607,7 +4093,7 @@ impl<'a> Planner<'a, '_> {
         kept.then_some(fades)
     }
 
-    /// Whether `running` is a Move within the family of a 3D scene (ADR-0180): from one
+    /// Whether `running` is a Move within the family of a 3D scene: from one
     /// of its members, or from what was on screen, to another. Its items pair by item
     /// and the camera moves, even when the family has a video chain, which then waits
     /// for the Move to end.
@@ -3624,7 +4110,7 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// What a transition shows of scene `id` at one end, as [`Self::endpoint`] does,
-    /// but its items one by one in a Move within a 3D family (ADR-0180).
+    /// but its items one by one in a Move within a 3D family.
     fn end_of(&mut self, id: &SceneId, flatten: bool, within: bool, out: &mut Shot) -> Vec<Visual> {
         if within {
             self.visuals(id, flatten, out)
@@ -3646,8 +4132,8 @@ impl<'a> Planner<'a, '_> {
                 .collect(),
         };
         let mut to = self.end_of(&running.to, flatten, within, out);
-        // A Move between 2D and 3D sees the 2D side through the framing camera
-        // (ADR-0128); where that side can't be drawn the same through it, it fades.
+        // A Move between 2D and 3D sees the 2D side through the framing camera;
+        // where that side can't be drawn the same through it, it fades.
         let mut pairs = running.run.pairs;
         let faded;
         let mut run = &running.run;
@@ -3672,7 +4158,7 @@ impl<'a> Planner<'a, '_> {
                 run = &faded;
             }
         }
-        // A keyframe's timing applies to switches into it (ADR-0129).
+        // A keyframe's timing applies to switches into it.
         let into = self
             .keyframe_of(&running.to)
             .map(|keyframe| keyframe.overrides());
@@ -3727,7 +4213,7 @@ impl<'a> Planner<'a, '_> {
         (planned, pairs)
     }
 
-    /// Gives each pair of `planned` the stops of `running`'s path (ADR-0166 decision 2):
+    /// Gives each pair of `planned` the stops of `running`'s path:
     /// its values in each `via` scene that shows it, in order, so it follows one curve
     /// through them. A stop that doesn't show the item is passed by. The stops are only
     /// read for their values: they are planned quietly, without reaching a source, into
@@ -3763,8 +4249,8 @@ impl<'a> Planner<'a, '_> {
     /// Gives each pair of `planned` that moves a group as one image, between two views
     /// of it through members of a family, its children's tracks inside the group's
     /// layer: planned by item from their values on the `from` side to the new side's,
-    /// with the group item's progress, and the same again for a group among them
-    /// (ADR-0049 §3). `partners` is each track's partner in `from`.
+    /// with the group item's progress, and the same again for a group among them.
+    /// `partners` is each track's partner in `from`.
     fn move_inside(
         &mut self,
         planned: &mut Planned,
@@ -3923,7 +4409,7 @@ impl<'a> Planner<'a, '_> {
 
     /// What a transition shows of scene `id` at one end: its items as
     /// [`Self::visuals`] gives them or, for a scene with a chain, its filtered picture
-    /// as one visual over the canvas, which pairs with nothing (ADR-0065 §6): Fade
+    /// as one visual over the canvas, which pairs with nothing: Fade
     /// crossfades it and Move falls back to that.
     fn endpoint(&mut self, id: &SceneId, flatten: bool, out: &mut Shot) -> Vec<Visual> {
         if self.scene_chain(id).is_none() {
@@ -3945,7 +4431,7 @@ impl<'a> Planner<'a, '_> {
                 blend: BlendMode::Normal,
             },
             size: Some([canvas.width, canvas.height]),
-            // One picture that pairs with nothing crossfades (ADR-0065 §6), whatever
+            // One picture that pairs with nothing crossfades, whatever
             // the preset's `unmatched` effect.
             settings: ItemTransition {
                 glide: Glide::Never,
@@ -3964,7 +4450,7 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// The video chain of scene `id` as the collection holds it, over its composite: a
-    /// keyframe scene's is its parent's (ADR-0024). `None` when no filter of it runs.
+    /// keyframe scene's is its parent's. `None` when no filter of it runs.
     fn scene_chain(&self, id: &SceneId) -> Option<Chain> {
         let (scene, _) = self.drawn(id)?;
         let input = GpuKey::Composite(id.clone());
@@ -3975,7 +4461,7 @@ impl<'a> Planner<'a, '_> {
             self.assets,
         );
         // A 3D scene whose surfaces reflect each other starts its chain with what they
-        // reflect of the screen (ADR-0170 decision 4), while the switch for it is on.
+        // reflect of the screen, while the switch for it is on.
         let features = self.assets.features();
         if features.screen_space_reflections && self.reflective(id) && self.camera(id).is_some() {
             return Some(Chain::with_screen_reflections(
@@ -4067,7 +4553,7 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// Plans the effects of `item`, as scene `scene` draws it over `source`, into `out`:
-    /// their chain over the item's box, and the box (ADR-0065 §5). `None` when no effect
+    /// their chain over the item's box, and the box. `None` when no effect
     /// of it runs, or when its box isn't known (a legacy transform over a capture,
     /// whose size isn't known when planning), which draws it as if it had none.
     fn boxed(
@@ -4081,7 +4567,7 @@ impl<'a> Planner<'a, '_> {
         if let Some(planned) = out.boxes.get(&owner) {
             return Some(planned.boxed);
         }
-        // A model is drawn into a layer of its own, effects or not (ADR-0107).
+        // A model is drawn into a layer of its own, effects or not.
         let model = matches!(source, SourceRef::Frame(id)
             if out.frames.get(id).is_some_and(|frame| frame.model.is_some()));
         // Its source's video filters run over that layer first, once per item that
@@ -4108,7 +4594,7 @@ impl<'a> Planner<'a, '_> {
             },
             self.assets,
         );
-        // A card lit by its 3D scene is lit in a layer of its own (ADR-0151 decision 10),
+        // A card lit by its 3D scene is lit in a layer of its own,
         // when what it shows is a source's own frame, drawn before the passes are.
         let lit = !model
             && matches!(source, SourceRef::Frame(_))
@@ -4147,7 +4633,7 @@ impl<'a> Planner<'a, '_> {
             }
             _ => return None,
         };
-        // The settings motion drives (ADR-0138), and the least and the most they reach,
+        // The settings motion drives, and the least and the most they reach,
         // which the layer makes room for.
         let driven = chain
             .as_ref()
@@ -4225,7 +4711,7 @@ impl<'a> Planner<'a, '_> {
 
     /// The visible items of scene `id`, bottom first, as transition endpoints, each at
     /// its own opacity. With `flatten`, a nested scene placed over the whole canvas,
-    /// uncropped and opaque, is replaced by its own items (ADR-0029 §4): it then draws
+    /// uncropped and opaque, is replaced by its own items: it then draws
     /// exactly what its layer would, so its items can pair one by one. Nesting stops at
     /// [`MAX_NESTING`] levels.
     fn visuals(&mut self, id: &SceneId, flatten: bool, out: &mut Shot) -> Vec<Visual> {
@@ -4245,7 +4731,7 @@ impl<'a> Planner<'a, '_> {
     /// scene they are placed in and the group items they are placed through, each child
     /// a visual of its own at the geometry its groups place it at as planned, which keeps
     /// its place in its group's space for the transition to place it each frame
-    /// ([`TrackGroups`], ADR-0164 §4). A group splits into its children here exactly
+    /// ([`TrackGroups`]). A group splits into its children here exactly
     /// when the scene's own pass splits it ([`Self::place_items`]): once per scene, in
     /// `shared`, and while fewer than [`MAX_NESTING`] groups hold it; `depth` counts the
     /// nested scenes flattened into their parent, which a group's children don't add to.
@@ -4282,7 +4768,7 @@ impl<'a> Planner<'a, '_> {
             let Some(source) = state.source(item.source_id()) else {
                 continue;
             };
-            // A 3D group's children are visuals of the 3D scene (ADR-0164 §4), as the
+            // A 3D group's children are visuals of the 3D scene, as the
             // scene's pass places them.
             if three_d
                 && links.len() + 1 < MAX_NESTING
@@ -4317,12 +4803,11 @@ impl<'a> Planner<'a, '_> {
             let (image, size) = match source.kind() {
                 SourceKind::Scene { scene_id } => {
                     // A group's children a keyframe overrides are drawn, and paired,
-                    // through it (ADR-0049 §3).
+                    // through it.
                     let scene_id = &self.nested(keyframe, scene_id);
-                    // A scene with a chain is one picture (ADR-0065 §6), and so is one
+                    // A scene with a chain is one picture, and so is one
                     // placed with a blend mode or holding an item that has one: its
-                    // items blend with its own layer, not the scene it is placed in
-                    // (ADR-0082).
+                    // items blend with its own layer, not the scene it is placed in.
                     if flatten
                         && depth + 1 < MAX_NESTING
                         && covers(item, canvas)
@@ -4333,8 +4818,7 @@ impl<'a> Planner<'a, '_> {
                             .iter()
                             .all(|inner| inner.blend().is_normal())
                         && self.scene_chain(scene_id).is_none()
-                        // One drawn with pixels or a size of its own is one picture
-                        // (ADR-0298, ADR-0306).
+                        // One drawn with pixels or a size of its own is one picture.
                         && self.resolution(scene_id).is_none()
                         && self.own_size(scene_id).is_none()
                         && !self.filters_scene(source)
@@ -4342,7 +4826,7 @@ impl<'a> Planner<'a, '_> {
                             effect.enabled()
                                 && effect.kind() != jstream_protocol::FOLLOW_POINTER_KIND
                         })
-                        // A group that moves on its own is one picture (ADR-0099).
+                        // A group that moves on its own is one picture.
                         && item.motion().is_empty()
                     {
                         // Its own pass would place its items: groups share once
@@ -4398,7 +4882,7 @@ impl<'a> Planner<'a, '_> {
                 planned.groups.clone_from(&groups);
             }
             // An item whose effects run over the canvas covers the canvas on both sides
-            // of a switch, so it can't glide (ADR-0106): it disappears and appears.
+            // of a switch, so it can't glide: it disappears and appears.
             let mut settings = *item.transition();
             let covers_canvas = boxed.is_some_and(|boxed| boxed.canvas);
             if covers_canvas {
@@ -4421,7 +4905,7 @@ impl<'a> Planner<'a, '_> {
                 }
                 None => (image, geometry, crop(item.crop()), size, Vec::new()),
             };
-            // A 3D group's child, where its groups place it (ADR-0164 §4); its place in
+            // A 3D group's child, where its groups place it; its place in
             // its group's space is kept for the transition to place it each frame.
             let own = Endpoint {
                 geometry,
@@ -4512,7 +4996,7 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// Plans the items of `from` into `placed`, the items of scene `scene`'s pass: `from`
-    /// is `scene` itself, or a 3D group it places, through `links` (ADR-0164). A keyframe
+    /// is `scene` itself, or a 3D group it places, through `links`. A keyframe
     /// scene draws its parent's items at their effective values, and a group's view its
     /// children at theirs. In a 3D scene, an item that places a group sharing its space
     /// is replaced by the group's children, each placed through it; a group shares it
@@ -4610,8 +5094,8 @@ impl<'a> Planner<'a, '_> {
         }
     }
 
-    /// The picture of `source`'s sky when it is an environment light with one (ADR-0151
-    /// decision 9): that source's frame goes in `out` too, so it is uploaded with the
+    /// The picture of `source`'s sky when it is an environment light with one:
+    /// that source's frame goes in `out` too, so it is uploaded with the
     /// shot's, though no item shows it. A source captured by the pipeline isn't drawn
     /// for a sky alone.
     fn look_sky(&mut self, source: &SourceRef, out: &mut Shot) {
@@ -4632,7 +5116,7 @@ impl<'a> Planner<'a, '_> {
         {
             self.look(&image, out);
         }
-        // Its arrival pictures (ADR-0188): what each visible item of their scene shows,
+        // Its arrival pictures: what each visible item of their scene shows,
         // once per shot, though no item places them.
         if let Some(scene) = pictures
             && !out.sky_pictures.contains_key(id)
@@ -4643,7 +5127,7 @@ impl<'a> Planner<'a, '_> {
                     continue;
                 }
                 let state = self.state;
-                // A nested scene is one arrival of several pictures (ADR-0198): its first is the
+                // A nested scene is one arrival of several pictures: its first is the
                 // one ahead, and the others are placed by their turn and tilt from it.
                 let parts = match state.source(item.source_id()).map(Source::kind) {
                     Some(SourceKind::Scene { scene_id }) if scene_id != &scene => {
@@ -4681,7 +5165,7 @@ impl<'a> Planner<'a, '_> {
         }
     }
 
-    /// What arrival picture item `item` shows (ADR-0188, ADR-0198): its frame, uploaded though no
+    /// What arrival picture item `item` shows: its frame, uploaded though no
     /// item places it, with its width and its turn and tilt; `None` for an item showing
     /// a light, a model, a probe, a scene or a capture.
     fn sky_part(&mut self, item: &GraphItem, out: &mut Shot) -> Option<SkyPart> {
@@ -4713,7 +5197,7 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// What a model `image` shows on its surfaces and reflects, when it names other
-    /// sources (ADR-0107 decision 5): each as an item would show it, its frame, chain or
+    /// sources: each as an item would show it, its frame, chain or
     /// scene going in `out` too though no item shows it, once per shot. A model naming
     /// itself, or a scene being planned above it, shows nothing there: the graph
     /// refuses such a cycle, so only a collection loaded around that check has one.
@@ -4788,7 +5272,7 @@ impl<'a> Planner<'a, '_> {
     /// What `source`, a `scene` source, shows of scene `nested`, the ID its scene is
     /// planned under there (the scene, or a group's view through a keyframe): the
     /// nested scene, collected into `out`, then the source's own video chain when a
-    /// filter of it runs, whose output is placed like any source's frame (ADR-0065 §4).
+    /// filter of it runs, whose output is placed like any source's frame.
     /// The chain ([`ChainOwner::Placed`]) reads the scene's layer, or the scene's own
     /// chain's output when it has one, and goes in `out` once per shot for each ID.
     fn scened(
@@ -4827,8 +5311,8 @@ impl<'a> Planner<'a, '_> {
     fn shown(&mut self, source: &Source, out: &mut Shot) -> Option<SourceRef> {
         let id = source.id();
         let image = self.look(id, out)?;
-        // A model's filters run over each item's layer of it, not over its stand-in
-        // (ADR-0107 decision 6): `boxed` plans them where an item shows it.
+        // A model's filters run over each item's layer of it, not over its stand-in:
+        // `boxed` plans them where an item shows it.
         if out
             .frames
             .get(id)
@@ -4872,61 +5356,61 @@ pub(crate) enum GpuKey {
     /// The output of the filter at that index of a video chain, which the next one
     /// reads. The last filter draws into [`GpuKey::Filtered`] instead.
     Chain(ChainOwner, usize),
-    /// The composite of a scene with a video chain, which the chain runs over
-    /// (ADR-0065): drawn once per frame, before any mix.
+    /// The composite of a scene with a video chain, which the chain runs over:
+    /// drawn once per frame, before any mix.
     Composite(SceneId),
-    /// The layer an item with effects is drawn into before they run (ADR-0065 §5), as
+    /// The layer an item with effects is drawn into before they run, as
     /// that scene draws it.
     ItemBox(SceneId, ItemId),
     /// A mix an output draws (`None` for the program of an output that names none), at
-    /// the canvas size, which the output stage's chains run over (ADR-0080).
+    /// the canvas size, which the output stage's chains run over.
     Mixed(Option<VideoMixId>),
-    /// The view depth of a 3D scene whose video chain reads it (ADR-0143 decision 4),
+    /// The view depth of a 3D scene whose video chain reads it,
     /// drawn after its composite, at the canvas size.
     ViewDepth(SceneId),
-    /// One of a 3D scene's shadow maps (ADR-0151 decision 3): the view depth of its
+    /// One of a 3D scene's shadow maps: the view depth of its
     /// casters from its first or second light that casts shadows, at
     /// [`jstream_render::SHADOW_MAP_PX`] square.
     ShadowMap(SceneId, u8),
-    /// A 3D scene drawn mirrored in its floor, for its chain's `floor_reflection`
-    /// (ADR-0151 decision 4), and that picture's view depth.
+    /// A 3D scene drawn mirrored in its floor, for its chain's `floor_reflection`,
+    /// and that picture's view depth.
     Reflection(SceneId),
     ReflectionDepth(SceneId),
     /// One of the three layers of a 3D scene's surface buffer, for its chain's
-    /// screen-space reflections (ADR-0170 decision 4): its models' normals, their BRDF
+    /// screen-space reflections: its models' normals, their BRDF
     /// and their environment's reflection, drawn with its view depth at the canvas size.
     Surface(SceneId, u8),
     /// One of the three layers a model item's surface is drawn into with its layer, at
-    /// its layer's size, when its scene's chain reads a surface buffer (ADR-0170
-    /// decision 4), merged into that buffer from there.
+    /// its layer's size, when its scene's chain reads a surface buffer,
+    /// merged into that buffer from there.
     ModelSurface(SceneId, ItemId, u8),
     /// A model item drawn through its scene's mirrored camera, for that reflection.
     ReflectedModel(SceneId, ItemId),
     /// A lit card's picture flat in its box, before it is lit into its
-    /// [`GpuKey::ItemBox`] (ADR-0151 decision 10).
+    /// [`GpuKey::ItemBox`].
     UnlitBox(SceneId, ItemId),
-    /// A 3D scene's sky backdrop (ADR-0167), seen through its camera, at the canvas size,
+    /// A 3D scene's sky backdrop, seen through its camera, at the canvas size,
     /// and placed under its items. The compositor draws into it only when the sky asked
     /// for differs from the one it holds.
     Sky(SceneId),
-    /// The sky a 3D scene's backdrop cross-fades from as a warp aimed ahead starts
-    /// (ADR-0187), drawn under its [`GpuKey::Sky`] while it fades.
+    /// The sky a 3D scene's backdrop cross-fades from as a warp aimed ahead starts,
+    /// drawn under its [`GpuKey::Sky`] while it fades.
     SkyLeaving(SceneId),
-    /// A reflection probe's capture (ADR-0170 decision 3): its scene seen from its
+    /// A reflection probe's capture: its scene seen from its
     /// box's centre, as a panorama four faces wide and two high, kept between captures.
     ProbeMap(SceneId, ItemId),
     /// One of the six square faces a scene's probe captures, before they are resampled
     /// into its [`GpuKey::ProbeMap`].
     ProbeFace(SceneId, u8),
-    /// A 3D model item's own view depth, through its scene's camera (ADR-0107 decision
-    /// 7): what the scene's pass tests the items after it against.
+    /// A 3D model item's own view depth, through its scene's camera:
+    /// what the scene's pass tests the items after it against.
     ModelDepth(SceneId, ItemId),
-    /// A 3D scene's ground (ADR-0308), seen through its camera, at the canvas size, and
+    /// A 3D scene's ground, seen through its camera, at the canvas size, and
     /// placed over its sky and under its items.
     Ground(SceneId),
 }
 
-/// A shadow map drawn for a scene in this run of the chains (ADR-0151 decision 3).
+/// A shadow map drawn for a scene in this run of the chains.
 impl GpuKey {
     /// The names of the kinds [`Self::kind`] numbers, for the GPU memory log, and last
     /// the slot retired images count under.
@@ -5064,7 +5548,7 @@ pub(crate) struct DrawnShadow {
     pub(crate) softness: f32,
 }
 
-/// What a scene's shadow maps were last drawn of, and the maps (ADR-0151 decision 3): a
+/// What a scene's shadow maps were last drawn of, and the maps: a
 /// map is drawn again only when what casts into it, its light's view or the map itself
 /// has changed since.
 #[derive(Debug)]
@@ -5089,7 +5573,7 @@ enum Caster {
         opacity: f32,
     },
     /// A model: which upload, where its item places it, its pose, and its item's
-    /// opacity, which sets how much of a shadow it casts (ADR-0315 decision 1).
+    /// opacity, which sets how much of a shadow it casts.
     Model {
         model: jstream_render::SeenModel,
         geometry: ItemGeometry,
@@ -5142,7 +5626,7 @@ fn casters_of(
 /// nested one level down, so what it nests counts toward [`MAX_NESTING`] the same way.
 const REFERENCE_DEPTH: usize = 1;
 
-/// The depth a scene with a video chain (ADR-0065) is composited at for its chain: the
+/// The depth a scene with a video chain is composited at for its chain: the
 /// program scene's. Its composite is drawn once per frame, however deep it is placed,
 /// so its own nested scenes count toward [`MAX_NESTING`] from it, as a program scene's
 /// do, and a filtered program scene draws as deep as an unfiltered one.
@@ -5151,7 +5635,7 @@ const COMPOSITE_DEPTH: usize = 0;
 impl GpuKey {
     /// The item whose layer this is, or whose layer a chain drew this over: its box
     /// ([`Self::ItemBox`]), its effects' output, or for a model the output of its
-    /// source's filters (ADR-0107 decision 6).
+    /// source's filters.
     pub(crate) fn boxed_item(&self) -> Option<(&SceneId, &ItemId)> {
         match self {
             Self::ItemBox(scene, item)
@@ -5192,7 +5676,7 @@ pub(crate) struct View<'a> {
     /// The mix to draw; `None` for the program.
     pub(crate) mix: Option<&'a VideoMixId>,
     /// Whether it is drawn for an output, through the master stage's video chain and
-    /// `owner`'s (ADR-0080). The editing canvas, previews and `video.snapshot` show the
+    /// `owner`'s. The editing canvas, previews and `video.snapshot` show the
     /// mix before the master stage.
     pub(crate) stage: bool,
     /// The output whose own video chain the frame runs through, for a frame drawn for
@@ -5219,7 +5703,7 @@ impl<'a> View<'a> {
     }
 
     /// A monitored scene's own snapshot, as a preview stream of it shows it: before any
-    /// output stage, drawn by the program stage's render thread (ADR-0117 §6).
+    /// output stage, drawn by the program stage's render thread.
     pub(crate) fn monitored() -> Self {
         Self {
             program: true,
@@ -5256,32 +5740,32 @@ struct Pass {
     /// What the pass clears to, under its layers: the scene's background, or
     /// transparent.
     background: Color,
-    /// The camera its scene draws through (ADR-0094), `None` for a 2D scene.
+    /// The camera its scene draws through, `None` for a 2D scene.
     camera: Option<PassCamera>,
     layers: Vec<Layer>,
     /// Where its view depth is drawn ([`GpuKey::ViewDepth`]), for a 3D scene's
-    /// composite whose chain has a filter that reads it (ADR-0143 decision 4); `None`
+    /// composite whose chain has a filter that reads it; `None`
     /// for every other pass, which draws no depth.
     view_depth: Option<GpuKey>,
-    /// Whether its chain also reads the scene's shadow maps (ADR-0151 decision 6), so
+    /// Whether its chain also reads the scene's shadow maps, so
     /// the pass draws them when no model that receives them has.
     reads_shadows: bool,
-    /// The floor mirror its chain reads (ADR-0151 decision 4, ADR-0310), so the pass
+    /// The floor mirror its chain reads, so the pass
     /// draws the scene mirrored there; `None` without such a filter, or a view depth.
     reflection: Option<FloorMirror>,
-    /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
+    /// Whether its chain reads the scene's surface buffer, so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
-    /// The pixels its scene asks to be drawn with where it is nested (ADR-0298), which
+    /// The pixels its scene asks to be drawn with where it is nested, which
     /// [`pinned`] says whether it gets; `None` for a scene without a resolution of its
     /// own.
     resolution: Option<FrameSize>,
-    /// Its scene's own size (ADR-0306), which [`pinned`] says whether it gets; `None`
+    /// Its scene's own size, which [`pinned`] says whether it gets; `None`
     /// for a scene without one.
     size: Option<FrameSize>,
 }
 
-/// How a nested 3D scene with a resolution or a size of its own is seen (ADR-0316):
+/// How a nested 3D scene with a resolution or a size of its own is seen:
 /// through its camera onto a canvas of `pixels`, which stands for the box of its size
 /// centred on the canvas (or the whole canvas), framed by `lens`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -5328,7 +5812,7 @@ impl OwnPixels {
     }
 }
 
-/// What frames a nested 3D scene's camera on its box (ADR-0316 decision 3): seen on a
+/// What frames a nested 3D scene's camera on its box: seen on a
 /// canvas of the box's shape, a camera's height spans its field of view, so the field
 /// is narrowed (or widened) to the box's share of the canvas's height. Its depth of
 /// field's blur, in canvas pixels, is counted in the box's pixels.
@@ -5376,7 +5860,7 @@ impl Lens {
     }
 }
 
-/// The committed cameras a pass resolves its camera from (ADR-0094 §6), so that live
+/// The committed cameras a pass resolves its camera from, so that live
 /// values resolve the same way `State::effective_camera` does.
 #[derive(Clone, Debug, PartialEq)]
 struct PassCamera {
@@ -5384,27 +5868,27 @@ struct PassCamera {
     own: Option<SceneCamera>,
     /// For a keyframe scene, its parent and the parent's committed camera.
     parent: Option<(SceneId, Option<SceneCamera>)>,
-    /// The framing camera a follow camera supplies (ADR-0120), drawn through when the
+    /// The framing camera a follow camera supplies, drawn through when the
     /// scene would otherwise be 2D.
     supplied: Option<SceneCamera>,
-    /// Its family's camera motion and follow camera (ADR-0113), when it has either.
+    /// Its family's camera motion and follow camera, when it has either.
     moves: Option<Arc<CameraMoves>>,
-    /// Its scene family: whose live aim turns it (ADR-0152).
+    /// Its scene family: whose live aim turns it.
     family: SceneId,
-    /// The scene whose pass it is, which an editor's view names (ADR-0267).
+    /// The scene whose pass it is, which an editor's view names.
     scene: SceneId,
-    /// The 3D group its family's camera rides with (ADR-0164 §5): its numbers are in
+    /// The 3D group its family's camera rides with: its numbers are in
     /// that group's space, placed through the group item as each frame is drawn.
     /// `None` for a camera in the scene's own space.
     anchor: Groups,
     /// The Move its family's camera glides along while a Move between two of the
-    /// family's members moves only the camera (ADR-0226): drawn through instead of the
+    /// family's members moves only the camera: drawn through instead of the
     /// committed camera until the Move ends.
     glide: Option<Arc<CameraGlide>>,
 }
 
-/// A Move between two members of a 3D scene's family that moves nothing but the camera
-/// (ADR-0226): the scene is drawn as it is, through its passes and its video chain, and
+/// A Move between two members of a 3D scene's family that moves nothing but the camera:
+/// the scene is drawn as it is, through its passes and its video chain, and
 /// only its camera follows the Move's camera path.
 #[derive(Debug, PartialEq)]
 struct CameraGlide {
@@ -5426,9 +5910,9 @@ impl CameraGlide {
 impl PassCamera {
     /// The camera it draws through with live cameras applied: `live` gives the live
     /// value set on a scene, `Some(None)` for a live removal. A keyframe scene draws its
-    /// override, else its parent's camera; a keyframe of a 2D parent may have its own
-    /// (ADR-0128). A live removal of a parent's committed camera makes every keyframe 2D,
-    /// overrides too, as committing it would drop them (ADR-0094 §6).
+    /// override, else its parent's camera; a keyframe of a 2D parent may have its own.
+    /// A live removal of a parent's committed camera makes every keyframe 2D,
+    /// overrides too, as committing it would drop them.
     fn resolve(
         &self,
         scene: &SceneId,
@@ -5458,8 +5942,8 @@ impl PassCamera {
         .or(self.supplied)
     }
 
-    /// [`Self::committed`], placed through the group it rides with as planned
-    /// (ADR-0164 §5): a transition's end.
+    /// [`Self::committed`], placed through the group it rides with as planned:
+    /// a transition's end.
     fn placed(&self, canvas: Canvas) -> Option<SceneCamera> {
         let camera = self.committed()?;
         Some(match self.anchor.as_deref() {
@@ -5490,9 +5974,9 @@ struct Layer {
     moving: Option<Moving>,
     /// Its fade, for an item of the show scene fading in or out on its own.
     fading: Option<ShowFade>,
-    /// Its motion modifiers (ADR-0099): the moving child's both sides, else its own.
+    /// Its motion modifiers: the moving child's both sides, else its own.
     motion: TrackMotion,
-    /// The 3D groups it is placed through (ADR-0164), as [`Placed::groups`].
+    /// The 3D groups it is placed through, as [`Placed::groups`].
     groups: Groups,
 }
 
@@ -5556,8 +6040,8 @@ impl Shot {
 
     /// Whether a video chain or a model's reflection reads `key`'s image as texels: a
     /// chain's input or a filter's scene ([`Chain::reads`]), or the layer a model's
-    /// reflection shows a scene from as a panorama (ADR-0107 decision 5). Such a layer is
-    /// drawn at the canvas size (ADR-0249). A model's texture is not among them: its draw
+    /// reflection shows a scene from as a panorama. Such a layer is
+    /// drawn at the canvas size. A model's texture is not among them: its draw
     /// records how finely it samples the picture, as an item's does.
     fn reads_texels(&self, key: &GpuKey) -> bool {
         self.chains
@@ -5604,7 +6088,7 @@ impl Shot {
 
     /// How much each source whose frame a layer draws is enlarged where it is shown
     /// most, in canvas pixels per pixel of the frame's extent: what its source should
-    /// draw at to stay sharp (ADR-0073). It is measured on every pass, the program's and
+    /// draw at to stay sharp. It is measured on every pass, the program's and
     /// the video mixes', from the placements the shot holds, not a gesture's live
     /// values, so a drag is measured once it commits. A source a video chain runs over
     /// counts as 1, since its filters' settings are in the frame's pixels. A source the
@@ -5717,7 +6201,7 @@ fn legacy_magnification(transform: LegacyTransform, crop: Crop, extent: [u32; 2]
 /// A scene is rendered once per depth it is reached at, however often it is placed
 /// there. A scene source more than [`MAX_NESTING`] levels below the program scene, or
 /// one that shows a scene already being drawn further up (a cycle, which the graph
-/// rejects), draws nothing. A scene with a video chain (ADR-0065) isn't composited
+/// rejects), draws nothing. A scene with a video chain isn't composited
 /// here: the chain phase draws it once per frame ([`schedule_chains`]), and the passes
 /// here place its chain's output, the program scene's over the whole canvas.
 fn schedule(shot: &Shot, program: &SceneId) -> Vec<Pass> {
@@ -5787,13 +6271,13 @@ impl Passes for Vec<Pass> {
 /// [`COMPOSITE_DEPTH`] into [`GpuKey::Composite`]. A scene a chain's filter reads
 /// (`scene_mask`) is drawn at [`REFERENCE_DEPTH`] into [`GpuKey::reference`], or read
 /// from its own chain's output when it has one. The graph refuses a cycle through a
-/// filter's scene reference (ADR-0026); were one there, the chain that closes it would
+/// filter's scene reference; were one there, the chain that closes it would
 /// read its owner's output from the frame before.
 fn schedule_chains(shot: &Shot) -> Vec<ChainStep> {
     let mut order = ChainOrder::default();
     let mut done = BTreeSet::new();
     // A model's layer without effects reads nothing a chain draws, so it is drawn
-    // first, before any pass that shows it (ADR-0107). One with a live texture or
+    // first, before any pass that shows it. One with a live texture or
     // reflection (decision 5) is drawn after the chains and scenes those read, and
     // after the plain models, which a scene it reads may show.
     for mapped in [false, true] {
@@ -5832,8 +6316,8 @@ impl ChainOrder {
         }
     }
 
-    /// Schedules what the model item `owner`'s texture and reflection read (ADR-0107
-    /// decision 5), before its layer is drawn.
+    /// Schedules what the model item `owner`'s texture and reflection read,
+    /// before its layer is drawn.
     fn maps(&mut self, shot: &Shot, owner: &ChainOwner, done: &mut BTreeSet<GpuKey>) {
         let Some(maps) = self.maps_of(shot, owner) else {
             return;
@@ -5904,7 +6388,7 @@ impl ChainOrder {
                 }
             }
             // A `scene` source's chain reads its scene's layer, or the scene's own
-            // chain's output (ADR-0065 §4).
+            // chain's output.
             match &chain.input {
                 GpuKey::Layer(scene, depth) => {
                     visit(shot, scene, *depth, &mut BTreeSet::new(), done, self);
@@ -5967,8 +6451,8 @@ impl Passes for ChainOrder {
     }
 }
 
-/// What an item with a layer of its own shows (ADR-0065 §5): its effects' output, once
-/// they are scheduled, or for a model without effects (ADR-0107) the layer as drawn.
+/// What an item with a layer of its own shows: its effects' output, once
+/// they are scheduled, or for a model without effects the layer as drawn.
 fn boxed_key(
     shot: &Shot,
     owner: ChainOwner,
@@ -6020,8 +6504,8 @@ fn visit_into(
     let mut layers = Vec::new();
     for placed in shot.scenes.get(id).map(Vec::as_slice).unwrap_or(&[]) {
         let image = match &placed.source {
-            // The item's effects' output, after what it shows (ADR-0065 §5).
-            // A model's layer without effects is shown as drawn (ADR-0107).
+            // The item's effects' output, after what it shows.
+            // A model's layer without effects is shown as drawn.
             _ if placed.effects.is_some() => boxed_key(
                 shot,
                 ChainOwner::Item(id.clone(), placed.item.clone()),
@@ -6114,7 +6598,7 @@ fn visit_into(
 }
 
 /// The video filters `scene` shows: its own, or its parent's for a keyframe scene,
-/// which has none of its own (ADR-0024 §2).
+/// which has none of its own.
 fn scene_filters<'s>(state: &'s State, scene: &'s GraphScene) -> &'s [Filter] {
     scene
         .variant_of()
@@ -6168,7 +6652,7 @@ fn endpoint_geometry(
     }
 }
 
-/// The compositor's placement for an item's stored one, in the same form (ADR-0022): a
+/// The compositor's placement for an item's stored one, in the same form: a
 /// legacy transform is evaluated against the frame's size when it is drawn.
 fn placement(placement: &GraphPlacement) -> Placement {
     match placement {
@@ -6186,7 +6670,7 @@ fn placement(placement: &GraphPlacement) -> Placement {
     }
 }
 
-/// The live values (ADR-0032) the engine publishes on the render parameter channel:
+/// The live values the engine publishes on the render parameter channel:
 /// each item's placement or crop as a gesture holds it now, overriding the one in the
 /// [`Shot`] until the gesture ends. The render thread and the snapshot thread apply it as
 /// they draw, so a live value needs no new snapshot. Built on the control side; the
@@ -6195,22 +6679,22 @@ fn placement(placement: &GraphPlacement) -> Placement {
 /// A value addressed to a keyframe scene (#846) is kept apart from the item's own: it
 /// shows only where that keyframe draws the item. Where a keyframe draws the item and
 /// holds no live value of a field, the item's own live value shows if the keyframe
-/// doesn't override that field, since the field follows the parent there (ADR-0049 §1).
+/// doesn't override that field, since the field follows the parent there.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct LiveParams {
     items: BTreeMap<ItemId, LiveItem>,
-    /// Live cameras (ADR-0094), by the scene whose `scene.set_camera` set them: `None`
+    /// Live cameras, by the scene whose `scene.set_camera` set them: `None`
     /// is a live removal.
     cameras: BTreeMap<SceneId, Option<SceneCamera>>,
     /// The zoom steps `scene.zoom_camera` asked for each scene family's follow camera
-    /// since the engine started (ADR-0113 §4), in (negative: out). A follow camera takes
+    /// since the engine started, in (negative: out). A follow camera takes
     /// the steps asked for since it started.
     zooms: BTreeMap<SceneId, i64>,
-    /// Each scene family's live aim (ADR-0152): the pan, tilt and zoom
+    /// Each scene family's live aim: the pan, tilt and zoom
     /// `scene.drive_camera` and `scene.aim_camera` gave its camera, drawn on top of the
     /// camera and its moves. A family without one draws its camera as it is.
     aims: BTreeMap<SceneId, crate::aim::Aim>,
-    /// An editor's view of one scene (`preview.set_view`, ADR-0267): that scene's pass
+    /// An editor's view of one scene (`preview.set_view`): that scene's pass
     /// is drawn through this camera as it is, nothing moving it. Only the preview
     /// thread sets it, on its own copy, for the one stream that shows the view.
     view: Option<(SceneId, SceneCamera)>,
@@ -6232,7 +6716,7 @@ struct LiveFields {
 }
 
 /// The ID a shot plans group `group` under where the keyframe scene `keyframe` draws it
-/// with overrides of its children (#846, ADR-0049 §3): a view of the group with its own
+/// with overrides of its children: a view of the group with its own
 /// layer, chains and boxes, since the group's own layer is shared by every scene that
 /// places it. It starts with a control character and gives the group's length, so
 /// [`view_of`] reads both IDs back; a scene of the collection with the same ID wins.
@@ -6346,8 +6830,8 @@ impl LiveParams {
         }
     }
 
-    /// These values with `scene` drawn through the editor's view `camera`
-    /// (ADR-0267), for one preview stream's pictures.
+    /// These values with `scene` drawn through the editor's view `camera`,
+    /// for one preview stream's pictures.
     pub(crate) fn with_view(&self, scene: SceneId, camera: SceneCamera) -> Self {
         Self {
             view: Some((scene, camera)),
@@ -6392,7 +6876,7 @@ impl LiveParams {
         self
     }
 
-    /// Whether a drive or a glide moves any scene family's live aim (ADR-0152), or did
+    /// Whether a drive or a glide moves any scene family's live aim, or did
     /// last: a picture drawn through it changes with time.
     pub(crate) fn aims_move(&self) -> bool {
         self.aims.values().any(crate::aim::Aim::moves)
@@ -6407,7 +6891,7 @@ impl LiveParams {
     }
 
     /// The camera `pass` draws through, with live cameras applied as
-    /// `State::effective_camera` applies committed ones (ADR-0094 §6): the parent's live
+    /// `State::effective_camera` applies committed ones: the parent's live
     /// value, a removal included, decides whether a keyframe scene is 3D, and the
     /// keyframe's own live value replaces its override.
     fn camera(&self, pass: &Pass) -> Option<SceneCamera> {
@@ -6567,7 +7051,7 @@ impl Drop for Then {
 }
 
 /// The `jstream-snapshot` thread, started on the first `video.snapshot`. It owns the
-/// compositor, opened on the engine's GPU context when there is one (ADR-0117 §5), so it
+/// compositor, opened on the engine's GPU context when there is one, so it
 /// draws the browser pages and GPU captures painted on it. Dropping this closes the queue
 /// and joins the thread.
 pub(crate) struct SnapshotWorker {
@@ -6641,7 +7125,7 @@ impl SnapshotWorker {
     }
 
     /// [`Self::prime_scene`] for `scene`, then `then` as [`Self::prime_then`] runs it: a
-    /// warm scene's prime (ADR-0288). A newer prime of the same scene still queued takes
+    /// warm scene's prime. A newer prime of the same scene still queued takes
     /// its place, and `then` runs as the replaced job is dropped, so it must tell its
     /// own prime from a newer one.
     pub(crate) fn prime_scene_then(
@@ -7251,14 +7735,14 @@ fn layer_bytes((width, height): (u32, u32)) -> u64 {
 }
 
 impl Shot {
-    /// What the scene chains, item effects and output stage add to each frame
-    /// (ADR-0065 §7, ADR-0080), for `stats.tick`. The scene chains and item effects are
+    /// What the scene chains, item effects and output stage add to each frame,
+    /// for `stats.tick`. The scene chains and item effects are
     /// read from the chain phase's steps ([`schedule_chains`]), so it counts what each
     /// frame runs once, before any mix draws. A scene's chain is its canvas-sized
     /// composite and one layer and pass per filter; an item's effects are its box's
     /// layer and pass and one per effect, at the sizes [`Chains`] makes them, plus one
     /// layer and pass for the copy into the grown layer where the chain is padded
-    /// (ADR-0125, [`Chain::pad_layer`]). A filter's own scratch layers (a blur's) are
+    /// ([`Chain::pad_layer`]). A filter's own scratch layers (a blur's) are
     /// not counted. A source's
     /// chain (a `scene` source's included), a scene a `scene_mask` or a `scene` source's
     /// chain reads, and the reference layer a nested scene
@@ -7313,7 +7797,7 @@ impl Shot {
             };
             let sizes = chain.layer_sizes(input.0, input.1);
             // An item's chain padded where an effect first draws past the box copies
-            // that effect's input into a grown layer first (ADR-0125, #1285).
+            // that effect's input into a grown layer first.
             let pad = chain.pad_layer(input.0, input.1);
             // The composite or the box, then one per filter, and the pad copy.
             let count = u32::try_from(sizes.len())
@@ -7354,7 +7838,7 @@ impl Shot {
         cost
     }
 
-    /// The collection's canvas (ADR-0022), which every scene is composited at.
+    /// The collection's canvas, which every scene is composited at.
     pub(crate) fn canvas(&self) -> Result<FrameSize, RenderError> {
         FrameSize::new(self.canvas.width, self.canvas.height).map_err(|_| RenderError::Invalid {
             what: "canvas",
@@ -7363,7 +7847,7 @@ impl Shot {
     }
 
     /// The canvas scene `scene`'s camera sees it on: its own pixels where it is a nested
-    /// 3D scene with a resolution or a size (ADR-0316), else the collection's canvas.
+    /// 3D scene with a resolution or a size, else the collection's canvas.
     fn seen_canvas(&self, scene: &SceneId) -> Canvas {
         self.seen
             .get(scene)
@@ -7381,7 +7865,7 @@ impl Shot {
         }
     }
 
-    /// What frames scene `scene`'s camera on its box (ADR-0316), if it is seen so.
+    /// What frames scene `scene`'s camera on its box, if it is seen so.
     fn lens(&self, scene: &SceneId) -> Option<Lens> {
         self.seen.get(scene).map(|seen| seen.lens)
     }
@@ -7415,7 +7899,7 @@ pub(crate) enum CaptureImage<'a> {
     Rgba { size: FrameSize, rgba: &'a [u8] },
     /// A capture's CPU frame as it arrived (packed RGBA8 or BGRA8, or NV12), read as
     /// opaque and converted on the GPU as it is uploaded on a new version
-    /// ([`ResourceCache::upload_frame`], ADR-0117 §2), so the drawing thread never
+    /// ([`ResourceCache::upload_frame`]), so the drawing thread never
     /// converts it pixel by pixel.
     Cpu(&'a jstream_media::VideoFrame),
     /// A texture shared with the platform, on the compositor's device: sampled where
@@ -7474,7 +7958,7 @@ pub(crate) trait Captures {
     fn frame(&self, spec: &CaptureKey) -> Option<CaptureFrame<'_>>;
 
     /// Where the pointer is over `spec`'s capture, on its newest frame
-    /// (`CaptureStream::pointer`), for a follow camera (ADR-0113); `None` when it doesn't
+    /// (`CaptureStream::pointer`), for a follow camera; `None` when it doesn't
     /// say. Never blocks.
     fn pointer(&self, _spec: &CaptureKey) -> Option<jstream_platform::PointerPosition> {
         None
@@ -7526,7 +8010,7 @@ impl DrawAt {
 /// scene is premultiplied linear `Rgba16Float` that stays on the GPU, transparent where
 /// it draws nothing. The mix's scene is drawn at the canvas size: straight to the output
 /// when that is the canvas size, else into a layer that the output fits inside itself,
-/// centred, with black bars where the aspect ratios differ (ADR-0022). Without a scene
+/// centred, with black bars where the aspect ratios differ. Without a scene
 /// to draw (no program scene) the primary display's capture is scaled to fill the
 /// canvas, which is fitted the same way, or the output is black.
 ///
@@ -7616,8 +8100,8 @@ fn upload_still(
 /// its first ticks.
 const WARM_STILLS_PER_TICK: usize = 2;
 
-/// Gets the program stage's cache ready to draw each of the warm scenes' stills `warm`
-/// (ADR-0212): one it holds no texture of is uploaded whole from its pixels if they
+/// Gets the program stage's cache ready to draw each of the warm scenes' stills `warm`:
+/// one it holds no texture of is uploaded whole from its pixels if they
 /// are held, and its pixels are asked for if they are not, so a later tick uploads
 /// it. So a switch to a warm scene finds its stills on the GPU and draws them on its
 /// first frame. Called on the program stage's render thread after the tick's draws, so
@@ -7674,7 +8158,7 @@ impl AsRef<[u8]> for Packed {
     }
 }
 
-/// [`compose`], timing each unit of the work into `meter` (ADR-0103): each source's
+/// [`compose`], timing each unit of the work into `meter`: each source's
 /// upload, each capture, each video chain (an item's with its box), each nested pass and
 /// the composite, and the phases they make up. The readback's wait counts toward the
 /// finish phase, not the composite. The caller ends the meter's frame.
@@ -7695,16 +8179,16 @@ pub(crate) fn compose_metered(
         readback,
     } = to;
     let canvas = shot.canvas()?;
-    // Read once, so every chain of the frame is on the same beat (ADR-0148, ADR-0304).
+    // Read once, so every chain of the frame is on the same beat.
     let song = shot.song_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
-    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284; a
-    // floor's mirror draws with one, ADR-0310), and
+    // for, at least 4 where the temporal pass doesn't reach (a
+    // floor's mirror draws with one), and
     // one while the GPU is short of time (`Chains::economy`).
     compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
     compositor.set_model_antialiasing(model_samples(shot.features, chains.economy));
-    // Its uploads, chains and sky bakes are held compact as the switch asks (ADR-0270).
+    // Its uploads, chains and sky bakes are held compact as the switch asks.
     compositor.set_compact_textures(shot.features.compact_textures);
     // A follow camera no frame has drawn for a while starts again at rest.
     chains.cameras().sweep(at);
@@ -7712,7 +8196,7 @@ pub(crate) fn compose_metered(
     chains.frame.get_mut().clear();
     let uploads = Instant::now();
     let mut planned = None;
-    // The arrival pictures shown now (ADR-0188): only theirs light a scene, so only
+    // The arrival pictures shown now: only theirs light a scene, so only
     // theirs are averaged.
     let arriving = shown_arrivals(shot, chains);
     // A mean is kept while another mix, or a monitored scene, draws without its
@@ -7857,7 +8341,7 @@ pub(crate) fn compose_metered(
                 }
                 None => cache.upload_frame(compositor, &key, capture.version, frame)?,
             },
-            // A Spout sender's alpha as its source reads it (ADR-0317); any other
+            // A Spout sender's alpha as its source reads it; any other
             // capture opaque, as the CPU path ignores a capture's alpha (#451).
             CaptureImage::Gpu(frame) => match &spec.spec {
                 CaptureSpec::Spout(_, SpoutAlpha::Straight) => {
@@ -7988,7 +8472,7 @@ pub(crate) fn compose_metered(
         .filter(|pass| !nested.iter().any(|drawn| drawn.key == pass.key))
         .collect();
     claim_layers(compositor, (&mut *cache, &mut *chains), shot, view, output)?;
-    // The sky backdrops of the 3D scenes this frame draws (ADR-0167), before their
+    // The sky backdrops of the 3D scenes this frame draws, before their
     // items borrow the cache.
     let root_pass = match (root, tracks) {
         (Some(root), None) => Some(root),
@@ -8002,7 +8486,7 @@ pub(crate) fn compose_metered(
     {
         if !chains.holds_layer(&pass.key) {
             meter.gpu_unit_pass(compositor, &pass.scene);
-            // A nested 3D scene's are drawn with its own pixels (ADR-0316).
+            // A nested 3D scene's are drawn with its own pixels.
             let seen = shot.seen_size(&pass.scene)?;
             draw_sky(
                 compositor,
@@ -8031,7 +8515,7 @@ pub(crate) fn compose_metered(
         )?;
     }
     // A nested scene that only shows one picture over all of its canvas is placed as
-    // that picture (ADR-0249); one that can't be this frame gets its layer.
+    // that picture; one that can't be this frame gets its layer.
     let mut shared = Vec::new();
     for pass in nested.iter().chain(show_nested.iter().copied()) {
         if chains.holds_layer(&pass.key) || !passes_through(shot, pass) {
@@ -8086,10 +8570,10 @@ pub(crate) fn compose_metered(
                 shot.seen_size(&pass.scene)?,
                 camera,
             );
-            // A layer with fewer pixels than the canvas, for a nested scene shown small
-            // (ADR-0249), is drawn at its own size.
-            // So is one with a size or resolution of its own (ADR-0298, ADR-0306). A 3D
-            // scene's camera sees it on its layer's pixels (ADR-0316), so its items stay
+            // A layer with fewer pixels than the canvas, for a nested scene shown small,
+            // is drawn at its own size.
+            // So is one with a size or resolution of its own. A 3D
+            // scene's camera sees it on its layer's pixels, so its items stay
             // where they are in its space.
             let layer = image(cache, &pass.key)?;
             let drawn = FrameSize::new(layer.width(), layer.height()).unwrap_or(canvas);
@@ -8111,7 +8595,7 @@ pub(crate) fn compose_metered(
         }
         let started = Instant::now();
         meter.gpu_unit_composite(compositor);
-        // Where the mix shows a transparent pixel, the output is black (ADR-0024 §4).
+        // Where the mix shows a transparent pixel, the output is black.
         let mut items: Vec<Item<'_>> = Vec::new();
         // The show's models share a depth too. Their lights are drawn before program's
         // items borrow the cache.
@@ -8225,7 +8709,7 @@ pub(crate) fn compose_metered(
                 meter.composite(took);
             }
             // Only a pass whose models share one depth needs a layer of its own to draw
-            // them into first (ADR-0263). Every other frame the size of the canvas is
+            // them into first. Every other frame the size of the canvas is
             // composited straight to the output.
             None if direct
                 && drawn_pass.is_none_or(|pass| !scene_shares(shot, &pass.scene, drawn_camera)) =>
@@ -8277,7 +8761,7 @@ pub(crate) fn compose_metered(
 
 /// Runs the output stage's chains of `stage` over its mix's layer, already drawn this
 /// frame, and draws what they make into an `output`-sized frame, fitted inside it like
-/// the canvas layer (ADR-0080): the master chain once per frame of the cache, however
+/// the canvas layer: the master chain once per frame of the cache, however
 /// many outputs draw the mix, then the output's own. A chain that failed this frame
 /// draws a black frame, as a failed chain draws nothing elsewhere: the unfiltered mix
 /// never leaves in its place.
@@ -8376,8 +8860,8 @@ fn run_chains(
     (live, captures): (&LiveParams, &dyn Captures),
     (at, song): (MediaTime, crate::tempo::Song),
 ) -> Result<(), RenderError> {
-    // A Move blending an item's effects gives its chain this frame's settings (ADR-0127),
-    // and motion moves the settings it drives from there (ADR-0138).
+    // A Move blending an item's effects gives its chain this frame's settings,
+    // and motion moves the settings it drives from there.
     let blended = shot.drive(
         shot.transition
             .as_ref()
@@ -8439,7 +8923,7 @@ fn run_chains(
             }
             ChainStep::Pass(pass) => {
                 meter.gpu_unit_pass(compositor, &pass.scene);
-                // Placed as the one picture it shows, with no layer drawn (ADR-0249).
+                // Placed as the one picture it shows, with no layer drawn.
                 if passes_through(shot, pass)
                     && share_pass(cache, chains, (shot, pass), (at, canvas), (live, captures))
                 {
@@ -8448,7 +8932,7 @@ fn run_chains(
                 }
                 claim_drawn_layer(compositor, cache, shot, pass, canvas)?;
                 // A nested 3D scene's depth, surface buffer, sky and ground have its own
-                // pixels, as its layer does (ADR-0316).
+                // pixels, as its layer does.
                 let seen = shot.seen_size(&pass.scene)?;
                 if let Some(depth) = &pass.view_depth {
                     cache.depth_layer(compositor, depth, seen.width(), seen.height())?;
@@ -8501,9 +8985,9 @@ fn run_chains(
                 let Some(layer) = cache.get(&pass.key) else {
                     continue;
                 };
-                // A nested 2D scene shown small has a layer of fewer pixels (ADR-0249).
+                // A nested 2D scene shown small has a layer of fewer pixels.
                 // A 3D scene's, whose depth the filters read, has the canvas's, or the
-                // pixels of its own its camera sees it on (ADR-0316), its items staying
+                // pixels of its own its camera sees it on, its items staying
                 // where they are in its space.
                 let size = FrameSize::new(layer.width(), layer.height()).unwrap_or(canvas);
                 let (layout, origin) = layout_of(shot, pass, canvas);
@@ -8541,14 +9025,13 @@ fn run_chains(
                     && let Some(image) = cache.get(depth)
                 {
                     // The shared pass wrote geometric depth. Fold it into the view
-                    // depth under the cards `draw_view_depth` just placed (ADR-0263).
+                    // depth under the cards `draw_view_depth` just placed.
                     compositor.blend_scene_depth(image)?;
                 }
                 profile::gpu_part(compositor, None);
                 drop(items);
                 if let (Some(depth), Some(view)) = (&pass.view_depth, view) {
-                    // The scene's lights, for the filters that light what they add
-                    // (ADR-0151 decision 1).
+                    // The scene's lights, for the filters that light what they add.
                     let mut lights = std::mem::take(&mut chains.lights);
                     let mut shadowed = std::mem::take(&mut chains.shadowed);
                     lights.clear();
@@ -8561,7 +9044,7 @@ fn run_chains(
                         (&mut lights, &mut shadowed),
                     );
                     // Its shadow maps, for a filter that reads them, unless a model
-                    // that receives them drew them this run (ADR-0151 decision 6).
+                    // that receives them drew them this run.
                     let reads_shadows = pass.reads_shadows;
                     if reads_shadows
                         && !shadowed.is_empty()
@@ -8585,8 +9068,8 @@ fn run_chains(
                     }
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
-                        // The ground mirrored the scene in this plane this frame
-                        // (ADR-0312): the same picture, at whatever size it drew it.
+                        // The ground mirrored the scene in this plane this frame:
+                        // the same picture, at whatever size it drew it.
                         (Some(mirror), Some(_))
                             if chains.ground_mirrors.get(&pass.scene)
                                 == Some(&(cache.frame(), mirror.floor)) =>
@@ -8613,7 +9096,7 @@ fn run_chains(
                         _ => None,
                     };
                     // What its models show a screen-space reflection, for a filter that
-                    // reads it (ADR-0170 decision 4).
+                    // reads it.
                     profile::gpu_part(compositor, Some(profile::GpuPart::Surface));
                     let surface = match (pass.surface, camera) {
                         (true, Some(camera)) => draw_surface(
@@ -8654,8 +9137,8 @@ fn run_chains(
     if !ran {
         return Ok(());
     }
-    // The reflection probes due, now that every item's layer is drawn (ADR-0170
-    // decision 3). A capture that can't be drawn leaves the last one.
+    // The reflection probes due, now that every item's layer is drawn.
+    // A capture that can't be drawn leaves the last one.
     if let Err(error) = probes::draw_probes(
         compositor,
         (&mut *cache, &mut *chains),
@@ -8681,7 +9164,7 @@ fn box_input(shot: &Shot, source: &SourceRef) -> Option<GpuKey> {
 
 /// Draws the item of `boxed`, the effects of `owner`, into its [`GpuKey::ItemBox`]
 /// layer before they run: cropped and fitted into its box, centred, flat and
-/// unrotated, with its live values applied (ADR-0065 §5). An item whose image isn't
+/// unrotated, with its live values applied. An item whose image isn't
 /// there this frame (a failed upload or chain) fails its chain, so it draws nothing.
 ///
 /// # Errors
@@ -8699,7 +9182,7 @@ fn draw_box(
     };
     let key = GpuKey::ItemBox(scene_id.clone(), item_id.clone());
     if boxed.boxed.model {
-        // Its layer is made where the model's box on the canvas is known (ADR-0251).
+        // Its layer is made where the model's box on the canvas is known.
         return draw_model(
             compositor,
             (cache, chains),
@@ -8735,14 +9218,13 @@ fn draw_box(
         .boxed
         .geometry_of(placement, crop)
         .and_then(|geometry| boxed.boxed.inside(&geometry));
-    // A lit card is drawn flat into a layer of its own, then lit into its box
-    // (ADR-0151 decision 10).
+    // A lit card is drawn flat into a layer of its own, then lit into its box.
     let unlit = GpuKey::UnlitBox(scene_id.clone(), item_id.clone());
     if boxed.boxed.lit {
         cache.layer(compositor, &unlit, width, height)?;
     }
     // Placed at its box's size in canvas pixels, whatever its texels, so its effects'
-    // pixel settings count as the pad does (ADR-0219, #1720). Set each frame: a layer
+    // pixel settings count as the pad does. Set each frame: a layer
     // reused at the same size keeps the extent it was last given.
     if let Some(extent) = boxed.boxed.extent() {
         cache.set_extent(&key, extent);
@@ -8788,14 +9270,14 @@ fn draw_box(
 }
 
 /// Lights `unlit`, the picture of the card `boxed` flat in its box, into its box layer
-/// `key` (ADR-0151 decision 10): shaded where the box sits in its 3D scene this frame,
+/// `key`: shaded where the box sits in its 3D scene this frame,
 /// by the scene's lights, the shadow maps it receives and its environment, seen from the
 /// scene's camera as it moves. With no light of any type it is copied as it is, unlit;
 /// one that can't be lit fails its item.
 ///
 /// # Errors
 /// What the compositor reports for drawing into the layer.
-/// Poses a rigged model's upload as its source shows it now (ADR-0151 decision 7), for
+/// Poses a rigged model's upload as its source shows it now, for
 /// every draw that follows: its layer, its reflection, its view depth and the shadow
 /// maps.
 fn pose(
@@ -8866,7 +9348,7 @@ fn light_card(
                     lights: &lights,
                     shadows: &maps,
                     environment,
-                    // What the scene's probes saw, inside one (ADR-0170 decision 3).
+                    // What the scene's probes saw, inside one.
                     probe: probes::lookup(
                         (&*cache, &*chains),
                         shot,
@@ -8948,11 +9430,11 @@ fn model_layer_shares(shot: &Shot, image: &GpuKey, camera: Option<SceneCamera>) 
         .is_some_and(|(scene, item)| item_shares(shot, scene, item, camera))
 }
 
-/// Whether `owner`'s model is drawn into its scene's shared colour and depth (ADR-0263)
+/// Whether `owner`'s model is drawn into its scene's shared colour and depth
 /// rather than a layer of its own: it is one of its scene's [`SceneModels`], no track
 /// draws it, the camera lets it share and the scene's models share
 /// ([`SceneModels::shares`]): another model of the scene can too, or it is alone and
-/// its own layer would hold the whole canvas (ADR-0290).
+/// its own layer would hold the whole canvas.
 fn model_shares(shot: &Shot, owner: &ChainOwner, camera: Option<SceneCamera>) -> bool {
     match owner {
         ChainOwner::Item(scene, item) => item_shares(shot, scene, item, camera),
@@ -8967,13 +9449,13 @@ fn item_shares(shot: &Shot, scene: &SceneId, item: &ItemId, camera: Option<Scene
         })
 }
 
-/// The other models of `scene` that the model of item `own` is drawn behind (ADR-0291):
+/// The other models of `scene` that the model of item `own` is drawn behind:
 /// each model of the scene's pass but that item's (which the pass may place through its
 /// effects' output rather than its layer) that writes the scene depth
 /// where it is drawn, seen through `camera` and placed as the pass places it at `at`. A
-/// model the shared pass draws writes it at full opacity with the `normal` blend
-/// (ADR-0259 decision 2); one with a layer of its own where it occludes, with the
-/// `normal` blend at half opacity or more (ADR-0256 decision 2). Only their opaque and
+/// model the shared pass draws writes it at full opacity with the `normal` blend;
+/// one with a layer of its own where it occludes, with the
+/// `normal` blend at half opacity or more. Only their opaque and
 /// masked surfaces are drawn behind. A model a transition's track draws, one that failed
 /// and one not uploaded yet are left out. A rigged model is posed for it as it is shown.
 fn nearer_models<'c>(
@@ -9057,7 +9539,7 @@ fn nearer_models<'c>(
     nearer
 }
 
-/// Whether the models of scene `scene` share the scene depth (ADR-0263), through a
+/// Whether the models of scene `scene` share the scene depth, through a
 /// camera that lets them: as [`SceneModels::shares`] says of its models.
 fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bool {
     camera_shares(camera)
@@ -9140,8 +9622,8 @@ fn render_models<'a>(
         compositor.render_into(&scene(size, background, items), layer)?;
         return Ok(false);
     };
-    // A model alone keeps its windowed layer (ADR-0251) unless that layer would hold the
-    // whole canvas (ADR-0290). Whether the scene shares is what `draw_model` went by
+    // A model alone keeps its windowed layer unless that layer would hold the
+    // whole canvas. Whether the scene shares is what `draw_model` went by
     // (`scene_shares`) when it left these models' layers undrawn: so they are drawn here
     // even when only one of them has a pose this frame, its neighbour's upload refused.
     // Counting the poses instead would composite the one model left from the layer
@@ -9190,7 +9672,7 @@ fn render_models<'a>(
         if let Some(image) = cache.get(&shown.image) {
             own_layers.push(image);
         }
-        // A camera sees a nested 3D scene with pixels of its own on them (ADR-0316):
+        // A camera sees a nested 3D scene with pixels of its own on them:
         // its models are posed where they are in its space.
         let geometry = if size == canvas || shot.lens(&pass.scene).is_some() {
             geometry
@@ -9345,10 +9827,10 @@ fn render_models<'a>(
     chains
         .scene_model_draws
         .set(chains.scene_model_draws.get() + shared.len() as u64);
-    // A scene whose chain reads its surface buffer has the pass write it as it shades
-    // (ADR-0170 decision 4, ADR-0263): each opaque item that reflects the scene, whose
+    // A scene whose chain reads its surface buffer has the pass write it as it shades:
+    // each opaque item that reflects the scene, whose
     // surface the buffer then holds without drawing it again. A pass drawn at more than
-    // one sample doesn't (ADR-0286): its models' surfaces are drawn after it, single
+    // one sample doesn't: its models' surfaces are drawn after it, single
     // sampled, in one batch, which costs less than resolving three multisampled layers.
     let surface = (pass.surface && compositor.shared_pass_samples() <= 1)
         .then(|| {
@@ -9372,9 +9854,9 @@ fn render_models<'a>(
         })
         .collect();
     // Under depth of field the models are drawn apart from the sky, blurred once, and
-    // placed flat over it before the cards (ADR-0287).
+    // placed flat over it before the cards.
     // The cards are drawn by the pass, between its transparent primitives, so a card
-    // behind glass is under it (ADR-0303 decision 5); under depth of field they are placed
+    // behind glass is under it; under depth of field they are placed
     // over the blurred models after it.
     let cards_in_pass = !has_depth_of_field(camera) && split < items.len();
     let drawn = if has_depth_of_field(camera) {
@@ -9462,7 +9944,7 @@ fn render_models<'a>(
 }
 
 /// The size of the layer and depth image a model keeps while the shared pass draws it
-/// instead (ADR-0259): one texel. Its item still names the layer, so there is one, but
+/// instead: one texel. Its item still names the layer, so there is one, but
 /// nothing draws it or reads more of it than that it is empty.
 const STUB: [u32; 2] = [1, 1];
 
@@ -9546,15 +10028,15 @@ fn clear_skipped_model(
     Ok(())
 }
 
-/// The steps a model's layer that holds a part of the canvas is sized in, each side
-/// (ADR-0251): few sizes, so the layers of several models, and one model's as it moves,
+/// The steps a model's layer that holds a part of the canvas is sized in, each side:
+/// few sizes, so the layers of several models, and one model's as it moves,
 /// share their multisampled targets and are rarely made again.
 const WINDOW_STEPS: [u32; 12] = [64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072];
 
 /// The part of a canvas of `canvas` a model's layer holds, for a model that can draw
 /// into `seen` (`[x, y, width, height]` in canvas pixels), and its size: each side the
 /// least of [`WINDOW_STEPS`] that holds it, within the canvas, placed over it and kept
-/// inside the canvas (ADR-0251). `None` where that is half the canvas or more: the
+/// inside the canvas. `None` where that is half the canvas or more: the
 /// layer then holds all of it.
 fn model_window(seen: [u32; 4], canvas: (u32, u32)) -> Option<(jstream_render::Window, [u32; 2])> {
     let step = |side: u32, whole: u32| {
@@ -9578,7 +10060,7 @@ fn model_window(seen: [u32; 4], canvas: (u32, u32)) -> Option<(jstream_render::W
 }
 
 /// `percent` of `size` each way, rounded up, at least a pixel: the pixels a model's layer
-/// of `size` canvas pixels is drawn with (ADR-0197).
+/// of `size` canvas pixels is drawn with.
 fn percent_of(size: [u32; 2], percent: u32) -> [u32; 2] {
     if percent >= 100 {
         return size;
@@ -9587,8 +10069,8 @@ fn percent_of(size: [u32; 2], percent: u32) -> [u32; 2] {
     size.map(|px| (u64::from(px) * percent).div_ceil(100).max(1) as u32)
 }
 
-/// Draws the 3D model item `boxed` shows into its layer `key` (ADR-0107 decision 6),
-/// which may hold only the part of the canvas the model covers (ADR-0251): posed by its geometry with its live values and motion applied, seen
+/// Draws the 3D model item `boxed` shows into its layer `key`,
+/// which may hold only the part of the canvas the model covers: posed by its geometry with its live values and motion applied, seen
 /// through its scene's camera as it moves this frame, and lit as its source says. The
 /// model is uploaded once per version and kept ([`Chains::model`]). One that isn't
 /// there this frame, or can't be uploaded, fails its item, which then draws nothing.
@@ -9627,7 +10109,7 @@ fn draw_model(
     );
     let by = shot.motion_at(&boxed.item, &boxed.motion, at);
     let (placement, _) = boxed.boxed.moved_inside(&by, placement, crop);
-    // A model in a 3D group is posed where the group places it (ADR-0164).
+    // A model in a 3D group is posed where the group places it.
     let placed = match (boxed.groups.as_deref(), placement) {
         (Some(groups), Placement::Geometry(geometry)) => {
             groups::place_at(groups, (geometry, OPAQUE), shot, at, live)
@@ -9640,9 +10122,9 @@ fn draw_model(
         return Ok(());
     };
     // A model a transition's track draws is seen through that track's camera, which a
-    // Move moves, so both sides of a glide draw it the same (ADR-0180).
+    // Move moves, so both sides of a glide draw it the same.
     // A transition's track composites this layer, so it is drawn even when the scene
-    // pass draws the model into the shared depth instead (ADR-0263).
+    // pass draws the model into the shared depth instead.
     let tracked = track_camera(shot, owner, at, chains, (live, captures));
     let camera = tracked.or_else(|| {
         moved_camera(
@@ -9691,11 +10173,11 @@ fn draw_model(
     }
     // Only a model drawn into a layer of its own is drawn at `model_percent`: the
     // shared pass draws at the scene's size, so a model it draws gives the render
-    // thread nothing to gain by lowering it (ADR-0197, #1866).
+    // thread nothing to gain by lowering it.
     chains.model_drawn = true;
-    // A `scene`-lit model in a 3D scene is lit by the scene's lights (ADR-0143
-    // decision 3); in a 2D scene it is studio-lit. A nested 3D scene with pixels of its
-    // own is seen on them, as its model's layer has them (ADR-0316).
+    // A `scene`-lit model in a 3D scene is lit by the scene's lights;
+    // in a 2D scene it is studio-lit. A nested 3D scene with pixels of its
+    // own is seen on them, as its model's layer has them.
     let view = camera.and_then(|camera| camera.view(shot.seen_canvas(scene_id)).ok());
     let lit = shown.lighting == Lighting::Scene && view.is_some();
     let (lights, shadowed) = light_scene(
@@ -9707,7 +10189,7 @@ fn draw_model(
         (live, captures),
     );
     // A model that reflects its scene, in a scene whose chain reads a surface buffer,
-    // draws its surface with its layer (ADR-0170 decision 4).
+    // draws its surface with its layer.
     let surfaces = matches!(owner, ChainOwner::Item(scene, _)
         if camera.is_some()
             && lit
@@ -9717,7 +10199,7 @@ fn draw_model(
                 .get(&ChainOwner::Scene(scene.clone()))
                 .is_some_and(Chain::reads_surface));
     // Its layer holds only the part of the canvas the model can draw into, when that is
-    // known and nothing reads the layer as the whole canvas (ADR-0251): the program
+    // known and nothing reads the layer as the whole canvas: the program
     // stage's and the preview's, with no filters over it, no surface buffer and no
     // depth of field.
     let window = (cache.draws_small()
@@ -9745,13 +10227,13 @@ fn draw_model(
     let window = window.map(|(window, _)| window);
     cache.layer(compositor, key, width, height)?;
     // Its layer stands for the canvas, or the part of it it holds, however many pixels
-    // it has (ADR-0197).
+    // it has.
     if let Some(extent) = extent {
         cache.set_extent(key, extent);
     }
     cache.set_window(key, window);
     // In a 3D scene the model's depth is drawn too, for the items after it to test
-    // against (ADR-0107 decision 7): before its filters run, so a blur doesn't move it.
+    // against: before its filters run, so a blur doesn't move it.
     let depth_key = match (owner, camera) {
         (ChainOwner::Item(scene, item), Some(_)) => {
             let key = GpuKey::ModelDepth(scene.clone(), item.clone());
@@ -9765,7 +10247,7 @@ fn draw_model(
         _ => None,
     };
     // A model that reflects its scene, in a scene whose chain reads a surface buffer,
-    // draws its surface with its layer (ADR-0170 decision 4), so the buffer merges it
+    // draws its surface with its layer, so the buffer merges it
     // rather than drawing it again. One that doesn't reflect writes no surface: where it
     // is in front, the pass finds the view depth nearer than the surface and leaves it.
     let surface_keys = match owner {
@@ -9792,10 +10274,10 @@ fn draw_model(
     } else {
         None
     };
-    // Its materials as its item's modifiers drive them (ADR-0171 decision 4).
+    // Its materials as its item's modifiers drive them.
     let (drives, driving) = model_drives((shot, &*chains), &boxed.item, at);
     let (textures, reflection) = model_maps(shot, &*cache, source, shown);
-    // What the scene's probes saw, inside one (ADR-0170 decision 3), unless it opts out.
+    // What the scene's probes saw, inside one, unless it opts out.
     let probe = (lit && shown.reflections)
         .then(|| {
             probes::lookup(
@@ -9837,7 +10319,7 @@ fn draw_model(
             // drawn once for both, and timed as the model's part.
             let depth = depth_key.as_ref().and_then(|key| cache.get(key));
             // Seen through its scene's camera, it is drawn behind the scene's other
-            // models (ADR-0291), so its layer holds only what is in front of them. One a
+            // models, so its layer holds only what is in front of them. One a
             // track draws is seen through the track's camera, not the scene's.
             let nearer = match (camera, &depth, tracked) {
                 (Some(camera), Some(_), None) => nearer_models(
@@ -9881,7 +10363,7 @@ fn draw_model(
     }
 }
 
-/// How `item`'s modifiers drive its model's materials at `at` (ADR-0171 decision 4),
+/// How `item`'s modifiers drive its model's materials at `at`,
 /// worked out once a composition: every draw of the model reads the same.
 fn model_drives<'s>(
     (shot, chains): (&'s Shot, &Chains),
@@ -9906,8 +10388,8 @@ fn model_drives<'s>(
     drives
 }
 
-/// What model `source`, as `shown`, shows on its surfaces and reflects this frame
-/// (ADR-0107 decision 5): the pictures its `texture` and `reflection` name, as the
+/// What model `source`, as `shown`, shows on its surfaces and reflects this frame:
+/// the pictures its `texture` and `reflection` name, as the
 /// chain phase drew them. A texture whose picture isn't there reads transparent; a
 /// reflection whose picture isn't there leaves the environment it replaces.
 fn model_maps<'c>(
@@ -9937,10 +10419,10 @@ fn model_maps<'c>(
 }
 
 /// The lights of scene `scene_id` as `view` sees them, for a `scene`-lit model or a lit
-/// card (ADR-0143 decision 3, ADR-0151 decision 10), with the slots of those that cast
+/// card, with the slots of those that cast
 /// shadows: taken from `chains`' kept buffers, to be handed back. With `receives`, the
-/// scene's shadow maps are drawn by the first this run that needs them (ADR-0151
-/// decision 3); a map that can't be drawn leaves its light unshadowed. No `view` (a 2D
+/// scene's shadow maps are drawn by the first this run that needs them;
+/// a map that can't be drawn leaves its light unshadowed. No `view` (a 2D
 /// scene, or not lit by it) gives none.
 fn light_scene(
     compositor: &mut Compositor,
@@ -10006,7 +10488,7 @@ fn light_scene(
 }
 
 /// Makes ready, for the shadow maps the first model drawn in scene `scene_id` draws
-/// this frame (ADR-0151 decision 3), every model the scene's pass shows: its upload
+/// this frame, every model the scene's pass shows: its upload
 /// ([`Chains::upload_model`]), which [`depth_models`] draws. Its pose doesn't need its
 /// layer ([`layer_pose`]), so a model whose layer is its effects' output, made only
 /// when its chain runs, casts too (#1674). Without this a model drawn later in the
@@ -10074,7 +10556,7 @@ fn shadow_maps<'c>(
         .collect()
 }
 
-/// Scene `scene_id`'s sky (ADR-0151 decision 9): its first environment light, any after
+/// Scene `scene_id`'s sky: its first environment light, any after
 /// it logged once.
 fn scene_sky<'c>(
     (shot, cache): (&Shot, &'c ResourceCache<GpuKey>),
@@ -10113,7 +10595,7 @@ fn note_light(
     let Some(frame) = out.frames.get(source) else {
         return;
     };
-    // A reflection probe is noted as a light is (ADR-0170 decision 3).
+    // A reflection probe is noted as a light is.
     let light = match (&frame.light, &frame.probe) {
         (Some(_), _) => true,
         (None, Some(_)) => false,
@@ -10147,7 +10629,7 @@ fn note_light(
     });
 }
 
-/// Draws scene `scene_id`'s shadow maps for this run (ADR-0151 decision 3): for each of
+/// Draws scene `scene_id`'s shadow maps for this run: for each of
 /// the first [`jstream_render::MAX_SHADOW_MAPS`] of `shadowed` (indices into `lights`),
 /// the view depth of the scene's cards and casting models seen from the light, into
 /// its [`GpuKey::ShadowMap`]. A spot light looks along its aim through its cone; a
@@ -10183,7 +10665,7 @@ fn draw_shadows(
     let canvas = shot.canvas()?;
     let side = jstream_render::SHADOW_MAP_PX;
     // A lone shadowed directional light takes the spare map for the part of the scene
-    // near the camera (ADR-0295).
+    // near the camera.
     let near = matches!(shadowed, [(light, _)] if lights
         .get(*light)
         .is_some_and(|light| light.kind == jstream_render::LightKind::Directional));
@@ -10203,7 +10685,7 @@ fn draw_shadows(
     ) else {
         return Ok(Vec::new());
     };
-    // A card that only adds light blocks none (ADR-0179).
+    // A card that only adds light blocks none.
     items.retain(casts_shadow);
     // What the maps would be drawn of. A map kept from an earlier frame that was drawn
     // of the same things through the same light, and not written since, is left alone.
@@ -10297,8 +10779,7 @@ fn draw_shadows(
 }
 
 /// A model item a pass shows, to draw again through another camera: for the floor's
-/// reflection (ADR-0151 decision 4) and a reflection probe's capture (ADR-0170 decision
-/// 3).
+/// reflection and a reflection probe's capture.
 struct PassModel<'s> {
     /// The layer the pass places for it.
     layer: &'s GpuKey,
@@ -10333,7 +10814,7 @@ fn pass_models<'s>(
             continue;
         };
         // Placed as its layer would be, whether or not that layer is there: a model the
-        // scene pass draws with others has none (ADR-0263).
+        // scene pass draws with others has none.
         let extent = cache.get(&layer.image).map(jstream_render::Image::extent);
         let Some((geometry, opacity, blend)) = layer_pose(
             layer,
@@ -10377,8 +10858,8 @@ fn pass_models<'s>(
     models
 }
 
-/// Draws `pass`'s scene through `camera` mirrored in the floor `mirror.floor` (ADR-0151
-/// decision 4) into its [`GpuKey::Reflection`], with that picture's view depth in its
+/// Draws `pass`'s scene through `camera` mirrored in the floor `mirror.floor`
+/// into its [`GpuKey::Reflection`], with that picture's view depth in its
 /// [`GpuKey::ReflectionDepth`]: its cards with their cameras mirrored, and each model it
 /// shows drawn again through the mirrored camera into its [`GpuKey::ReflectedModel`],
 /// lit as it is but unshadowed, in place of its layer. An item without a camera isn't in
@@ -10403,7 +10884,7 @@ fn draw_reflection(
         divisor,
         reach,
     } = mirror;
-    // A nested 3D scene with pixels of its own is mirrored on them (ADR-0316).
+    // A nested 3D scene with pixels of its own is mirrored on them.
     let seen = shot.seen_canvas(&pass.scene);
     let Some(mirrored) = mirrored_camera(camera, floor, seen) else {
         return Ok(None);
@@ -10418,7 +10899,7 @@ fn draw_reflection(
         return Ok(None);
     };
     // A filter's mirror is read faded and blurred: its models are drawn single-sampled
-    // and not smoothed after, as a probe's faces are (ADR-0310), and only where the
+    // and not smoothed after, as a probe's faces are, and only where the
     // filter reads them; the frame's settings are put back after. A ground's is read
     // sharp and keeps them.
     let samples = compositor.model_antialiasing();
@@ -10525,8 +11006,8 @@ fn mirror_clip(seen: [f64; 4], cx: f64, divisor: u32) -> [u32; 4] {
 
 /// [`draw_reflection`] past its checks, with the models' anti-aliasing set for the
 /// mirror. Every draw of the mirror belongs in here: [`draw_reflection`] sets one sample
-/// and no post-process anti-aliasing around this call only for a blurred mirror
-/// (ADR-0310 decision 1), so a mirror draw made outside it would take the frame's
+/// and no post-process anti-aliasing around this call only for a blurred mirror,
+/// so a mirror draw made outside it would take the frame's
 /// settings.
 fn draw_reflection_models(
     compositor: &mut Compositor,
@@ -10539,10 +11020,10 @@ fn draw_reflection_models(
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
     let canvas = shot.canvas()?;
     let size = [canvas.width() as f32, canvas.height() as f32];
-    // A blurred mirror is drawn smaller (ADR-0310 decision 3). Seen through a camera, a
+    // A blurred mirror is drawn smaller. Seen through a camera, a
     // canvas smaller each way draws the same picture smaller: a camera's focal length
     // and centre follow the canvas. What is placed stays in the scene's own pixels. A
-    // nested 3D scene's is its own pixels' (ADR-0316).
+    // nested 3D scene's is its own pixels'.
     let divisor = divisor.max(1);
     let seen = shot.seen_size(&pass.scene)?;
     let Ok(drawn) = FrameSize::new(
@@ -10560,7 +11041,7 @@ fn draw_reflection_models(
     // pass places for it.
     let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
     // The models the scene pass draws together are drawn together in the mirror too, in
-    // one mirrored pass with one depth, rather than into a layer each (ADR-0263).
+    // one mirrored pass with one depth, rather than into a layer each.
     let mut sharing: Vec<PassModel<'_>> = Vec::new();
     for shown in pass_models((&*cache, chains), shot, pass, (at, size), live, camera) {
         if model_layer_shares(shot, shown.layer, Some(camera)) {
@@ -10667,7 +11148,7 @@ fn draw_reflection_models(
     }
     // The mirrored shared pass left its depth in the scene depth, cut at the floor as
     // the depth draws cut it, so its models aren't drawn again for the mirror's view
-    // depth: it is folded in under the cards, as the scene's own is (ADR-0263).
+    // depth: it is folded in under the cards, as the scene's own is.
     draw_view_depth(
         compositor,
         (&*cache, chains),
@@ -10684,7 +11165,7 @@ fn draw_reflection_models(
 
 /// Draws `shown`, the sharing models of `pass`, with their items' opacity and blend,
 /// through the `mirrored` camera into the scene's
-/// [`GpuKey::Reflection`] in one shared pass (ADR-0263), cut at the floor and lit as
+/// [`GpuKey::Reflection`] in one shared pass, cut at the floor and lit as
 /// each is but unshadowed, as [`draw_reflection`] draws a model of its own. The pass
 /// clears the picture, and the mirror's cards `seen` are composited over it, tested
 /// against its depth. Like the scene's own shared pass it draws in linear light,
@@ -10760,7 +11241,7 @@ fn draw_mirrored_shared(
     Ok(())
 }
 
-/// `camera` mirrored in the floor `y = floor` (ADR-0151 decision 4), as a right-handed
+/// `camera` mirrored in the floor `y = floor`, as a right-handed
 /// camera: its position and target mirrored, rolled so its down axis is the mirrored
 /// down. Its right axis is then the mirrored right reversed, so what it sees is the
 /// reflection with x running the other way about the principal point. `None` for a
@@ -10807,7 +11288,7 @@ fn scene_pass<'s>(shot: &'s Shot, id: &SceneId) -> Option<&'s Pass> {
         .or_else(|| shot.drawn_passes().find(|pass| &pass.scene == id))
 }
 
-/// Whether `item` is drawn into a shadow map (ADR-0179): a model's layer, or a card
+/// Whether `item` is drawn into a shadow map: a model's layer, or a card
 /// whose blend can darken what is under it. A card with the `additive` or `screen` blend
 /// only adds light, so it blocks none and casts no shadow.
 fn casts_shadow(item: &Item<'_>) -> bool {
@@ -10848,7 +11329,7 @@ fn caster_bounds(items: &[Item<'_>], casters: &[Caster]) -> Option<([f64; 3], f6
     Some((centre, radius.max(1.0)))
 }
 
-/// The view a shadowed `light` draws its map through (ADR-0151 decision 3): a spot
+/// The view a shadowed `light` draws its map through: a spot
 /// light's from where it is along its aim, through its cone and a little more; a
 /// directional light's from far back along its aim at the casters' `bounds`, through
 /// the narrow view that just holds them. `None` for a light that can't be placed, or
@@ -10903,10 +11384,10 @@ fn whole_map_distance(radius: f64) -> f64 {
 }
 
 /// How deep a slice of the camera's view, as a part of the casters' radius, a lone
-/// directional light's near map covers (ADR-0295).
+/// directional light's near map covers.
 const NEAR_SHARE: f64 = 0.25;
 
-/// The view a lone shadowed directional `light` draws its near map through (ADR-0295),
+/// The view a lone shadowed directional `light` draws its near map through,
 /// and the softness that keeps its shadows' edges as wide in the scene as the whole map's
 /// `softness` makes them: a narrow view along its aim fitted to the sphere around the
 /// first [`NEAR_SHARE`] of the casters' radius `bounds` in front of `camera`, from the
@@ -11013,11 +11494,11 @@ fn near_light_camera(
     Some((from, near_softness))
 }
 
-/// The lights scene `id` places at `at`, in its stacking order (ADR-0143 decision 2):
+/// The lights scene `id` places at `at`, in its stacking order:
 /// each `light` item at the centre of its box and shining out of its back, with its
 /// live values and motion applied, at its kind's intensity times its opacity. A light
 /// that isn't placed by a box (a filled or canvas placement) has no position, and is
-/// left out. A billboard light turns to face the camera `view` (ADR-0151 decision 2),
+/// left out. A billboard light turns to face the camera `view`,
 /// so it shines away from it.
 fn scene_lights(
     (shot, chains): (&Shot, &Chains),
@@ -11072,8 +11553,7 @@ fn place_lights(
         return placed_lights;
     };
     for placed in placed {
-        // An environment light lights through its sky, not as a light (ADR-0151
-        // decision 9).
+        // An environment light lights through its sky, not as a light.
         let Some(light) = shot
             .frames
             .get(&placed.source)
@@ -11091,14 +11571,13 @@ fn place_lights(
         let (item, modifiers) = &placed.motion.to;
         let by = shot.motion_at(item, modifiers, at);
         let (placement, _, opacity) = motion::apply(&by, placement, crop, placed.opacity);
-        // A light in a 3D group lights the whole scene from where it is placed
-        // (ADR-0164 §3).
+        // A light in a 3D group lights the whole scene from where it is placed.
         let Some((Placement::Geometry(geometry), opacity)) =
             groups::place_placement(&placed.groups, (placement, opacity), shot, at, live)
         else {
             continue;
         };
-        // Its settings as its item's modifiers drive them (ADR-0171 decision 4).
+        // Its settings as its item's modifiers drive them.
         let look = crate::sourced::light(
             light,
             shot.source_drives(&placed.item),
@@ -11115,8 +11594,8 @@ fn place_lights(
             },
             look,
             opacity,
-            // A spot or directional light may cast shadows (ADR-0151 decision 3), unless
-            // the shadows switch is off (ADR-0170 decision 1).
+            // A spot or directional light may cast shadows, unless
+            // the shadows switch is off.
             shadows: light.shadows
                 && shot.features.shadows
                 && matches!(light.kind, LightType::Spot | LightType::Directional),
@@ -11125,13 +11604,13 @@ fn place_lights(
     placed_lights
 }
 
-/// The sky of scene `id` at `at` (ADR-0151 decision 9): its first environment light, in
+/// The sky of scene `id` at `at`: its first environment light, in
 /// stacking order, at its intensity times its item's opacity, oriented by its item's
 /// turn, tilt and rotation,
 /// with its picture when that source's frame was uploaded this frame. Also how many
 /// environment lights the scene places, so a caller can log the ones that don't count.
 ///
-/// A backdrop whose warp is aimed ahead lights the scene as it is drawn (ADR-0187): laid
+/// A backdrop whose warp is aimed ahead lights the scene as it is drawn: laid
 /// out around the travel, as its sky's state last stepped.
 fn scene_environment<'c>(
     (shot, cache, chains): (&Shot, &'c ResourceCache<GpuKey>, &Chains),
@@ -11253,12 +11732,12 @@ fn environment_now(
     let (item, modifiers) = &placed.motion.to;
     let by = shot.motion_at(item, modifiers, at);
     let (placement, _, opacity) = motion::apply(&by, placement, crop, placed.opacity);
-    // A light in a 3D group is placed through it (ADR-0164); one that can't be draws
+    // A light in a 3D group is placed through it; one that can't be draws
     // nothing.
     let (placement, opacity) =
         groups::place_placement(&placed.groups, (placement, opacity), shot, at, live)
             .unwrap_or((placement, 0.0));
-    // Its item's turn, tilt and rotation orient the sky (ADR-0167, ADR-0182).
+    // Its item's turn, tilt and rotation orient the sky.
     let [turn_deg, tilt_deg, roll_deg] = match placement {
         Placement::Geometry(geometry) => [
             geometry.turn_deg.get(),
@@ -11288,7 +11767,7 @@ fn environment_now(
     (environment, look, opacity)
 }
 
-/// Draws the sky backdrop of `pass` at `at` into its [`GpuKey::Sky`] layer (ADR-0167),
+/// Draws the sky backdrop of `pass` at `at` into its [`GpuKey::Sky`] layer,
 /// when it is a 3D scene whose first environment light is drawn as a backdrop: the sky
 /// through the camera its items are seen through, which [`under_sky`] then places under
 /// them.
@@ -11364,7 +11843,7 @@ fn draw_sky_of(
         *state
     };
     // A sky drawn fully opaque goes in a packed layer, half the memory, where the device
-    // can draw one and textures are compact (ADR-0311); one under full opacity keeps its
+    // can draw one and textures are compact; one under full opacity keeps its
     // alpha.
     let opaque = {
         let (_, _, opacity) =
@@ -11373,7 +11852,7 @@ fn draw_sky_of(
     } && compositor.compact_textures();
     cache.layer_packed(compositor, &key, (canvas.width(), canvas.height()), opaque)?;
     // A warp aimed ahead that has just started cross-fades from the sky laid out before
-    // it, still, drawn under this one (ADR-0187).
+    // it, still, drawn under this one.
     let leaving_key = GpuKey::SkyLeaving(scene.clone());
     if state.leaving.is_some() {
         cache.layer(compositor, &leaving_key, canvas.width(), canvas.height())?;
@@ -11385,8 +11864,8 @@ fn draw_sky_of(
     let (environment, look, opacity) =
         environment_at((shot, cache, chains), (placed, light, sky), at, live);
     let colour = |[r, g, b]: [f32; 3]| Color { r, g, b, a: 1.0 };
-    // Its arrival's pictures (ADR-0188, ADR-0198), where their frames were uploaded this
-    // frame, at `shown` over the deep sky's fade (ADR-0239).
+    // Its arrival's pictures, where their frames were uploaded this
+    // frame, at `shown` over the deep sky's fade.
     let pinned = |arrival: Option<crate::chain::Arrival>, shown: f32| {
         let mut pictures = [None; jstream_render::MAX_SKY_PICTURES];
         let parts =
@@ -11449,7 +11928,7 @@ fn draw_sky_of(
             &draw(
                 leaving.angles,
                 (under_opacity, 0.0, leaving.travel, 0.0),
-                // Drawn still, its picture fades by the warp now (ADR-0239).
+                // Drawn still, its picture fades by the warp now.
                 (
                     leaving.arrival,
                     crate::chain::picture_shown(state.warp, state.dropping),
@@ -11477,7 +11956,7 @@ fn draw_sky_of(
     Ok(())
 }
 
-/// Draws `pass`'s ground (ADR-0308) at `at` through the camera its items are seen
+/// Draws `pass`'s ground at `at` through the camera its items are seen
 /// through, which [`under_sky`] then places over its sky and under its items; nothing
 /// for a scene whose first environment light lays no ground.
 ///
@@ -11519,7 +11998,7 @@ fn draw_ground(
 /// lights and their shadow maps, which it draws if no model has this frame, and records
 /// that it drew it this frame; nothing for a scene without a ground or a camera. A
 /// glossy ground that mirrors the scene first draws the scene's pass mirrored in its
-/// plane (ADR-0312), as [`draw_reflection`] does for `floor_reflection`.
+/// plane, as [`draw_reflection`] does for `floor_reflection`.
 ///
 /// # Errors
 /// What the compositor reports for the layer or the draw.
@@ -11640,7 +12119,7 @@ fn ground_surface(surface: jstream_sources::GroundSurface) -> jstream_render::Gr
     }
 }
 
-/// The light scene `scene_id`'s arrival picture shines into it at `at` (ADR-0188): a
+/// The light scene `scene_id`'s arrival picture shines into it at `at`: a
 /// directional light from where its backdrop shows the picture, in the picture's average
 /// colour, at the environment light's intensity times its item's opacity times its
 /// `sky_picture_light`, fading as the picture does at warp. `None` while it shows none.
@@ -11660,8 +12139,7 @@ pub(crate) fn arrival_light(
         .get(&sky_family(shot, scene_id))
         .copied()?;
     let arrival = state.arrival?;
-    // The arrival lights the scene from its last picture: a sun over a planet
-    // (ADR-0198).
+    // The arrival lights the scene from its last picture: a sun over a planet.
     let part = arrival_parts(shot, placed, arrival)?.last()?;
     let source = &part.source;
     let (environment, look, opacity) =
@@ -11689,7 +12167,7 @@ pub(crate) fn arrival_light(
     })
 }
 
-/// Takes the average colour of arrival picture `source`'s `frame` (ADR-0188), once per
+/// Takes the average colour of arrival picture `source`'s `frame`, once per
 /// version, for the light it shines: the colour of its opaque parts, straight sRGB. A
 /// frame whose pixels aren't at hand here (a texture, or a still the program stage
 /// holds none of now) shines white, and a still asks for its pixels again so a later
@@ -11729,7 +12207,7 @@ fn note_picture_mean(chains: &mut Chains, (source, frame): (&SourceId, &Frame), 
 /// doesn't draw now ([`note_picture_mean`]).
 const PICTURE_MEANS_KEPT: usize = 32;
 
-/// The scene family whose sky state scene `scene`'s backdrop shows (ADR-0238): its
+/// The scene family whose sky state scene `scene`'s backdrop shows: its
 /// parent for a keyframe scene, so every view of a scene shows one sky, else itself.
 fn sky_family(shot: &Shot, scene: &SceneId) -> SceneId {
     shot.cameras
@@ -11737,7 +12215,7 @@ fn sky_family(shot: &Shot, scene: &SceneId) -> SceneId {
         .map_or_else(|| scene.clone(), |camera| camera.family.clone())
 }
 
-/// The sources of the arrival pictures the scenes' backdrops show now (ADR-0188), as
+/// The sources of the arrival pictures the scenes' backdrops show now, as
 /// their sky state picked them.
 fn shown_arrivals(shot: &Shot, chains: &Chains) -> BTreeSet<SourceId> {
     if shot.sky_pictures.is_empty() {
@@ -11776,7 +12254,7 @@ fn mean_rgb(rgba: &[u8]) -> Option<[f32; 3]> {
     (weight > 0.0).then(|| sum.map(|total| ((total / weight) as f32).powf(1.0 / 2.2)))
 }
 
-/// The arrivals of environment light `placed`'s backdrop (ADR-0188): what its
+/// The arrivals of environment light `placed`'s backdrop: what its
 /// `sky_pictures` scene shows, bottom first; none without one.
 fn sky_pictures<'s>(shot: &'s Shot, placed: &Lit) -> &'s [Vec<SkyPart>] {
     shot.sky_pictures
@@ -11799,7 +12277,7 @@ fn arrival_parts<'s>(
         .map(Vec::as_slice)
 }
 
-/// Where in the sky (ADR-0198) a picture `offset_deg` (turn to the right, tilt up) from an
+/// Where in the sky a picture `offset_deg` (turn to the right, tilt up) from an
 /// arrival's first picture at `main` is, in the sky's frame (x right, y down): turned
 /// about the sky's up through `main`, then tilted toward it.
 pub(crate) fn part_direction(main: [f64; 3], [turn_deg, tilt_deg]: [f32; 2]) -> [f64; 3] {
@@ -11841,7 +12319,7 @@ pub(crate) fn part_direction(main: [f64; 3], [turn_deg, tilt_deg]: [f32; 2]) -> 
     [0, 1, 2].map(|i| ct * cu * f[i] + ct * su * right[i] + st * up[i])
 }
 
-/// How much an arrival picture's item scales its width (ADR-0188): its box's width over
+/// How much an arrival picture's item scales its width: its box's width over
 /// `canvas`'s, or a legacy transform's horizontal scale; 1 where that isn't a positive
 /// finite number.
 pub(crate) fn picture_scale(placement: &GraphPlacement, canvas: Canvas) -> f32 {
@@ -11860,7 +12338,7 @@ pub(crate) fn picture_scale(placement: &GraphPlacement, canvas: Canvas) -> f32 {
     }
 }
 
-/// How the warp of an environment light's backdrop is aimed (ADR-0187), oriented as
+/// How the warp of an environment light's backdrop is aimed, oriented as
 /// `environment` is by its item.
 fn warp_aiming(
     environment: &jstream_render::Environment<'_>,
@@ -11920,11 +12398,11 @@ pub(crate) fn claim_layers(
                 if let (ChainOwner::Item(scene, item), Some(boxed)) = (owner, shot.boxes.get(owner))
                 {
                     let key = GpuKey::ItemBox(scene.clone(), item.clone());
-                    // A model's layer that holds only its part of the canvas (ADR-0251)
+                    // A model's layer that holds only its part of the canvas
                     // is kept at its own size, with its depth. Claimed at the box's
                     // size, it would be replaced by a blank layer of the whole canvas
                     // after the model was drawn, and the model would vanish (#1834).
-                    // So is the one texel of a model the shared pass draws (ADR-0259):
+                    // So is the one texel of a model the shared pass draws:
                     // claimed at the box's size it would be a canvas-sized layer and
                     // depth for every such model, which nothing draws or reads.
                     let windowed = cache
@@ -11971,7 +12449,7 @@ pub(crate) fn claim_layers(
         )?;
     }
     // Program's layer: for an output of another size, or for a 3D scene whose models
-    // share one depth and are drawn into it before it is placed (ADR-0263).
+    // share one depth and are drawn into it before it is placed.
     let shares = || {
         let program = shot
             .show_of(mix)
@@ -12020,7 +12498,7 @@ fn claim_pass_layer(
 
 /// Marks the layer nested pass `pass` draws into used, allocating it when it is
 /// missing: at the canvas size, or, for a pass [`drawn_small`] allows, at the size the
-/// items that place it draw it at (ADR-0249, [`ResourceCache::layer_drawn`]).
+/// items that place it draw it at ([`ResourceCache::layer_drawn`]).
 ///
 /// # Errors
 /// What the compositor reports for a layer it allocates.
@@ -12033,7 +12511,7 @@ fn claim_drawn_layer(
 ) -> Result<(), RenderError> {
     if let Some(size) = pinned(shot, pass) {
         // Drawn with the pixels its scene asks for, placed at its own size or the
-        // canvas's (ADR-0298, ADR-0306, ADR-0316).
+        // canvas's.
         cache.layer(compositor, &pass.key, size.width(), size.height())?;
         cache.set_extent(&pass.key, layout_of(shot, pass, canvas).0);
     } else if drawn_small(shot, pass) {
@@ -12046,11 +12524,11 @@ fn claim_drawn_layer(
 }
 
 /// The pixels nested pass `pass` is drawn with when its scene has a resolution of its
-/// own (ADR-0298): a 2D scene's layer below the program that places no layer drawn in
+/// own: a 2D scene's layer below the program that places no layer drawn in
 /// the canvas's own pixels ([`Placement::Layer`]), whatever reads it. A video chain or a
 /// model reads its texels as it reads any source's frame. A scene with a size of its own
-/// and no resolution is drawn with its size's pixels (ADR-0306). A 3D scene's are the
-/// ones its camera sees it on ([`Shot::seen`], ADR-0316), with its view depth,
+/// and no resolution is drawn with its size's pixels. A 3D scene's are the
+/// ones its camera sees it on ([`Shot::seen`]), with its view depth,
 /// reflection, surface buffer and its models' own layers.
 fn pinned(shot: &Shot, pass: &Pass) -> Option<FrameSize> {
     // A 3D scene's composite, which its chain reads, is drawn with them too: [`see_nested`]
@@ -12078,8 +12556,8 @@ fn pinned(shot: &Shot, pass: &Pass) -> Option<FrameSize> {
 
 /// The canvas nested pass `pass`'s items are laid out on, its part that the pass's
 /// layer stands for, and that part's top-left in canvas pixels: the box of its scene's
-/// own size centred on the canvas when [`pinned`] lets it have one (ADR-0306,
-/// ADR-0316), else the whole canvas from its origin.
+/// own size centred on the canvas when [`pinned`] lets it have one,
+/// else the whole canvas from its origin.
 fn layout_of(shot: &Shot, pass: &Pass, canvas: FrameSize) -> (FrameSize, [f32; 2]) {
     match pass.size.filter(|_| pinned(shot, pass).is_some()) {
         Some(size) => (
@@ -12093,8 +12571,8 @@ fn layout_of(shot: &Shot, pass: &Pass, canvas: FrameSize) -> (FrameSize, [f32; 2
     }
 }
 
-/// Whether nested pass `pass` may draw into a layer with fewer pixels than the canvas
-/// (ADR-0249): a 2D scene's, below the program, whose layer only items (other scenes',
+/// Whether nested pass `pass` may draw into a layer with fewer pixels than the canvas:
+/// a 2D scene's, below the program, whose layer only items (other scenes',
 /// an item's effects box) and a transition's tracks place, whether a mix or the chains
 /// draw it. A layer a video chain or a model's map reads as texels
 /// ([`Shot::reads_texels`]) keeps the canvas's pixels, as filters work in them, and so
@@ -12116,7 +12594,7 @@ fn drawn_small(shot: &Shot, pass: &Pass) -> bool {
 }
 
 /// Whether nested pass `pass` may be placed as the one picture it shows, with no layer
-/// drawn (ADR-0249): a pass [`drawn_small`] allows whose scene has one item, without
+/// drawn: a pass [`drawn_small`] allows whose scene has one item, without
 /// effects, a move, a fade, motion or groups, opaque and in the normal mode, uncropped,
 /// that is a capture (read as opaque) or shows over no background. Whether it fills the
 /// canvas exactly is decided as it is drawn ([`share_pass`]).
@@ -12359,8 +12837,8 @@ fn layer_need(
 
 /// Places `items`, laid out on the canvas, on a layer of `drawn` pixels that stands
 /// for the part `layout` of it whose top-left is at `origin`: a nested scene drawn into
-/// a layer with fewer pixels (ADR-0249), with pixels of its own (ADR-0298), or of a size
-/// of its own (ADR-0306). Positions are moved by `origin`, then each axis is scaled by
+/// a layer with fewer pixels, with pixels of its own, or of a size
+/// of its own. Positions are moved by `origin`, then each axis is scaled by
 /// its own ratio; lengths along neither (an item's depth and perspective) by their
 /// mean. A layer rounds its size up, so the two ratios differ by less than a texel's
 /// worth, and a rotated item is drawn as at their mean.
@@ -12462,7 +12940,7 @@ fn fill_items<'a>(
     camera
 }
 
-/// Puts `pass`'s sky backdrop under `items` (ADR-0167) when [`draw_sky`] drew it this
+/// Puts `pass`'s sky backdrop under `items` when [`draw_sky`] drew it this
 /// frame and the pass is seen through `camera`: flat over the canvas and seen through no
 /// camera, so it sorts with nothing, has no depth and casts no shadow. Only a scene's
 /// colour passes place it; its view depth, shadow maps and reflection leave it out.
@@ -12485,8 +12963,8 @@ fn under_sky<'a>(
 }
 
 /// The layers scene `scene`'s sky backdrop drew this frame at the canvas size, bottom
-/// first: the sky a warp aimed ahead cross-fades from while it does (ADR-0187), then
-/// the sky (ADR-0167).
+/// first: the sky a warp aimed ahead cross-fades from while it does, then
+/// the sky.
 fn sky_layers<'a>(
     scene: &SceneId,
     (cache, chains): (&'a ResourceCache<GpuKey>, &Chains),
@@ -12497,7 +12975,7 @@ fn sky_layers<'a>(
             .get(&key)
             .filter(|image| (image.width(), image.height()) == (canvas.width(), canvas.height()))
     };
-    // The ground (ADR-0308) goes over the sky, when it was drawn this frame.
+    // The ground goes over the sky, when it was drawn this frame.
     let ground = (chains.grounds_drawn.get(scene) == Some(&cache.frame()))
         .then(|| sized(GpuKey::Ground(scene.clone())))
         .flatten();
@@ -12552,7 +13030,7 @@ fn layer_item<'a>(
         (live, Some(image.extent())),
         camera,
     )?;
-    // A nested scene placed as the picture it shows mirrored (ADR-0255).
+    // A nested scene placed as the picture it shows mirrored.
     let (placement, crop) = match chains.mirrored.get(&layer.image) {
         Some(&mirror) => mirror_layer((posed.placement, posed.crop), image.extent(), mirror)?,
         None => (posed.placement, posed.crop),
@@ -12585,7 +13063,7 @@ struct LayerPose<'a> {
     blend: BlendMode,
     /// A model's own depth layer, as [`Item::depth`] carries it.
     depth: Option<&'a jstream_render::Image>,
-    /// Whether that depth occludes other models (ADR-0256).
+    /// Whether that depth occludes other models.
     occludes: bool,
 }
 
@@ -12629,9 +13107,9 @@ fn layer_pose<'a>(
             occludes: false,
         });
     }
-    // A model's own depth, in a 3D scene (ADR-0107 decision 7), for the cards after it
+    // A model's own depth, in a 3D scene, for the cards after it
     // to test and the view depth. Its layer is placed untested: it was drawn behind the
-    // scene's other models (ADR-0291). The view depth and a scene-depth write still
+    // scene's other models. The view depth and a scene-depth write still
     // require half opacity, where those passes check.
     // A model the shared pass draws has its depth in the scene target. Its private
     // depth image is never drawn, so carrying it would copy an undefined rectangle
@@ -12684,7 +13162,7 @@ fn layer_posed(
         });
     }
     let (placement, crop) = live.apply(layer);
-    // Its motion moves it on top of its live values (ADR-0099).
+    // Its motion moves it on top of its live values.
     let (item, modifiers) = &layer.motion.to;
     let by = shot.motion_at(item, modifiers, at);
     let (placement, crop, opacity) = motion::apply(&by, placement, crop, layer.opacity);
@@ -12700,7 +13178,7 @@ fn layer_posed(
         }
         None => (placement, crop),
     };
-    // A 3D group's child is placed through its groups as they are now (ADR-0164), one
+    // A 3D group's child is placed through its groups as they are now, one
     // with a legacy transform as the box it draws.
     let placement = match extent {
         Some(extent) => groups::legacy_box(&layer.groups, placement, crop, extent),
@@ -12720,7 +13198,7 @@ fn layer_posed(
     })
 }
 
-/// Whether the model `image` places writes depth (ADR-0263): it has an opaque or
+/// Whether the model `image` places writes depth: it has an opaque or
 /// masked material. A canopy does not stop the hull writing depth. A missing model
 /// is treated as solid. A model whose every material is blended only tests.
 fn model_occludes(shot: &Shot, image: &GpuKey) -> bool {
@@ -12772,18 +13250,18 @@ fn faded(
 }
 
 /// Another camera a scene's view depth is drawn through, as a shadow map or the mirrored
-/// floor pass draws it: the camera, whether only shadow casters are drawn (ADR-0151
-/// decision 3), and the floor its models are cut at (decision 4).
+/// floor pass draws it: the camera, whether only shadow casters are drawn,
+/// and the floor its models are cut at.
 type DepthFrom = (SceneCamera, bool, Option<f32>);
 
 /// Draws the view depth of `pass`, a 3D scene's composite that its chain reads depth
-/// from, into `key` (ADR-0143 decision 4): its cards as `drawn` places them, then each
+/// from, into `key`: its cards as `drawn` places them, then each
 /// model it shows at least half opaque, posed as its layer is. Returns the camera's view
 /// the depth is measured through, or `None` for a camera that can't be seen on the
 /// canvas.
 ///
 /// `folded` says the pass's shared models were just drawn into the scene depth, which
-/// the caller folds into `key` after this (ADR-0263 decision 5). The opaque and masked
+/// the caller folds into `key` after this. The opaque and masked
 /// primitives of a fully drawn model are there already, so only its blended primitives
 /// are drawn here. A faded or additive item wrote no scene depth and is drawn whole.
 ///
@@ -12879,9 +13357,9 @@ fn draw_view_depth(
             probe: None,
         };
         // A light's shadow map keeps a caster's fragments by a hash of their alpha and
-        // its item's opacity, so glass and a faded model cast a partial shadow (ADR-0303
-        // decision 4, ADR-0315 decision 1). A floor's mirror keeps every fragment that
-        // shows, so faint glass is reflected (ADR-0315 decision 2).
+        // its item's opacity, so glass and a faded model cast a partial shadow.
+        // A floor's mirror keeps every fragment that
+        // shows, so faint glass is reflected.
         let alpha = match kind {
             DepthKind::View => jstream_render::DepthAlpha::Half,
             DepthKind::Shadow => jstream_render::DepthAlpha::Hashed { opacity },
@@ -12898,7 +13376,7 @@ fn draw_view_depth(
     }
     // Every model in one pass and one submit, not one a model (#1983).
     draw_depth_batch(compositor, &mut batch, target)?;
-    // The scene's ground, where it drew one this frame (ADR-0313): through its own
+    // The scene's ground, where it drew one this frame: through its own
     // camera only, as a shadow map's casters and the mirror's view don't include it.
     if from.is_none() && chains.grounds_drawn.get(&pass.scene) == Some(&cache.frame()) {
         draw_ground_depth(
@@ -12913,8 +13391,8 @@ fn draw_view_depth(
     Ok(Some(view))
 }
 
-/// Max-blends scene `scene`'s ground into `target`, its view depth through `camera`
-/// (ADR-0313), at its environment light item's opacity; nothing for a scene without a
+/// Max-blends scene `scene`'s ground into `target`, its view depth through `camera`,
+/// at its environment light item's opacity; nothing for a scene without a
 /// ground.
 ///
 /// # Errors
@@ -12971,13 +13449,13 @@ fn draw_depth_batch(
     compositor.draw_models_depth(&models, target)
 }
 
-/// The layers of scene `id`'s surface buffer (ADR-0170 decision 4), in the order
+/// The layers of scene `id`'s surface buffer, in the order
 /// [`jstream_render::Compositor::draw_model_surface`] takes them.
 fn surface_keys(id: &SceneId) -> [GpuKey; 3] {
     [0, 1, 2].map(|n| GpuKey::Surface(id.clone(), n))
 }
 
-/// Draws `pass`'s surface buffer (ADR-0170 decision 4), a 3D scene's whose chain
+/// Draws `pass`'s surface buffer, a 3D scene's whose chain
 /// reflects what is on screen: cleared, then each model its view depth holds, through
 /// `camera`, the nearest kept. A model lit by the scene that doesn't opt out of
 /// reflections is shaded with the scene's `lights`, sky and probe, as its layer was, so
@@ -13004,7 +13482,7 @@ fn draw_surface(
         return Ok(None);
     };
     let targets = [normal, brdf, reflected];
-    // The models the shared pass wrote into the buffer as it shaded them (ADR-0263),
+    // The models the shared pass wrote into the buffer as it shaded them,
     // when it wrote it: the buffer holds them already.
     let shared = chains.shared_surface.get(&pass.scene);
     // Only a model that reflects its scene has a surface: one that doesn't, in front, is
@@ -13048,7 +13526,7 @@ fn draw_surface(
     } else {
         compositor.clear_surface(targets)?;
     }
-    // Their draws are one batch, its merges each submitted in their place (ADR-0286).
+    // Their draws are one batch, its merges each submitted in their place.
     compositor.begin_model_surfaces();
     let drawn = draw_surface_models(
         compositor,
@@ -13081,7 +13559,7 @@ fn draw_surface_models(
             layers,
         ) {
             // Whatever its size: one drawn with fewer pixels than the canvas is spread
-            // over the buffer (ADR-0197).
+            // over the buffer.
             compositor.merge_model_surface([normal, brdf, reflected], targets)?;
             continue;
         }
@@ -13133,8 +13611,8 @@ fn draw_surface_models(
 /// The models `pass` shows that write a view depth at `at`, each with what it shows and
 /// where its item places it through `camera`: every model whose layer is drawn this
 /// frame at least half opaque, as a card writes depth; for a shadow map or a floor's
-/// mirror (`kind`) every model drawn at all (ADR-0315), and for a shadow map only those
-/// that cast shadows (ADR-0151 decision 3). The flag is whether its item carries the
+/// mirror (`kind`) every model drawn at all, and for a shadow map only those
+/// that cast shadows. The flag is whether its item carries the
 /// model's depth layer ([`Item::depth`]), drawn with it through `camera`.
 fn depth_models<'a>(
     (cache, chains): (&ResourceCache<GpuKey>, &'a Chains),
@@ -13170,8 +13648,7 @@ fn depth_models<'a>(
         let Placement::Layer(geometry) = item.placement else {
             continue;
         };
-        // A shadow map and a floor's mirror take a fainter one too, as much as it shows
-        // (ADR-0315).
+        // A shadow map and a floor's mirror take a fainter one too, as much as it shows.
         let least = if kind == DepthKind::View {
             0.5
         } else {
@@ -13197,7 +13674,7 @@ fn depth_models<'a>(
         ) else {
             continue;
         };
-        // A shadow map leaves out a model that casts none (ADR-0151 decision 3).
+        // A shadow map leaves out a model that casts none.
         if kind == DepthKind::Shadow && !shown.casts_shadows {
             continue;
         }
@@ -13221,10 +13698,9 @@ enum DepthKind {
     /// The scene's own through its camera: a model at least half opaque.
     View,
     /// A light's shadow map: a model that casts shadows, at any opacity, which a hash
-    /// turns into how much of a shadow it casts (ADR-0315 decision 1).
+    /// turns into how much of a shadow it casts.
     Shadow,
-    /// A floor's mirror: a model at any opacity, as faint as it shows (ADR-0315
-    /// decision 2).
+    /// A floor's mirror: a model at any opacity, as faint as it shows.
     Mirror,
 }
 
@@ -13244,9 +13720,9 @@ struct DepthModel<'a> {
 }
 
 /// `base`, a pass's camera with its live camera applied, moved by its family's camera
-/// motion and follow camera (ADR-0113) at `at`, for a pass first shown at `shown`,
-/// turned by its family's live aim (ADR-0152), and framed on its box where its scene is
-/// a nested 3D scene with pixels of its own ([`Lens`], ADR-0316).
+/// motion and follow camera at `at`, for a pass first shown at `shown`,
+/// turned by its family's live aim, and framed on its box where its scene is
+/// a nested 3D scene with pixels of its own ([`Lens`]).
 fn moved_camera(
     base: Option<SceneCamera>,
     planned: Option<&PassCamera>,
@@ -13265,7 +13741,7 @@ fn moved_camera(
         return camera;
     }
     let camera = moved_camera_now(base, planned, (shot, at, shown), (live, captures), chains);
-    // A nested 3D scene with pixels of its own is seen through it in its box (ADR-0316).
+    // A nested 3D scene with pixels of its own is seen through it in its box.
     let camera = match planned.and_then(|planned| shot.lens(&planned.scene)) {
         Some(lens) => camera.map(|camera| lens.apply(camera)),
         None => camera,
@@ -13275,7 +13751,7 @@ fn moved_camera(
 }
 
 /// `camera`, which nested pass `pass` was drawn through, as its scene's own camera is:
-/// without the lens that framed it on its box (ADR-0316), for what reports the cameras
+/// without the lens that framed it on its box, for what reports the cameras
 /// the frame drew.
 fn unlensed(shot: &Shot, pass: &Pass, camera: Option<SceneCamera>) -> Option<SceneCamera> {
     match shot.lens(&pass.scene) {
@@ -13292,12 +13768,12 @@ fn moved_camera_now(
     (live, captures): (&LiveParams, &dyn Captures),
     chains: &Chains,
 ) -> Option<SceneCamera> {
-    // A family whose camera glides through a Move draws the Move's camera (ADR-0226).
+    // A family whose camera glides through a Move draws the Move's camera.
     let base = match planned.and_then(|camera| camera.glide.as_deref()) {
         Some(glide) => glide.camera(at).or(base)?,
         None => base?,
     };
-    // An editor's view of the scene is drawn as it is (ADR-0267): what moves the scene's
+    // An editor's view of the scene is drawn as it is: what moves the scene's
     // camera doesn't move it.
     if let Some(view) = live.view_of(planned) {
         return Some(view);
@@ -13318,13 +13794,13 @@ fn moved_camera_now(
         None => moved,
     };
     // A camera that rides with a 3D group is turned and moved inside it, then placed
-    // through the group as it is now (ADR-0164 §5).
+    // through the group as it is now.
     let placed = match planned.and_then(|planned| planned.anchor.as_deref()) {
         Some(anchor) => groups::place_camera_at(anchor, aimed, shot, at, live),
         None => aimed,
     };
-    // Then it focuses on what is at the frame's centre, when it autofocuses (ADR-0176
-    // decision 5): measured once per frame time, however many items draw through it.
+    // Then it focuses on what is at the frame's centre, when it autofocuses:
+    // measured once per frame time, however many items draw through it.
     Some(match planned {
         Some(planned) if placed.autofocus => {
             chains.cameras().autofocus(&planned.family, placed, at, || {
@@ -13341,10 +13817,10 @@ const MIN_FOCUS_OPACITY: f32 = 0.5;
 
 /// How far along `camera`'s viewing axis the nearest item that the passes of scene family
 /// `family` draw meets it (the program's, a mix's, the show scene's, or a chain phase's,
-/// which draws a scene with a video chain), at `at` with each item's motion: what autofocus focuses on
-/// (ADR-0176 decision 5). An item placed through a 3D group, one blended onto what is
+/// which draws a scene with a video chain), at `at` with each item's motion: what autofocus focuses on.
+/// An item placed through a 3D group, one blended onto what is
 /// behind it (any blend mode but `normal`), or one under [`MIN_FOCUS_OPACITY`], is
-/// passed over, since none of them hides what is behind it; a model is met at the surface it draws (ADR-0218), and a model whose
+/// passed over, since none of them hides what is behind it; a model is met at the surface it draws, and a model whose
 /// mesh this frame doesn't have, or whose search isn't built yet, isn't met. `None` when
 /// the axis meets none.
 fn centre_distance(
@@ -13394,7 +13870,7 @@ fn centre_distance(
 }
 
 /// How far along `view`'s viewing axis the surface the model `shown` draws, placed by
-/// `geometry`, first meets it (ADR-0218): the axis carried into the model's own space
+/// `geometry`, first meets it: the axis carried into the model's own space
 /// through the inverse of the map that places it, met against its triangles as posed
 /// now. `None` when it meets none, or the placement can't be inverted (a model scaled
 /// flat).
@@ -13465,8 +13941,8 @@ fn invert(c: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
     Some([0, 1, 2].map(|r| [0, 1, 2].map(|k| cof(k, r) / det)))
 }
 
-/// Where a transition track of `image` is placed at `geometry`: a model's layer
-/// (ADR-0107), already in the canvas's pixels, flat, and anything else in its box.
+/// Where a transition track of `image` is placed at `geometry`: a model's layer,
+/// already in the canvas's pixels, flat, and anything else in its box.
 fn track_placement(shot: &Shot, image: &GpuKey, geometry: ItemGeometry) -> Placement {
     if shot.is_model_box(image) {
         Placement::Layer(geometry)
@@ -13476,7 +13952,7 @@ fn track_placement(shot: &Shot, image: &GpuKey, geometry: ItemGeometry) -> Place
 }
 
 /// A track's sampled endpoint moved by `by`, its item's motion. A canvas-space layer
-/// (ADR-0106) stays over the canvas: its item moves inside it ([`draw_box`]), so only
+/// stays over the canvas: its item moves inside it ([`draw_box`]), so only
 /// the layer's opacity takes the motion here.
 fn moved_track(canvas_box: bool, by: &jstream_anim::Offsets, sampled: Endpoint) -> Endpoint {
     if canvas_box {
@@ -13490,9 +13966,9 @@ fn moved_track(canvas_box: bool, by: &jstream_anim::Offsets, sampled: Endpoint) 
 }
 
 /// `track`, drawing `key`, sampled `elapsed_ms` into its transition at `at` on a canvas
-/// of `size`, moved by its motion modifiers (ADR-0099): an end that is a 3D group's child
+/// of `size`, moved by its motion modifiers: an end that is a 3D group's child
 /// is placed as the child is now, through its groups' live values and motion, with its
-/// own modifiers in its group's space ([`groups::resolved_track`], ADR-0164 §4); any
+/// own modifiers in its group's space ([`groups::resolved_track`]); any
 /// other end's modifiers move the sampled box. `None` when it draws nothing then.
 fn sample_track(
     shot: &Shot,
@@ -13563,7 +14039,7 @@ fn fill_tracks<'a>(
                 })
             }),
     );
-    // The sky backdrops of its ends (ADR-0167) under every track, the one it leaves
+    // The sky backdrops of its ends under every track, the one it leaves
     // first, as [`draw_transition_skies`] drew them this frame.
     let (from, to) = &transition.skies;
     let skies = [
@@ -13579,7 +14055,7 @@ fn fill_tracks<'a>(
     }
 }
 
-/// Draws the sky backdrops of `transition`'s ends at `at` (ADR-0167), for
+/// Draws the sky backdrops of `transition`'s ends at `at`, for
 /// [`fill_tracks`] to place under its tracks: each through the camera its end's tracks
 /// are seen through, the one it shows fading in over the transition's time and the one
 /// it leaves fading out, or staying whole under the one it shows when that has a sky
@@ -13615,7 +14091,7 @@ fn draw_transition_skies(
     }
     let elapsed = transition::elapsed_ms(transition.start, at);
     let cameras = moving_cameras((shot, transition), chains, at, (live, captures));
-    // Each end's ground (ADR-0308) fades as its sky does: the one it leaves stays whole
+    // Each end's ground fades as its sky does: the one it leaves stays whole
     // under one the scene it shows has too.
     let lands = grounded(to.as_ref());
     let progress_now = if transition.end_ms > 0.0 {
@@ -13704,8 +14180,8 @@ fn moving_cameras(
             None => camera,
         };
         Some(match family {
-            // An autofocus holds what it last measured through a Move (ADR-0176
-            // decision 5): the tracks aren't a pass's items.
+            // An autofocus holds what it last measured through a Move:
+            // the tracks aren't a pass's items.
             Some(family) => {
                 let aimed = live.aimed(family, camera, at);
                 chains.cameras().autofocus(family, aimed, at, || None)
@@ -13737,7 +14213,7 @@ fn moving_cameras(
 }
 
 /// `image`, of size `from`, fitted inside `into`: scaled by the same factor both ways
-/// and centred, so it is never stretched and the rest stays as it was (ADR-0022).
+/// and centred, so it is never stretched and the rest stays as it was.
 fn fitted(image: &jstream_render::Image, from: FrameSize, into: FrameSize) -> Item<'_> {
     let (scale, offset) = fit_inside(from, into);
     Item {
@@ -13903,7 +14379,7 @@ pub(crate) fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 }
 
 /// Standard base64 with padding decoded, strictly: `=` only at the end of the last
-/// four characters. For a `pack.write`'s images (ADR-0097), which a client sends, and
+/// four characters. For a `pack.write`'s images, which a client sends, and
 /// tests that check `video.snapshot`'s `png` field.
 pub(crate) fn decode_base64(text: &str) -> Result<Vec<u8>, String> {
     fn val(byte: u8) -> Result<u8, String> {
@@ -13960,12 +14436,12 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
     )
 }
 
-/// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
+/// The render crate's post-process anti-aliasing for the rendering switches'.
 /// The samples a frame's models are drawn with: what `model_antialiasing` asks for, at
 /// least [`TEMPORAL_FALLBACK_SAMPLES`] under the temporal pass, which smooths only a shared
-/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer is
+/// scene pass drawn over its sky: a model in its own layer is
 /// multisampled instead. A floor's mirror is drawn with one sample whatever this says
-/// (ADR-0310, `draw_reflection`). One while the GPU is short of time (`economy`).
+/// (`draw_reflection`). One while the GPU is short of time (`economy`).
 fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u32 {
     if economy {
         1
@@ -13976,8 +14452,8 @@ fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u
     }
 }
 
-/// The fewest samples a model the temporal pass doesn't smooth is drawn with
-/// (ADR-0284): 4, which every device draws.
+/// The fewest samples a model the temporal pass doesn't smooth is drawn with:
+/// 4, which every device draws.
 const TEMPORAL_FALLBACK_SAMPLES: u32 = 4;
 
 fn post_antialiasing(
@@ -14059,11 +14535,11 @@ pub(crate) mod tests {
     }
 
     /// An item's effects layer is its box, which the effects pad by the outset on every
-    /// side (ADR-0065 §5): the box is drawn into it, flat, and the result is placed over
+    /// side: the box is drawn into it, flat, and the result is placed over
     /// the box grown
     /// in proportion, turned as the box is. A box too large for one texture is scaled
     /// down uniformly, and a legacy transform has the box its quad covers.
-    /// ADR-0151 decision 4: the mirrored camera sits mirrored in the floor, looks along
+    /// The mirrored camera sits mirrored in the floor, looks along
     /// the mirrored view, and is rolled so its down axis is the mirrored down; its right
     /// axis is the mirrored right reversed, so its picture runs the other way in x.
     #[test]
@@ -14102,7 +14578,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// ADR-0310 decision 2: the mirror is drawn only for a camera that sees some of the
+    /// The mirror is drawn only for a camera that sees some of the
     /// floor. A camera above the floor sees it looking level or down, not looking up
     /// steeply; one below it sees it only looking up.
     #[test]
@@ -14238,7 +14714,7 @@ pub(crate) mod tests {
         assert_eq!((of.center.x.get(), of.center.y.get()), (26.0, 29.0));
     }
 
-    /// An item whose effects run in canvas space (ADR-0106) is drawn into a canvas-sized
+    /// An item whose effects run in canvas space is drawn into a canvas-sized
     /// layer where it is placed, turned and flipped as it is, and the layer covers the
     /// canvas flat. A canvas too large for one texture is scaled down uniformly.
     #[test]
@@ -14288,7 +14764,7 @@ pub(crate) mod tests {
         assert!(inside.flip_v, "the item's own flip");
     }
 
-    /// Motion on an item whose effects run over the canvas (ADR-0106, ADR-0099) moves
+    /// Motion on an item whose effects run over the canvas moves
     /// the item inside its layer, which stays over the canvas, on a steady frame and
     /// during a switch alike; a box's layer moves where it is placed and only cuts the
     /// crop inside (#1125 review B8).
@@ -14544,7 +15020,7 @@ pub(crate) mod tests {
 
     /// A 3D scene's pass carries its camera, and a keyframe scene follows its parent's
     /// unless it overrides it; a live camera wins, on the keyframe's own scene or on the
-    /// parent it follows (ADR-0094 §6).
+    /// parent it follows.
     #[test]
     fn a_pass_draws_through_its_scenes_camera_and_live_cameras_win() {
         use super::{FilterAssets, LiveParams, plan_scene};
@@ -14643,7 +15119,7 @@ pub(crate) mod tests {
         assert_eq!(seen(&live, "kf"), Some(moved(300.0)));
     }
 
-    /// An editor's view (ADR-0267) is what a pass of the scene it names draws through,
+    /// An editor's view is what a pass of the scene it names draws through,
     /// as it is: its camera motion doesn't move it, though it moves the scene's own
     /// camera; a view of another scene, or of a 2D scene, changes nothing; and a pass
     /// seen through a view is not noted as the scene's drawn camera.
@@ -14738,7 +15214,7 @@ pub(crate) mod tests {
     }
 
     /// A Move between two 3D scenes moves the camera with the preset's timing; a Fade
-    /// keeps each side's camera on its own tracks (ADR-0094 decision 7).
+    /// keeps each side's camera on its own tracks.
     #[test]
     fn a_move_moves_the_camera_and_a_fade_keeps_each_sides() {
         use super::Seen;
@@ -14825,7 +15301,7 @@ pub(crate) mod tests {
     }
 
     /// A scene's background is planned with it, a keyframe scene draws its parent's and
-    /// a group none (ADR-0089 §4); a transition fades from one background to the other.
+    /// a group none; a transition fades from one background to the other.
     #[test]
     fn a_keyframe_draws_its_parents_background_and_a_transition_fades_it() {
         use super::{FilterAssets, Transitioning, plan_scene};
@@ -15116,7 +15592,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// ADR-0148: a plan hands the render thread the engine's MIDI inputs, so its chains
+    /// A plan hands the render thread the engine's MIDI inputs, so its chains
     /// draw on the song's position; one planned without them is at the start, and a
     /// re-plan with other inputs is a new shot.
     #[test]
@@ -15332,8 +15808,8 @@ pub(crate) mod tests {
         assert_eq!(at(1700, 950), [0, 0, 0, 255]);
     }
 
-    /// A scene's background fills its canvas under its items wherever it is drawn
-    /// (ADR-0024 §4): the nested `a`'s red fills the quarter it is placed at, over the
+    /// A scene's background fills its canvas under its items wherever it is drawn:
+    /// the nested `a`'s red fills the quarter it is placed at, over the
     /// program's blue. A background with alpha shows over black where a mix shows it,
     /// darkened in the blending space.
     #[test]
@@ -15356,7 +15832,7 @@ pub(crate) mod tests {
             assert_eq!(at(&rgba, x, y), [0, 0, 255, 255], "({x}, {y})");
         }
         // Half blue over black is 0.5 in linear light, sRGB 188, and half the encoded
-        // value browser-style, sRGB 128 (ADR-0126).
+        // value browser-style, sRGB 128.
         shot.backgrounds
             .insert(SceneId::new("program"), Color { a: 0.5, ..blue });
         shot.passes = schedule(&shot, &SceneId::new("program"));
@@ -15373,7 +15849,7 @@ pub(crate) mod tests {
     }
 
     /// An item's opacity multiplies its alpha, and the result blends in the collection's
-    /// space (ADR-0126): half green over red is 0.5 of each in linear light, sRGB 188,
+    /// space: half green over red is 0.5 of each in linear light, sRGB 188,
     /// and 0.5 of each encoded value browser-style, sRGB 128. A nested scene's opacity
     /// applies to the scene as a whole, and an item at 0 draws nothing.
     #[test]
@@ -15419,7 +15895,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Each item draws with its blend mode (ADR-0082): additive green over red is yellow,
+    /// Each item draws with its blend mode: additive green over red is yellow,
     /// and a nested scene's items blend with its own layer, so its difference green over
     /// the layer's transparent background stays green, which the layer then multiplies
     /// onto the red, making black.
@@ -15499,8 +15975,7 @@ pub(crate) mod tests {
     }
 
     /// A metered frame names each unit it ran: the uploads, the nested scene's pass
-    /// and the program's composite, and its phases add up to no more than the frame
-    /// (ADR-0103).
+    /// and the program's composite, and its phases add up to no more than the frame.
     #[test]
     fn a_metered_frame_names_its_units() {
         use super::{DrawAt, NoCaptures, compose_metered};
@@ -15638,7 +16113,7 @@ pub(crate) mod tests {
         output.pixels().expect("invariant: read back").clone()
     }
 
-    /// A layer a transition moves inside a nested scene (ADR-0049 §3) is drawn where its
+    /// A layer a transition moves inside a nested scene is drawn where its
     /// track is at the frame's time: the nested pass samples it, as the program's
     /// tracks are.
     #[test]
@@ -15706,7 +16181,7 @@ pub(crate) mod tests {
         assert_eq!(end.pixel(24, 9), Some(GREEN), "the end: on the right");
     }
 
-    /// A live value (ADR-0032) moves or crops its item where it is drawn, in every pass
+    /// A live value moves or crops its item where it is drawn, in every pass
     /// that places it, without a new shot; other items keep their placement.
     #[test]
     fn live_values_override_the_shot_as_it_is_drawn() {
@@ -15861,7 +16336,7 @@ pub(crate) mod tests {
             .placed_at(FrameSize::new(16, 9).expect("invariant: non-zero"))
     }
 
-    /// A frame drawn at a density is placed at its extent, not its pixels (ADR-0073).
+    /// A frame drawn at a density is placed at its extent, not its pixels.
     #[test]
     fn a_dense_frame_is_placed_at_its_extent() {
         let _gpu = crate::tests::one_gpu_test_at_a_time();
@@ -16198,7 +16673,7 @@ pub(crate) mod tests {
         assert_eq!(loads.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 
-    /// #1737 (ADR-0212): a warm scene's still is on the program stage's GPU before the
+    /// #1737: a warm scene's still is on the program stage's GPU before the
     /// cut to it, so the first program frame after the cut draws it, never nothing: one
     /// shown for the first time, and one whose pixels were let go of on another program
     /// stage (as a stage opened again finds them), whose cache has no texture of it.
@@ -16316,7 +16791,7 @@ pub(crate) mod tests {
     }
 
     /// A shot measures how much each frame it draws is enlarged, against the frame's
-    /// extent, the most of any of its items, and a chained source as 1 (ADR-0073).
+    /// extent, the most of any of its items, and a chained source as 1.
     #[test]
     fn a_shot_measures_how_enlarged_its_frames_are() {
         use jstream_protocol::{ItemGeometry, Size};
@@ -16427,7 +16902,7 @@ pub(crate) mod tests {
     }
 
     /// A mix whose aspect ratio differs from the canvas shows the canvas fitted inside
-    /// it with black bars, never stretched (ADR-0022), and a `scene` mix draws its own
+    /// it with black bars, never stretched, and a `scene` mix draws its own
     /// scene, not the program.
     #[test]
     fn a_mix_letterboxes_the_canvas_and_draws_its_scene() {
@@ -16676,7 +17151,7 @@ pub(crate) mod tests {
     }
 
     /// A nested scene that only shows a capture over all of its canvas is placed as the
-    /// capture, with no layer drawn (ADR-0249), and looks as it does drawn: its key holds
+    /// capture, with no layer drawn, and looks as it does drawn: its key holds
     /// the capture's texture, placed at the canvas's size. Moved off the canvas's box, it
     /// is drawn into a layer again.
     #[test]
@@ -16739,7 +17214,7 @@ pub(crate) mod tests {
     }
 
     /// A nested scene that shows a capture turned upside down over its canvas, its
-    /// centre a rounding off, is placed as the capture too (ADR-0255), mirrored both
+    /// centre a rounding off, is placed as the capture too, mirrored both
     /// ways where it is placed: its right half shows on the left, as drawn.
     #[test]
     fn a_scene_of_one_whole_capture_turned_over_is_placed_as_the_capture() {
@@ -16809,7 +17284,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// ADR-0251: a model's layer holds a part of the canvas in a few steps of size
+    /// A model's layer holds a part of the canvas in a few steps of size
     /// that hold its box, inside the canvas; at half the canvas or more, all of it.
     #[test]
     fn a_models_part_of_the_canvas_is_a_step_that_holds_its_box() {
@@ -16908,7 +17383,7 @@ pub(crate) mod tests {
     }
 
     /// A nested 2D scene shown small is drawn into a layer with that many pixels, on a
-    /// cache that draws small (ADR-0249), and looks as it does drawn whole: an eighth of
+    /// cache that draws small, and looks as it does drawn whole: an eighth of
     /// the canvas each way is held at a quarter, placed at the canvas's size. A scene a
     /// video chain reads, and every layer on a cache that doesn't draw small, keeps the
     /// canvas's size. So does one under a scene with a chain, which the chains draw.
@@ -17004,7 +17479,7 @@ pub(crate) mod tests {
         assert!(!super::drawn_small(&chained, pass), "a chain reads it");
     }
 
-    /// A nested scene with a resolution of its own (ADR-0298) is drawn with exactly those
+    /// A nested scene with a resolution of its own is drawn with exactly those
     /// pixels, of any shape, whether the cache draws small or not and whether a chain
     /// reads it, placed at the canvas's size, and looks as it does drawn whole. Its
     /// keyframe scenes have their parent's; the program scene keeps the canvas's.
@@ -17095,7 +17570,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// A nested scene with a size of its own (ADR-0306) is the box of that size centred
+    /// A nested scene with a size of its own is the box of that size centred
     /// on the canvas: its layer stands for that box, with its pixels unless a resolution
     /// says otherwise, and what lies outside the box isn't shown. Without one, the same
     /// scene shows its whole canvas.
@@ -17189,7 +17664,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// A nested 3D scene with a size or a resolution of its own (ADR-0316) is drawn with
+    /// A nested 3D scene with a size or a resolution of its own is drawn with
     /// its own pixels, its view depth too, and shows the box of its size centred on the
     /// canvas as its camera sees it there: cards on the canvas outside the box aren't
     /// shown, whichever way the box is narrower than the canvas. A resolution of another
@@ -17594,7 +18069,7 @@ pub(crate) mod tests {
         assert_eq!(kind(next_job(&jobs, &mut primes)), "none");
     }
 
-    /// ADR-0284 decision 2: under the temporal pass a model in its own layer, which it
+    /// Under the temporal pass a model in its own layer, which it
     /// doesn't smooth, is drawn with 4 samples at least; one in economy, and the
     /// switch's own count otherwise. (A floor's mirror draws with one, ADR-0310.)
     #[test]
@@ -17724,7 +18199,7 @@ mod scene_model_tests {
         );
     }
 
-    /// ADR-0290: a model alone in its scene shares only where its own layer would hold
+    /// A model alone in its scene shares only where its own layer would hold
     /// the whole canvas: it writes the scene's surface buffer, or the camera has depth
     /// of field. Otherwise it keeps a layer that may hold only the part it covers.
     #[test]
@@ -17799,7 +18274,7 @@ mod near_shadow_tests {
             / f64::from(jstream_render::SHADOW_MAP_PX)
     }
 
-    /// ADR-0295: a camera close inside a large scene gets a near map several times
+    /// A camera close inside a large scene gets a near map several times
     /// sharper than the whole map, with shadows' edges kept as wide in the scene.
     #[test]
     fn a_camera_inside_a_large_scene_gets_a_much_sharper_near_map() {

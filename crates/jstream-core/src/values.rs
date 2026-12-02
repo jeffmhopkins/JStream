@@ -1,6 +1,20 @@
-//! Shared values (ADR-0102 decision 7, docs/adr/0102-page-api-for-browser-sources.md):
+//! Shared values:
 //! the named JSON values `values.set` sets and `values.list` reads. The engine holds them
 //! in memory, beside the studio state: never saved, never `rev`, never an undo step.
+//!
+//! # Shared values
+//!
+//! The engine holds the shared values (`values.rs`, `SharedValues`) in its state beside the
+//! studio, under the collection lock: never saved, never `rev`, never an undo step.
+//! `values.set` checks the name and size with the protocol's shared checks and the 256-name
+//! limit, changes nothing on a refusal, and emits `values.changed` only when the value
+//! really changed. It is not in the activity or audit log, as `live.set` isn't: it carries
+//! data and may come many times a second. The engine sets the `tempo.*` values itself from
+//! the every-input tempo, a MIDI clock or a DAW's clock over JTunnel, `tempo.bar` counting
+//! the quarter notes of the DAW's time signature (see *JTunnel receiver* in Contents).
+//! Filters don't read them: the render thread reads the clock's beat itself each frame (see
+//! Snapshots). `values.list` reads them by name, and the page feed reads them all
+//! (`SharedValues::map`, *Page API* under Snapshots).
 
 use std::collections::BTreeMap;
 
@@ -46,7 +60,7 @@ impl SharedValues {
         Ok(true)
     }
 
-    /// Every value, by name, for the pages granted them (ADR-0102 decision 7).
+    /// Every value, by name, for the pages granted them.
     pub(crate) fn map(&self) -> &BTreeMap<String, Value> {
         &self.values
     }

@@ -2,8 +2,6 @@
 //! are created with mode `0600`; on Windows with a protected DACL for SYSTEM and the
 //! user (`jstream_platform_windows::create_private_file`), so neither inherits a shared
 //! or synced folder's ACL (#547).
-//!
-//! Docs: crates/jstream-core/README.md#design
 
 use std::fs::{File, OpenOptions};
 use std::io;

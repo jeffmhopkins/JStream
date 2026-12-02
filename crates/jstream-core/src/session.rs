@@ -1,4 +1,10 @@
 //! [`InProcessControl`]: one client session with an [`Engine`], in the same process.
+//!
+//! # Sessions
+//!
+//! **Session** (`session.rs`): `InProcessControl`, one client session. Its undo history
+//! ends with it, its open gestures expire, and the cameras it feeds detach (Device
+//! cameras). Its `send_binary` takes a device's camera frames, after `hello`.
 
 use crate::engine::{Engine, Executed};
 use crate::events;

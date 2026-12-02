@@ -1,5 +1,5 @@
 //! What the clients' views did with their preview pictures (`preview.report`, protocol
-//! 0.103, ADR-0132): the latest running totals each session reported per view, read
+//! 0.103): the latest running totals each session reported per view, read
 //! into each profile sample like the streams' totals, and a window's growth.
 
 use std::collections::BTreeMap;

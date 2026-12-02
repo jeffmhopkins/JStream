@@ -15,14 +15,14 @@
 //! default replaced by one in another format), and finds an application again when the
 //! process it recorded has exited (it restarted, under a new process ID).
 //!
-//! Each source's input runs its audio filter chain (ADR-0026): the thread keeps the
+//! Each source's input runs its audio filter chain: the thread keeps the
 //! input's filters in line with the chain on the same passes, updating a filter in place
 //! when only its settings changed. A filter the mixer refuses is bypassed, and new
 //! settings it refuses are tried again on the next pass; both are logged.
 //!
-//! The thread also runs the plugin hosts of the CLAP filters (ADR-0035) on the master
-//! chain, one per bus that feeds an output (ADR-0086: the master bus's, and one for each
-//! other bus an output tap reads), and on each output tap's chain (ADR-0080), which the
+//! The thread also runs the plugin hosts of the CLAP filters on the master
+//! chain, one per bus that feeds an output (the master bus's, and one for each
+//! other bus an output tap reads), and on each output tap's chain, which the
 //! engine's audio routing
 //! (`crate::audio`) keeps in line under the collection lock: the routing names those
 //! chains ([`Wanted::set_routed_chains`]), and the thread starts, supervises and stops
@@ -35,7 +35,7 @@
 //! until it is deleted or built again, and not while its audio is turned off.
 //!
 //! A `webcam` source with audio settings records its device's paired audio input (a
-//! webcam's microphone, a capture card's HDMI audio; ADR-0140), which the thread looks
+//! webcam's microphone, a capture card's HDMI audio), which the thread looks
 //! up on the backends' video devices when it opens the input
 //! ([`jstream_sources::webcam_device`]). A device the platform pairs with no input, or
 //! that isn't connected, leaves the source unavailable, tried again on every tick. A
@@ -46,8 +46,7 @@
 //!
 //! The program records only what the collection's sources name. The system's default
 //! microphone and desktop audio are sources like any other, which a new collection
-//! starts with and an older one without audio sources gains as it loads
-//! ([ADR-0276](../../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)),
+//! starts with and an older one without audio sources gains as it loads,
 //! so the Mixer shows and controls everything the program hears, and deleting them
 //! silences them.
 //!
@@ -62,6 +61,173 @@
 //! stream on a mixer input as it opens a device, unless the source's audio is off. A
 //! rebuilt source is a new input. Like a page's audio, its sound counts as no audio
 //! source for the rule above: a video doesn't stop the microphone being recorded.
+//!
+//! # Audio sources
+//!
+//! **Audio sources.** `audio_sources::AudioSources` holds, under the collection lock, the
+//! `jstream_sources::AudioTarget` of every audio-only source, and each running source's own
+//! audio, or none while the source's audio is off (: off, the engine doesn't open its
+//! stream); `sync` runs beside the live sources' and wakes the program stage's thread when
+//! that set changes. When the program stage starts, its `AudioInputs` opens one mixer input
+//! per audio source that is on through `MixerControl` (D1's live API). A source's input
+//! opens muted and is listed in `audio_sources::Routed`, where the audio routing finds it
+//! (see *Audio routing*) and sets it up as the collection says. Each source's input runs
+//! the source's audio filter chain: `sync` also records each source's enabled filters of a
+//! built-in or `clap/` kind, in order (`filters::chain_of`; a disabled filter or a pack
+//! kind is left out, so bypassed), and on every pass the thread brings the input's filters
+//! in line (`filters::Chain::apply`). The filters run before the fader and sends the
+//! routing sets, which leave them alone. When only settings changed, each changed filter is
+//! updated in place (`FilterControl::set`), so a gate's envelope or a delay line carries
+//! on; a new kind, a reorder, or a limiter's look-ahead (its latency) rebuilds the chain. A
+//! filter the mixer refuses to add is bypassed, and new settings it refuses (a full command
+//! queue) leave the filter on its old ones until the next pass tries again; each refusal is
+//! logged at `warn`, never an edit failure, and a reopened input gets its chain again.
+//!
+//! A CLAP filter gets a `ClapFilter` from the `ClapCatalog` the scan gave
+//! (`AudioSources::add_clap_plugins`): a `HostSupervisor` whose host runs on a block at the
+//! mixer's rate and block size (`InputControl::mixer_rate`, `mixer_block_frames`) and
+//! `DEFAULT_DEPTH`. Every pass ticks it. It is bypassed until its host is `Ready`, then the
+//! chain is rebuilt with the mixer's CLAP filter on the host's block
+//! (`insert_host_filter`). When the host crashes the mixer filter stays on the dead block
+//! and passes the dry signal itself, delayed by the same latency, so the input's latency
+//! doesn't change during the restart backoff; the restarted host's new block rebuilds the
+//! chain onto it, and a disabled filter is removed (bypassed, its latency gone). A chain
+//! rebuilt around it (a filter added, removed or moved) puts a new mixer filter on the same
+//! block, so the host keeps running; no new filter goes on a block until its old one's
+//! removal is queued. Its settings go to the plugin as parameter changes on the block's
+//! ring, never through a rebuild: each setting whose ID is a CLAP parameter id with a
+//! finite number, when it differs from what the host was sent, all of them when a new host
+//! is ready. A CLAP filter with no plugin for its kind (no scan yet, or the plugin is gone)
+//! is logged once and bypassed; one removed from the chain, or on a closed input, stops its
+//! host. The same thread runs the hosts of the master stage's and the running output taps'
+//! CLAP filters (`filters::ClapHosts`), the master stage's once more for each bus other
+//! than the master that a running tap reads, which the routing names with
+//! `Wanted::set_routed_chains`: started, ticked, sent their settings and stopped as a
+//! source's are, at the mixer's rate and block size, and each ready host's block listed in
+//! `Routed` (`Wanted::routed_blocks`) for the routing (see *Audio routing*). A change to
+//! that list marks the routing stale, as a new input does, so the next `meters.tick` syncs
+//! it. They stop when the program stage closes. Host crashes, a disabled filter, host
+//! errors (as `plugin_text`) and a degraded or recovered host are logged at `warn` like
+//! refusals. Each input is opened by asking the platform for the format the device delivers
+//! (`AudioIo::input_format`), adding the mixer input in that format, and opening the stream
+//! with the input's producer as its handler; a stream that opens in another format is
+//! closed and tried again. An `audio_input` with no device records the default input
+//! (`AudioInputTarget::DefaultInput`), which the platform follows when the default changes,
+//! and one with a device records that device (`AudioInputTarget::Input`); `desktop_audio`
+//! with no device records the default output's loopback (`DefaultOutputLoopback`), followed
+//! the same way, and one with a device records that output device's loopback
+//! (`OutputLoopback`); `app_audio` records process loopback of the running process whose
+//! executable has the source's `exe` name, ignoring case (of several, one whose parent is
+//! not one of them, lowest ID first).
+//!
+//! The program stage's `jstream-audio-sources` thread follows the collection: when it
+//! changes, and every 500 ms, it closes the inputs no longer wanted or wanted differently,
+//! reopens one whose stream failed (`InputStats::failed`: a device unplugged, or a followed
+//! default replaced by one in another format) or whose application's process has exited (so
+//! a restarted application is found again under its new ID), and opens every input that
+//! isn't recording. A source that can't be recorded (a missing device, an application that
+//! isn't running, a refused format) is unavailable: logged at `warn` once per reason,
+//! retried on every pass, and the program runs without it; it never fails `output.start`.
+//! Closing an input stops its stream first, then removes the input (`InputControl::remove`;
+//! the mixer frees the ring on its collector thread, and a removal its full command queue
+//! refuses is retried on the next pass). Each recording input registers an
+//! `AudioInputDrops` source while it records, so its drops are latched when it closes.
+//! Opening a device never runs under the collection lock; the thread takes only its own
+//! lock, the wanted set's and the drop ledger's. When the program stage stops it joins the
+//! thread and closes every input after the mixer thread has stopped.
+//!
+//! **Bus monitors.** The same thread plays each bus's monitor. Each routing sync hands it
+//! the monitors to play (`Wanted::set_monitors`): each bus with a monitor that the mixer
+//! holds, with its mixer bus, and none once the routing's mixer goes, since the next
+//! program's mixer has buses of its own. On each pass it closes the monitors no longer
+//! wanted or wanted differently (another device, tap or mixer bus), reopens one whose
+//! stream failed (`MonitorStats::failed`), and opens every one that isn't playing. Opening
+//! one starts the device's stream (`AudioIo::open_output`; an empty `device` is the default
+//! output) on a `jstream_audio::MonitorSocket`, which plays silence, builds the monitor for
+//! the format the stream reports (`MixerControl::add_monitor`), plugs its player into the
+//! socket, and sends its feed to the mixer thread as a `MonitorRoute` over a channel that
+//! holds one per bus. A monitor that can't play (a device that isn't there, a format the
+//! player refuses) is unavailable, as an input is: logged at `warn` once per reason,
+//! retried on every pass, and never a failure of `output.start`. Closing one sets the
+//! route's `closed` flag and stops its stream. After each block the mixer thread hands the
+//! routes whose flag is set to the collector, takes the new ones while it has room (it
+//! keeps room for two per bus, so taking one never allocates), and pushes
+//! `Mixer::monitor_block` of each route's mixer bus and tap into its feed, at the block's
+//! engine frame. When it stops it hands every route to the collector.
+//!
+//! A running source with audio of its own (a `browser` page's, from `LiveSources::audio`)
+//! is wanted too, as `Recorded::Own`: `sync` takes those beside the graph, and also runs
+//! whenever a build installs, so a page's audio is recorded once its source is built. Its
+//! input is added in the format the source reports and fed by `SourceAudio::open`, and is
+//! replaced when the source is built again (compared by identity) and closed when it is
+//! deleted or its audio is turned off. Like an audio source's, it opens muted and is listed
+//! for the routing. A failed stream is reopened like a device's. Such audio doesn't count
+//! as an audio source for the defaults below.
+//!
+//! A `webcam` source with audio settings is wanted as `Recorded::Paired`, naming its
+//! `device` (`jstream_sources::webcam_device`; empty is the first device listed). The
+//! thread resolves it when it opens the input, not under the collection lock: it lists the
+//! backends' `VideoDevices` once per pass, and only while such an input isn't recording or
+//! its stream failed, finds the device, and records its paired input
+//! (`VideoDeviceInfo::audio`) as `AudioInputTarget::Input`, opened, routed and reopened as
+//! an `audio_input`'s. A device that isn't connected, or that the platform pairs with no
+//! input (a capture card without audio, a camera built into the computer), is unavailable
+//! with that reason and tried again on the next pass. A webcam source with no audio
+//! settings records nothing. Like a page's audio, a webcam's doesn't count as an audio
+//! source for the defaults below.
+//!
+//! A webcam's paired input opens only while the source has at least one send, whatever its
+//! visibility or `follow`. A webcam can have its audio on and no send, for example once its
+//! last send is removed; without the rule its microphone would record whenever the program
+//! stage runs, heard by no bus. (A webcam saved before webcams had audio loads with its
+//! audio off; see `jstream-graph`'s persistence.) A new webcam gets its master send and
+//! records at once; removing its last send closes the input, and a send opens it again. The
+//! trade-off: a webcam with no send records nothing, so its channel meter reads silence.
+//!
+//! The program records only what the collection's sources name: a new collection starts
+//! with a **Microphone** (`audio_input`) and a **Desktop audio** (`desktop_audio`) source,
+//! each following its default device, and a collection file from before version 25 with no
+//! audio-only source gains the two as it loads, so it sounds as it did. Deleting them
+//! silences them. Whether a source is recording or unavailable is not reported to clients
+//! yet: that needs a protocol field (D5's lane).
+//!
+//! A live source's sound is one more input of the same set, keyed by its source ID and,
+//! like an audio source's, opened muted and listed in `Routed`, so the routing gives it its
+//! fader and sends (a `media` source gets its master send at creation, as every source with
+//! a channel does) and its activity gain. Whatever that gain, the feeder hands sound on
+//! only while the program's own plan reaches the source (`end_plan`): a `when_shown` file
+//! inside a nested scene that follows `always` gets a gain of 1 off program, but is fed
+//! nothing there, so it is silent. It isn't opened while the source's audio is off (`sync`
+//! also notes which sources' audio is off). The thread opens it by adding a mixer input in
+//! the sound's format and opening the source's own stream on its producer
+//! (`MediaAudio::open`, stamped on the program stage's media clock from the source's time
+//! zero), and closes it like any other. A rebuilt source, or one whose time zero moved, is
+//! a new input. It doesn't count as an audio source for the defaults: a collection whose
+//! only sound is a video still records the microphone and desktop audio.
+//!
+//! `snapshot::plan_program` (the engine's plan of the program mix) asks what each source an
+//! item it reaches places shows: the stored frame if `set_source_frame` gave one, else, for
+//! a live `display` or `window` source, what the pipeline captures for it
+//! (`Source::capture`), else the live source's frame at the current time, counted from its
+//! time zero: when it was built, or the time zero its build kept (*Live sources*). A live
+//! frame is shared with the source (an `Arc` of its `VideoFrame`, not a copy) and gets a
+//! new version only when the source hands out a different one, so a still image is uploaded
+//! once. The plan also returns the earliest time one of its frames changes
+//! (`Source::next_change`), and the thread re-plans then, so a source that changes with
+//! time and has no painter advances on the clock and a still one is never re-planned. That
+//! time is rounded to the frame grid at the collection's base rate
+//! (`LiveSources::wake_at`): the thread re-plans a quarter period before the first program
+//! tick at least that long after the change, so every change due before a tick shares one
+//! plan, finished by the tick, and animations out of phase with each other plan once a
+//! frame at most, not once each. A change due in that last quarter is shown a tick later. A
+//! source with a `jstream_sources::Painter` (the `waveform` and `spectrum` kinds, which
+//! draw a whole frame and, for the spectrum, an FFT each 1/30 s, `chat_message`, which
+//! redraws when another message is featured, and `timer`, which redraws when the value it
+//! shows changes, and, drawing nothing, an animated `image`, a `media` file with video and
+//! a `browser` page that paints on the CPU, which hand out the frame due or painted last)
+//! is painted by that thread, holding no engine lock, so under the collection lock the plan
+//! only takes the frame painted last; `install`, `sync` and a clock swap hand the thread
+//! the running painters and their time zeros. A painter's frames go through a
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -110,7 +276,7 @@ pub(crate) struct Wanted {
     /// The audio sources' open inputs, for the routing.
     routed: Routed,
     /// The JTunnel receiver `network_audio` sources record from, while the host has it
-    /// on (ADR-0123).
+    /// on.
     jtunnel: Mutex<Option<Arc<crate::jtunnel::Receiver>>>,
 }
 
@@ -175,7 +341,7 @@ impl Wanted {
 
 /// The audio chains the routing runs that may hold CLAP filters: the master chain and
 /// each output tap's, by output, and the buses other than the master that feed an output,
-/// each of which runs the master chain's CLAP filters on hosts of its own (ADR-0086).
+/// each of which runs the master chain's CLAP filters on hosts of its own.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct RoutedChains {
     pub(crate) master: Vec<Chained>,
@@ -256,7 +422,7 @@ impl Routed {
 /// running source with audio of its own.
 type Targets = BTreeMap<SourceId, Target>;
 
-/// What the program records for one source, and whether its audio is on (ADR-0028: off,
+/// What the program records for one source, and whether its audio is on (off,
 /// the engine doesn't open its stream).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Target {
@@ -411,7 +577,7 @@ impl AudioSources {
         }
     }
 
-    /// Has the program stage's thread run CLAP filters with `hosts` (ADR-0035), adding
+    /// Has the program stage's thread run CLAP filters with `hosts`, adding
     /// `plugins` (each kind's plugin file and CLAP id) to those earlier scans found,
     /// and wakes it, so a CLAP filter waiting for its kind starts.
     pub(crate) fn add_clap_plugins(
@@ -641,7 +807,7 @@ struct Open {
     /// The hosts of each output tap's CLAP filters, by output.
     output_hosts: BTreeMap<OutputId, ClapHosts>,
     /// The hosts of the master chain's CLAP filters on each other bus that feeds an
-    /// output, by bus (ADR-0086).
+    /// output, by bus.
     bus_hosts: BTreeMap<BusId, ClapHosts>,
 }
 
@@ -986,7 +1152,7 @@ impl Open {
             }
             self.inputs.insert(key, input);
         }
-        // Chains run once every input is open, so a compressor's key (ADR-0028) finds
+        // Chains run once every input is open, so a compressor's key finds
         // the input of a source that sorts after its own.
         let playing: BTreeMap<SourceId, InputId> = self
             .inputs
@@ -1056,7 +1222,7 @@ impl Open {
         }
     }
 
-    /// Runs the hosts of the routed chains' CLAP filters (ADR-0035): starts those
+    /// Runs the hosts of the routed chains' CLAP filters: starts those
     /// wanted, stops the rest, ticks them and sends them their settings, then lists
     /// each ready host's block for the routing.
     fn reconcile_routed(&mut self, wants: &Wants, now: Instant, notes: &mut Vec<Note>) {
@@ -1289,7 +1455,7 @@ impl Open {
         })
     }
 
-    /// Opens a network sender's stream (ADR-0122 §6): a mixer input in the format its
+    /// Opens a network sender's stream: a mixer input in the format its
     /// stream arrives in, fed by the JTunnel receiver's thread, opened muted and listed
     /// for the routing as a device's is. Unavailable while the receiver is off, the
     /// sender isn't accepted, or nothing has arrived from it yet.

@@ -1,4 +1,4 @@
-//! The media clock a client holds and steps to render frame by frame (ADR-0172):
+//! The media clock a client holds and steps to render frame by frame:
 //! `clock.hold`, `clock.step` and `clock.release` through `InProcessControl`.
 
 use super::{block_on, code, connected, output_call};
@@ -104,7 +104,7 @@ fn outputs_and_a_held_clock_exclude_each_other() {
 }
 
 /// Released ahead of real time, the clock still stands still until real time catches
-/// up, so an output waits for that too (ADR-0172 decision 4).
+/// up, so an output waits for that too.
 #[test]
 fn an_output_waits_for_a_released_clock_to_catch_up() {
     let (engine, clock) = clocked();

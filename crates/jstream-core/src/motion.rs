@@ -1,4 +1,4 @@
-//! Motion modifiers as a shot draws them (ADR-0099 decision 3).
+//! Motion modifiers as a shot draws them.
 //!
 //! Planning copies each drawn item's effective modifiers (its own, or a keyframe
 //! scene's override) into the shot as `jstream-anim`'s model. The render thread
@@ -28,7 +28,7 @@
 //! rotation, tilt, turn and depth of a geometry, position, scale and rotation of a legacy
 //! placement, crop rounded and never below 0, opacity kept within 0 and `MAX_OPACITY`, so a gain above 1 (#1101) stays one; a 3D model's drawn layer,
 //! already placed in its pixels, stays put). An item whose effects run over the canvas
-//! (ADR-0106) moves inside its canvas-sized layer, which stays over the canvas, also in
+//! moves inside its canvas-sized layer, which stays over the canvas, also in
 //! a transition, where that layer takes only the motion's opacity. The item's
 //! stored values never change. A shot with motion anywhere (`Shot::moves`) changes with
 //! time (`Shot::changes_with_time`), as a running transition does, so a preview stream
@@ -52,10 +52,8 @@
 //! A legacy placement's signed scale keeps its flip,
 //! and a moved box past what `item.set_geometry` takes (`MAX_DRAWN_PX`), or a moved
 //! legacy transform past `ItemTransform::check_drawable`'s bounds, stays unmoved (#1130).
-//! `item.set_transform` stores a transform past those bounds (ADR-0022), and motion
+//! `item.set_transform` stores a transform past those bounds, and motion
 //! moves one only where every moved value is back within them (a shrinking modifier).
-//!
-//! Docs: docs/adr/0099-native-motion-modifiers-and-timelines.md
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -168,7 +166,7 @@ impl Fired {
 
 /// What `motion` adds to an item at `at`, which was first shown at `shown`, if it is,
 /// and whose `triggered` modifiers were fired as `fires` says. `heard` gives an audio
-/// modifier's level for the tick, by modifier ID (ADR-0100, [`crate::reactive`]); one it
+/// modifier's level for the tick, by modifier ID ([`crate::reactive`]); one it
 /// has none for reads as silence. Allocates nothing.
 #[cfg(test)]
 pub(crate) fn offsets(
@@ -182,7 +180,7 @@ pub(crate) fn offsets(
 }
 
 /// As [`offsets`], each modifier's value multiplied by `amount` of its ID: what its
-/// `amount` channel sets (ADR-0183 decision 7). Allocates nothing.
+/// `amount` channel sets. Allocates nothing.
 pub(crate) fn offsets_scaled(
     motion: &[Modifier],
     at: MediaTime,
@@ -260,7 +258,7 @@ pub(crate) fn apply(
                 transform
             })
         }
-        // A model's drawn layer (ADR-0107) is already placed in its pixels, drawn flat
+        // A model's drawn layer is already placed in its pixels, drawn flat
         // from the canvas's top-left; its geometry only sorts it, so motion leaves it.
         layer @ Placement::Layer(_) => layer,
     };
@@ -335,7 +333,7 @@ impl TrackMotion {
 
     /// [`Self::offsets`] with only the sides `on` names (leaving, arriving) moving it: a
     /// side that is off adds nothing, as a 3D group's child whose own modifiers moved it
-    /// in its group's space before it was placed (ADR-0164 §4).
+    /// in its group's space before it was placed.
     pub(crate) fn offsets_on(
         &self,
         track: &Track,
@@ -371,7 +369,7 @@ impl TrackMotion {
 
 /// Whether a moved legacy transform is within the bounds that any source draws: every
 /// value finite and within `ItemTransform::check_drawable`'s bounds. No edit checks
-/// them (ADR-0022); motion keeps within them.
+/// them; motion keeps within them.
 fn legacy_drawable(t: jstream_render::LegacyTransform) -> bool {
     let finite = |v: f32| Finite32::new(v);
     let (Some(x), Some(y), Some(sx), Some(sy), Some(rotation_deg)) = (
@@ -591,7 +589,7 @@ mod tests {
         );
     }
 
-    /// ADR-0178: width and height stretch one side alone, after scale, and a mirrored
+    /// Width and height stretch one side alone, after scale, and a mirrored
     /// legacy item keeps its flip.
     #[test]
     fn width_and_height_stretch_one_side() {

@@ -1,4 +1,4 @@
-//! 3D groups (ADR-0164, docs/adr/0164-3d-groups-share-their-scenes-space.md): a group
+//! 3D groups: a group
 //! that shares its 3D scene's space has no layer, and each of its children is planned
 //! into the scene's own pass with the chain of group items it is placed through. As each
 //! frame is drawn, every link of the chain is resolved the way any item is (its live
@@ -32,9 +32,9 @@ pub(super) struct GroupLink {
     pub(super) through: Option<Through>,
     /// Its placement as planned: a geometry, since a legacy group draws flat.
     pub(super) placement: Placement,
-    /// Its opacity, which multiplies its children's (ADR-0164 §3).
+    /// Its opacity, which multiplies its children's.
     pub(super) opacity: f32,
-    /// Its motion modifiers (ADR-0099), which move every child.
+    /// Its motion modifiers, which move every child.
     pub(super) motion: TrackMotion,
 }
 
@@ -43,8 +43,8 @@ pub(super) struct GroupLink {
 pub(super) type Groups = Option<Arc<[GroupLink]>>;
 
 impl GroupLink {
-    /// The link for `item` when it places a group that shares its 3D scene's space
-    /// (ADR-0164 §1): a `scene` source whose scene has the `group` role and
+    /// The link for `item` when it places a group that shares its 3D scene's space:
+    /// a `scene` source whose scene has the `group` role and
     /// `share_space` on, placed by a geometry. `None` for anything else, which draws as
     /// it does today.
     pub(super) fn of(
@@ -160,7 +160,7 @@ pub(super) fn place_at(
 
 /// A 3D group's child with a legacy transform as the box that transform draws for an
 /// image of `extent` with `crop`, so it is placed through its groups as any child is
-/// (ADR-0164 §1 and §2: every child is placed in the scene's space, its geometry in its
+/// (every child is placed in the scene's space, its geometry in its
 /// group's canvas pixels). A transition's ends take the same box (`endpoint_geometry`).
 /// Anything else, and a child of no group, is as it is.
 pub(super) fn legacy_box(
@@ -219,7 +219,7 @@ pub(super) fn place_placement(
 }
 
 /// `camera`, whose numbers are in the space of the group `anchor` places it through,
-/// placed in the scene's space at `at` (ADR-0164 §5). A camera that can't be placed is
+/// placed in the scene's space at `at`. A camera that can't be placed is
 /// drawn by its own numbers, as an anchor that names no 3D group is.
 pub(super) fn place_camera_at(
     anchor: &[GroupLink],
@@ -233,7 +233,7 @@ pub(super) fn place_camera_at(
         .unwrap_or(camera)
 }
 
-/// One end of a transition's track for a 3D group's child (ADR-0164 §4): where the child
+/// One end of a transition's track for a 3D group's child: where the child
 /// is in its group's space as planned, and the group items it is placed through.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GroupEnd {
@@ -277,8 +277,8 @@ impl TrackGroups {
     }
 }
 
-/// `track` with each end that is a 3D group's child placed as the child is now (ADR-0164
-/// §4): its own motion modifiers (from `moved`) in its group's space, then the group items'
+/// `track` with each end that is a 3D group's child placed as the child is now:
+/// its own motion modifiers (from `moved`) in its group's space, then the group items'
 /// live values and motion, as the scene's pass places it. A transition then moves the
 /// child between where it is placed on each side at each frame, so a swaying rig sways
 /// on while it runs. `None` when an end's groups can't be placed, so the track draws
@@ -337,7 +337,7 @@ pub(super) fn place_camera_committed(
         .unwrap_or(camera)
 }
 
-/// The link a scene's camera rides with (ADR-0164 §5): its family's anchor, when that
+/// The link a scene's camera rides with: its family's anchor, when that
 /// names an item `scene` shows (at its effective values, for a keyframe scene) that
 /// places a group sharing its space. `None` otherwise, and the camera is in the scene's
 /// own space; and `None` while the family has a follow camera, which frames its item in
@@ -355,7 +355,7 @@ pub(super) fn anchor_of(state: &State, scene: &jstream_graph::Scene) -> Groups {
 }
 
 /// The camera scene `scene_id` draws through as committed, placed through its anchor's
-/// group as planned (ADR-0164 §5): where a transition starting from it starts.
+/// group as planned: where a transition starting from it starts.
 pub(crate) fn placed_camera(
     state: &State,
     scene_id: &jstream_protocol::SceneId,

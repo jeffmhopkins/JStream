@@ -1,4 +1,4 @@
-//! Transitions on the control thread (ADR-0029): which preset a switch uses, and the
+//! Transitions on the control thread: which preset a switch uses, and the
 //! plan the render thread samples.
 //!
 //! [`resolve`] picks a switch's preset: the one the switch names, else the new scene's
@@ -10,14 +10,31 @@
 //! [`Track`] per item in drawing order: everything leaving first, then the new scene
 //! bottom to top. `move` pairs items placing the same source, the k-th placement with the
 //! k-th in stacking order, unless either one's glide is `never`; `fade` pairs nothing.
-//! Between two members of one family (a scene and its keyframe scenes, ADR-0049 §3),
+//! Between two members of one family (a scene and its keyframe scenes),
 //! `move` pairs by item instead: each item with itself on the other side.
 //! Everything else appears or disappears with its effect. The render thread only samples
 //! the tracks (R-RT-002).
 //!
 //! A group that moves as one item between two members of a family carries its
 //! children's own tracks ([`Inside`]), planned the same way inside the group's layer
-//! with the group item's progress (ADR-0049 §3).
+//! with the group item's progress.
+//!
+//! # Overview
+//!
+//! **Transitions** (`transition.rs`): which preset a switch runs (`resolve`), and the plan
+//! that pairs what is on screen with the new scene's items, one `jstream-render` `Track`
+//! per item (`plan`), and for a group that moves as one item within a family its children's
+//! tracks inside its layer (`Inside`). A 3D group's children are tracks of their own, each
+//! end placed through its groups as they are each frame (`Visual::groups`, paired as
+//! `Visual::motion` is), and an end's camera is placed through its anchor (`camera_of`);
+//! `check_via` checks a switch's path through keyframes, and `Run::orbit` is a `move`
+//! preset's `camera_path` of `orbit`. `ShowFade` is a show scene item's own appear or
+//! disappear, sampled over its pose as an unpaired track is (`ShowFade::sample`), and also
+//! an item that only appears or goes in a Move that draws a 3D scene as it is. Within a
+//! family, an item whose effects cover the canvas (`Visual::covers_canvas`) goes and comes
+//! back as two halves that swap at once rather than crossfade.
+//!
+//! ## Contents: the pipeline, outputs and stats
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -46,7 +63,7 @@ pub(crate) struct Run {
     /// For a `stinger`, what it plays over the switch; `None` for every other kind.
     pub(crate) stinger: Option<Stinger>,
     /// Whether a Move circles a 3D scene's camera around its target: the `move` kind's
-    /// `camera_path` of `orbit` (ADR-0166 decision 3).
+    /// `camera_path` of `orbit`.
     pub(crate) orbit: bool,
 }
 
@@ -60,7 +77,7 @@ pub(crate) struct Stinger {
     pub(crate) cut_ms: u32,
 }
 
-/// The preset a switch from `from` to `to` uses (ADR-0029 §2), and what it runs: `None`
+/// The preset a switch from `from` to `to` uses, and what it runs: `None`
 /// for a cut. Fails with `not_found` when `named` is not a preset.
 pub(crate) fn resolve(
     graph: &Graph,
@@ -91,7 +108,7 @@ pub(crate) fn resolve(
     // `cut`, and any kind this engine can't run (a pack that isn't installed), cut.
     let pairs = match preset.kind() {
         // A Move between a 3D scene and a 2D one moves too: the 2D side is seen through
-        // the framing camera (ADR-0128). The planner fades it only when that side's items
+        // the framing camera. The planner fades it only when that side's items
         // can't be drawn the same through it.
         MOVE => true,
         FADE | STINGER => false,
@@ -150,43 +167,42 @@ pub(crate) struct Visual {
     pub(crate) size: Option<[u32; 2]>,
     pub(crate) settings: ItemTransition,
     /// Whether its effects run over the canvas, as a model's layer does, so it can't
-    /// glide (ADR-0106). Within a family it swaps to its other side at once rather than
+    /// glide. Within a family it swaps to its other side at once rather than
     /// crossfading with it: two copies of one opaque layer, each part faded, show
     /// through.
     pub(crate) covers_canvas: bool,
-    /// Its effects' kinds and settings in order (ADR-0065), empty without: two items
+    /// Its effects' kinds and settings in order, empty without: two items
     /// pair only when theirs are the same kinds in the same order, with settings a Move
     /// can blend ([`effects_pair`]).
     pub(crate) effects: Vec<(String, Settings)>,
     /// Once a Move pairs it with an item whose effects' settings differ, the settings it
-    /// blends them from, one per effect in order (ADR-0127); `None` for everything else.
+    /// blends them from, one per effect in order; `None` for everything else.
     pub(crate) blend_from: Option<Arc<[Settings]>>,
     /// For a group that moves as one item within a family, its children's tracks
-    /// inside its layer (ADR-0049 §3); `None` for everything else.
+    /// inside its layer; `None` for everything else.
     pub(crate) inside: Option<Arc<Inside>>,
     /// The camera it is seen through: a planned scene's item takes its transition's,
     /// and what a switch takes from the screen keeps the one it was seen through.
     pub(crate) seen: Seen,
-    /// Its motion modifiers (ADR-0099): its own on both sides, and once a Move pairs it
+    /// Its motion modifiers: its own on both sides, and once a Move pairs it
     /// with an item it leaves, that item's on the leaving side.
     pub(crate) motion: TrackMotion,
     /// For a 3D group's child, where it is in its group's space and the group items it
-    /// is placed through (ADR-0164 §4), paired as `motion` is: the transition places it
+    /// is placed through, paired as `motion` is: the transition places it
     /// through them each frame. Empty for an item of the scene itself.
     pub(crate) groups: TrackGroups,
 }
 
 impl Visual {
     /// Whether it is a whole scene's picture over the canvas, as a transition draws a
-    /// scene with a video chain (ADR-0065 §6): it places no item, and its scene's own
-    /// camera already drew it, so it is drawn flat, through no camera (ADR-0180
-    /// decision 2).
+    /// scene with a video chain: it places no item, and its scene's own
+    /// camera already drew it, so it is drawn flat, through no camera.
     pub(crate) fn is_whole_scene(&self) -> bool {
         self.item_id.as_str().is_empty() && matches!(self.image, SourceRef::Scene(_))
     }
 }
 
-/// The camera a [`Visual`] is seen through (ADR-0094 decision 7).
+/// The camera a [`Visual`] is seen through.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum Seen {
     /// The camera its transition gives its track.
@@ -219,8 +235,8 @@ pub(crate) fn shared_camera(visuals: &[Visual]) -> Result<Option<SceneCamera>, (
     }
 }
 
-/// A group's children as a Move within a family draws them inside the group's layer
-/// (ADR-0049 §3): their tracks, which follow the group item's progress, or, once a
+/// A group's children as a Move within a family draws them inside the group's layer:
+/// their tracks, which follow the group item's progress, or, once a
 /// switch retargets the Move, what of them was on screen then, held still.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inside {
@@ -249,21 +265,20 @@ pub(crate) struct Running {
     /// When it started, on the media clock.
     pub(crate) start: MediaTime,
     pub(crate) run: Run,
-    /// Whether it switches between members of one family, so `move` pairs by item
-    /// (ADR-0049 §3).
+    /// Whether it switches between members of one family, so `move` pairs by item.
     pub(crate) by_item: bool,
-    /// The camera it moves from (ADR-0094 decision 7): the scene it leaves's, or the one
+    /// The camera it moves from: the scene it leaves's, or the one
     /// on screen when it cut a transition short. `None` from a 2D scene.
     pub(crate) from_camera: Option<SceneCamera>,
-    /// The members of its family a Move passes through on its way, in order
-    /// (ADR-0166 decision 2); empty for a straight one.
+    /// The members of its family a Move passes through on its way, in order;
+    /// empty for a straight one.
     pub(crate) via: Vec<SceneId>,
     /// Whether it shows or hides an item of the program scene where it is, from that
-    /// scene as it was drawn (ADR-0237): its other items are where the scene places
+    /// scene as it was drawn: its other items are where the scene places
     /// them, though their live values may have moved since it started.
     pub(crate) in_place: bool,
     /// The fades of the in-place Move it cut short that were still running as it
-    /// started, by item (ADR-0237 decision 2): each goes on from where it was.
+    /// started, by item: each goes on from where it was.
     pub(crate) carried: crate::snapshot::ShowFades,
 }
 
@@ -274,7 +289,7 @@ impl Running {
     }
 }
 
-/// Checks a switch's `via` (ADR-0166 decision 2): at most [`MAX_VIA`] scenes, each in
+/// Checks a switch's `via`: at most [`MAX_VIA`] scenes, each in
 /// the collection (`not_found`) and a member of `to`'s family other than `to`, none the
 /// same as the one before it (`invalid_argument` on `via.<index>`).
 ///
@@ -321,8 +336,8 @@ pub(crate) fn check_via(
     Ok(())
 }
 
-/// The camera scene `id` draws through (ADR-0094): its own, or a keyframe scene's
-/// parent's, placed through the group its family's camera rides with (ADR-0164 §5).
+/// The camera scene `id` draws through: its own, or a keyframe scene's
+/// parent's, placed through the group its family's camera rides with.
 /// `None` for a 2D scene or a scene that doesn't exist.
 pub(crate) fn camera_of(graph: &Graph, id: &SceneId) -> Option<SceneCamera> {
     crate::snapshot::placed_camera(graph.state(), id)
@@ -330,7 +345,7 @@ pub(crate) fn camera_of(graph: &Graph, id: &SceneId) -> Option<SceneCamera> {
 
 /// An item of the internal show scene appearing or going on its own, over program and
 /// apart from any transition program runs: `item.show`, `item.hide` and `item.toggle`
-/// (ADR-0101) on an overlay, or the show runner's fade. Kept in the studio state by
+/// on an overlay, or the show runner's fade. Kept in the studio state by
 /// item until it ends; the render thread samples it on the item's layer, over the
 /// item's own pose ([`ShowFade::sample`]), so the item's live values and motion hold.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -345,8 +360,7 @@ pub(crate) struct ShowFade {
 
 impl ShowFade {
     /// The item's own effect for showing (`visible`) or hiding it, from its
-    /// `transition` settings, as [`plan`] would run it in `run` (the default preset's,
-    /// [ADR-0101](../../../docs/adr/0101-item-show-hide-actions.md) decision 4); with
+    /// `transition` settings, as [`plan`] would run it in `run` (the default preset's); with
     /// `fade_ms`, a plain fade of that length instead, with no delay (0 cuts). `None`
     /// when it would show or go at once.
     pub(crate) fn of(
@@ -508,7 +522,7 @@ impl Planned {
                     at,
                     seen: seen(visual, track),
                     // Taken from the screen mid-blend, it looks as it does then, which
-                    // a Move from here blends on from (ADR-0127).
+                    // a Move from here blends on from.
                     effects: blended_look(visual, track, elapsed_ms)
                         .unwrap_or_else(|| visual.effects.clone()),
                     blend_from: None,
@@ -554,7 +568,7 @@ impl Planned {
     }
 }
 
-/// Whether two items' effects let a Move pair them (ADR-0081, as ADR-0127 amends it):
+/// Whether two items' effects let a Move pair them (as ADR-0127 amends it):
 /// the same kinds in the same order, with settings that are the same or that a Move can
 /// blend ([`jstream_render::transition::settings_blend`]).
 pub(crate) fn effects_pair(from: &[(String, Settings)], to: &[(String, Settings)]) -> bool {
@@ -565,7 +579,7 @@ pub(crate) fn effects_pair(from: &[(String, Settings)], to: &[(String, Settings)
 }
 
 /// The look of `visual` as `track` draws it `elapsed_ms` in, while it blends its effects'
-/// settings (ADR-0127); `None` when it doesn't blend them.
+/// settings; `None` when it doesn't blend them.
 fn blended_look(
     visual: &Visual,
     track: &Track,
@@ -594,7 +608,7 @@ fn blended_look(
 }
 
 /// The settings each effect of `visual` draws with `elapsed_ms` into `track`, while it
-/// blends them (ADR-0127): `None` when it doesn't.
+/// blends them: `None` when it doesn't.
 #[cfg(test)]
 pub(crate) fn blended_settings(
     visual: &Visual,
@@ -625,7 +639,7 @@ pub(crate) fn effect(effect: TransitionEffect, unmatched: TransitionEffect) -> E
 /// partner, in the tracks' order, `Some` for a pair.
 ///
 /// `into` is the keyframe scene's overrides when the switch moves into one: an item it
-/// times (ADR-0129) takes the keyframe's delay and easing in place of its own, and the
+/// times takes the keyframe's delay and easing in place of its own, and the
 /// keyframe's duration in place of the preset's, on either side.
 pub(crate) fn plan(
     from: &[Visual],
@@ -684,7 +698,7 @@ pub(crate) fn plan(
         let track = match partner {
             Some(j) => {
                 used[j] = true;
-                // Effects whose settings differ blend from the leaving side's (ADR-0127).
+                // Effects whose settings differ blend from the leaving side's.
                 if from[j].effects != item.effects {
                     blend_from = Some(
                         from[j]
@@ -694,8 +708,8 @@ pub(crate) fn plan(
                             .collect(),
                     );
                 }
-                // Both sides' modifiers, blended as it moves (ADR-0099), and both
-                // sides' groups (ADR-0164 §4).
+                // Both sides' modifiers, blended as it moves, and both
+                // sides' groups.
                 arriving_motion = Some((
                     TrackMotion {
                         from: from[j].motion.to.clone(),
@@ -757,7 +771,7 @@ pub(crate) fn plan(
 }
 
 /// Within a family, an item whose effects cover the canvas goes and comes back rather
-/// than gliding (ADR-0106): each of its halves in `tracks` swaps at once, at the start,
+/// than gliding: each of its halves in `tracks` swaps at once, at the start,
 /// rather than crossfading with the other. Two copies of one opaque layer, the one
 /// fading out under the one fading in, would show what is behind them half-way.
 fn swap_what_covers_the_canvas(tracks: &mut [(Visual, Track)]) {
@@ -857,7 +871,7 @@ pub(crate) fn through(
 }
 
 /// `track` following `timing` instead of its own: a group's child moves with the group
-/// item's progress (ADR-0049 §3).
+/// item's progress.
 pub(crate) fn with_timing(track: Track, timing: Timing) -> Track {
     match track {
         Track::Pair {
@@ -905,7 +919,7 @@ mod tests {
     use jstream_render::transition::{Effect, Endpoint, Track};
 
     /// A Move between a 3D scene and a 2D one moves, as between two 3D scenes or two 2D
-    /// ones: the planner sees the 2D side through the framing camera (ADR-0128).
+    /// ones: the planner sees the 2D side through the framing camera.
     #[test]
     fn a_move_between_3d_and_2d_moves() {
         use jstream_graph::Graph;
@@ -1027,8 +1041,8 @@ mod tests {
     }
 
     /// Two placements of a source pair only when their effects are the same filters in
-    /// order (ADR-0065 §6, ADR-0081); settings that differ blend from the leaving side's
-    /// (ADR-0127). A different list, or a reference that differs, takes each one's
+    /// order; settings that differ blend from the leaving side's.
+    /// A different list, or a reference that differs, takes each one's
     /// unmatched effect.
     #[test]
     fn items_pair_when_their_effects_are_the_same_kinds_and_blend_their_settings() {

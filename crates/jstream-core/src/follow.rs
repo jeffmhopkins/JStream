@@ -1,10 +1,8 @@
-//! A scene camera's motion and its follow camera (ADR-0113,
-//! docs/adr/0113-camera-motion-and-follow-pointer.md).
+//! A scene camera's motion and its follow camera.
 //!
 //! Camera motion ([`CameraMotion`]) is a pure function of time and of the shot's MIDI and
 //! data levels, as an item's is: each modifier's value is added to one camera property as
-//! the camera is drawn, and `pan` and `tilt` then turn the view about the camera
-//! (ADR-0176).
+//! the camera is drawn, and `pan` and `tilt` then turn the view about the camera.
 //!
 //! A follow camera ([`Follow`]) is not: it glides after the pointer over a capture item
 //! through springs it carries from frame to frame, so the render thread keeps one per
@@ -21,7 +19,7 @@
 //! 7. if the pointer would still be past the safe margin, the look point slides toward it
 //!    just far enough to put it back on the margin (#1216), whatever the smoothing.
 //!
-//! With `hold_zoom` (ADR-0161, the default) steps 2, 3 and 6 change: the distance is the
+//! With `hold_zoom` (the default) steps 2, 3 and 6 change: the distance is the
 //! zoom's and glides only when the zoom changes, so the camera never pulls back or moves
 //! in; at the box's edges only the look point is held, so the frame stops at the edge; and
 //! the lean is scaled back where it would show past the box from that distance.
@@ -33,7 +31,7 @@
 //! camera motion and follow camera, planned with the shot as its pass camera's
 //! `CameraMoves` from its family (`CameraMotion`, and a `FollowPlan`: the followed item's
 //! box at its committed geometry, its crop, fit and flips, and the capture it shows). The
-//! follow camera is the family's first enabled `follow_pointer` effect (ADR-0120), which
+//! follow camera is the family's first enabled `follow_pointer` effect, which
 //! the chains skip, since it draws nothing; a scene with one and no camera draws through the framing
 //! camera (`PassCamera`'s `supplied`), so a 2D scene follows too. As a pass draws, the
 //! follow camera glides after the pointer the capture reports (`Captures::pointer`, mapped
@@ -81,11 +79,11 @@ impl CameraMotion {
 
     /// `camera` with the motion's values at `at` added, the scene first shown on program
     /// at `shown`. `heard` gives a MIDI or data modifier's smoothed `0..=1` level by
-    /// modifier ID (ADR-0176), as an item's evaluation takes it; one it has none for
+    /// modifier ID, as an item's evaluation takes it; one it has none for
     /// rests at its `from`. The field of view is held to 1 to 170°, focus above 0 and blur
     /// to 0 to 64, and a camera that would reach its target keeps its unmoved position.
-    /// The pan and tilt then turn the view about the moved position, as a live aim does
-    /// (ADR-0152). Allocates nothing.
+    /// The pan and tilt then turn the view about the moved position, as a live aim does.
+    /// Allocates nothing.
     #[cfg(test)]
     pub(crate) fn apply(
         &self,
@@ -98,7 +96,7 @@ impl CameraMotion {
     }
 
     /// As [`CameraMotion::apply`], each modifier's value multiplied by `amount` of its
-    /// ID: what its `amount` channel sets (ADR-0183 decision 7).
+    /// ID: what its `amount` channel sets.
     pub(crate) fn apply_scaled(
         &self,
         camera: SceneCamera,
@@ -113,7 +111,7 @@ impl CameraMotion {
         let engine_s = at.as_secs_f64();
         let shown_s = shown.map(|since| (engine_s - since.as_secs_f64()).max(0.0));
         // What the `add` modifiers add to each property, and what the last `replace`
-        // one sets it to with its amount (ADR-0203), by `CAMERA_SLOTS`' order.
+        // one sets it to with its amount, by `CAMERA_SLOTS`' order.
         let mut add = [0.0_f32; CAMERA_SLOTS.len()];
         let mut set: [Option<(f32, f32)>; CAMERA_SLOTS.len()] = [None; CAMERA_SLOTS.len()];
         for (property, modifier) in self.0.iter() {
@@ -239,7 +237,7 @@ fn finite(value: f32, otherwise: Finite32) -> Finite32 {
     Finite32::new(value).unwrap_or(otherwise)
 }
 
-/// What moves a 3D scene's camera as it is drawn, beside the camera itself (ADR-0113):
+/// What moves a 3D scene's camera as it is drawn, beside the camera itself:
 /// its family's motion and follow camera, planned with the shot.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CameraMoves {
@@ -253,8 +251,7 @@ impl CameraMoves {
     /// `base`, the camera the scene draws through, as it is at `at`: glided after the
     /// pointer by the follow camera, then moved by the motion. `shown` is when the scene
     /// started being drawn on program, `zooms` the zoom steps asked for its family, and
-    /// `bindings` the shot's, whose camera levels its MIDI and data modifiers read
-    /// (ADR-0176).
+    /// `bindings` the shot's, whose camera levels its MIDI and data modifiers read.
     pub(crate) fn apply(
         &self,
         base: SceneCamera,
@@ -311,7 +308,7 @@ pub(crate) struct FollowPlan {
 
 impl FollowPlan {
     /// Following `follow` over an item at `geometry`, cropped by `crop`, showing
-    /// `capture`. The item is followed as its unrotated box (ADR-0113 §2).
+    /// `capture`. The item is followed as its unrotated box.
     pub(crate) fn new(
         follow: CameraFollow,
         geometry: &ItemGeometry,
@@ -871,7 +868,7 @@ impl Follow {
         )
     }
 
-    /// Steps 2 to 7 with the zoom held (ADR-0161): the distance is the zoom's, gliding
+    /// Steps 2 to 7 with the zoom held: the distance is the zoom's, gliding
     /// only when the zoom changes, and never pulled back or moved in. At the box's edges
     /// the look point is held so the frame stops at the edge, and the lean is limited to
     /// what keeps the frame on the box from that distance.
@@ -928,8 +925,8 @@ impl Follow {
 /// How long a scene's follow camera is kept after the last frame that drew it.
 const KEEP_S: f64 = 10.0;
 
-/// The follow cameras of a render context, one per scene family (ADR-0113 §3), and the
-/// autofocus of each family's camera (ADR-0176 decision 5).
+/// The follow cameras of a render context, one per scene family, and the
+/// autofocus of each family's camera.
 #[derive(Debug, Default)]
 pub(crate) struct Cameras {
     follows: BTreeMap<SceneId, Follow>,
@@ -1009,7 +1006,7 @@ impl Cameras {
         state.step(base, canvas, bx, pointer, at)
     }
 
-    /// `camera`, `family`'s, focused by its autofocus at `at` (ADR-0176 decision 5),
+    /// `camera`, `family`'s, focused by its autofocus at `at`,
     /// when it has `autofocus` on and a depth of field; any other camera as it is.
     /// `measure` gives the distance to whatever is at the frame's centre, or `None` when
     /// nothing is there, and is called once per frame time, so a frame that draws the
@@ -1180,7 +1177,7 @@ mod tests {
             let family = SceneId::new("a");
             // Jumps between far corners every 20 frames, with quick sweeps between, at
             // least 250 px in from the screen's edges: nearer, at an angle, the frame
-            // stays on the screen first (ADR-0113 §2).
+            // stays on the screen first.
             let corners = [
                 (350.0, 300.0),
                 (1090.0, 600.0),
@@ -1222,7 +1219,7 @@ mod tests {
         }
     }
 
-    /// ADR-0161: with the zoom held, a pointer sweeping fast along the screen's edges
+    /// With the zoom held, a pointer sweeping fast along the screen's edges
     /// and into its corners never changes the camera's distance, and the frame stays
     /// on the screen: at an edge the camera only pans. Off, the same path zooms.
     #[test]
@@ -1291,7 +1288,7 @@ mod tests {
         assert!(spread(false, 2.0) > 1.05, "without it the edges zoom");
     }
 
-    /// ADR-0161: with the zoom held, a box that shrinks while it is followed (a resized
+    /// With the zoom held, a box that shrinks while it is followed (a resized
     /// window, an edited item) never leaves the frame showing past it.
     #[test]
     fn a_held_zoom_stays_on_a_box_that_shrinks() {
@@ -1444,7 +1441,7 @@ mod tests {
         );
     }
 
-    /// ADR-0176 decision 5: the axis meets a rectangle only inside it and in front.
+    /// The axis meets a rectangle only inside it and in front.
     #[test]
     fn the_centre_ray_meets_a_card_inside_it_and_in_front() {
         let card = |z: f64| {
@@ -1476,7 +1473,7 @@ mod tests {
         assert!((met - 300.0).abs() < 1e-9);
     }
 
-    /// ADR-0176 decision 5: autofocus lands on its first measure, measures once a frame
+    /// Autofocus lands on its first measure, measures once a frame
     /// time, glides after, holds while nothing is met, and leaves a camera without it
     /// alone.
     #[test]
@@ -1526,7 +1523,7 @@ mod tests {
         );
     }
 
-    /// ADR-0176 decision 5: an `autofocus` modifier switches it at one half.
+    /// An `autofocus` modifier switches it at one half.
     #[test]
     fn a_controller_switches_autofocus() {
         let f = |v: f32| Finite32::new(v).expect("finite");
@@ -1568,7 +1565,7 @@ mod tests {
         );
     }
 
-    /// ADR-0176: a MIDI modifier maps its smoothed level onto its range, and pan and tilt
+    /// A MIDI modifier maps its smoothed level onto its range, and pan and tilt
     /// turn the view about the camera's position.
     #[test]
     fn a_replace_reader_sets_a_camera_property_and_adds_go_on_top() {

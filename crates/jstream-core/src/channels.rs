@@ -1,10 +1,9 @@
-//! Channels as the engine follows them
-//! ([ADR-0183](../../../docs/adr/0183-virtual-control-channels.md)).
+//! Channels as the engine follows them.
 //!
 //! The collection holds each channel's definition; the [`ChannelDriver`] holds what is
 //! live: each input's smoothing and whether it has moved, the value actions set and its
 //! ramp, the switch, the averaging window and the fade. The engine's `jstream-values`
-//! thread ticks it about 30 times a second (60 while a value is still moving, ADR-0190),
+//! thread ticks it about 30 times a second (60 while a value is still moving),
 //! under the engine's lock, while the collection holds a channel, before it ticks the
 //! value bindings, so a binding reads this tick's value. Each tick stores every channel's value in its cell in the engine's
 //! [`ChannelLevels`], where the render thread, value bindings and other channels load it
@@ -12,9 +11,9 @@
 //!
 //! # Behaviour
 //!
-//! **Channels** (`channels.rs`, ADR-0183): a channel starts at its `default` and its
+//! **Channels** (`channels.rs`): a channel starts at its `default` and its
 //! `on`. An input takes part once it first reads something other than it read when the
-//! engine started following it, as a value binding does. An `audio` input (ADR-0206)
+//! engine started following it, as a value binding does. An `audio` input
 //! measures the program mix, a bus or a source on each tick and follows the level with
 //! its attack and release, as an item's audio modifier does; it reads silence until the
 //! engine keeps a scope for what it hears. Each tick the moved inputs and
@@ -26,7 +25,7 @@
 //! each time that scene goes on program, at once: that reset doesn't fade. Changing only a channel's processing keeps
 //! what it follows and its value; deleting it makes its cell read as no channel.
 //!
-//! **Lanes** (ADR-0184): a timeline's lane on a channel is one more input of it, from
+//! **Lanes**: a timeline's lane on a channel is one more input of it, from
 //! the time the timeline starts (or is sought) until something else changes the
 //! channel: under `latest` a control moved, an action or a later timeline's lane takes
 //! it over. A lane with no point at 0 starts from the channel's value at that moment
@@ -35,8 +34,6 @@
 //! doesn't jump either; each pass of a loop after the first starts
 //! from the lane's last point. When the timeline ends or stops, the lane holds its last
 //! value. The channel's own switch, averaging, fade and curve apply after the lane.
-//!
-//! Docs: docs/adr/0183-virtual-control-channels.md
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -69,12 +66,12 @@ enum Reader {
     Channel {
         cell: Arc<ChannelCell>,
     },
-    /// An audio level (ADR-0206): its scope measured on each tick, then followed by the
+    /// An audio level: its scope measured on each tick, then followed by the
     /// attack and release envelope.
     Audio(Box<Heard>),
 }
 
-/// An `audio` input as the `jstream-values` thread follows it (ADR-0206).
+/// An `audio` input as the `jstream-values` thread follows it.
 #[derive(Debug)]
 struct Heard {
     scope: Arc<AudioScope>,
@@ -189,7 +186,7 @@ pub(crate) fn reader(
                     unresolved = true;
                     Arc::new(MidiState::new())
                 }),
-                // Every input the person let in (ADR-0123 §3).
+                // Every input the person let in.
                 None => inputs.bound(),
             };
             Reader::Midi { state, control }
@@ -300,7 +297,7 @@ impl Action {
     }
 }
 
-/// A timeline's lane driving a channel (ADR-0184).
+/// A timeline's lane driving a channel.
 #[derive(Debug, Clone)]
 struct Lane {
     timeline_id: TimelineId,
@@ -521,7 +518,7 @@ impl ChannelDriver {
 
     /// Timeline `timeline_id` started (or, with `seek`, was sought) at `at_ms`: each of
     /// its lanes that is on takes its channel, replacing another timeline's lane there
-    /// (ADR-0184: the last started wins). A lane starts from the channel's value now,
+    /// (the last started wins). A lane starts from the channel's value now,
     /// except that a seek keeps the value this timeline's lane already started from.
     pub(crate) fn lanes_start(
         &mut self,
@@ -536,7 +533,7 @@ impl ChannelDriver {
             };
             self.changes += 1;
             // A seek keeps where this timeline's lane started from, so scrubbing a
-            // playing sequence never jumps (ADR-0184 decision 3). A play, or a seek
+            // playing sequence never jumps. A play, or a seek
             // that takes the channel from something else, starts from the value now.
             // Under `latest`, a control or action that moved since the lane last did
             // took the channel, so the lane is no longer the one holding it. Other
@@ -605,7 +602,7 @@ impl ChannelDriver {
     pub(crate) fn switch(&mut self, channel_id: &str, to: ChannelSwitch) -> Result<(), NoChannel> {
         let followed = self.followed.get_mut(channel_id).ok_or(NoChannel)?;
         followed.on = match to {
-            // Held, it is on; the release switches it off (ADR-0207).
+            // Held, it is on; the release switches it off.
             ChannelSwitch::On | ChannelSwitch::HoldOn => true,
             ChannelSwitch::Off | ChannelSwitch::HoldOff => false,
             ChannelSwitch::Toggle => !followed.on,
@@ -964,7 +961,7 @@ mod tests {
     impl Rig {
         fn new() -> Self {
             let midi = MidiInputs::new();
-            // Its MIDI may move things (ADR-0123 §3).
+            // Its MIDI may move things.
             midi.set_bindable(["Pad".to_owned()]);
             Rig {
                 graph: Graph::new(),
@@ -994,7 +991,7 @@ mod tests {
 
     #[test]
     fn a_sender_left_out_moves_no_channel_input_named_or_not() {
-        // ADR-0123 §3: a JTunnel sender whose "Use this sender's MIDI" is off moves no
+        // A JTunnel sender whose "Use this sender's MIDI" is off moves no
         // channel, whether its input names the sender or listens to every input; one
         // let in ("Pad") still does.
         let mut rig = Rig::new();
@@ -1150,7 +1147,7 @@ mod tests {
     }
 
     /// A tick says a value moved while a fade is under way and not once it has landed,
-    /// which is what keeps the values thread at a frame's pace (ADR-0190).
+    /// which is what keeps the values thread at a frame's pace.
     #[test]
     fn a_tick_reports_moving_until_the_fade_lands() {
         let mut rig = Rig::new();
@@ -1345,7 +1342,7 @@ mod tests {
         assert_eq!(rig.value("pad"), Some(0.2), "its own starts it again");
     }
 
-    /// ADR-0123 §3: a sender switched off while it holds a note lets go of a channel
+    /// A sender switched off while it holds a note lets go of a channel
     /// that listens to every input, as one that names it does.
     #[test]
     fn a_sender_switched_off_mid_hold_lets_go_of_an_every_input_channel() {
@@ -1412,7 +1409,7 @@ mod tests {
         }
     }
 
-    /// ADR-0184: a lane starts from the channel's value, the last timeline started wins
+    /// A lane starts from the channel's value, the last timeline started wins
     /// it, a later pass starts from the lane's end, and an action takes it back.
     #[test]
     fn a_lane_starts_where_the_channel_is_and_the_last_started_wins() {
@@ -1450,7 +1447,7 @@ mod tests {
         assert_eq!(rig.value("c"), Some(0.9), "an action takes it back");
     }
 
-    /// ADR-0184 decision 3: a seek keeps where the lane started from, so seeking to
+    /// A seek keeps where the lane started from, so seeking to
     /// where it already is changes nothing, and seeking to 0 goes back to the start.
     #[test]
     fn a_seek_keeps_where_the_lane_started() {
@@ -1558,7 +1555,7 @@ mod tests {
         }
     }
 
-    /// ADR-0206: a channel follows the program mix's level with its attack and release,
+    /// A channel follows the program mix's level with its attack and release,
     /// and an input whose scope arrives late is found on a later tick.
     #[test]
     fn a_channel_follows_an_audio_level_with_its_attack_and_release() {
@@ -1602,7 +1599,7 @@ mod tests {
         );
     }
 
-    /// ADR-0206: a channel takes an `audio` input, and still refuses an item's kinds.
+    /// A channel takes an `audio` input, and still refuses an item's kinds.
     #[test]
     fn a_channel_and_a_binding_take_an_audio_input() {
         let channel = ChannelInfo {
