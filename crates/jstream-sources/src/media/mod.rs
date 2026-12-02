@@ -1,5 +1,5 @@
 //! The `media` source: a local video file, demuxed and decoded by the platform
-//! (ADR-0140: OS media APIs, the Media Foundation Source Reader on Windows), played on
+//! (OS media APIs: the Media Foundation Source Reader on Windows), played on
 //! the media clock.
 //!
 //! A decode thread reads frames and audio ahead ([`player`]); the source maps its clock
@@ -7,6 +7,21 @@
 //! the latest frame the timeline has reached. Its audio goes to the engine's mixer
 //! ([`audio`]), on the same timeline. A file with no video shows nothing and plays its
 //! audio.
+//!
+//! `create` opens the file through the asset roots and decodes its first frame, so a
+//! file the platform can't play, one with neither video nor audio, or no media backend
+//! (`SourceError::NoBackend`) fails there. The decode thread reads up to 8 frames
+//! ahead, fewer when they and the frames held elsewhere would pass `max_decoded_bytes`;
+//! every frame must have the first one's size, within `max_side`. `speed` runs from
+//! 0.25 to 4, and a speed change keeps the position. With `loop` the file plays again
+//! after its end, a play lasting as long as its longest stream, so the next play
+//! follows straight on even when a stream starts late in the file; without it the last
+//! frame stays. With `restart_on_show` the file starts again each time the program
+//! shows it; cued on a warm scene, it goes to its start and holds there until shown.
+//! When the frame shown falls more than a second behind the timeline, the source seeks
+//! rather than decoding every frame between. A decode error, a frame of another size or
+//! an audio block of another format stops the source, and `failure` says why. Every
+//! setting but `file` is live.
 
 mod audio;
 mod player;
@@ -328,7 +343,7 @@ struct MediaSource {
     /// The file's audio, when it has some.
     audio: Option<MediaAudio>,
     /// Where the picture is, which the host's own thread also moves on, as the
-    /// source's [`Painter`] (ADR-0117 §3).
+    /// source's [`Painter`].
     head: Arc<Head>,
 }
 
@@ -559,7 +574,7 @@ impl Source for MediaSource {
     }
 
     /// With `restart_on_show`, goes to the start and holds its first frame there, so
-    /// [`show`](Source::show) plays at once (ADR-0117 §7).
+    /// [`show`](Source::show) plays at once.
     fn cue(&mut self) {
         let mut head = self.head.lock();
         if head.play.restart_on_show && head.player.is_some() {

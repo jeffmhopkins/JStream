@@ -32,7 +32,7 @@ const STYLES: [(&str, &str); 3] = [
 /// The largest `seed`.
 const MAX_SEED: i64 = 999_999;
 
-/// The longest side a backdrop may have, smaller than other sources' (#1025). A backdrop
+/// The longest side a backdrop may have, smaller than other sources'. A backdrop
 /// is drawn on the CPU when it is created or changed, about 0.3 s for a 1080p frame,
 /// and its noise grids are allocated beside the frame. It is a soft picture that scales
 /// up with no visible loss, so 8K is as large as one needs to be.

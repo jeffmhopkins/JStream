@@ -1,4 +1,4 @@
-//! A model's rig (ADR-0151 decision 7): its node tree, its skins' joints and its
+//! A model's rig: its node tree, its skins' joints and its
 //! animation clips, which pose it at a time.
 //!
 //! A rigged model's vertices are in bind space: a vertex names up to four palette slots
@@ -9,7 +9,7 @@
 //! Both are in the scene's axes (x right, y down, z toward the viewer): the rig is kept
 //! in glTF's (y up), and each slot's matrix is turned by the flip on both sides.
 //!
-//! A rig may also hold morph weights a clip moves (ADR-0278): each [`MorphWeights`] is
+//! A rig may also hold morph weights a clip moves: each [`MorphWeights`] is
 //! one node's weights, which its primitives' morph targets are blended by. The palette
 //! holds them after its slots, sixteen to a matrix, in order ([`Rig::weight_base`] is
 //! where the first is, counted in floats from the palette's start).
@@ -19,7 +19,7 @@ use thiserror::Error;
 /// A column-major 4x4 matrix, as glTF stores them and the GPU reads them.
 pub type Mat4 = [f32; 16];
 
-/// The most joints a skin may have (ADR-0151 decision 7).
+/// The most joints a skin may have.
 pub const MAX_JOINTS: usize = 256;
 /// The most slots a palette may have: every mesh node's, and every skin's joints.
 pub const MAX_SLOTS: usize = 4096;
@@ -27,7 +27,7 @@ pub const MAX_SLOTS: usize = 4096;
 pub const MAX_NODES: usize = 4096;
 /// The most keyframe values a rig's clips may hold in all.
 pub const MAX_KEY_VALUES: usize = 16 * 1024 * 1024;
-/// The most morph targets one node's animated weights may move (ADR-0278).
+/// The most morph targets one node's animated weights may move.
 pub const MAX_MORPH_TARGETS: usize = 64;
 /// The most morph weights a rig may hold in all.
 pub const MAX_MORPH_WEIGHTS: usize = 16 * 1024;
@@ -126,11 +126,11 @@ pub enum Path {
     Rotation,
     /// Its scale (3 values a key).
     Scale,
-    /// Its morph weights (ADR-0278): as many values a key as its [`MorphWeights`] has.
+    /// Its morph weights: as many values a key as its [`MorphWeights`] has.
     Weights,
 }
 
-/// One node's morph weights, which its primitives' targets are blended by (ADR-0278).
+/// One node's morph weights, which its primitives' targets are blended by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MorphWeights {
     /// The node.
@@ -198,8 +198,8 @@ impl Rig {
         Self::with_morphs(nodes, slots, Vec::new(), clips)
     }
 
-    /// [`Self::new`] with morph weights a clip's [`Path::Weights`] channels move
-    /// (ADR-0278): at most one set a node, each of at most [`MAX_MORPH_TARGETS`] finite
+    /// [`Self::new`] with morph weights a clip's [`Path::Weights`] channels move:
+    /// at most one set a node, each of at most [`MAX_MORPH_TARGETS`] finite
     /// weights, and a weights channel only on a node with a set.
     ///
     /// # Errors
@@ -376,7 +376,7 @@ impl Rig {
     }
 
     /// [`Self::pose`] into `out`, working in `posing`: kept from one pose to the next,
-    /// the two allocate nothing once they have grown to the rig (#2054).
+    /// the two allocate nothing once they have grown to the rig.
     pub fn pose_into(&self, clip: usize, seconds: f64, posing: &mut Posing, out: &mut Vec<Mat4>) {
         let Some(clip) = self.clips.get(clip) else {
             return self.rest_into(posing, out);
@@ -486,7 +486,7 @@ impl Rig {
 
 /// What [`Rig::pose_into`] works in: each node's transform and matrices, and the morph
 /// weights, kept by whoever poses a rig frame after frame so a pose allocates nothing
-/// once they have grown to it (#2054).
+/// once they have grown to it.
 #[derive(Clone, Debug, Default)]
 pub struct Posing {
     trs: Vec<Option<Trs>>,
@@ -497,7 +497,7 @@ pub struct Posing {
     values: Vec<f64>,
 }
 
-/// The weight at float `index` of `palette` (ADR-0278), as [`Rig::weight_base`] counts
+/// The weight at float `index` of `palette`, as [`Rig::weight_base`] counts
 /// them: 0 past its end.
 pub fn weight(palette: &[Mat4], index: usize) -> f32 {
     palette.get(index / 16).map_or(0.0, |m| m[index % 16])

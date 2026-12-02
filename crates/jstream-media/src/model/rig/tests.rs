@@ -206,7 +206,7 @@ fn weights_on(node: usize, rest: &[f32]) -> MorphWeights {
     }
 }
 
-/// ADR-0278: a rig's morph weights follow its slots in the palette, sixteen to a
+/// A rig's morph weights follow its slots in the palette, sixteen to a
 /// matrix, at their rest values until a clip's weights channel moves them, one value a
 /// target each key.
 #[test]
@@ -320,7 +320,7 @@ fn morph_weights_that_dont_fit_are_refused() {
     ));
 }
 
-/// #2054: posing into kept buffers gives what a fresh pose gives, for every kind of
+/// Posing into kept buffers gives what a fresh pose gives, for every kind of
 /// channel and a clip out of range, and once they have grown to the rig a pose writes
 /// into the same palette without growing it again.
 #[test]

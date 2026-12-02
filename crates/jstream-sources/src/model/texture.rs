@@ -1,7 +1,7 @@
-//! The `model_texture` source (ADR-0300): one material's base-colour texture of a glTF
-//! file, or its emissive or normal map (ADR-0309), as a picture of its own. Placed in a scene, it takes filters, layers and
-//! animation like any picture, and that scene in a model's texture slot puts the result
-//! back on the model's surfaces.
+//! The `model_texture` source: one material's base-colour texture of a glTF file, or its
+//! emissive or normal map, as a picture of its own. Placed in a scene, it takes filters,
+//! layers and animation like any picture, and that scene in a model's texture slot puts the
+//! result back on the model's surfaces.
 
 use std::sync::Arc;
 
@@ -125,7 +125,7 @@ impl SourceKind for ModelTextureKind {
                 })??;
                 // Uncompressed, the file's textures may not fit the model memory limit
                 // whole, and are then halved: say so, since the picture is then smaller
-                // than the file's (ADR-0309).
+                // than the file's.
                 if halvings > 0 {
                     let size = frame.info().size;
                     warning = Some(format!(
@@ -290,7 +290,7 @@ mod tests {
         assert!(texture_frame(&model, "screen", TextureMap::Emissive).is_none());
     }
 
-    /// ADR-0309: a normal map is given as the file holds its texels, which the slot it
+    /// A normal map is given as the file holds its texels, which the slot it
     /// fills reads back to the same values.
     #[test]
     fn a_material_gives_its_normal_map_as_the_file_has_it() {
