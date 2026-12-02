@@ -49,8 +49,9 @@ pub use filter::{
     ViewDepth, depth_descriptors as depth_filter_descriptors,
     descriptors as video_filter_descriptors, lut_image, outset as video_filter_outset,
     reads_depth as video_filter_reads_depth, reads_shadows as video_filter_reads_shadows,
-    reads_surface as video_filter_reads_surface, reflection_floor as video_filter_reflection_floor,
-    screen_reflections_descriptor,
+    reads_surface as video_filter_reads_surface,
+    reflection_divisor as video_filter_reflection_divisor,
+    reflection_floor as video_filter_reflection_floor, screen_reflections_descriptor,
 };
 pub use gpu::{OpenOptions, adapter_available, context_lost, submits_on_this_thread};
 pub use ground::{GroundDraw, GroundSurface};
