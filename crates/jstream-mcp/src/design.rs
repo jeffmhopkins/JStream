@@ -297,7 +297,12 @@ mesh by its name, such as its screen. A model with several screens takes a pictu
 each: `texture_2` to `texture_16`, each with its `texture_material_2` (and so on) \
 naming its screen, every one drawn at the resolution it is seen at; where the screens \
 share one texture's coordinates (an atlas), `texture_region` (`texture_region_2` and \
-so on) gives the part a screen covers, as `x y width height` from 0 to 1. `reflection` gives it surroundings to reflect: a sky or studio still, a shader, \
+so on) gives the part a screen covers, as `x y width height` from 0 to 1. To change a \
+file's own texture rather than replace it (tint it, filter it, animate it, layer a \
+shader or text over it), `source.sizes` lists the model's `textures` by material: \
+place a `model_texture` source of the same `file` and that `material` stretched over \
+a scene of its own, add filters and layers there, and set a texture slot to a `scene` \
+source of that scene with its material named. `reflection` gives it surroundings to reflect: a sky or studio still, a shader, \
 or a `scene` source of a separate scene built as its surroundings so a glossy model \
 mirrors a room (not the scene the model is in, which shows the model itself and is \
 refused as a cycle). Pair a low `roughness` with `metallic` 1 for \
