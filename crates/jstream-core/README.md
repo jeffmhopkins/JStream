@@ -2567,7 +2567,13 @@ camera-less item, a transparent background, no depth of field) and they are the 
 layer's size, `render_models` doesn't composite them: the shared pass draws them itself
 after its opaque models' depth, where none covers a sample
 (`Compositor::draw_shared_models_under_sky`, #1989), which saves compositing the sky
-into the layer and copying it into a multisampled pass's samples.
+into the layer and copying it into a multisampled pass's samples. Without depth of
+field, `render_models` hands the pass its cards too
+(`Compositor::draw_shared_models_with_cards`, with or without that sky), which draws
+them between its transparent primitives by distance, so a card behind glass is under it
+([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+decision 5); under depth of field they are composited after the blurred models as
+before.
 `Chains::skies` keeps one `SkyState` per scene family (`sky_family`, the parent of a
 keyframe scene, so every view of a scene shows one sky, warp and arrival,
 [ADR-0238](../../docs/adr/0238-a-scenes-views-share-one-sky.md)), and
@@ -3022,7 +3028,7 @@ with no blended material is skipped, and one with some has only those drawn
 more, so fog and the other filters see such a fragment
 ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
-(`a_shared_models_view_depth_is_not_drawn_again`). The models a view depth, a shadow map or the mirror's depth draws are gathered and drawn in one `draw_models_depth` call, one pass and one submit for all of them (#1983); a rigged model already gathered that another item shows in another pose has what was gathered drawn first, since a batch draws after every pose is written. Whether a scene shares is asked by
+(`a_shared_models_view_depth_is_not_drawn_again`). The models a view depth, a shadow map or the mirror's depth draws are gathered and drawn in one `draw_models_depth` call, one pass and one submit for all of them (#1983); drawn for a light's shadow map, each is marked `hashed`, which keeps a blended caster's fragments by a hash of their alpha so it casts a partial shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md) decision 4); a rigged model already gathered that another item shows in another pose has what was gathered drawn first, since a batch draws after every pose is written. Whether a scene shares is asked by
 every model's draw, every layer's pose and the view depth, so the shot works out once
 which models of each scene's pass can share (`SceneModels`, kept on the shot the first
 time a frame asks, `a_shots_shared_models_are_planned_once_and_leave_the_governor_be`),

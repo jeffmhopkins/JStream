@@ -1341,7 +1341,7 @@ impl Compositor {
         let errors = self.errors();
         errors.close(
             self.models
-                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::All),
+                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::ALL),
         )
     }
 
@@ -1362,7 +1362,7 @@ impl Compositor {
         let errors = self.errors();
         errors.close(
             self.models
-                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::Blended),
+                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::BLENDED),
         )
     }
 
@@ -1382,10 +1382,9 @@ impl Compositor {
         let draws: Vec<_> = models
             .iter()
             .map(|m| {
-                let of = if m.blended_only {
-                    DepthOf::Blended
-                } else {
-                    DepthOf::All
+                let of = DepthOf {
+                    blended_only: m.blended_only,
+                    hashed: m.hashed,
                 };
                 (&m.draw, of)
             })
@@ -1745,7 +1744,7 @@ impl Compositor {
                 self.models.clear_surface(&self.gpu, &self.owner, targets)?;
             }
         } else {
-            self.paint_shared_models(&colour, models, false, (surface, &[]))?;
+            self.paint_shared_models(&colour, models, false, (surface, &[]), None)?;
         }
         // Their view depth, as a scene's is drawn: cleared, the scene depth folded in,
         // then what that depth doesn't hold.
@@ -1771,9 +1770,9 @@ impl Compositor {
                         .draw
                         .model
                         .has_blended()
-                        .then_some((&model.draw, DepthOf::Blended))
+                        .then_some((&model.draw, DepthOf::BLENDED))
                 } else {
-                    (model.opacity >= 0.5).then_some((&model.draw, DepthOf::All))
+                    (model.opacity >= 0.5).then_some((&model.draw, DepthOf::ALL))
                 }
             })
             .collect();
@@ -1834,7 +1833,7 @@ impl Compositor {
                 None => Ok(()),
             };
         }
-        let drawn = self.paint_shared_models(target, models, keep_color, (surface, &[]));
+        let drawn = self.paint_shared_models(target, models, keep_color, (surface, &[]), None);
         errors.close(drawn)
     }
 
@@ -1856,6 +1855,52 @@ impl Compositor {
         models: &[SharedModel<'_>],
         surface: Option<[&Image; 3]>,
         sky: &[&Image],
+    ) -> Result<(), RenderError> {
+        self.shared_under_sky(target, models, (surface, sky), None)
+    }
+
+    /// The shared pass of a 3D scene and the cards after it, `cards`, which
+    /// [`Self::render_over`] would composite over it: [`Self::draw_shared_models_under_sky`]
+    /// with a `sky`, else [`Self::draw_shared_models_over`] (or
+    /// [`Self::draw_shared_models_over_with_surface`] with a `surface`), then the cards.
+    /// The cards of `cards`' first run seen through a camera that sorts are drawn
+    /// between the pass's transparent primitives and faded items, by how far in front
+    /// of the camera each is, so a card behind glass is under it and one in front of it
+    /// is over it ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+    /// decision 5). Those transparent steps are then drawn after the pass is resolved, at
+    /// one sample, testing the resolved scene depth as the cards do. A pass drawn for a
+    /// temporal pass, or with no card or no transparent step to sort, draws as before and
+    /// composites the cards after it.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_shared_models_under_sky`] and [`Self::render_over`].
+    pub fn draw_shared_models_with_cards(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        (surface, sky): (Option<[&Image; 3]>, &[&Image]),
+        cards: &Scene<'_>,
+    ) -> Result<(), RenderError> {
+        if !sky.is_empty() {
+            return self.shared_under_sky(target, models, (surface, sky), Some(cards));
+        }
+        if models.is_empty() {
+            self.paint_shared(target, models, true, surface)?;
+            return self.render_over(cards, target);
+        }
+        let errors = self.errors();
+        let drawn = self.paint_shared_models(target, models, true, (surface, &[]), Some(cards));
+        errors.close(drawn)
+    }
+
+    /// [`Self::draw_shared_models_under_sky`], then `cards` as
+    /// [`Self::draw_shared_models_with_cards`] draws them.
+    fn shared_under_sky(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        (surface, sky): (Option<[&Image; 3]>, &[&Image]),
+        cards: Option<&Scene<'_>>,
     ) -> Result<(), RenderError> {
         if sky.iter().any(|layer| {
             !layer.owner().is(&self.owner)
@@ -1898,10 +1943,14 @@ impl Compositor {
                 },
                 target,
             )?;
-            return self.paint_shared(target, models, true, surface);
+            self.paint_shared(target, models, true, surface)?;
+            return match cards {
+                Some(cards) => self.render_over(cards, target),
+                None => Ok(()),
+            };
         }
         let errors = self.errors();
-        let drawn = self.paint_shared_models(target, models, false, (surface, sky));
+        let drawn = self.paint_shared_models(target, models, false, (surface, sky), cards);
         errors.close(drawn)
     }
 
@@ -1912,6 +1961,7 @@ impl Compositor {
         models: &[SharedModel<'_>],
         keep_color: bool,
         (surface, sky): (Option<[&Image; 3]>, &[&Image]),
+        cards: Option<&Scene<'_>>,
     ) -> Result<(), RenderError> {
         let sky_views: Vec<wgpu::TextureView> = sky
             .iter()
@@ -2005,6 +2055,7 @@ impl Compositor {
             target,
             depth: &depth,
             clear_color: !keep_color,
+            clear_depth: true,
             surface: pass_surface
                 .as_ref()
                 .map(|views| [&views[0], &views[1], &views[2]]),
@@ -2097,31 +2148,41 @@ impl Compositor {
             steps.push(crate::model::SharedStep::Sky);
         }
         // Then every transparent primitive, across models, far to near, in runs of one
-        // model's.
+        // model's. A faded item drawn as one picture is one step there, sorted by its
+        // centre, with its own blended primitives (ADR-0303 decision 3). `usize::MAX`
+        // marks it in place of a primitive. Each is keyed by how far in front of the
+        // camera it is, farthest first.
         let mut order: Vec<(f64, usize, usize)> = prepared
             .iter()
             .enumerate()
             .flat_map(|(index, model)| {
-                model
+                let own = model.faded.map(|centre| (centre, index, usize::MAX));
+                let sorted = model
                     .transparent
                     .iter()
-                    .map(move |&(depth, prim)| (depth, index, prim))
+                    .filter(move |_| model.faded.is_none())
+                    .map(move |&(depth, prim)| (depth, index, prim));
+                own.into_iter().chain(sorted)
             })
             .collect();
-        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         let prims: Vec<usize> = order.iter().map(|bit| bit.2).collect();
-        let mut run_at = 0;
-        while run_at < order.len() {
-            let model_index = order[run_at].1;
-            let mut run_end = run_at + 1;
-            while run_end < order.len() && order[run_end].1 == model_index {
-                run_end += 1;
-            }
-            steps.push(crate::model::SharedStep::Transparent(
-                model_index,
-                &prims[run_at..run_end],
-            ));
-            run_at = run_end;
+        let faded_prims: Vec<Vec<usize>> = prepared
+            .iter()
+            .map(|model| model.transparent.iter().map(|&(_, prim)| prim).collect())
+            .collect();
+        // The cards after the pass are drawn between its transparent steps, by how far
+        // in front of the camera each is (ADR-0303 decision 5), when the pass isn't
+        // drawn for a temporal pass (whose jitter its steps carry) and has a card to
+        // sort among them.
+        let between = match cards {
+            Some(cards) if temporal.is_none() && !order.is_empty() => card_order(cards)?
+                .filter(|(keys, _)| !keys.is_empty())
+                .map(|keys| (cards, keys)),
+            _ => None,
+        };
+        if between.is_none() {
+            steps.extend(transparent_steps(&order, &prims, &faded_prims));
         }
         // The steps go to the GPU in one submit (one more for a pass of many models), not
         // one each, after what the pass draws over is seeded and before it is resolved.
@@ -2148,6 +2209,74 @@ impl Compositor {
                 .end_temporal(&self.gpu, target, (velocity, history_key, *tick));
         } else {
             self.models.smooth_shared(&self.gpu, target);
+        }
+        match between {
+            Some((cards, (mut keys, rest))) => {
+                // The transparent steps go into the resolved target, one sample a pixel,
+                // testing the resolved scene depth as the cards do.
+                let after = crate::model::SharedPass {
+                    target,
+                    depth: &scene_depth,
+                    clear_color: false,
+                    clear_depth: false,
+                    surface: None,
+                    multi: None,
+                    temporal: None,
+                    sky: &[],
+                };
+                keys.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+                let (mut at, mut card) = (0, 0);
+                while at < order.len() || card < keys.len() {
+                    // A model's step before a card at the same distance.
+                    let next_card = keys.get(card).map(|key| key.0);
+                    if at < order.len() && next_card.is_none_or(|key| order[at].0 >= key) {
+                        let end = at
+                            + order[at..]
+                                .iter()
+                                .take_while(|bit| next_card.is_none_or(|key| bit.0 >= key))
+                                .count();
+                        let run = transparent_steps(&order[at..end], &prims[at..end], &faded_prims);
+                        self.models
+                            .draw_shared(&self.gpu, &self.owner, &after, &prepared, &run)?;
+                        at = end;
+                    } else {
+                        let next_model = order.get(at).map(|bit| bit.0);
+                        let end = card
+                            + keys[card..]
+                                .iter()
+                                .take_while(|key| next_model.is_none_or(|model| key.0 > model))
+                                .count();
+                        let items: Vec<crate::Item<'_>> = keys[card..end]
+                            .iter()
+                            .map(|&(_, i)| cards.items[i])
+                            .collect();
+                        self.render_over(
+                            &Scene {
+                                canvas: cards.canvas,
+                                background: cards.background,
+                                items: &items,
+                            },
+                            target,
+                        )?;
+                        card = end;
+                    }
+                }
+                if rest < cards.items.len() {
+                    self.render_over(
+                        &Scene {
+                            canvas: cards.canvas,
+                            background: cards.background,
+                            items: &cards.items[rest..],
+                        },
+                        target,
+                    )?;
+                }
+            }
+            None => {
+                if let Some(cards) = cards {
+                    self.render_over(cards, target)?;
+                }
+            }
         }
         if let Some(layers) = surface {
             for layer in layers {
@@ -4037,7 +4166,10 @@ impl Compositor {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: blend::SCENE_DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            // A faded model of a shared pass draws over a copy of it (ADR-0303).
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -4507,6 +4639,84 @@ impl std::fmt::Debug for Compositor {
             .field("adapter", &self.adapter_description())
             .finish_non_exhaustive()
     }
+}
+
+/// The shared pass's steps for `order`, transparent primitives and faded items far to
+/// near (`usize::MAX` in `prims` marks a faded item, drawn with `faded_prims` of its
+/// model), in runs of one model's primitives.
+fn transparent_steps<'a>(
+    order: &[(f64, usize, usize)],
+    prims: &'a [usize],
+    faded_prims: &'a [Vec<usize>],
+) -> Vec<crate::model::SharedStep<'a>> {
+    let mut steps = Vec::new();
+    let mut run_at = 0;
+    while run_at < order.len() {
+        let model_index = order[run_at].1;
+        if prims[run_at] == usize::MAX {
+            steps.push(crate::model::SharedStep::Faded(
+                model_index,
+                &faded_prims[model_index],
+            ));
+            run_at += 1;
+            continue;
+        }
+        let mut run_end = run_at + 1;
+        while run_end < order.len()
+            && order[run_end].1 == model_index
+            && prims[run_end] != usize::MAX
+        {
+            run_end += 1;
+        }
+        steps.push(crate::model::SharedStep::Transparent(
+            model_index,
+            &prims[run_at..run_end],
+        ));
+        run_at = run_end;
+    }
+    steps
+}
+
+/// Each card of a run with its distance in front of the camera, and where the items after
+/// the run start ([`card_order`]).
+type CardOrder = (Vec<(f64, usize)>, usize);
+
+/// The cards of `scene`'s first run of items seen through a camera that sorts, keyed by
+/// how far in front of it each is (ADR-0303 decision 5), and where the items after that
+/// run start. A model's own layer that hides what is behind it (ADR-0256 decision 1)
+/// keys farthest, so it is drawn first, as its run draws it. `None` when the first item
+/// isn't seen through a camera that sorts.
+fn card_order(scene: &Scene<'_>) -> Result<Option<CardOrder>, RenderError> {
+    let Some(first) = scene.items.first() else {
+        return Ok(None);
+    };
+    let Some(camera) = first.camera.filter(|camera| camera.depth_sort) else {
+        return Ok(None);
+    };
+    let run = first.depth_run;
+    let end = scene
+        .items
+        .iter()
+        .position(|item| item.camera != Some(camera) || item.depth_run != run)
+        .unwrap_or(scene.items.len());
+    let view = view_of(camera, scene)?;
+    let keys = scene.items[..end]
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let occludes = item.depth.is_some()
+                && item.occludes
+                && item.blend == BlendMode::Normal
+                && item.opacity >= 1.0;
+            let key = if occludes {
+                f64::INFINITY
+            } else {
+                place::depth(&view, item.placement)
+            };
+            (key, index)
+        })
+        .collect();
+    Ok(Some((keys, end)))
 }
 
 /// `camera` seen on `scene`'s canvas, or [`RenderError::Invalid`] for a camera the

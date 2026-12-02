@@ -82,7 +82,9 @@ and calls this crate.
   `draw_shared_models_under_sky` clears the samples and draws the sky's layers after
   the opaque models' depth, a triangle at the far plane where no model covers a sample,
   `sky_fill.wgsl`, #1989; a temporal pass still composites its sky first),
-  resolved once after the last step, the depth
+  resolved once after the last step (when `draw_shared_models_with_cards` draws the
+  scene's cards between the transparent steps, ADR-0303 decision 5, those steps come
+  after the resolve, at one sample), the depth
   into the scene depth as the farthest of each texel's samples (`fs_scene` in
   `depth_resolve.wgsl`)
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)). The engine
@@ -255,7 +257,8 @@ and calls this crate.
   the back faces of one-sided surfaces, which that pass culls
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
   `draw_models_depth(models, target)` adds many models' depth at once, each a
-  `ModelDepth` (its draw and whether only its blended primitives are drawn), in one
+  `ModelDepth` (its draw, whether only its blended primitives are drawn, and whether it
+  is `hashed`), in one
   render pass of one submit, each with its own slot of the frame uniform, so a view depth
   or a shadow map of many models is one submit, not one a model (#1983); more models
   than the frame uniform's slots take a pass and a submit a slotful. The draws in that
@@ -265,6 +268,11 @@ and calls this crate.
   tie the buffer can't tell apart is resolved as before, and the result is the same as
   one model at a time (`many_models_depth_draws_in_one_submit_as_one_at_a_time`). An
   opaque material's `fs_depth` samples no texture, as its alpha is 1 whatever it holds.
+  A `hashed` model is drawn into a light's shadow map: a blended fragment is kept where its
+  alpha is above the map texel's interleaved gradient noise rather than at half alpha or
+  more, so the map's filtered lookup shades about that fraction of a receiver and a faint
+  window casts a light shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+  decision 4, `a_shadow_map_keeps_a_faint_caster_in_part`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
   (`model/depth_resolve.rs`): the layer's pass keeps the depth it tested, whose clip
@@ -730,7 +738,19 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    target clears the depth to 0. One that resumes over models already drawn into it
    (`Compositor::render_over`) loads the colour and the depth. Models that share the scene
    were drawn into both by `Compositor::draw_shared_models` before that resume (ADR-0264):
-   opaque primitives of every one, then transparent primitives far to near. A model the
+   opaque primitives of every one, then transparent primitives far to near. A scene's own
+   pass and its cards are drawn together by `Compositor::draw_shared_models_with_cards`
+   ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+   decision 5): the cards of the first run seen through the camera that sorts are keyed
+   by `place::depth` (an occluding model layer first, `card_order`), and the pass's
+   transparent steps by how far in front of the camera their centres are
+   (`SharedPrepared::transparent`). The pass draws its opaque steps and sky and is
+   resolved. Then runs of transparent steps (`transparent_steps`, drawn at one sample
+   into the target with the resolved scene depth loaded, `SharedPass::clear_depth`
+   false) and runs of cards (`render_over`) alternate, far to near, and the items after
+   that run follow (`cards_are_drawn_between_the_transparent_primitives`). Under the
+   temporal pass, or with no card or no transparent step, the pass is drawn whole and
+   the cards after it. A model the
    target can't show is left out of every step (`model::off_target`): the box of its
    bounds' corners, projected as its draw projects them, lies wholly off the target, or
    every corner is at or behind the viewer. A 2D placement or a rigged model is always
@@ -955,7 +975,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
-| Model pipelines (depth prepass, opaque and blended, each for the three `Cull`s), samplers (one for each pair of a texture's wrap modes, base colour and detail, ADR-0305), frame uniform (`FRAME_SLOTS` slots, one for each model of a batched shared pass), 1x1 stand-in textures | Compositor |
+| Model pipelines (depth prepass, opaque, blended and faded, each for the three `Cull`s), samplers (one for each pair of a texture's wrap modes, base colour and detail, ADR-0305), frame uniform (`FRAME_SLOTS` slots, one for each model of a batched shared pass), 1x1 stand-in textures | Compositor |
 | The in-pass sky's bind-group layout, shader (`sky_fill.wgsl`) and one pipeline for each sample count and surface buffer drawn with (`SkyFill`, warmed with the model pipelines); a bind group for each sky layer each frame it draws | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
@@ -964,6 +984,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, which a shared scene pass uses too, the merge, and its depth-only seed) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another, and let go once idle (below); a bind group per merge |
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |
 | Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, shared by the private layers and the shared scene pass (ADR-0264), and a surface buffer's three with their resolve bind group once a private layer is drawn with one (the shared pass draws none, ADR-0286); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go as the tick ends (a count changed and back within one, as a probe's capture does, keeps them), and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
+| A faded item's copy of the scene depth (`Depth32Float`, the shared pass's size and samples; ADR-0303 decision 3) | `ModelRuntime`, made by the first faded item a shared pass draws, made again for another size or sample count, counted with the model targets, and let go once idle (`a_faded_items_depth_copy_is_counted_and_let_go_once_idle`) |
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another, and let go once idle (below) |
 | Temporal anti-aliasing (ADR-0284): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, the layer a scene's shared models are blurred into (ADR-0287), and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
@@ -1249,15 +1270,34 @@ triangles still draw in index order, so of two of its own in one plane the later
 Blended primitives follow, far to near by their centres, testing without writing. Across
 models that share a scene, that order is one list: every model's opaque primitives, then
 every transparent primitive far to near, into the scene's colour and depth (ADR-0264).
+How a see-through surface draws follows its kind of alpha
+([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)).
+A cutout (`MASK`) primitive's prepass turns its alpha into a coverage that rises over
+about one pixel around the cutoff (`cutout_coverage`). When the pipeline draws more
+than one sample, that coverage becomes the samples it covers (alpha to coverage on the
+prepass pipelines). At one sample, a pixel is kept where its coverage is above a fixed
+noise (`pixel_noise`). The shader's `cutout_edge` override says which, and only the
+prepass cuts: the opaque shading draws where the prepass left depth
+(`a_cutout_edge_is_covered_in_part_when_multisampled`). A shared pass's item under full
+opacity with the `normal` blend and an opaque or cutout material is one
+`SharedStep::Faded`. That step is sorted by the model's centre among the transparent
+primitives and drawn as a render pass of its own. First the scene depth is copied into
+a depth the runtime keeps (`faded_depth`). Then the item's opaque prepass is drawn into
+that copy, its shading where the depth is `Equal` (the `faded` pipelines, source-over at
+its opacity) and its own blended primitives. So only its nearest surface shows and the
+scene depth is left as it was (`a_faded_model_shows_only_its_nearest_surface`). A
+double-sided primitive drawn blended draws its back faces, then its front faces, with the
+pipelines that cull the other side (`Cull::passes`,
+`a_double_sided_blended_material_draws_its_back_faces_first`); an additive one draws once.
 Each model of the pass is made ready once (`ModelRuntime::prepare_shared`: its view,
 clip transform, lighting, frame uniform, frame textures and live textures' groups), not
 once a step, and its transparent primitives' order comes from the same view. The steps
 are then drawn by `ModelRuntime::draw_shared`, apart from a model's own layer
 (`draw_as`): every run of steps of one phase in one render pass, so a pass is three render
-passes (prepass, shading, transparent) whatever its models
-(`a_shared_pass_draws_each_phase_in_one_render_pass`), or four when it draws its scene's
-sky itself (`draw_shared_models_under_sky`): a `SharedStep::Sky` render pass between
-shading and transparent
+passes (prepass, shading, transparent) whatever its models, and one more for each item
+faded as one picture (`a_shared_pass_draws_each_phase_in_one_render_pass`), or four when
+it draws its scene's sky itself (`draw_shared_models_under_sky`): a `SharedStep::Sky`
+render pass between shading and transparent
 (`a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first`; its pipeline
 names the surface layers' own formats, ADR-0311, and a packed sky reads as opaque,
 `a_shared_pass_onto_a_packed_sky_writes_its_surface_buffer`), recorded into one command buffer and
