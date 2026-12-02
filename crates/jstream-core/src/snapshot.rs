@@ -5105,8 +5105,10 @@ struct Pass {
     /// the pass draws them when no model that receives them has.
     reads_shadows: bool,
     /// The floor its chain mirrors the scene in (ADR-0151 decision 4), so the pass draws
-    /// the scene mirrored there; `None` without such a filter, or a view depth.
-    reflection: Option<f32>,
+    /// the scene mirrored there, with how many times smaller than the canvas, each way,
+    /// the mirror is drawn (ADR-0310 decision 3); `None` without such a filter, or a view
+    /// depth.
+    reflection: Option<(f32, u32)>,
     /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
@@ -5834,10 +5836,7 @@ fn visit_into(
         && chain.is_some_and(Chain::reads_depth))
     .then(|| GpuKey::ViewDepth(id.clone()));
     let reads_shadows = view_depth.is_some() && chain.is_some_and(Chain::reads_shadows);
-    let reflection = view_depth
-        .as_ref()
-        .and(chain)
-        .and_then(Chain::reflection_floor);
+    let reflection = view_depth.as_ref().and(chain).and_then(Chain::reflection);
     let surface = view_depth.is_some() && chain.is_some_and(Chain::reads_surface);
     passes.pass(Pass {
         scene: id.clone(),
@@ -7416,7 +7415,8 @@ pub(crate) fn compose_metered(
     let song = shot.song_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
-    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284), and
+    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284; a
+    // floor's mirror draws with one, ADR-0310), and
     // one while the GPU is short of time (`Chains::economy`).
     compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
     compositor.set_model_antialiasing(model_samples(shot.features, chains.economy));
@@ -8275,8 +8275,8 @@ fn run_chains(
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
                         // The ground mirrored the scene in this plane this frame
-                        // (ADR-0312): the same picture.
-                        (Some(floor), Some(_))
+                        // (ADR-0312): the same picture, at whatever size it drew it.
+                        (Some((floor, _)), Some(_))
                             if chains.ground_mirrors.get(&pass.scene)
                                 == Some(&(cache.frame(), floor)) =>
                         {
@@ -8286,12 +8286,12 @@ fn run_chains(
                                 floor,
                             ))
                         }
-                        (Some(floor), Some(camera)) => draw_reflection(
+                        (Some((floor, divisor)), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
                             (shot, at),
                             pass,
-                            (floor, camera),
+                            ((floor, divisor, true), camera),
                             &lights,
                             (live, captures),
                         )
@@ -9997,8 +9997,10 @@ fn pass_models<'s>(
 /// [`GpuKey::ReflectionDepth`]: its cards with their cameras mirrored, and each model it
 /// shows drawn again through the mirrored camera into its [`GpuKey::ReflectedModel`],
 /// lit as it is but unshadowed, in place of its layer. An item without a camera isn't in
-/// the scene's space and isn't mirrored. Returns the two keys and the floor, or `None`
-/// for a camera that can't be mirrored or seen.
+/// the scene's space and isn't mirrored. A mirror read `blurred` (a filter's, faded and
+/// blurred) has its models drawn single-sampled; a sharp one (a glossy ground's) with the
+/// frame's anti-aliasing. Returns the two keys and the floor, or `None` for a camera that
+/// can't be mirrored or seen.
 ///
 /// # Errors
 /// What the compositor reports for making or drawing into the layers.
@@ -10007,22 +10009,105 @@ fn draw_reflection(
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
     (shot, at): (&Shot, MediaTime),
     pass: &Pass,
-    (floor, camera): (f32, SceneCamera),
+    ((floor, divisor, blurred), camera): ((f32, u32, bool), SceneCamera),
     lights: &[jstream_render::SceneLight],
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
     let Some(mirrored) = mirrored_camera(camera, floor, shot.canvas) else {
         return Ok(None);
     };
+    // No pixel can be on a floor the camera doesn't see, so the filter would read none of
+    // the mirror: it isn't drawn, and the filter leaves the picture as it is.
+    let Ok(view) = camera.view(shot.canvas) else {
+        return Ok(None);
+    };
+    if !floor_in_view(&view, floor, (shot.canvas.width, shot.canvas.height)) {
+        return Ok(None);
+    }
+    // A mirror read faded and blurred has its models drawn single-sampled and not
+    // smoothed after, as a probe's faces are (ADR-0310), and the frame's are again after.
+    // A sharp one keeps the frame's.
+    let samples = compositor.model_antialiasing();
+    let post = compositor.model_post_antialiasing();
+    if blurred {
+        compositor.set_model_antialiasing(1);
+        compositor.set_model_post_antialiasing(jstream_render::PostAntialiasing::Off);
+    }
+    let drawn = draw_reflection_models(
+        compositor,
+        (cache, chains),
+        (shot, at),
+        pass,
+        ((floor, divisor), camera, mirrored),
+        lights,
+        (live, captures),
+    );
+    compositor.set_model_antialiasing(samples);
+    compositor.set_model_post_antialiasing(post);
+    drawn
+}
+
+/// Whether the camera `view` sees any of the floor plane `y = floor` across a canvas of
+/// `size`: whether a ray through a corner of it, a few pixels out, heads towards the
+/// plane. The rays that reach a plane are a half-space of directions, so if none of the
+/// corners' does, no ray between them does either. The margin keeps a pixel within the
+/// floor filter's footprint of the plane (two pixels at its distance) counted.
+fn floor_in_view(view: &jstream_protocol::CameraView, floor: f32, size: (u32, u32)) -> bool {
+    const MARGIN: f64 = 4.0;
+    let to_floor = f64::from(floor) - view.position()[1];
+    if to_floor == 0.0 {
+        return true;
+    }
+    let [right, down, forward] = view.axes();
+    let focal = f64::from(view.focal_px());
+    let [cx, cy] = view.principal().map(f64::from);
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    [
+        (-MARGIN, -MARGIN),
+        (w + MARGIN, -MARGIN),
+        (-MARGIN, h + MARGIN),
+        (w + MARGIN, h + MARGIN),
+    ]
+    .iter()
+    .any(|&(x, y)| {
+        let ray_y = right[1] * (x - cx) / focal + down[1] * (y - cy) / focal + forward[1];
+        ray_y * to_floor > 0.0
+    })
+}
+
+/// [`draw_reflection`] past its checks, with the models' anti-aliasing set for the
+/// mirror. Every draw of the mirror belongs in here: [`draw_reflection`] sets one sample
+/// and no post-process anti-aliasing around this call only for a blurred mirror
+/// (ADR-0310 decision 1), so a mirror draw made outside it would take the frame's
+/// settings.
+fn draw_reflection_models(
+    compositor: &mut Compositor,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
+    (shot, at): (&Shot, MediaTime),
+    pass: &Pass,
+    ((floor, divisor), camera, mirrored): ((f32, u32), SceneCamera, SceneCamera),
+    lights: &[jstream_render::SceneLight],
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
     let canvas = shot.canvas()?;
-    let (width, height) = (canvas.width(), canvas.height());
+    let size = [canvas.width() as f32, canvas.height() as f32];
+    // A blurred mirror is drawn smaller (ADR-0310 decision 3). Seen through a camera, a
+    // canvas smaller each way draws the same picture smaller: a camera's focal length
+    // and centre follow the canvas. What is placed stays in the scene's own pixels.
+    let divisor = divisor.max(1);
+    let Ok(drawn) = FrameSize::new(
+        canvas.width().div_ceil(divisor),
+        canvas.height().div_ceil(divisor),
+    ) else {
+        return Ok(None);
+    };
+    let (width, height) = (drawn.width(), drawn.height());
     let image_key = GpuKey::Reflection(pass.scene.clone());
     let depth_key = GpuKey::ReflectionDepth(pass.scene.clone());
     cache.layer(compositor, &image_key, width, height)?;
     cache.depth_layer(compositor, &depth_key, width, height)?;
     // Each model the pass shows, drawn through the mirrored camera, by the layer the
     // pass places for it.
-    let size = [width as f32, height as f32];
     let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
     // The models the scene pass draws together are drawn together in the mirror too, in
     // one mirrored pass with one depth, rather than into a layer each (ADR-0263).
@@ -10119,7 +10204,7 @@ fn draw_reflection(
     let (Some(target), Some(_)) = (cache.get(&image_key), cache.get(&depth_key)) else {
         return Ok(None);
     };
-    let seen = scene(canvas, Color::TRANSPARENT, &mirror);
+    let seen = scene(drawn, Color::TRANSPARENT, &mirror);
     let folded = !sharing.is_empty();
     if folded {
         draw_mirrored_shared(
@@ -11020,7 +11105,7 @@ fn draw_ground_of(
             (&mut *cache, &*chains),
             (shot, at),
             pass,
-            (plane.height_px, camera),
+            ((plane.height_px, 1, false), camera),
             &lights,
             (live, captures),
         )
@@ -13317,8 +13402,9 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
 /// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
 /// The samples a frame's models are drawn with: what `model_antialiasing` asks for, at
 /// least [`TEMPORAL_FALLBACK_SAMPLES`] under the temporal pass, which smooths only a shared
-/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer and a
-/// mirror are multisampled instead. One while the GPU is short of time (`economy`).
+/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer is
+/// multisampled instead. A floor's mirror is drawn with one sample whatever this says
+/// (ADR-0310, `draw_reflection`). One while the GPU is short of time (`economy`).
 fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u32 {
     if economy {
         1
@@ -13452,6 +13538,57 @@ pub(crate) mod tests {
         assert!(
             close(r, mirror(right).map(|c| -c)),
             "{r:?} against {right:?}"
+        );
+    }
+
+    /// ADR-0310 decision 2: the mirror is drawn only for a camera that sees some of the
+    /// floor. A camera above the floor sees it looking level or down, not looking up
+    /// steeply; one below it sees it only looking up.
+    #[test]
+    fn the_floor_is_in_view_only_where_a_ray_reaches_it() {
+        let canvas = Canvas {
+            width: 64,
+            height: 36,
+        };
+        let finite = |v: f32| jstream_protocol::Finite32::new(v).expect("finite");
+        let looking = |y: f32, at_y: f32| {
+            jstream_protocol::SceneCamera {
+                position: jstream_protocol::Vec3 {
+                    x: finite(32.0),
+                    y: finite(y),
+                    z: finite(80.0),
+                },
+                target: jstream_protocol::Vec3 {
+                    x: finite(32.0),
+                    y: finite(at_y),
+                    z: finite(0.0),
+                },
+                ..jstream_protocol::SceneCamera::framing(canvas)
+            }
+            .view(canvas)
+            .expect("a view")
+        };
+        let size = (canvas.width, canvas.height);
+        // The scene's y is down: the floor at 40 is below a camera at 20.
+        assert!(
+            super::floor_in_view(&looking(20.0, 20.0), 40.0, size),
+            "level"
+        );
+        assert!(
+            super::floor_in_view(&looking(20.0, 60.0), 40.0, size),
+            "down"
+        );
+        assert!(
+            !super::floor_in_view(&looking(20.0, -400.0), 40.0, size),
+            "steeply up"
+        );
+        assert!(
+            super::floor_in_view(&looking(60.0, -400.0), 40.0, size),
+            "from below, up"
+        );
+        assert!(
+            !super::floor_in_view(&looking(60.0, 600.0), 40.0, size),
+            "from below, steeply down"
         );
     }
 
@@ -16633,9 +16770,9 @@ pub(crate) mod tests {
         assert_eq!(kind(next_job(&jobs, &mut primes)), "none");
     }
 
-    /// ADR-0284 decision 2: under the temporal pass the models it doesn't smooth (a
-    /// model in its own layer, a mirror) are drawn with 4 samples at least; one in
-    /// economy, and the switch's own count otherwise.
+    /// ADR-0284 decision 2: under the temporal pass a model in its own layer, which it
+    /// doesn't smooth, is drawn with 4 samples at least; one in economy, and the
+    /// switch's own count otherwise. (A floor's mirror draws with one, ADR-0310.)
     #[test]
     fn the_temporal_pass_draws_what_it_leaves_with_4_samples_at_least() {
         use jstream_protocol::{PostAntialiasing, RenderFeatures};

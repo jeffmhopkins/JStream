@@ -426,11 +426,22 @@ impl Chain {
 
     /// The floor the first of its filters that mirrors its scene mirrors it in (ADR-0151
     /// decision 4), so the scene's composite draws the scene mirrored there for it.
-    pub(crate) fn reflection_floor(&self) -> Option<f32> {
+    /// With it, how many times smaller than the canvas, each way, that filter's mirror is
+    /// drawn (ADR-0310 decision 3).
+    pub(crate) fn reflection(&self) -> Option<(f32, u32)> {
         self.filters.iter().find_map(|filter| {
             (filter.effect.is_none() && filter.program.is_none())
                 .then(|| {
                     jstream_render::video_filter_reflection_floor(&filter.kind, &filter.settings)
+                        .map(|floor| {
+                            (
+                                floor,
+                                jstream_render::video_filter_reflection_divisor(
+                                    &filter.kind,
+                                    &filter.settings,
+                                ),
+                            )
+                        })
                 })
                 .flatten()
         })
@@ -6297,6 +6308,21 @@ mod tests {
             mirrored(&graph).expect("an adapter"),
             Some((30.0, CANVAS.0, CANVAS.1)),
             "the scene mirrored in the floor reaches the filter"
+        ); // ADR-0310 decision 3: a blurred floor gets its mirror at half the canvas each way.
+        apply(
+            &mut graph,
+            vec![Edit::FilterSetSettings {
+                owner: FilterOwner::Scene {
+                    scene_id: SceneId::new("main"),
+                },
+                filter_id: FilterId::new("mirror"),
+                patch: [("blur_px", serde_json::json!(4.0))].into_iter().collect(),
+            }],
+        );
+        assert_eq!(
+            mirrored(&graph).expect("an adapter"),
+            Some((30.0, CANVAS.0.div_ceil(2), CANVAS.1.div_ceil(2))),
+            "a blurred floor's mirror is drawn at half the canvas"
         );
     }
 
@@ -6436,7 +6462,7 @@ mod tests {
         .expect("valid");
         floor.fit_mode = jstream_protocol::FitMode::Stretch;
         floor.tilt_deg = jstream_protocol::Finite32::new(90.0).expect("finite");
-        let mirror = |strength: f32| Edit::FilterAdd {
+        let mirror = |strength: f32, blur: f32| Edit::FilterAdd {
             owner: FilterOwner::Scene {
                 scene_id: SceneId::new("main"),
             },
@@ -6446,6 +6472,7 @@ mod tests {
             settings: [
                 ("floor_y_px", serde_json::json!(30.0)),
                 ("strength", serde_json::json!(strength)),
+                ("blur_px", serde_json::json!(blur)),
             ]
             .into_iter()
             .collect(),
@@ -6508,11 +6535,21 @@ mod tests {
             bare[0].abs_diff(bare[1]) < 8,
             "the floor alone is grey under the card: {bare:?}"
         );
-        apply(&mut graph, vec![mirror(1.0)]);
+        let mut blurred = graph.clone();
+        apply(&mut graph, vec![mirror(1.0, 0.0)]);
         let reflected = under(&graph).expect("an adapter");
         assert!(
             reflected[0] > reflected[1] + 40,
             "the red card is reflected in the floor under it: {reflected:?}"
+        );
+        // ADR-0310 decision 3: a blurred mirror is drawn at half the canvas each way, and
+        // the floor shows it in the same place.
+        apply(&mut blurred, vec![mirror(1.0, 2.0)]);
+        let reflected = under(&blurred).expect("an adapter");
+        assert!(
+            reflected[0] > reflected[1] + 40,
+            "the red card is reflected in the floor under it from a half-size mirror: \
+             {reflected:?}"
         );
     }
 
