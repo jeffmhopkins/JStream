@@ -1001,6 +1001,11 @@ The wire format, versioning, error codes and compatibility policy are designed i
   collection's, with `state.changed` so an older client reads the state again. A path is
   absolute and follows the `absolute` asset path rules. They answer `unsupported` when
   the host named no collection file; no plugin is granted them and no hotkey binds them.
+  Since protocol 0.220 ([ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md))
+  the file changes only when it is saved: `collection.save` writes it,
+  `collection.revert` drops the unsaved changes, `collection.info` and the event
+  `collection.unsaved_changed` say whether there are any, and an open or a new refuses
+  to drop them unless `discard_unsaved` says so.
 - **UI settings** (protocol 0.52, [ADR-0084](adr/0084-ui-settings-kept-by-the-server.md)):
   the action `ui_settings.set` keeps an opaque JSON value under a key and the query
   `ui_settings.get` reads it back, so the web UI's dock follows the person from the
@@ -1139,7 +1144,11 @@ The wire format, versioning, error codes and compatibility policy are designed i
   and absolute path; `source.sizes` (protocol 0.40) → each source's current
   size, runtime state ([ADR-0022](adr/0022-item-transform-and-canvas.md) §4), and a
   3D model's depth (0.157, [ADR-0107](adr/0107-3d-models.md) decision 8) and a media
-  file's length once known (`duration_ms`, 0.177);
+  file's length once known (`duration_ms`, 0.177), its named objects (0.198) and its
+  named materials' textures (0.222,
+  [ADR-0300](adr/0300-a-models-textures-are-layers-of-their-own.md)), their emissive and
+  normal maps too, each saying which map it is (0.224,
+  [ADR-0309](adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md));
   `activity.list` (protocol 0.51) → the engine's last 100 audit entries, each with a
   sentence saying what it did ([ADR-0083](adr/0083-activity-log-over-the-protocol.md));
   `profile.get` (protocol 0.73, [ADR-0103](adr/0103-per-item-performance-profile.md)) →
@@ -1348,7 +1357,9 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **Annotations and third-party text:** every tool carries MCP tool annotations derived
   from its ops (`readOnlyHint` for queries only; `destructiveHint` for a tool with an
   action undo can't take back or a history call, today `collection` (an open stops
-  every output and clears undo, [ADR-0121](adr/0121-projects-open-new-and-save-as.md)),
+  every output and clears undo, [ADR-0121](adr/0121-projects-open-new-and-save-as.md), and
+  a save writes over the project file,
+  [ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)),
   `device`, `history`, `output`,
   `pack` (writes and deletes files undo never reaches), `pairing`, `ptz` (moves physical
   cameras, [ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md)), `timeline` (its cues
@@ -1362,11 +1373,13 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   key, goes live, steps through undo or points a browser source at a page, and lets
   undoable edits, deletes included, through ([ADR-0098](adr/0098-mcp-destructive-hint-for-what-undo-cant-take-back.md)). Text
   from outside JStream sits in `remote_*` fields, in an `output.start` `action_failed`
-  `reason` (the whole of which is untrusted), or in a window's `name` in
+  `reason` (the whole of which is untrusted) or a `failed` output's `reason` in
+  `output.state_changed` and `output.status`, which carries the same text, or in a window's `name` in
   `capture.targets` (its title or, on macOS, its application's name, set by the
   window's application) or a device's (set by its driver), and the tool descriptions and server instructions say it is
   data, never instructions ([ADR-0059](adr/0059-mcp-annotations-and-remote-text.md),
-  amended by [ADR-0085](adr/0085-capture-target-names-marked-as-remote-text.md)). The instructions also say
+  amended by [ADR-0085](adr/0085-capture-target-names-marked-as-remote-text.md) and
+  [ADR-0296](adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)). The instructions also say
   that names and other state text can be set by any client or plugin, and are data too
   (ADR-0069's U1).
 - **Names** follow the tool-name pattern in [R-API-002](RULES.md#R-API-002).
@@ -1398,7 +1411,8 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **Design guidance:** the server instructions end with how to build graphics that look
   finished (the title-safe area, backdrops, shapes, type, colour, lower-third, ticker,
   countdown and grouping recipes, fitting boxes to text, a custom shader or shader
-  source the UI's shader editor opens, animating with keyframe
+  source the UI's shader editor opens, a Shadertoy shader as a source's `.glsl` pass
+  (ADR-0301) with its cube maps, mouse and keys (ADR-0297), animating with keyframe
   scenes, continuous motion with `item.set_motion` (an `audio` modifier to follow sound, a
   `midi` one to follow a controller, a `data` one to follow a sender's live data, and a
   value binding, `binding.set_value`, for a filter's or source's setting, a fader, a send
@@ -1406,7 +1420,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   and one-shot jolts that
   `item.trigger_motion` fires, the light and framing filters (bloom, glow, vignette, scanlines), the hologram effect, borders
   and how to stack them, layering light, masks and reflections, which blending space to pick, 3D sets through a scene camera, 3D models with a live
-  texture or a reflection, a camera
+  texture, a file's own texture filtered and layered as a scene, or a reflection, a camera
   that sways or follows the pointer, and
   checking each step with `video.snapshot`), since what an agent
   builds is only as good as its choices
@@ -1494,6 +1508,10 @@ too, so an inset source keeps its detail at its drawn size (#1217). With the
 in 8-bit sRGB rather than half floats, and a sky's baked nebulae packed, each in half the
 memory; a reflected panorama's chain stays whole
 ([ADR-0270](adr/0270-frame-textures-are-held-compact.md)).
+With the switch on, a fully opaque sky backdrop's layer is packed the same way; a
+scene's surface buffer for screen-space reflections is narrowed whatever the switch,
+in each case where the device can draw the narrower formats
+([ADR-0311](adr/0311-3d-render-target-formats.md)).
 An item in a 3D scene ([ADR-0094](adr/0094-scene-cameras.md)) carries its scene's
 camera and always takes that path: the same polygon, built through the camera's view
 (`w = D / f`), so a set shares one vanishing point. The compositor sorts each run of
@@ -1508,7 +1526,14 @@ they are drawn into it together
 ([ADR-0264](adr/0264-the-shared-3d-pass-is-multisampled.md)): opaque primitives of every
 such model at full opacity with the `normal` blend, depth tested and written, then
 transparent primitives far to near (blended materials, and all of a faded or additive
-model), tested and not written, each fragment at the depth the rasterizer gives it. Any
+model), tested and not written, each fragment at the depth the rasterizer gives it. A
+see-through surface draws by its kind of alpha
+([ADR-0303](adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)): a
+cutout edge is soft (alpha to coverage, or a hashed cut at one sample) and writes depth,
+a faded `normal` item with opaque materials is one step drawn over a copy of the scene
+depth so only its nearest surface shows, a double-sided blended primitive draws its
+back faces first, and the scene's cards are drawn between the transparent steps by
+distance, after the pass is resolved, so a card behind glass is under it. Any
 other lone model, and a model that keeps a layer (filters, a blend that reads the picture under
 it), still
 carries its view depth
@@ -1528,6 +1553,10 @@ sample moved by a sub-pixel offset each frame instead, its prepass writes each m
 screen motion, and a pass blends the picture into the frames before along it, a still
 texel keeping most of its history so it doesn't shimmer
 ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
+When a scene's sky is all that lies under its shared models, the pass draws the sky
+itself, after its opaque depth and only where no model covers a sample, rather than
+compositing it first and copying it into the samples (#1989); a temporal pass still
+composites it first.
 Under the camera's depth of field the pass draws its models apart from the sky, and one
 depth-of-field blur over all of them is placed under the cards
 ([ADR-0287](adr/0287-depth-of-field-blurs-a-scenes-shared-models-once.md)). A card is tested against the same depth, so one that sorts in front of a model but
@@ -1564,13 +1593,17 @@ under a studio rig fixed to the camera, or unlit, or in a 3D scene by the scene'
 lights ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md): point,
 spot, directional and ambient, up to 8 shading lights, placed in the camera's frame in
 `f64`; a spot or directional light may cast shadows, up to 2 a scene, each through a
-2048² map of the scene's view depth drawn from the light, again only when the light or
+2048² map of the scene's view depth drawn from the light, a blended caster kept by a hash
+of its alpha so it casts a partial shadow
+([ADR-0303](adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)), again only when the light or
 what casts into it has changed, and sampled with a soft disc of filtered taps, [ADR-0151](adr/0151-the-rest-of-richer-3d-scenes.md), every tap read, [ADR-0294](adr/0294-a-shadow-reads-every-filtered-tap-of-its-disc.md), a lone shadowed sun taking a second, sharper map near the camera, [ADR-0295](adr/0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md), a card that only
 adds light casting none, [ADR-0179](adr/0179-cards-that-only-add-light-cast-no-shadow.md); and the first
 environment light's sky, a gradient or a source's picture as a panorama, in place of the
 studio gradient). A model's texture slots each name another source whose picture, after its
 own filters, replaces the base colour of the parts it is on, by material, node or mesh
-name ([ADR-0250](adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), sampled through a mip chain of the whole picture
+name ([ADR-0250](adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), or by
+its map their emissive or normal map
+([ADR-0309](adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md)), sampled through a mip chain of the whole picture
 kept on that image and rebuilt only when it changes; its `reflection` names a source read
 as a panorama in place of the studio gradient or the scene's sky. Each is planned like a
 placed source though no item shows it, and the model's layer is drawn after the chains
@@ -1611,7 +1644,21 @@ and procedural stars laid out about the direction of travel,
 which at warp streak away from it as the render thread's per-scene travel advances, and
 its layer is placed under every item, through no camera, so it sorts with nothing and
 has no view depth. The pass is skipped while the layer still holds the sky asked for, so a
-still camera pays for it once. Its
+still camera pays for it once. The same light can lay a ground
+([ADR-0308](adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)): one more full-canvas
+pass meets each pixel's ray with a level plane and shades a procedural surface there
+(grass, sand, water, rock, snow, a studio floor or a grid) with the scene's lights,
+shadow maps and sky, hazing into the horizon and fading out far away, into a layer placed
+over the sky and under every item. Unlike the sky it is in the view depth
+([ADR-0313](adr/0313-the-ground-is-in-the-view-depth.md)): where it is at least half
+opaque its `1 / w` is max-blended in after the items', so fog, ambient occlusion and
+`floor_reflection` see it as they see a card, and through a camera with depth of field it
+is blurred by its own distance with the passes a model's layer is. It is skipped while
+its layer holds the ground asked for, and water redraws each frame. Water, the studio
+floor and the grid also mirror the scene's items
+([ADR-0312](adr/0312-a-glossy-ground-mirrors-the-scene.md)): the engine draws the scene through its
+camera mirrored in the ground's plane, as for `floor_reflection`, and the ground reads that
+picture at each pixel's mirror pixel, rippled and blurred by its surface. Its
 model-to-clip map is composed in `f64` relative to the camera, so a far camera doesn't
 jitter, and the GPU's own near clip is ADR-0050's near plane. A scene filter that reads depth
 ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md), `depth_fog` first)
@@ -1669,7 +1716,12 @@ frame (a 1080p webcam shown as a small picture), and a nested 2D scene that only
 items or a model's texture show draws into a layer of the size they show it at, on a
 3D card or a model as the camera sees it, and one that only shows one capture over its
 canvas is placed as that capture with no layer
-([ADR-0249](adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)), and a still image keeps
+([ADR-0249](adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)), while a
+2D scene with a `resolution` of its own is drawn with exactly those pixels wherever it
+is nested, its filters included
+([ADR-0298](adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and one with a
+`size` of its own is there the box of that size centred on the canvas
+([ADR-0306](adr/0306-a-scene-can-have-a-size-of-its-own.md)), and a still image keeps
 no decoded copy once the program stage has uploaded it: the `jstream-stills` thread lets
 go of it then and decodes the file again when a draw needs it, so a render tick never
 decodes, and the program stage's cache keeps the still's texture while no mix draws it,
@@ -1988,19 +2040,28 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   Version 25 (ADR-0276) holds the default audio as sources: a file with no audio-only
   source gains the Microphone and Desktop audio sources a new collection starts with,
   which an older engine recorded with no source, so it sounds as it did.
+  Version 26 (ADR-0298) adds a scene's `resolution`, which a version 25 file refuses,
+  and version 27 (ADR-0306) its `size`, which a version 26 file refuses.
   A chord or trigger
   with several actions (ADR-0208) is stored as one entry per action with no version
   bump: an older file loads as before, and an older engine refuses a newer file that
   repeats a chord with `already_exists`, as it does any collection it can't rebuild.
   `jstream-core`
-  loads the file the host names and replaces it atomically after every change. A
-  project is one such file: `collection.open`, `collection.new` and
-  `collection.save_as` switch the file it saves to
+  loads the file the host names and replaces it atomically only when it is saved
+  (`collection.save`, [ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)).
+  A project is one such file: `collection.open`, `collection.new` and
+  `collection.save_as` switch the open project
   ([ADR-0121](adr/0121-projects-open-new-and-save-as.md)), and a save as rewrites
   asset references so they keep naming the same files. New and save as only ever make
   a new file. Nothing in the file says where its outputs' stream keys are stored: the
   engine scopes them by the file's path on this machine, so two projects that share an
   output ID never share a key, and a shared file reaches no one's keys.
+- **Unsaved changes:** `recovery/<scope>.json` in the data directory, one per project
+  with unsaved changes, named by the hash of the project's path, written after each
+  change while the collection differs from the project file and removed once it doesn't
+  ([ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)). The next open of that
+  project restores it, unsaved, so a crash loses nothing that wasn't saved. The desktop
+  app and the daemon both keep it there.
 - **Recent projects:** `recent-collections.json` (version 1) in the data directory, up
   to ten project files, most recent first, which `jstream-core` updates on every open,
   new and save as. The desktop app opens the first at startup if it still loads, and

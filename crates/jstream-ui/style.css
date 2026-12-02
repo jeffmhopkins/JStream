@@ -261,6 +261,7 @@ a.menuitem:focus-visible { outline: none; }
 /* The File menu's head, the open project's name. */
 .dropdown .menu-head.project-head { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-head .project-name { text-transform: none; letter-spacing: 0; }
+.project-head .project-unsaved { text-transform: none; letter-spacing: 0; color: var(--warn); }
 .header-button { padding: 8px 14px; background: var(--menu); border-color: var(--border); }
 .header-button.on { background: var(--danger-dark); border-color: #e5484d; }
 .header-button.studio-mode.on { background: var(--selected); border-color: var(--accent); }
@@ -1193,6 +1194,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .output-dot.failed { background: radial-gradient(circle, var(--problem) 3.5px, transparent 4px); }
 .output-row.live .output-row-state { color: var(--danger-text); }
 .output-row.failed .output-row-state { color: var(--problem); }
+.output-row-note.output-row-failure { color: var(--problem); }
 .output-row-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .output-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .output-row-target, .output-row-note { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2453,7 +2455,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .label-actions-preset select { flex: 1 1 auto; min-width: 0; }
 
 /* The custom shader editor (#1232). */
-.shader-editor { width: 760px; height: 600px; }
+.shader-editor { width: 880px; height: 640px; }
 .shader-body { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; padding: 12px 16px; }
 .shader-body .add-note { margin: 0; }
 .shader-code { display: flex; flex: 1 1 auto; min-height: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--sunken, rgba(0, 0, 0, 0.25)); overflow: hidden; }
@@ -2484,6 +2486,33 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .shader-save-as-row input { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .shader-save-as-open { margin-right: auto; }
 .shader-unsaved { margin-right: auto; align-self: center; font-size: 12px; color: var(--problem); }
+/* The shader library (ADR-0302): categories down the side, cards with previews. */
+.shader-editor .modal-header .shader-lib-open { margin-left: auto; margin-right: 8px; }
+.shader-code.hidden, .shader-body .add-note.hidden { display: none; }
+.shader-lib { display: flex; flex: 1 1 auto; min-height: 0; gap: 12px; }
+.shader-lib-side { display: flex; flex-direction: column; gap: 2px; flex: 0 0 168px; overflow-y: auto; }
+.shader-lib-category { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: 5px; background: none; color: var(--text-soft); text-align: left; font-size: 12px; }
+.shader-lib-category:hover:not(:disabled) { background: var(--menu-hover); }
+.shader-lib-category.open { background: var(--menu); color: var(--text); font-weight: 600; }
+.shader-lib-count { color: var(--dim); font-weight: 400; }
+.shader-lib-main { flex: 1 1 auto; min-width: 0; overflow-y: auto; }
+.shader-lib-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.shader-lib-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; height: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken, rgba(0, 0, 0, 0.25)); color: var(--text); text-align: left; }
+.shader-lib-card:hover:not(:disabled) { border-color: var(--border); background: var(--menu-hover); }
+.shader-lib-card.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.shader-lib-preview { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; object-fit: cover; background: var(--menu); }
+.shader-lib-initial { display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 600; color: var(--muted); background: var(--menu); }
+.shader-lib-name { font-size: 12px; font-weight: 600; }
+.shader-lib-about { font-size: 11px; line-height: 15px; color: var(--muted); }
+.shader-lib-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.shader-lib-badges .chip { padding: 0 6px; font-size: 10px; line-height: 16px; }
+.shader-lib-user { display: flex; flex-direction: column; gap: 4px; }
+.shader-lib-remove { align-self: flex-start; }
+.shader-lib-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.shader-lib-empty { grid-column: 1 / -1; padding: 24px 8px; color: var(--muted); font-size: 12px; text-align: center; }
+.shader-lib-hint { margin-right: auto; align-self: center; font-size: 12px; color: var(--muted); }
+.shader-hears { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.shader-hears select { flex: 0 1 280px; min-width: 0; }
 
 /* A webcam's camera controls: one row per control, name, slider, number, Auto. */
 .camera-controls { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

@@ -78,14 +78,21 @@ Contents (the window runs on Windows, on WebView2, on macOS, on WKWebView
   the JTunnel setting as it was at start with `setJtunnel`, which saves it, the PTZ
   controller setting with `setPtz`, the PTZ camera list with `setPtzCameras`,
   `saveScreenshot`, `openSaved` and `showSaved`, the screenshot commands,
-  `setZoom`, which zooms the window for the UI scale, and `drop_script`, the event that
-  tells the page about files dragged onto the window.
+  `setZoom`, which zooms the window for the UI scale, `answerClose`, which answers a close
+  held over unsaved changes, `drop_script`, the event that tells the page about files
+  dragged onto the window, and `close_script`, the one that asks it about such a close.
+- **Close guard** (`closing.rs`,
+  [ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)): holds the
+  main window's close while the project has unsaved changes, and takes the page's
+  answer (`answer_close`: close, discard or cancel); a second close while the page is
+  asked goes ahead.
 - **The person's folders** (`folders.rs`, `screenshots.rs`;
   [ADR-0163](../../docs/adr/0163-projects-and-screenshots-in-the-persons-folders.md)):
   the default project in `Documents\JStream`, which `host::startup_project` moves the
   old `collection.json` from the data folder to once, and screenshots saved in
   Downloads, never replacing a file, with the commands that open a saved one or show it
-  in its folder.
+  in its folder; and a portable app's own webview profile, in its data folder
+  ([Usage](#usage)).
 - **Browser sources** (`browser.rs`, Windows, macOS and 64-bit Linux with the `cef`
   feature): the CEF backend the engine opens `browser` sources' pages in; on macOS its
   helper is in the app bundle ([ADR-0157](../../docs/adr/0157-browser-sources-on-macos.md)),
@@ -102,7 +109,8 @@ Contents (the window runs on Windows, on WebView2, on macOS, on WKWebView
   to the page as `bootstrap::drop_script` events ([Design](#design)).
 - **Log file** (`logs.rs`), in the data folder `jstream-platform`'s `paths` module finds:
   a new user-only file at each start, through `create_private_file` on Windows and
-  `jstream-crash`'s `create_new` elsewhere.
+  `jstream-crash`'s `create_new` elsewhere, with the last starts' logs moved aside and
+  kept ([Usage](#usage)).
 - **Crash reports**: `jstream-crash`'s panic hook, which writes a redacted report beside
   the log file, and on Windows a minidump for a native crash
   ([ADR-0258](../../docs/adr/0258-a-native-crash-writes-a-local-minidump-on-windows.md))
@@ -112,7 +120,7 @@ Contents (the window runs on Windows, on WebView2, on macOS, on WKWebView
 - **Tests** (unit tests in each module, run on every platform: the server behind the
   token and the webview's origin, the bundle's paths, types and CSP, the bootstrap
   script's escaping, the command line, the virtual camera's status values, the
-  capped log file (user-only, checked on Unix), the update check's request and the
+  capped log file (user-only, checked on Unix, and the last starts' logs kept), the update check's request and the
   replies it gives a releases list, a rate limit and a malformed message, the network
   setting (off until saved on, user-only, off when malformed; announcing on until saved
   off, each switch keeping the other), the JTunnel setting (off
@@ -232,6 +240,12 @@ folder, and its log `logs\cef.log`.
   a USB stick ([ADR-0066](../../docs/adr/0066-portable-windows-distribution-v2.md)). Both
   hosts find it through `jstream-platform`'s `paths` module
   ([jstream-platform › Purpose](../../crates/jstream-platform/README.md#purpose)).
+- **The webview's profile** holds what the UI keeps in browser storage, such as the
+  layout and the open show. An installed app uses the platform's default (on Windows
+  `%LOCALAPPDATA%\dev.jstream.desktop\EBWebView`), shared by every installed copy as
+  their data folder is. A portable app keeps its own in the data folder's `webview`
+  folder (`folders::webview_profile`), for the main window and its projectors alike, so
+  a portable copy beside an installed one neither starts with its layout nor changes it.
 - **The collection** is the project opened most recently, from
   `recent-collections.json` in the data folder, if it still loads, and otherwise the
   default project, `Documents\JStream\My project.json` (`~/Documents/JStream` on macOS
@@ -242,8 +256,11 @@ folder, and its log `logs\cef.log`.
   project's path the first time it starts, with its stream keys and its place in the
   recent list, and keeps the old file as `collection.json.moved`
   (`host::startup_project`, `Engine::move_collection_file`). New project… and Save
-  project as… start beside the open project, so in Documents too. It is saved on every change, so the next start opens
-  where the last one stopped. A client switches projects with `collection.open`,
+  project as… start beside the open project, so in Documents too. It is written only
+  when the person saves it (File › Save project, Ctrl+S,
+  [ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)); until then
+  the engine keeps the changes in `recovery` in the data folder, and a start after a
+  crash restores them, unsaved. A client switches projects with `collection.open`,
   `collection.new` and `collection.save_as`
   ([ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)); the publish opener
   reads a stream key under the open project's name for it (`Engine::stream_key_name`).
@@ -277,10 +294,12 @@ folder, and its log `logs\cef.log`.
   encoding is kept in `last-recording.json` in the data folder
   (`Engine::with_last_recording_file`), the file the daemon names too, so a recording in
   any project takes the settings last recorded with.
-- **Logs.** `logs\jstream-desktop.log` in the data folder, replaced at each start by a
-  new, user-only file (a protected DACL for SYSTEM and the user on Windows, mode `0600`
-  on Unix, in a folder created `0700`, #780) and capped at 10 MiB, filtered by `RUST_LOG` (default `info`). A debug build also logs to
-  its console; a release build has no console window. The audit log goes in the same
+- **Logs.** `logs\jstream-desktop.log` in the data folder, a new, user-only file at each
+  start (a protected DACL for SYSTEM and the user on Windows, mode `0600` on Unix, in a
+  folder created `0700`, #780), capped at 10 MiB. The last 4 starts' logs are kept
+  beside it as `jstream-desktop.1.log` (the newest) to `jstream-desktop.4.log`, so a
+  problem's log survives reopening the app; on Unix they are kept `0600` too. It is
+  filtered by `RUST_LOG` (default `info`). A debug build also logs to its console; a release build has no console window. The audit log goes in the same
   folder, as the daemon's does. The token is never logged.
 - **Crash reports.** A panic writes `logs\crash-<UTC time>-<pid>-<n>.txt` in the data
   folder; the newest 10 are kept. An effect pack whose shader panics the validator
@@ -660,9 +679,16 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "docs/adr/0066-portable-windows-
   window opens only for one of the UI's projector pages (`?projector=`, the UI's
   `projector.rs`): another window of the app with the same rules and script, starting
   on `about:blank` as a window handed back to `window.open` must, placed and sized as
-  the page asked, and full screen when it asked for that (`&full=1`). Closing the main
+  the page asked, and full screen when it asked for that (`&full=1`), keeping its
+  profile where the main window does (a portable app's own, [Usage](#usage)). Closing the main
   window quits the app and closes every projector with it, so a projector left open
-  can't keep the app running with no way back to its controls. A link to one of
+  can't keep the app running with no way back to its controls. While the open project
+  has unsaved changes, the close is held and the page asks Save, Don't save or Cancel
+  (`closing.rs`, `bootstrap::close_script`, the `answer_close` command,
+  [ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)); Don't
+  save drops the engine's recovery file so the next start doesn't bring the changes
+  back, and a second close while the page is asked goes ahead, keeping them for the
+  next start. A link to one of
   the project's own pages on GitHub (`links.rs`: the repository's URL from the
   workspace's `repository`, or a path, query or fragment under it written only with
   ASCII letters, digits and `/ # ? . _ = & -`, as the UI's Help menu, Check for updates
@@ -676,12 +702,15 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "docs/adr/0066-portable-windows-
   other new window is refused, and a
   projector can open none. The page gets the Tauri commands `pick_path` (`pick.rs`),
   `set_network` and `set_network_announce` (`network.rs`), `set_jtunnel`, `set_ptz_controllers`, `set_ptz_cameras`,
-  `save_screenshot`, `open_saved` and `show_saved` (`screenshots.rs`), and `set_zoom`
-  (`zoom.rs`), and no other.
+  `save_screenshot`, `open_saved` and `show_saved` (`screenshots.rs`), `set_zoom`
+  (`zoom.rs`) and `answer_close` (`closing.rs`), and no other.
   `build.rs` declares them to `tauri-build`, which writes an `allow-` permission for
   each under `permissions/autogenerated/` (gitignored, as `gen/` is). The capabilities
-  `browse`, `network`, `jtunnel`, `ptz`, `screenshots` and `zoom` grant those permissions
-  to the main window only, and do not grant `core:default`. A projector has no path fields,
+  `browse`, `network`, `jtunnel`, `ptz`, `screenshots`, `zoom` and `closing` grant those
+  permissions to the main window only, and do not grant `core:default`; a test
+  (`bootstrap::tests::every_invoked_command_is_granted_to_the_page`) fails when a command
+  the page invokes is missing from `build.rs` or from a capability `tauri.conf.json`
+  lists, since the page's catch would hide the refusal. A projector has no path fields,
   settings or screenshot menus, so it is granted none.
   On Windows the command opens a
   common-item dialog owned by the calling window and returns the path the person

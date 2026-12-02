@@ -2,9 +2,10 @@
 // the picture's size with the shader-source prelude for its five textures: the scene's
 // picture; its view depth (red: 1 / w = f / D, 0 where nothing was drawn); and its
 // surface buffer, which the engine draws of the scene's models with the view depth: the
-// shading normal in the viewing frame and the surface's own 1 / w; the split-sum BRDF
-// its environment's reflection was weighed by and its roughness; and that reflection as
-// it was added, with 1 where one found on screen may replace it.
+// shading normal in the viewing frame folded into two values (`oct_decode`), the
+// surface's own 1 / w and 1 where a reflection found on screen may replace its
+// environment's (ADR-0311); the split-sum BRDF its environment's reflection was weighed
+// by and its roughness; and that reflection as it was added.
 //
 // Each texel here stands for a block of two by two pixels of the picture and marches
 // the ray of one of them, `chosen` (resolve.wgsl names the same one). It writes what the
@@ -83,6 +84,15 @@ fn chosen(texel: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
     return min(texel * 2 + vec2<i32>(corner), size - vec2<i32>(1));
 }
 
+// The unit normal `oct_encode` (`model.wgsl`) folded into `e` (ADR-0311).
+fn oct_decode(e: vec2<f32>) -> vec3<f32> {
+    var n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
+    let t = max(-n.z, 0.0);
+    n.x += select(t, -t, n.x >= 0.0);
+    n.y += select(t, -t, n.y >= 0.0);
+    return normalize(n);
+}
+
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let size = vec2<f32>(textureDimensions(input_tex));
@@ -90,13 +100,12 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let at = vec2<f32>(px) + vec2<f32>(0.5);
     let none = vec4<f32>(0.0);
     let f = p.view.x;
-    let reflected = textureLoad(reflected_tex, px, 0);
     let surface = textureLoad(normal_tex, px, 0);
     let brdf = textureLoad(brdf_tex, px, 0);
     let roughness = brdf.a;
-    let inv = surface.w;
+    let inv = surface.z;
     let here = inverse_w(px);
-    if reflected.a < 0.5 || f <= 0.0 || inv <= 0.0 || roughness >= 0.6 || dot(surface.xyz, surface.xyz) < 0.25 {
+    if surface.w < 0.5 || f <= 0.0 || inv <= 0.0 || roughness >= 0.6 {
         return none;
     }
     // Something nearer than the surface covers it here: a card in front of the model.
@@ -107,7 +116,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let d = f / inv;
     let point = vec3<f32>((at - centre) * d / f, f - d);
     let v = normalize(vec3<f32>(0.0, 0.0, f) - point);
-    let n = normalize(surface.xyz);
+    let n = oct_decode(surface.xy);
     let r = reflect(-v, n);
     // Toward the viewer the ray soon leaves the screen through its near side.
     let toward = clamp((dot(r, v) - 0.4) / 0.4, 0.0, 1.0);

@@ -59,6 +59,56 @@ const WARP_AIMS: [(WarpAim, &str, &str); 2] = [
     (WarpAim::Ahead, "ahead", "Straight ahead"),
 ];
 
+/// What an environment's ground is covered with (ADR-0308).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroundSurface {
+    /// Green turf.
+    Grass,
+    /// A desert floor of rippled sand.
+    Sand,
+    /// Open water in rolling waves, reflecting the sky.
+    Water,
+    /// Bare, cracked stone.
+    Rock,
+    /// A field of snow in drifts.
+    Snow,
+    /// An even, glossy grey studio floor.
+    Studio,
+    /// Glowing grid lines over a dark floor.
+    Grid,
+}
+
+/// The ground's surfaces, by setting value, with their labels; `none` draws no ground.
+const GROUND_SURFACES: [(Option<GroundSurface>, &str, &str); 8] = [
+    (None, "none", "None"),
+    (Some(GroundSurface::Grass), "grass", "Grass"),
+    (Some(GroundSurface::Sand), "sand", "Sand"),
+    (Some(GroundSurface::Water), "water", "Water"),
+    (Some(GroundSurface::Rock), "rock", "Rock"),
+    (Some(GroundSurface::Snow), "snow", "Snow"),
+    (Some(GroundSurface::Studio), "studio", "Studio floor"),
+    (Some(GroundSurface::Grid), "grid", "Grid"),
+];
+
+/// How far above or below the scene's origin a ground may be, in scene pixels.
+const MAX_GROUND_HEIGHT_PX: f64 = 1_000_000.0;
+
+/// The smallest and largest a ground's pattern may be, in scene pixels.
+const MIN_GROUND_SCALE_PX: f64 = 10.0;
+const MAX_GROUND_SCALE_PX: f64 = 100_000.0;
+
+/// The nearest and farthest a ground may fade out by, in scene pixels.
+const MIN_GROUND_FADE_PX: f64 = 1000.0;
+const MAX_GROUND_FADE_PX: f64 = 10_000_000.0;
+
+/// A ground's defaults: the bottom edge of a 1080p canvas, a pattern about a metre to
+/// 300 scene pixels, and a fade far enough out to reach near the horizon.
+const GROUND_HEIGHT_PX: f64 = 1080.0;
+const GROUND_SCALE_PX: f64 = 300.0;
+const GROUND_FADE_PX: f64 = 60_000.0;
+/// How strongly a glossy ground mirrors the scene's items by default: fully.
+const GROUND_REFLECTION: f64 = 1.0;
+
 /// The highest sky seed.
 const MAX_SEED: u32 = 9999;
 
@@ -157,6 +207,26 @@ pub struct ShownEnvironment {
     pub sky_picture_deg: f32,
     /// How much an arrival picture lights the scene, 0 to 8, in its average colour.
     pub sky_picture_light: f32,
+    /// The ground a 3D scene lays under its items (ADR-0308); `None` for none.
+    pub ground_plane: Option<ShownGround>,
+}
+
+/// An environment's ground (ADR-0308): a level plane under a 3D scene, infinitely wide.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShownGround {
+    /// What it is covered with.
+    pub surface: GroundSurface,
+    /// Its height: the plane `y = height_px` of the scene's space, in scene pixels.
+    pub height_px: f32,
+    /// How big its pattern is, about a metre of it, in scene pixels.
+    pub scale_px: f32,
+    /// How far across it reaches before it has faded out, in scene pixels.
+    pub fade_px: f32,
+    /// What its colours are multiplied by, straight sRGB, 0 to 1.
+    pub tint: [f32; 3],
+    /// How strongly it mirrors the scene's items where it is glossy (water, the studio
+    /// floor and the grid), 0 to 1: 0 mirrors only the sky.
+    pub reflection: f32,
 }
 
 /// The `light` kind.
@@ -450,6 +520,70 @@ impl LightKind {
                      shining from it in its average colour, before the intensity; 0 \
                      lights nothing.",
                 )),
+                sky(p(
+                    "ground_surface",
+                    "Ground surface",
+                    ParamType::Enum {
+                        options: GROUND_SURFACES
+                            .iter()
+                            .map(|(_, value, label)| EnumOption {
+                                value: (*value).into(),
+                                label: (*label).into(),
+                            })
+                            .collect(),
+                    },
+                    json!("none"),
+                    "A ground under a 3D scene: a level plane at the ground height, \
+                     infinitely wide, covered with grass, sand, water, rock, snow, a \
+                     glossy studio floor or a glowing grid. It is lit by the scene's \
+                     lights and this sky, takes the shadows of lights that cast them, and \
+                     far away hazes into the backdrop's horizon and fades out. It draws \
+                     over the backdrop and under every item, so it hides nothing placed \
+                     above it. None draws no ground.",
+                )),
+                sky(p(
+                    "ground_height_px",
+                    "Ground height",
+                    number(-MAX_GROUND_HEIGHT_PX, MAX_GROUND_HEIGHT_PX, 1.0, Some("px")),
+                    json!(GROUND_HEIGHT_PX),
+                    "Where the ground is: how far down the scene it lies, in scene pixels \
+                     (y runs down), so the canvas height puts it along the canvas's bottom \
+                     edge. A camera below it sees no ground.",
+                )),
+                sky(p(
+                    "ground_scale_px",
+                    "Ground pattern size",
+                    number(MIN_GROUND_SCALE_PX, MAX_GROUND_SCALE_PX, 1.0, Some("px")),
+                    json!(GROUND_SCALE_PX),
+                    "How big the ground's pattern is: about a metre of grass, sand, water, \
+                     rock or snow, or one cell of the grid, in scene pixels.",
+                )),
+                sky(p(
+                    "ground_tint",
+                    "Ground tint",
+                    ParamType::Color { alpha: false },
+                    json!("#ffffff"),
+                    "What the ground's colours are multiplied by: white leaves them as \
+                     they are, and it colours the grid's lines too.",
+                )),
+                sky(p(
+                    "ground_fade_px",
+                    "Ground distance",
+                    number(MIN_GROUND_FADE_PX, MAX_GROUND_FADE_PX, 100.0, Some("px")),
+                    json!(GROUND_FADE_PX),
+                    "How far away the ground reaches, in scene pixels: it hazes into the \
+                     horizon on the way and has faded out by then.",
+                )),
+                sky(p(
+                    "ground_reflection",
+                    "Ground reflection",
+                    number(0.0, 1.0, 0.05, None),
+                    json!(GROUND_REFLECTION),
+                    "How strongly a glossy ground (water, the studio floor or the grid) \
+                     mirrors the scene's items standing above it, rippled and blurred as \
+                     its surface is. Mirroring draws the scene a second time each frame; \
+                     0 mirrors only the sky and skips that.",
+                )),
             ],
             ..kind("light", "Light", true, false)
         })
@@ -672,7 +806,63 @@ fn environment(settings: &Settings) -> Result<ShownEnvironment, SourceError> {
                 })?,
         },
         sky_picture_light: number("sky_picture_light", MAX_SKY_PICTURE_LIGHT as f32, 1.0)?,
+        ground_plane: ground(settings, colour("ground_tint", "#ffffff")?)?,
     })
+}
+
+/// An environment's ground from `settings` (ADR-0308): settings saved before it had one
+/// read as none.
+fn ground(settings: &Settings, tint: [f32; 3]) -> Result<Option<ShownGround>, SourceError> {
+    let surface = match settings.get("ground_surface") {
+        None => None,
+        Some(value) => GROUND_SURFACES
+            .iter()
+            .find(|(_, id, _)| value.as_str() == Some(*id))
+            .map(|(surface, _, _)| *surface)
+            .ok_or_else(|| SourceError::Setting {
+                param: "ground_surface".into(),
+                reason: "must be `none`, `grass`, `sand`, `water`, `rock`, `snow`, `studio` \
+                         or `grid`"
+                    .into(),
+            })?,
+    };
+    let number = |id: &str, (min, max): (f64, f64), default: f64| -> Result<f32, SourceError> {
+        match settings.get(id) {
+            None => Ok(default as f32),
+            Some(value) => value
+                .as_f64()
+                .filter(|v| (min..=max).contains(v))
+                .map(|v| v as f32)
+                .ok_or_else(|| SourceError::Setting {
+                    param: id.into(),
+                    reason: format!("must be a number from {min} to {max}"),
+                }),
+        }
+    };
+    let height_px = number(
+        "ground_height_px",
+        (-MAX_GROUND_HEIGHT_PX, MAX_GROUND_HEIGHT_PX),
+        GROUND_HEIGHT_PX,
+    )?;
+    let scale_px = number(
+        "ground_scale_px",
+        (MIN_GROUND_SCALE_PX, MAX_GROUND_SCALE_PX),
+        GROUND_SCALE_PX,
+    )?;
+    let fade_px = number(
+        "ground_fade_px",
+        (MIN_GROUND_FADE_PX, MAX_GROUND_FADE_PX),
+        GROUND_FADE_PX,
+    )?;
+    let reflection = number("ground_reflection", (0.0, 1.0), GROUND_REFLECTION)?;
+    Ok(surface.map(|surface| ShownGround {
+        surface,
+        height_px,
+        scale_px,
+        fade_px,
+        tint,
+        reflection,
+    }))
 }
 
 #[cfg(test)]

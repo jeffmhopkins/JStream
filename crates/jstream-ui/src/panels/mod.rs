@@ -51,6 +51,7 @@ pub(crate) mod scenes;
 pub mod seq_layout;
 pub mod seq_zoom;
 pub mod sequence;
+pub mod shader_library;
 pub mod show;
 pub mod source_properties;
 pub(crate) mod sources;

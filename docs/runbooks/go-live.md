@@ -86,8 +86,9 @@ $cli = 'target\release\jstream-cli.exe'
    Check: the events show `output.state_changed` going `starting`, then `active`, and
    the streaming service shows the stream arriving. A start without a key or target
    fails with `action_failed` and says which. `reconnecting` means the connection
-   dropped and the output is retrying; `failed` means it stopped on an error (keep
-   the daemon's log for the issue).
+   dropped and the output is retrying; `failed` means it stopped on an error, and its
+   `output.state_changed` and `output status` say why in `reason` (keep that and the
+   daemon's log for the issue).
 6. **Take a snapshot:** the `video` tool with `{"op": {"type": "video.snapshot"}}`
    returns the program mix as an image. The CLI's `video snapshot` prints only its size;
    `--json video snapshot` includes the PNG as base64.
@@ -96,7 +97,8 @@ $cli = 'target\release\jstream-cli.exe'
    end. Then press Ctrl-C in the daemon's terminal. It prints `stopped` and exits 0.
 8. **Clean up** if this was a test: `output clear-key live` removes the key from
    Credential Manager. The output itself is gone when the daemon stops, unless it
-   was started with `--collection <file>`, which saves it for the next run.
+   was started with `--collection <file>` and you saved (`collection save`), which keeps
+   it for the next run.
 
 <a id="smoke"></a>
 ## Smoke script

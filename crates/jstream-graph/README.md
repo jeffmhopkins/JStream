@@ -444,8 +444,9 @@ that does not want to change the graph it has.
   a colour (`SceneOptions::problem`) and refused on a keyframe scene, which shows its
   parent's, and `keep_warm` (ADR-0149), refused on a keyframe scene too, since its
   parent is the scene kept warm, `share_space` (ADR-0164), which the engine reads on
-  a group placed in a 3D scene, and `reflections` (ADR-0170 decision 2), refused on a
-  keyframe scene, whose parent decides it. A deleted scene's inverse restores them.
+  a group placed in a 3D scene, and `reflections` (ADR-0170 decision 2) and
+  `resolution` (ADR-0298) and `size` (ADR-0306), each side checked by
+  `SceneOptions::problem`, refused on a keyframe scene, whose parent decides them. A deleted scene's inverse restores them.
   `scene.set_camera` (`camera.rs`) sets or removes a scene's camera
   ([ADR-0094](../../docs/adr/0094-scene-cameras.md)), checked by `SceneCamera::validate`
   (field `camera.fov_deg`, `camera.target` when it is on the position, else `camera`). On a keyframe scene it writes
@@ -641,7 +642,7 @@ change nothing.
 
 **The collection file** (`persist/`, [ARCH › Persistence](../../docs/ARCHITECTURE.md#persistence)):
 `Graph::to_collection_json` writes the collection as pretty JSON: `schema_version`
-(`SCHEMA_VERSION`, now 25), `rev`, the `canvas`, the `blending` space (ADR-0126,
+(`SCHEMA_VERSION`, now 27), `rev`, the `canvas`, the `blending` space (ADR-0126,
 `schema_version` 12, omitted at `srgb`), scenes in display order (a group with
 `role: "group"`, ADR-0024, and its `filters` as a source's, omitted while empty) with
 their items bottom first (each with its placement in
@@ -692,7 +693,9 @@ while `false`, is `schema_version` 15. A group's `share_space` and a scene's
 anchor set after the scene's items exist. Version 17 (ADR-0171) adds motion modifiers
 with `property` `source` and their `source` target, which drive a setting of the item's
 own source. A scene's `reflections` (ADR-0170), omitted while `false`, is
-`schema_version` 18. Version 19 (ADR-0178) adds the `value_bindings`, ordered by ID and
+`schema_version` 18, and its `resolution` (ADR-0298), omitted while absent, is
+`schema_version` 26, and its `size` (ADR-0306), omitted while absent, is
+`schema_version` 27. Version 19 (ADR-0178) adds the `value_bindings`, ordered by ID and
 omitted when there are none, and motion modifiers with `property` `width` or `height`.
 Versions 20, 21 and 22 add the `channels`, a timeline's `lanes`, `starts` and `stops`,
 and the `shows` with the `show_scene` marker (see Channels, Timelines and Shows above).
@@ -730,7 +733,9 @@ the engine's; this crate does no I/O.
   `reflections` in a version 17 file, and 18 to 19 a version 18 file's `value_bindings`
   and a `width` or `height` modifier, and 24 to 25 gives a file with no audio-only source
   the default microphone and desktop audio sources, which the engine recorded unseen
-  before version 25 ([ADR-0276](../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md))),
+  before version 25 ([ADR-0276](../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)),
+  and 25 to 26 refuses a scene's `resolution` in a version 25 file, and 26 to 27 its
+  `size` in a version 26 file),
   and refuses unknown fields in the file's own objects, so a newer field is never
   silently dropped by the next save. Scene filters and item effects are added after
   every scene, item and source, so their references find what they name.

@@ -1745,7 +1745,9 @@ impl State {
             | Action::PackDelete { .. }
             | Action::CollectionOpen { .. }
             | Action::CollectionNew { .. }
-            | Action::CollectionSaveAs { .. }) => {
+            | Action::CollectionSaveAs { .. }
+            | Action::CollectionSave
+            | Action::CollectionRevert) => {
                 return Err(ProtocolError::Unsupported {
                     call: action.name().into(),
                 });
@@ -1785,6 +1787,7 @@ impl State {
                 output_id: output_id.clone(),
                 state,
                 recording_file: None,
+                reason: None,
             });
         }
         Ok(CallResult::action())
@@ -1885,6 +1888,7 @@ impl State {
                     // The mock writes no files and has no recordings folder.
                     recording_file: None,
                     recordings_folder: None,
+                    reason: None,
                 }
             }
             Query::SourceList => QueryResult::SourceList {
@@ -1904,6 +1908,7 @@ impl State {
                         depth: None,
                         duration_ms: None,
                         objects: Vec::new(),
+                        textures: Vec::new(),
                         error: self.load_errors.get(source_id).cloned(),
                         warning: None,
                     })
@@ -7163,6 +7168,7 @@ mod tests {
             output_id: OutputId::new("gone"),
             state: OutputState::Stopped,
             recording_file: None,
+            reason: None,
         });
         assert_eq!(engine.subscriber_count(), 0);
     }
@@ -7189,6 +7195,7 @@ mod tests {
             output_id: OutputId::new("yt"),
             state,
             recording_file: None,
+            reason: None,
         };
         let expected = vec![
             Event::StateChanged {
@@ -7229,6 +7236,7 @@ mod tests {
                     cleartext: false,
                     recording_file: None,
                     recordings_folder: None,
+                    reason: None,
                 }
             }
         );

@@ -30,8 +30,11 @@ Contents ([Design](#design) explains the choices):
   events. `SessionContext` gives components the open
   session.
 - **Header** (`header.rs`): `Header`, the bar along the top: the brand, the File menu
-  (headed by the open project's name: New project…, Open project…, Save project as…
-  and Open recent, Settings…, Video settings… and Plugins…, which open Settings on
+  (headed by the open project's name, marked "unsaved" while it has unsaved changes:
+  New project…, Open project…, Save project (Ctrl+S), Save project as…
+  and Open recent, which ask Save, Don't save or Cancel first over unsaved changes, as
+  closing the desktop app does, with a notice once for changes restored after a crash,
+  `project.rs`, ADR-0299, Settings…, Video settings… and Plugins…, which open Settings on
   General, Video and Plugins, Connection details…, a small
   dialog of the engine's URL, protocol, client ID and revision, and Disconnect), the Edit menu (Undo, Redo), the View menu
   (show or hide each panel, and open the program or multiview projector), the Layout menu (saved layouts) and the
@@ -42,8 +45,9 @@ Contents ([Design](#design) explains the choices):
   Live / End stream. `RecordButton`, `Dropped` and `Load` are its logic, tested natively.
 - **Projects** (`project.rs`, [ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)):
   `OpenProject`, the open project and the recent ones from `collection.info`, which the
-  header reads at start and again on `collection.file_changed` and `events.dropped`, so a
-  switch any client or agent makes shows at once; `None` while the engine has no
+  header reads at start and again on `collection.file_changed`,
+  `collection.unsaved_changed` and `events.dropped`, so a switch or save any client or
+  agent makes shows at once; `None` while the engine has no
   collection file (`unsupported`). `ProjectDialog` is the New, Open and Save as dialog
   (C18): Open lists the recent projects other than the open one under a Recent eyebrow
   (one tab stop; a click, Space or Up and Down fill Location, a double-click or Enter opens it), then a Location row on the
@@ -163,7 +167,8 @@ Contents ([Design](#design) explains the choices):
   in either mode, and `followed_scene`, the scene the canvas moves to when the preview
   scene changes in studio mode, or the program scene outside it), the `Selection`,
   each source's size (`Sizes`, from `source.sizes` and `source.size_changed`, and a
-  3D model's depth, `SourceDepths`, and its named objects, `SourceObjects`, from the same,
+  3D model's depth, `SourceDepths`, its named objects, `SourceObjects`, and its named
+  materials' textures, each with its map, `SourceTextures` (ADR-0300, ADR-0309), from the same,
   and each source that failed to load or loaded in part, `SourceProblems`, from their
   `error` and `warning`; a media file's `duration_ms` isn't
   kept, since nothing in the UI shows it yet;
@@ -254,7 +259,8 @@ Contents ([Design](#design) explains the choices):
   natively), `dialog.rs` (`Modal`,
   the modal dialog frame, and `DialogPlaces`, where the shell remembers each dialog's
   place for the page) and `icons.rs` (`Icon`, the prototype's stroke icons, plus
-  the tool bars' own, a cube for the 3D model type and a key for the mute keys).
+  the tool bars' own, a cube for the 3D model type and a key for the mute keys; the 3D model texture type
+  takes the image icon).
   The item menu also has a Mute check for an audio source's item.
 - **Panels** (`panels/`): the scene list (`scenes.rs`, with its folders: the rows each
   level shows and the edits a drop or the tool bar's arrows send are tested natively),
@@ -335,7 +341,10 @@ Contents ([Design](#design) explains the choices):
   dialogs' restore (`window_restore`, `restore_patch`) tested natively), the
   custom shader editor (`custom_shader.rs`: `ShaderEditor`, with the template, the
   `// @name` and `// @param` lines, the `effect.toml` they make (a source's too), the pack it opens,
-  the line an error names and the WGSL colouring (`highlight`) tested natively), the number
+  the line an error names and the WGSL colouring (`highlight`) tested natively), its
+  shader library (`shader_library.rs`: `LibraryPanel`, the built-in `ENTRIES` and their
+  categories, the person's own `library-*` packs and the `HearsPicker` of an audio shader,
+  tested natively), the number
   field the panels share (`number.rs`: `NumberField`, with − and + on either side of its
   number, which can sit inline with a short caption before its box,
   and `AxisRow`, a row of such fields under one label, as the Inspector's Position, Size
@@ -348,7 +357,8 @@ Contents ([Design](#design) explains the choices):
   and switching kind, an audio row's fields, measure switch and what it hears, tested
   natively) and the delete confirmation they and the mixer share (`confirm.rs`); `outputs.rs`: `Outputs`, the outputs panel
   (the pipeline's health and Start all in its header, then a flat row for the program
-  output and for each output with its state dot and words, Start or Stop, FX funnel and ⋯ menu, and a
+  output and for each output with its state dot and words, Start or Stop, FX funnel and ⋯ menu, a
+  failed one's reason as plain text (`failure_note`, protocol 0.217), and a
   running one's stats line; Duplicate; each output's settings dialog, which creates or
   edits a stream, recording, virtual camera or cast (its device picked from `cast.devices`) and its stream key, applies nothing until
   Save and follows another client's changes to untouched fields, whose drafts,
@@ -469,12 +479,18 @@ Contents ([Design](#design) explains the choices):
   texture memory and 3D model limits out, since those decide whether a model loads
   rather than how it looks. A saved profile names every setting (`capture`). Names are
   trimmed, at most `MAX_NAME` characters and unique ignoring case; a new one starts as
-  "My profile N". `Profiles`, the person's own with the one last chosen, is a UI
-  setting kept under `PROFILES_KEY` (`rendering.profiles`,
+  "My profile N". The person's own `Profiles` are a UI setting kept under
+  `PROFILES_KEY` (`rendering.profiles`,
   [ADR-0084](../../docs/adr/0084-ui-settings-kept-by-the-server.md)) as version 1, or in the
   browser's storage when no server is in front; a value of another version is left
-  alone and the page then offers the built-ins only. The dropdown shows the profile last
-  chosen, or else the first that matches the engine's settings, or Custom. The
+  alone and the page then offers the built-ins only. Each `Edit` (save as new, save,
+  rename, delete) is made by `Profiles::rebase` on the profiles read again just before
+  the write, not on the page's copy, so two clients editing at once keep each other's
+  profiles, and an edit the kept profiles no longer allow (a name taken since, a profile
+  deleted since) is refused with them shown instead. Which profile is chosen is each
+  browser's own, kept in its storage, so choosing one on another client changes nothing
+  here. The dropdown shows the profile this browser last chose, or else the first that
+  matches the engine's settings, or Custom. The
   profiles' logic is tested natively, and the page in `rendering-profiles.spec.js`.
 - **Audio plugins** (`clap_plugins.rs`): `ClapPlugins`, the Audio plugins section of
   the Settings dialog's Audio page: the CLAP scan's folders, the effects found and the files that failed
@@ -564,6 +580,14 @@ Contents ([Design](#design) explains the choices):
   angle within ±180°, `Pose::place` drawing a point of the object as the engine does),
   `pose_of`, `with_pose`, which drops an object at rest, and `edit`, the
   `source.set_settings` that sets one object, all tested natively.
+- **Texture layers** (`texture_layers.rs`, [ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)):
+  a model's material textures as layers, the base colour's and (ADR-0309) the emissive
+  and normal maps: `layer_scene`, the scene a scene source in the model's texture slot
+  on a material and map shows; `free_slot`, its first texture slot that holds no
+  source; and `layer_edits`, the batch that makes a texture's layer scene (the scene, a
+  `model_texture` source of the model's file, material and map stretched over its
+  canvas, a scene source of it, and the slot set to that source on the material and
+  map), all tested natively against the mock engine.
 - **Canvas** (`canvas/`): the canvas editor. It draws the selected scene's item boxes
   over that scene's live picture (the program mix while it is on program), edits their geometry with the pointer and the keyboard, and undoes and
   redoes ([Canvas](#canvas)); `Monitor` (`monitor.rs`), a monitor of the program mix
@@ -596,8 +620,11 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   app defines `window.__JSTREAM_DESKTOP__` (`url`, `token`, `vcam`, `collection`,
   `network`, `networkOpen`, `announce`, `wheelFocusOnly`, `browse`, `allowNetwork`,
   `setAnnounce`, `jtunnel`,
-  `setJtunnel`, `ptz`, `setPtz`, `ptzCameras` and `setPtzCameras`) before the page loads,
-  and `App` connects to that engine at once (`host.rs`). A projector window lacking the
+  `setJtunnel`, `ptz`, `setPtz`, `ptzCameras`, `setPtzCameras` and `answerClose`) before
+  the page loads, and `App` connects to that engine at once (`host.rs`). When the main
+  window closes with unsaved changes, the app dispatches `jstream-desktop-close` on the
+  page instead (ADR-0299); the header asks Save, Don't save or Cancel and answers with
+  `answerClose` (`host::on_close_requested`, `host::answer_close`). A projector window lacking the
   global (WebView2 doesn't run the app's script in a window handed to its opener) reads
   its same-origin opener's instead. That connection carries the
   token in the subprotocol, which `jstream-server` accepts
@@ -704,6 +731,16 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   `selected_object` and read by `picked_object` while the model's item is the only one
   selected): its row is highlighted, the Inspector shows its pose, and the canvas its
   posed box and gizmo (OB-12, ADR-0268). Selecting items drops the pick.
+  A 3D model whose file has named materials with a base-colour texture
+  (`source.sizes`'s `textures`, `SourceTextures`) lists them under its row too, after
+  its objects (OB-15, ADR-0300), and their emissive and normal maps as rows of their own
+  (“hull · emissive”, “hull · normal map”, ADR-0309). A click opens the scene that
+  layers that texture, the one a scene source in the model's texture slot on that
+  material and map shows (`texture_layers::layer_scene`); the first click makes it in
+  one batch (`texture_layers::layer_edits`): a scene with a `model_texture` source of
+  the file's texture stretched over its canvas, a scene source of it, and that source
+  in the model's first free slot (`free_slot`) on the material and map. The row is disabled when no
+  slot is free or the model has no file.
   A source whose file failed to load has a "Failed" badge on its row, and one that
   loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the
   Inspector, under its header, and the Properties dialog, above the form, show the same
@@ -838,8 +875,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   source kinds `kind.list` reports, under the prototype's groups, names, icons and
   descriptions (Display capture's says "A whole monitor or screen.", naming no one
   platform's API; the engine's 3D `model`, beyond the prototype, under Media and web
-  with a cube icon, and its `light` and `reflection_probe` after it with the sparkle
-  icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
+  with a cube icon, its `model_texture` after it with the image icon (ADR-0300), and
+  its `light` and `reflection_probe` after that with the sparkle icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
   capture device, with a phone icon, placed at 1280 × 720),
   plus the kinds of placed sources it didn't report, which can be
   placed again but not created, and Scene. A search box above the list narrows it by
@@ -1484,7 +1521,18 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   Screen-space reflections turned on in Settings › 3D rendering models also reflect what
   is on screen
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
-  decisions 2 and 4). A group's dialog has a
+  decisions 2 and 4). Every dialog but a keyframe scene's has a Resolution row of two
+  number fields, placeholder Auto, sent as `resolution` in `scene.set_options` when both
+  are typed (16 to 4096, `SCENE_RESOLUTION_SIDES`) and cleared when both are blank, one
+  alone or a side out of range refused by `scene_edits`
+  ([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and a
+  Size row before it, the same two fields (placeholder Canvas) sent as `size`
+  ([ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)); while the
+  canvas shows a 2D scene with a size, it outlines the box of that size, centred, under the
+  item boxes and dims what is outside it (`size_box`), and `Collection::source_size`
+  gives a scene source its scene's size (`scene_size`, none for a 3D scene) before the
+  canvas's. A
+  group's dialog has a
   Share the 3D space check, sent in `scene.set_options`, and a scene's own camera, when
   the scene places a group, a Moves with picker under Roll (`anchor_choices`: Nothing,
   or each item placing a group, "(flat)" while it doesn't share the space), sent after
@@ -1595,6 +1643,29 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   default size. `custom_shader::open` opens a pack as a source when its manifest has a
   `[[source]]` table. The Properties dialog of a custom shader source has Edit shader…;
   a source has no Save as pack….
+  A Shadertoy shader (text defining `void mainImage(…)`, `is_shadertoy`, ADR-0301) is
+  written for a source as `shader.glsl` (`GLSL_FILE`, `source_toml_of`), and a filter
+  refuses it; its `// @iChannel<n> <name>` lines (`Declared::channels`, `previous`,
+  `audio`, `daw` or a `scene` setting) are the pass's inputs in channel order, an unnamed
+  channel an empty name. `open` reads `shader.glsl` as it reads `shader.wgsl`, and
+  `error_line` finds a line in either. A source's `// @mouse` line (`Declared::mouse`)
+  and `// @key <code> "Label"` lines (`Declared::keys`) become its `mouse` and `keys`
+  (ADR-0297), and `// @iChannel<n> keyboard` reads the declared keys.
+  The shader library (ADR-0302, `shader_library.rs`) is the editor's Library…: built-in
+  shaders, one file each under `shaders/library/<category>/<id>.wgsl` and one row of
+  `ENTRIES`, whose category says filter or source, shown by `LibraryPanel` in place of
+  the text as cards with their preview (`shaders/shader-previews/<id>.png`, copied into
+  the bundle by trunk), name and description (the comment paragraph after `// @name`).
+  Picking a card hands its text to the editor's change path, so the pack is written and
+  the canvas shows it; Cancel puts back the text from before, and a shader that is still
+  the template opens on the library (`is_template`). Save to library… writes the text,
+  its `// @name` set to the name given (`with_name`), as pack `library-<slug>`
+  (`user_pack`), asking before it replaces one; User lists those packs' kinds of the
+  editor's mode (`user_entries`), reads one with `pack.read` and deletes one with
+  `pack.delete`. While a source's shader has `// @audio`, `HearsPicker` sets its `audio`
+  and `audio_source` together (`Hears::patch`). The tests check every entry's
+  annotations and description and keep `shaders/packs.snap`, the manifests
+  `jstream-effects` loads and draws every entry from.
   An FX button (the Outputs panel's rows, the Mixer's master card or strip) picks the program
   output's chain (owner `master`) or an output's (ADR-0080) instead, and shows the
   panel; the same rows and dialogs edit it with that owner. Both chains show, and the
@@ -1765,7 +1836,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
 - **Outputs.** The panel reads the outputs, encoder profiles, video mixes, buses and scenes with `state.get`, then
   each output's `output.status`, and re-reads them on `state.changed` and
   `events.dropped`; `output.state_changed` updates one output's state in place (and a
-  recording's file, which the `active` one names, protocol 0.201), and a
+  recording's file, which the `active` one names, protocol 0.201, and a failed one's
+  `reason`, protocol 0.217, which any other state clears), and a
   read that one arrived during is made again rather than applied, so a row never steps
   back to an older state. Since
   #1206 the dock is a compact list: the header has the health (a dot and a word, the
@@ -2519,7 +2591,9 @@ trunk needs the `wasm-bindgen` CLI at the version `Cargo.lock` resolves for
 `wasm-bindgen`. It uses one found on `PATH`, and otherwise downloads it; a release build
 also downloads `wasm-opt`. `dist/` holds `index.html`, the JavaScript glue, the `.wasm`
 and the stylesheet, with content hashes in their names, `fonts/`, copied as it is
-(`copy-dir` in `index.html`, so the fonts and `OFL.txt` keep their names), and
+(`copy-dir` in `index.html`, so the fonts and `OFL.txt` keep their names),
+`shader-previews/`, the shader library's pictures (`shaders/shader-previews`, also
+`copy-dir`), and
 `icon.png`, the desktop app's `apps/jstream-desktop/icons/icon.png` (`copy-file`), so
 the app has one icon: replacing that file changes the UI's mark, favicon and About
 dialog too. It is not

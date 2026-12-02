@@ -12,7 +12,7 @@ use jstream_protocol::{Canvas, Finite32, FitMode, ItemGeometry, SceneCamera, Siz
 use super::{LightKind, Lighting, MAX_SCENE_LIGHTS, ModelDraw, SceneLight, SharedModel};
 use crate::compositor::IDLE_TICKS;
 use crate::tests::open;
-use crate::{Color, Compositor, Crop, Item, Placement, Scene, Snapshot};
+use crate::{Color, Compositor, Crop, Image, Item, Placement, Scene, Snapshot};
 
 const WIDTH: u32 = 160;
 const HEIGHT: u32 = 100;
@@ -500,6 +500,7 @@ fn golden_model_a_texture_reads_its_set_through_its_transform() {
                 texture: 0,
                 set,
                 transform,
+                wrap: Default::default(),
             }),
             unlit: true,
             ..plane.materials()[0].clone()
@@ -1374,6 +1375,49 @@ fn the_shared_pass_leaves_out_a_model_off_its_target() {
         .expect("the pass draws");
     let shot = render(compositor, &shown(&layer));
     assert_near(rgb(&shot, 80, 50), [0, 0, 0], (80, 50));
+}
+
+/// A clipped shared pass draws its models only inside the clip, cut to the target,
+/// and leaves the rest cleared; with no clip it draws them all again (ADR-0310).
+#[test]
+fn a_clipped_shared_pass_draws_only_inside_its_clip() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let shown = [crate::tests::item(
+        &layer,
+        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+        Crop::NONE,
+        1.0,
+    )];
+    let both = [
+        shared_cube(&cube, boxed(40.0, 50.0, 30.0)),
+        shared_cube(&cube, boxed(120.0, 50.0, 30.0)),
+    ];
+    // The right half, and past the target, which is cut to it.
+    assert_eq!(
+        compositor.set_model_clip(Some([80, 0, WIDTH + 50, HEIGHT + 50])),
+        None
+    );
+    compositor
+        .draw_shared_models(&layer, &both)
+        .expect("the models draw");
+    let shot = render(compositor, &shown);
+    assert_near(rgb(&shot, 40, 50), [0, 0, 0], (40, 50));
+    assert_near(rgb(&shot, 120, 50), FRONT, (120, 50));
+    assert_eq!(
+        compositor.set_model_clip(None),
+        Some([80, 0, WIDTH + 50, HEIGHT + 50])
+    );
+    compositor
+        .draw_shared_models(&layer, &both)
+        .expect("the models draw");
+    let shot = render(compositor, &shown);
+    assert_near(rgb(&shot, 40, 50), FRONT, (40, 50));
+    assert_near(rgb(&shot, 120, 50), FRONT, (120, 50));
 }
 
 /// ADR-0263: a card seen through the same camera tests the depth the shared pass wrote.
@@ -3562,6 +3606,155 @@ fn textured_plane_driven(
     render(compositor, &items)
 }
 
+/// A plane of `material` drawn with `lighting` and live textures `textures`.
+fn material_plane(
+    compositor: &mut Compositor,
+    material: Material,
+    lighting: Lighting,
+    textures: &[super::LiveTexture<'_>],
+) -> Snapshot {
+    let plane = Shape::Plane.model(material).expect("the plane builds");
+    let uploaded = compositor.upload_model(&plane).expect("the model uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let geometry = boxed(80.0, 50.0, 80.0);
+    compositor
+        .draw_model(
+            &ModelDraw {
+                model: &uploaded,
+                geometry,
+                camera: None,
+                lighting,
+                lights: None,
+                shadows: &[],
+                environment: None,
+                floor: None,
+                textures,
+                materials: &[],
+                reflection: None,
+                probe: None,
+            },
+            &layer,
+        )
+        .expect("the model draws");
+    let items = [crate::tests::item(
+        &layer,
+        Placement::Layer(geometry),
+        Crop::NONE,
+        1.0,
+    )];
+    render(compositor, &items)
+}
+
+/// An 8 × 8 picture of `top` over its top half and `bottom` under it.
+fn halves(compositor: &mut Compositor, top: [u8; 4], bottom: [u8; 4]) -> Image {
+    let rgba: Vec<u8> = (0..8)
+        .flat_map(|y| (0..8).flat_map(move |_| if y < 4 { top } else { bottom }))
+        .collect();
+    compositor
+        .upload_rgba8(8, 8, &rgba)
+        .expect("the picture uploads")
+}
+
+/// ADR-0309: a live texture in place of the emissive map glows from the part, at full
+/// strength on a material that doesn't glow, over a black base colour; and leaves the
+/// base colour as it was.
+#[test]
+fn golden_model_a_live_emissive_map_glows() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let picture = halves(compositor, [255, 0, 0, 255], [0, 0, 255, 255]);
+    let black = Material {
+        base_color: [0.0, 0.0, 0.0, 1.0],
+        unlit: true,
+        ..Material::default()
+    };
+    let live = |map| super::LiveTexture {
+        image: Some(&picture),
+        on: None,
+        region: None,
+        map,
+    };
+    let glowing = material_plane(
+        compositor,
+        black.clone(),
+        Lighting::Unlit,
+        &[live(super::TextureMap::Emissive)],
+    );
+    assert_near(rgb(&glowing, 80, 30), [255, 0, 0], (80, 30));
+    assert_near(rgb(&glowing, 80, 70), [0, 0, 255], (80, 70));
+    let plain = material_plane(compositor, black, Lighting::Unlit, &[]);
+    assert_near(rgb(&plain, 80, 30), [0, 0, 0], (80, 30));
+}
+
+/// ADR-0309: a live texture in place of the normal map is read as a normal map's image
+/// holds it: a flat one (128, 128, 255) lights the part as no normal map does, and one
+/// tilted shades it otherwise; a base colour picture and a normal map picture on the
+/// same part each take their own map.
+#[test]
+fn golden_model_a_live_normal_map_shapes_the_light() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let grey = Material {
+        base_color: [0.5, 0.5, 0.5, 1.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        ..Material::default()
+    };
+    let flat = halves(compositor, [128, 128, 255, 255], [128, 128, 255, 255]);
+    let tilted = halves(compositor, [255, 128, 128, 255], [0, 128, 128, 255]);
+    let normal = |image| super::LiveTexture {
+        image: Some(image),
+        on: None,
+        region: None,
+        map: super::TextureMap::Normal,
+    };
+    let bare = material_plane(compositor, grey.clone(), Lighting::Studio, &[]);
+    let level = material_plane(compositor, grey.clone(), Lighting::Studio, &[normal(&flat)]);
+    let shaped = material_plane(
+        compositor,
+        grey.clone(),
+        Lighting::Studio,
+        &[normal(&tilted)],
+    );
+    let (a, b) = (rgb(&bare, 80, 30), rgb(&level, 80, 30));
+    assert!(
+        a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 6),
+        "a flat normal map lights as none does: {a:?} against {b:?}"
+    );
+    let (top, bottom) = (rgb(&shaped, 80, 30), rgb(&shaped, 80, 70));
+    let sum = |c: [u8; 3]| c.iter().map(|v| u32::from(*v)).sum::<u32>();
+    assert!(
+        sum(top).abs_diff(sum(bottom)) > 30,
+        "normals tilted apart shade apart: {top:?} against {bottom:?}"
+    );
+    // Both maps at once, each in its own place.
+    let red = halves(compositor, [255, 0, 0, 255], [255, 0, 0, 255]);
+    let both = material_plane(
+        compositor,
+        grey,
+        Lighting::Studio,
+        &[
+            normal(&flat),
+            super::LiveTexture {
+                image: Some(&red),
+                on: None,
+                region: None,
+                map: super::TextureMap::BaseColor,
+            },
+        ],
+    );
+    let [r, g, b] = rgb(&both, 80, 50);
+    assert!(
+        r > 2 * g.max(b) && r > 40,
+        "red base colour: {:?}",
+        [r, g, b]
+    );
+}
+
 /// ADR-0107 decision 5: a live texture replaces the base colour of the material it
 /// names, or of every material, and follows its picture as that changes; one for
 /// another material leaves the model's own, and a picture that isn't there reads
@@ -3591,6 +3784,7 @@ fn golden_model_a_live_texture_replaces_the_base_colour() {
         image: Some(&picture),
         on,
         region: None,
+        map: super::TextureMap::BaseColor,
     };
     let shot = textured_plane(compositor, Some(live(None)));
     assert_near(rgb(&shot, 80, 30), [255, 0, 0], (80, 30));
@@ -3605,6 +3799,7 @@ fn golden_model_a_live_texture_replaces_the_base_colour() {
             image: None,
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         }),
     );
     assert_near(rgb(&missing, 80, 50), [0, 0, 0], (80, 50));
@@ -3637,6 +3832,7 @@ fn golden_model_a_live_texture_replaces_the_base_colour() {
                 image: Some(&layer),
                 on: None,
                 region: None,
+                map: super::TextureMap::BaseColor,
             }),
         );
         let want = if colour.g > 0.5 {
@@ -3693,11 +3889,13 @@ fn a_model_shows_a_live_texture_on_each_part_it_names() {
             image: Some(&red),
             on: Some("right"),
             region: None,
+            map: super::TextureMap::BaseColor,
         },
         super::LiveTexture {
             image: Some(&blue),
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         },
     ];
     compositor
@@ -3765,6 +3963,7 @@ fn a_live_texture_spans_its_region() {
             image: Some(&picture),
             on: None,
             region: Some([0.0, 0.5, 1.0, 0.5]),
+            map: super::TextureMap::BaseColor,
         }),
     );
     // The plane spans rows 10 to 90: its lower half, rows 50 to 90, is the picture.
@@ -3777,6 +3976,7 @@ fn a_live_texture_spans_its_region() {
             image: Some(&picture),
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         }),
     );
     let whole = picture.take_need();
@@ -3803,6 +4003,7 @@ fn a_live_texture_records_the_resolution_its_model_needs() {
             image: Some(&picture),
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         }),
     );
     let need = picture.take_need();
@@ -4233,13 +4434,17 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
         reflection: None,
         probe: None,
     };
-    let targets = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+    let targets = std::array::from_fn::<_, 3, _>(|n| {
+        compositor
+            .surface_layer(WIDTH, HEIGHT, n)
+            .expect("a surface layer")
+    });
     let surface = [&targets[0], &targets[1], &targets[2]];
     compositor.clear_surface(surface).expect("it clears");
     compositor
         .draw_model_surface(&at(boxed(80.0, 50.0, 60.0), Lighting::Scene), surface)
         .expect("the surface draws");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         255,
@@ -4250,10 +4455,12 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
         0,
         "no model there"
     );
+    // Its normal, folded onto the octahedron (ADR-0311), is (0, 0) facing the viewer,
+    // with its 1 / w beside it.
     let normal = read_layer(compositor, &targets[0]);
     let centre = normal.pixel(80, 50).expect("inside");
     assert!(
-        centre[3] > 0 && centre[2] > 200,
+        centre[0] < 40 && centre[1] < 40 && centre[2] > 0,
         "faces the viewer: {centre:?}"
     );
 
@@ -4263,7 +4470,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
     compositor
         .draw_model_surface(&at(front, Lighting::Studio), surface)
         .expect("the surface draws");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -4276,7 +4483,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
     );
     // Cleared, nothing is marked.
     compositor.clear_surface(surface).expect("it clears");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(reflected.pixel(80, 50).expect("inside")[3], 0, "cleared");
 }
 
@@ -4309,7 +4516,11 @@ fn a_surface_drawn_with_the_layer_merges_as_a_second_draw_would() {
         probe: None,
     };
     let make = |compositor: &mut Compositor| {
-        [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"))
+        std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        })
     };
     let back = at(boxed(80.0, 50.0, 60.0), Lighting::Scene);
     let mut near = boxed(80.0, 50.0, 30.0);
@@ -4357,7 +4568,7 @@ fn a_surface_drawn_with_the_layer_merges_as_a_second_draw_would() {
             );
         }
     }
-    let reflected = read_layer(compositor, merged[2]);
+    let reflected = read_layer(compositor, merged[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -4407,12 +4618,17 @@ fn a_surface_reads_the_live_texture_its_layer_shows() {
             image: Some(&red),
             on: None,
             region: None,
+            map: super::TextureMap::BaseColor,
         }],
         reflection: None,
         probe: None,
     };
     let make = |compositor: &mut Compositor| {
-        [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"))
+        std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        })
     };
     let alone = make(compositor);
     let alone = [&alone[0], &alone[1], &alone[2]];
@@ -4640,7 +4856,11 @@ fn a_multisampled_surface_matches_the_single_sampled_one_inside() {
     let mut drawn = Vec::new();
     for samples in [1, 4] {
         assert_eq!(compositor.set_model_antialiasing(samples), samples);
-        let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+        let beside = std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        });
         let colour = compositor.layer(WIDTH, HEIGHT).expect("a layer");
         compositor
             .draw_model_with_surface(&draw, &colour, [&beside[0], &beside[1], &beside[2]])
@@ -5201,7 +5421,11 @@ fn turning_model_options_off_frees_their_targets() {
         probe: None,
     };
     let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
-    let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+    let beside = std::array::from_fn::<_, 3, _>(|n| {
+        compositor
+            .surface_layer(WIDTH, HEIGHT, n)
+            .expect("a surface layer")
+    });
     let surface = [&beside[0], &beside[1], &beside[2]];
     let tick = std::cell::Cell::new(0);
     let plain = |compositor: &mut Compositor| {
@@ -5506,7 +5730,11 @@ fn a_multisampled_shared_surface_matches_the_single_sampled_one_inside() {
         if compositor.set_model_antialiasing(samples) != samples {
             return;
         }
-        let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+        let beside = std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        });
         let colour = compositor.layer(WIDTH, HEIGHT).expect("a layer");
         compositor
             .draw_shared_models_over_with_surface(
@@ -5916,6 +6144,64 @@ fn a_shared_pass_submits_its_steps_together() {
     }
 }
 
+/// #1865: a shared pass records one render pass for each of its phases, not one for
+/// each step: eight opaque models are two (every prepass, then every shading). Fading
+/// every other one adds one for each of the four, which is drawn as one picture over a
+/// copy of the scene depth (ADR-0303 decision 3). Each is still drawn.
+#[test]
+fn a_shared_pass_draws_each_phase_in_one_render_pass() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let grid = |faded: bool| -> Vec<SharedModel<'_>> {
+        (0..8)
+            .map(|i| {
+                let mut model = turned_pair(&cube, camera)[0];
+                model.draw.geometry = boxed(
+                    20.0 + 40.0 * (i % 4) as f32,
+                    25.0 + 50.0 * (i / 4) as f32,
+                    16.0,
+                );
+                if faded && i % 2 == 1 {
+                    model.opacity = 0.5;
+                }
+                model
+            })
+            .collect()
+    };
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let passes = || super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
+    for (faded, expected) in [(false, 2), (true, 6)] {
+        let models = grid(faded);
+        let (before, submits) = (passes(), crate::submits_on_this_thread());
+        compositor
+            .draw_shared_models(&layer, &models)
+            .expect("the models draw");
+        assert_eq!(passes() - before, expected, "render passes, faded: {faded}");
+        assert!(
+            crate::submits_on_this_thread() - submits <= 2,
+            "one submit for the steps"
+        );
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        let shot = render(compositor, &items);
+        for i in 0..8u32 {
+            let (x, y) = (20 + 40 * (i % 4), 25 + 50 * (i / 4));
+            assert!(
+                rgb(&shot, x, y).iter().any(|&c| c > 40),
+                "cube {i} at ({x}, {y}) is drawn, faded: {faded}"
+            );
+        }
+    }
+}
+
 /// ADR-0284: a still scene under the temporal pass settles and stays settled: once its
 /// history has filled, no texel changes by more than 8 levels from one frame to the
 /// next, though each frame's samples move (before the still texels' rule, 338 of the
@@ -6073,7 +6359,11 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
         probe: None,
     };
     let make = |compositor: &mut Compositor| {
-        [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"))
+        std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        })
     };
     let back = at(boxed(80.0, 50.0, 60.0), Lighting::Scene);
     let mut near = boxed(80.0, 50.0, 30.0);
@@ -6141,7 +6431,7 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
             assert_eq!(a, b, "layer {n} at ({x}, {y}): one by one, then batched");
         }
     }
-    let reflected = read_layer(compositor, merged[2]);
+    let reflected = read_layer(compositor, merged[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -6152,7 +6442,7 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
         255,
         "the merged one is there"
     );
-    let only = read_layer(compositor, batched[2]);
+    let only = read_layer(compositor, batched[0]);
     assert_eq!(only.pixel(80, 50).expect("inside")[3], 0, "the nearer wins");
 }
 
@@ -6361,4 +6651,839 @@ fn golden_model_a_thin_soft_shadow_darkens_every_pixel_its_disc_crosses() {
     for x in [62, 98] {
         assert_eq!(luma(rgb(&lit, x, 50)), luma(rgb(&shadowed, x, 50)), "x {x}");
     }
+}
+
+/// #1986: a primitive is left out of a view only when its whole box is past one side
+/// of the clip volume, or behind the viewer; one that straddles a side, or reaches in
+/// from behind the viewer, is drawn.
+#[test]
+fn a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view() {
+    // A plain perspective: w is the depth in front of the viewer, x and y as they are.
+    let clip = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, 0.0],
+    ];
+    let boxed = |min: [f32; 3], max: [f32; 3]| jstream_protocol::SolidBounds { min, max };
+    let outside = |b| super::box_outside(b, &clip);
+    assert!(
+        !outside(boxed([-0.5, -0.5, 1.0], [0.5, 0.5, 2.0])),
+        "in view"
+    );
+    assert!(
+        outside(boxed([3.0, -0.5, 1.0], [4.0, 0.5, 2.0])),
+        "off to the right"
+    );
+    assert!(
+        outside(boxed([-4.0, -0.5, 1.0], [-3.0, 0.5, 2.0])),
+        "off to the left"
+    );
+    assert!(
+        outside(boxed([-0.5, 3.0, 1.0], [0.5, 4.0, 2.0])),
+        "off the top"
+    );
+    assert!(
+        outside(boxed([-0.5, -0.5, -2.0], [0.5, 0.5, -1.0])),
+        "behind the viewer"
+    );
+    assert!(
+        !outside(boxed([0.5, -0.5, 1.0], [3.0, 0.5, 2.0])),
+        "across the edge"
+    );
+    assert!(
+        !outside(boxed([-0.5, -0.5, -1.0], [0.5, 0.5, 1.0])),
+        "from behind into view"
+    );
+    // Past the right side at one depth and the left at another: no one side holds
+    // every corner, so it is drawn.
+    assert!(
+        !outside(boxed([-4.0, -0.5, 1.0], [4.0, 0.5, 2.0])),
+        "wider than the view"
+    );
+}
+
+/// #1989: a shared pass drawn onto its sky (`draw_shared_models_under_sky`) draws the
+/// same picture as the sky composited into its layer first and the models drawn over it,
+/// at one sample and at four, with a faded model blended over the sky; and the pass
+/// adds one render pass for the sky to its phases'.
+#[test]
+fn a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    // A sky that changes across the layer, so a texel read from the wrong place shows.
+    let gradient: Vec<u8> = (0..HEIGHT)
+        .flat_map(|y| {
+            (0..WIDTH)
+                .flat_map(move |x| [(x * 255 / WIDTH) as u8, 40, (y * 255 / HEIGHT) as u8, 255])
+        })
+        .collect();
+    let picture = compositor
+        .upload_rgba8(WIDTH, HEIGHT, &gradient)
+        .expect("the sky uploads");
+    let sky = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_into(
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &[crate::tests::item(
+                    &picture,
+                    Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                    Crop::NONE,
+                    1.0,
+                )],
+            },
+            &sky,
+        )
+        .expect("the sky layer draws");
+    let mut shared = turned_pair(&cube, camera);
+    shared[1].opacity = 0.5;
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        render(
+            compositor,
+            &[crate::tests::item(
+                layer,
+                Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                Crop::NONE,
+                1.0,
+            )],
+        )
+    };
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let before = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .render_into(
+                &Scene {
+                    canvas,
+                    background: Color::TRANSPARENT,
+                    items: &[crate::tests::item(
+                        &sky,
+                        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                        Crop::NONE,
+                        1.0,
+                    )],
+                },
+                &before,
+            )
+            .expect("the sky composites");
+        compositor
+            .draw_shared_models_over(&before, &shared)
+            .expect("the models draw");
+        let expected = shown(compositor, &before);
+        let within = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        let passes = super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
+        compositor
+            .draw_shared_models_under_sky(&within, &shared, None, &[&sky])
+            .expect("the models draw onto their sky");
+        assert_eq!(
+            super::SHARED_RENDER_PASSES.with(std::cell::Cell::get) - passes,
+            4,
+            "prepass, shading, sky and transparent at {samples} samples"
+        );
+        let got = shown(compositor, &within);
+        for y in (0..HEIGHT).step_by(3) {
+            for x in (0..WIDTH).step_by(3) {
+                let (a, b) = (rgb(&got, x, y), rgb(&expected, x, y));
+                assert!(
+                    a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 3),
+                    "({x}, {y}) at {samples} samples: {a:?}, composited first {b:?}"
+                );
+            }
+        }
+    }
+}
+
+/// #1989 with ADR-0311: a shared pass drawn onto a packed sky with a surface buffer
+/// draws at one sample and at four (its sky fill names the surface layers' own
+/// formats), and the surface holds the models where they are and nothing where only
+/// the sky shows.
+#[test]
+fn a_shared_pass_onto_a_packed_sky_writes_its_surface_buffer() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let sky = compositor.packed_layer(WIDTH, HEIGHT).expect("a layer");
+    let draw = crate::SkyDraw {
+        environment: crate::Environment {
+            sky: Color::rgb(0.2, 0.4, 0.9),
+            horizon: Color::rgb(0.8, 0.8, 0.9),
+            ground: Color::rgb(0.3, 0.3, 0.3),
+            intensity: 1.0,
+            turn_deg: 0.0,
+            tilt_deg: 0.0,
+            roll_deg: 0.0,
+            image: None,
+        },
+        camera,
+        stars: 0.0,
+        star_brightness: 1.0,
+        opacity: 1.0,
+        deep: crate::DeepSky::NONE,
+        warp: 0.0,
+        travel: 0.0,
+        dropping: 0.0,
+        pictures: [None; crate::MAX_SKY_PICTURES],
+    };
+    compositor.draw_sky(&draw, &sky).expect("the sky draws");
+    let lights = [ambient(1.0)];
+    let shared = turned_pair(&cube, camera).map(|mut model| {
+        model.draw.lighting = Lighting::Scene;
+        model.draw.lights = Some(&lights[..]);
+        model.reflects = true;
+        model
+    });
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let targets = std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        });
+        let surface = [&targets[0], &targets[1], &targets[2]];
+        compositor.clear_surface(surface).expect("it clears");
+        let within = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_shared_models_under_sky(&within, &shared, Some(surface), &[&sky])
+            .expect("the models draw onto their sky");
+        // The BRDF layer's alpha is the roughness: written where a model is, 0 where
+        // only the sky shows.
+        let brdf = read_layer(compositor, &targets[1]);
+        let written = |x, y| brdf.pixel(x, y).expect("inside")[3] > 0;
+        assert!(
+            written(40, 50) && written(120, 50),
+            "the models write their surface at {samples} samples"
+        );
+        assert!(
+            !written(2, 2),
+            "the sky leaves the surface empty at {samples} samples"
+        );
+    }
+}
+
+/// A turning metal cylinder lit by a sun, its metallic-roughness map rough but for smooth
+/// lines a texel wide and its normal map bumped by rivets two texels wide, at about a
+/// texel a pixel. `smooth` is the lines' roughness.
+fn ridged_cylinder(smooth: f32) -> Model {
+    let (w, h) = (256u32, 96u32);
+    let mut surface = Vec::new();
+    let mut normals = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let roughness = if x % 8 == 0 || y % 8 == 0 {
+                smooth
+            } else {
+                0.6
+            };
+            surface.extend([0, (roughness * 255.0) as u8, 255, 255]);
+            let (nx, ny) = match ((x + 4) % 8, (y + 4) % 8) {
+                (0, 0) => (-0.5f32, -0.5f32),
+                (1, 0) => (0.5, -0.5),
+                (0, 1) => (-0.5, 0.5),
+                (1, 1) => (0.5, 0.5),
+                _ => (0.0, 0.0),
+            };
+            let nz = (1.0 - nx * nx - ny * ny).sqrt();
+            normals.extend([nx, ny, nz].map(|c| ((c * 0.5 + 0.5) * 255.0) as u8));
+            normals.push(255);
+        }
+    }
+    let textures = vec![
+        ModelTexture::new(w, h, surface, TextureColor::Linear).expect("a texture"),
+        ModelTexture::new(w, h, normals, TextureColor::Linear).expect("a texture"),
+    ];
+    let shape = Shape::Cylinder
+        .model(Material::default())
+        .expect("the cylinder builds");
+    let material = Material {
+        base_color: [0.9, 0.9, 0.9, 1.0],
+        metallic: 1.0,
+        roughness: 1.0,
+        metallic_roughness_texture: Some(TextureRef::new(0)),
+        normal_texture: Some(TextureRef::new(1)),
+        ..Material::default()
+    };
+    Model::new(shape.primitives().to_vec(), vec![material], textures).expect("the model builds")
+}
+
+/// #1946: a glint on detail a texel wide holds as the model turns. A cylinder whose
+/// roughness map has smooth lines a texel wide turns 0.3° a frame, a third of a pixel
+/// at its front, under a sun. Read a mip level softer (`SHAPING_MIP_BIAS`), the light
+/// over the bloom's threshold changes smoothly from frame to frame, and few pixels pass
+/// it for a single frame. Read at the picture's level, the glints blink: about 6 pixels
+/// a frame light for one frame, and the bright light's frame-to-frame jitter (each
+/// frame against the mean of its neighbours) is about 7.6% of it, against 2.5% softer.
+#[test]
+fn a_glint_on_detail_a_texel_wide_holds_as_the_model_turns() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    assert_eq!(compositor.set_model_antialiasing(4), 4);
+    let model = compositor
+        .upload_model(&ridged_cylinder(0.1))
+        .expect("the model uploads");
+    let sun = SceneLight {
+        kind: LightKind::Directional,
+        aim: [0.6, 0.0, -0.75],
+        ..point_light([0.0; 3], Color::WHITE, 3.0)
+    };
+    let lights = [sun, ambient(0.3)];
+    let threshold = 2.0f32;
+    let lumas: Vec<Vec<f32>> = (0..48)
+        .map(|i| {
+            let mut geometry = boxed(80.0, 50.0, 80.0);
+            geometry.turn_deg = finite(10.0 + i as f32 * 0.3);
+            let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+            compositor
+                .draw_model(
+                    &ModelDraw {
+                        model: &model,
+                        geometry,
+                        camera: Some(SceneCamera::framing(canvas())),
+                        lighting: Lighting::Studio,
+                        lights: Some(&lights),
+                        shadows: &[],
+                        environment: None,
+                        floor: None,
+                        materials: &[],
+                        textures: &[],
+                        reflection: None,
+                        probe: None,
+                    },
+                    &layer,
+                )
+                .expect("the model draws");
+            crate::tests::read_linear(compositor, &layer)
+                .iter()
+                .map(|p| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2])
+                .collect()
+        })
+        .collect();
+    let bright: Vec<f32> = lumas
+        .iter()
+        .map(|frame| frame.iter().map(|l| (l - threshold).max(0.0)).sum())
+        .collect();
+    let mean = bright.iter().sum::<f32>() / bright.len() as f32;
+    assert!(mean > 200.0, "the lines glint: {mean} over the threshold");
+    let middle = 1..lumas.len() - 1;
+    let jitter = middle
+        .clone()
+        .map(|t| (bright[t] - 0.5 * (bright[t - 1] + bright[t + 1])).abs())
+        .sum::<f32>()
+        / middle.len() as f32;
+    let blinks = middle
+        .clone()
+        .map(|t| {
+            (0..lumas[t].len())
+                .filter(|&k| {
+                    lumas[t][k] > threshold
+                        && lumas[t - 1][k] <= threshold
+                        && lumas[t + 1][k] <= threshold
+                })
+                .count()
+        })
+        .sum::<usize>() as f32
+        / middle.len() as f32;
+    assert!(
+        jitter < 0.04 * mean,
+        "the bright light jitters {jitter} a frame against a mean of {mean}"
+    );
+    assert!(blinks < 3.0, "{blinks} pixels a frame light for one frame");
+}
+
+/// #1983: many models' view depth drawn together is one submit, and holds what drawing
+/// each on its own wrote, overlapping ones included (the depth test only rejects what the
+/// blend would not have kept). More models than one pass holds take a submit a slotful.
+#[test]
+fn many_models_depth_draws_in_one_submit_as_one_at_a_time() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    // Overlapping cubes at different sizes and turns, so near and far faces cross.
+    let draws: Vec<ModelDraw<'_>> = (0..12)
+        .map(|i| {
+            let mut geometry = boxed(
+                20.0 + 12.0 * i as f32,
+                30.0 + 4.0 * (i % 5) as f32,
+                30.0 + 3.0 * (i % 4) as f32,
+            );
+            geometry.rotation_deg = finite(17.0 * i as f32);
+            geometry.turn_deg = finite(11.0 * i as f32);
+            ModelDraw {
+                model: &cube,
+                geometry,
+                camera: Some(camera),
+                lighting: Lighting::Unlit,
+                lights: None,
+                shadows: &[],
+                environment: None,
+                floor: None,
+                materials: &[],
+                textures: &[],
+                reflection: None,
+                probe: None,
+            }
+        })
+        .collect();
+    let empty = Scene {
+        canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
+        background: Color::TRANSPARENT,
+        items: &[],
+    };
+    let read = |compositor: &mut Compositor, depth: &crate::Image| {
+        let items = [crate::tests::item(
+            depth,
+            Placement::IDENTITY,
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    let alone = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_view_depth(&empty, &alone)
+        .expect("it clears");
+    for draw in &draws {
+        compositor
+            .draw_model_depth(draw, &alone)
+            .expect("the depth draws");
+    }
+    let together = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_view_depth(&empty, &together)
+        .expect("it clears");
+    let models: Vec<_> = draws
+        .iter()
+        .map(|&draw| crate::ModelDepth {
+            draw,
+            blended_only: false,
+            hashed: false,
+        })
+        .collect();
+    let before = crate::submits_on_this_thread();
+    compositor
+        .draw_models_depth(&models, &together)
+        .expect("the depths draw");
+    assert_eq!(crate::submits_on_this_thread() - before, 1, "one submit");
+    assert_eq!(together.content(), alone.content(), "the same box");
+    let (alone, together) = (read(compositor, &alone), read(compositor, &together));
+    assert!(
+        (0..HEIGHT).any(|y| (0..WIDTH).any(|x| rgb(&alone, x, y)[0] > 0)),
+        "the cubes have depth"
+    );
+    assert_eq!(together.rgba(), alone.rgba(), "the same depth");
+
+    // Past what one pass holds: every model is drawn, a submit for each slotful.
+    let many: Vec<_> = (0..120).map(|i| models[i % models.len()]).collect();
+    let more = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_view_depth(&empty, &more)
+        .expect("it clears");
+    let before = crate::submits_on_this_thread();
+    compositor
+        .draw_models_depth(&many, &more)
+        .expect("the depths draw");
+    assert_eq!(crate::submits_on_this_thread() - before, 2, "two submits");
+    assert_eq!(read(compositor, &more).rgba(), together.rgba());
+}
+
+/// One plane of a test model, moved `z` toward the viewer, its vertices coloured
+/// `color`, its triangles wound the other way round when `turned` (a back face).
+fn plane_part(color: [f32; 4], z: f32, turned: bool) -> jstream_media::model::Primitive {
+    let plane = Shape::Plane
+        .model(Material::default())
+        .expect("the plane builds");
+    let mut primitive = plane.primitives()[0].clone();
+    for vertex in &mut primitive.vertices {
+        vertex.position[2] += z;
+        vertex.color = color;
+    }
+    if turned {
+        for triangle in primitive.indices.chunks_exact_mut(3) {
+            triangle.swap(1, 2);
+        }
+    }
+    primitive.material = 0;
+    primitive
+}
+
+/// ADR-0303 decision 3: a faded item with opaque materials is one picture faded, its
+/// nearest surface only. This model is a far red plane and a near blue one, both
+/// opaque; faded to half, the red behind the blue no longer shows through it.
+#[test]
+fn a_faded_model_shows_only_its_nearest_surface() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let model = Model::new(
+        vec![
+            plane_part([1.0, 0.0, 0.0, 1.0], -0.35, false),
+            plane_part([0.0, 0.0, 1.0, 1.0], 0.35, false),
+        ],
+        vec![Material {
+            unlit: true,
+            ..Material::default()
+        }],
+        vec![],
+    )
+    .expect("the model builds");
+    let geometry = boxed(80.0, 50.0, 60.0);
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let shot = composite_models(
+            compositor,
+            &camera,
+            &[(&model, geometry, 0.5, crate::BlendMode::Normal)],
+        );
+        let faded = rgb(&shot, 80, 50);
+        let whole = {
+            let shot = composite_models(
+                compositor,
+                &camera,
+                &[(&model, geometry, 1.0, crate::BlendMode::Normal)],
+            );
+            rgb(&shot, 80, 50)
+        };
+        assert!(
+            whole[2] > 240 && whole[0] < 10,
+            "{samples} samples: drawn whole, the near blue plane hides the red: {whole:?}"
+        );
+        assert!(
+            faded[0] < 10 && faded[2] > 60,
+            "{samples} samples: faded, only the near blue plane shows: {faded:?}"
+        );
+    }
+}
+
+/// ADR-0303 decision 3: a double-sided blended material draws its back faces, then its
+/// front faces. This primitive lists a near front face (blue) before a far back face
+/// (red); drawn in index order the red would land over the blue.
+#[test]
+fn a_double_sided_blended_material_draws_its_back_faces_first() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let near = plane_part([0.0, 0.0, 1.0, 1.0], 0.35, false);
+    let far = plane_part([1.0, 0.0, 0.0, 1.0], -0.35, true);
+    let offset = u32::try_from(near.vertices.len()).expect("few vertices");
+    let mut shell = near.clone();
+    shell.vertices.extend(far.vertices);
+    shell
+        .indices
+        .extend(far.indices.iter().map(|index| index + offset));
+    let model = Model::new(
+        vec![shell],
+        vec![Material {
+            base_color: [1.0, 1.0, 1.0, 0.6],
+            unlit: true,
+            double_sided: true,
+            alpha_mode: AlphaMode::Blend,
+            ..Material::default()
+        }],
+        vec![],
+    )
+    .expect("the model builds");
+    let shot = composite_models(
+        compositor,
+        &camera,
+        &[(
+            &model,
+            boxed(80.0, 50.0, 60.0),
+            1.0,
+            crate::BlendMode::Normal,
+        )],
+    );
+    let pixel = rgb(&shot, 80, 50);
+    assert!(
+        pixel[2] > pixel[0] + 40,
+        "the near blue face is drawn over the far red one: {pixel:?}"
+    );
+}
+
+/// ADR-0303 decision 2: a cutout edge drawn multisampled covers part of a pixel, so it
+/// is soft; at one sample each pixel is the plane's or the backdrop's, as the hash
+/// keeps it or not. The plane's alpha rises from 0 at its left to 1 at its right,
+/// cut at a half, so the cut runs through the middle of a column of texels.
+#[test]
+fn a_cutout_edge_is_covered_in_part_when_multisampled() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let mut ramp = plane_part([1.0, 1.0, 1.0, 1.0], 0.0, false);
+    for vertex in &mut ramp.vertices {
+        vertex.color = [0.0, 0.0, 1.0, vertex.position[0] + 0.5];
+    }
+    let model = Model::new(
+        vec![ramp],
+        vec![Material {
+            unlit: true,
+            alpha_mode: AlphaMode::Mask { cutoff: 0.5 },
+            ..Material::default()
+        }],
+        vec![],
+    )
+    .expect("the model builds");
+    let geometry = boxed(80.5, 50.0, 60.0);
+    // How many texels of the row through the edge are neither the backdrop nor blue.
+    let between = |shot: &Snapshot| {
+        (60..100)
+            .filter(|&x| {
+                let [r, g, b] = rgb(shot, x, 50);
+                let backdrop = r.max(g).max(b) < 16;
+                let blue = b > 245 && r < 40;
+                !backdrop && !blue
+            })
+            .count()
+    };
+    let mut seen = Vec::new();
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            return;
+        }
+        let shot = composite_models(
+            compositor,
+            &camera,
+            &[(&model, geometry, 1.0, crate::BlendMode::Normal)],
+        );
+        // Well inside the kept half it is blue, well inside the cut half it is not.
+        let kept = rgb(&shot, 92, 50);
+        assert!(
+            kept[2] > 200 && kept[0] < 40,
+            "{samples}: kept half {kept:?}"
+        );
+        let cut = rgb(&shot, 68, 50);
+        assert!(cut[2] < 16, "{samples}: cut half {cut:?}");
+        seen.push(between(&shot));
+    }
+    assert_eq!(seen[0], 0, "one sample: every texel is kept or cut whole");
+    assert!(
+        seen[1] >= 1,
+        "four samples: the edge covers part of a texel"
+    );
+}
+
+/// ADR-0303 decision 4: a shadow map keeps a blended caster's fragments by a hash of
+/// their alpha, so about that fraction of its texels hold it, where a view depth keeps
+/// none under half alpha.
+#[test]
+fn a_shadow_map_keeps_a_faint_caster_in_part() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let model = Shape::Plane
+        .model(Material {
+            base_color: [1.0, 1.0, 1.0, 0.3],
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..Material::default()
+        })
+        .expect("the plane builds");
+    let uploaded = compositor.upload_model(&model).expect("the model uploads");
+    let draw = ModelDraw {
+        model: &uploaded,
+        geometry: boxed(80.0, 50.0, 60.0),
+        camera: Some(SceneCamera::framing(canvas())),
+        lighting: Lighting::Unlit,
+        lights: None,
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    };
+    let mut held = |shadow: bool| {
+        let depth = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+        let empty = Scene {
+            canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
+            background: Color::TRANSPARENT,
+            items: &[],
+        };
+        compositor
+            .render_view_depth(&empty, &depth)
+            .expect("the depth is emptied");
+        if shadow {
+            compositor.draw_models_depth(
+                &[crate::ModelDepth {
+                    draw,
+                    blended_only: false,
+                    hashed: true,
+                }],
+                &depth,
+            )
+        } else {
+            compositor.draw_model_depth(&draw, &depth)
+        }
+        .expect("the depth draws");
+        let items = [crate::tests::item(
+            &depth,
+            Placement::IDENTITY,
+            Crop::NONE,
+            1.0,
+        )];
+        let seen = render(compositor, &items);
+        let mut held = 0;
+        for y in 35..65 {
+            for x in 65..95 {
+                if rgb(&seen, x, y)[0] > 0 {
+                    held += 1;
+                }
+            }
+        }
+        f64::from(held) / 900.0
+    };
+    let view = held(false);
+    assert!(view < 0.01, "a view depth keeps none of it: {view}");
+    let shadow = held(true);
+    assert!(
+        (0.15..0.45).contains(&shadow),
+        "a shadow map keeps about 30% of it: {shadow}"
+    );
+}
+
+/// ADR-0303 decision 5: the cards after a shared pass are drawn between its transparent
+/// primitives by how far in front of the camera each is. A red card behind a blue glass
+/// plane shows through the glass, tinted; a green card in front of the glass covers it.
+#[test]
+fn cards_are_drawn_between_the_transparent_primitives() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let red = compositor
+        .upload_rgba8(1, 1, &[255, 0, 0, 255])
+        .expect("a pixel uploads");
+    let green = compositor
+        .upload_rgba8(1, 1, &[0, 255, 0, 255])
+        .expect("a pixel uploads");
+    let glass = compositor
+        .upload_model(&unlit_shape(Shape::Plane, [0.0, 0.0, 1.0, 0.5], true))
+        .expect("uploads");
+    let shared = [SharedModel {
+        draw: ModelDraw {
+            camera: Some(camera),
+            ..shared_cube(&glass, boxed(80.0, 50.0, 120.0)).draw
+        },
+        ..shared_cube(&glass, boxed(80.0, 50.0, 120.0))
+    }];
+    fn card(image: &crate::Image, camera: SceneCamera, x: f32, depth: f32) -> Item<'_> {
+        let mut geometry = boxed(x, 50.0, 24.0);
+        geometry.depth_px = finite(depth);
+        Item {
+            camera: Some(camera),
+            ..crate::tests::item(image, Placement::Geometry(geometry), Crop::NONE, 1.0)
+        }
+    }
+    let cards = [
+        card(&red, camera, 60.0, -40.0),
+        card(&green, camera, 100.0, 40.0),
+    ];
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .draw_shared_models_with_cards(
+            &layer,
+            &shared,
+            (None, &[]),
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &cards,
+            },
+        )
+        .expect("the models and cards draw");
+    let shown = [crate::tests::item(
+        &layer,
+        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+        Crop::NONE,
+        1.0,
+    )];
+    let shot = render(compositor, &shown);
+    let behind = rgb(&shot, 60, 50);
+    assert!(
+        behind[0] > 60 && behind[2] > 60,
+        "the red card behind the glass shows through it, tinted blue: {behind:?}"
+    );
+    let front = rgb(&shot, 100, 50);
+    assert!(
+        front[1] > 240 && front[0] < 10 && front[2] < 10,
+        "the green card in front of the glass covers it: {front:?}"
+    );
+    let glass_only = rgb(&shot, 80, 20);
+    assert!(
+        glass_only[2] > 60 && glass_only[0] < 10,
+        "the glass alone is blue: {glass_only:?}"
+    );
+}
+
+/// ADR-0303 decision 3: a faded item's copy of the scene depth is kept while faded items
+/// draw, counted with the model targets, and let go once no pass has drawn one for
+/// `IDLE_TICKS` ticks.
+#[test]
+fn a_faded_items_depth_copy_is_counted_and_let_go_once_idle() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let whole = turned_pair(&cube, camera);
+    let mut faded = turned_pair(&cube, camera);
+    faded[0].opacity = 0.5;
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
+    compositor
+        .draw_shared_models_over(&layer, &whole)
+        .expect("the models draw");
+    compositor.end_tick();
+    let baseline = compositor.held_for_models().0;
+    compositor
+        .draw_shared_models_over(&layer, &faded)
+        .expect("the models draw");
+    compositor.end_tick();
+    assert_eq!(
+        compositor.held_for_models().0,
+        baseline + u64::from(WIDTH) * u64::from(HEIGHT) * 4,
+        "the depth copy is counted while faded items draw"
+    );
+    // Only whole models from now on: the copy goes once idle.
+    for _ in 0..=IDLE_TICKS {
+        compositor
+            .draw_shared_models_over(&layer, &whole)
+            .expect("the models draw");
+        compositor.end_tick();
+    }
+    assert_eq!(
+        compositor.held_for_models().0,
+        baseline,
+        "the depth copy is let go once idle"
+    );
 }

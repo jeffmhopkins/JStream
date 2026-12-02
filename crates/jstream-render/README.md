@@ -47,8 +47,9 @@ and calls this crate.
   [ADR-0177](../../docs/adr/0177-models-upload-off-the-render-thread.md)), and `Compositor::draw_model` draws one placement of it (`ModelDraw`: the
   item's geometry, the scene's camera, the lighting, and for a scene-lit model the
   scene's lights, [ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md),
-  and their shadow maps, ADR-0151, maybe another source's picture as its texture and
-  one it reflects, `LiveTexture` and `reflection`, ADR-0107 decision 5, and how this
+  and their shadow maps, ADR-0151, maybe another source's picture as its texture (or
+  emissive or normal map, ADR-0309) and one it reflects, `LiveTexture` and `reflection`,
+  ADR-0107 decision 5, and how this
   placement changes its materials, `ModelDraw::materials`)
   into a canvas-sized layer with its own depth test, blurred by its own depth when the
   camera has a depth of field ([ADR-0165](../../docs/adr/0165-depth-of-field-on-models.md)).
@@ -68,11 +69,22 @@ and calls this crate.
   When another model in the scene is drawn the same way, those models are not drawn into
   their layers: they share the scene's colour and depth
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
+  `Compositor::set_model_clip` cuts each shared pass after it to a box of its target
+  (a scissor on each of its render passes, `a_clipped_shared_pass_draws_only_inside_its_clip`):
+  the rest is cleared and drawn nothing, for a reader that looks at none of it, as a
+  floor's mirror is drawn only over the floor
+  ([ADR-0314](../../docs/adr/0314-a-floor-mirror-is-drawn-only-over-the-floor.md)).
   One that keeps
   the layer is tested when the scene composites it, as that record describes. The shared
   pass is drawn at the same samples: its steps draw into one multisampled colour and depth
   of the scene's size (`ModelRuntime::begin_shared_multi`, over a copy of
-  what the target held, `msaa_seed.wgsl`), resolved once after the last step, the depth
+  what the target held, `msaa_seed.wgsl`, unless the pass draws its sky itself:
+  `draw_shared_models_under_sky` clears the samples and draws the sky's layers after
+  the opaque models' depth, a triangle at the far plane where no model covers a sample,
+  `sky_fill.wgsl`, #1989; a temporal pass still composites its sky first),
+  resolved once after the last step (when `draw_shared_models_with_cards` draws the
+  scene's cards between the transparent steps, ADR-0303 decision 5, those steps come
+  after the resolve, at one sample), the depth
   into the scene depth as the farthest of each texel's samples (`fs_scene` in
   `depth_resolve.wgsl`)
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)). The engine
@@ -112,7 +124,12 @@ and calls this crate.
 - A **sky backdrop** ([ADR-0167](../../docs/adr/0167-a-sky-backdrop-for-3d-scenes.md)):
   `Compositor::draw_sky(sky, target)` draws a scene's environment sky (`SkyDraw`: the
   `Environment`, the camera, the stars, the deep sky, the warp and travel, and an opacity) into a canvas-sized layer, every
-  texel written by one triangle (`sky.wgsl`). A layer that still holds the sky asked for is
+  texel written by one triangle (`sky.wgsl`). A fully opaque sky may go in a **packed
+  layer** (`Compositor::packed_layer`, `ResourceCache::layer_packed`): `Rg11b10Ufloat`,
+  half a layer's memory and no alpha, where the device can draw one, else a plain layer;
+  a sky under full opacity drawn into a packed layer is `RenderError::Invalid`
+  ([ADR-0311](../../docs/adr/0311-3d-render-target-formats.md),
+  `an_opaque_sky_draws_packed_as_it_does_plain`). A layer that still holds the sky asked for is
   left as it is: the compositor remembers, for the last 4 layers it drew a sky into, the
   shader's values, the layer's change count after the draw and the picture's, and draws only
   when one of them differs, so a camera that holds still pays for its sky once
@@ -166,6 +183,39 @@ and calls this crate.
   visits only the cells with a star, where a streak at warp would have it hash up to
   65 cells. The faint layer's streaks are at most 6 cells, and its chance varies with
   the band a pixel is in, so it still looks at each cell.
+- A **ground** ([ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)):
+  `Compositor::draw_ground(ground, target)` draws a 3D scene's ground (`GroundDraw`: a
+  `GroundSurface`, its height, pattern size, fade distance, tint and opacity, the time
+  its water moves by, whether it hazes into a backdrop, and the scene's camera, lights,
+  shadow maps and `Environment`, and the scene mirrored in its plane with how strongly it
+  shows) into a canvas-sized layer, every texel written by one
+  triangle (`ground.wgsl`). Each pixel's ray meets the plane `y = height_px`; where it
+  doesn't, or the camera is below the plane, the texel is transparent. The surface is
+  worked out from where on the plane the ray lands: value noise with its gradient, cells
+  and lines, each octave faded to its average by the pixel's footprint, giving a colour,
+  roughness, reflectance and a normal from the relief. It is shaded as `model.wgsl`
+  shades a scene-lit surface (the lights packed by `SceneLighting`, the maps by
+  `shadow_view`, the sky by `environment_values`). Where `GroundSurface::mirrors` (water,
+  studio, grid), the scene's items mirrored in the plane cover the sky it reflects
+  ([ADR-0312](../../docs/adr/0312-a-glossy-ground-mirrors-the-scene.md)): the
+  mirrored picture is read at the pixel's mirror pixel (`2 cx - x`, as `floor_reflection`
+  reads it), moved by the relief's tilt and spread over a five-tap disc by the roughness,
+  both shrinking with distance (`golden_ground_mirrors_the_scene_on_glossy_surfaces`). It
+  is then hazed toward the sky just above
+  the horizon and faded out over the last part of the fade distance. As the sky's, a
+  layer that still holds the ground asked for (the same values, shadow maps, sky picture
+  and mirrored picture) is left as it is; only water's values move with the time
+  (`golden_ground_a_still_ground_is_drawn_once`). `Compositor::draw_ground_depth(ground,
+  target)` max-blends the same plane's `1 / w` into a depth layer wherever the ground is
+  at least half opaque (after its fade and opacity), with a second pipeline of the same
+  shader (`fs_depth`), so a scene's view depth holds the ground
+  ([ADR-0313](../../docs/adr/0313-the-ground-is-in-the-view-depth.md)). Through a
+  camera with depth of field, `draw_ground` draws the ground and its depth into the
+  layers a focused model is drawn into first and blurs them into `target` with ADR-0165's
+  passes (`focus_into`, shared with `draw_model`), so the far ground softens as a model
+  does (`golden_ground_is_blurred_by_the_cameras_depth_of_field`); that redraws it each
+  frame. The pipelines
+  are made on the first draw. `ground_previews` (ignored) writes each surface to `target/ground-previews/`.
 - A **reflection probe's capture**
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 3): `Compositor::resample_probe(faces, target)` turns six square faces
@@ -204,8 +254,25 @@ and calls this crate.
   depth that `blend_scene_depth` folds into the same target (ADR-0264 decision 5), and its
   blended fragments at half alpha or more are in the view depth as a private layer's are
   ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)), less
-  the back faces of one-sided surfaces, which that pass discards
+  the back faces of one-sided surfaces, which that pass culls
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
+  `draw_models_depth(models, target)` adds many models' depth at once, each a
+  `ModelDepth` (its draw, whether only its blended primitives are drawn, and whether it
+  is `hashed`), in one
+  render pass of one submit, each with its own slot of the frame uniform, so a view depth
+  or a shadow map of many models is one submit, not one a model (#1983); more models
+  than the frame uniform's slots take a pass and a submit a slotful. The draws in that
+  pass (and `draw_model_depth`'s, which is it with one model) test a 16-bit depth buffer
+  of their own, kept per size like the layers' depth, so a fragment behind one already
+  drawn is rejected before it blends; the `Max` blend still decides what is written, so a
+  tie the buffer can't tell apart is resolved as before, and the result is the same as
+  one model at a time (`many_models_depth_draws_in_one_submit_as_one_at_a_time`). An
+  opaque material's `fs_depth` samples no texture, as its alpha is 1 whatever it holds.
+  A `hashed` model is drawn into a light's shadow map: a blended fragment is kept where its
+  alpha is above the map texel's interleaved gradient noise rather than at half alpha or
+  more, so the map's filtered lookup shades about that fraction of a receiver and a faint
+  window casts a light shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+  decision 4, `a_shadow_map_keeps_a_faint_caster_in_part`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
   (`model/depth_resolve.rs`): the layer's pass keeps the depth it tested, whose clip
@@ -612,7 +679,10 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    the last one's, since a platform may reuse a hold for every frame it writes into a
    texture), not the same frame shown again. `Image::mark_changed` marks an import the
    caller keeps outside the cache, whose texture the platform rewrites. `Image::seen`
-   gives a caller that count with which image it is (`Seen`), and `GpuModel::seen` which
+   gives a caller that count with which image it is (`Seen`); `Image::outline` the same
+   without the count for an opaque image (`Outline`, `Image::is_opaque`: an
+   `import_opaque` import, or an upload last written from a CPU video frame), whose
+   coverage a new frame can't change; and `GpuModel::seen` which
    upload a model is (`SeenModel`), neither keeping it alive, to tell later whether what
    it drew from has changed (the engine keeps its shadow maps by them). So a source
    drawn in 3D by several items or calls (two mixes, a nested scene) is rebuilt once per
@@ -668,7 +738,19 @@ requires. The output the caller can sample or read back is `Rgba8UnormSrgb`.
    target clears the depth to 0. One that resumes over models already drawn into it
    (`Compositor::render_over`) loads the colour and the depth. Models that share the scene
    were drawn into both by `Compositor::draw_shared_models` before that resume (ADR-0264):
-   opaque primitives of every one, then transparent primitives far to near. A model the
+   opaque primitives of every one, then transparent primitives far to near. A scene's own
+   pass and its cards are drawn together by `Compositor::draw_shared_models_with_cards`
+   ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+   decision 5): the cards of the first run seen through the camera that sorts are keyed
+   by `place::depth` (an occluding model layer first, `card_order`), and the pass's
+   transparent steps by how far in front of the camera their centres are
+   (`SharedPrepared::transparent`). The pass draws its opaque steps and sky and is
+   resolved. Then runs of transparent steps (`transparent_steps`, drawn at one sample
+   into the target with the resolved scene depth loaded, `SharedPass::clear_depth`
+   false) and runs of cards (`render_over`) alternate, far to near, and the items after
+   that run follow (`cards_are_drawn_between_the_transparent_primitives`). Under the
+   temporal pass, or with no card or no transparent step, the pass is drawn whole and
+   the cards after it. A model the
    target can't show is left out of every step (`model::off_target`): the box of its
    bounds' corners, projected as its draw projects them, lies wholly off the target, or
    every corner is at or behind the viewer. A 2D placement or a rigged model is always
@@ -893,7 +975,8 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
-| Model pipelines (depth prepass, opaque and blended), sampler, frame uniform (`FRAME_SLOTS` slots, one for each step of a batched shared pass), 1x1 stand-in textures | Compositor |
+| Model pipelines (depth prepass, opaque, blended and faded, each for the three `Cull`s), samplers (one for each pair of a texture's wrap modes, base colour and detail, ADR-0305), frame uniform (`FRAME_SLOTS` slots, one for each model of a batched shared pass), 1x1 stand-in textures | Compositor |
+| The in-pass sky's bind-group layout, shader (`sky_fill.wgsl`) and one pipeline for each sample count and surface buffer drawn with (`SkyFill`, warmed with the model pipelines); a bind group for each sky layer each frame it draws | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe` or by `warm_3d`, the pipeline from the device's shared ones (`pipelines.rs`); a uniform, six views and a bind group per resample |
@@ -901,6 +984,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | Surface pipelines (a model drawn into a surface buffer, the layer pipelines with a surface beside the layer, which a shared scene pass uses too, the merge, and its depth-only seed) and the buffer's depth (`Depth32Float`) | Compositor; the depth kept at the size of the last surface buffer cleared, made again for another, and let go once idle (below); a bind group per merge |
 | Model depth targets (`Depth32Float`, sampled too, for a view depth read from them), and the view-depth resolve pipelines (single and multisampled) with a bind group per draw that reads one | The sizes of the last four layers a model was drawn into (a model drawn with fewer pixels than its canvas, ADR-0197, or over a part of it, ADR-0251, alternates with draws of other sizes); a layer of a fifth size replaces the one used longest ago, since a pass's attachments must match; each let go once idle (below) |
 | Multisampled model targets (ADR-0242): colour (`Rgba16Float`) and depth (`Depth32Float`) at the count `set_model_antialiasing` set, shared by the private layers and the shared scene pass (ADR-0264), and a surface buffer's three with their resolve bind group once a private layer is drawn with one (the shared pass draws none, ADR-0286); the surface resolve pipeline, the shared pass's seed pipeline (one per sample count) and its scene-depth resolve pipeline | The size of the last four multisampled draws at the count set (`model/msaa.rs`), made again for another; a new count lets the others go as the tick ends (a count changed and back within one, as a probe's capture does, keeps them), and each set, and its surface buffer's apart, goes once idle (below); none while models draw with one sample; the pipeline with the compositor |
+| A faded item's copy of the scene depth (`Depth32Float`, the shared pass's size and samples; ADR-0303 decision 3) | `ModelRuntime`, made by the first faded item a shared pass draws, made again for another size or sample count, counted with the model targets, and let go once idle (`a_faded_items_depth_copy_is_counted_and_let_go_once_idle`) |
 | Post-process anti-aliasing (ADR-0265): the FXAA pipeline, its sampler, and one scratch target (`Rgba16Float`) with its bind group | `model/smooth.rs`, made on the first smoothed draw; the scratch target kept at the size drawn last, made again for another, and let go once idle (below) |
 | Temporal anti-aliasing (ADR-0284): the pass's pipeline and parameter buffer, one motion buffer (`Rg16Float`), two history pictures (`Rgba16Float`) for each of up to 4 targets, the prepass-with-motion pipeline at each sample count, and each model's last two clip transforms | `model/smooth.rs` and the model runtime, made on the first temporal pass; the motion buffer at the size drawn last; the history of the target used longest ago makes way for a fifth; histories and the motion buffer let go once idle (below), and kept while another pass is set; transforms forgotten 600 temporal passes after their last |
 | Depth of field on models: the model's colour and view-depth layers, the layer a scene's shared models are blurred into (ADR-0287), and the passes' filter with its scratch layers (two tile-sized, one canvas-sized, two of half the canvas) | Compositor, made the first time a model is drawn with depth of field; the layers made again for a layer of another size; layers and filter let go once idle (below) |
@@ -1167,7 +1251,8 @@ with perspective, clip `z` is `NEAR_W`, so `z / w = NEAR_W / w` and the GPU's ow
 `z ≤ w` clip is ADR-0050's near plane; without (a 2D scene with no `perspective_px`) it
 is linear in the model's depth. Opaque and masked primitives draw twice in the one pass.
 First a depth prepass (`fs_prepass`, which discards what `fs` discards: below the floor
-cut, a back face of a single-sided material, a masked texel under its cutoff) writes
+cut, a masked texel under its cutoff; a back face of a single-sided material is culled
+before it, below) writes
 depth and no colour (in a temporal pass, ADR-0266, `fs_velocity` instead: the same
 discards, and the texel's screen motion from the model's clip transform on the frame
 before, kept in the frame uniform beside this frame's without its offset). Then their shading draws with an `Equal` test and no depth writes,
@@ -1185,17 +1270,56 @@ triangles still draw in index order, so of two of its own in one plane the later
 Blended primitives follow, far to near by their centres, testing without writing. Across
 models that share a scene, that order is one list: every model's opaque primitives, then
 every transparent primitive far to near, into the scene's colour and depth (ADR-0264).
-Those steps are recorded into one command buffer and submitted together
-(`ModelRuntime::begin_batch` and `end_batch`, around the steps of `paint_shared_models`),
-not one submit a step: a submit is a fixed cost on the drawing thread, in the driver and
-on the GPU, and a pass of 25 models took about 50, a floor's mirror and each probe face
-as many again. Each step writes its frame uniform into a slot of its own (`FRAME_SLOTS`
-of them, bound at a dynamic offset; slot 0 is a draw's that submits alone), so every
-write lands before the batch runs. A model's material and live-texture uniforms are the
-model's, not the step's: a step that would write them differently from an earlier step
-of the batch (two items of one model with different drives) submits the batch first, and
-so does a full batch and any draw that isn't a step of it
-(`a_shared_pass_submits_its_steps_together`).
+How a see-through surface draws follows its kind of alpha
+([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)).
+A cutout (`MASK`) primitive's prepass turns its alpha into a coverage that rises over
+about one pixel around the cutoff (`cutout_coverage`). When the pipeline draws more
+than one sample, that coverage becomes the samples it covers (alpha to coverage on the
+prepass pipelines). At one sample, a pixel is kept where its coverage is above a fixed
+noise (`pixel_noise`). The shader's `cutout_edge` override says which, and only the
+prepass cuts: the opaque shading draws where the prepass left depth
+(`a_cutout_edge_is_covered_in_part_when_multisampled`). A shared pass's item under full
+opacity with the `normal` blend and an opaque or cutout material is one
+`SharedStep::Faded`. That step is sorted by the model's centre among the transparent
+primitives and drawn as a render pass of its own. First the scene depth is copied into
+a depth the runtime keeps (`faded_depth`). Then the item's opaque prepass is drawn into
+that copy, its shading where the depth is `Equal` (the `faded` pipelines, source-over at
+its opacity) and its own blended primitives. So only its nearest surface shows and the
+scene depth is left as it was (`a_faded_model_shows_only_its_nearest_surface`). A
+double-sided primitive drawn blended draws its back faces, then its front faces, with the
+pipelines that cull the other side (`Cull::passes`,
+`a_double_sided_blended_material_draws_its_back_faces_first`); an additive one draws once.
+Each model of the pass is made ready once (`ModelRuntime::prepare_shared`: its view,
+clip transform, lighting, frame uniform, frame textures and live textures' groups), not
+once a step, and its transparent primitives' order comes from the same view. The steps
+are then drawn by `ModelRuntime::draw_shared`, apart from a model's own layer
+(`draw_as`): every run of steps of one phase in one render pass, so a pass is three render
+passes (prepass, shading, transparent) whatever its models, and one more for each item
+faded as one picture (`a_shared_pass_draws_each_phase_in_one_render_pass`), or four when
+it draws its scene's sky itself (`draw_shared_models_under_sky`): a `SharedStep::Sky`
+render pass between shading and transparent
+(`a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first`; its pipeline
+names the surface layers' own formats, ADR-0311, and a packed sky reads as opaque,
+`a_shared_pass_onto_a_packed_sky_writes_its_surface_buffer`), recorded into one command buffer and
+submitted together (`ModelRuntime::begin_batch` and `end_batch`, around
+`paint_shared_models`'s call), not one submit a step: a submit is a fixed cost on the
+drawing thread, in the driver and on the GPU, and a pass of 25 models took about 50, a
+floor's mirror and each probe face as many again. Each model writes its frame uniform into
+a slot of its own in the batch (`FRAME_SLOTS` of them, bound at a dynamic offset; slot 0
+is a draw's that submits alone), so every write lands before the batch runs. A model's
+material and live-texture uniforms are the model's, not the item's: an item that would
+write them differently from an earlier item of the batch (two items of one model with
+different drives) submits the batch first, and so does a full batch, ending the render
+pass there and going on in a new one; any draw that isn't part of the batch submits it
+first too (`a_shared_pass_submits_its_steps_together`).
+Each draw of a model, in the shared pass, its own layer, a depth view (a shadow map, the
+view depth) or behind other models, leaves out a primitive whose box lies wholly past one
+side of the view's clip volume, or behind the viewer (`culled`, with 1 % of slack for a
+temporal pass's jitter; #1986): the same test `off_target` makes of the whole model, made
+of each primitive. A rigged or morphed primitive is always drawn, since its pose can take
+it past its box (`a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view`).
+A primitive of up to 65,536 vertices is uploaded with 16-bit indices, any other with
+32-bit ones (`GpuPrimitive::index_format`).
 A model that keeps a layer of its own still has this depth to itself. In a 3D scene with
 other models it is drawn behind them
 ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)):
@@ -1211,9 +1335,17 @@ fragment they hide fails the nearer-wins test whatever its alpha. Its view depth
 resolved by `fs_single_behind` or `fs_multi_behind`, which leave out every sample still at
 the seed. A layer drawn behind models is drawn again every frame, never kept (ADR-0246)
 (`a_model_layer_drawn_behind_the_other_models_hides_per_pixel_at_any_alpha`, whole at one
-sample and windowed at half its pixels at four). There
-is no cull: a mirrored map (`Solid::mirrored`) swaps which face is the front, so the
-shader discards back faces itself unless the material is double-sided. A back face of a
+sample and windowed at half its pixels at four). The
+pipeline culls a one-sided material's back faces, so they are never rasterized in any
+pass that shades (the layer's prepass, shading and blended draws, and the surface
+draw). A mirrored map (`Solid::mirrored`, or a model in a texture seen from behind)
+swaps which face is the front, so each of those pipelines comes in three (`Cull`:
+back, front, none). The back-culled set, which a one-sided model drawn as placed takes,
+is made with its sample count; the front and none sets are made the first time a draw
+needs them (`RolePipelines::get`), so opening the renderer makes a third of them, as it
+did before the cull moved into pipeline state. A primitive draws with the one its material's `double_sided`
+and the draw's mirroring pick, set only when it changes from the primitive before, so
+the draw order is as it was. `fs_depth`'s draws keep both faces. A back face of a
 double-sided material turns its normal and tangent over together, so a normal map tilts
 its back as the turned-over front would. The bitangent takes its sign from the raw
 `front_facing`: a mirrored map reverses the cross product of normal and tangent, a back
@@ -1283,25 +1415,48 @@ GPU's `pow` of a negative base is NaN
 the shading normal turns across the pixel (`filtered_roughness`, Tokuyoshi and
 Kaplanyan's geometric specular anti-aliasing: a variance of 0.25, adding at most 0.18 to
 GGX's alpha squared), so a highlight on detail finer than a pixel spreads over it rather
-than landing on it one frame and missing it the next. A fragment's light is held to
+than landing on it one frame and missing it the next. The maps that shape a highlight,
+the metallic-roughness and normal maps, are read a mip level softer than the picture
+(`SHAPING_MIP_BIAS`, 1): a highlight is far from linear in them, so a smooth line or a
+bump a texel wide, read at about a texel a pixel, glints on a pixel one frame and
+between two the next, which the normal's turn across the pixel doesn't catch. A level
+softer, each pixel takes in about two texels and the glint holds as the model turns
+(`a_glint_on_detail_a_texel_wide_holds_as_the_model_turns`: on lavapipe, the light over
+a bloom threshold of 2 jitters 2.5% a frame rather than 7.6%, and 2 pixels a frame
+light for one frame rather than 6). A map magnified twice or more is still read
+at its sharpest level. The base colour, occlusion and emissive maps keep the picture's
+level, so lettering and lit strips stay as sharp. A fragment's light is held to
 8192 (`MAX_RADIANCE`) and is none where it isn't a finite number, so the half-float
 layer, its resolve and what blends over it stay finite.
 
 **Live textures and reflections** (ADR-0107 decision 5). Each of `ModelDraw::textures`
-replaces the base-colour texture of the parts it is on with another image
+replaces a map of the parts it is on with another image
 ([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)):
-a part (a primitive) takes the first whose `on` is its material's glTF name or its node's
-or mesh's (`Primitive::names`), else the first with no `on` (`slot_of`), read over its
-`region` of the part's first texture coordinates, whatever set and transform the file's
-own texture had (the material uniform's sixth `vec4`,
-`live_values`, `a_live_texture_spans_its_region`). `draw_model` samples each through a mip chain of the whole
+the base colour's, or by its `map` (`TextureMap`) the emissive map's or the normal
+map's ([ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md)).
+For each map a part (a primitive) takes the first of that map's textures whose `on` is
+its material's glTF name or its node's or mesh's (`Primitive::names`), else the first
+with no `on` (`taken`, one slot a map), each read over its `region` of the part's first
+texture coordinates, whatever set and transform the file's own texture had (for the base
+colour the material uniform's sixth `vec4`; for the other two their own coordinate rows,
+`live_values`, `a_live_texture_spans_its_region`). A live emissive map glows at full
+strength where the material's emissive factor is zero
+(`golden_model_a_live_emissive_map_glows`); a live normal map is marked (`card.z`) and
+read back to a normal map image's values, unpremultiplied and encoded to sRGB again
+(`live_normal`), with normal mapping on at full scale where the material has none
+(`golden_model_a_live_normal_map_shapes_the_light`). `draw_model` samples each through a mip chain of the whole
 image (`Region::whole`, kept on the image like a 3D item's and rebuilt only when the
-image changed), bound with the material's own repeating anisotropic sampler (16× for the
-base colour; the normal, surface, occlusion and emissive maps are read through a second
-sampler at 4×, binding 7, [ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md)), and the
+image changed), bound with the material's own base-colour sampler. Each of a material's
+five textures is read through a sampler of its `TextureRef`'s wrap modes (repeat, clamp
+or mirror along each axis; a material with no base-colour texture of its own reads a live
+picture clamped; `WrapSamplers`, made once, and `material_entries`,
+[ADR-0305](../../docs/adr/0305-a-models-alpha-is-shown-as-its-material-says.md)): 16×
+anisotropic for the base colour at binding 1, and 4× for the surface, normal, occlusion
+and emissive maps at bindings 7 to 10
+([ADR-0192](../../docs/adr/0192-cheaper-sampling-in-3d-scenes.md)), and the
 material's uniform marks it a premultiplied linear picture (`card.y`), which the shader
 divides by its alpha before multiplying. The material bind groups that carry it are
-(`LiveSet`, one per material and slot some part takes) are kept on the `GpuModel` while
+(`LiveSet`, one per material and set of slots some part takes) are kept on the `GpuModel` while
 the chains' textures and what each is on stay the same, so a steady frame makes none. A texture with no image binds a transparent 1x1. A
 `reflection` image takes the environment's slot (`reflection_values`: no gradient,
 intensity 1, the camera's axes, or the viewing frame's in a 2D scene), so it is read as a
@@ -1339,14 +1494,14 @@ one that sets winning (ADR-0171 decision 5), and set the glow's strength
 [ADR-0260](../../docs/adr/0260-a-replace-sets-a-models-glow-strength.md)) the same way. The draw writes each changed material's uniform before it
 encodes, and a later draw that doesn't change it restores it, so another placement of
 the same model draws it as it is. A material with a live texture binds a uniform of its
-own for each slot, which is driven the same way
+own for each set of slots its parts take, which is driven the same way
 (`golden_model_a_draw_drives_its_materials_by_name_and_only_for_itself`).
 
 **Shadows** ([ADR-0151](../../docs/adr/0151-the-rest-of-richer-3d-scenes.md) decision
 3). `ModelDraw::shadows` holds up to `MAX_SHADOW_MAPS` (2) `ShadowMap`s: which of the
 lights casts it, the map, the light's view (`SceneCamera`) it was drawn through, and its
 softness. A map is a view depth drawn from the light, as `render_view_depth` draws cards
-and `draw_model_depth` draws models, into a square depth layer (`SHADOW_MAP_PX`, 2048, as
+and `draw_models_depth` draws models (one pass for all of them), into a square depth layer (`SHADOW_MAP_PX`, 2048, as
 the engine draws them: 8 MB a map), so its red is `1 / w` of the caster nearest the light. The draw
 takes each map's view into the model's viewing frame (`shadow_view`: the light's
 position and axes through `in_view` and `direction_in_view`, its focal length and
@@ -1354,13 +1509,19 @@ principal point, and a filter radius of 0.75 to 12 map pixels by softness) after
 lights in the frame uniform, and binds the maps beside it (the frame bind group's
 bindings 1 and 2; white stand-ins without, and one bind group kept per pair of maps, so
 a steady frame makes none). A map whose light isn't packed, or of another compositor, is
-left out. `visibility` in `model.wgsl` pushes the fragment off its surface by a map
+left out. A fragment reads a light's maps only where the light reaches it at all, facing
+it, within its range and inside its cone: elsewhere the light adds nothing however lit
+the map says the fragment is (#1984). `visibility` in `model.wgsl` pushes the fragment off its surface by a map
 pixel's size there, projects it into the light's view (`map_point`), and averages 12 disc samples
 (`map_disc`),
 rotated per pixel. Each sample (`shadow_tap`) compares the four map texels around it,
 each lit where its stored `1 / w` isn't nearer the light than the fragment's by more
 than 0.2%, and blends the four by where the sample lies between their centres, so a
-shadow's edge ramps across a texel; outside the map is lit. Every sample is read: a
+shadow's edge ramps across a texel; outside the map is lit. A sample whose four texels
+are all on the map reads them with one `textureGather` at the corner they share, through
+the frame bind group's binding 6 (a nearest, clamped sampler without anisotropy: the
+model sampler's anisotropy gathered other texels on lavapipe); one reaching past the
+edge reads them one by one. Every sample is read: a
 first pass of five, the disc's middle and rim, missed a shadow narrower than the disc
 lying between them, and left fully lit pixels beside darkened ones
 ([ADR-0294](../../docs/adr/0294-a-shadow-reads-every-filtered-tap-of-its-disc.md), replacing
@@ -1432,7 +1593,18 @@ the diffuse light still comes from the environment, and the capture is not scale
 the ambient light (`golden_model_a_probe_replaces_the_environment_inside_its_box`).
 A scene's **surface buffer**, for its screen-space reflections (ADR-0170 decision 4):
 `Compositor::clear_surface(targets)` clears three canvas-sized layers and a depth of
-their size. `Compositor::draw_model_with_surface(draw, target, surface)` draws a model's
+their size. The three are **surface layers** (`Compositor::surface_layer(width, height,
+n)`, `ResourceCache::surface_layer`), each in its own format on the device
+([ADR-0311](../../docs/adr/0311-3d-render-target-formats.md)): the first holds the
+normal folded onto the octahedron (`oct_encode` in `model.wgsl`, two values in -1..1),
+`1 / w` and the flag that the reflection may be replaced, in `Rgba16Float`; the second
+the BRDF and the roughness in `Rgba8Unorm`; the third the environment's reflection in
+`Rg11b10Ufloat`, or `Rgba16Float` on a device that can't draw and multisample into it.
+That is 16 bytes a pixel (20 without), not 24, and the same for each sample of a
+multisampled draw's three. Every pipeline that writes them names those formats, the
+readers (`surface_resolve.wgsl`, `surface_merge.wgsl`, the screen-space reflection's
+passes) read `1 / w` and the flag from the first layer and unfold its normal, and a
+layer of another format given in their place is `RenderError::Invalid`. `Compositor::draw_model_with_surface(draw, target, surface)` draws a model's
 layer and, from the same shading (`fs_with_surface`, its opaque primitives only), its
 surface into three layers of the layer's size, cleared first (multisampled, the
 surface is drawn at the layer's samples and `surface_resolve.wgsl` keeps each texel's
@@ -1451,7 +1623,8 @@ buffer, a frame-uniform slot each, one submit; a clear, seed or merge submits wh
 batch holds first, so it runs in its place
 (`a_batch_of_surface_draws_is_one_submit_and_draws_the_same`,
 [ADR-0286](../../docs/adr/0286-a-multisampled-scene-pass-leaves-its-surface-buffer-to-a-batch.md)). `fs`, `fs_with_surface` and `fs_surface` share `shade`, so the
-buffer holds what the model's layer was shaded with: the shading normal in the viewing frame and `1 / w`;
+buffer holds what the model's layer was shaded with (`fs_surface` passes `shade` no direct
+light, which the buffer doesn't hold, so its draw reads no shadow map): the shading normal in the viewing frame and `1 / w`;
 the split-sum BRDF its environment's reflection was weighed by, times the occlusion,
 and the roughness; and that reflection as `fs` added it (its probe's where it has one),
 with 1 where a `scene`-lit, not blended surface may have it replaced. Where the
@@ -1611,9 +1784,13 @@ size, so its texels per extent pixel are the scale core works the pad out at
   clock)` draws into a layer the caller keeps (a `ResourceCache` layer), so a chain
   that runs every frame allocates no output; it refuses an output of another size than
   the filter reports, the input itself, or an image that isn't a layer. `clock` is the media-clock time, for filters
-  that move or hold frames, and the song's position on it (`FilterClock::beat`, quarter
-  notes from the engine's MIDI clock, 0 without one, ADR-0148), for those that follow
-  the tempo. An imported input's `FrameSync`, and that of any image the
+  that move or hold frames, and the song on it: its position (`FilterClock::beat`,
+  quarter notes from the engine's tempo, a MIDI clock or a DAW's clock over JTunnel, 0
+  without one, ADR-0148), its tempo, the quarter notes in its bar and whether it plays
+  ([ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md)), for those
+  that follow the tempo. `FilterClock::song` works out what a shader reads of it in
+  `f64`: the beat wrapped to `SONG_WRAP_BEATS` (3,360), where it is in its beat and its
+  bar, the bar count, the tempo and 1 while playing. An imported input's `FrameSync`, and that of any image the
   filter reads besides it (`Ctx::hold`), is staged once the pass has recorded, right
   before the submit, and the submit hands those textures back in `PRESENT`, as `render`
   does. The prelude's `frame.time` is that time wrapped
@@ -1622,7 +1799,8 @@ size, so its texels per extent pixel are the scale core works the pad out at
 - A pass records fullscreen draws through `Ctx::draw`. Every filter shader is appended
   to one prelude (`prelude.wgsl`) that defines the fullscreen triangle, the bindings
   (input, a linear clamp sampler, a `Frame` uniform with the input, output and aux
-  sizes and the time, an optional aux image, and the filter's `Params` uniform) and
+  sizes, the time and the song (`beat`, `beat_phase`, `bar_phase`, `bar`, `bpm` and
+  `playing`, from `FilterClock::song`), 64 bytes, an optional aux image, and the filter's `Params` uniform) and
   colour helpers. `src`, `texel` and `aux` always return premultiplied linear colour:
   a straight import is premultiplied after sampling, and a premultiplied import (a
   browser page) is divided by alpha, decoded from sRGB and multiplied again, and an
@@ -1706,10 +1884,14 @@ input (the source's stand-in frame) and reports the program's size as its output
 so the chain runtime keeps, updates and retires it like any filter. Each pass is one
 replacing draw of its WGSL appended to `PROGRAM_PRELUDE` (its own `prelude.wgsl`, then
 the shared `colour.wgsl` helpers the filter prelude also ends with, then `noise.wgsl`'s
-`hash12`, `hash22`, `noise` and `fbm`). Its bindings: the `sys` uniform at 0 (the
+`hash12`, `hash22`, `noise` and `fbm`, then `sky.wgsl`'s `sky_dir` and `sky_uv`, which
+take a pixel of an equirectangular panorama to the direction it shows and back, as the
+sky backdrop and a model's reflections read one: a program drawn that way is a 3D
+scene's sky when an environment light reads it as its picture, ADR-0307). Its bindings: the `sys` uniform at 0 (the
 source's and the pass's sizes, `time` since the program last started, `clock` as
-media-clock seconds wrapped to an hour, the frame count, the audio levels and each
-input's alpha mode), a linear clamp sampler at 1, a linear repeating one at 2, `Params`
+media-clock seconds wrapped to an hour, the frame count, the audio levels, each
+input's alpha mode and the song as the filter prelude's `Frame` has it, 112 bytes,
+`SYSTEM_BYTES`, which the built-in passes that share this prelude write too), a linear clamp sampler at 1, a linear repeating one at 2, `Params`
 at `PROGRAM_PARAMS_BINDING` (3), and its inputs from `FIRST_INPUT_BINDING` (4) up, at
 most `PROGRAM_MAX_INPUTS` (12). The runtime makes a bind group layout per input count
 on first use, and caches pass pipelines as it caches filter shaders, under
@@ -1721,7 +1903,12 @@ on the first draw, and again for another compositor), or a slot the chain runtim
 `ProgramInput::Audio`, the audio data image: `PROGRAM_AUDIO_BANDS` (64) by 2 data texels,
 row 0 the spectrum's bands and row 1 the waveform as `0.5 + 0.5 * sample`, made with the
 program's images, silent until the first `VideoFilter::set_audio`, and rewritten in place
-(`image::rewrite_unit_f16`, from a fixed array) when what it hears changes. A pass read back as feedback draws into one of two layers it keeps (`Ctx::layer`)
+(`image::rewrite_unit_f16`, from a fixed array) when what it hears changes, or
+`ProgramInput::Daw`, the DAW data image (ADR-0304): `PROGRAM_DAW_WIDTH` (128) by 3 data
+texels laid out from a `ProgramDaw` (row 0 the `PROGRAM_DAW_MODS` (32) Mods, pitch bend
+and pressure; row 1 each MIDI note's held velocity in red and hit in green; row 2 each
+controller), all 0 until the first `VideoFilter::set_daw`, and rewritten in place only
+when its bytes change. A pass read back as feedback draws into one of two layers it keeps (`Ctx::layer`)
 and swaps every frame; they start transparent, are made again at a new size, and are
 cleared on the next draw after `VideoFilter::restart`, which also starts `time` and the
 frame count from 0 (kept, so a restart allocates nothing).
@@ -1736,7 +1923,8 @@ bytes and the bind group's entries live in kept or fixed-size storage, bounded b
 `PROGRAM_MAX_PASSES` and `PROGRAM_MAX_INPUTS`. Tests draw programs of one and two passes,
 feedback on the pass itself and on a later pass with a restart, images and slots, the
 audio image, and
-`sys`, and a program over the cap, on the test adapter.
+`sys`, and a program over the cap, on the test adapter; `jstream-effects` draws one that
+reads the DAW data image and the song.
 
 **GPU time of a frame's units** (ADR-0103, `profile.get`'s `gpu_ms`, `src/spans.rs`).
 `Compositor::begin_gpu_frame` opens a timed frame (on a device with `TIMESTAMP_QUERY`,
@@ -2106,7 +2294,17 @@ it out; `filter::testing` reads both lists.
   pixel's own ray, so its height above the floor: at or under the footprint (under the
   floor, or the floor itself) it shows nothing. It is laid source-over the picture at
   `strength`, faded linearly to nothing at `fade_px` above the floor, and over a disc of
-  12 taps of radius `blur_px` when that is above 0. Without the view or a reflection it
+  12 taps of radius `blur_px` when that is above 0. With `blur_px` 2 or more the engine
+  draws the mirror at half the canvas each way (`video_filter_reflection_divisor`,
+  [ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md)):
+  the filter takes any mirror no larger than its input whose picture and depth are one
+  size, reads the mirror's texel under each picture position, and reads the mirror's
+  depth with the mirror's own focal length, which is smaller in proportion to its
+  height. The engine draws the mirror's shared pass only over the pixels the filter
+  reads: the floor's part of the canvas widened by the blur and a texel
+  (`video_filter_reflection_reach`), turned about `c.x`
+  ([ADR-0314](../../docs/adr/0314-a-floor-mirror-is-drawn-only-over-the-floor.md)).
+  Without the view or a reflection it
   copies its input (`the_floor_takes_the_reflection_of_what_is_above_it`).
 - `screen_space_reflections`
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)

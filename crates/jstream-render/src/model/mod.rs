@@ -6,17 +6,18 @@
 //! scene places it with [`crate::Placement::Layer`], which sorts it with the scene's other
 //! items at the model's centre.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use jstream_media::model::{
-    AlphaMode, Model, ModelTexture, TextureColor, TextureEncoding, TextureRef, UV_IDENTITY, rig,
+    AlphaMode, Model, ModelTexture, TextureColor, TextureEncoding, TextureRef, UV_IDENTITY, Wrap,
+    rig,
 };
 use jstream_protocol::{BlendMode, Canvas, ItemGeometry, SceneCamera, Solid, SolidBounds};
 use wgpu::util::DeviceExt;
 
 use crate::error::RenderError;
 use crate::gpu::Gpu;
-use crate::image::{DEPTH_LAYER_FORMAT, Image, LAYER_FORMAT, Owner, Window};
+use crate::image::{DEPTH_LAYER_FORMAT, Image, LAYER_FORMAT, Owner, Window, surface_formats};
 use crate::mips::{Mips, Region};
 use crate::scene::Color;
 
@@ -31,6 +32,10 @@ const SOURCE: &str = concat!(
 
 /// The depth format: reversed, so `f32`'s precision near 0 is spent far away.
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The depth test of [`ModelRuntime::draw_depths`] (#1983): it only rejects a fragment
+/// behind one drawn already, while the colour target's `Max` blend still decides what is
+/// written, so a tie the 16 bits can't tell apart passes and is resolved there as before.
+const DEPTH_TEST_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 /// The motion buffer a temporal pass reads (ADR-0266): screen motion in texture
 /// coordinates.
 pub(crate) const VELOCITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
@@ -49,6 +54,11 @@ pub const SHADOW_MAP_PX: u32 = 2048;
 /// Where a material's bind group holds the sampler of its normal, surface, occlusion and
 /// emissive maps, after its five textures.
 const DETAIL_SAMPLER_BINDING: u32 = 7;
+/// The samplers of a material's normal, occlusion and emissive maps; its surface map's is
+/// [`DETAIL_SAMPLER_BINDING`]. Each map is read with its own texture's wrap modes.
+const NORMAL_SAMPLER_BINDING: u32 = 8;
+const OCCLUSION_SAMPLER_BINDING: u32 = 9;
+const EMISSIVE_SAMPLER_BINDING: u32 = 10;
 /// That sampler's anisotropy: the base colour's is 16.
 const DETAIL_ANISOTROPY: u16 = 4;
 /// Bytes of one shadow map's view in the frame uniform: four `vec4`.
@@ -266,7 +276,7 @@ impl PartialEq for Kept {
     }
 }
 
-/// Material bind groups with live textures in place of their base colour's.
+/// Material bind groups with live textures in place of their maps' (ADR-0309).
 struct LiveBinds {
     /// The textures they bind, by slot: a source's mip chain, or the transparent
     /// stand-in.
@@ -279,66 +289,135 @@ struct LiveBinds {
 /// (ADR-0107 decision 5, ADR-0250).
 pub(crate) struct LiveSet {
     /// What each texture is on, by slot: a material's, a node's or a mesh's name, or
-    /// `None` for every part no other names.
-    on: Vec<Option<String>>,
+    /// `None` for every part no other names, and which of its maps it takes the place
+    /// of (ADR-0309).
+    on: Vec<OnMap>,
     /// The region of its parts' texture coordinates each spans, by slot.
     regions: Vec<Option<[f32; 4]>>,
-    /// One per material and slot some part takes: that material's group with the
-    /// slot's texture as its base colour's, and the uniform it binds, which a draw
+    /// One per material and set of slots some part takes: that material's group with
+    /// the slots' textures in place of its maps', and the uniform it binds, which a draw
     /// that drives the material writes (ADR-0171).
-    binds: Vec<(usize, usize, wgpu::BindGroup, wgpu::Buffer)>,
+    binds: Vec<(usize, Taken, wgpu::BindGroup, wgpu::Buffer)>,
 }
 
 impl LiveSet {
     /// The group `p` binds, when it takes a live texture.
     fn bind(&self, p: &GpuPrimitive, materials: &[GpuMaterial]) -> Option<&wgpu::BindGroup> {
         let name = &materials.get(p.material)?.name;
-        let slot = slot_of(&self.on, name, &p.names)?;
+        let taken = taken(&self.on, name, &p.names);
+        if taken == NOT_TAKEN {
+            return None;
+        }
         self.binds
             .iter()
-            .find(|(material, at, ..)| *material == p.material && *at == slot)
+            .find(|(material, at, ..)| *material == p.material && *at == taken)
             .map(|(_, _, bind, _)| bind)
     }
 
-    /// The uniforms of material `material`'s groups, with their slots.
-    fn uniforms(&self, material: usize) -> impl Iterator<Item = (usize, &wgpu::Buffer)> {
+    /// The uniforms of material `material`'s groups, with the slots each takes.
+    fn uniforms(&self, material: usize) -> impl Iterator<Item = (Taken, &wgpu::Buffer)> {
         self.binds
             .iter()
             .filter(move |(m, ..)| *m == material)
-            .map(|(_, slot, _, uniform)| (*slot, uniform))
+            .map(|(_, taken, _, uniform)| (*taken, uniform))
     }
 }
 
-/// A material's uniform `values` with a live texture as its base colour's: a picture in
-/// premultiplied linear light, read over `region` of the texture coordinates
-/// (`[x, y, width, height]`, ADR-0250), or all of them for `None`.
-fn live_values(
-    mut values: [f32; MATERIAL_VALUES],
-    region: Option<[f32; 4]>,
-) -> [f32; MATERIAL_VALUES] {
-    values[17] = 1.0;
-    let [x, y, width, height] = region
-        .filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0)
-        .unwrap_or([0.0, 0.0, 1.0, 1.0]);
-    values[20..24].copy_from_slice(&[1.0 / width, 1.0 / height, -x / width, -y / height]);
-    values
+/// Which of a material's maps a live texture takes the place of (ADR-0250, ADR-0309).
+pub use jstream_protocol::TextureMap;
+
+/// The index of `map`'s view among a material's ([`GpuMaterial::views`]) and of its
+/// coordinates in the material's uniform.
+fn map_view(map: TextureMap) -> usize {
+    match map {
+        TextureMap::BaseColor => 0,
+        TextureMap::Normal => 2,
+        TextureMap::Emissive => 4,
+    }
 }
 
-/// The slot of the live texture a part with `material`'s name and `names` (its node's
-/// and mesh's) takes, of textures on `on`: the first that names one of them, else the
-/// first that names nothing (ADR-0250).
-fn slot_of(on: &[Option<String>], material: &str, names: &[String]) -> Option<usize> {
-    on.iter()
-        .position(|on| {
-            on.as_deref()
-                .is_some_and(|on| on == material || names.iter().any(|name| name == on))
+/// The slots of the live textures a part takes, one for each map, in
+/// [`TextureMap::ALL`]'s order (base colour, emissive, normal).
+type Taken = [Option<usize>; 3];
+
+/// A part that takes no live texture.
+const NOT_TAKEN: Taken = [None; 3];
+
+/// The slots a part with `material`'s name and `names` (its node's and mesh's) takes, of
+/// textures on `on`: for each map, the first of that map's textures that names one of
+/// them, else the first of them that names nothing (ADR-0250, ADR-0309).
+/// Each live texture's part name (`on`) and the map it takes the place of.
+type OnMap = (Option<String>, TextureMap);
+
+fn taken(on: &[OnMap], material: &str, names: &[String]) -> Taken {
+    TextureMap::ALL.map(|map| {
+        let of = || {
+            on.iter()
+                .enumerate()
+                .filter(move |(_, (_, m))| *m == map)
+                .map(|(slot, (on, _))| (slot, on.as_deref()))
+        };
+        of().find(|(_, on)| {
+            on.is_some_and(|on| on == material || names.iter().any(|name| name == on))
         })
-        .or_else(|| on.iter().position(Option::is_none))
+        .or_else(|| of().find(|(_, on)| on.is_none()))
+        .map(|(slot, _)| slot)
+    })
+}
+
+/// A material's uniform `values` with live textures in place of its maps, the slots
+/// `taken` of textures over `regions` of the texture coordinates (`[x, y, width,
+/// height]`, ADR-0250; `None` spans all of them). Each is a picture in premultiplied
+/// linear light, read through the first set of coordinates within its region. A live
+/// base colour is marked as such (`card.y`); a live normal map is marked too
+/// (`card.z`), since the shader reads it as a file's normal map holds it, and turns
+/// normal mapping on at full scale where the file has none; a live emissive map glows
+/// at full strength where the file's material doesn't glow (ADR-0309).
+fn live_values(
+    mut values: [f32; MATERIAL_VALUES],
+    taken: Taken,
+    regions: &[Option<[f32; 4]>],
+) -> [f32; MATERIAL_VALUES] {
+    for (map, slot) in TextureMap::ALL.into_iter().zip(taken) {
+        let Some(slot) = slot else {
+            continue;
+        };
+        let [x, y, width, height] = regions
+            .get(slot)
+            .copied()
+            .flatten()
+            .filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0)
+            .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let row = [1.0 / width, 1.0 / height, -x / width, -y / height];
+        match map {
+            TextureMap::BaseColor => {
+                values[17] = 1.0;
+                values[20..24].copy_from_slice(&row);
+            }
+            TextureMap::Normal | TextureMap::Emissive => {
+                let at = 24 + map_view(map) * UV_VALUES;
+                values[at..at + UV_VALUES]
+                    .copy_from_slice(&[row[0], 0.0, row[2], 0.0, 0.0, row[1], row[3], 0.0]);
+                if map == TextureMap::Normal {
+                    values[18] = 1.0;
+                    if values[7] < 0.5 {
+                        values[7] = 1.0;
+                        values[10] = 1.0;
+                    }
+                } else if values[4..7].iter().all(|v| *v <= 0.0) {
+                    values[4..7].copy_from_slice(&[1.0; 3]);
+                }
+            }
+        }
+    }
+    values
 }
 
 struct GpuPrimitive {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    /// 16-bit for a primitive of up to 65,536 vertices, else 32-bit (#1986).
+    index_format: wgpu::IndexFormat,
     index_count: u32,
     material: usize,
     /// The middle of its vertices' bounds, which a blended primitive sorts by.
@@ -362,6 +441,9 @@ struct GpuPrimitive {
 struct GpuMaterial {
     bind: wgpu::BindGroup,
     blended: bool,
+    /// Both faces drawn: no face is culled, and the shader turns a back face's normal
+    /// over.
+    double_sided: bool,
     /// Its name in the file, which a [`MaterialDrive`] and a live texture name it by.
     name: String,
     /// Its uniform as uploaded, which a draw that drives it changes and a later one
@@ -374,6 +456,8 @@ struct GpuMaterial {
     live_driven: std::sync::atomic::AtomicBool,
     /// Its textures' views, to bind it again with a live texture (ADR-0107 decision 5).
     views: [wgpu::TextureView; 5],
+    /// The samplers its textures are read with, in the order of `views`.
+    samplers: [wgpu::Sampler; 5],
 }
 
 /// How many `f32`s a material's uniform holds: six `vec4`, then two for each of its five
@@ -574,8 +658,49 @@ fn written_materials(
         for region in &live.regions {
             region.map(|r| r.map(f32::to_bits)).hash(&mut hasher);
         }
+        live.on.hash(&mut hasher);
     }
     hasher.finish()
+}
+
+/// Writes a draw's material drives into `model`'s uniforms (ADR-0171 decision 4), and
+/// puts back the last draw's: each draw submits on its own, or in a batch where no other
+/// draw wrote this model's materials otherwise, so a write lands before its draw only.
+/// A material with a live texture binds its own uniform (ADR-0107 decision 5), driven
+/// the same way.
+fn write_materials(
+    gpu: &Gpu,
+    model: &Uploaded,
+    drives: &[MaterialDrive<'_>],
+    live: Option<&LiveSet>,
+) {
+    for (index, m) in model.materials.iter().enumerate() {
+        use std::sync::atomic::Ordering;
+        let driven = driven_values(&m.values, &m.name, drives);
+        match driven {
+            Some(values) => {
+                gpu.queue
+                    .write_buffer(&m.uniform, 0, &material_bytes(&values));
+                m.driven.store(true, Ordering::Relaxed);
+            }
+            None => {
+                if m.driven.swap(false, Ordering::Relaxed) {
+                    gpu.queue
+                        .write_buffer(&m.uniform, 0, &material_bytes(&m.values));
+                }
+            }
+        }
+        let Some(live) = live else {
+            continue;
+        };
+        let was = m.live_driven.swap(driven.is_some(), Ordering::Relaxed);
+        if driven.is_some() || was {
+            for (taken, uniform) in live.uniforms(index) {
+                let values = live_values(driven.unwrap_or(m.values), taken, &live.regions);
+                gpu.queue.write_buffer(uniform, 0, &material_bytes(&values));
+            }
+        }
+    }
 }
 
 /// `values` as the bytes of a uniform, on the stack.
@@ -749,6 +874,48 @@ fn behind_viewer(clip: &[[f32; 4]; 4], bounds: SolidBounds) -> bool {
     })
 }
 
+/// Whether primitive `p` of `model` lies wholly outside the view `clip` takes the
+/// model to (#1986): every corner of its box past one side of the clip volume, or
+/// behind the viewer. Each side is a half-space of clip space, so a box whose corners
+/// are all past one holds no point inside the volume. A rigged or morphed primitive is
+/// never left out, since its pose can take it past its box; nor is any when `clip`
+/// isn't finite.
+fn culled(model: &Uploaded, p: &GpuPrimitive, clip: &[[f32; 4]; 4]) -> bool {
+    model.pose.is_none() && p.pose.is_none() && box_outside(p.bounds, clip)
+}
+
+/// Whether every corner of `bounds`, taken through `clip`, is past one side of the clip
+/// volume or behind the viewer ([`culled`]); false when a corner isn't finite.
+fn box_outside(bounds: SolidBounds, clip: &[[f32; 4]; 4]) -> bool {
+    // A little past each side, for a temporal pass's jitter of under a pixel.
+    const SLACK: f64 = 1.01;
+    let mut out = [true; 5];
+    for corner in 0..8 {
+        let pick = |bit: usize, axis: usize| {
+            f64::from(if corner & (1 << bit) == 0 {
+                bounds.min[axis]
+            } else {
+                bounds.max[axis]
+            })
+        };
+        let at = [pick(0, 0), pick(1, 1), pick(2, 2), 1.0];
+        let row = |r: usize| (0..4).map(|c| f64::from(clip[c][r]) * at[c]).sum::<f64>();
+        let (x, y, w) = (row(0), row(1), row(3));
+        if !(x.is_finite() && y.is_finite() && w.is_finite()) {
+            return false;
+        }
+        let reach = w.abs() * SLACK;
+        let past = [x > reach, x < -reach, y > reach, y < -reach, w <= 0.0];
+        for (side, past) in out.iter_mut().zip(past) {
+            *side &= past;
+        }
+        if !out.iter().any(|side| *side) {
+            return false;
+        }
+    }
+    out.iter().any(|side| *side)
+}
+
 /// `clip`, which takes a model to the clip space of the whole canvas of `window`, cut to
 /// the part `window` holds, `extent` canvas pixels across: that part's clip space spans
 /// what the whole canvas's did over it.
@@ -809,7 +976,7 @@ fn texel_density(primitive: &jstream_media::model::Primitive) -> f32 {
 /// needed whole.
 fn live_minification(
     model: &Uploaded,
-    (on, slot, region): (&[Option<String>], usize, Option<[f32; 4]>),
+    (on, slot, region): (&[OnMap], usize, Option<[f32; 4]>),
     clip: &[[f32; 4]; 4],
     canvas: Canvas,
     texels: (u32, u32),
@@ -826,8 +993,8 @@ fn live_minification(
         let taken = model
             .materials
             .get(p.material)
-            .and_then(|m| slot_of(on, &m.name, &p.names));
-        if taken != Some(slot) || p.texel_density <= 0.0 {
+            .map(|m| taken(on, &m.name, &p.names));
+        if !taken.is_some_and(|taken| taken.contains(&Some(slot))) || p.texel_density <= 0.0 {
             continue;
         }
         let bounds = if model.pose.is_some() {
@@ -898,6 +1065,12 @@ impl GpuModel {
     /// The upload this is, by address: one for every clone of it.
     pub(crate) fn identity(&self) -> usize {
         Arc::as_ptr(&self.inner).addr()
+    }
+
+    /// Whether `other` is this upload, or a clone of it: drawn in one batch, both read the
+    /// one pose written last ([`crate::Compositor::pose_model`]).
+    pub fn same_upload(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
     }
 
     /// Each texture's format as uploaded.
@@ -1114,13 +1287,16 @@ pub struct LiveTexture<'a> {
     /// that is missing or not drawing yet: the texture then reads transparent.
     pub image: Option<&'a Image>,
     /// What it is on, by name in the file: a material, a node or a mesh, whose parts'
-    /// base-colour texture it replaces (ADR-0250). `None` is on every part no other
+    /// map it replaces ([`LiveTexture::map`], ADR-0250). `None` is on every part no other
     /// texture of the draw names.
     pub on: Option<&'a str>,
     /// The part of those parts' texture coordinates the whole picture spans, as
     /// `[x, y, width, height]` of the 0 to 1 square, for a file whose screens share one
     /// texture's coordinates (an atlas); `None` spans all of them (ADR-0250).
     pub region: Option<[f32; 4]>,
+    /// Which of those parts' maps it takes the place of: the base colour's, the normal
+    /// map's or the emissive map's (ADR-0309).
+    pub map: TextureMap,
 }
 
 /// The bounds of the quad a lit card is shaded on: a unit square, flat.
@@ -1294,13 +1470,20 @@ pub(crate) struct ModelRuntime {
     )>,
     /// The layer's pipelines at each sample count drawn with (ADR-0242), made the
     /// first time a count is: single-sampled first.
-    layer: Vec<(u32, LayerPipelines)>,
+    /// Each count holds a set for each [`Cull`]: the back-culled one, which one-sided
+    /// models drawn as placed take, is made with the count, the others the first time a
+    /// draw needs them (a mirrored or double-sided model), so opening the renderer
+    /// makes a third of them.
+    layer: Vec<(u32, [OnceLock<LayerPipelines>; Cull::COUNT])>,
     /// The model shader and its pipeline layout, which a count's pipelines are made of.
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     /// The samples a model's layer is drawn with (ADR-0242), as
     /// [`Self::set_samples`] last set it and the device takes: 1 draws it aliased.
     samples: u32,
+    /// The part of its target, `[x0, y0, x1, y1]` in texels, a shared scene pass draws
+    /// into, as [`Self::set_clip`] last set it: none draws all of it.
+    clip: Option<[u32; 4]>,
     /// The multisampled targets of the sizes drawn last, and the pass that resolves a
     /// multisampled surface buffer.
     msaa: msaa::Targets,
@@ -1308,6 +1491,8 @@ pub(crate) struct ModelRuntime {
     /// What a multisampled shared scene pass draws over, copied into its samples first
     /// (ADR-0264).
     seed: msaa::Seed,
+    /// A shared pass's sky backdrop, drawn over its opaque models' depth (#1989).
+    sky_fill: sky_fill::SkyFill,
     /// The post-process anti-aliasing models are smoothed with after they are drawn
     /// (ADR-0265), and its passes.
     post: PostAntialiasing,
@@ -1328,11 +1513,21 @@ pub(crate) struct ModelRuntime {
     target_ticks: std::collections::HashMap<u64, TargetTicks>,
     /// The model's view depth (ADR-0143 decision 4), keeping the larger value.
     depth_only: wgpu::RenderPipeline,
+    /// The depth a faded item of a shared pass draws over, a copy of its scene depth
+    /// (ADR-0303 decision 3): made again when that depth's size or samples change.
+    /// With the tick it was last used, so [`Self::trim`] lets go of it once idle.
+    faded_depth: Option<(wgpu::TextureView, u64)>,
+    /// [`Self::depth_only`] with a depth test of its own ([`DEPTH_TEST_FORMAT`]), which
+    /// [`Self::draw_depths`] draws with.
+    depth_tested: wgpu::RenderPipeline,
+    /// The depth buffers [`Self::depth_tested`] tests against, by size, the latest used
+    /// first, with the tick each was last used: a shadow map's and the canvas's.
+    depth_test: Vec<(u32, u32, wgpu::TextureView, u64)>,
     /// The view depth read from a layer's own tested depth instead.
     depth_resolve: depth_resolve::DepthResolve,
     /// What a screen-space reflection reads of each model (ADR-0170 decision 4), for a
-    /// model whose layer was drawn without it.
-    surface: wgpu::RenderPipeline,
+    /// model whose layer was drawn without it: one for each [`Cull`].
+    surface: [wgpu::RenderPipeline; Cull::COUNT],
     /// The layer's pipelines with a surface buffer beside it, and the merge of such a
     /// surface into its scene's buffer.
     with_surface: WithSurface,
@@ -1342,6 +1537,11 @@ pub(crate) struct ModelRuntime {
     sampler: wgpu::Sampler,
     /// The sampler of a material's normal, surface, occlusion and emissive maps.
     detail_sampler: wgpu::Sampler,
+    /// The sampler a shadow map's taps are gathered with: nearest, clamped and without
+    /// anisotropy, so a gather returns the four texels a texel-by-texel read would.
+    shadow_sampler: wgpu::Sampler,
+    /// The material samplers for each pair of wrap modes.
+    wrapped: Arc<WrapSamplers>,
     /// The frame uniforms, [`FRAME_SLOTS`] of them, each `frame_stride` bytes apart.
     frame: wgpu::Buffer,
     frame_stride: u64,
@@ -1411,6 +1611,12 @@ impl ModelRuntime {
                     count: None,
                 },
                 texture_entry(5),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                    count: None,
+                },
             ],
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1439,6 +1645,24 @@ impl ModelRuntime {
                 texture_entry(6),
                 wgpu::BindGroupLayoutEntry {
                     binding: DETAIL_SAMPLER_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: NORMAL_SAMPLER_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: OCCLUSION_SAMPLER_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: EMISSIVE_SAMPLER_BINDING,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
@@ -1534,60 +1758,79 @@ impl ModelRuntime {
             multiview_mask: None,
             cache: None,
         };
-        let depth_only = gpu.built.render(device, SOURCE, &(), &depth_only);
-        // What a screen-space reflection reads (ADR-0170 decision 4): three targets, and
-        // a depth test of its own so the nearest surface of every model drawn wins.
-        let plain = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        });
-        let surface = wgpu::RenderPipelineDescriptor {
-            label: Some("jstream-render-model-surface"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: VERTEX_STRIDE,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32x3,
-                        2 => Float32x4,
-                        3 => Float32x2,
-                        4 => Float32x4,
-                        5 => Uint16x4,
-                        6 => Float32x4,
-                        7 => Float32x2,
-                    ],
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Cw,
-                cull_mode: None,
-                ..Default::default()
-            },
+        let depth_only_tested = wgpu::RenderPipelineDescriptor {
+            label: Some("jstream-render-model-view-depth-tested"),
+            // Reversed depth, as the scene's: nearer is larger, and a buffer is cleared
+            // to 0.
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
+                format: DEPTH_TEST_FORMAT,
                 depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_surface"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[plain.clone(), plain.clone(), plain],
-            }),
-            multiview_mask: None,
-            cache: None,
+            ..depth_only.clone()
         };
-        let surface = gpu.built.render(device, SOURCE, &(), &surface);
+        let depth_tested = gpu.built.render(device, SOURCE, &(), &depth_only_tested);
+        let depth_only = gpu.built.render(device, SOURCE, &(), &depth_only);
+        // What a screen-space reflection reads (ADR-0170 decision 4): three targets, and
+        // a depth test of its own so the nearest surface of every model drawn wins.
+        let plain = surface_formats(gpu).map(|format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })
+        });
+        let surface = |cull: Cull| {
+            let desc = wgpu::RenderPipelineDescriptor {
+                label: Some("jstream-render-model-surface"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: VERTEX_STRIDE,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x3,
+                            1 => Float32x3,
+                            2 => Float32x4,
+                            3 => Float32x2,
+                            4 => Float32x4,
+                            5 => Uint16x4,
+                            6 => Float32x4,
+                            7 => Float32x2,
+                        ],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Cw,
+                    cull_mode: cull.face(),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_surface"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &plain,
+                }),
+                multiview_mask: None,
+                cache: None,
+            };
+            gpu.built.render(device, SOURCE, &(), &desc)
+        };
+        let surface = Cull::ALL.map(surface);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("jstream-render-model-sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -1610,6 +1853,10 @@ impl ModelRuntime {
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             anisotropy_clamp: DETAIL_ANISOTROPY,
+            ..Default::default()
+        });
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("jstream-render-model-shadow-sampler"),
             ..Default::default()
         });
         let frame_stride = FRAME_BYTES.next_multiple_of(u64::from(
@@ -1652,7 +1899,7 @@ impl ModelRuntime {
         let frame_bind = frame_bind_group(
             device,
             &frame_layout,
-            (&frame, &sampler),
+            (&frame, &sampler, &shadow_sampler),
             [&white, &white, &white, &white],
         );
         Self {
@@ -1668,21 +1915,28 @@ impl ModelRuntime {
             shader,
             layout,
             samples: 1,
+            clip: None,
             msaa: msaa::Targets::default(),
             surface_resolve: msaa::SurfaceResolve::new(gpu),
             seed: msaa::Seed::new(gpu),
+            sky_fill: sky_fill::SkyFill::new(gpu),
             post: PostAntialiasing::Off,
             smoothing: smooth::Smoothing::new(gpu),
             motion: std::collections::HashMap::new(),
             temporal_tick: 0,
             target_ticks: std::collections::HashMap::new(),
             depth_only,
+            faded_depth: None,
+            depth_tested,
+            depth_test: Vec::new(),
             depth_resolve: depth_resolve::DepthResolve::new(gpu),
             surface,
             with_surface,
             surface_depth: None,
+            wrapped: Arc::new(WrapSamplers::new(device)),
             sampler,
             detail_sampler,
+            shadow_sampler,
             frame,
             frame_bind,
             white,
@@ -1709,8 +1963,7 @@ impl ModelRuntime {
             material_layout: self.material_layout.clone(),
             pose_layout: self.pose_layout.clone(),
             no_morph: self.no_morph.clone(),
-            sampler: self.sampler.clone(),
-            detail_sampler: self.detail_sampler.clone(),
+            wrapped: self.wrapped.clone(),
             white: self.white.clone(),
             flat_normal: self.flat_normal.clone(),
             bc_sampled: gpu
@@ -1721,8 +1974,89 @@ impl ModelRuntime {
     }
 }
 
+/// A material bind group's entries: its values, its five textures and the sampler each
+/// is read with (base colour, surface, normal, occlusion, emissive).
+fn material_entries<'a>(
+    uniform: &'a wgpu::Buffer,
+    samplers: &'a [wgpu::Sampler; 5],
+    views: [&'a wgpu::TextureView; 5],
+) -> Vec<wgpu::BindGroupEntry<'a>> {
+    let sampler_bindings = [
+        1,
+        DETAIL_SAMPLER_BINDING,
+        NORMAL_SAMPLER_BINDING,
+        OCCLUSION_SAMPLER_BINDING,
+        EMISSIVE_SAMPLER_BINDING,
+    ];
+    let mut entries = vec![wgpu::BindGroupEntry {
+        binding: 0,
+        resource: uniform.as_entire_binding(),
+    }];
+    for (binding, sampler) in sampler_bindings.into_iter().zip(samplers) {
+        entries.push(wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        });
+    }
+    for (i, view) in views.into_iter().enumerate() {
+        entries.push(wgpu::BindGroupEntry {
+            binding: 2 + i as u32,
+            resource: wgpu::BindingResource::TextureView(view),
+        });
+    }
+    entries
+}
+
+/// A model texture's samplers, one for each pair of wrap modes (a glTF sampler's
+/// `wrapS` and `wrapT`), for a base colour and for the maps that shape the light.
+pub(crate) struct WrapSamplers {
+    /// By `[u][v]`, each as [`wrap_index`] numbers it: base colour, then detail.
+    samplers: [[[wgpu::Sampler; 3]; 3]; 2],
+}
+
+fn wrap_index(wrap: Wrap) -> usize {
+    match wrap {
+        Wrap::Repeat => 0,
+        Wrap::Clamp => 1,
+        Wrap::Mirror => 2,
+    }
+}
+
+impl WrapSamplers {
+    fn new(device: &wgpu::Device) -> Self {
+        let mode = |at: usize| match at {
+            0 => wgpu::AddressMode::Repeat,
+            1 => wgpu::AddressMode::ClampToEdge,
+            _ => wgpu::AddressMode::MirrorRepeat,
+        };
+        let samplers = std::array::from_fn(|detail| {
+            std::array::from_fn(|u| {
+                std::array::from_fn(|v| {
+                    device.create_sampler(&wgpu::SamplerDescriptor {
+                        label: Some("jstream-render-model-wrapped-sampler"),
+                        address_mode_u: mode(u),
+                        address_mode_v: mode(v),
+                        address_mode_w: wgpu::AddressMode::Repeat,
+                        mag_filter: wgpu::FilterMode::Linear,
+                        min_filter: wgpu::FilterMode::Linear,
+                        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                        anisotropy_clamp: if detail == 1 { DETAIL_ANISOTROPY } else { 16 },
+                        ..Default::default()
+                    })
+                })
+            })
+        });
+        Self { samplers }
+    }
+
+    /// The sampler for `wrap` (u, then v): a detail map's when `detail`.
+    fn get(&self, [u, v]: [Wrap; 2], detail: bool) -> &wgpu::Sampler {
+        &self.samplers[usize::from(detail)][wrap_index(u)][wrap_index(v)]
+    }
+}
+
 /// What uploading a model takes of the compositor that draws it: its device's handles
-/// and the model pipelines' layouts, sampler and stand-in textures. It holds clones, so
+/// and the model pipelines' layouts, samplers and stand-in textures. It holds clones, so
 /// an upload can run on another thread than the compositor's
 /// ([`crate::ModelUploader`]). It writes buffers and textures and submits nothing, so
 /// what it wrote goes with the queue's next submit, before any draw of the model.
@@ -1736,8 +2070,7 @@ pub(crate) struct UploadKit {
     material_layout: wgpu::BindGroupLayout,
     pose_layout: wgpu::BindGroupLayout,
     no_morph: wgpu::Buffer,
-    sampler: wgpu::Sampler,
-    detail_sampler: wgpu::Sampler,
+    wrapped: Arc<WrapSamplers>,
     white: wgpu::TextureView,
     flat_normal: wgpu::TextureView,
     /// Whether the device samples BC textures, so a model's compressed textures go up
@@ -1863,26 +2196,20 @@ impl UploadKit {
                 view(m.occlusion_texture, &self.white),
                 view(m.emissive_texture, &self.white),
             ];
-            let mut entries = vec![
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: DETAIL_SAMPLER_BINDING,
-                    resource: wgpu::BindingResource::Sampler(&self.detail_sampler),
-                },
+            // A material with no base-colour texture of its own (a shape) reads a live
+            // texture's picture clamped: its coordinates span the picture once.
+            let base_wrap = m.base_color_texture.map_or([Wrap::Clamp; 2], |t| t.wrap);
+            let wrap = |t: Option<TextureRef>| t.map_or([Wrap::Repeat; 2], |t| t.wrap);
+            let samplers = [
+                self.wrapped.get(base_wrap, false).clone(),
+                self.wrapped
+                    .get(wrap(m.metallic_roughness_texture), true)
+                    .clone(),
+                self.wrapped.get(wrap(m.normal_texture), true).clone(),
+                self.wrapped.get(wrap(m.occlusion_texture), true).clone(),
+                self.wrapped.get(wrap(m.emissive_texture), true).clone(),
             ];
-            for (i, view) in views.iter().enumerate() {
-                entries.push(wgpu::BindGroupEntry {
-                    binding: 2 + i as u32,
-                    resource: wgpu::BindingResource::TextureView(view),
-                });
-            }
+            let entries = material_entries(&uniform, &samplers, views.each_ref());
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("jstream-render-model-material"),
                 layout: &self.material_layout,
@@ -1891,12 +2218,14 @@ impl UploadKit {
             materials.push(GpuMaterial {
                 bind,
                 blended: matches!(m.alpha_mode, AlphaMode::Blend),
+                double_sided: m.double_sided,
                 name: m.name.clone(),
                 values,
                 uniform,
                 driven: std::sync::atomic::AtomicBool::new(false),
                 live_driven: std::sync::atomic::AtomicBool::new(false),
                 views,
+                samplers,
             });
         }
         let rest = model.rig().map(|r| r.rest()).unwrap_or_default();
@@ -1946,7 +2275,22 @@ impl UploadKit {
                 contents: &bytes,
                 usage: wgpu::BufferUsages::VERTEX,
             });
-            let index_bytes: Vec<u8> = p.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+            // Half the memory and fetch where every index fits in 16 bits (#1986).
+            let index_format = if p.vertices.len() <= usize::from(u16::MAX) + 1 {
+                wgpu::IndexFormat::Uint16
+            } else {
+                wgpu::IndexFormat::Uint32
+            };
+            let index_bytes: Vec<u8> = match index_format {
+                wgpu::IndexFormat::Uint16 => p
+                    .indices
+                    .iter()
+                    .flat_map(|&i| u16::try_from(i).unwrap_or(u16::MAX).to_le_bytes())
+                    .collect(),
+                wgpu::IndexFormat::Uint32 => {
+                    p.indices.iter().flat_map(|i| i.to_le_bytes()).collect()
+                }
+            };
             let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-model-indices"),
                 contents: &index_bytes,
@@ -1955,6 +2299,7 @@ impl UploadKit {
             primitives.push(GpuPrimitive {
                 vertices,
                 indices,
+                index_format,
                 index_count: u32::try_from(p.indices.len()).map_err(|_| RenderError::Invalid {
                     what: "model",
                     detail: "a primitive has more indices than a draw can take".into(),
@@ -2124,7 +2469,7 @@ impl ModelRuntime {
         let bind = frame_bind_group(
             &gpu.device,
             &self.frame_layout,
-            (&self.frame, &self.sampler),
+            (&self.frame, &self.sampler, &self.shadow_sampler),
             [view(0), view(1), view(2), view(3)],
         );
         self.shadow_bind = Some((textures, bind.clone(), self.now));
@@ -2151,11 +2496,7 @@ impl ModelRuntime {
             draw,
             (target, view_depth),
             (live, panoramas),
-            DrawMode {
-                how,
-                share: None,
-                behind,
-            },
+            DrawMode { how, behind },
         )
     }
 
@@ -2170,9 +2511,9 @@ impl ModelRuntime {
         layers: [&Image; 3],
         targets: [&Image; 3],
     ) -> Result<(), RenderError> {
-        let views = surface_views(owner, targets)?;
+        let views = surface_views(gpu, owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
-        let sources = surface_views(owner, layers)?;
+        let sources = surface_views(gpu, owner, layers)?;
         // The layers' size, which is the buffer's unless the model was drawn with fewer
         // pixels than its canvas (ADR-0197).
         let from = (layers[0].width(), layers[0].height());
@@ -2249,7 +2590,7 @@ impl ModelRuntime {
         owner: &Owner,
         targets: [&Image; 3],
     ) -> Result<(), RenderError> {
-        let views = surface_views(owner, targets)?;
+        let views = surface_views(gpu, owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
         let (layout, _) = &self.with_surface.merge;
@@ -2310,9 +2651,9 @@ impl ModelRuntime {
                     .unwrap_or((&self.clear.0, &self.clear.1))
             })
             .collect();
-        let on: Vec<Option<String>> = textures
+        let on: Vec<OnMap> = textures
             .iter()
-            .map(|texture| texture.on.map(str::to_owned))
+            .map(|texture| (texture.on.map(str::to_owned), texture.map))
             .collect();
         let regions: Vec<Option<[f32; 4]>> = textures.iter().map(|t| t.region).collect();
         let mut kept = model.live.lock().unwrap_or_else(PoisonError::into_inner);
@@ -2333,18 +2674,16 @@ impl ModelRuntime {
             let Some(m) = model.materials.get(p.material) else {
                 continue;
             };
-            if let Some(slot) = slot_of(&on, &m.name, &p.names)
-                && !used.contains(&(p.material, slot))
-            {
-                used.push((p.material, slot));
+            let taken = taken(&on, &m.name, &p.names);
+            if taken != NOT_TAKEN && !used.contains(&(p.material, taken)) {
+                used.push((p.material, taken));
             }
         }
         let binds = used
             .into_iter()
-            .filter_map(|(material, slot)| {
+            .filter_map(|(material, taken)| {
                 let m = model.materials.get(material)?;
-                let (_, view) = views.get(slot)?;
-                let values = live_values(m.values, regions.get(slot).copied().flatten());
+                let values = live_values(m.values, taken, &regions);
                 let uniform = gpu
                     .device
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -2352,36 +2691,20 @@ impl ModelRuntime {
                         contents: f32_bytes(&values),
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     });
-                let mut entries = vec![
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniform.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: DETAIL_SAMPLER_BINDING,
-                        resource: wgpu::BindingResource::Sampler(&self.detail_sampler),
-                    },
-                ];
-                for (i, own) in m.views.iter().enumerate() {
-                    entries.push(wgpu::BindGroupEntry {
-                        binding: 2 + i as u32,
-                        resource: wgpu::BindingResource::TextureView(if i == 0 {
-                            view
-                        } else {
-                            own
-                        }),
-                    });
+                let own: Vec<&wgpu::TextureView> = m.views.iter().collect();
+                let mut chosen = [own[0], own[1], own[2], own[3], own[4]];
+                for (map, slot) in TextureMap::ALL.into_iter().zip(taken) {
+                    if let Some((_, view)) = slot.and_then(|slot| views.get(slot)) {
+                        chosen[map_view(map)] = *view;
+                    }
                 }
+                let entries = material_entries(&uniform, &m.samplers, chosen);
                 let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("jstream-render-model-live-material"),
                     layout: &self.material_layout,
                     entries: &entries,
                 });
-                Some((material, slot, bind, uniform))
+                Some((material, taken, bind, uniform))
             })
             .collect();
         let set = Arc::new(LiveSet { on, regions, binds });
@@ -2473,26 +2796,15 @@ impl ModelRuntime {
             &self.white,
             &picture,
         ];
-        let mut entries = vec![
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&self.sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: DETAIL_SAMPLER_BINDING,
-                resource: wgpu::BindingResource::Sampler(&self.detail_sampler),
-            },
+        // A card reads its picture as it always has, repeated.
+        let samplers = [
+            self.sampler.clone(),
+            self.detail_sampler.clone(),
+            self.detail_sampler.clone(),
+            self.detail_sampler.clone(),
+            self.detail_sampler.clone(),
         ];
-        for (i, view) in views.iter().enumerate() {
-            entries.push(wgpu::BindGroupEntry {
-                binding: 2 + i as u32,
-                resource: wgpu::BindingResource::TextureView(view),
-            });
-        }
+        let entries = material_entries(&uniform, &samplers, views);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("jstream-render-card-material"),
             layout: &self.material_layout,
@@ -2508,6 +2820,7 @@ impl ModelRuntime {
                 primitives: vec![GpuPrimitive {
                     vertices,
                     indices,
+                    index_format: wgpu::IndexFormat::Uint32,
                     index_count: 6,
                     material: 0,
                     center: [0.0; 3],
@@ -2521,12 +2834,15 @@ impl ModelRuntime {
                     bind,
                     // Drawn as it is: its texels replace the cleared layer's.
                     blended: false,
+                    // A card is shaded on the camera's side, whichever that is.
+                    double_sided: true,
                     name: String::new(),
                     values,
                     uniform,
                     driven: std::sync::atomic::AtomicBool::new(false),
                     live_driven: std::sync::atomic::AtomicBool::new(false),
                     views,
+                    samplers,
                 }],
                 pose: None,
                 posed: Mutex::new((Vec::new(), 0)),
@@ -2562,7 +2878,6 @@ impl ModelRuntime {
             (&[], panoramas),
             DrawMode {
                 how: DrawAs::InTexture,
-                share: None,
                 behind: None,
             },
         )
@@ -2642,7 +2957,7 @@ impl ModelRuntime {
     /// The clip transform the model `temporal` names had on the pass's frame before
     /// (ADR-0266), and `clip` kept as its transform now: `clip` itself on its first
     /// frame. Models no pass has drawn for a while are forgotten.
-    fn motion_before(&mut self, temporal: TemporalStep<'_>, clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
+    fn motion_before(&mut self, temporal: TemporalStep, clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
         const FORGET_AFTER: u64 = 600;
         let pass = self.temporal_tick;
         if self.motion.len() > 512 {
@@ -2767,29 +3082,476 @@ impl ModelRuntime {
         }
     }
 
-    /// One step of a shared scene pass: `share` says whether this is the depth prepass,
-    /// the opaque shading, or some of the transparent primitives.
-    pub(crate) fn draw_shared_step(
+    /// Makes one model of a shared scene pass ready for every step of it (#1865): its
+    /// view, clip transform, lighting, frame uniform, frame textures and live textures'
+    /// groups are worked out here, once, not once a step. `live` and `panoramas` are as
+    /// [`Self::draw`] takes them, and `key` names the model of the pass from frame to
+    /// frame for a temporal pass's motion (ADR-0266).
+    pub(crate) fn prepare_shared<'s>(
         &mut self,
         gpu: &Gpu,
         owner: &Owner,
-        draw: &ModelDraw<'_>,
-        target: &Image,
+        pass: &SharedPass<'_>,
+        shared: &'s SharedModel<'_>,
         (live, panoramas): (&[LiveView<'_>], Panoramas<'_>),
-        share: Share<'_>,
-    ) -> Result<(), RenderError> {
-        self.draw_as(
-            gpu,
+        key: u64,
+    ) -> Result<SharedPrepared<'s>, RenderError> {
+        let draw = &shared.draw;
+        let model = &draw.model.inner;
+        if !model.owner.is(owner) {
+            return Err(RenderError::Invalid {
+                what: "model",
+                detail: "the model was uploaded by another compositor".into(),
+            });
+        }
+        let temporal = pass
+            .temporal
+            .map(|(jitter, _, tick)| TemporalStep { jitter, key, tick });
+        let Setup {
+            camera,
+            solid,
+            clip,
+            mirrored,
+            maps,
+            chains,
+            frame,
+        } = self.setup(
             owner,
             draw,
-            (target, None),
-            (live, panoramas),
-            DrawMode {
-                how: DrawAs::Layer,
-                share: Some(share),
-                behind: None,
-            },
-        )
+            pass.target,
+            false,
+            panoramas,
+            (
+                shared.opacity,
+                pass.surface.is_some() && !shared.reflects,
+                temporal,
+            ),
+        )?;
+        let frame_bind = self.frame_bind_for(gpu, maps, chains);
+        let live_binds =
+            (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
+        let written = written_materials(model, draw.materials, live_binds.as_deref());
+        // A faded item with opaque materials is drawn as one picture, its nearest surface
+        // faded (ADR-0303 decision 3): its opaque primitives are one step of the
+        // transparent phase, and only its blended ones are sorted.
+        let faded =
+            shared.opacity < 1.0 && shared.blend == BlendMode::Normal && draw.model.has_opaque();
+        // A model placed without a camera has no depth to sort by: its transparent
+        // primitives are left out, as they were.
+        // Each is keyed by how far in front of the camera it is, along its axis, as a
+        // card sorts (ADR-0303 decision 5): the viewer is at `z = perspective` of the
+        // viewing frame.
+        let ahead = |z: f64| solid.perspective_px().map_or(-z, |p| p - z);
+        let transparent = if camera.is_some() {
+            draw.model
+                .transparent_order(&solid, shared.is_transparent() && !faded)
+                .into_iter()
+                .map(|(z, prim)| (ahead(z), prim))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let bounds = model.bounds;
+        let centre =
+            ahead(solid.in_view([0, 1, 2].map(|c| (bounds.min[c] + bounds.max[c]) * 0.5))[2]);
+        Ok(SharedPrepared {
+            model,
+            identity: draw.model.identity(),
+            drives: draw.materials,
+            frame,
+            frame_bind,
+            live_binds,
+            written,
+            additive: shared.blend == BlendMode::Additive,
+            clip,
+            mirrored,
+            transparent,
+            faded: (faded && camera.is_some()).then_some(centre),
+        })
+    }
+
+    /// Draws a shared scene pass's `steps` (ADR-0263) of the `models`
+    /// [`Self::prepare_shared`] made ready: every run of steps of one phase in one render
+    /// pass, the first clearing what `pass` says, into the open batch's command buffer
+    /// ([`Self::begin_batch`]), or one of its own submitted after them when none is open.
+    /// Each model takes one slot of the frame uniform in a batch and writes its
+    /// materials once. The batch is submitted first when it is full, or when a model's
+    /// materials were written otherwise for an earlier step of it (another item showing
+    /// the same model), since every write lands before the whole batch runs: the phase's
+    /// render pass ends there and goes on in a new one. With no steps, one render pass
+    /// still clears, so no earlier frame's models stay.
+    pub(crate) fn draw_shared(
+        &mut self,
+        gpu: &Gpu,
+        owner: &Owner,
+        pass: &SharedPass<'_>,
+        models: &[SharedPrepared<'_>],
+        steps: &[SharedStep<'_>],
+    ) -> Result<(), RenderError> {
+        let Some(view) = pass
+            .target
+            .target()
+            .filter(|_| pass.target.owner().is(owner))
+        else {
+            return Err(RenderError::Invalid {
+                what: "layer",
+                detail: "the target is not a layer this compositor made".into(),
+            });
+        };
+        if let Some(model) = steps
+            .iter()
+            .filter_map(SharedStep::model)
+            .find(|&model| model >= models.len())
+        {
+            return Err(RenderError::Invalid {
+                what: "model",
+                detail: format!("a shared step names model {model} of {}", models.len()),
+            });
+        }
+        let samples = pass.multi.map_or(1, |(_, samples)| samples);
+        let at = self.pipelines_at(gpu, samples);
+        let sky_at = (!pass.sky.is_empty()).then(|| {
+            self.sky_fill
+                .pipeline(gpu, (samples, pass.surface.is_some()))
+        });
+        // The depth a faded item's own prepass writes, a copy of the scene depth each
+        // time (ADR-0303 decision 3).
+        let faded_depth = steps
+            .iter()
+            .any(|step| step.phase() == SharePhase::Faded)
+            .then(|| self.faded_depth(gpu, pass.depth.texture()));
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        let opened = self.batch.is_none();
+        let mut batch = self.batch.take().unwrap_or_else(Batch::new);
+        // Each model's slot of the frame uniform in the batch as it stands.
+        let mut slots: Vec<Option<u32>> = vec![None; models.len()];
+        let mut from = 0;
+        let mut first = true;
+        while first || from < steps.len() {
+            let phase = steps
+                .get(from)
+                .map_or(SharePhase::Transparent, SharedStep::phase);
+            let mut to = from;
+            while let Some(step) = steps.get(to).filter(|step| step.phase() == phase) {
+                // A faded item is a render pass of its own.
+                if phase == SharePhase::Faded && to > from {
+                    break;
+                }
+                let Some(index) = step.model() else {
+                    to += 1;
+                    continue;
+                };
+                if slots[index].is_none() {
+                    let model = &models[index];
+                    if batch.used + 1 >= FRAME_SLOTS as u32
+                        || batch.conflicts(model.identity, model.written)
+                    {
+                        break;
+                    }
+                    batch.used += 1;
+                    batch.written.push((model.identity, model.written));
+                    slots[index] = Some(batch.used);
+                    gpu.queue.write_buffer(
+                        &self.frame,
+                        u64::from(batch.used) * self.frame_stride,
+                        f32_bytes(&model.frame),
+                    );
+                    write_materials(gpu, model.model, model.drives, model.live_binds.as_deref());
+                }
+                to += 1;
+            }
+            if to == from && from < steps.len() {
+                // The step's model needs the batch submitted first.
+                batch.submit(gpu);
+                slots.fill(None);
+                continue;
+            }
+            let encoder = batch.encoder(gpu);
+            if let (SharePhase::Faded, Some(faded)) = (phase, &faded_depth) {
+                if first {
+                    // What the pass's first render pass clears is cleared before the
+                    // scene depth is copied.
+                    self.record_shared(
+                        (gpu, encoder),
+                        (pass, view, None),
+                        (at, sky_at, true, SharePhase::Transparent),
+                        (models, &slots),
+                        &[],
+                    );
+                    first = false;
+                }
+                encoder.copy_texture_to_texture(
+                    pass.depth.texture().as_image_copy(),
+                    faded.texture().as_image_copy(),
+                    pass.depth.texture().size(),
+                );
+            }
+            self.record_shared(
+                (gpu, encoder),
+                (pass, view, faded_depth.as_ref()),
+                (at, sky_at, first, phase),
+                (models, &slots),
+                &steps[from..to],
+            );
+            first = false;
+            from = to;
+        }
+        if opened {
+            batch.submit(gpu);
+        } else {
+            self.batch = Some(batch);
+        }
+        drop(submitting);
+        pass.target.mark_changed();
+        pass.target.set_content(None);
+        Ok(())
+    }
+
+    /// Records one render pass of a shared scene pass: `steps`, all of `phase`, at the
+    /// slots of the frame uniform `slots` gave their models. The pass's `first` render
+    /// pass clears its depth, its surface buffer unless a temporal pass cleared it, and
+    /// its colour when the pass says.
+    fn record_shared(
+        &self,
+        (gpu, encoder): (&Gpu, &mut wgpu::CommandEncoder),
+        (pass, view, faded_depth): (
+            &SharedPass<'_>,
+            &wgpu::TextureView,
+            Option<&wgpu::TextureView>,
+        ),
+        (at, sky_at, first, phase): (usize, Option<usize>, bool, SharePhase),
+        (models, slots): (&[SharedPrepared<'_>], &[Option<u32>]),
+        steps: &[SharedStep<'_>],
+    ) {
+        let attachment = |view, clear: bool| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: if clear {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    store: wgpu::StoreOp::Store,
+                },
+            })
+        };
+        // A multisampled pass keeps its samples between render passes, resolved after
+        // the last (ADR-0264).
+        let colour = attachment(
+            pass.multi.map_or(view, |(colour, _)| colour),
+            first && pass.clear_color,
+        );
+        // Drawn for a temporal pass, the compositor clears the surface buffer first
+        // (ADR-0266): its prepass draws only depth and motion.
+        let surface_clear = first && pass.temporal.is_none();
+        let with_surface = pass.surface.is_some();
+        let attachments = match pass.surface {
+            Some(views) => [
+                colour,
+                attachment(views[0], surface_clear),
+                attachment(views[1], surface_clear),
+                attachment(views[2], surface_clear),
+            ],
+            None => [colour, None, None, None],
+        };
+        let attachments = if with_surface {
+            &attachments[..]
+        } else {
+            &attachments[..1]
+        };
+        // A temporal pass's prepass draws its depth and the motion buffer only.
+        let velocity = pass
+            .temporal
+            .filter(|_| phase == SharePhase::Prepass)
+            .map(|(_, velocity, _)| [attachment(velocity, false)]);
+        let attachments = match &velocity {
+            Some(target) => &target[..],
+            None => attachments,
+        };
+        // Each role's pipeline for each [`Cull`]: a primitive draws with its material's.
+        let (samples, sets) = &self.layer[at];
+        let make = |cull| layer_pipelines_culled(gpu, (&self.shader, &self.layout), *samples, cull);
+        let role = |pick| RolePipelines {
+            sets,
+            make: &make,
+            pick,
+        };
+        let shading = |at| {
+            role(if with_surface {
+                Pick::Surface(at)
+            } else {
+                Pick::Plain(at)
+            })
+        };
+        let (prepass, opaque, blended) = (shading(0), shading(1), shading(2));
+        let additive = role(if with_surface {
+            Pick::AdditiveSurface
+        } else {
+            Pick::Additive
+        });
+        let faded = role(if with_surface {
+            Pick::FadedSurface
+        } else {
+            Pick::Faded
+        });
+        let prepass = if velocity.is_some() {
+            role(Pick::PrepassVelocity)
+        } else {
+            prepass
+        };
+        // A faded item draws over its own copy of the scene depth (ADR-0303 decision 3).
+        let depth = match (phase, faded_depth) {
+            (SharePhase::Faded, Some(depth)) => depth,
+            _ => pass.depth,
+        };
+        let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(if phase == SharePhase::Faded {
+                "jstream-render-model-shared-faded"
+            } else {
+                "jstream-render-model-shared"
+            }),
+            color_attachments: attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: if first && pass.clear_depth {
+                        wgpu::LoadOp::Clear(0.0)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    // Cards test the scene depth after the pass.
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        #[cfg(test)]
+        SHARED_RENDER_PASSES.with(|count| count.set(count.get() + 1));
+        if let Some([x0, y0, x1, y1]) = self.clip {
+            let (width, height) = (pass.target.width(), pass.target.height());
+            let (x0, y0) = (x0.min(width), y0.min(height));
+            let (x1, y1) = (x1.clamp(x0, width), y1.clamp(y0, height));
+            render.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+        }
+        // The pipeline last set, by whether it is the additive one and its [`Cull`]: set
+        // again only when a primitive needs another.
+        let mut current: Option<*const wgpu::RenderPipeline> = None;
+        for step in steps {
+            let Some(index) = step.model() else {
+                if let Some(sky_at) = sky_at {
+                    for layer in pass.sky {
+                        self.sky_fill.record(gpu, &mut render, sky_at, layer);
+                    }
+                    // The sky set its own pipeline.
+                    current = None;
+                }
+                continue;
+            };
+            let model = &models[index];
+            let Some(slot) = slots[index] else {
+                continue;
+            };
+            let uploaded = model.model;
+            let offset = u32::try_from(u64::from(slot) * self.frame_stride).unwrap_or(0);
+            render.set_bind_group(0, &model.frame_bind, &[offset]);
+            render.set_bind_group(
+                2,
+                uploaded.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
+                &[],
+            );
+            // Draws `p` with its material's pipeline of `role`; a double-sided one
+            // `in_layers` back faces first ([`Cull::passes`]). `current` is the
+            // pipeline last set, which is set again only when another is needed.
+            let draw_one =
+                |render: &mut wgpu::RenderPass<'_>,
+                 p: &GpuPrimitive,
+                 (role, in_layers): (&RolePipelines<'_>, bool),
+                 current: &mut Option<*const wgpu::RenderPipeline>| {
+                    let Some(material) = uploaded.materials.get(p.material) else {
+                        return;
+                    };
+                    if culled(uploaded, p, &model.clip) {
+                        return;
+                    }
+                    let bind = model
+                        .live_binds
+                        .as_ref()
+                        .and_then(|live| live.bind(p, &uploaded.materials))
+                        .unwrap_or(&material.bind);
+                    render.set_bind_group(1, bind, &[]);
+                    render.set_bind_group(2, uploaded.pose_for(p, &self.rest_pose), &[]);
+                    render.set_vertex_buffer(0, p.vertices.slice(..));
+                    render.set_index_buffer(p.indices.slice(..), p.index_format);
+                    let (culls, count) =
+                        Cull::passes(material.double_sided, model.mirrored, in_layers);
+                    for &cull in &culls[..count] {
+                        let pipeline = role.get(cull);
+                        if *current != Some(std::ptr::from_ref(pipeline)) {
+                            render.set_pipeline(pipeline);
+                            *current = Some(std::ptr::from_ref(pipeline));
+                        }
+                        render.draw_indexed(0..p.index_count, 0, 0..1);
+                    }
+                };
+            let is_opaque = |p: &&GpuPrimitive| {
+                !uploaded
+                    .materials
+                    .get(p.material)
+                    .is_some_and(|m| m.blended)
+            };
+            match *step {
+                // Every model's prepass before any model's shading, so the equal test
+                // keeps the nearest of all of them (ADR-0263).
+                SharedStep::Prepass(_) => {
+                    for p in uploaded.primitives.iter().filter(is_opaque) {
+                        draw_one(&mut render, p, (&prepass, false), &mut current);
+                    }
+                }
+                // Last to first, as a model's own layer shades them ([`Self::draw_as`]).
+                // An additive item never reaches here: all of it is transparent.
+                SharedStep::Shade(_) => {
+                    for p in uploaded.primitives.iter().rev().filter(is_opaque) {
+                        draw_one(&mut render, p, (&opaque, false), &mut current);
+                    }
+                }
+                SharedStep::Transparent(_, prims) => {
+                    let role = if model.additive { &additive } else { &blended };
+                    for &index in prims {
+                        if let Some(primitive) = uploaded.primitives.get(index) {
+                            draw_one(
+                                &mut render,
+                                primitive,
+                                (role, !model.additive),
+                                &mut current,
+                            );
+                        }
+                    }
+                }
+                // Its nearest opaque surface only, faded as one picture, then its own
+                // blended primitives over that depth.
+                SharedStep::Faded(_, prims) => {
+                    for p in uploaded.primitives.iter().filter(is_opaque) {
+                        draw_one(&mut render, p, (&prepass, false), &mut current);
+                    }
+                    for p in uploaded.primitives.iter().rev().filter(is_opaque) {
+                        draw_one(&mut render, p, (&faded, false), &mut current);
+                    }
+                    for &index in prims {
+                        if let Some(primitive) = uploaded.primitives.get(index) {
+                            draw_one(&mut render, primitive, (&blended, true), &mut current);
+                        }
+                    }
+                }
+                SharedStep::Sky => {}
+            }
+        }
     }
 
     /// Draws `draw` into `target`: through its camera, or, [`DrawAs::InTexture`], laid
@@ -2805,7 +3567,7 @@ impl ModelRuntime {
         (live, panoramas): (&[LiveView<'_>], Panoramas<'_>),
         mode: DrawMode<'_>,
     ) -> Result<(), RenderError> {
-        let DrawMode { how, share, behind } = mode;
+        let DrawMode { how, behind } = mode;
         let in_texture = matches!(how, DrawAs::InTexture);
         let model = &draw.model.inner;
         if !model.owner.is(owner) {
@@ -2842,27 +3604,386 @@ impl ModelRuntime {
             None => None,
         };
         // The other models' depth it goes behind (ADR-0291): a view depth this compositor
-        // made, of the layer's size and part of the canvas. A shared step, a lit card and
-        // a surface on its own are never drawn behind one.
-        let behind = match behind.filter(|_| {
-            share.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_))
-        }) {
-            Some(image) => Some(
-                image
-                    .depth_target()
-                    .filter(|_| {
-                        image.owner().is(owner)
-                            && (image.width(), image.height()) == (width, height)
-                    })
-                    .ok_or_else(|| RenderError::Invalid {
-                        what: "layer",
-                        detail: "the depth a model goes behind is not a depth layer this \
+        // made, of the layer's size and part of the canvas. A lit card and a surface on its
+        // own are never drawn behind one.
+        let behind =
+            match behind.filter(|_| matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_))) {
+                Some(image) => Some(
+                    image
+                        .depth_target()
+                        .filter(|_| {
+                            image.owner().is(owner)
+                                && (image.width(), image.height()) == (width, height)
+                        })
+                        .ok_or_else(|| RenderError::Invalid {
+                            what: "layer",
+                            detail: "the depth a model goes behind is not a depth layer this \
                                  compositor made of the model's layer's size"
-                            .into(),
-                    })?,
-            ),
-            None => None,
+                                .into(),
+                        })?,
+                ),
+                None => None,
+            };
+        let Setup {
+            camera,
+            solid,
+            clip,
+            mirrored,
+            maps,
+            chains,
+            frame,
+        } = self.setup(
+            owner,
+            draw,
+            target,
+            in_texture,
+            panoramas,
+            (1.0, false, None),
+        )?;
+        // A layer that still holds this very draw is left as it is (ADR-0246).
+        // One drawn behind other models is drawn again each frame: what they hide moves
+        // with them.
+        let keeps = behind.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
+        if keeps {
+            let mut asked = std::mem::take(&mut self.asked);
+            asked.fill(
+                (model, draw, owner),
+                (f32_bytes(&frame), maps, chains.map(|chain| chain.is_some())),
+                (self.samples, self.post),
+            );
+            asked.hold(target, view_depth.map(|(depth, _)| depth), &how);
+            let held = self
+                .kept
+                .iter()
+                .any(|kept| kept.target.ptr_eq(&asked.target) && *kept == asked);
+            self.asked = asked;
+            if held {
+                return Ok(());
+            }
+        }
+        let frame_bind = self.frame_bind_for(gpu, maps, chains);
+        let live_binds =
+            (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
+        let beside = match how {
+            DrawAs::LayerWithSurface(layers) => {
+                let views = surface_views(gpu, owner, layers)?;
+                if (layers[0].width(), layers[0].height()) != (width, height) {
+                    return Err(RenderError::Invalid {
+                        what: "layer",
+                        detail: "a model's surface layers are not its layer's size".into(),
+                    });
+                }
+                Some((layers, views))
+            }
+            _ => None,
         };
+        // A lit card's quad covers its whole target, with no edge to smooth (ADR-0242).
+        let samples = if in_texture { 1 } else { self.samples };
+        let multi = (samples > 1).then(|| {
+            let resolve = beside.as_ref().map(|_| &self.surface_resolve);
+            self.msaa
+                .get(gpu, ((width, height), samples), resolve, self.now)
+        });
+        let own_depth = match &multi {
+            Some(multi) => multi.depth.clone(),
+            None => self.depth_view(gpu, width, height),
+        };
+        let depth = &own_depth;
+        let at = self.pipelines_at(gpu, samples);
+        // Blended primitives far to near by their centres.
+        self.order.clear();
+        for (index, p) in model.primitives.iter().enumerate() {
+            if model.materials.get(p.material).is_some_and(|m| m.blended) {
+                self.order.push((solid.in_view(p.center)[2], index));
+            }
+        }
+        self.order
+            .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let lock = gpu.submit.clone();
+        let submitting = lock.lock();
+        // A surface buffer's model draws are steps of an open batch (ADR-0286): it takes
+        // the batch's next slot of the frame uniform and records into its command buffer.
+        // The batch is submitted first when it is full, or when this model's materials
+        // were written otherwise for an earlier step of it (another item showing the same
+        // model), since every write lands before the whole batch runs. Any other draw
+        // submits what the batch holds, then submits on its own.
+        let mut batch = self.batch.take();
+        if !matches!(how, DrawAs::Surface(_))
+            && let Some(mut open) = batch.take()
+        {
+            open.submit(gpu);
+            self.batch = Some(open);
+        }
+        let slot = match batch.as_mut() {
+            Some(open) => {
+                let written = written_materials(model, draw.materials, live_binds.as_deref());
+                if open.used + 1 >= FRAME_SLOTS as u32
+                    || open.conflicts(draw.model.identity(), written)
+                {
+                    open.submit(gpu);
+                }
+                open.used += 1;
+                open.written.push((draw.model.identity(), written));
+                u64::from(open.used)
+            }
+            None => 0,
+        };
+        let slot_offset = u32::try_from(slot * self.frame_stride).unwrap_or(0);
+        gpu.queue
+            .write_buffer(&self.frame, u64::from(slot_offset), f32_bytes(&frame));
+        write_materials(gpu, model, draw.materials, live_binds.as_deref());
+        // A surface on its own reads the same materials, live textures and drives.
+        if let DrawAs::Surface(targets) = how {
+            let drawn = self.draw_surface(
+                gpu,
+                owner,
+                (model, &frame_bind, live_binds.as_deref()),
+                (targets, (batch.as_mut(), slot_offset)),
+                mirrored,
+            );
+            self.batch = self.batch.take().or(batch);
+            drop(submitting);
+            return drawn;
+        }
+        let mut own = None;
+        let encoder = match batch.as_mut() {
+            Some(open) => open.encoder(gpu),
+            None => own.insert(gpu.work_encoder("jstream-render-model")),
+        };
+        // Behind other models, its depth starts as theirs (ADR-0291): each sample holds
+        // the nearest of them there, so a fragment they hide fails the test below.
+        // Only where the model can reach: elsewhere its depth stays cleared, which the
+        // resolve reads as no depth of its own either.
+        if let Some(behind) = behind {
+            let reach = model
+                .pose
+                .is_none()
+                .then(|| drawn_box(&clip, model.bounds, (width, height)))
+                .flatten();
+            self.depth_resolve
+                .record_seed(gpu, encoder, behind, (depth, samples), reach);
+        }
+        {
+            let cleared = |view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            };
+            // Multisampled (ADR-0242), the colour's samples resolve into the layer as
+            // the pass ends and are not kept; the surface's are kept for its resolve.
+            let colour = match &multi {
+                Some(multi) => Some(wgpu::RenderPassColorAttachment {
+                    view: &multi.colour,
+                    depth_slice: None,
+                    resolve_target: Some(view),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Discard,
+                    },
+                }),
+                None => cleared(view),
+            };
+            let surface_views = match (&multi, &beside) {
+                (
+                    Some(Drawn {
+                        surface: Some((views, _)),
+                        ..
+                    }),
+                    Some(_),
+                ) => Some([&views[0], &views[1], &views[2]]),
+                (_, Some((_, views))) => Some(*views),
+                _ => None,
+            };
+            let attachments = match surface_views {
+                Some(views) => [
+                    colour,
+                    cleared(views[0]),
+                    cleared(views[1]),
+                    cleared(views[2]),
+                ],
+                None => [colour, None, None, None],
+            };
+            let with_surface = beside.is_some();
+            let attachments = if with_surface {
+                &attachments[..]
+            } else {
+                &attachments[..1]
+            };
+            // Each role's pipeline for each [`Cull`]: a primitive draws with its
+            // material's.
+            let (samples, sets) = &self.layer[at];
+            let make =
+                |cull| layer_pipelines_culled(gpu, (&self.shader, &self.layout), *samples, cull);
+            let role = |at| RolePipelines {
+                sets,
+                make: &make,
+                pick: if with_surface {
+                    Pick::Surface(at)
+                } else {
+                    Pick::Plain(at)
+                },
+            };
+            let (prepass, opaque, blended) = (role(0), role(1), role(2));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("jstream-render-model"),
+                color_attachments: attachments,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: if behind.is_some() {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(0.0)
+                        },
+                        // Kept when a later pass reads it: the view depth.
+                        store: if view_depth.is_some() && camera.is_some() {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &frame_bind, &[slot_offset]);
+            pass.set_bind_group(
+                2,
+                model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
+                &[],
+            );
+            // Draws `p` with its material's pipeline of `role`, set only when it is not
+            // the one `current` was: a model's primitives mostly share one.
+            // A double-sided one `in_layers` draws back faces first ([`Cull::passes`]).
+            let draw_one = |pass: &mut wgpu::RenderPass<'_>,
+                            p: &GpuPrimitive,
+                            (role, in_layers): (&RolePipelines<'_>, bool),
+                            current: &mut Option<Cull>| {
+                let Some(material) = model.materials.get(p.material) else {
+                    return;
+                };
+                if culled(model, p, &clip) {
+                    return;
+                }
+                let bind = live_binds
+                    .as_ref()
+                    .and_then(|live| live.bind(p, &model.materials))
+                    .unwrap_or(&material.bind);
+                pass.set_bind_group(1, bind, &[]);
+                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
+                pass.set_vertex_buffer(0, p.vertices.slice(..));
+                pass.set_index_buffer(p.indices.slice(..), p.index_format);
+                let (culls, count) = Cull::passes(material.double_sided, mirrored, in_layers);
+                for &cull in &culls[..count] {
+                    if *current != Some(cull) {
+                        pass.set_pipeline(role.get(cull));
+                        *current = Some(cull);
+                    }
+                    pass.draw_indexed(0..p.index_count, 0, 0..1);
+                }
+            };
+            // Depth first, then shading only where it is the nearest: a pixel several
+            // surfaces cover is shaded once, not once a surface.
+            let is_opaque =
+                |p: &&GpuPrimitive| !model.materials.get(p.material).is_some_and(|m| m.blended);
+            let mut current = None;
+            for p in model.primitives.iter().filter(is_opaque) {
+                draw_one(&mut pass, p, (&prepass, false), &mut current);
+            }
+            // Last to first: where two primitives lie in one plane both pass the equal
+            // test and the later draw replaces the earlier, so this order shows the
+            // first of them, as one pass that kept the first nearest fragment did.
+            // Inside one primitive its triangles still draw in index order, so of two
+            // of its own triangles in one plane the later now shows.
+            let mut current = None;
+            for p in model.primitives.iter().rev().filter(is_opaque) {
+                draw_one(&mut pass, p, (&opaque, false), &mut current);
+            }
+            let mut current = None;
+            for &(_, index) in &self.order {
+                draw_one(
+                    &mut pass,
+                    &model.primitives[index],
+                    (&blended, true),
+                    &mut current,
+                );
+            }
+        }
+        if let (
+            Some(Drawn {
+                surface: Some((_, bind)),
+                ..
+            }),
+            Some((_, views)),
+        ) = (&multi, &beside)
+        {
+            self.surface_resolve.record(encoder, bind, *views);
+        }
+        // A model's own layer is smoothed as the shared pass is (ADR-0265).
+        if !in_texture && !matches!(how, DrawAs::Surface(_)) {
+            self.smoothing
+                .record_in_place(gpu, encoder, self.post, (target.texture(), view));
+        }
+        if let Some((_, depth_view)) = view_depth {
+            self.record_view_depth(
+                gpu,
+                encoder,
+                (model, camera.is_some()),
+                (depth, samples),
+                (behind, depth_view),
+            );
+        }
+        if let Some(own) = own {
+            gpu.submit_work(own);
+        }
+        self.batch = self.batch.take().or(batch);
+        target.mark_changed();
+        // Outside the model's box on the target the layer is transparent: what places
+        // or filters it draws only over the rest (#1070).
+        let content = (!in_texture && model.pose.is_none())
+            .then(|| drawn_box(&clip, model.bounds, (width, height)))
+            .flatten();
+        target.set_content(content);
+        if let Some((layers, _)) = beside {
+            for layer in layers {
+                layer.mark_changed();
+                layer.set_content(content);
+            }
+        }
+        // Its view depth holds the model where the layer does, and nothing elsewhere.
+        if let Some((depth, _)) = view_depth {
+            depth.mark_changed();
+            depth.set_content(content);
+        }
+        drop(submitting);
+        if keeps {
+            self.keep(target, view_depth.map(|(depth, _)| depth), &how);
+        }
+        Ok(())
+    }
+
+    /// What every draw of `draw` into `target` works out first: its camera's view, its
+    /// solid and clip transform, the frame textures it reads, and its frame uniform's
+    /// values, drawn at `opacity`, writing no surface when `no_surface`, and moved for a
+    /// temporal pass. Records how much of each live texture's resolution it needs.
+    fn setup<'p>(
+        &mut self,
+        owner: &Owner,
+        draw: &ModelDraw<'p>,
+        target: &Image,
+        in_texture: bool,
+        panoramas: Panoramas<'p>,
+        (opacity, no_surface, temporal): (f32, bool, Option<TemporalStep>),
+    ) -> Result<Setup<'p>, RenderError> {
+        let model = &draw.model.inner;
         // The canvas the model is placed on is the target's extent: a layer drawn with
         // fewer pixels than its canvas (ADR-0197) holds the same picture, less sharp. A
         // layer that holds a part of its canvas (ADR-0251) sees the whole canvas through
@@ -2917,10 +4038,10 @@ impl ModelRuntime {
         // How much of a live texture's resolution this draw needs, for a picture drawn
         // only as large as it is seen (ADR-0249).
         if !in_texture {
-            let on: Vec<Option<String>> = draw
+            let on: Vec<OnMap> = draw
                 .textures
                 .iter()
-                .map(|texture| texture.on.map(str::to_owned))
+                .map(|texture| (texture.on.map(str::to_owned), texture.map))
                 .collect();
             for (slot, texture) in draw.textures.iter().enumerate() {
                 if let Some(image) = texture.image {
@@ -3016,463 +4137,27 @@ impl ModelRuntime {
                 floor_cut(draw.floor, camera.as_ref()),
                 probe.as_ref(),
             ),
-            share.map_or((1.0, false), |share| {
-                (
-                    share.opacity,
-                    share.surface.is_some() && !share.writes_surface,
-                )
-            }),
+            (opacity, no_surface, false),
         );
         // Drawn for a temporal pass (ADR-0266), the samples move by the frame's jitter,
         // and the motion transforms hold where the model is now and was before.
         let mut frame = frame;
-        if let Some(temporal) = share.and_then(|share| share.temporal) {
+        if let Some(temporal) = temporal {
             let prev = self.motion_before(temporal, clip);
-            let moved = jittered(clip, temporal.jitter, (width, height));
+            let moved = jittered(clip, temporal.jitter, (target.width(), target.height()));
             frame[..16].copy_from_slice(moved.as_flattened());
             let at = ((FRAME_BYTES - MOTION_BYTES / 2) / 4) as usize;
             frame[at..at + 16].copy_from_slice(prev.as_flattened());
         }
-        let frame = frame;
-        // A layer that still holds this very draw is left as it is (ADR-0246).
-        // One drawn behind other models is drawn again each frame: what they hide moves
-        // with them.
-        let keeps = share.is_none()
-            && behind.is_none()
-            && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
-        if keeps {
-            let mut asked = std::mem::take(&mut self.asked);
-            asked.fill(
-                (model, draw, owner),
-                (f32_bytes(&frame), maps, chains.map(|chain| chain.is_some())),
-                (self.samples, self.post),
-            );
-            asked.hold(target, view_depth.map(|(depth, _)| depth), &how);
-            let held = self
-                .kept
-                .iter()
-                .any(|kept| kept.target.ptr_eq(&asked.target) && *kept == asked);
-            self.asked = asked;
-            if held {
-                return Ok(());
-            }
-        }
-        let frame_bind = self.frame_bind_for(gpu, maps, chains);
-        let live_binds =
-            (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
-        let beside = match how {
-            DrawAs::LayerWithSurface(layers) => {
-                let views = surface_views(owner, layers)?;
-                if (layers[0].width(), layers[0].height()) != (width, height) {
-                    return Err(RenderError::Invalid {
-                        what: "layer",
-                        detail: "a model's surface layers are not its layer's size".into(),
-                    });
-                }
-                Some((layers, views))
-            }
-            _ => None,
-        };
-        // A lit card's quad covers its whole target, with no edge to smooth (ADR-0242).
-        // A shared pass draws at its own multisampled colour's samples (ADR-0264).
-        let samples = match share {
-            _ if in_texture => 1,
-            Some(share) => share.multi.map_or(1, |(_, samples)| samples),
-            None => self.samples,
-        };
-        let multi = (samples > 1 && share.is_none()).then(|| {
-            let resolve = beside.as_ref().map(|_| &self.surface_resolve);
-            self.msaa
-                .get(gpu, ((width, height), samples), resolve, self.now)
-        });
-        // A shared pass draws into its scene depth: no depth of the target's size is
-        // made or kept for it (a probe's face, a mirror).
-        let own_depth = match (&multi, share) {
-            (_, Some(share)) => share.depth.clone(),
-            (Some(multi), None) => multi.depth.clone(),
-            (None, None) => self.depth_view(gpu, width, height),
-        };
-        let depth = &own_depth;
-        let at = self.pipelines_at(gpu, samples);
-        // Blended primitives far to near by their centres. A shared pass that draws the
-        // whole item as transparent (its opacity or its blend) sorts every primitive.
-        self.order.clear();
-        let force_transparent = share.is_some_and(|share| share.force_transparent);
-        for (index, p) in model.primitives.iter().enumerate() {
-            let blended = model.materials.get(p.material).is_some_and(|m| m.blended);
-            if force_transparent || blended {
-                self.order.push((solid.in_view(p.center)[2], index));
-            }
-        }
-        self.order
-            .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let lock = gpu.submit.clone();
-        let submitting = lock.lock();
-        // A step of an open batch takes the next slot of the frame uniform and records
-        // into the batch's command buffer. The batch is submitted first when it is full,
-        // or when this model's materials were written otherwise for an earlier step of it
-        // (another item showing the same model), since every write lands before the
-        // whole batch runs. A surface buffer's model draws are steps of a batch too
-        // (ADR-0286). Any other draw submits on its own, after the batch.
-        let mut batch = self.batch.take();
-        if share.is_none()
-            && !matches!(how, DrawAs::Surface(_))
-            && let Some(mut open) = batch.take()
-        {
-            open.submit(gpu);
-            self.batch = Some(open);
-        }
-        let slot = match batch.as_mut() {
-            Some(open) => {
-                let written = written_materials(model, draw.materials, live_binds.as_deref());
-                if open.used + 1 >= FRAME_SLOTS as u32
-                    || open.conflicts(draw.model.identity(), written)
-                {
-                    open.submit(gpu);
-                }
-                open.used += 1;
-                open.written.push((draw.model.identity(), written));
-                u64::from(open.used)
-            }
-            None => 0,
-        };
-        let slot_offset = u32::try_from(slot * self.frame_stride).unwrap_or(0);
-        gpu.queue
-            .write_buffer(&self.frame, u64::from(slot_offset), f32_bytes(&frame));
-        // This draw's material drives (ADR-0171 decision 4), and the last draw's put
-        // back: each draw submits on its own, or in a batch where no other draw wrote
-        // this model's materials, so a write lands before its draw only.
-        // A material with a live texture binds its own uniform (ADR-0107 decision 5),
-        // driven the same way.
-        for (index, m) in model.materials.iter().enumerate() {
-            use std::sync::atomic::Ordering;
-            let driven = driven_values(&m.values, &m.name, draw.materials);
-            match driven {
-                Some(values) => {
-                    gpu.queue
-                        .write_buffer(&m.uniform, 0, &material_bytes(&values));
-                    m.driven.store(true, Ordering::Relaxed);
-                }
-                None => {
-                    if m.driven.swap(false, Ordering::Relaxed) {
-                        gpu.queue
-                            .write_buffer(&m.uniform, 0, &material_bytes(&m.values));
-                    }
-                }
-            }
-            let Some(live) = live_binds.as_ref() else {
-                continue;
-            };
-            let was = m.live_driven.swap(driven.is_some(), Ordering::Relaxed);
-            if driven.is_some() || was {
-                for (slot, uniform) in live.uniforms(index) {
-                    let region = live.regions.get(slot).copied().flatten();
-                    let values = live_values(driven.unwrap_or(m.values), region);
-                    gpu.queue.write_buffer(uniform, 0, &material_bytes(&values));
-                }
-            }
-        }
-        // A surface on its own reads the same materials, live textures and drives.
-        if let DrawAs::Surface(targets) = how {
-            let drawn = self.draw_surface(
-                gpu,
-                owner,
-                (model, &frame_bind, live_binds.as_deref()),
-                (targets, (batch.as_mut(), slot_offset)),
-            );
-            self.batch = self.batch.take().or(batch);
-            drop(submitting);
-            return drawn;
-        }
-        let mut own = None;
-        let encoder = match batch.as_mut() {
-            Some(open) => open.encoder(gpu),
-            None => own.insert(gpu.work_encoder("jstream-render-model")),
-        };
-        // Behind other models, its depth starts as theirs (ADR-0291): each sample holds
-        // the nearest of them there, so a fragment they hide fails the test below.
-        // Only where the model can reach: elsewhere its depth stays cleared, which the
-        // resolve reads as no depth of its own either.
-        if let Some(behind) = behind {
-            let reach = model
-                .pose
-                .is_none()
-                .then(|| drawn_box(&clip, model.bounds, (width, height)))
-                .flatten();
-            self.depth_resolve
-                .record_seed(gpu, encoder, behind, (depth, samples), reach);
-        }
-        {
-            let color_load = if share.is_some_and(|share| !share.clear_color) {
-                wgpu::LoadOp::Load
-            } else {
-                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-            };
-            let cleared = |view| {
-                Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: color_load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })
-            };
-            // Multisampled (ADR-0242), the colour's samples resolve into the layer as
-            // the pass ends and are not kept; the surface's are kept for its resolve.
-            let colour = match &multi {
-                Some(multi) => Some(wgpu::RenderPassColorAttachment {
-                    view: &multi.colour,
-                    depth_slice: None,
-                    resolve_target: Some(view),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Discard,
-                    },
-                }),
-                None => match share.and_then(|share| share.multi) {
-                    // A multisampled shared pass keeps its samples between steps.
-                    Some((colour, _)) => Some(wgpu::RenderPassColorAttachment {
-                        view: colour,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: color_load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    }),
-                    None => cleared(view),
-                },
-            };
-            let surface_views = match (&multi, &beside) {
-                (
-                    Some(Drawn {
-                        surface: Some((views, _)),
-                        ..
-                    }),
-                    Some(_),
-                ) => Some([&views[0], &views[1], &views[2]]),
-                (_, Some((_, views))) => Some(*views),
-                _ => None,
-            };
-            // A shared scene pass's surface buffer (ADR-0263), cleared with its depth
-            // and kept across the models' steps.
-            let shared_surface = share.and_then(|share| share.surface);
-            // Drawn for a temporal pass, the compositor clears it first (ADR-0266): the
-            // prepass steps draw only depth and motion.
-            let surface_clear =
-                share.is_none_or(|share| share.clear_depth && share.temporal.is_none());
-            let kept = |view| {
-                Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: if surface_clear {
-                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-                        } else {
-                            wgpu::LoadOp::Load
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })
-            };
-            let attachments = match (surface_views, shared_surface) {
-                (Some(views), _) => [
-                    colour,
-                    cleared(views[0]),
-                    cleared(views[1]),
-                    cleared(views[2]),
-                ],
-                (None, Some(views)) => [colour, kept(views[0]), kept(views[1]), kept(views[2])],
-                (None, None) => [colour, None, None, None],
-            };
-            let with_surface = beside.is_some() || shared_surface.is_some();
-            let attachments = if with_surface {
-                &attachments[..]
-            } else {
-                &attachments[..1]
-            };
-            let pipelines = &self.layer[at].1;
-            let [prepass, opaque, blended] = if with_surface {
-                &pipelines.surface
-            } else {
-                &pipelines.plain
-            };
-            let additive = if with_surface {
-                &pipelines.additive_surface
-            } else {
-                &pipelines.additive
-            };
-            let phase = share.map(|share| share.phase);
-            // A temporal pass's prepass draws its depth and the motion buffer only.
-            let motion = share
-                .and_then(|share| share.temporal)
-                .filter(|_| matches!(phase, Some(SharePhase::Prepass)));
-            let motion_target = motion.map(|temporal| {
-                [Some(wgpu::RenderPassColorAttachment {
-                    view: temporal.velocity,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })]
-            });
-            let attachments = match &motion_target {
-                Some(target) => &target[..],
-                None => attachments,
-            };
-            let prepass = if motion.is_some() {
-                &pipelines.prepass_velocity
-            } else {
-                prepass
-            };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("jstream-render-model"),
-                color_attachments: attachments,
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: if behind.is_some() || share.is_some_and(|share| !share.clear_depth) {
-                            wgpu::LoadOp::Load
-                        } else {
-                            wgpu::LoadOp::Clear(0.0)
-                        },
-                        // Kept when a later pass reads it: the view depth, or a shared
-                        // scene depth that cards test.
-                        store: if share.is_some() || (view_depth.is_some() && camera.is_some()) {
-                            wgpu::StoreOp::Store
-                        } else {
-                            wgpu::StoreOp::Discard
-                        },
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_bind_group(0, &frame_bind, &[slot_offset]);
-            pass.set_bind_group(
-                2,
-                model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
-                &[],
-            );
-            let draw_one = |pass: &mut wgpu::RenderPass<'_>, p: &GpuPrimitive| {
-                let Some(material) = model.materials.get(p.material) else {
-                    return;
-                };
-                let bind = live_binds
-                    .as_ref()
-                    .and_then(|live| live.bind(p, &model.materials))
-                    .unwrap_or(&material.bind);
-                pass.set_bind_group(1, bind, &[]);
-                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
-                pass.set_vertex_buffer(0, p.vertices.slice(..));
-                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..p.index_count, 0, 0..1);
-            };
-            // Depth first, then shading only where it is the nearest: a pixel several
-            // surfaces cover is shaded once, not once a surface. A shared scene pass
-            // draws every model's prepass before any model's shading, so the equal
-            // test keeps the nearest of all of them (ADR-0263).
-            let is_opaque =
-                |p: &&GpuPrimitive| !model.materials.get(p.material).is_some_and(|m| m.blended);
-            let draw_opaque = !matches!(phase, Some(SharePhase::Transparent));
-            let draw_transparent = !matches!(phase, Some(SharePhase::Prepass | SharePhase::Shade));
-            if draw_opaque && !matches!(phase, Some(SharePhase::Shade)) {
-                pass.set_pipeline(prepass);
-                for p in model.primitives.iter().filter(is_opaque) {
-                    draw_one(&mut pass, p);
-                }
-            }
-            // Last to first: where two primitives lie in one plane both pass the equal
-            // test and the later draw replaces the earlier, so this order shows the
-            // first of them, as one pass that kept the first nearest fragment did.
-            // Inside one primitive its triangles still draw in index order, so of two
-            // of its own triangles in one plane the later now shows.
-            if draw_opaque && !matches!(phase, Some(SharePhase::Prepass)) {
-                // An additive item never reaches here in a shared pass: all of it is
-                // transparent (ADR-0263).
-                pass.set_pipeline(opaque);
-                for p in model.primitives.iter().rev().filter(is_opaque) {
-                    draw_one(&mut pass, p);
-                }
-            }
-            if draw_transparent {
-                let pipeline = if share.is_some_and(|share| share.blend == BlendMode::Additive) {
-                    additive
-                } else {
-                    blended
-                };
-                pass.set_pipeline(pipeline);
-                if let Some(prims) = share.and_then(|share| share.prims) {
-                    for &index in prims {
-                        if let Some(primitive) = model.primitives.get(index) {
-                            draw_one(&mut pass, primitive);
-                        }
-                    }
-                } else {
-                    for &(_, index) in &self.order {
-                        draw_one(&mut pass, &model.primitives[index]);
-                    }
-                }
-            }
-        }
-        if let (
-            Some(Drawn {
-                surface: Some((_, bind)),
-                ..
-            }),
-            Some((_, views)),
-        ) = (&multi, &beside)
-        {
-            self.surface_resolve.record(encoder, bind, *views);
-        }
-        // A model's own layer is smoothed as the shared pass is (ADR-0265).
-        if share.is_none() && !in_texture && !matches!(how, DrawAs::Surface(_)) {
-            self.smoothing
-                .record_in_place(gpu, encoder, self.post, (target.texture(), view));
-        }
-        if let Some((_, depth_view)) = view_depth {
-            self.record_view_depth(
-                gpu,
-                encoder,
-                (model, camera.is_some()),
-                (depth, samples),
-                (behind, depth_view),
-            );
-        }
-        if let Some(own) = own {
-            gpu.submit_work(own);
-        }
-        self.batch = self.batch.take().or(batch);
-        target.mark_changed();
-        // Outside the model's box on the target the layer is transparent: what places
-        // or filters it draws only over the rest (#1070).
-        let content = (share.is_none() && !in_texture && model.pose.is_none())
-            .then(|| drawn_box(&clip, model.bounds, (width, height)))
-            .flatten();
-        target.set_content(content);
-        if let Some((layers, _)) = beside {
-            for layer in layers {
-                layer.mark_changed();
-                layer.set_content(content);
-            }
-        }
-        // Its view depth holds the model where the layer does, and nothing elsewhere.
-        if let Some((depth, _)) = view_depth {
-            depth.mark_changed();
-            depth.set_content(content);
-        }
-        drop(submitting);
-        if keeps {
-            self.keep(target, view_depth.map(|(depth, _)| depth), &how);
-        }
-        Ok(())
+        Ok(Setup {
+            camera,
+            solid,
+            clip,
+            mirrored,
+            maps,
+            chains,
+            frame,
+        })
     }
 
     /// Remembers that `target`, with its view depth and the surface layers of `how`,
@@ -3561,15 +4246,13 @@ impl ModelRuntime {
             pass.set_bind_group(1, &material.bind, &[]);
             pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
             pass.set_vertex_buffer(0, p.vertices.slice(..));
-            pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(p.indices.slice(..), p.index_format);
             pass.draw_indexed(0..p.index_count, 0, 0..1);
         }
     }
 
     /// Adds `draw`'s view depth to `target` (ADR-0143 decision 4), keeping what is there
-    /// where it is nearer. Nothing without a camera. `of` says which primitives: all, or
-    /// only its blended ones (its opaque ones are in a scene depth that
-    /// [`Self::blend_scene_depth`] folds into `target`, ADR-0263 decision 5).
+    /// where it is nearer: [`Self::draw_depths`] of one model.
     pub(crate) fn draw_depth(
         &mut self,
         gpu: &Gpu,
@@ -3578,94 +4261,152 @@ impl ModelRuntime {
         target: &Image,
         of: DepthOf,
     ) -> Result<(), RenderError> {
-        let model = &draw.model.inner;
-        if !model.owner.is(owner) {
-            return Err(RenderError::Invalid {
-                what: "model",
-                detail: "the model was uploaded by another compositor".into(),
-            });
-        }
+        self.draw_depths(gpu, owner, &[(draw, of)], target)
+    }
+
+    /// Adds the view depth of each of `draws` to `target` (ADR-0143 decision 4), keeping
+    /// what is there where it is nearer. A draw without a camera adds nothing. Each draw's
+    /// `DepthOf` says which of its primitives: all, or only its blended ones (its opaque
+    /// ones are in a scene depth that [`Self::blend_scene_depth`] folds into `target`,
+    /// ADR-0263 decision 5).
+    ///
+    /// They are drawn together, as [`Self::draw_behind`] draws its models: one render
+    /// pass of one submit, each draw with its own slot of the frame uniform, so a shadow
+    /// map or a view depth of many models costs one submit rather than one a model
+    /// (#1983). More draws than the frame uniform has slots for take a pass and a submit
+    /// for each slotful. A draw whose placement can't be drawn fails the call; the draws
+    /// before it are drawn.
+    pub(crate) fn draw_depths(
+        &mut self,
+        gpu: &Gpu,
+        owner: &Owner,
+        draws: &[(&ModelDraw<'_>, DepthOf)],
+        target: &Image,
+    ) -> Result<(), RenderError> {
         let Some(view) = target.depth_target().filter(|_| target.owner().is(owner)) else {
             return Err(RenderError::Invalid {
                 what: "layer",
                 detail: "the target is not a depth layer this compositor made".into(),
             });
         };
-        let Some(camera) = draw.camera else {
-            return Ok(());
-        };
         let canvas = canvas_of(target);
-        let camera = camera.view(canvas).map_err(placement)?;
-        let solid = draw
-            .geometry
-            .solid(model.bounds, Some(&camera))
-            .map_err(placement)?;
-        // With perspective the orthographic depth scale is unused.
-        let clip = solid.clip_matrix(canvas, 0.0);
-        let frame = frame_bytes(
-            (&solid, solid.mirrored()),
-            &clip,
-            Lighting::Unlit,
-            None,
-            (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-            (1.0, false),
-        );
-        let lock = gpu.submit.clone();
-        let submitting = lock.lock();
-        gpu.queue.write_buffer(&self.frame, 0, f32_bytes(&frame));
-        let mut encoder = gpu.work_encoder("jstream-render-model-view-depth");
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("jstream-render-model-view-depth"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+        // Each draw's model, which primitives, frame uniform, drawn box and clip transform (which leaves out primitives off the view, #1986), until the
+        // first that fails.
+        let mut frames = Vec::with_capacity(draws.len());
+        let mut failed = None;
+        for &(draw, of) in draws {
+            let model = &draw.model.inner;
+            if !model.owner.is(owner) {
+                failed = Some(RenderError::Invalid {
+                    what: "model",
+                    detail: "the model was uploaded by another compositor".into(),
+                });
+                break;
+            }
+            let Some(camera) = draw.camera else {
+                continue;
+            };
+            let solid = camera.view(canvas).map_err(placement).and_then(|camera| {
+                draw.geometry
+                    .solid(model.bounds, Some(&camera))
+                    .map_err(placement)
+                    .map(|solid| (solid, camera))
             });
-            pass.set_pipeline(&self.depth_only);
-            pass.set_bind_group(0, &self.frame_bind, &[0]);
-            pass.set_bind_group(
-                2,
-                model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
-                &[],
-            );
-            for p in &model.primitives {
-                let Some(material) = model.materials.get(p.material) else {
-                    continue;
-                };
-                if of == DepthOf::Blended && !material.blended {
-                    continue;
+            let (solid, camera) = match solid {
+                Ok(solid) => solid,
+                Err(err) => {
+                    failed = Some(err);
+                    break;
                 }
-                pass.set_bind_group(1, &material.bind, &[]);
-                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
-                pass.set_vertex_buffer(0, p.vertices.slice(..));
-                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..p.index_count, 0, 0..1);
-            }
+            };
+            // With perspective the orthographic depth scale is unused.
+            let clip = solid.clip_matrix(canvas, 0.0);
+            let frame = frame_bytes(
+                (&solid, solid.mirrored()),
+                &clip,
+                Lighting::Unlit,
+                None,
+                (&[], None, floor_cut(draw.floor, Some(&camera)), None),
+                (1.0, false, of.hashed),
+            );
+            let drawn = model
+                .pose
+                .is_none()
+                .then(|| drawn_box(&clip, model.bounds, (target.width(), target.height())))
+                .flatten();
+            frames.push((model, of, frame, drawn, clip));
         }
-        gpu.submit_work(encoder);
-        // The target holds what it held and the model's box more.
-        let prior = target.content();
-        target.mark_changed();
-        let content = match (prior, model.pose.is_none()) {
-            (Some(prior), true) => {
-                drawn_box(&clip, model.bounds, (target.width(), target.height()))
-                    .map(|drawn| union(prior, drawn))
+        if !frames.is_empty() {
+            let tested = self.depth_test_view(gpu, target.width(), target.height());
+            let lock = gpu.submit.clone();
+            let submitting = lock.lock();
+            // The first slot is a lone draw's, so these take the ones after it.
+            for chunk in frames.chunks(FRAME_SLOTS as usize - 1) {
+                for (slot, (_, _, frame, _, _)) in chunk.iter().enumerate() {
+                    let offset = (slot as u64 + 1) * self.frame_stride;
+                    gpu.queue
+                        .write_buffer(&self.frame, offset, f32_bytes(frame));
+                }
+                let mut encoder = gpu.work_encoder("jstream-render-model-view-depth");
+                {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("jstream-render-model-view-depth"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        // Each pass tests its own models against each other only: what
+                        // the target held is kept by the blend.
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: &tested,
+                            depth_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(0.0),
+                                store: wgpu::StoreOp::Discard,
+                            }),
+                            stencil_ops: None,
+                        }),
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    pass.set_pipeline(&self.depth_tested);
+                    for (slot, (model, of, _, _, clip)) in chunk.iter().enumerate() {
+                        let offset =
+                            u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
+                        pass.set_bind_group(0, &self.frame_bind, &[offset]);
+                        for p in &model.primitives {
+                            let Some(material) = model.materials.get(p.material) else {
+                                continue;
+                            };
+                            if (of.blended_only && !material.blended) || culled(model, p, clip) {
+                                continue;
+                            }
+                            pass.set_bind_group(1, &material.bind, &[]);
+                            pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
+                            pass.set_vertex_buffer(0, p.vertices.slice(..));
+                            pass.set_index_buffer(p.indices.slice(..), p.index_format);
+                            pass.draw_indexed(0..p.index_count, 0, 0..1);
+                        }
+                    }
+                }
+                gpu.submit_work(encoder);
             }
-            _ => None,
-        };
-        target.set_content(content);
-        drop(submitting);
-        Ok(())
+            // The target holds what it held and each unposed model's box more.
+            let content = frames
+                .iter()
+                .fold(target.content(), |held, (_, _, _, drawn, _)| {
+                    held.zip(*drawn).map(|(held, drawn)| union(held, drawn))
+                });
+            target.mark_changed();
+            target.set_content(content);
+            drop(submitting);
+        }
+        failed.map_or(Ok(()), Err)
     }
 
     /// Replaces `target`, the depth a model's own layer goes behind (ADR-0291), with the
@@ -3726,13 +4467,13 @@ impl ModelRuntime {
                 Lighting::Unlit,
                 None,
                 (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-                (1.0, false),
+                (1.0, false, false),
             );
-            frames.push((model, frame));
+            frames.push((model, frame, clip));
         }
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        for (slot, (_, frame)) in frames.iter().enumerate() {
+        for (slot, (_, frame, _)) in frames.iter().enumerate() {
             let offset = (slot as u64 + 1) * self.frame_stride;
             gpu.queue
                 .write_buffer(&self.frame, offset, f32_bytes(frame));
@@ -3756,20 +4497,20 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.depth_only);
-            for (slot, (model, _)) in frames.iter().enumerate() {
+            for (slot, (model, _, clip)) in frames.iter().enumerate() {
                 let offset = u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
                 pass.set_bind_group(0, &self.frame_bind, &[offset]);
                 for p in &model.primitives {
                     let Some(material) = model.materials.get(p.material) else {
                         continue;
                     };
-                    if material.blended {
+                    if material.blended || culled(model, p, clip) {
                         continue;
                     }
                     pass.set_bind_group(1, &material.bind, &[]);
                     pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                     pass.set_vertex_buffer(0, p.vertices.slice(..));
-                    pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_index_buffer(p.indices.slice(..), p.index_format);
                     pass.draw_indexed(0..p.index_count, 0, 0..1);
                 }
             }
@@ -3790,7 +4531,7 @@ impl ModelRuntime {
         owner: &Owner,
         targets: [&Image; 3],
     ) -> Result<(), RenderError> {
-        let views = surface_views(owner, targets)?;
+        let views = surface_views(gpu, owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
         let lock = gpu.submit.clone();
@@ -3854,7 +4595,6 @@ impl ModelRuntime {
             (live, panoramas),
             DrawMode {
                 how: DrawAs::Surface(targets),
-                share: None,
                 behind: None,
             },
         )
@@ -3870,8 +4610,9 @@ impl ModelRuntime {
         owner: &Owner,
         (model, frame_bind, live_binds): (&Uploaded, &wgpu::BindGroup, Option<&LiveSet>),
         (targets, (batch, slot_offset)): ([&Image; 3], (Option<&mut Batch>, u32)),
+        mirrored: bool,
     ) -> Result<(), RenderError> {
-        let views = surface_views(owner, targets)?;
+        let views = surface_views(gpu, owner, targets)?;
         let (width, height) = (targets[0].width(), targets[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
         let mut own = None;
@@ -3906,24 +4647,29 @@ impl ModelRuntime {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.surface);
             pass.set_bind_group(0, frame_bind, &[slot_offset]);
             pass.set_bind_group(
                 2,
                 model.pose.as_ref().map_or(&self.rest_pose, |p| &p.1),
                 &[],
             );
+            let mut current = None;
             for p in &model.primitives {
                 let Some(material) = model.materials.get(p.material) else {
                     continue;
                 };
+                let cull = Cull::of(material.double_sided, mirrored);
+                if current != Some(cull) {
+                    pass.set_pipeline(&self.surface[cull.index()]);
+                    current = Some(cull);
+                }
                 let bind = live_binds
                     .and_then(|live| live.bind(p, &model.materials))
                     .unwrap_or(&material.bind);
                 pass.set_bind_group(1, bind, &[]);
                 pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
-                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(p.indices.slice(..), p.index_format);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
@@ -3977,6 +4723,15 @@ impl ModelRuntime {
     pub(crate) fn set_samples(&mut self, gpu: &Gpu, samples: u32) -> u32 {
         self.samples = msaa::supported(gpu, samples);
         self.samples
+    }
+
+    /// Sets the part of its target, `[x0, y0, x1, y1]` in texels, each shared scene pass
+    /// from now on draws into, cut to the target; `None` draws all of it. The rest of the
+    /// target is cleared as before and drawn nothing, so a pass whose reader looks at no
+    /// texel outside the part costs only the part's fragments. Returns the one it
+    /// replaces.
+    pub(crate) fn set_clip(&mut self, clip: Option<[u32; 4]>) -> Option<[u32; 4]> {
+        std::mem::replace(&mut self.clip, clip)
     }
 
     /// Sets the post-process anti-aliasing models are smoothed with from now on
@@ -4101,7 +4856,8 @@ impl ModelRuntime {
     }
 
     /// Advances the tick what this keeps is stamped with to `now`, and lets go of the
-    /// depth buffers, multisampled targets, surface depth and frame bind group (with
+    /// depth buffers, multisampled targets, surface depth, faded items' depth copy and
+    /// frame bind group (with
     /// the shadow maps and pictures it holds) no draw has used for more than `idle`
     /// ticks: a pass turned off, a model removed or a size no longer drawn frees its
     /// memory within a bounded time rather than when something else pushes it out.
@@ -4109,12 +4865,20 @@ impl ModelRuntime {
         self.now = now;
         let fresh = |used: u64| now.saturating_sub(used) <= idle;
         self.depth.retain(|(.., used)| fresh(*used));
+        self.depth_test.retain(|(.., used)| fresh(*used));
         if self
             .surface_depth
             .as_ref()
             .is_some_and(|(.., used)| !fresh(*used))
         {
             self.surface_depth = None;
+        }
+        if self
+            .faded_depth
+            .as_ref()
+            .is_some_and(|(_, used)| !fresh(*used))
+        {
+            self.faded_depth = None;
         }
         if self
             .shadow_bind
@@ -4127,7 +4891,8 @@ impl ModelRuntime {
         self.smoothing.trim(now, idle);
     }
 
-    /// The bytes of the depth buffers and multisampled targets kept, and whether a
+    /// The bytes of the depth buffers (a faded item's copy of the scene depth among
+    /// them) and multisampled targets kept, and whether a
     /// surface depth and a frame bind group are, for tests and the GPU memory log.
     pub(crate) fn held(&self) -> (u64, bool, bool) {
         let depth: u64 = self
@@ -4135,8 +4900,20 @@ impl ModelRuntime {
             .iter()
             .map(|(w, h, ..)| u64::from(*w) * u64::from(*h) * texel_bytes(DEPTH_FORMAT))
             .sum();
+        let tested: u64 = self
+            .depth_test
+            .iter()
+            .map(|(w, h, ..)| u64::from(*w) * u64::from(*h) * texel_bytes(DEPTH_TEST_FORMAT))
+            .sum();
+        let faded: u64 = self.faded_depth.as_ref().map_or(0, |(view, _)| {
+            let kept = view.texture();
+            u64::from(kept.width())
+                * u64::from(kept.height())
+                * u64::from(kept.sample_count())
+                * texel_bytes(kept.format())
+        });
         (
-            depth + self.msaa.held_bytes() + self.smoothing.held_bytes(),
+            depth + tested + faded + self.msaa.held_bytes() + self.smoothing.held_bytes(),
             self.surface_depth.is_some(),
             self.shadow_bind.is_some(),
         )
@@ -4154,11 +4931,15 @@ impl ModelRuntime {
         self.samples
     }
 
-    /// Makes the layer's pipelines at the sample count set and at one sample, which a
-    /// GPU short of time draws with (ADR-0245), ahead of the first draw that needs them.
+    /// Makes the layer's pipelines, and the in-pass sky's, at the sample count set and at
+    /// one sample, which a GPU short of time draws with (ADR-0245), ahead of the first
+    /// draw that needs them.
     pub(crate) fn warm(&mut self, gpu: &Gpu) {
         self.pipelines_at(gpu, 1);
         self.pipelines_at(gpu, self.samples);
+        // The in-pass sky's (#1989), so its first frame doesn't wait on a compile.
+        self.sky_fill.pipeline(gpu, (1, false));
+        self.sky_fill.pipeline(gpu, (self.samples, false));
     }
 
     /// Where [`Self::layer`] holds the pipelines drawn with `samples`, made first if
@@ -4170,6 +4951,67 @@ impl ModelRuntime {
         let made = layer_pipelines(gpu, (&self.shader, &self.layout), samples);
         self.layer.push((samples, made));
         self.layer.len() - 1
+    }
+
+    /// The depth a faded item of a shared pass draws over ([`SharedStep::Faded`]), of
+    /// `scene`'s size, samples and format, which the pass copies `scene` into.
+    fn faded_depth(&mut self, gpu: &Gpu, scene: &wgpu::Texture) -> wgpu::TextureView {
+        if let Some((view, used)) = self.faded_depth.as_mut().filter(|(view, _)| {
+            let kept = view.texture();
+            kept.size() == scene.size()
+                && kept.sample_count() == scene.sample_count()
+                && kept.format() == scene.format()
+        }) {
+            *used = self.now;
+            return view.clone();
+        }
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("jstream-render-model-faded-depth"),
+            size: scene.size(),
+            mip_level_count: 1,
+            sample_count: scene.sample_count(),
+            dimension: wgpu::TextureDimension::D2,
+            format: scene.format(),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.faded_depth = Some((view.clone(), self.now));
+        view
+    }
+
+    /// The depth buffer [`Self::draw_depths`] tests against at `width` × `height`, made
+    /// if none of that size is kept. The two sizes used last are kept, as
+    /// [`Self::depth_view`] keeps its: a shadow map's and the canvas's.
+    fn depth_test_view(&mut self, gpu: &Gpu, width: u32, height: u32) -> wgpu::TextureView {
+        if let Some(at) = self
+            .depth_test
+            .iter()
+            .position(|(w, h, ..)| (*w, *h) == (width, height))
+        {
+            self.depth_test[..=at].rotate_right(1);
+            self.depth_test[0].3 = self.now;
+            return self.depth_test[0].2.clone();
+        }
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("jstream-render-model-view-depth-test"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_TEST_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.depth_test
+            .insert(0, (width, height, view.clone(), self.now));
+        self.depth_test.truncate(2);
+        view
     }
 
     fn depth_view(&mut self, gpu: &Gpu, width: u32, height: u32) -> wgpu::TextureView {
@@ -4251,6 +5093,60 @@ pub(crate) fn canvas_of(target: &Image) -> Canvas {
     Canvas { width, height }
 }
 
+/// Which faces a model pipeline culls. A one-sided material's back faces are culled by
+/// the pipeline, not discarded by the shader, so they are never rasterized; which
+/// face is the back one turns over when the model is drawn mirrored.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Cull {
+    /// A one-sided material drawn as it is.
+    Back,
+    /// A one-sided material drawn mirrored: its back faces wind as front ones.
+    Front,
+    /// A double-sided material: both faces drawn.
+    None,
+}
+
+impl Cull {
+    const COUNT: usize = 3;
+    const ALL: [Self; Self::COUNT] = [Self::Back, Self::Front, Self::None];
+
+    /// The faces culled for a material `double_sided` or not, in a draw `mirrored` or
+    /// not: what the shader's `facing` test kept before (`frame.params.y`).
+    fn of(double_sided: bool, mirrored: bool) -> Self {
+        match (double_sided, mirrored) {
+            (true, _) => Self::None,
+            (false, false) => Self::Back,
+            (false, true) => Self::Front,
+        }
+    }
+
+    /// The culls a primitive draws with, in order. A double-sided material drawn
+    /// `in_layers` (a blended one, source-over) draws its back faces, then its front
+    /// faces, so a closed glass shell shows its far side behind its near side whatever
+    /// order its triangles are in (ADR-0303 decision 3); anything else draws once, as
+    /// [`Self::of`] says.
+    fn passes(double_sided: bool, mirrored: bool, in_layers: bool) -> ([Self; 2], usize) {
+        if double_sided && in_layers {
+            ([Self::of(false, !mirrored), Self::of(false, mirrored)], 2)
+        } else {
+            ([Self::of(double_sided, mirrored), Self::None], 1)
+        }
+    }
+
+    /// Its index in [`Self::ALL`], and so in the pipelines made for each.
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    fn face(self) -> Option<wgpu::Face> {
+        match self {
+            Self::Back => Some(wgpu::Face::Back),
+            Self::Front => Some(wgpu::Face::Front),
+            Self::None => None,
+        }
+    }
+}
+
 /// The model pipelines that draw a layer and its surface at once, and the merge of that
 /// surface into its scene's surface buffer (ADR-0170 decision 4).
 struct WithSurface {
@@ -4275,14 +5171,75 @@ struct LayerPipelines {
     /// The depth prepass of a shared pass a temporal pass reads, which writes the motion
     /// buffer (`fs_velocity`, `Rg16Float`) as its only target (ADR-0266).
     prepass_velocity: wgpu::RenderPipeline,
+    /// A faded item's shading in a shared pass, after its own prepass (ADR-0303
+    /// decision 3); and beside a surface buffer, whose targets it leaves as they are.
+    faded: wgpu::RenderPipeline,
+    faded_surface: wgpu::RenderPipeline,
 }
 
 /// The layer's pipelines drawn with `samples` (ADR-0242), of the model shader and its
-/// pipeline layout.
+/// pipeline layout: the back-culled set made now, the other [`Cull`]s' left to
+/// [`RolePipelines::get`].
 fn layer_pipelines(
     gpu: &Gpu,
     (shader, layout): (&wgpu::ShaderModule, &wgpu::PipelineLayout),
     samples: u32,
+) -> [OnceLock<LayerPipelines>; Cull::COUNT] {
+    let sets = [const { OnceLock::new() }; Cull::COUNT];
+    let back = Cull::of(false, false);
+    sets[back.index()].get_or_init(|| layer_pipelines_culled(gpu, (shader, layout), samples, back));
+    sets
+}
+
+/// Which of a [`LayerPipelines`]' pipelines a role draws with.
+#[derive(Clone, Copy)]
+enum Pick {
+    /// `plain[at]`: the prepass (0), the opaque shading (1) or the blended draw (2).
+    Plain(usize),
+    /// `surface[at]`, as [`Self::Plain`] beside a surface buffer.
+    Surface(usize),
+    Additive,
+    AdditiveSurface,
+    PrepassVelocity,
+    Faded,
+    FadedSurface,
+}
+
+impl Pick {
+    fn of(self, set: &LayerPipelines) -> &wgpu::RenderPipeline {
+        match self {
+            Self::Plain(at) => &set.plain[at],
+            Self::Surface(at) => &set.surface[at],
+            Self::Additive => &set.additive,
+            Self::AdditiveSurface => &set.additive_surface,
+            Self::PrepassVelocity => &set.prepass_velocity,
+            Self::Faded => &set.faded,
+            Self::FadedSurface => &set.faded_surface,
+        }
+    }
+}
+
+/// One role's pipeline for each [`Cull`] at a sample count: a primitive draws with its
+/// material's, and a [`Cull`] no draw has needed yet has its set made then.
+struct RolePipelines<'a> {
+    sets: &'a [OnceLock<LayerPipelines>; Cull::COUNT],
+    make: &'a dyn Fn(Cull) -> LayerPipelines,
+    pick: Pick,
+}
+
+impl<'a> RolePipelines<'a> {
+    fn get(&self, cull: Cull) -> &'a wgpu::RenderPipeline {
+        let set = self.sets[cull.index()].get_or_init(|| (self.make)(cull));
+        self.pick.of(set)
+    }
+}
+
+/// [`layer_pipelines`] for one [`Cull`].
+fn layer_pipelines_culled(
+    gpu: &Gpu,
+    (shader, layout): (&wgpu::ShaderModule, &wgpu::PipelineLayout),
+    samples: u32,
+    cull: Cull,
 ) -> LayerPipelines {
     let device = &gpu.device;
     // The opaque primitives draw twice: their depth first (`fs_prepass`), then their
@@ -4293,25 +5250,27 @@ fn layer_pipelines(
         Opaque,
         Blended,
         Additive,
+        /// A faded item's shading where its own prepass left its depth, source-over
+        /// (ADR-0303 decision 3): the opaque shading's test, the blended one's blend.
+        Faded,
     }
+    // How the prepass and the shading after it draw a cutout edge (`cutout_edge` in
+    // `model.wgsl`, ADR-0303 decision 2): by coverage when multisampled, else hashed.
+    let soft_cut = [("cutout_edge", if samples > 1 { 1.0 } else { 2.0 })];
     // With `surface`, the pass also has a surface buffer's three targets, which only
     // the opaque shading writes (`fs_with_surface`, ADR-0170 decision 4).
     let pipeline = |kind: Kind, surface: bool, velocity: bool| {
-        let unwritten = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::empty(),
+        let beside = surface_formats(gpu).map(|format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: if kind == Kind::Opaque {
+                    wgpu::ColorWrites::ALL
+                } else {
+                    wgpu::ColorWrites::empty()
+                },
+            })
         });
-        let written = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        });
-        let beside = if kind == Kind::Opaque {
-            written
-        } else {
-            unwritten
-        };
         let blend = match kind {
             Kind::Prepass => None,
             Kind::Additive => Some(wgpu::BlendState {
@@ -4329,7 +5288,9 @@ fn layer_pipelines(
                     operation: wgpu::BlendOperation::Add,
                 },
             }),
-            Kind::Opaque | Kind::Blended => Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            Kind::Opaque | Kind::Blended | Kind::Faded => {
+                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)
+            }
         };
         let targets = [
             Some(wgpu::ColorTargetState {
@@ -4341,9 +5302,9 @@ fn layer_pipelines(
                     wgpu::ColorWrites::ALL
                 },
             }),
-            beside.clone(),
-            beside.clone(),
-            beside,
+            beside[0].clone(),
+            beside[1].clone(),
+            beside[2].clone(),
         ];
         let velocity_target = [Some(wgpu::ColorTargetState {
             format: VELOCITY_FORMAT,
@@ -4361,6 +5322,8 @@ fn layer_pipelines(
                 (Kind::Prepass, true) => "jstream-render-model-prepass-surface",
                 (Kind::Opaque, true) => "jstream-render-model-opaque-surface",
                 (Kind::Blended, true) => "jstream-render-model-blended-surface",
+                (Kind::Faded, false) => "jstream-render-model-faded",
+                (Kind::Faded, true) => "jstream-render-model-faded-surface",
             }),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -4385,16 +5348,16 @@ fn layer_pipelines(
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 // A front face winds clockwise on the y-down canvas, which is
-                // clockwise in clip space too. The shader discards back faces, since
-                // a mirrored placement swaps them.
+                // clockwise in clip space too. Which face is culled is the draw's
+                // choice ([`Cull::of`]), since a mirrored placement swaps them.
                 front_face: wgpu::FrontFace::Cw,
-                cull_mode: None,
+                cull_mode: cull.face(),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(kind == Kind::Prepass),
-                depth_compare: Some(if kind == Kind::Opaque {
+                depth_compare: Some(if matches!(kind, Kind::Opaque | Kind::Faded) {
                     wgpu::CompareFunction::Equal
                 } else {
                     wgpu::CompareFunction::Greater
@@ -4404,6 +5367,9 @@ fn layer_pipelines(
             }),
             multisample: wgpu::MultisampleState {
                 count: samples,
+                // A cutout edge's alpha becomes the samples it covers (ADR-0303 decision
+                // 2); an opaque fragment's alpha is 1, covering them all.
+                alpha_to_coverage_enabled: samples > 1 && kind == Kind::Prepass && !velocity,
                 ..Default::default()
             },
             fragment: Some(wgpu::FragmentState {
@@ -4415,7 +5381,14 @@ fn layer_pipelines(
                     Kind::Additive => "fs",
                     _ => "fs",
                 }),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: if matches!(kind, Kind::Prepass | Kind::Opaque | Kind::Faded) {
+                        &soft_cut
+                    } else {
+                        &[]
+                    },
+                    ..Default::default()
+                },
                 // The prepass draws in the colour pass, so it has its target, and
                 // writes none of it.
                 targets: if velocity {
@@ -4445,6 +5418,8 @@ fn layer_pipelines(
         additive: pipeline(Kind::Additive, false, false),
         additive_surface: pipeline(Kind::Additive, true, false),
         prepass_velocity: pipeline(Kind::Prepass, false, true),
+        faded: pipeline(Kind::Faded, false, false),
+        faded_surface: pipeline(Kind::Faded, true, false),
     }
 }
 
@@ -4481,10 +5456,12 @@ fn merge_pipeline(
         label: Some("jstream-render-model-surface-merge"),
         source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
     });
-    let plain = Some(wgpu::ColorTargetState {
-        format: LAYER_FORMAT,
-        blend: None,
-        write_mask: wgpu::ColorWrites::ALL,
+    let plain = surface_formats(gpu).map(|format| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })
     });
     let desc = wgpu::RenderPipelineDescriptor {
         label: Some("jstream-render-model-surface-merge"),
@@ -4508,7 +5485,7 @@ fn merge_pipeline(
             module: &shader,
             entry_point: Some("fs"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[plain.clone(), plain.clone(), plain],
+            targets: &plain,
         }),
         multiview_mask: None,
         cache: None,
@@ -4540,56 +5517,125 @@ pub(crate) enum SharePhase {
     Shade,
     /// Transparent primitives, depth tested and not written.
     Transparent,
+    /// The sky backdrop, where no opaque model covers a sample (#1989).
+    Sky,
+    /// A faded item drawn as one picture, a render pass each (ADR-0303 decision 3).
+    Faded,
 }
 
-/// One model drawn into a scene's shared colour and depth (ADR-0263), rather than into
-/// a layer of its own.
+/// What a shared scene pass draws into (ADR-0263): the scene's colour and depth, shared
+/// by its models rather than a layer each.
 #[derive(Clone, Copy)]
-pub(crate) struct Share<'a> {
-    /// The scene depth. Not cleared between models.
+pub(crate) struct SharedPass<'a> {
+    /// The layer the pass draws into, or resolves into when multisampled.
+    pub(crate) target: &'a Image,
+    /// The scene depth, cleared by the pass's first render pass.
     pub(crate) depth: &'a wgpu::TextureView,
+    /// Whether the pass clears its colour first rather than drawing over it.
     pub(crate) clear_color: bool,
+    /// Whether the pass's first render pass clears `depth`. A pass of transparent steps
+    /// drawn between cards (ADR-0303 decision 5) keeps the depth the opaque steps left.
     pub(crate) clear_depth: bool,
-    pub(crate) phase: SharePhase,
-    /// The item's opacity, multiplied in the shader.
-    pub(crate) opacity: f32,
-    /// `Additive` selects the additive pipeline; anything else is source-over.
-    pub(crate) blend: BlendMode,
-    /// Draw every primitive in the transparent phase, not only blended materials.
-    /// An item under full opacity, or whose blend is not `normal`, is transparent
-    /// even where its materials are opaque.
-    pub(crate) force_transparent: bool,
-    /// Primitive indices for this transparent draw, in far-to-near order. `None`
-    /// draws [`ModelRuntime`]'s own order.
-    pub(crate) prims: Option<&'a [usize]>,
     /// The scene's surface buffer, which the pass writes as it shades the opaque
     /// primitives (ADR-0170 decision 4, ADR-0263): cleared with the depth.
     pub(crate) surface: Option<[&'a wgpu::TextureView; 3]>,
-    /// Whether this model's surface goes into [`Self::surface`]: it reflects its
-    /// scene. One that doesn't writes no surface there, so the buffer holds none where
-    /// it is nearest.
-    pub(crate) writes_surface: bool,
-    /// The multisampled colour the pass draws into in place of the target, kept between
-    /// steps and resolved into the target after the last (ADR-0264), and its samples.
-    /// `None` draws into the target single-sampled.
+    /// The multisampled colour the pass draws into in place of the target, resolved
+    /// into the target after it (ADR-0264), and its samples. `None` draws into the
+    /// target single-sampled.
     pub(crate) multi: Option<(&'a wgpu::TextureView, u32)>,
-    /// The temporal pass this shared pass is drawn for (ADR-0266): its jitter, the
-    /// motion buffer the prepass writes, and what this model's motion is kept under.
-    pub(crate) temporal: Option<TemporalStep<'a>>,
+    /// The temporal pass this shared pass is drawn for (ADR-0266): the frame's jitter,
+    /// the motion buffer the prepass writes, and the target's own pass count.
+    pub(crate) temporal: Option<([f32; 2], &'a wgpu::TextureView, u64)>,
+    /// The sky backdrop's layers, bottom first, each the target's size: drawn by a
+    /// [`SharedStep::Sky`] where no opaque model covers a sample (#1989).
+    pub(crate) sky: &'a [wgpu::TextureView],
 }
 
-/// What a shared pass step drawn for a temporal pass needs (ADR-0266).
+/// A model of a shared scene pass, made ready once for all its steps
+/// ([`ModelRuntime::prepare_shared`]).
+pub(crate) struct SharedPrepared<'a> {
+    model: &'a Uploaded,
+    /// Its upload, which two items showing one model share.
+    identity: usize,
+    drives: &'a [MaterialDrive<'a>],
+    /// Its frame uniform's values.
+    frame: Vec<f32>,
+    frame_bind: wgpu::BindGroup,
+    live_binds: Option<Arc<LiveSet>>,
+    /// What it writes into its materials ([`written_materials`]).
+    written: u64,
+    /// Its transparent primitives draw with the additive pipeline.
+    additive: bool,
+    /// Its clip transform, which leaves out the primitives it can't show (#1986).
+    clip: [[f32; 4]; 4],
+    /// Drawn mirrored: its one-sided materials cull front faces ([`Cull::of`]).
+    mirrored: bool,
+    /// Its transparent primitives with how far in front of the camera their centres
+    /// are, along its axis: every primitive when the whole item is transparent, unless
+    /// it is `faded`.
+    pub(crate) transparent: Vec<(f64, usize)>,
+    /// For an item faded as one picture ([`SharedStep::Faded`]), how far in front of
+    /// the camera its centre is, which its step sorts by among the transparent ones.
+    pub(crate) faded: Option<f64>,
+}
+
+/// One step of a shared scene pass: a model, by its place in the pass's prepared
+/// models, and which part of it is drawn.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SharedStep<'a> {
+    /// Its opaque primitives' depth.
+    Prepass(usize),
+    /// Its opaque primitives' shading.
+    Shade(usize),
+    /// These of its primitives, far to near, blended.
+    Transparent(usize, &'a [usize]),
+    /// A faded item as one picture (ADR-0303 decision 3), in a render pass of its own
+    /// over a copy of the scene depth: its opaque primitives' depth, their shading
+    /// where that is nearest, faded, then these of its blended primitives, far to near.
+    Faded(usize, &'a [usize]),
+    /// The pass's sky backdrop ([`SharedPass::sky`]), after every opaque model and
+    /// before any transparent one.
+    Sky,
+}
+
+impl SharedStep<'_> {
+    fn model(&self) -> Option<usize> {
+        match *self {
+            Self::Prepass(model)
+            | Self::Shade(model)
+            | Self::Transparent(model, _)
+            | Self::Faded(model, _) => Some(model),
+            Self::Sky => None,
+        }
+    }
+
+    fn phase(&self) -> SharePhase {
+        match self {
+            Self::Prepass(_) => SharePhase::Prepass,
+            Self::Shade(_) => SharePhase::Shade,
+            Self::Transparent(..) => SharePhase::Transparent,
+            Self::Faded(..) => SharePhase::Faded,
+            Self::Sky => SharePhase::Sky,
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The render passes shared scene passes have recorded on this thread.
+    pub(crate) static SHARED_RENDER_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// What a shared pass's model drawn for a temporal pass needs (ADR-0266).
 #[derive(Clone, Copy)]
-pub(crate) struct TemporalStep<'a> {
+struct TemporalStep {
     /// The offset of this frame's samples, in pixels.
-    pub(crate) jitter: [f32; 2],
-    /// The motion buffer (`Rg16Float`, the target's size), written by the prepass.
-    pub(crate) velocity: &'a wgpu::TextureView,
+    jitter: [f32; 2],
     /// Which model of which pass this is, from frame to frame.
-    pub(crate) key: u64,
+    key: u64,
     /// The target's own pass count: a model's transform moves to "before" when it
     /// changes, and is motion only from the pass just before.
-    pub(crate) tick: u64,
+    tick: u64,
 }
 
 /// A target's temporal pass counts (ADR-0266): its own, the runtime's at its last
@@ -4668,22 +5714,67 @@ impl SharedMulti {
     }
 }
 
+/// One model of [`crate::Compositor::draw_models_depth`]: its draw, and whether only its
+/// blended primitives add depth (a model the shared pass wrote into the scene depth,
+/// ADR-0263 decision 5).
+#[derive(Clone, Copy, Debug)]
+pub struct ModelDepth<'a> {
+    /// The model, placed and posed, seen through the depth's camera.
+    pub draw: ModelDraw<'a>,
+    /// Only the blended primitives, as [`crate::Compositor::draw_model_blended_depth`].
+    pub blended_only: bool,
+    /// Drawn into a light's shadow map: a blended fragment is kept where its alpha is
+    /// above a fixed per-texel noise rather than at half alpha or more, so the map's
+    /// filtered lookup shades about that fraction of a receiver (ADR-0303 decision 4).
+    pub hashed: bool,
+}
+
 /// Which of a model's primitives [`ModelRuntime::draw_depth`] draws.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum DepthOf {
-    /// Every primitive.
-    All,
-    /// Only those of a blended material.
-    Blended,
+pub(crate) struct DepthOf {
+    /// Only the primitives of a blended material, else every one.
+    pub(crate) blended_only: bool,
+    /// A blended fragment is kept by a hash of its alpha, so a shadow map's filter
+    /// averages it into a partial shadow, rather than kept at half alpha or more
+    /// (ADR-0303 decision 4).
+    pub(crate) hashed: bool,
+}
+
+impl DepthOf {
+    /// Every primitive, a blended one at half alpha or more.
+    pub(crate) const ALL: Self = Self {
+        blended_only: false,
+        hashed: false,
+    };
+    /// Only the blended primitives, at half alpha or more.
+    pub(crate) const BLENDED: Self = Self {
+        blended_only: true,
+        hashed: false,
+    };
 }
 
 /// What [`ModelRuntime::draw_as`] draws, and the shared-pass step when this draw is one.
 pub(crate) struct DrawMode<'a> {
     pub(crate) how: DrawAs<'a>,
-    pub(crate) share: Option<Share<'a>>,
     /// The view depth of the other models of its scene this model's own layer goes
     /// behind (ADR-0291), of the layer's size and part of the canvas.
     pub(crate) behind: Option<&'a Image>,
+}
+
+/// What [`ModelRuntime::setup`] works out for a draw.
+struct Setup<'p> {
+    camera: Option<jstream_protocol::CameraView>,
+    solid: Solid,
+    clip: [[f32; 4]; 4],
+    /// Drawn mirrored: a one-sided material's back faces wind as front ones
+    /// ([`Cull::of`]).
+    mirrored: bool,
+    /// The frame textures it reads: shadow maps, sky and probe.
+    maps: [Option<&'p Image>; FRAME_TEXTURES],
+    /// The mip chains read in place of `maps`' panoramas.
+    chains: [Option<&'p (wgpu::Texture, wgpu::TextureView)>; FRAME_TEXTURES],
+    /// The frame uniform's values.
+    frame: Vec<f32>,
 }
 
 /// What [`ModelRuntime::draw_as`] draws.
@@ -4704,20 +5795,26 @@ pub(crate) enum DrawAs<'a> {
 /// The views of a surface buffer's three `targets`: layers `owner`'s compositor made, all
 /// one size.
 fn surface_views<'t>(
+    gpu: &Gpu,
     owner: &Owner,
     targets: [&'t Image; 3],
 ) -> Result<[&'t wgpu::TextureView; 3], RenderError> {
     let size = (targets[0].width(), targets[0].height());
-    let view = |target: &'t Image| {
+    let formats = surface_formats(gpu);
+    // Each in its own layer's format (#1990), which the pipelines that write them name.
+    let view = |n: usize| {
+        let target = targets[n];
         target
             .target()
             .filter(|_| target.owner().is(owner) && (target.width(), target.height()) == size)
+            .filter(|_| target.texture().format() == formats[n])
             .ok_or_else(|| RenderError::Invalid {
                 what: "layer",
-                detail: "a surface target is not a layer this compositor made, of one size".into(),
+                detail: "a surface target is not a surface layer this compositor made, of one size"
+                    .into(),
             })
     };
-    Ok([view(targets[0])?, view(targets[1])?, view(targets[2])?])
+    Ok([view(0)?, view(1)?, view(2)?])
 }
 
 fn placement(err: jstream_protocol::GeometryError) -> RenderError {
@@ -4833,11 +5930,11 @@ impl SceneLighting {
 }
 
 /// The frame bind group over `frame`, the two shadow maps' views, the environment
-/// picture's, `sampler` and the reflection probe's picture's.
+/// picture's, `sampler`, the reflection probe's picture's and `shadow_sampler`.
 fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    (frame, sampler): (&wgpu::Buffer, &wgpu::Sampler),
+    (frame, sampler, shadow_sampler): (&wgpu::Buffer, &wgpu::Sampler, &wgpu::Sampler),
     textures: [&wgpu::TextureView; FRAME_TEXTURES],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -4871,6 +5968,10 @@ fn frame_bind_group(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: wgpu::BindingResource::TextureView(textures[3]),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::Sampler(shadow_sampler),
             },
         ],
     })
@@ -4926,7 +6027,7 @@ pub(crate) fn shadow_view(
 /// linear light times its intensity, its turn, how its picture stores alpha (-1 for
 /// none), whether the scene has an ambient light, and the camera's axes, which take the
 /// viewing frame back to the scene's space.
-fn environment_values(
+pub(crate) fn environment_values(
     environment: &Environment<'_>,
     image: Option<&Image>,
     lighting: &SceneLighting,
@@ -5029,7 +6130,7 @@ fn frame_bytes(
     lighting: Lighting,
     lights: Option<&SceneLighting>,
     (shadows, environment, cut, probe): FrameTail<'_>,
-    (opacity, no_surface): (f32, bool),
+    (opacity, no_surface, hashed): (f32, bool, bool),
 ) -> Vec<f32> {
     let mut values = Vec::with_capacity((FRAME_BYTES / 4) as usize);
     values.extend(clip.iter().flatten());
@@ -5077,8 +6178,14 @@ fn frame_bytes(
     values.extend(probe.copied().unwrap_or([0.0; 20]));
     // The item's opacity. Existing draws pass 1, so a layer is unchanged; a shared
     // scene pass passes the item's own. Then whether its surface is left out of the
-    // shared pass's surface buffer.
-    values.extend([opacity, if no_surface { 1.0 } else { 0.0 }, 0.0, 0.0]);
+    // shared pass's surface buffer, and whether a depth draw keeps a blended fragment by
+    // a hash of its alpha rather than at half (a shadow map's, ADR-0303 decision 4).
+    values.extend([
+        opacity,
+        if no_surface { 1.0 } else { 0.0 },
+        if hashed { 1.0 } else { 0.0 },
+        0.0,
+    ]);
     // No motion: the clip transform now and before (ADR-0266).
     values.resize(((FRAME_BYTES - MOTION_BYTES) / 4) as usize, 0.0);
     values.extend(clip.iter().flatten());
@@ -5354,6 +6461,7 @@ fn refused_in_test(width: u32, height: u32) -> Option<String> {
 mod depth_resolve;
 pub(crate) mod focus;
 mod msaa;
+mod sky_fill;
 mod smooth;
 pub use smooth::PostAntialiasing;
 

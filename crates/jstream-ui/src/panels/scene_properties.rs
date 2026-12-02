@@ -28,8 +28,8 @@ use crate::panels::number::{NumberField, into_draft};
 use crate::store::{Collection, Studio, apply};
 use jstream_control::protocol::{
     Action, CameraMotionModifier, Chord, Edit, FilterId, FilterOwner, Finite32, ItemId,
-    MAX_BLUR_PX, SceneCamera, SceneId, SceneRole, SourceKind, TransitionPresetId,
-    check_camera_motion, lens_blur, parse_rgba,
+    MAX_BLUR_PX, PixelSize, SCENE_RESOLUTION_SIDES, SceneCamera, SceneId, SceneRole, SourceKind,
+    TransitionPresetId, check_camera_motion, lens_blur, parse_rgba,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -93,6 +93,13 @@ pub struct SceneDraft {
     /// Whether its surfaces reflect each other through its reflection probes (ADR-0170
     /// decision 2); a keyframe scene's is its parent's.
     pub reflections: bool,
+    /// The width and height it is drawn with where it is nested, as typed (ADR-0298):
+    /// both blank for none, which draws it with the pixels it is shown at. A keyframe
+    /// scene's is its parent's.
+    pub resolution: [String; 2],
+    /// Its own width and height in canvas pixels, as typed (ADR-0306): both blank for
+    /// none, the whole canvas. A keyframe scene's is its parent's.
+    pub size: [String; 2],
     /// The group item its camera rides with (ADR-0164 §5); a keyframe scene's is its
     /// parent's.
     pub camera_anchor: Option<ItemId>,
@@ -115,6 +122,8 @@ impl SceneDraft {
             camera_motion: scene.camera_motion.clone(),
             share_space: scene.options.share_space,
             reflections: scene.options.reflections,
+            resolution: typed_sides(scene.options.resolution),
+            size: typed_sides(scene.options.size),
             camera_anchor: scene.camera_anchor.clone(),
         })
     }
@@ -208,18 +217,24 @@ pub fn scene_edits(
     if background.is_some_and(|b| parse_rgba(b).is_none()) {
         return Err("The background color must be #rrggbb or #rrggbbaa.".into());
     }
+    let resolution = typed_resolution(&draft.resolution, "resolution")?;
+    let size = typed_resolution(&draft.size, "size")?;
     if (
         draft.include_audio,
         background,
         draft.keep_warm,
         draft.share_space,
         draft.reflections,
+        resolution,
+        size,
     ) != (
         before.include_audio,
         before.background.as_deref(),
         before.keep_warm,
         before.share_space,
         before.reflections,
+        typed_resolution(&before.resolution, "resolution").unwrap_or(None),
+        typed_resolution(&before.size, "size").unwrap_or(None),
     ) {
         let mut options = collection
             .scene(scene_id)
@@ -230,6 +245,8 @@ pub fn scene_edits(
         options.keep_warm = draft.keep_warm;
         options.share_space = draft.share_space;
         options.reflections = draft.reflections;
+        options.resolution = resolution;
+        options.size = size;
         edits.push(Edit::SceneSetOptions {
             scene_id: scene_id.clone(),
             options,
@@ -1020,6 +1037,76 @@ fn SceneBody(
                                 </div>
                             </div>
                         </Show>
+                        <Show when=move || !keyframe>
+                            <div class="prop-row">
+                                <span class="prop-label">"Size"</span>
+                                <div class="prop-control">
+                                    <input
+                                        type="number"
+                                        class="num"
+                                        min="16"
+                                        max="4096"
+                                        aria-label="Size width"
+                                        placeholder="Canvas"
+                                        prop:value=move || draft.with(|d| d.size[0].clone())
+                                        on:change=move |event| {
+                                            let typed = event_target_value(&event);
+                                            draft.update(|d| d.size[0] = typed.trim().to_owned());
+                                        }
+                                    />
+                                    <span>"×"</span>
+                                    <input
+                                        type="number"
+                                        class="num"
+                                        min="16"
+                                        max="4096"
+                                        aria-label="Size height"
+                                        placeholder="Canvas"
+                                        prop:value=move || draft.with(|d| d.size[1].clone())
+                                        on:change=move |event| {
+                                            let typed = event_target_value(&event);
+                                            draft.update(|d| d.size[1] = typed.trim().to_owned());
+                                        }
+                                    />
+                                    <Info text="Its own size, for example 1024 × 1024 for a square screen on a model. Where it's shown inside another scene, on a model's surface or by a filter, it's the box of this size in the middle of the canvas, outlined on the canvas while you edit it; what's outside the box isn't shown there. Blank uses the whole canvas. On program, in a projector and in a 3D scene it still shows the whole canvas." />
+                                </div>
+                            </div>
+                        </Show>
+                        <Show when=move || !keyframe>
+                            <div class="prop-row">
+                                <span class="prop-label">"Resolution"</span>
+                                <div class="prop-control">
+                                    <input
+                                        type="number"
+                                        class="num"
+                                        min="16"
+                                        max="4096"
+                                        aria-label="Resolution width"
+                                        placeholder="Auto"
+                                        prop:value=move || draft.with(|d| d.resolution[0].clone())
+                                        on:change=move |event| {
+                                            let typed = event_target_value(&event);
+                                            draft.update(|d| d.resolution[0] = typed.trim().to_owned());
+                                        }
+                                    />
+                                    <span>"×"</span>
+                                    <input
+                                        type="number"
+                                        class="num"
+                                        min="16"
+                                        max="4096"
+                                        aria-label="Resolution height"
+                                        placeholder="Auto"
+                                        prop:value=move || draft.with(|d| d.resolution[1].clone())
+                                        on:change=move |event| {
+                                            let typed = event_target_value(&event);
+                                            draft.update(|d| d.resolution[1] = typed.trim().to_owned());
+                                        }
+                                    />
+                                    <Info text="The pixels it's drawn with where it's shown inside another scene, on a model's surface or by a filter, for example 512 × 512 for a small screen on a model. It's still laid out and placed at the canvas's size, and its filters work in these pixels. Blank draws it as sharp as it's shown, up to the canvas. A 3D scene, and the scene on program, always use the canvas's pixels." />
+                                </div>
+                            </div>
+                        </Show>
                         <Show when=move || is_group>
                             <div class="prop-row">
                                 <span class="prop-label check"></span>
@@ -1204,6 +1291,43 @@ impl CameraField {
             CameraField::Focus => camera.focus_px = Some(value),
             CameraField::Blur => camera.blur_px = value,
         }
+    }
+}
+
+/// The two fields the dialog shows for a resolution or size: blank for none.
+fn typed_sides(size: Option<PixelSize>) -> [String; 2] {
+    size.map_or_else(Default::default, |size| {
+        [size.width.to_string(), size.height.to_string()]
+    })
+}
+
+/// The resolution or size typed into the dialog's two fields (ADR-0298, ADR-0306),
+/// named `what` in its error: `None` when both are blank, else both whole numbers from
+/// 16 to 4096.
+///
+/// # Errors
+/// A sentence for the dialog when only one is typed or either is out of range.
+fn typed_resolution(
+    [width, height]: &[String; 2],
+    what: &str,
+) -> Result<Option<PixelSize>, String> {
+    let (width, height) = (width.trim(), height.trim());
+    if width.is_empty() && height.is_empty() {
+        return Ok(None);
+    }
+    let side = |typed: &str| {
+        typed
+            .parse::<u32>()
+            .ok()
+            .filter(|side| SCENE_RESOLUTION_SIDES.contains(side))
+    };
+    match (side(width), side(height)) {
+        (Some(width), Some(height)) => Ok(Some(PixelSize { width, height })),
+        _ => Err(format!(
+            "The {what} needs a width and a height, each from {} to {} pixels, or neither.",
+            SCENE_RESOLUTION_SIDES.start(),
+            SCENE_RESOLUTION_SIDES.end()
+        )),
     }
 }
 
@@ -1393,6 +1517,8 @@ mod tests {
                     keep_warm: true,
                     share_space: false,
                     reflections: false,
+                    resolution: None,
+                    size: None,
                 },
             }])
         );
@@ -1431,6 +1557,98 @@ mod tests {
                 },
             }])
         );
+    }
+
+    /// ADR-0298: a typed resolution sends the scene's options, blank fields clear it, and
+    /// one field alone or a side out of range is refused.
+    #[test]
+    fn a_resolution_sends_the_scene_s_options() {
+        let scene: SceneInfo = serde_json::from_value(serde_json::json!({
+            "scene_id": "a",
+            "name": "A",
+            "items": [],
+            "resolution": {"width": 1280, "height": 720},
+        }))
+        .expect("a scene");
+        let c = Collection {
+            scenes: vec![scene],
+            ..Collection::default()
+        };
+        let a = SceneId::new("a");
+        let before = SceneDraft::of(&c, &a).expect("the scene");
+        assert_eq!(before.resolution, ["1280".to_owned(), "720".to_owned()]);
+        let typed = |width: &str, height: &str| SceneDraft {
+            resolution: [width.to_owned(), height.to_owned()],
+            ..before.clone()
+        };
+        let sent = |resolution| {
+            Ok(vec![Edit::SceneSetOptions {
+                scene_id: a.clone(),
+                options: SceneOptions {
+                    resolution,
+                    ..SceneOptions::default()
+                },
+            }])
+        };
+        assert_eq!(
+            scene_edits(&c, &a, &before, &typed(" 512", "256 ")),
+            sent(Some(PixelSize {
+                width: 512,
+                height: 256
+            }))
+        );
+        assert_eq!(scene_edits(&c, &a, &before, &typed("", "")), sent(None));
+        assert_eq!(
+            scene_edits(&c, &a, &before, &typed("1280", "720")),
+            Ok(vec![])
+        );
+        for (width, height) in [("512", ""), ("8", "512"), ("512", "5000"), ("wide", "512")] {
+            assert!(
+                scene_edits(&c, &a, &before, &typed(width, height)).is_err(),
+                "{width} x {height}"
+            );
+        }
+    }
+
+    /// ADR-0306: a typed size sends the scene's options beside its resolution, blank
+    /// fields clear it, and one field alone is refused.
+    #[test]
+    fn a_size_sends_the_scene_s_options() {
+        let scene: SceneInfo = serde_json::from_value(serde_json::json!({
+            "scene_id": "a",
+            "name": "A",
+            "items": [],
+        }))
+        .expect("a scene");
+        let c = Collection {
+            scenes: vec![scene],
+            ..Collection::default()
+        };
+        let a = SceneId::new("a");
+        let before = SceneDraft::of(&c, &a).expect("the scene");
+        assert_eq!(before.size, [String::new(), String::new()]);
+        let square = SceneDraft {
+            size: ["1024".to_owned(), "1024".to_owned()],
+            ..before.clone()
+        };
+        assert_eq!(
+            scene_edits(&c, &a, &before, &square),
+            Ok(vec![Edit::SceneSetOptions {
+                scene_id: a.clone(),
+                options: SceneOptions {
+                    size: Some(PixelSize {
+                        width: 1024,
+                        height: 1024
+                    }),
+                    ..SceneOptions::default()
+                },
+            }])
+        );
+        let half = SceneDraft {
+            size: ["1024".to_owned(), String::new()],
+            ..before.clone()
+        };
+        assert!(scene_edits(&c, &a, &before, &half).is_err());
     }
 
     /// ADR-0164: a group's "Share the 3D space" switch sends `scene.set_options`, and
@@ -1547,6 +1765,8 @@ mod tests {
                     keep_warm: false,
                     share_space: false,
                     reflections: false,
+                    resolution: None,
+                    size: None,
                 },
             }])
         );
@@ -1584,6 +1804,8 @@ mod tests {
                     keep_warm: false,
                     share_space: false,
                     reflections: false,
+                    resolution: None,
+                    size: None,
                 },
             }])
         );
@@ -1597,6 +1819,8 @@ mod tests {
                     keep_warm: false,
                     share_space: false,
                     reflections: false,
+                    resolution: None,
+                    size: None,
                 },
             }])
         );

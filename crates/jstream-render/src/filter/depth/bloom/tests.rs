@@ -117,7 +117,15 @@ fn apply_at(
 ) -> Snapshot {
     let output = opened
         .compositor
-        .apply_filter(bloom, input, FilterClock { seconds, beat: 0.0 })
+        .apply_filter(
+            bloom,
+            input,
+            FilterClock {
+                seconds,
+                beat: 0.0,
+                ..FilterClock::default()
+            },
+        )
         .expect("apply_filter");
     read(opened, &output)
 }

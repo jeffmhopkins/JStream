@@ -65,9 +65,16 @@ fn next(frames: &mut BinaryStream, within: Duration) -> Next {
 }
 
 pub(super) fn frame(frames: &mut BinaryStream) -> BinaryFrame {
-    match next(frames, WAIT) {
+    frame_within(frames, WAIT)
+}
+
+/// The next frame `frames` yields within `within`: a GPU test's first picture waits for
+/// its stage to open on the adapter (WARP is slow to make pipelines), longer than
+/// [`WAIT`].
+pub(super) fn frame_within(frames: &mut BinaryStream, within: Duration) -> BinaryFrame {
+    match next(frames, within) {
         Next::Frame(frame) => frame,
-        other => panic!("expected a frame, got {other:?}"),
+        other => panic!("expected a frame within {within:?}, got {other:?}"),
     }
 }
 
@@ -506,7 +513,7 @@ fn recording_captures(
     let draw: OpenPreviewDraw = Arc::new(move || {
         let seen = seen_tx.clone();
         let draw: PreviewDraw = Box::new(
-            move |shot: &Shot, _: &LiveParams, captures: &dyn Captures, size, _, out, _| {
+            move |_, shot: &Shot, _: &LiveParams, captures: &dyn Captures, size, _, out, _| {
                 let drawn: Vec<CaptureSpec> = shot
                     .captures()
                     .iter()
@@ -1682,7 +1689,7 @@ fn an_editors_view_is_drawn_by_the_preview_thread() {
     let draw: OpenPreviewDraw = Arc::new(move || {
         let seen = seen_tx.clone();
         let draw: PreviewDraw = Box::new(
-            move |_: &Shot, live: &LiveParams, _: &dyn Captures, size, _, out, _| {
+            move |_, _: &Shot, live: &LiveParams, _: &dyn Captures, size, _, out, _| {
                 let _ = seen.send(live.view().cloned());
                 out.clear();
                 out.resize(size.width() as usize * size.height() as usize * 4, 0);

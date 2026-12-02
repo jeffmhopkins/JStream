@@ -13,7 +13,9 @@ use crate::gpu::{Faults, Gpu, OpenOptions};
 use crate::image::{self, Alpha, Image, Maker, Owner};
 use crate::ingest::Ingest;
 use crate::mips::{MAX_SKIP, MipFormat, MipPipelines, Mips, Region};
-use crate::model::{CardDraw, DepthOf, GpuModel, ModelDraw, ModelRuntime, Panoramas, SharedModel};
+use crate::model::{
+    CardDraw, DepthOf, GpuModel, ModelDepth, ModelDraw, ModelRuntime, Panoramas, SharedModel,
+};
 use crate::panorama_blur::{BlurPipeline, Blurred};
 use crate::place::{self, MAX_VERTICES, Shape};
 use crate::scene::{Output, Placement, Scene, Snapshot};
@@ -353,6 +355,8 @@ pub struct Compositor {
     model_behind: Option<(Image, u64)>,
     /// The sky backdrop's pipeline (ADR-0167), built the first time one draws.
     sky: Option<crate::sky::SkyRuntime>,
+    /// The ground's pipeline (ADR-0308), built the first time one draws.
+    ground: Option<crate::ground::GroundRuntime>,
     /// The reflection probes' resampling pipeline (ADR-0170 decision 3), built the first
     /// time a probe resamples.
     probe: Option<crate::probe::ProbeRuntime>,
@@ -958,6 +962,15 @@ impl Compositor {
         self.models.held_msaa()
     }
 
+    /// Sets the part of its target, `[x0, y0, x1, y1]` in texels, each shared scene pass
+    /// ([`Self::draw_shared_models`] and the calls like it) draws its models into from
+    /// now on, cut to the target; `None`, the default, draws all of it. The rest is left
+    /// cleared, so only a pass whose reader looks at nothing outside the part should be
+    /// cut (a floor's mirror, ADR-0310). Returns the one it replaces, to set back after.
+    pub fn set_model_clip(&mut self, clip: Option<[u32; 4]>) -> Option<[u32; 4]> {
+        self.models.set_clip(clip)
+    }
+
     /// The samples set by [`Self::set_model_antialiasing`], as the device draws them.
     pub fn model_antialiasing(&self) -> u32 {
         self.models.samples()
@@ -1055,6 +1068,44 @@ impl Compositor {
     pub fn layer(&self, width: u32, height: u32) -> Result<Image, RenderError> {
         let errors = self.errors();
         errors.close(image::layer(&self.maker(), width, height))
+    }
+
+    /// A new layer `n` (0 to 2) of a scene's or a model's surface buffer (ADR-0170
+    /// decision 4) of `width` by `height`, in that layer's own format (#1990): what
+    /// [`Self::draw_model_surface`], [`Self::clear_surface`] and the shared pass
+    /// take as `targets`. A colour [`Self::layer`] in its place is refused.
+    ///
+    /// # Errors
+    /// As for [`Self::layer`], and for an `n` past 2.
+    pub fn surface_layer(&self, width: u32, height: u32, n: usize) -> Result<Image, RenderError> {
+        let errors = self.errors();
+        errors.close(image::surface_layer(&self.maker(), width, height, n))
+    }
+
+    /// A new packed layer of `width` by `height` (ADR-0311): three small floats a texel
+    /// and no alpha, half a [`Self::layer`]'s memory, where the device can draw one, else
+    /// a [`Self::layer`]. Only a picture opaque everywhere goes in one: [`Self::draw_sky`]
+    /// draws a fully opaque sky into it, and refuses any other.
+    ///
+    /// # Errors
+    /// As for [`Self::layer`].
+    pub fn packed_layer(&self, width: u32, height: u32) -> Result<Image, RenderError> {
+        let errors = self.errors();
+        errors.close(image::packed_layer(&self.maker(), width, height))
+    }
+
+    /// The format [`Self::packed_layer`] makes on this device.
+    pub(crate) fn packed_layer_format(&self) -> wgpu::TextureFormat {
+        if image::packs_layers(&self.gpu) {
+            image::PACKED_LAYER_FORMAT
+        } else {
+            image::LAYER_FORMAT
+        }
+    }
+
+    /// The formats of a surface buffer's three layers on this device (ADR-0311).
+    pub(crate) fn surface_formats(&self) -> [wgpu::TextureFormat; 3] {
+        image::surface_formats(&self.gpu)
     }
 
     /// A new depth layer of `width` by `height`: an [`Image`] of one channel
@@ -1290,7 +1341,7 @@ impl Compositor {
         let errors = self.errors();
         errors.close(
             self.models
-                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::All),
+                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::ALL),
         )
     }
 
@@ -1311,7 +1362,36 @@ impl Compositor {
         let errors = self.errors();
         errors.close(
             self.models
-                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::Blended),
+                .draw_depth(&self.gpu, &self.owner, draw, target, DepthOf::BLENDED),
+        )
+    }
+
+    /// [`Self::draw_model_depth`] and [`Self::draw_model_blended_depth`] of many models
+    /// into one `target`, drawn together: one render pass and one submit for all of
+    /// them, not one a model (#1983). Each [`ModelDepth`] says whether only its blended
+    /// primitives are drawn. A shadow map and a view depth draw their models this way.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_model_depth`]; the models before the one that fails are drawn.
+    pub fn draw_models_depth(
+        &mut self,
+        models: &[ModelDepth<'_>],
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let errors = self.errors();
+        let draws: Vec<_> = models
+            .iter()
+            .map(|m| {
+                let of = DepthOf {
+                    blended_only: m.blended_only,
+                    hashed: m.hashed,
+                };
+                (&m.draw, of)
+            })
+            .collect();
+        errors.close(
+            self.models
+                .draw_depths(&self.gpu, &self.owner, &draws, target),
         )
     }
 
@@ -1664,7 +1744,7 @@ impl Compositor {
                 self.models.clear_surface(&self.gpu, &self.owner, targets)?;
             }
         } else {
-            self.paint_shared_models(&colour, models, false, surface)?;
+            self.paint_shared_models(&colour, models, false, (surface, &[]), None)?;
         }
         // Their view depth, as a scene's is drawn: cleared, the scene depth folded in,
         // then what that depth doesn't hold.
@@ -1680,28 +1760,24 @@ impl Compositor {
         };
         self.draw_view_depth(&empty, &depth)?;
         self.blend_scene_depth(&depth)?;
-        for model in models {
-            let in_scene_depth = model.opacity >= 1.0 && model.blend == BlendMode::Normal;
-            if in_scene_depth {
-                if model.draw.model.has_blended() {
-                    self.models.draw_depth(
-                        &self.gpu,
-                        &self.owner,
-                        &model.draw,
-                        &depth,
-                        DepthOf::Blended,
-                    )?;
+        // What it doesn't, all in one pass (#1983).
+        let more: Vec<_> = models
+            .iter()
+            .filter_map(|model| {
+                let in_scene_depth = model.opacity >= 1.0 && model.blend == BlendMode::Normal;
+                if in_scene_depth {
+                    model
+                        .draw
+                        .model
+                        .has_blended()
+                        .then_some((&model.draw, DepthOf::BLENDED))
+                } else {
+                    (model.opacity >= 0.5).then_some((&model.draw, DepthOf::ALL))
                 }
-            } else if model.opacity >= 0.5 {
-                self.models.draw_depth(
-                    &self.gpu,
-                    &self.owner,
-                    &model.draw,
-                    &depth,
-                    DepthOf::All,
-                )?;
-            }
-        }
+            })
+            .collect();
+        self.models
+            .draw_depths(&self.gpu, &self.owner, &more, &depth)?;
         let slot = self
             .model_focus
             .filter
@@ -1757,7 +1833,124 @@ impl Compositor {
                 None => Ok(()),
             };
         }
-        let drawn = self.paint_shared_models(target, models, keep_color, surface);
+        let drawn = self.paint_shared_models(target, models, keep_color, (surface, &[]), None);
+        errors.close(drawn)
+    }
+
+    /// [`Self::draw_shared_models_over`] onto its scene's sky backdrop, `sky`'s layers,
+    /// bottom first, each `target`'s size, which `target` doesn't hold yet (#1989): the
+    /// pass draws them itself, after its opaque models' depth and before its transparent
+    /// primitives, wherever no opaque model covers a sample. Neither is composited
+    /// into `target`, nor copied into a multisampled pass's samples, first. With
+    /// `surface`, as [`Self::draw_shared_models_over_with_surface`]. A pass drawn for a
+    /// temporal anti-aliasing pass (ADR-0266), which runs over its sky, places the sky
+    /// in `target` first and draws over it, as before.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_shared_models_over_with_surface`], and when a `sky` layer
+    /// isn't a layer this compositor made of `target`'s size.
+    pub fn draw_shared_models_under_sky(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        surface: Option<[&Image; 3]>,
+        sky: &[&Image],
+    ) -> Result<(), RenderError> {
+        self.shared_under_sky(target, models, (surface, sky), None)
+    }
+
+    /// The shared pass of a 3D scene and the cards after it, `cards`, which
+    /// [`Self::render_over`] would composite over it: [`Self::draw_shared_models_under_sky`]
+    /// with a `sky`, else [`Self::draw_shared_models_over`] (or
+    /// [`Self::draw_shared_models_over_with_surface`] with a `surface`), then the cards.
+    /// The cards of `cards`' first run seen through a camera that sorts are drawn
+    /// between the pass's transparent primitives and faded items, by how far in front
+    /// of the camera each is, so a card behind glass is under it and one in front of it
+    /// is over it ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+    /// decision 5). Those transparent steps are then drawn after the pass is resolved, at
+    /// one sample, testing the resolved scene depth as the cards do. A pass drawn for a
+    /// temporal pass, or with no card or no transparent step to sort, draws as before and
+    /// composites the cards after it.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_shared_models_under_sky`] and [`Self::render_over`].
+    pub fn draw_shared_models_with_cards(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        (surface, sky): (Option<[&Image; 3]>, &[&Image]),
+        cards: &Scene<'_>,
+    ) -> Result<(), RenderError> {
+        if !sky.is_empty() {
+            return self.shared_under_sky(target, models, (surface, sky), Some(cards));
+        }
+        if models.is_empty() {
+            self.paint_shared(target, models, true, surface)?;
+            return self.render_over(cards, target);
+        }
+        let errors = self.errors();
+        let drawn = self.paint_shared_models(target, models, true, (surface, &[]), Some(cards));
+        errors.close(drawn)
+    }
+
+    /// [`Self::draw_shared_models_under_sky`], then `cards` as
+    /// [`Self::draw_shared_models_with_cards`] draws them.
+    fn shared_under_sky(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        (surface, sky): (Option<[&Image; 3]>, &[&Image]),
+        cards: Option<&Scene<'_>>,
+    ) -> Result<(), RenderError> {
+        if sky.iter().any(|layer| {
+            !layer.owner().is(&self.owner)
+                || (layer.width(), layer.height()) != (target.width(), target.height())
+        }) {
+            return Err(RenderError::Invalid {
+                what: "layer",
+                detail: "a sky layer is not a layer this compositor made of the target's size"
+                    .into(),
+            });
+        }
+        if models.is_empty() || self.models.post_antialiasing().is_temporal() {
+            let items: Vec<crate::Item<'_>> = sky
+                .iter()
+                .map(|layer| crate::Item {
+                    image: layer,
+                    placement: Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                    crop: crate::Crop::NONE,
+                    opacity: 1.0,
+                    blend: BlendMode::Normal,
+                    visible: true,
+                    camera: None,
+                    depth_run: 0,
+                    depth: None,
+                    occludes: false,
+                })
+                .collect();
+            let canvas =
+                jstream_media::FrameSize::new(target.width(), target.height()).map_err(|_| {
+                    RenderError::Invalid {
+                        what: "layer",
+                        detail: "an empty target".into(),
+                    }
+                })?;
+            self.render_into(
+                &Scene {
+                    canvas,
+                    background: crate::Color::TRANSPARENT,
+                    items: &items,
+                },
+                target,
+            )?;
+            self.paint_shared(target, models, true, surface)?;
+            return match cards {
+                Some(cards) => self.render_over(cards, target),
+                None => Ok(()),
+            };
+        }
+        let errors = self.errors();
+        let drawn = self.paint_shared_models(target, models, false, (surface, sky), cards);
         errors.close(drawn)
     }
 
@@ -1767,8 +1960,13 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
         keep_color: bool,
-        surface: Option<[&Image; 3]>,
+        (surface, sky): (Option<[&Image; 3]>, &[&Image]),
+        cards: Option<&Scene<'_>>,
     ) -> Result<(), RenderError> {
+        let sky_views: Vec<wgpu::TextureView> = sky
+            .iter()
+            .filter_map(|layer| layer.target().cloned())
+            .collect();
         let surface_views = match surface {
             Some(layers) => {
                 let views =
@@ -1853,47 +2051,25 @@ impl Compositor {
             .iter()
             .filter(|model| !crate::model::off_target(&model.draw, target))
             .collect();
-        let mut color_cleared = false;
-        let mut depth_cleared = false;
-        let step = |this: &mut Self,
-                    model: &SharedModel<'_>,
-                    phase: crate::model::SharePhase,
-                    prims: Option<&[usize]>,
-                    clear_color: bool,
-                    clear_depth: bool|
-         -> Result<(), RenderError> {
-            let share = crate::model::Share {
-                depth: &depth,
-                clear_color,
-                clear_depth,
-                phase,
-                opacity: model.opacity,
-                blend: model.blend,
-                force_transparent: model.is_transparent(),
-                prims,
-                surface: pass_surface
-                    .as_ref()
-                    .map(|views| [&views[0], &views[1], &views[2]]),
-                writes_surface: model.reflects,
-                multi: pass_colour
-                    .as_ref()
-                    .map(|(colour, samples)| (colour, *samples)),
-                temporal: temporal.as_ref().map(|(velocity, jitter, tick)| {
-                    // Which model of the pass this is: its place in `models` and what it
-                    // draws, kept from frame to frame for its motion.
-                    use std::hash::{Hash, Hasher};
-                    let at = (std::ptr::from_ref(model).addr() - models.as_ptr().addr())
-                        / std::mem::size_of::<SharedModel<'_>>().max(1);
-                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    (history_key, at, model.draw.model.identity()).hash(&mut hasher);
-                    crate::model::TemporalStep {
-                        jitter: *jitter,
-                        velocity,
-                        key: hasher.finish(),
-                        tick: *tick,
-                    }
-                }),
-            };
+        let pass = crate::model::SharedPass {
+            target,
+            depth: &depth,
+            clear_color: !keep_color,
+            clear_depth: true,
+            surface: pass_surface
+                .as_ref()
+                .map(|views| [&views[0], &views[1], &views[2]]),
+            multi: pass_colour
+                .as_ref()
+                .map(|(colour, samples)| (colour, *samples)),
+            temporal: temporal
+                .as_ref()
+                .map(|(velocity, jitter, tick)| (*jitter, velocity, *tick)),
+            sky: &sky_views,
+        };
+        // Each model is made ready once for all its steps (#1865).
+        let mut prepared = Vec::with_capacity(seen.len());
+        for model in &seen {
             let chains: Vec<Option<Arc<Mips>>> = model
                 .draw
                 .textures
@@ -1901,9 +2077,9 @@ impl Compositor {
                 .map(|texture| {
                     texture
                         .image
-                        .filter(|image| image.owner().is(&this.owner))
+                        .filter(|image| image.owner().is(&self.owner))
                         .map(|image| {
-                            this.built_chain(image, this.mip_format, "jstream-render-model-texture")
+                            self.built_chain(image, self.mip_format, "jstream-render-model-texture")
                         })
                 })
                 .collect();
@@ -1925,121 +2101,100 @@ impl Compositor {
                 .probe
                 .map(|probe| probe.image)
                 .filter(|_| model.draw.lighting == jstream_media::model::Lighting::Scene);
-            let (sky, probe) = (this.panorama_chain(sky), this.panorama_chain(probe));
+            let (sky, probe) = (self.panorama_chain(sky), self.panorama_chain(probe));
             let panoramas = Panoramas {
                 sky: sky.as_ref().map(|(image, mips)| (*image, &**mips)),
                 probe: probe.as_ref().map(|(image, mips)| (*image, &**mips)),
             };
-            this.models.draw_shared_step(
-                &this.gpu,
-                &this.owner,
-                &model.draw,
-                target,
-                (live.as_slice(), panoramas),
-                share,
-            )
-        };
-        // The steps go to the GPU in one submit (one more for a pass of many steps), not
-        // one each, after what the pass draws over is seeded and before it is resolved.
-        self.models.begin_batch(&self.gpu);
-        let stepped = (|| -> Result<(), RenderError> {
-            // A faded or additive item writes no depth, even where its materials are
-            // opaque: a model behind it must still be shaded there (ADR-0263).
-            let occludes = |model: &&&SharedModel<'_>| {
-                !model.is_transparent() && model.draw.model.has_opaque()
+            // Which model of the pass this is for a temporal pass's motion: its place in
+            // `models` and what it draws, kept from frame to frame.
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let at = (std::ptr::from_ref(*model).addr() - models.as_ptr().addr())
+                    / std::mem::size_of::<SharedModel<'_>>().max(1);
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (history_key, at, model.draw.model.identity()).hash(&mut hasher);
+                hasher.finish()
             };
-            for model in seen.iter().filter(occludes) {
-                step(
-                    self,
-                    model,
-                    crate::model::SharePhase::Prepass,
-                    None,
-                    !keep_color && !color_cleared,
-                    !depth_cleared,
-                )?;
-                color_cleared = true;
-                depth_cleared = true;
-            }
-            for model in seen.iter().filter(occludes) {
-                step(
-                    self,
-                    model,
-                    crate::model::SharePhase::Shade,
-                    None,
-                    false,
-                    false,
-                )?;
-            }
-            // Every transparent primitive, across models, far to near.
-            let mut order: Vec<(f64, usize, usize)> = Vec::new();
-            for (index, model) in seen.iter().enumerate() {
-                let Some(camera) = model.draw.camera else {
-                    continue;
-                };
-                let canvas = crate::model::canvas_of(target);
-                let view = camera.view(canvas).map_err(|err| RenderError::Invalid {
-                    what: "placement",
-                    detail: err.to_string(),
-                })?;
-                let solid = model
-                    .draw
-                    .geometry
-                    .solid(model.draw.model.bounds(), Some(&view))
-                    .map_err(|err| RenderError::Invalid {
-                        what: "placement",
-                        detail: err.to_string(),
-                    })?;
-                for (depth, prim) in model
-                    .draw
-                    .model
-                    .transparent_order(&solid, model.is_transparent())
-                {
-                    order.push((depth, index, prim));
-                }
-            }
-            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-            let mut run_at = 0;
-            while run_at < order.len() {
-                let model_index = order[run_at].1;
-                let mut run_end = run_at + 1;
-                while run_end < order.len() && order[run_end].1 == model_index {
-                    run_end += 1;
-                }
-                let prims: Vec<usize> = order[run_at..run_end].iter().map(|bit| bit.2).collect();
-                step(
-                    self,
-                    seen[model_index],
-                    crate::model::SharePhase::Transparent,
-                    Some(&prims),
-                    !keep_color && !color_cleared,
-                    !depth_cleared,
-                )?;
-                color_cleared = true;
-                depth_cleared = true;
-                run_at = run_end;
-            }
-            // Every model was off the target: one step that draws nothing still clears
-            // what the first step would have, so no earlier frame's models stay there.
-            // It is a model left out, whose pose is the one known to be off the target.
-            let culled = models
-                .iter()
-                .find(|model| !seen.iter().any(|kept| std::ptr::eq(*kept, *model)));
-            if let (false, Some(culled)) = (depth_cleared, culled) {
-                step(
-                    self,
-                    culled,
-                    crate::model::SharePhase::Transparent,
-                    Some(&[]),
-                    !keep_color,
-                    true,
-                )?;
-                depth_cleared = true;
-            }
-            Ok(())
-        })();
+            prepared.push(self.models.prepare_shared(
+                &self.gpu,
+                &self.owner,
+                &pass,
+                model,
+                (live.as_slice(), panoramas),
+                key,
+            )?);
+        }
+        // A faded or additive item writes no depth, even where its materials are opaque:
+        // a model behind it must still be shaded there (ADR-0263). Every model's prepass,
+        // then every model's shading.
+        let occluders: Vec<usize> = seen
+            .iter()
+            .enumerate()
+            .filter(|(_, model)| !model.is_transparent() && model.draw.model.has_opaque())
+            .map(|(index, _)| index)
+            .collect();
+        let mut steps: Vec<crate::model::SharedStep<'_>> = occluders
+            .iter()
+            .map(|&index| crate::model::SharedStep::Prepass(index))
+            .chain(
+                occluders
+                    .iter()
+                    .map(|&index| crate::model::SharedStep::Shade(index)),
+            )
+            .collect();
+        // The sky the pass draws itself, where no opaque model covers a sample (#1989).
+        if !sky_views.is_empty() {
+            steps.push(crate::model::SharedStep::Sky);
+        }
+        // Then every transparent primitive, across models, far to near, in runs of one
+        // model's. A faded item drawn as one picture is one step there, sorted by its
+        // centre, with its own blended primitives (ADR-0303 decision 3). `usize::MAX`
+        // marks it in place of a primitive. Each is keyed by how far in front of the
+        // camera it is, farthest first.
+        let mut order: Vec<(f64, usize, usize)> = prepared
+            .iter()
+            .enumerate()
+            .flat_map(|(index, model)| {
+                let own = model.faded.map(|centre| (centre, index, usize::MAX));
+                let sorted = model
+                    .transparent
+                    .iter()
+                    .filter(move |_| model.faded.is_none())
+                    .map(move |&(depth, prim)| (depth, index, prim));
+                own.into_iter().chain(sorted)
+            })
+            .collect();
+        order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let prims: Vec<usize> = order.iter().map(|bit| bit.2).collect();
+        let faded_prims: Vec<Vec<usize>> = prepared
+            .iter()
+            .map(|model| model.transparent.iter().map(|&(_, prim)| prim).collect())
+            .collect();
+        // The cards after the pass are drawn between its transparent steps, by how far
+        // in front of the camera each is (ADR-0303 decision 5), when the pass isn't
+        // drawn for a temporal pass (whose jitter its steps carry) and has a card to
+        // sort among them.
+        let between = match cards {
+            Some(cards) if temporal.is_none() && !order.is_empty() => card_order(cards)?
+                .filter(|(keys, _)| !keys.is_empty())
+                .map(|keys| (cards, keys)),
+            _ => None,
+        };
+        if between.is_none() {
+            steps.extend(transparent_steps(&order, &prims, &faded_prims));
+        }
+        // The steps go to the GPU in one submit (one more for a pass of many models), not
+        // one each, after what the pass draws over is seeded and before it is resolved.
+        // With every model off the target, the pass still clears what its first step
+        // would have, so no earlier frame's models stay there.
+        self.models.begin_batch(&self.gpu);
+        let drawn = self
+            .models
+            .draw_shared(&self.gpu, &self.owner, &pass, &prepared, &steps);
         self.models.end_batch(&self.gpu);
-        stepped?;
-        if let (Some(multi), true) = (&multi, depth_cleared) {
+        drawn?;
+        if let Some(multi) = &multi {
             self.models.end_shared_multi(
                 &self.gpu,
                 multi,
@@ -2049,17 +2204,81 @@ impl Compositor {
                     .map(|views| [&views[0], &views[1], &views[2]]),
             );
             target.mark_changed();
-        } else if let (Some((velocity, _, tick)), true) = (&temporal, depth_cleared) {
+        } else if let Some((velocity, _, tick)) = &temporal {
             self.models
                 .end_temporal(&self.gpu, target, (velocity, history_key, *tick));
-        } else if multi.is_none() && depth_cleared {
+        } else {
             self.models.smooth_shared(&self.gpu, target);
         }
-        if let Some(layers) = surface {
-            // No step drew, so none cleared the buffer: it holds no surface.
-            if !depth_cleared {
-                self.models.clear_surface(&self.gpu, &self.owner, layers)?;
+        match between {
+            Some((cards, (mut keys, rest))) => {
+                // The transparent steps go into the resolved target, one sample a pixel,
+                // testing the resolved scene depth as the cards do.
+                let after = crate::model::SharedPass {
+                    target,
+                    depth: &scene_depth,
+                    clear_color: false,
+                    clear_depth: false,
+                    surface: None,
+                    multi: None,
+                    temporal: None,
+                    sky: &[],
+                };
+                keys.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+                let (mut at, mut card) = (0, 0);
+                while at < order.len() || card < keys.len() {
+                    // A model's step before a card at the same distance.
+                    let next_card = keys.get(card).map(|key| key.0);
+                    if at < order.len() && next_card.is_none_or(|key| order[at].0 >= key) {
+                        let end = at
+                            + order[at..]
+                                .iter()
+                                .take_while(|bit| next_card.is_none_or(|key| bit.0 >= key))
+                                .count();
+                        let run = transparent_steps(&order[at..end], &prims[at..end], &faded_prims);
+                        self.models
+                            .draw_shared(&self.gpu, &self.owner, &after, &prepared, &run)?;
+                        at = end;
+                    } else {
+                        let next_model = order.get(at).map(|bit| bit.0);
+                        let end = card
+                            + keys[card..]
+                                .iter()
+                                .take_while(|key| next_model.is_none_or(|model| key.0 > model))
+                                .count();
+                        let items: Vec<crate::Item<'_>> = keys[card..end]
+                            .iter()
+                            .map(|&(_, i)| cards.items[i])
+                            .collect();
+                        self.render_over(
+                            &Scene {
+                                canvas: cards.canvas,
+                                background: cards.background,
+                                items: &items,
+                            },
+                            target,
+                        )?;
+                        card = end;
+                    }
+                }
+                if rest < cards.items.len() {
+                    self.render_over(
+                        &Scene {
+                            canvas: cards.canvas,
+                            background: cards.background,
+                            items: &cards.items[rest..],
+                        },
+                        target,
+                    )?;
+                }
             }
+            None => {
+                if let Some(cards) = cards {
+                    self.render_over(cards, target)?;
+                }
+            }
+        }
+        if let Some(layers) = surface {
             for layer in layers {
                 layer.mark_changed();
                 layer.set_content(None);
@@ -2184,11 +2403,13 @@ impl Compositor {
 
     /// Draws `draw` into `target` as [`Self::draw_model`] does, and what a screen-space
     /// reflection reads of it (ADR-0170 decision 4) into `surface`, three layers of
-    /// `target`'s size, cleared first, from the same shading: its shading normal in its
-    /// camera's viewing frame with `1 / w`, the split-sum BRDF its environment's
-    /// reflection was weighed by with its roughness, and that reflection as it was added
-    /// with 1 where a scene-lit, not blended surface may have it replaced; zero where its
-    /// opaque surfaces aren't or their alpha is under one half.
+    /// `target`'s size, cleared first, from the same shading, laid out as
+    /// [`crate::DepthSurface`] says (ADR-0311): its shading normal in its camera's viewing
+    /// frame folded onto the octahedron, with `1 / w` and 1 where a scene-lit, not
+    /// blended surface may have its reflection replaced; the split-sum BRDF its
+    /// environment's reflection was weighed by with its roughness; and that reflection as
+    /// it was added. Zero where its opaque surfaces aren't or their alpha is under one
+    /// half.
     /// [`Self::merge_model_surface`] then puts it in its scene's surface buffer, so the
     /// model isn't drawn a second time for it.
     ///
@@ -2372,6 +2593,18 @@ impl Compositor {
             live,
             (surface, Some(&depth), behind),
         )?;
+        self.focus_into(&colour, depth, view, target)
+    }
+
+    /// Blurs `colour` by its view depth `depth` through `view`'s depth of field into
+    /// `target` with ADR-0165's passes, as a model with depth of field is drawn.
+    fn focus_into(
+        &mut self,
+        colour: &Image,
+        depth: Image,
+        view: jstream_protocol::CameraView,
+        target: &Image,
+    ) -> Result<(), RenderError> {
         let slot = self
             .model_focus
             .filter
@@ -2387,7 +2620,7 @@ impl Compositor {
             view: Some(view),
             ..filter::ViewDepth::new(Arc::new(depth), view.focal_px())
         }));
-        let drawn = self.filter_into(&mut focus, &colour, target, FilterClock::default());
+        let drawn = self.filter_into(&mut focus, colour, target, FilterClock::default());
         focus.set_depth(None);
         *self
             .model_focus
@@ -2437,6 +2670,85 @@ impl Compositor {
             .get_or_insert_with(|| crate::sky::SkyRuntime::new(&self.gpu));
         let compact = self.mip_format == MipFormat::Compact;
         errors.close(runtime.draw(&self.gpu, &self.owner, sky, target, compact))
+    }
+
+    /// Draws a 3D scene's ground into `target`, a [`Self::layer`] of the canvas size,
+    /// replacing every texel (ADR-0308): the level plane `y = ground.height_px` seen
+    /// through `ground.camera`, covered with `ground.surface`, lit by the scene's lights
+    /// and sky, and transparent where the plane isn't (above the horizon, or everywhere
+    /// with the camera below it). A scene then places the layer over its sky and under
+    /// its items.
+    ///
+    /// # Errors
+    /// [`RenderError::Invalid`] when `target` is not a layer this compositor made, or the
+    /// camera can't be seen on it.
+    pub fn draw_ground(
+        &mut self,
+        ground: &crate::GroundDraw<'_>,
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let errors = self.errors();
+        let drawn = self.draw_ground_focused(ground, target);
+        errors.close(drawn)
+    }
+
+    /// [`Self::draw_ground`], its errors not yet collected. Through a camera with depth
+    /// of field (ADR-0313), the ground and its view depth are drawn into the layers a
+    /// model with depth of field is drawn into first, and ADR-0165's passes blur them
+    /// into `target` by the ground's own distance, as a model's are.
+    fn draw_ground_focused(
+        &mut self,
+        ground: &crate::GroundDraw<'_>,
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let canvas = crate::model::canvas_of(target);
+        let view = ground
+            .camera
+            .view(canvas)
+            .ok()
+            .filter(|view| view.focus().is_some());
+        let gpu = &self.gpu;
+        let runtime = self
+            .ground
+            .get_or_insert_with(|| crate::ground::GroundRuntime::new(gpu));
+        let Some(view) = view else {
+            return runtime.draw(&self.gpu, &self.owner, ground, target);
+        };
+        self.model_focus.used = Some(self.ticks);
+        let (colour, depth) = self.model_focus_layers(target.width(), target.height())?;
+        let runtime = self
+            .ground
+            .as_mut()
+            .expect("the ground's runtime was just made");
+        runtime.draw(&self.gpu, &self.owner, ground, &colour)?;
+        runtime.draw_depth(&self.gpu, &self.owner, ground, &depth, true)?;
+        self.focus_into(&colour, depth, view, target)
+    }
+
+    /// Max-blends `ground`'s view depth into `target`, a [`Self::depth_layer`]
+    /// (ADR-0313): its `1 / w` wherever it is at least half opaque, so the depth-aware
+    /// filters (fog, ambient occlusion, depth of field, `floor_reflection`) see the ground
+    /// as they see a card or a model. Its lights, shadows, sky and mirror are ignored.
+    ///
+    /// # Errors
+    /// [`RenderError::Invalid`] when `target` is not a depth layer this compositor made
+    /// or the camera can't be seen on it.
+    pub fn draw_ground_depth(
+        &mut self,
+        ground: &crate::GroundDraw<'_>,
+        target: &Image,
+    ) -> Result<(), RenderError> {
+        let errors = self.errors();
+        let runtime = self
+            .ground
+            .get_or_insert_with(|| crate::ground::GroundRuntime::new(&self.gpu));
+        errors.close(runtime.draw_depth(&self.gpu, &self.owner, ground, target, false))
+    }
+
+    /// How many grounds [`Self::draw_ground`] drew.
+    #[cfg(test)]
+    pub(crate) fn ground_draws(&self) -> u64 {
+        self.ground.as_ref().map_or(0, |ground| ground.draws)
     }
 
     /// Resamples a reflection probe's six `faces` into `target`, the panorama a surface
@@ -3118,6 +3430,7 @@ impl Compositor {
             model_focus: ModelFocusRun::default(),
             model_behind: None,
             sky: None,
+            ground: None,
             probe: None,
             readback_wait: std::time::Duration::ZERO,
             timer: None,
@@ -3853,7 +4166,10 @@ impl Compositor {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: blend::SCENE_DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            // A faded model of a shared pass draws over a copy of it (ADR-0303).
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -4323,6 +4639,84 @@ impl std::fmt::Debug for Compositor {
             .field("adapter", &self.adapter_description())
             .finish_non_exhaustive()
     }
+}
+
+/// The shared pass's steps for `order`, transparent primitives and faded items far to
+/// near (`usize::MAX` in `prims` marks a faded item, drawn with `faded_prims` of its
+/// model), in runs of one model's primitives.
+fn transparent_steps<'a>(
+    order: &[(f64, usize, usize)],
+    prims: &'a [usize],
+    faded_prims: &'a [Vec<usize>],
+) -> Vec<crate::model::SharedStep<'a>> {
+    let mut steps = Vec::new();
+    let mut run_at = 0;
+    while run_at < order.len() {
+        let model_index = order[run_at].1;
+        if prims[run_at] == usize::MAX {
+            steps.push(crate::model::SharedStep::Faded(
+                model_index,
+                &faded_prims[model_index],
+            ));
+            run_at += 1;
+            continue;
+        }
+        let mut run_end = run_at + 1;
+        while run_end < order.len()
+            && order[run_end].1 == model_index
+            && prims[run_end] != usize::MAX
+        {
+            run_end += 1;
+        }
+        steps.push(crate::model::SharedStep::Transparent(
+            model_index,
+            &prims[run_at..run_end],
+        ));
+        run_at = run_end;
+    }
+    steps
+}
+
+/// Each card of a run with its distance in front of the camera, and where the items after
+/// the run start ([`card_order`]).
+type CardOrder = (Vec<(f64, usize)>, usize);
+
+/// The cards of `scene`'s first run of items seen through a camera that sorts, keyed by
+/// how far in front of it each is (ADR-0303 decision 5), and where the items after that
+/// run start. A model's own layer that hides what is behind it (ADR-0256 decision 1)
+/// keys farthest, so it is drawn first, as its run draws it. `None` when the first item
+/// isn't seen through a camera that sorts.
+fn card_order(scene: &Scene<'_>) -> Result<Option<CardOrder>, RenderError> {
+    let Some(first) = scene.items.first() else {
+        return Ok(None);
+    };
+    let Some(camera) = first.camera.filter(|camera| camera.depth_sort) else {
+        return Ok(None);
+    };
+    let run = first.depth_run;
+    let end = scene
+        .items
+        .iter()
+        .position(|item| item.camera != Some(camera) || item.depth_run != run)
+        .unwrap_or(scene.items.len());
+    let view = view_of(camera, scene)?;
+    let keys = scene.items[..end]
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let occludes = item.depth.is_some()
+                && item.occludes
+                && item.blend == BlendMode::Normal
+                && item.opacity >= 1.0;
+            let key = if occludes {
+                f64::INFINITY
+            } else {
+                place::depth(&view, item.placement)
+            };
+            (key, index)
+        })
+        .collect();
+    Ok(Some((keys, end)))
 }
 
 /// `camera` seen on `scene`'s canvas, or [`RenderError::Invalid`] for a camera the

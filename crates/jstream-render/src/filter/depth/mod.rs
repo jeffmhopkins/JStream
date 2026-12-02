@@ -62,14 +62,17 @@ pub struct ViewDepth {
 /// depth by [`crate::Compositor::draw_model_surface`], each the scene's canvas size.
 #[derive(Clone, Debug)]
 pub struct DepthSurface {
-    /// rgb: the nearest model's shading normal in its camera's viewing frame; a: its
-    /// `1 / w`. 0 where no model is.
+    /// xy: the nearest model's shading normal in its camera's viewing frame, folded onto
+    /// the octahedron (`oct_encode` in `model.wgsl`; a reader unfolds it as
+    /// `oct_decode` in `screen/trace.wgsl` does); z: its `1 / w`; w: 1 where a
+    /// reflection found on screen may replace its environment's (ADR-0311). 0 where no
+    /// model is.
     pub normal: Image,
     /// rgb: the split-sum BRDF its environment's reflection was weighed by; a: its
     /// roughness.
     pub brdf: Image,
-    /// rgb: that reflection as it was added; a: 1 where one found on screen may replace
-    /// it.
+    /// rgb: that reflection as it was added. Its alpha carries nothing: the layer may be
+    /// `Rg11b10Ufloat`, which has none (ADR-0311).
     pub reflected: Image,
 }
 
@@ -176,6 +179,29 @@ pub(crate) fn outset(kind_id: &str, settings: &Settings) -> Option<f32> {
 /// 4); `None` for every other kind.
 pub fn reflection_floor(kind_id: &str, settings: &Settings) -> Option<f32> {
     (kind_id == reflection::KIND).then(|| reflection::floor(settings))
+}
+
+/// How many times smaller than the canvas, each way, the engine draws the mirror a
+/// filter of `kind_id` with `settings` reads: 2 for a blurred floor reflection, else 1
+/// (ADR-0310 decision 3).
+pub fn reflection_divisor(kind_id: &str, settings: &Settings) -> u32 {
+    if kind_id == reflection::KIND {
+        reflection::mirror_divisor(settings)
+    } else {
+        1
+    }
+}
+
+/// How far from a floor pixel, in canvas pixels, a filter of `kind_id` with `settings`
+/// reads the mirror the engine draws for it: a blurred floor reflection's blur and a
+/// texel, 0 for every other kind. The engine draws only the floor's part of the mirror,
+/// widened by this (ADR-0310).
+pub fn reflection_reach(kind_id: &str, settings: &Settings) -> f32 {
+    if kind_id == reflection::KIND {
+        reflection::mirror_reach(settings)
+    } else {
+        0.0
+    }
 }
 
 /// Whether a filter of `kind_id` also reads its scene's shadow maps, so the engine draws

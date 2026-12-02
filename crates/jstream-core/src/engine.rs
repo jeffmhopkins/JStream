@@ -132,9 +132,13 @@ struct Shared {
     keys: Mutex<Option<Arc<dyn StreamKeyStore>>>,
     /// Where each executed batch, undo, redo and action is recorded, if the host gave a sink.
     audit: Audit,
-    /// Where the collection is saved, if the host named a file. Taken before the
-    /// collection lock, never while holding it, so the disk write happens outside it.
+    /// The open project, if the host named a file: where `collection.save` writes, and
+    /// its unsaved changes (ADR-0299). Taken before the collection lock, never while
+    /// holding it, so the disk write happens outside it.
     collection_file: Mutex<Option<CollectionFile>>,
+    /// The folder the open project's unsaved changes are kept in, once the host names
+    /// it (ADR-0299). A leaf lock, read when a project opens.
+    recovery_folder: Mutex<Option<PathBuf>>,
     /// The projects opened most recently, once the host names their file (ADR-0121 §6).
     /// Taken after the collection file's lock, never with the collection lock.
     recent: Mutex<Option<crate::projects::Recent>>,
@@ -279,6 +283,7 @@ impl Default for Engine {
                     keys: Mutex::new(None),
                     audit: Audit::default(),
                     collection_file: Mutex::new(None),
+                    recovery_folder: Mutex::new(None),
                     recent: Mutex::new(None),
                     warm_file: Mutex::new(None),
                     rendering_file: Mutex::new(None),
@@ -1064,9 +1069,24 @@ impl Engine {
         }
     }
 
-    /// Loads the collection from the file at `path` and saves it there after every
-    /// change. Configure this before [`connect`](Self::connect): it replaces the
-    /// collection and its `rev` with the file's.
+    /// Keeps the open project's unsaved changes in `folder` (ADR-0299): every change
+    /// that leaves the collection different from the project file writes it to a file
+    /// there named by the project's path, removed again once the project is saved or the
+    /// changes are dropped. A project that opens with such a file restores it, unsaved
+    /// and recovered, so a crash or a quit without saving loses nothing. Configure this
+    /// before [`with_collection_file`](Self::with_collection_file). Without it, unsaved
+    /// changes live only in memory.
+    #[must_use]
+    pub fn with_recovery_folder(self, folder: impl Into<PathBuf>) -> Self {
+        *lock(&self.shared.recovery_folder) = Some(folder.into());
+        self
+    }
+
+    /// Opens the project in the file at `path`: loads the collection from it, and
+    /// writes it there only on `collection.save` (ADR-0299). Configure this before
+    /// [`connect`](Self::connect): it replaces the collection and its `rev` with the
+    /// file's, or with the project's unsaved changes when the recovery folder
+    /// ([`with_recovery_folder`](Self::with_recovery_folder)) keeps some.
     ///
     /// The file is a versioned JSON collection (`jstream-graph`), upgraded on load if it
     /// is older, and checked as edits are, against this engine's kinds. When there is
@@ -1078,13 +1098,14 @@ impl Engine {
     /// ADR-0276) when it has none of their kinds, still at its `rev`, so a path that can't be written fails here rather than at the first
     /// change.
     ///
-    /// Every applied batch, undo and redo then replaces the file atomically before its
-    /// call returns, so the client whose call it was knows the file holds its `rev`. A
-    /// failed save is logged at `error` and leaves the call's result as it is: the change
-    /// is applied, and the next change saves again. The `rev` is saved too, so revisions
-    /// keep increasing across restarts and an `expected_rev` from before one can't
-    /// match a different state. Undo history, idempotency keys and the program scene are
-    /// not saved: the loaded collection's first scene goes on program.
+    /// Every applied batch, undo and redo then marks the project unsaved, or saved again
+    /// when it brings back the file's collection, and writes the recovery file before
+    /// its call returns. A failed write is logged at `error` and leaves the call's
+    /// result as it is: the change is applied, and the next change writes again. The
+    /// `rev` is saved too, so revisions keep increasing across restarts and an
+    /// `expected_rev` from before one can't match a different state. Undo history,
+    /// idempotency keys and the program scene are not saved: the loaded collection's
+    /// first scene goes on program.
     ///
     /// # Errors
     /// [`CollectionFileError`] when the file can't be read, holds no loadable
@@ -1098,7 +1119,8 @@ impl Engine {
             // The file is read (or created) with only the file's lock held, from a copy
             // of the graph taken under the collection lock.
             let current = lock(&self.shared.state).graph.clone();
-            let (opened, graph) = CollectionFile::open(path.into(), &current)?;
+            let recovery = lock(&self.shared.recovery_folder).clone();
+            let (opened, graph) = CollectionFile::open(path.into(), &current, recovery.as_deref())?;
             let mut state = lock(&self.shared.state);
             let state = &mut *state;
             state.graph = graph;
@@ -1135,20 +1157,40 @@ impl Engine {
         Ok(self)
     }
 
-    /// Saves the collection to its file, if the host named one and the file doesn't
-    /// already hold this `rev` or a later one. Takes the file's lock, then the
-    /// collection lock only to serialize, and writes with only the file's lock held, so
-    /// saves happen one at a time and a late one never overwrites a newer collection.
-    fn save_collection(&self) {
-        self.shared.save_collection();
+    /// Takes in a change to the collection (ADR-0299): marks the open project unsaved,
+    /// or saved again when the collection matches its file, and writes the recovery
+    /// file, if the host named a project and `rev` moved since the last look. Takes the
+    /// file's lock, then the collection lock only to serialize, and writes with only the
+    /// file's lock held, so writes happen one at a time and a late one never overwrites
+    /// a newer collection.
+    fn autosave(&self) {
+        self.shared.autosave();
     }
 
-    /// [`save_collection`](Self::save_collection) to `file`, whose lock the caller holds.
+    /// Whether the open project has changes its file doesn't hold (ADR-0299): `false`
+    /// without a project file. The desktop app asks before it quits with any.
+    pub fn collection_unsaved(&self) -> bool {
+        lock(&self.shared.collection_file)
+            .as_ref()
+            .is_some_and(CollectionFile::unsaved)
+    }
+
+    /// Writes the collection over the open project's file: `collection.save`.
     ///
     /// # Errors
-    /// The file could not be written.
-    fn save_to(&self, file: &mut CollectionFile) -> std::io::Result<()> {
-        self.shared.save_to(file)
+    /// `unsupported` without a project file, `action_failed` when it can't be written.
+    pub fn save_collection_file(&self) -> Result<(), ProtocolError> {
+        self.shared.save_project()
+    }
+
+    /// Removes the open project's recovery file, so the next start doesn't restore its
+    /// unsaved changes: for a quit the person chose not to save (ADR-0299). The changes
+    /// stay in the collection while the engine runs, and a later change writes the file
+    /// again.
+    pub fn discard_unsaved(&self) {
+        if let Some(file) = lock(&self.shared.collection_file).as_mut() {
+            file.discard_recovery();
+        }
     }
 
     /// `collection.open`, `collection.new`, `collection.save_as` and `collection.info`
@@ -1163,16 +1205,45 @@ impl Engine {
     ) -> Option<Result<CallResult, ProtocolError>> {
         Some(match call {
             Call::Action {
-                action: action @ (Action::CollectionOpen { path } | Action::CollectionNew { path }),
-            } => {
-                let cause = if matches!(action, Action::CollectionNew { .. }) {
-                    CollectionCause::New
-                } else {
-                    CollectionCause::Open
-                };
-                self.collection_switch(client_id, request_id, path, cause, previews)
-                    .map(|()| CallResult::action())
-            }
+                action:
+                    Action::CollectionOpen {
+                        path,
+                        discard_unsaved,
+                    },
+            } => self
+                .collection_switch(
+                    client_id,
+                    request_id,
+                    Some(path),
+                    Switch::Open,
+                    *discard_unsaved,
+                    previews,
+                )
+                .map(|()| CallResult::action()),
+            Call::Action {
+                action:
+                    Action::CollectionNew {
+                        path,
+                        discard_unsaved,
+                    },
+            } => self
+                .collection_switch(
+                    client_id,
+                    request_id,
+                    Some(path),
+                    Switch::New,
+                    *discard_unsaved,
+                    previews,
+                )
+                .map(|()| CallResult::action()),
+            Call::Action {
+                action: Action::CollectionRevert,
+            } => self
+                .collection_switch(client_id, request_id, None, Switch::Revert, true, previews)
+                .map(|()| CallResult::action()),
+            Call::Action {
+                action: Action::CollectionSave,
+            } => self.shared.save_project().map(|()| CallResult::action()),
             Call::Action {
                 action: Action::CollectionSaveAs { path },
             } => self
@@ -1185,77 +1256,98 @@ impl Engine {
         })
     }
 
-    /// `collection.info`: the open file and the recent list.
+    /// `collection.info`: the open file, whether it is unsaved, and the recent list.
     fn collection_info(&self) -> Result<CallResult, ProtocolError> {
-        let path = lock(&self.shared.collection_file)
+        let (path, unsaved, recovered) = lock(&self.shared.collection_file)
             .as_ref()
-            .map(|file| crate::projects::path_text(&crate::projects::absolute(file.path())))
+            .map(|file| {
+                (
+                    crate::projects::path_text(&crate::projects::absolute(file.path())),
+                    file.unsaved(),
+                    file.recovered(),
+                )
+            })
             .ok_or_else(|| unsupported("collection.info"))?;
         let recent = lock(&self.shared.recent)
             .as_ref()
             .map(|recent| recent.list().to_vec())
             .unwrap_or_default();
         Ok(CallResult::Query {
-            result: QueryResult::CollectionInfo { path, recent },
+            result: QueryResult::CollectionInfo {
+                path,
+                recent,
+                unsaved,
+                recovered,
+            },
         })
     }
 
-    /// `collection.open` and `collection.new` (ADR-0121 §3): loads the new collection,
-    /// saves the open one and writes the new file before anything stops, so a file that
-    /// can't be read, loaded or written, or an open project that can't be saved, leaves
-    /// the open project as it was. Then every output that isn't stopped stops, and the
-    /// collection is replaced. `collection.new` only ever makes a new file, and removes
-    /// it again if the switch fails after that.
+    /// `collection.open`, `collection.new` (ADR-0121 §3) and `collection.revert`
+    /// (ADR-0299, `path` `None`: the open file again): loads the new collection, and
+    /// writes the file of a new one, before anything stops, so a file that can't be
+    /// read, loaded or written leaves the open project as it was. So does an open
+    /// project with unsaved changes, unless `discard` drops them. Then every output that
+    /// isn't stopped stops, and the collection is replaced. An open reads the file and
+    /// never writes it; it restores the project's kept unsaved changes, unless it is the
+    /// project already open. `collection.new` only ever makes a new file, and removes it
+    /// again if the switch fails after that.
     fn collection_switch(
         &self,
         client_id: &ClientId,
         request_id: &RequestId,
-        path: &str,
-        cause: CollectionCause,
+        path: Option<&str>,
+        switch: Switch,
+        discard: bool,
         previews: &SessionPreviews,
     ) -> Result<(), ProtocolError> {
-        let new = cause == CollectionCause::New;
-        let name = if new {
-            "collection.new"
-        } else {
-            "collection.open"
+        let new = switch == Switch::New;
+        let name = match switch {
+            Switch::Open => "collection.open",
+            Switch::New => "collection.new",
+            Switch::Revert => "collection.revert",
         };
-        let target = crate::projects::checked_path(path)?;
+        let checked = path.map(crate::projects::checked_path).transpose()?;
         let mut file = lock(&self.shared.collection_file);
         let Some(current) = file.as_mut() else {
             return Err(unsupported(name));
         };
-        let empty = Graph::new().with_kinds(lock(&self.shared.state).graph.kinds().cloned());
-        let graph = if new {
-            if fs_exists(&target) {
-                return Err(file_exists(path));
-            }
-            empty
-                .with_sample_labels()
-                .with_default_recording()
-                .with_default_audio()
-        } else {
-            CollectionFile::read(&target, empty).map_err(|err| ProtocolError::ActionFailed {
-                reason: err.to_string(),
-            })?
-        };
-        // The open project keeps every change made before the switch, or stays open.
-        self.save_to(current)
-            .map_err(|err| ProtocolError::ActionFailed {
+        let target = checked.unwrap_or_else(|| current.path().to_path_buf());
+        let shown = path.map_or_else(|| crate::projects::path_text(&target), str::to_owned);
+        if current.unsaved() && !discard {
+            return Err(ProtocolError::ActionFailed {
                 reason: format!(
-                    "the open project could not be saved to {}, so it stays open: {err}",
+                    "the open project {} has unsaved changes, so it stays open: save them \
+                     with `collection.save`, or pass `discard_unsaved` to drop them",
                     current.path().display()
                 ),
-            })?;
-        // Written now so a path that can't be written fails before anything stops; it
-        // is written again below if the switch gives it a later `rev`. An open writes
-        // back the project file it just read; a new project never replaces a file.
-        let created = if new {
-            CollectionFile::create_new(target.clone(), &graph)
+            });
+        }
+        let recovery = lock(&self.shared.recovery_folder).clone();
+        let empty = Graph::new().with_kinds(lock(&self.shared.state).graph.kinds().cloned());
+        let (mut opened, graph) = if new {
+            if fs_exists(&target) {
+                return Err(file_exists(&shown));
+            }
+            let graph = empty
+                .with_sample_labels()
+                .with_default_recording()
+                .with_default_audio();
+            // Written now so a path that can't be written fails before anything stops.
+            // A new project never replaces a file.
+            let opened = CollectionFile::create_new(target.clone(), &graph, recovery.as_deref())
+                .map_err(|err| written_error(&err, &shown, &target))?;
+            (opened, graph)
         } else {
-            CollectionFile::create(target.clone(), &graph)
+            // The open project's own kept changes are the ones being dropped.
+            let same =
+                crate::projects::key_scope(&target) == crate::projects::key_scope(current.path());
+            let restore = switch == Switch::Open && !same;
+            CollectionFile::load(&target, empty, recovery.as_deref(), restore).map_err(|err| {
+                ProtocolError::ActionFailed {
+                    reason: err.to_string(),
+                }
+            })?
         };
-        let mut opened = created.map_err(|err| written_error(&err, path, &target))?;
         // Removed under the old project's scope, which names them.
         let stale: Vec<OutputId> = lock(&self.shared.state)
             .stale_keys
@@ -1286,7 +1378,7 @@ impl Engine {
             self.prime_scenes();
         }
         let (rev, json) = match swapped {
-            Ok(saved) => saved,
+            Ok(swapped) => swapped,
             Err(err) => {
                 if new && let Err(removed) = std::fs::remove_file(opened.path()) {
                     tracing::warn!(path = %opened.path().display(), error = %removed, "a new project file was not removed");
@@ -1294,13 +1386,23 @@ impl Engine {
                 return Err(err);
             }
         };
-        if rev > opened.saved()
-            && let Err(err) = opened.save(rev, &json)
-        {
-            tracing::error!(path = %opened.path().display(), error = %err, "collection not saved");
+        // The switch moved only `rev`: the project is as unsaved as it opened.
+        if let Err(err) = opened.changed(rev, &json) {
+            tracing::error!(path = %opened.path().display(), error = %err, "the unsaved changes were not kept");
+        }
+        // The old project's unsaved changes were dropped, so nothing restores them.
+        if switch != Switch::Revert {
+            current.discard_recovery();
         }
         *current = opened;
         drop(file);
+        // A revert loads the file again, as an open of it does, and says so: a cause an
+        // older client can't parse would end its session.
+        let cause = if new {
+            CollectionCause::New
+        } else {
+            CollectionCause::Open
+        };
         self.switched(client_id, request_id, &target, cause);
         Ok(())
     }
@@ -1350,6 +1452,7 @@ impl Engine {
         let to = target
             .parent()
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        let recovery = lock(&self.shared.recovery_folder).clone();
         let mut wake = Vec::new();
         let saved = {
             // The file is written under the collection lock, so no batch lands between
@@ -1374,8 +1477,9 @@ impl Engine {
                     })
             };
             graph.and_then(|graph| {
-                let opened = CollectionFile::create_new(target.clone(), &graph)
-                    .map_err(|err| written_error(&err, path, &target))?;
+                let opened =
+                    CollectionFile::create_new(target.clone(), &graph, recovery.as_deref())
+                        .map_err(|err| written_error(&err, path, &target))?;
                 state.rebase_collection(
                     client_id,
                     request_id,
@@ -1390,7 +1494,11 @@ impl Engine {
         };
         wake_all(wake);
         match saved {
-            Ok(saved) => *current = saved,
+            Ok(saved) => {
+                // The new file holds the changes, and the old one keeps what it last saved.
+                current.discard_recovery();
+                *current = saved;
+            }
             Err(err) => {
                 // No file holds the copies, so they must not wait for one at that path.
                 self.clear_keys(&copied);
@@ -2908,7 +3016,7 @@ impl Engine {
             self.remove_stale_keys(stale);
             self.audit_gestures(ended, rev, &client_name);
             if save {
-                self.save_collection();
+                self.autosave();
             }
             self.with_key_set(result)
         };
@@ -2922,7 +3030,7 @@ impl Engine {
             result,
             Ok(CallResult::Batch { .. } | CallResult::History { .. })
         ) {
-            self.save_collection();
+            self.autosave();
         }
         match (&result, output) {
             (Ok(CallResult::Batch { rev, .. }), _) => tracing::debug!(rev = %rev, "batch applied"),
@@ -3439,6 +3547,7 @@ impl Engine {
                     cleartext,
                     recording_file: _,
                     recordings_folder: _,
+                    reason,
                 },
         }) = result
         else {
@@ -3465,6 +3574,7 @@ impl Engine {
                 cleartext,
                 recording_file,
                 recordings_folder,
+                reason,
             },
         })
     }
@@ -4051,38 +4161,36 @@ impl Engine {
                 match launched {
                     Ok(running) => match first {
                         Ok(PipelineEvent::Failed(reason)) => {
+                            let err = ProtocolError::ActionFailed { reason };
                             abandon_start(
                                 &mut state,
                                 &mut gate,
                                 &mut inflight,
                                 &output_id,
+                                &err,
                                 &mut wake,
                             );
                             // Joined below, outside the locks. A new start waits.
                             gate.drain(&output_id, &running);
-                            StartOutcome::Failed(
-                                Some(running),
-                                ProtocolError::ActionFailed { reason },
-                            )
+                            StartOutcome::Failed(Some(running), err)
                         }
                         Ok(PipelineEvent::LinkDown | PipelineEvent::LinkUp)
                         | Err(TryRecvError::Disconnected) => {
+                            let err = ProtocolError::ActionFailed {
+                                reason: "the output thread ended before the pipeline was \
+                                         active"
+                                    .into(),
+                            };
                             abandon_start(
                                 &mut state,
                                 &mut gate,
                                 &mut inflight,
                                 &output_id,
+                                &err,
                                 &mut wake,
                             );
                             gate.drain(&output_id, &running);
-                            StartOutcome::Failed(
-                                Some(running),
-                                ProtocolError::ActionFailed {
-                                    reason: "the output thread ended before the pipeline was \
-                                             active"
-                                        .into(),
-                                },
-                            )
+                            StartOutcome::Failed(Some(running), err)
                         }
                         Err(TryRecvError::Empty) => {
                             let watched = output_id.clone();
@@ -4116,6 +4224,7 @@ impl Engine {
                                             output_id: output_id.clone(),
                                             state: OutputState::Active,
                                             recording_file,
+                                            reason: None,
                                         },
                                         &mut wake,
                                     );
@@ -4131,27 +4240,34 @@ impl Engine {
                                     StartOutcome::Active
                                 }
                                 Err(err) => {
+                                    let err = ProtocolError::ActionFailed {
+                                        reason: format!("starting the publish watcher: {err}"),
+                                    };
                                     abandon_start(
                                         &mut state,
                                         &mut gate,
                                         &mut inflight,
                                         &output_id,
+                                        &err,
                                         &mut wake,
                                     );
                                     gate.drain(&output_id, &running);
-                                    StartOutcome::Failed(
-                                        Some(running),
-                                        ProtocolError::ActionFailed {
-                                            reason: format!("starting the publish watcher: {err}"),
-                                        },
-                                    )
+                                    StartOutcome::Failed(Some(running), err)
                                 }
                             }
                         }
                     },
                     Err(err) => {
-                        abandon_start(&mut state, &mut gate, &mut inflight, &output_id, &mut wake);
-                        StartOutcome::Failed(None, err.into())
+                        let err = ProtocolError::from(err);
+                        abandon_start(
+                            &mut state,
+                            &mut gate,
+                            &mut inflight,
+                            &output_id,
+                            &err,
+                            &mut wake,
+                        );
+                        StartOutcome::Failed(None, err)
                     }
                 }
             }
@@ -5120,13 +5236,13 @@ fn abandon_start(
     gate: &mut Gate,
     inflight: &mut Inflight,
     output_id: &OutputId,
+    err: &ProtocolError,
     wake: &mut Vec<Waker>,
 ) {
     gate.pending = None;
     inflight.armed = false;
     inflight.host.gate_cv.notify_all();
-    state.outputs.settle(output_id, OutputState::Failed);
-    emit_output(state, output_id, OutputState::Failed, wake);
+    fail_output(state, output_id, Some(&start_failure(err)), wake);
 }
 
 /// Follows the pipeline until it fails: a lost publish link settles `reconnecting`,
@@ -5228,8 +5344,7 @@ fn publish_failed(
             Ok(OutputState::Active | OutputState::Reconnecting)
         );
         if ours && live {
-            state.outputs.settle(output_id, OutputState::Failed);
-            emit_output(&mut state, output_id, OutputState::Failed, &mut wake);
+            fail_output(&mut state, output_id, Some(reason), &mut wake);
             // The join happens below, outside the locks. A new start waits until
             // `draining` clears so it does not open devices over this teardown.
             let running = gate.running.remove(output_id);
@@ -5296,9 +5411,38 @@ fn emit_output(state: &mut State, output_id: &OutputId, step: OutputState, wake:
             output_id: output_id.clone(),
             state: step,
             recording_file: None,
+            reason: None,
         },
         wake,
     );
+}
+
+/// Settles `failed` and says so, with why when there is a reason (ADR-0296).
+fn fail_output(
+    state: &mut State,
+    output_id: &OutputId,
+    reason: Option<&str>,
+    wake: &mut Vec<Waker>,
+) {
+    let reason = state.outputs.fail(output_id, reason);
+    state.subscribers.emit(
+        &Event::OutputStateChanged {
+            output_id: output_id.clone(),
+            state: OutputState::Failed,
+            recording_file: None,
+            reason,
+        },
+        wake,
+    );
+}
+
+/// What a failed start's error says, as its `output.state_changed` carries it.
+fn start_failure(err: &ProtocolError) -> String {
+    match err {
+        ProtocolError::ActionFailed { reason }
+        | ProtocolError::HardwareSessionLimit { reason, .. } => reason.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// [`Engine::use_gpu`] and its undo.
@@ -5455,7 +5599,7 @@ type Known = (FrameSize, Option<u32>, Option<crate::snapshot::Objects>);
 /// the model's whole box, which the size and depth beside it scale. Empty for a model
 /// with none.
 pub(crate) fn model_objects(objects: &Option<crate::snapshot::Objects>) -> Vec<ModelObject> {
-    let Some((whole, objects)) = objects else {
+    let Some((whole, objects, _)) = objects else {
         return Vec::new();
     };
     let at = |value: f32, axis: usize| {
@@ -5474,6 +5618,17 @@ pub(crate) fn model_objects(objects: &Option<crate::snapshot::Objects>) -> Vec<M
             max: [0, 1, 2].map(|axis| at(object.bounds.max[axis], axis)),
         })
         .collect()
+}
+
+/// A model's materials' textures as `source.sizes` lists them (protocol 0.222,
+/// ADR-0300). Empty for a model with none.
+pub(crate) fn model_textures(
+    objects: &Option<crate::snapshot::Objects>,
+) -> Vec<jstream_protocol::MaterialTexture> {
+    objects
+        .as_ref()
+        .map(|(_, _, textures)| textures.to_vec())
+        .unwrap_or_default()
 }
 
 /// A frame size as the protocol reports it.
@@ -5517,6 +5672,10 @@ struct WarmCaptures {
     /// were gathered.
     kept: Vec<bool>,
     captures: Arc<BTreeSet<CaptureKey>>,
+    /// The video devices the collection's `webcam` sources keep open (`keep_open`),
+    /// planned with the warm scenes and run with their captures whatever is shown, so a
+    /// webcam or capture card is open from the moment the project opens ([`held_devices`]).
+    held: BTreeSet<CaptureKey>,
     /// Every source the warm scenes draw, which the live sources keep from resting.
     sources: BTreeSet<SourceId>,
     /// The 3D models those sources show now, which the program stage keeps uploaded
@@ -5592,6 +5751,43 @@ fn probe_bytes(
     Some(face * face * 14 * 8)
 }
 
+/// The captures of the video devices `graph`'s `webcam` sources keep open (`keep_open`,
+/// on by default), as the running sources of `live` capture them: each device once, since
+/// a device opens once. A device whose sources ask it for different formats is left out,
+/// so a capture held in one format never switches the shared device (#1265) away from the
+/// format a shown source asked for; it opens as it is shown, as before.
+fn held_devices(graph: &Graph, live: &LiveSources) -> BTreeSet<CaptureKey> {
+    // Per device: the one capture its sources share, and whether one keeps it open;
+    // `None` once two of them differ.
+    let mut devices: BTreeMap<Option<String>, Option<(CaptureKey, bool)>> = BTreeMap::new();
+    for source in graph.state().sources() {
+        let jstream_protocol::SourceKind::Builtin { kind } = source.kind() else {
+            continue;
+        };
+        let Some(keep) = jstream_sources::webcam_keeps_open(kind, source.settings()) else {
+            continue;
+        };
+        let Some(key) = live.capture_key(source.id()) else {
+            continue;
+        };
+        let jstream_sources::CaptureSpec::Device(device, _) = &key.spec else {
+            continue;
+        };
+        let entry = devices
+            .entry(device.clone())
+            .or_insert_with(|| Some((key.clone(), false)));
+        match entry {
+            Some((held, kept)) if *held == key => *kept |= keep,
+            _ => *entry = None,
+        }
+    }
+    devices
+        .into_values()
+        .flatten()
+        .filter_map(|(key, keep)| keep.then_some(key))
+        .collect()
+}
+
 impl WarmCaptures {
     /// The captures of `scenes` in `graph`, as the running sources of `live` capture
     /// them, and the sources they draw, planned again when what they depend on changed,
@@ -5620,7 +5816,7 @@ impl WarmCaptures {
         }
         let kept = self.trim(graph, live, limit);
         if !fresh || kept != self.kept {
-            let mut captures = BTreeSet::new();
+            let mut captures = self.held.clone();
             let mut sources = BTreeSet::new();
             for (scene, _) in self.planned.iter().zip(&kept).filter(|(_, kept)| **kept) {
                 captures.extend(scene.captures.iter().cloned());
@@ -5706,6 +5902,7 @@ impl WarmCaptures {
             })
             .collect();
         self.seen.retain(|id, _| graph.state().source(id).is_some());
+        self.held = held_devices(graph, live);
         self.of = Some(key);
     }
 
@@ -7536,6 +7733,7 @@ impl State {
                     output_id: output_id.clone(),
                     state,
                     recording_file: None,
+                    reason: None,
                 },
                 wake,
             );
@@ -7604,6 +7802,7 @@ impl State {
                     }),
                     recording_file: None,
                     recordings_folder: None,
+                    reason: self.outputs.reason(output_id).map(str::to_owned),
                 },
                 Query::LiveList => QueryResult::LiveList {
                     gestures: self.gestures.list(),
@@ -7684,6 +7883,9 @@ impl State {
                                 duration_ms: self.durations.get(source.id()).copied(),
                                 objects: known
                                     .map(|(_, _, objects)| model_objects(objects))
+                                    .unwrap_or_default(),
+                                textures: known
+                                    .map(|(_, _, objects)| model_textures(objects))
                                     .unwrap_or_default(),
                                 error: problem.and_then(|p| p.error.clone()),
                                 warning: problem.and_then(|p| p.warning.clone()),
@@ -8284,6 +8486,9 @@ impl State {
                     objects: known
                         .map(|(_, _, objects)| model_objects(objects))
                         .unwrap_or_default(),
+                    textures: known
+                        .map(|(_, _, objects)| model_textures(objects))
+                        .unwrap_or_default(),
                     error: problem.error.clone(),
                     warning: problem.warning.clone(),
                 },
@@ -8805,7 +9010,12 @@ impl State {
         } else {
             Some(self.graph.with_values(&settings))
         };
-        had || self.shown.is_some()
+        let changed = had || self.shown.is_some();
+        if changed {
+            // The sources' previews are planned on copies of the collection as drawn.
+            self.source_copies.values_changed();
+        }
+        changed
     }
 
     /// Has the live sources, the audio mix and the render plan follow the collection as
@@ -9319,19 +9529,24 @@ impl Shared {
         wake_all(wake);
     }
 
-    /// Saves the collection to its file: [`Engine::save_collection`].
-    fn save_collection(&self) {
+    /// Takes in a change to the collection: [`Engine::autosave`].
+    fn autosave(&self) {
         let mut file = lock(&self.collection_file);
         let Some(file) = file.as_mut() else {
             return;
         };
-        if let Err(err) = self.save_to(file) {
-            tracing::error!(path = %file.path().display(), error = %err, "collection not saved");
-        }
+        let (rev, json) = {
+            let state = lock(&self.state);
+            if state.graph.rev() <= file.seen() {
+                return;
+            }
+            (state.graph.rev(), state.graph.to_collection_json())
+        };
+        self.took_in(file, rev, &json);
     }
 
-    /// Saves the collection to its file even though `rev` hasn't moved: for the show
-    /// scene marker, which the file keeps but which is no revision (ADR-0210, #1748).
+    /// Takes in the collection even though `rev` hasn't moved: for the show scene
+    /// marker, which the file keeps but which is no revision (ADR-0210, #1748).
     fn save_marker(&self) {
         let mut file = lock(&self.collection_file);
         let Some(file) = file.as_mut() else {
@@ -9341,25 +9556,59 @@ impl Shared {
             let state = lock(&self.state);
             (state.graph.rev(), state.graph.to_collection_json())
         };
-        if let Err(err) = file.save(rev, &json) {
-            tracing::error!(path = %file.path().display(), error = %err, "collection not saved");
+        self.took_in(file, rev, &json);
+    }
+
+    /// [`CollectionFile::changed`] on `file`, whose lock the caller holds, telling every
+    /// client when the project's unsaved flag changes.
+    fn took_in(&self, file: &mut CollectionFile, rev: Rev, json: &str) {
+        let flipped = match file.changed(rev, json) {
+            Ok(flipped) => flipped,
+            Err(err) => {
+                tracing::error!(path = %file.path().display(), error = %err, "the unsaved changes were not kept");
+                // Unsaved all the same, which the flag already says.
+                false
+            }
+        };
+        if flipped {
+            self.unsaved_changed(file.unsaved());
         }
     }
 
-    /// Saves the collection to `file`, whose lock the caller holds, unless the file
-    /// already holds this `rev` or a later one.
+    /// `collection.save` (ADR-0299): writes the collection over the open project's file.
     ///
     /// # Errors
-    /// The file could not be written.
-    fn save_to(&self, file: &mut CollectionFile) -> std::io::Result<()> {
+    /// `unsupported` without a project file, `action_failed` when it can't be written.
+    fn save_project(&self) -> Result<(), ProtocolError> {
+        let mut file = lock(&self.collection_file);
+        let Some(file) = file.as_mut() else {
+            return Err(unsupported("collection.save"));
+        };
         let (rev, json) = {
             let state = lock(&self.state);
-            if state.graph.rev() <= file.saved() {
-                return Ok(());
-            }
             (state.graph.rev(), state.graph.to_collection_json())
         };
-        file.save(rev, &json)
+        let was = file
+            .save(rev, &json)
+            .map_err(|err| ProtocolError::ActionFailed {
+                reason: format!(
+                    "cannot write the collection file {}: {err}",
+                    file.path().display()
+                ),
+            })?;
+        if was {
+            self.unsaved_changed(false);
+        }
+        Ok(())
+    }
+
+    /// Tells every client that the open project's unsaved flag is now `unsaved`.
+    fn unsaved_changed(&self, unsaved: bool) {
+        let mut wake = Vec::new();
+        lock(&self.state)
+            .subscribers
+            .emit(&Event::CollectionUnsavedChanged { unsaved }, &mut wake);
+        wake_all(wake);
     }
 
     /// Applies a change to the effect packs: their kinds to `kind.list`, their effects
@@ -9452,7 +9701,7 @@ impl Shared {
         }
         wake_all(wake);
         if save {
-            self.save_collection();
+            self.autosave();
         }
     }
 
@@ -9743,7 +9992,7 @@ fn live_ticker(shared: &Weak<Shared>) {
             )
         };
         if save {
-            engine.save_collection();
+            engine.autosave();
         }
         drop(engine);
         wake_all(wake);
@@ -10093,6 +10342,17 @@ fn fs_exists(path: &Path) -> bool {
 }
 
 /// `already_exists` for the file at `path`: a project is only ever made as a new file.
+/// Which project call [`Engine::collection_switch`] answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Switch {
+    /// `collection.open`.
+    Open,
+    /// `collection.new`.
+    New,
+    /// `collection.revert` (ADR-0299): the open file again, without its unsaved changes.
+    Revert,
+}
+
 fn file_exists(path: &str) -> ProtocolError {
     ProtocolError::AlreadyExists {
         entity: EntityKind::File,

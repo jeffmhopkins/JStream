@@ -732,6 +732,10 @@ impl Resources for Wide {
         let v = bytes.first().copied().unwrap_or(0);
         Ok((64, 32, vec![v; 64 * 32 * 4]))
     }
+
+    fn size(&self, _: &[u8]) -> Option<(u32, u32)> {
+        Some((64, 32))
+    }
 }
 
 /// Refuses an image whose first byte is 0, after a wait for the first of them, so the
@@ -752,6 +756,10 @@ impl Resources for Failing {
             [0, ..] => Err(LoadError(format!("{name} is broken"))),
             _ => Wide.decode(bytes, name),
         }
+    }
+
+    fn size(&self, bytes: &[u8]) -> Option<(u32, u32)> {
+        Wide.size(bytes)
     }
 }
 
@@ -816,6 +824,102 @@ fn textures_built_at_once_keep_their_order_and_the_first_error() {
         let err = load(&textured(&broken), &mut Failing).expect_err("refused");
         assert_eq!(err.0, "image 1 is broken");
     }
+}
+
+/// Decodes as [`Wide`] does, but says each image's header is `.0` texels square (or
+/// can't be read, for `None`), and counts the most decodes under way at once.
+struct Headers(
+    Option<u32>,
+    std::sync::atomic::AtomicUsize,
+    std::sync::atomic::AtomicUsize,
+);
+
+impl Headers {
+    fn new(side: Option<u32>) -> Self {
+        Self(side, Default::default(), Default::default())
+    }
+}
+
+impl Resources for Headers {
+    fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
+        Err(LoadError(format!("no file {uri}")))
+    }
+
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = self.1.fetch_add(1, SeqCst) + 1;
+        self.2.fetch_max(now, SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        self.1.fetch_sub(1, SeqCst);
+        Wide.decode(bytes, name)
+    }
+
+    fn size(&self, _: &[u8]) -> Option<(u32, u32)> {
+        self.0.map(|side| (side, side))
+    }
+}
+
+/// Decodes run at once only while what they hold, twice their headers' RGBA size,
+/// stays within the memory limit: an image past it alone, or whose header can't be
+/// read, is decoded while no other is. The textures are the same either way (#1942).
+#[test]
+fn decodes_at_once_hold_no_more_than_the_memory_limit() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let file = textured(&[[9, 9, 9, 9]; 8]);
+    let mib = |n: u64| ModelLimits {
+        bytes: n << 20,
+        ..ModelLimits::DEFAULT
+    };
+    // 16384 square is 1 GiB of RGBA, 2 GiB held: past 512 MiB alone.
+    let mut alone = Headers::new(Some(16384));
+    let (model, _) = load_within(&file, &mut alone, mib(512)).expect("loads");
+    assert_eq!(model.textures().len(), 8);
+    assert_eq!(alone.2.load(SeqCst), 1, "one at a time");
+    let mut unknown = Headers::new(None);
+    let (same, _) = load_within(&file, &mut unknown, mib(512)).expect("loads");
+    assert_eq!(unknown.2.load(SeqCst), 1, "one at a time");
+    assert_eq!(same.textures(), model.textures());
+    // 2048 square is 16 MiB, 32 MiB held: two fit 64 MiB, and three don't.
+    let mut two = Headers::new(Some(2048));
+    let (same, _) = load_within(&file, &mut two, mib(64)).expect("loads");
+    assert!(two.2.load(SeqCst) <= 2, "{} at once", two.2.load(SeqCst));
+    assert_eq!(same.textures(), model.textures());
+}
+
+/// Panics decoding an image whose first byte is 0, after a wait so others are under
+/// way; any other decodes as [`Wide`] does. Every header says 16384 texels square.
+struct Panicking;
+
+impl Resources for Panicking {
+    fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
+        Err(LoadError(format!("no file {uri}")))
+    }
+
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert_ne!(bytes.first(), Some(&0), "a decoder bug");
+        Wide.decode(bytes, name)
+    }
+
+    fn size(&self, _: &[u8]) -> Option<(u32, u32)> {
+        Some((16384, 16384))
+    }
+}
+
+/// A decoder that panics unwinds the load, as before decodes were counted, rather than
+/// leaving the others waiting for memory it never gives back.
+#[test]
+fn a_decoder_panic_unwinds_rather_than_hangs() {
+    let file = textured(&[[9, 9, 9, 9], [0, 0, 0, 0], [9, 9, 9, 9], [9, 9, 9, 9]]);
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let loaded = std::panic::catch_unwind(|| load(&file, &mut Panicking).map(|_| ()));
+        done.send(loaded.is_err()).expect("the test waits");
+    });
+    let panicked = ended
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the load ends");
+    assert!(panicked, "the panic reaches the caller");
 }
 
 /// Past the slack the memory limit leaves textures while they are read, the file is
@@ -1630,4 +1734,156 @@ fn textured_model_load_time() {
             bytes >> 20
         );
     }
+}
+
+/// Decodes any bytes to a 4x4 picture whose first column is opaque red and the rest
+/// transparent green: a transparent texel whose colour isn't the one beside it.
+struct Edged;
+
+impl Resources for Edged {
+    fn read(&mut self, uri: &str) -> Result<Vec<u8>, LoadError> {
+        Err(LoadError(format!("no file {uri}")))
+    }
+
+    fn decode(&self, _: &[u8], _: &str) -> Result<(u32, u32, Vec<u8>), LoadError> {
+        let row = [
+            [255, 0, 0, 255],
+            [0, 255, 0, 0],
+            [0, 255, 0, 0],
+            [0, 255, 0, 0],
+        ];
+        Ok((4, 4, row.concat().repeat(4)))
+    }
+}
+
+/// A blended or masked material's base colour takes, in each transparent texel, the
+/// colour that shows near it, so filtering adds no colour to the edges it shows (and a
+/// texture halved to fit weighs each colour by its alpha). An opaque material shows
+/// every texel's colour, so its texture keeps the file's, from the same image.
+#[test]
+fn a_see_through_base_colour_adds_no_colour_to_its_edges() {
+    let file = |mode: &str, side: u32| {
+        let (mut doc, mut bin) = triangle(json!({}), true);
+        let image_at = bin.len();
+        bin.extend([1, 2, 3, 4]);
+        let views = doc["bufferViews"].as_array_mut().expect("an array");
+        views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+        let image_view = views.len() - 1;
+        doc["buffers"][0]["byteLength"] = json!(bin.len());
+        doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+        doc["textures"] = json!([{ "source": 0 }]);
+        doc["materials"] = json!([{
+            "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } },
+            "alphaMode": mode
+        }]);
+        doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+        let limits = ModelLimits {
+            texture_side: side,
+            compress_textures: false,
+            ..ModelLimits::DEFAULT
+        };
+        let (model, _) = load_within(&glb(&doc, &bin), &mut Edged, limits).expect("loads");
+        model.textures()[0].levels().to_vec()
+    };
+    let green = |levels: &[Vec<u8>]| {
+        levels
+            .iter()
+            .flat_map(|level| level.chunks_exact(4))
+            .any(|texel| texel[1] > 0)
+    };
+    for mode in ["BLEND", "MASK"] {
+        for side in [4096, 2] {
+            let levels = file(mode, side);
+            assert!(!green(&levels), "{mode} at {side}: {levels:?}");
+        }
+    }
+    // Halved to 2x2, each texel of the left column is half red: red at alpha 127.
+    assert_eq!(file("BLEND", 2)[0][..4], [255, 0, 0, 127]);
+    let opaque = file("OPAQUE", 4096);
+    assert_eq!(
+        opaque[0][4..8],
+        [0, 255, 0, 0],
+        "an opaque material's own colour"
+    );
+}
+
+/// A file of one image read as two materials' base colour, one opaque and one
+/// blended, each on its own primitive.
+fn shared_image(byte: u8) -> Vec<u8> {
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let image_at = bin.len();
+    bin.extend([byte; 4]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["textures"] = json!([{ "source": 0 }]);
+    doc["materials"] = json!([
+        { "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } },
+        { "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } }, "alphaMode": "BLEND" }
+    ]);
+    let primitive = doc["meshes"][0]["primitives"][0].clone();
+    let (mut first, mut second) = (primitive.clone(), primitive);
+    first["material"] = json!(0);
+    second["material"] = json!(1);
+    doc["meshes"][0]["primitives"] = json!([first, second]);
+    glb(&doc, &bin)
+}
+
+/// The model holds an image read opaque and blended once when filling its transparent
+/// texels changed nothing, twice when it did; the texture cap counts it once either way.
+#[test]
+fn an_image_read_opaque_and_blended_is_held_once_when_alike() {
+    let limits = |textures: usize| ModelLimits {
+        textures,
+        compress_textures: false,
+        ..ModelLimits::DEFAULT
+    };
+    let refs = |model: &Model| -> Vec<usize> {
+        model
+            .materials()
+            .iter()
+            .map(|m| m.base_color_texture.expect("a texture").texture)
+            .collect()
+    };
+    // Opaque white: nothing to fill, so one texture.
+    let (model, _) = load_within(&shared_image(255), &mut Wide, limits(1)).expect("loads");
+    assert_eq!(model.textures().len(), 1);
+    assert_eq!(refs(&model), [0, 0]);
+    // Edged has transparent texels: the blended one is filled, the opaque one not.
+    let (model, _) = load_within(&shared_image(1), &mut Edged, limits(1)).expect("loads");
+    assert_eq!(model.textures().len(), 2);
+    assert_eq!(refs(&model), [0, 1]);
+}
+
+/// A texture's sampler wrap modes are read (clamp, mirror, else repeat).
+#[test]
+fn a_textures_wrap_modes_are_read() {
+    use jstream_media::model::Wrap;
+    let (mut doc, mut bin) = triangle(json!({}), true);
+    let image_at = bin.len();
+    bin.extend([9, 9, 9, 255]);
+    let views = doc["bufferViews"].as_array_mut().expect("an array");
+    views.push(json!({ "buffer": 0, "byteOffset": image_at, "byteLength": 4 }));
+    let image_view = views.len() - 1;
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["images"] = json!([{ "bufferView": image_view, "mimeType": "image/png" }]);
+    doc["samplers"] = json!([{ "wrapS": 33071, "wrapT": 33648 }]);
+    doc["textures"] = json!([{ "source": 0, "sampler": 0 }, { "source": 0 }]);
+    doc["materials"] = json!([{
+        "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } },
+        "emissiveTexture": { "index": 1 }
+    }]);
+    doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let (model, _) = load_glb(&doc, &bin).expect("loads");
+    let m = &model.materials()[0];
+    assert_eq!(
+        m.base_color_texture.expect("a texture").wrap,
+        [Wrap::Clamp, Wrap::Mirror]
+    );
+    assert_eq!(
+        m.emissive_texture.expect("a texture").wrap,
+        [Wrap::Repeat; 2]
+    );
 }

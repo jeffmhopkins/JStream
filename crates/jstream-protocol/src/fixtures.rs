@@ -9,12 +9,13 @@ use crate::ActivityEntry;
 use crate::NetworkAccess;
 use crate::PlacedKeyframe;
 use crate::SceneOptions;
+use crate::TextureMap;
 use crate::{
     Action, Batch, BlendMode, Blocker, Call, CallResult, Canvas, ChainCost, ClientId,
     ClientMessage, Command, CommandClass, Crop, DeleteTarget, DropCounts, Edit, EngineLoad,
     EntityKind, ErrorResponse, Event, EventMessage, FilterChain, FilterChains, FilterId,
     FilterInfo, FilterOwner, Finite32, FitMode, Hello, IdempotencyKey, ItemGeometry, ItemId,
-    ItemInfo, ItemTransform, MasterInfo, ModelObject, MotionCurve, MotionMeasure,
+    ItemInfo, ItemTransform, MasterInfo, MaterialTexture, ModelObject, MotionCurve, MotionMeasure,
     MotionMidiControl, OutputHealth, OutputId, OutputInfo, OutputKind, OutputState,
     OutputStatsInfo, PROTOCOL_VERSION, PlacementForm, ProtocolError, Query, QueryResult,
     RecordContainer, Request, RequestId, Response, Rev, RtmpTarget, SceneId, SceneInfo, SceneRole,
@@ -511,6 +512,14 @@ pub(crate) fn edits() -> Vec<Edit> {
                 keep_warm: true,
                 share_space: true,
                 reflections: false,
+                resolution: Some(PixelSize {
+                    width: 512,
+                    height: 512,
+                }),
+                size: Some(PixelSize {
+                    width: 1024,
+                    height: 1024,
+                }),
             },
         },
         Edit::SceneSetCamera {
@@ -2360,13 +2369,21 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::PrivacySet { on: true },
         Action::CollectionOpen {
             path: "C:/Users/me/Videos/Show/show.json".into(),
+            discard_unsaved: false,
+        },
+        Action::CollectionOpen {
+            path: "/home/me/shows/talk.json".into(),
+            discard_unsaved: true,
         },
         Action::CollectionNew {
             path: "/home/me/shows/talk.json".into(),
+            discard_unsaved: false,
         },
         Action::CollectionSaveAs {
             path: "D:/Projects/show copy.json".into(),
         },
+        Action::CollectionSave,
+        Action::CollectionRevert,
         Action::PreviewSubscribe {
             channel: 2,
             max_width: None,
@@ -3772,6 +3789,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             cleartext: false,
             recording_file: None,
             recordings_folder: None,
+            reason: None,
         },
         QueryResult::OutputStatus {
             output_id: OutputId::new("out_rec"),
@@ -3788,6 +3806,19 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             cleartext: false,
             recording_file: Some("/home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4".into()),
             recordings_folder: Some("/home/me/Videos/JStream".into()),
+            reason: None,
+        },
+        QueryResult::OutputStatus {
+            output_id: OutputId::new("out_tv"),
+            state: OutputState::Failed,
+            key_set: false,
+            encoder: None,
+            encoder_sessions: 1,
+            hardware_sessions: 0,
+            cleartext: true,
+            recording_file: None,
+            recordings_folder: None,
+            reason: Some("the device closed the cast".into()),
         },
         QueryResult::SourceList {
             rev: Rev(12),
@@ -3836,6 +3867,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                         keep_warm: true,
                         share_space: false,
                         reflections: false,
+                        resolution: None,
+                        size: None,
                     },
                     camera: None,
                 },
@@ -4135,6 +4168,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: None,
                     warning: None,
                 },
@@ -4144,6 +4178,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: None,
                     warning: None,
                 },
@@ -4167,6 +4202,24 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                             max: [0.55, 0.25, 0.7],
                         },
                     ],
+                    textures: vec![
+                        MaterialTexture {
+                            material: "glaze".into(),
+                            map: TextureMap::BaseColor,
+                            size: PixelSize {
+                                width: 1024,
+                                height: 1024,
+                            },
+                        },
+                        MaterialTexture {
+                            material: "glaze".into(),
+                            map: TextureMap::Emissive,
+                            size: PixelSize {
+                                width: 512,
+                                height: 512,
+                            },
+                        },
+                    ],
                     error: None,
                     warning: None,
                 },
@@ -4179,6 +4232,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: Some(12_480),
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: None,
                     warning: None,
                 },
@@ -4188,6 +4242,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: Some(
                         "asset `models/ship.fbx` is not a model JStream can draw: it is an \
                          FBX file, not glTF. The model source reads glTF 2.0 only: a .glb \
@@ -4207,6 +4262,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: Some(512),
                     duration_ms: None,
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: None,
                     warning: Some(
                         "The file's morph targets are not drawn: JStream doesn't read them."
@@ -4654,6 +4710,14 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 "C:/Users/me/Videos/Show/show.json".into(),
                 "C:/Users/me/AppData/Roaming/JStream/collection.json".into(),
             ],
+            unsaved: false,
+            recovered: false,
+        },
+        QueryResult::CollectionInfo {
+            path: "/home/me/shows/talk.json".into(),
+            recent: vec!["/home/me/shows/talk.json".into()],
+            unsaved: true,
+            recovered: true,
         },
         QueryResult::CodecDownloads {
             downloads: vec![crate::CodecDownloadInfo {
@@ -4779,12 +4843,20 @@ pub(crate) fn events() -> Vec<Event> {
             output_id: OutputId::new("out_yt"),
             state,
             recording_file: None,
+            reason: None,
         });
     }
     events.push(Event::OutputStateChanged {
         output_id: OutputId::new("out_rec"),
         state: OutputState::Active,
         recording_file: Some("/home/me/Videos/JStream/JStream_2026-11-28_10-17-30.mp4".into()),
+        reason: None,
+    });
+    events.push(Event::OutputStateChanged {
+        output_id: OutputId::new("out_tv"),
+        state: OutputState::Failed,
+        recording_file: None,
+        reason: Some("the device closed the cast".into()),
     });
     events.push(Event::StudioChanged {
         program_scene: Some(SceneId::new("scn_2")),
@@ -4928,6 +5000,9 @@ pub(crate) fn events() -> Vec<Event> {
             client_id: ClientId::new("c1"),
             request_id: Some(RequestId::new("r7")),
         });
+    }
+    for unsaved in [true, false] {
+        events.push(Event::CollectionUnsavedChanged { unsaved });
     }
     for cause in [crate::KindsCause::ClapScan, crate::KindsCause::EffectPacks] {
         events.push(Event::KindsChanged { cause });
@@ -5159,6 +5234,7 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: None,
         warning: None,
     });
@@ -5168,6 +5244,7 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: None,
         warning: None,
     });
@@ -5177,6 +5254,7 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: Some("asset `models/ship.glb` could not be read: no file is there (it may have been moved, renamed or deleted)".into()),
         warning: None,
     });
@@ -5189,6 +5267,7 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: Some(184_000),
         objects: Vec::new(),
+        textures: Vec::new(),
         error: None,
         warning: None,
     });
@@ -5204,6 +5283,14 @@ pub(crate) fn events() -> Vec<Event> {
             name: "body".into(),
             min: [0.0, 0.0, 0.0],
             max: [1.0, 1.0, 1.0],
+        }],
+        textures: vec![MaterialTexture {
+            material: "glaze".into(),
+            map: TextureMap::Normal,
+            size: PixelSize {
+                width: 1024,
+                height: 1024,
+            },
         }],
         error: None,
         warning: None,

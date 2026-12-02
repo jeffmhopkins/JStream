@@ -1987,8 +1987,14 @@ fn a_staged_preview_encodes_from_gpu_encode_targets() {
             }
         })
     };
-    for _ in 0..3 {
-        let picture = super::preview::frame(&mut frames);
+    // The first picture waits for the program stage to open on the adapter, as the
+    // other tests here wait for their first output; the next ones come a frame apart.
+    for n in 0..3 {
+        let picture = if n == 0 {
+            super::preview::frame_within(&mut frames, Duration::from_secs(60))
+        } else {
+            super::preview::frame(&mut frames)
+        };
         assert!(!picture.header.end, "the stream ended: {picture:?}");
         assert_eq!(picture.header.codec, Some(PreviewCodec::H264));
     }

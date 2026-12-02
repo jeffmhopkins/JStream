@@ -1735,6 +1735,7 @@ fn a_media_file_loaded_before_the_media_backend_plays_once_it_is_injected() {
             ]),
         )
         .expect("created");
+        engine.save_collection_file().expect("saved");
     }
 
     // The next run loads it before the media files are injected, as a host does.
@@ -2125,6 +2126,7 @@ fn an_asset_install_announces_the_sizes_its_plan_changed() {
             depth: None,
             duration_ms: None,
             objects: Vec::new(),
+            textures: Vec::new(),
             error: None,
             warning: None,
         }]

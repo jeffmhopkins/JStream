@@ -132,7 +132,8 @@ struct Material {
     // x: 1 for a lit card (ADR-0151 decision 10), whose base and emissive textures are
     // its picture in premultiplied linear light, so it emits its own colour. y: 1 when
     // the base texture is another source's picture (ADR-0107 decision 5), a mip chain in
-    // premultiplied linear light.
+    // premultiplied linear light. z: 1 when the normal map is another source's picture
+    // (ADR-0309), read back to the values a normal map's file holds.
     card: vec4<f32>,
     // A live texture's region (ADR-0250): the texture coordinates `uv * xy + zw` read
     // the picture, so the part of the coordinates the region gives spans all of it.
@@ -153,6 +154,19 @@ fn tex_uv(slot: u32, uv: vec4<f32>) -> vec2<f32> {
     return vec2<f32>(dot(r0.xy, c) + r0.z, dot(r1.xy, c) + r1.z);
 }
 
+// A live normal map's texel (ADR-0309): a picture in premultiplied linear light, its
+// colour unpremultiplied and encoded to sRGB again, as an image of a normal map holds
+// it. A clear texel is the flat normal.
+fn live_normal(texel: vec4<f32>) -> vec3<f32> {
+    if texel.a <= 1e-6 {
+        return vec3<f32>(0.5, 0.5, 1.0);
+    }
+    let c = clamp(texel.rgb / texel.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    let low = c * 12.92;
+    let high = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(high, low, c <= vec3<f32>(0.0031308));
+}
+
 // The texture coordinates the base colour texture is read at: a live texture's, the
 // first set within its region (ADR-0250), the file's own as its slot says.
 fn base_uv(uv: vec4<f32>) -> vec2<f32> {
@@ -166,6 +180,9 @@ fn base_uv(uv: vec4<f32>) -> vec2<f32> {
 @group(0) @binding(3) var sky_tex: texture_2d<f32>;
 @group(0) @binding(4) var sky_sampler: sampler;
 @group(0) @binding(5) var probe_tex: texture_2d<f32>;
+// The sampler a shadow map's taps are gathered with (`shadow_tap`): nearest, clamped,
+// without anisotropy.
+@group(0) @binding(6) var shadow_sampler: sampler;
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var tex_sampler: sampler;
 @group(1) @binding(2) var base_tex: texture_2d<f32>;
@@ -173,9 +190,13 @@ fn base_uv(uv: vec4<f32>) -> vec2<f32> {
 @group(1) @binding(4) var normal_tex: texture_2d<f32>;
 @group(1) @binding(5) var occlusion_tex: texture_2d<f32>;
 @group(1) @binding(6) var emissive_tex: texture_2d<f32>;
-// The sampler of every map but the base colour: less anisotropy, as their detail shapes
-// the light and is lost in it across a grazing surface.
+// The samplers of the maps but the base colour, each with its own texture's wrap modes:
+// less anisotropy, as their detail shapes the light and is lost in it across a grazing
+// surface.
 @group(1) @binding(7) var detail_sampler: sampler;
+@group(1) @binding(8) var normal_sampler: sampler;
+@group(1) @binding(9) var occlusion_sampler: sampler;
+@group(1) @binding(10) var emissive_sampler: sampler;
 // A rigged model's palette (ADR-0151 decision 7): a vertex stands at the weighted sum of
 // its joints' matrices times its position. A model without a rig weighs none of it.
 @group(2) @binding(0) var<storage, read> pose: array<mat4x4<f32>>;
@@ -288,6 +309,14 @@ const PI: f32 = 3.14159265;
 // highlight's GGX alpha squared.
 const SPECULAR_AA_VARIANCE: f32 = 0.25;
 const SPECULAR_AA_MAX: f32 = 0.18;
+// How many mip levels softer than the picture the maps that shape a highlight, the
+// metallic-roughness and normal maps, are read. A highlight is far from linear in them:
+// a smooth line or a bump a texel wide, read at a texel a pixel, lands on a pixel's
+// centre one frame and between two the next, and its glint blinks as the model turns.
+// Read a level softer, each pixel takes in about two texels, so the glint spreads over
+// them and holds. Magnified twice or more, up close, a map is still read at its
+// sharpest level.
+const SHAPING_MIP_BIAS: f32 = 1.0;
 // The brightest light a fragment gives, in linear light. Well under the half-float
 // target's 65504, so a sharp highlight's peak, a resolve or a few blended fragments
 // can't overflow to infinity, which the filters after would turn into black squares.
@@ -604,17 +633,42 @@ fn shadow_texel(s: u32, px: vec2<i32>) -> f32 {
 // the four texels around it each compared with the point's `inverse_w` (by a small
 // bias), blended by where `at` lies between them. So a shadow's edge is a ramp across
 // a texel, not a step, and a tap moving across the map changes its answer smoothly.
+//
+// Where all four texels lie on the map they are read with one gather, at the corner they
+// share: `textureGather` picks the 2 × 2 texels whose centres surround the point, and at
+// a shared corner that choice sits half a texel from either neighbour's, so rounding
+// can't move it. A tap reaching past the map's edge reads its texels one by one, and the
+// ones outside are lit.
 fn shadow_tap(s: u32, at: vec2<f32>, inverse_w: f32) -> f32 {
     let p = at - vec2<f32>(0.5);
     let base = floor(p);
     let f = p - base;
     let b = vec2<i32>(base);
-    let stored = vec4<f32>(
-        shadow_texel(s, b),
-        shadow_texel(s, b + vec2<i32>(1, 0)),
-        shadow_texel(s, b + vec2<i32>(0, 1)),
-        shadow_texel(s, b + vec2<i32>(1, 1)),
-    );
+    var size: vec2<u32>;
+    if s == 0u {
+        size = textureDimensions(shadow0);
+    } else {
+        size = textureDimensions(shadow1);
+    }
+    var stored: vec4<f32>;
+    if all(b >= vec2<i32>(0)) && all(b + vec2<i32>(1) < vec2<i32>(size)) {
+        let corner = (base + vec2<f32>(1.0)) / vec2<f32>(size);
+        var g: vec4<f32>;
+        if s == 0u {
+            g = textureGather(0, shadow0, shadow_sampler, corner);
+        } else {
+            g = textureGather(0, shadow1, shadow_sampler, corner);
+        }
+        // A gather's order is (i0, j1), (i1, j1), (i1, j0), (i0, j0).
+        stored = g.wzxy;
+    } else {
+        stored = vec4<f32>(
+            shadow_texel(s, b),
+            shadow_texel(s, b + vec2<i32>(1, 0)),
+            shadow_texel(s, b + vec2<i32>(0, 1)),
+            shadow_texel(s, b + vec2<i32>(1, 1)),
+        );
+    }
     let lit = select(vec4<f32>(0.0), vec4<f32>(1.0), stored <= vec4<f32>(inverse_w * 1.002));
     return mix(mix(lit.x, lit.y, f.x), mix(lit.z, lit.w, f.x), f.y);
 }
@@ -723,7 +777,10 @@ struct Shaded {
     reflects: f32,
 }
 
-fn shade(in: VsOut, front_facing: bool) -> Shaded {
+// `direct` is whether the scene's lights are added: a caller that keeps only the surface
+// passes `false`, so its shadow maps are never read, without relying on a compiler to see
+// that the light it added was thrown away. Every caller passes it as a constant.
+fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
     var out: Shaded;
     out.n = vec3<f32>(0.0);
     out.roughness = 1.0;
@@ -733,11 +790,10 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     if below_floor(in.seen) {
         discard;
     }
+    // A one-sided material's back faces never reach here: the pipeline culls them
+    // (`Cull` in mod.rs), on the side a mirrored draw turns over. A double-sided one's
+    // back face is shaded with its normal turned over.
     let facing = front_facing != (frame.params.y > 0.5);
-    let double_sided = material.flags.z > 0.5;
-    if !facing && !double_sided {
-        discard;
-    }
     var texel = textureSample(base_tex, tex_sampler, base_uv(in.uv));
     let card = material.card.x > 0.5;
     if card || material.card.y > 0.5 {
@@ -747,14 +803,16 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     var base = material.base * texel * in.color;
     let mode = material.flags.x;
     if mode > 0.5 && mode < 1.5 {
-        if base.a < material.flags.y {
+        // A pipeline that softens the cut drew the edge in its prepass, and shades only
+        // where that left its depth (`cutout_edge`).
+        if cutout_edge == 0u && base.a < material.flags.y {
             discard;
         }
         base.a = 1.0;
     } else if mode < 0.5 {
         base.a = 1.0;
     }
-    var emitted = material.emissive.rgb * textureSample(emissive_tex, detail_sampler, tex_uv(4u, in.uv)).rgb;
+    var emitted = material.emissive.rgb * textureSample(emissive_tex, emissive_sampler, tex_uv(4u, in.uv)).rgb;
     if card {
         emitted = material.emissive.rgb * base.rgb;
     }
@@ -762,7 +820,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
     if frame.params.z > 0.5 || material.flags.w > 0.5 {
         color = base.rgb + emitted;
     } else {
-        let surface = textureSample(surface_tex, detail_sampler, tex_uv(1u, in.uv));
+        let surface = textureSampleBias(surface_tex, detail_sampler, tex_uv(1u, in.uv), SHAPING_MIP_BIAS);
         let metallic = clamp(material.surface.x * surface.b, 0.0, 1.0);
         let authored_roughness = clamp(material.surface.y * surface.g, 0.03, 1.0);
         var n = normalize(in.normal);
@@ -783,7 +841,11 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
             // Only red and green are read, and z made from them: a BC5 normal map holds
             // no blue (ADR-0269), and an RGBA8 one's blue is the same z.
-            let xy = textureSample(normal_tex, detail_sampler, tex_uv(2u, in.uv)).xy * 2.0 - vec2<f32>(1.0);
+            var held = textureSampleBias(normal_tex, normal_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS);
+            if material.card.z > 0.5 {
+                held = vec4<f32>(live_normal(held), 1.0);
+            }
+            let xy = held.xy * 2.0 - vec2<f32>(1.0);
             let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
             let m = vec3<f32>(xy * material.surface.z, z);
             // The scene's y is down, glTF's normal maps are y-up in texture space: the
@@ -806,13 +868,19 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             if !facing {
                 surface_n = -surface_n;
             }
-            for (var i = 0u; i < count; i++) {
-                let seen_by = visibility(i, in.seen, surface_n, in.clip.xy);
-                if seen_by > 0.0 {
-                    lit += seen_by * scene_light(frame.lights[i], in.seen, n, v, diffuse, f0, roughness);
+            // A light's shadow map is read only where the light reaches the fragment
+            // at all: facing it, within its range and inside its cone. Where it doesn't,
+            // its light is zero however lit the map says the fragment is.
+            for (var i = 0u; i < count && direct; i++) {
+                let unshadowed = scene_light(frame.lights[i], in.seen, n, v, diffuse, f0, roughness);
+                if any(unshadowed != vec3<f32>(0.0)) {
+                    let seen_by = visibility(i, in.seen, surface_n, in.clip.xy);
+                    if seen_by > 0.0 {
+                        lit += seen_by * unshadowed;
+                    }
                 }
             }
-        } else {
+        } else if direct {
             lit += light(n, v, normalize(vec3<f32>(-0.45, -0.65, 0.62)), 2.6, diffuse, f0, roughness);
             lit += light(n, v, normalize(vec3<f32>(0.75, -0.1, 0.65)), 0.7, diffuse, f0, roughness);
         }
@@ -841,7 +909,7 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
             reflected = probed(probe, ambient * environment(blurred)) * brdf;
         }
         lit += reflected;
-        let occlusion = mix(1.0, textureSample(occlusion_tex, detail_sampler, tex_uv(3u, in.uv)).r, material.surface.w);
+        let occlusion = mix(1.0, textureSample(occlusion_tex, occlusion_sampler, tex_uv(3u, in.uv)).r, material.surface.w);
         color = lit * occlusion + emitted;
         out.n = n;
         out.roughness = roughness;
@@ -865,35 +933,68 @@ fn shade(in: VsOut, front_facing: bool) -> Shaded {
 
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
-    return shade(in, front_facing).color;
+    return shade(in, front_facing, true).color;
 }
 
 // The opaque primitives' depth prepass: what `fs` keeps, without its shading, so the
 // shading pass after it shades each pixel once, at the nearest surface, however many
-// surfaces cover it.
+// surfaces cover it. Its alpha is the samples a cutout edge covers, where the pipeline
+// turns alpha into coverage (`cutout_edge` 1); the colour itself is not written.
 @fragment
-fn fs_prepass(in: VsOut, @builtin(front_facing) front_facing: bool) {
-    prepass_test(in, front_facing);
+fn fs_prepass(in: VsOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, prepass_test(in));
 }
 
-// What the prepass discards: a fragment below the floor, a back face of a one-sided
-// material, and a masked texel under its cutoff.
-fn prepass_test(in: VsOut, front_facing: bool) {
+// How a pipeline draws a cutout (glTF `MASK`) material's edge (ADR-0303 decision 2):
+// 0 cuts it at the cutoff, as a blended or depth pipeline does; 1 turns the edge's alpha
+// into the samples it covers (alpha to coverage, in a multisampled pass); 2 keeps a pixel
+// where the edge's alpha is above a fixed noise (one sample). 1 and 2 soften the cut over
+// about one pixel, and only the prepass cuts: the shading pass draws where it left depth.
+override cutout_edge: u32 = 0u;
+
+// A cutout edge's coverage: its alpha sharpened to rise from 0 to 1 over about one pixel
+// around the cutoff, so it stays crisp however far away it is. Where the alpha doesn't
+// change across the pixel it is the plain cut.
+fn cutout_coverage(alpha: f32, cutoff: f32) -> f32 {
+    let width = fwidth(alpha);
+    let soft = saturate((alpha - cutoff) / max(width, 1e-4) + 0.5);
+    return select(soft, select(0.0, 1.0, alpha >= cutoff), width < 1e-4);
+}
+
+// Interleaved gradient noise (Jimenez 2014) at a pixel: a threshold in [0, 1) that
+// changes from pixel to pixel with no pattern the eye picks out.
+fn pixel_noise(px: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(floor(px), vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// What the prepass discards: a fragment below the floor and a masked texel under its
+// cutoff, softened as `cutout_edge` says. A one-sided material's back faces are culled
+// by the pipeline. Returns the fragment's coverage, 1 unless the pipeline turns a
+// cutout edge into coverage.
+fn prepass_test(in: VsOut) -> f32 {
     if below_floor(in.seen) {
-        discard;
-    }
-    let facing = front_facing != (frame.params.y > 0.5);
-    if !facing && material.flags.z <= 0.5 {
         discard;
     }
     let mode = material.flags.x;
     if mode > 0.5 && mode < 1.5 {
         // As `fs` masks: a picture's unpremultiplying leaves its alpha as it was.
         let alpha = material.base.a * textureSample(base_tex, tex_sampler, base_uv(in.uv)).a * in.color.a;
-        if alpha < material.flags.y {
+        let cutoff = material.flags.y;
+        let coverage = cutout_coverage(alpha, cutoff);
+        if cutout_edge == 0u {
+            if alpha < cutoff {
+                discard;
+            }
+        } else if cutout_edge == 1u {
+            if coverage <= 0.0 {
+                discard;
+            }
+            return coverage;
+        } else if coverage <= pixel_noise(in.clip.xy) {
             discard;
         }
     }
+    return 1.0;
 }
 
 // The opaque primitives' depth prepass of a shared pass a temporal pass reads
@@ -901,8 +1002,8 @@ fn prepass_test(in: VsOut, front_facing: bool) {
 // as it goes, the screen motion from then to now in texture coordinates (x right, y
 // down). The nearest fragment's motion is the one left, as its depth is.
 @fragment
-fn fs_velocity(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
-    prepass_test(in, front_facing);
+fn fs_velocity(in: VsOut) -> @location(0) vec4<f32> {
+    _ = prepass_test(in);
     let now = in.now.xy / in.now.w;
     let prev = in.prev.xy / in.prev.w;
     return vec4<f32>((now - prev) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
@@ -913,18 +1014,27 @@ fn fs_velocity(in: VsOut, @builtin(front_facing) front_facing: bool) -> @locatio
 // half. The pipeline keeps the larger value, so the nearest thing wins. Only a model seen
 // with perspective (a camera) is drawn here. A model's own layer keeps this limit
 // (ADR-0263 decision 1): its depth is what cards behind faint glass are tested against.
+// Drawn for a shadow map (`item.opacity.z`), a blended fragment is hashed instead.
 @fragment
 fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     if below_floor(in.seen) {
         discard;
     }
-    let base = material.base * textureSample(base_tex, tex_sampler, base_uv(in.uv)) * in.color;
+    // An opaque material's alpha is 1 whatever its texture holds, so it samples none
+    // (#1983).
     let mode = material.flags.x;
     var alpha = 1.0;
-    if mode > 1.5 {
-        alpha = base.a;
-    } else if mode > 0.5 && base.a < material.flags.y {
-        alpha = 0.0;
+    if mode > 0.5 {
+        let base = material.base * textureSample(base_tex, tex_sampler, base_uv(in.uv)) * in.color;
+        if mode > 1.5 && frame.item.opacity.z > 0.5 {
+            // A shadow map's blended caster (ADR-0303 decision 4): kept where its alpha is
+            // above the texel's noise, so the map's filter shades about that fraction.
+            alpha = select(0.0, 1.0, base.a > pixel_noise(in.clip.xy));
+        } else if mode > 1.5 {
+            alpha = base.a;
+        } else if base.a < material.flags.y {
+            alpha = 0.0;
+        }
     }
     let p = frame.params.x;
     let w = (p - in.seen.z) / max(p, 1e-6);
@@ -936,9 +1046,20 @@ fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
 
 // What a screen-space reflection reads of the nearest opaque surface (ADR-0170 decision
 // 4), where `fs_depth` would write its view depth: the shading normal in the viewing
-// frame and 1 / w; the BRDF and the roughness; the environment's reflection as `fs`
-// added it and whether one found on screen may replace it. All zero where nothing
-// that may be replaced is: past the camera, or under half opaque.
+// frame folded into two values (`oct_encode`), 1 / w and whether a reflection found on
+// screen may replace the environment's; the BRDF and the roughness; the environment's
+// reflection as `fs` added it (ADR-0311). All zero where nothing that may be replaced
+// is: past the camera, or under half opaque.
+// A unit normal folded onto the octahedron and flattened into two values in -1..1
+// (ADR-0311), as the surface buffer's first layer holds it.
+fn oct_encode(n: vec3<f32>) -> vec2<f32> {
+    let m = n / (abs(n.x) + abs(n.y) + abs(n.z));
+    if m.z >= 0.0 {
+        return m.xy;
+    }
+    return (vec2<f32>(1.0) - abs(m.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), m.xy >= vec2<f32>(0.0));
+}
+
 struct Surface {
     normal: vec4<f32>,
     brdf: vec4<f32>,
@@ -955,9 +1076,9 @@ fn surface_of(shaded: Shaded, in: VsOut) -> Surface {
         out.reflected = vec4<f32>(0.0);
         return out;
     }
-    out.normal = vec4<f32>(shaded.n, 1.0 / w);
+    out.normal = vec4<f32>(oct_encode(shaded.n), 1.0 / w, shaded.reflects);
     out.brdf = vec4<f32>(shaded.brdf, shaded.roughness);
-    out.reflected = vec4<f32>(shaded.reflected, shaded.reflects);
+    out.reflected = vec4<f32>(shaded.reflected, 1.0);
     return out;
 }
 
@@ -978,7 +1099,7 @@ struct LayerAndSurface {
 
 @fragment
 fn fs_with_surface(in: VsOut, @builtin(front_facing) front_facing: bool) -> LayerAndSurface {
-    let shaded = shade(in, front_facing);
+    let shaded = shade(in, front_facing, true);
     let surface = surface_of(shaded, in);
     var out: LayerAndSurface;
     out.color = shaded.color;
@@ -1000,14 +1121,14 @@ struct SurfaceOut {
 
 @fragment
 fn fs_surface(in: VsOut, @builtin(front_facing) front_facing: bool) -> SurfaceOut {
-    let surface = surface_of(shade(in, front_facing), in);
-    if surface.normal.w <= 0.0 {
+    let surface = surface_of(shade(in, front_facing, false), in);
+    if surface.normal.z <= 0.0 {
         discard;
     }
     var out: SurfaceOut;
     out.normal = surface.normal;
     out.brdf = surface.brdf;
     out.reflected = surface.reflected;
-    out.depth = surface_depth(surface.normal.w);
+    out.depth = surface_depth(surface.normal.z);
     return out;
 }

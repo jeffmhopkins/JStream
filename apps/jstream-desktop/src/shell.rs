@@ -21,7 +21,9 @@
 //!   page, so the page gets no HTML drop with paths. Each step of the drag (over, drop,
 //!   leave) is handed to the page instead as an event with the paths and the pointer's
 //!   position in CSS pixels ([`bootstrap::drop_script`]). The app reads no dropped file.
-//! - Closing the main window quits the app, closing any projector with it. When the app
+//! - Closing the main window quits the app, closing any projector with it. While the open
+//!   project has unsaved changes the close is held and the page asks Save, Don't save or
+//!   Cancel first ([`crate::closing`], ADR-0299). When the app
 //!   exits, the host stops: the server closes its connections and the engine stops, each
 //!   step against a deadline and logged with how long it took (`Host::stop`).
 //!
@@ -125,10 +127,12 @@ fn open_in_browser(url: &Url) {
 
 /// Opens the projector window `window.open` asked for (`url`, `features`), opens a link
 /// to one of the project's pages in the system browser, or refuses it. A projector
-/// starts blank, as a window handed to the opener must, then shows `url`.
+/// starts blank, as a window handed to the opener must, then shows `url`. It keeps
+/// its profile in `profile` as the main window does, so both share one.
 fn open_projector(
     app: &AppHandle<Wry>,
     script: Option<&str>,
+    profile: Option<&std::path::Path>,
     url: &Url,
     features: NewWindowFeatures,
 ) -> NewWindowResponse<Wry> {
@@ -157,6 +161,9 @@ fn open_projector(
         });
     if let Some(script) = script {
         window = window.initialization_script(script);
+    }
+    if let Some(profile) = profile {
+        window = window.data_directory(profile.to_path_buf());
     }
     match window.build() {
         Ok(window) => NewWindowResponse::Create { window },
@@ -241,6 +248,8 @@ fn http_response(reply: ui::Reply) -> Response<Vec<u8>> {
 /// `ptz_file` where `set_ptz_controllers` saves "Accept a PTZ controller", whose open
 /// endpoints `ptz_controllers` holds until exit, and `ptz_cameras_file` where
 /// `set_ptz_cameras` saves "Control PTZ cameras" and applies it to the engine.
+/// `profile`, when set, is the folder every window's webview keeps its profile in
+/// (`folders::webview_profile`); otherwise the platform's default.
 #[allow(
     clippy::too_many_arguments,
     reason = "one per setting the window saves, and the controllers it holds"
@@ -254,9 +263,20 @@ pub fn run(
     ptz_file: Option<PathBuf>,
     ptz_controllers: Option<jstream_core::PtzControllers>,
     ptz_cameras_file: Option<PathBuf>,
+    profile: Option<PathBuf>,
 ) -> anyhow::Result<()> {
+    if let Some(profile) = &profile {
+        tracing::info!(
+            profile = %profile.display(),
+            "the webview keeps its profile in the data folder"
+        );
+    }
     let start = start_url()?;
-    let mut builder = tauri::Builder::default().manage(crate::folders::Saved::default());
+    let mut builder = tauri::Builder::default()
+        .manage(crate::folders::Saved::default())
+        .manage(crate::closing::Guard::new(
+            host.as_ref().map(Host::engine).unwrap_or_default(),
+        ));
     if let Some(file) = network_file {
         let live = host.as_ref().map(|host| {
             let (switch, runtime) = host.network_switch();
@@ -290,7 +310,8 @@ pub fn run(
             crate::screenshots::save_screenshot,
             crate::screenshots::open_saved,
             crate::screenshots::show_saved,
-            crate::zoom::set_zoom
+            crate::zoom::set_zoom,
+            crate::closing::answer_close
         ])
         // Asynchronous so the update check's request to GitHub doesn't block the
         // window. File requests are answered on this call, as they were before.
@@ -310,6 +331,7 @@ pub fn run(
         .setup(move |app| {
             let handle = app.handle().clone();
             let projector_script = script.clone();
+            let projector_profile = profile.clone();
             let mut window =
                 WebviewWindowBuilder::new(app, MAIN, WebviewUrl::CustomProtocol(start))
                     .title("JStream")
@@ -317,10 +339,19 @@ pub fn run(
                     .min_inner_size(640.0, 400.0)
                     .on_navigation(|url| allowed(url, false))
                     .on_new_window(move |url, features| {
-                        open_projector(&handle, projector_script.as_deref(), &url, features)
+                        open_projector(
+                            &handle,
+                            projector_script.as_deref(),
+                            projector_profile.as_deref(),
+                            &url,
+                            features,
+                        )
                     });
             if let Some(script) = &script {
                 window = window.initialization_script(script);
+            }
+            if let Some(profile) = &profile {
+                window = window.data_directory(profile.clone());
             }
             window.build()?;
             Ok(())
@@ -343,9 +374,23 @@ pub fn run(
         } if label == MAIN => forward_drag(app, &label, drag, &mut dragged),
         RunEvent::WindowEvent {
             label,
-            event: WindowEvent::CloseRequested { .. },
+            event: WindowEvent::CloseRequested { api, .. },
             ..
-        } => tracing::info!(window = %label, "shutdown: a window was asked to close"),
+        } => {
+            tracing::info!(window = %label, "shutdown: a window was asked to close");
+            // Unsaved changes: the window stays, and the page asks what to do with them.
+            if label == MAIN && app.state::<crate::closing::Guard>().hold() {
+                api.prevent_close();
+                let asked = app
+                    .get_webview_window(&label)
+                    .map(|window| window.eval(bootstrap::close_script()));
+                if !matches!(asked, Some(Ok(()))) {
+                    tracing::warn!(
+                        "could not ask the page about unsaved changes; the next close goes ahead"
+                    );
+                }
+            }
+        }
         RunEvent::WindowEvent {
             label,
             event: WindowEvent::Destroyed,

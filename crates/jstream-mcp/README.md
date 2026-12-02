@@ -30,7 +30,10 @@ Contents (a first cut; [Design](#design) explains the choices):
   (`Server::handle`), with `MODERN_VERSION` and `LEGACY_VERSIONS`, the MCP revisions it
   serves. `serverInfo.version` is the workspace release version (`build.rs` reads
   `[workspace.package] version`; this crate stays at `0.0.0`), not `0.0.0` (#1189).
-  Its instructions end with how to run a show (`SHOWS`: the `show` actions, binding
+  Its instructions say that edits stay unsaved until `collection.save`, to save only
+  when the user asks, and to ask the user before `discard_unsaved` drops changes
+  ([ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)). They end
+  with how to run a show (`SHOWS`: the `show` actions, binding
   `show.continue` and `show.go_to_number` to keys or MIDI, and rehearsing before playing one
   live), then the design guidance in `design.rs`. A `video.snapshot`, `video.frames` or `scene.switch_and_watch` result leads with
   an image content block, the only place its PNG appears (`IMAGE_RESULTS`).
@@ -159,7 +162,8 @@ of queries only (and `describe_api`, `events`) is `readOnlyHint`. Any other tool
 history call
 ([ADR-0098](../../docs/adr/0098-mcp-destructive-hint-for-what-undo-cant-take-back.md)):
 today `collection` (an open or a new stops every output and clears every client's undo,
-[ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)), `device`, `history`,
+[ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md), and a save writes over
+the project file, [ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)), `device`, `history`,
 `output`, `pack` (whose writes and deletes change files on
 disk that undo never reaches), `pairing`, `ptz` (which moves physical cameras, and whose
 `ptz.store` overwrites a preset in the camera, ADR-0146), `ui_settings`, `values` (whose values a
@@ -206,7 +210,11 @@ shape (ADR-0059): a protocol field holding third-party text is named `remote_*`
 events don't reach agents), and the `output` tool's description says that an
 `output.start` `action_failed` `reason` includes the code and description a streaming
 server sent (each at most 512 characters). Nothing delimits the server's words there, so
-the description and the server instructions say the whole `reason` is untrusted. A
+the description and the server instructions say the whole `reason` is untrusted. The
+`reason` a `failed` output carries in `output.state_changed` and `output.status` is the
+same text for an output that failed after it started, and the `output` tool's description
+and the instructions mark it the same way
+([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)). A
 window's `name` in a `capture.targets` result is its title (or, on macOS, its
 application's name), set by the application that owns it, in a field that isn't
 `remote_`-prefixed ([ADR-0085](../../docs/adr/0085-capture-target-names-marked-as-remote-text.md)),
@@ -255,7 +263,7 @@ title-safe area, alignment and spacing, a `backdrop` source rather than a flat c
 `text` faces, sizes, letter spacing and shadow to use, restrained colour and contrast,
 recipes for a lower third, a ticker (`scroll` with a negative speed and a `gap_x`) and
 a countdown or clock (`timer`, one size whatever it shows), grouping a multi-part graphic as a nested scene whose item's
-effects clip and shadow it as one, fitting an item to its text's `source.sizes`, a look no built-in filter makes as a custom shader the Filters window's shader editor opens (pack `custom-<word>`, effect `shader` in `shader.wgsl`, a `// @name` line and a `// @param` line per setting matching the manifest, and a `// @renamed <old> <new>` line with a version bump and `renames` for a renamed setting, #1232, #1295), and a generated picture as a shader source the same editor opens from Properties (one `[[source]] shader` with one pass `previous`, and the `@size`, `@feedback`, `@audio` and `scene` lines, ADR-0135),
+effects clip and shadow it as one, fitting an item to its text's `source.sizes`, a look no built-in filter makes as a custom shader the Filters window's shader editor opens (pack `custom-<word>`, effect `shader` in `shader.wgsl`, a `// @name` line and a `// @param` line per setting matching the manifest, and a `// @renamed <old> <new>` line with a version bump and `renames` for a renamed setting, #1232, #1295), and a generated picture as a shader source the same editor opens from Properties (one `[[source]] shader` with one pass `previous`, and the `@size`, `@feedback`, `@audio` and `scene` lines, ADR-0135, or a Shadertoy shader pasted as `shader.glsl` with `@iChannel<n>` lines, and multi-buffer ones as `.glsl` passes, ADR-0301, with `@mouse`, `@key` and `keyboard`, and `cubes` in a pack, ADR-0297),
 animating with keyframe scenes, a `move` preset, crop reveals and staggered
 `delay_ms`, 3D placement (`tilt_deg`, `turn_deg`, `depth_px`, `perspective_px`) in
 keyframe variants and blend modes (`item.set_blend`), the light and framing filters
@@ -275,7 +283,12 @@ light that adds evenly, chosen before tuning opacities, ADR-0126), 3D sets throu
 `depth_px`, camera moves animated by keyframe scenes, and flat overlays in a 2D scene
 above the set, [ADR-0094](../../docs/adr/0094-scene-cameras.md)), 3D models (built-in shapes or a glTF
 file, studio, unlit or scene lighting, live textures, up to sixteen, each on a named material, node or mesh
-([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), and a
+([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), a file's own
+texture changed rather than replaced, as a `model_texture` source stretched over a scene
+of its own that a texture slot shows
+([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)), its emissive
+and normal maps the same way, a slot's `texture_map` naming the map
+([ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md)), and a
 `reflection` of a scene source, [ADR-0107](../../docs/adr/0107-3d-models.md)), a camera move through
 several shots as one switch with `via`, an orbiting `move` preset (`camera_path`
 `orbit`) and turns in more than one angle as one rotation
@@ -291,7 +304,10 @@ the light's item may drive its numbers and colours)
 ahead of a vehicle whose sky turns (`warp_aim`, `warp_look_deg`,
 [ADR-0187](../../docs/adr/0187-a-warp-can-travel-straight-ahead.md)) and arrive at a
 picture pinned in its sky after each warp (`sky_pictures`,
-[ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)), a rig moved as one by a group
+[ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)), a ground
+under it from the same light (`ground_surface` and its height, pattern size, tint,
+distance and how strongly it mirrors the items,
+[ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)), a rig moved as one by a group
 that shares the set's space (`share_space`), and a camera riding with it
 (`scene.set_camera_anchor`, ignored under a follow camera,
 [ADR-0164](../../docs/adr/0164-3d-groups-share-their-scenes-space.md)), a camera that moves on its

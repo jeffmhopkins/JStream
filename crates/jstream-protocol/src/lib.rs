@@ -151,8 +151,8 @@ pub use organise::{
     SourceMeta, check_color, check_icon, parse_rgba,
 };
 pub use output::{
-    CastDeviceInfo, MAX_CAST_TEXT, OutputInfo, OutputKind, RecordContainer, RtmpTarget,
-    SecretString, rtmp_url_sends_key_in_cleartext,
+    CastDeviceInfo, MAX_CAST_TEXT, MAX_OUTPUT_FAILURE_CHARS, OutputInfo, OutputKind,
+    RecordContainer, RtmpTarget, SecretString, rtmp_url_sends_key_in_cleartext,
 };
 pub use pack::{
     MAX_PACK_FILES, MAX_PACK_IMAGE_BYTES, MAX_PACK_WRITE_BYTES, PackContent, PackFile,
@@ -188,8 +188,9 @@ pub use quality::{
 };
 pub use query::{
     AssetLoad, CameraControlInfo, CaptureFormatInfo, CaptureTargetInfo, CaptureTargetKind,
-    DeleteTarget, DeviceInfo, FilterAsset, FontInfo, ItemInfo, MasterInfo, ModelObject, PixelSize,
-    Query, QueryResult, SceneInfo, SceneOptions, SceneSummary, SourceInfo, SourceSize,
+    DeleteTarget, DeviceInfo, FilterAsset, FontInfo, ItemInfo, MasterInfo, MaterialTexture,
+    ModelObject, PixelSize, Query, QueryResult, SCENE_RESOLUTION_SIDES, SceneInfo, SceneOptions,
+    SceneSummary, SourceInfo, SourceSize, TextureMap,
 };
 pub use rendering::{
     MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE, MODEL_RESOLUTIONS,

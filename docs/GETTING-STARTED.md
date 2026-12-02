@@ -53,7 +53,8 @@ JStream saves your project in `Documents\JStream` (`My project.json` to start wi
 keeps its settings and logs in `%APPDATA%\JStream`. Screenshots go to your Downloads
 folder, and a message says where. To keep everything in the JStream folder instead (to
 run it from a USB stick), create an empty file named `portable`, with no extension, next
-to `jstream.exe`: it all then goes in its `data` folder.
+to `jstream.exe`: it all then goes in its `data` folder, including the window's own
+layout, so a portable copy beside an installed JStream keeps a layout of its own.
 
 **On macOS** (Apple Silicon, macOS 14 or later): download
 `jstream-v<version>-macos-arm64.dmg` from the same page, open it and drag JStream to
@@ -77,8 +78,11 @@ Matroska and WebM). AAC plays as AAC-LC: HE-AAC that the file declares doesn't p
 a movie with it plays without sound. The virtual camera needs the v4l2loopback module
 ([The virtual camera](#vcam)).
 
-Your scenes, sources and outputs are one project file. **File › Save project as…** saves
-them to a new file, **File › Open project…** and **Open recent** switch to another, and
+Your scenes, sources and outputs are one project file. Changes go into it only when you
+press **File › Save project** (Ctrl+S, ⌘S on a Mac); until then the File menu says
+**unsaved**, and JStream asks before closing or switching projects. If JStream stops
+without saving, it brings the changes back at the next start and asks whether to keep
+them. **File › Save project as…** saves them to a new file, **File › Open project…** and **Open recent** switch to another, and
 **File › New project…** starts an empty one. JStream opens the last project at start.
 Opening one stops any output that is running, and each project keeps its own stream keys.
 
@@ -114,7 +118,10 @@ adds, which makes soft glows and veils brighter.
    **Microphone** and a **Desktop audio** source on your system's default devices, which
    you can repoint, mute or delete in the **Mixer** and **Sources**), JTunnel audio (a DAW
    sending over JTunnel), a media file, an image, a 3D model (a glTF
-   or GLB file, or a built-in shape such as a cube), a browser page,
+   or GLB file, or a built-in shape such as a cube), a 3D model texture (one of a model
+   file's own textures, as a picture; a model's textures are also listed under its row
+   in **Sources**, where a click opens one as a scene to filter and layer, which the
+   model then shows), a browser page,
    text (it starts bold with a soft shadow), a colour, a backdrop (a painted studio
    backdrop, generated), a fog card (a wisp of fog to place in a 3D scene), a shape
    (a plate, pill or circle, with an optional gradient),
@@ -208,7 +215,7 @@ others) with the server address and stream key the service gives you.
    changes until you press **Save**.
 3. Press **Go Live** at the top right. It starts every stream output whose key is set;
    **End stream** stops them. Each row shows its state, and the stream reconnects by
-   itself if the connection drops.
+   itself if the connection drops. A row that fails says why under its name.
 
 An output sends H.264 at the engine's default rate unless you pick otherwise. To change
 the codec or bit rate, or to send a vertical picture (1080 × 1920 for Shorts or TikTok),
@@ -379,8 +386,10 @@ depends_on = ["apps/jstream-desktop/README.md#usage", "docs/RULES.md#R-SEC-004"]
 -->
 
 - **Logs.** `%APPDATA%\JStream\logs` (or `data\logs` in portable mode) holds
-  `jstream-desktop.log`, rewritten at each start, and `cef.log`, the browser sources'
-  log. Copy them before starting JStream again.
+  `jstream-desktop.log`, the log of JStream's current or last run, and `cef.log`, the
+  browser sources' log. The four runs before it are kept as `jstream-desktop.1.log`
+  (the newest) to `jstream-desktop.4.log`, so starting JStream again doesn't lose the
+  log of a run that went wrong.
 - **Crash reports.** If JStream crashes, it writes `crash-<time>-….txt` in the same
   folder. Stream keys and tokens are removed from it, and nothing is ever uploaded: you
   choose whether to send it.

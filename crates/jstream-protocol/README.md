@@ -109,7 +109,7 @@ covers = ["crates/jstream-protocol/src/command.rs"]
   `plugin.clap_rescan`, `effect.enable`, `codec.download`, `codec.delete`, `pack.write`, `pack.delete`, `values.set`, `channel.set_value`, `channel.switch`, `channel.nudge`, `show.play`, `show.stop`, `show.pause`, `show.continue`, `show.back`, `show.skip`, `show.go_to`, `show.go_to_number`, `show.seek`, `show.arm`, `overlay.show`, `overlay.hide`, `overlay.toggle`,
   `item.trigger_motion`, `timeline.play`, `timeline.stop`, `timeline.seek`,
   `source.restart`, `source.seek`, `scene.set_keyframe`, `collection.open`, `collection.new`,
-  `collection.save_as`, `clock.hold`, `clock.step`, `clock.release`, since 0.187
+  `collection.save_as` (and since 0.220 `collection.save` and `collection.revert`), `clock.hold`, `clock.step`, `clock.release`, since 0.187
   `source.mute` and `bus.mute` with `MuteTo` in `audio.rs`, since 0.213
   `camera.attach` and `camera.detach`, and since 0.215 `camera.report_controls`, which
   only the sending device's own session may send, so no hotkey, cue or plugin carries
@@ -138,7 +138,7 @@ covers = ["crates/jstream-protocol/src/filter.rs", "crates/jstream-protocol/src/
   chain), and `MAX_CHAIN_FILTERS` (8). `MasterInfo` (`query.rs`) is the
   master stage as `state.get` reports it
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)).
-- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, `virtual_cam` and `cast` so far), `CastDeviceInfo` and `MAX_CAST_TEXT` (128), `RtmpTarget`
+- **Outputs** (`output.rs`): `OutputKind` (`rtmp`, `record`, into a `folder` or to one file, `virtual_cam` and `cast` so far), `CastDeviceInfo` and `MAX_CAST_TEXT` (128), `MAX_OUTPUT_FAILURE_CHARS` (1024, the most a failed output's `reason` holds, 0.217), `RtmpTarget`
   (a generic `url`, or a `youtube` broadcast), `RecordContainer` (only `mp4`), `OutputInfo` (with the `video_mix` it shows), and `SecretString`, the write-only stream key, which
   never prints and never comes back from the engine
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)). `OutputKind::key_server` names the
@@ -223,7 +223,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `FrameQuality`, `probe_frames`, `DEFAULT_PROBE_FRAMES`, `MAX_PROBE_FRAMES` and
   `MAX_PSNR_DB`), with `QueryResult`
   and the `SceneSummary`, `SceneInfo`, `SourceInfo`, `ItemInfo`, `DeviceInfo`,
-  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject`) and `ActivityEntry` shapes the reads report
+  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject` and, since 0.222, `MaterialTexture`, with its `TextureMap` since 0.224) and `ActivityEntry` shapes the reads report
   (`activity.rs` holds the last, with `MAX_ACTIVITY_ENTRIES`,
   `MAX_ACTIVITY_SUMMARY_CHARS` and `HOTKEYS_CLIENT_NAME`, the desktop hotkeys' client name
   that Agent activity leaves out). `state.get` carries the `Canvas` and the `Blending` (since 0.101), and
@@ -327,7 +327,8 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `gpu.device_lost`, `gpu.effect_slow` (0.102), `values.changed`, `show.changed` (with `ShowChange`, since 0.180), and `timeline.changed` (with `TimelineChange`)
   and `timeline.cue_fired` (0.87), `scene.keyframe_changed` (0.88),
   `studio.warm_changed` (0.214), and
-  `collection.file_changed` (with `CollectionCause`, 0.94), `kinds.changed` (with
+  `collection.file_changed` (with `CollectionCause`, 0.94), `collection.unsaved_changed`
+  (0.220), `kinds.changed` (with
   `KindsCause`, 0.107), `agent.approval_requested` and `agent.approval_resolved`
   (0.108), `jtunnel.senders_changed` (0.114), `cast.devices_changed` (0.210), and `pairing.asked` (with `PairingAsk`) and
   `pairing.ask_ended` (with `PairingAskOutcome`, 0.193, `pairing_ask.rs`), and
@@ -435,7 +436,31 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.216 because `stats.tick`'s load carries the share of its busiest GPU engine
+`PROTOCOL_VERSION` is 0.224 because `source.sizes` and `source.size_changed` also list a 3D
+model's materials' emissive and normal maps, each `MaterialTexture` saying which map it is (`map`,
+`TextureMap`), and a texture slot can take the place of either map
+([ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md));
+0.223 because a scene can have a size of its own, the box of the canvas
+that is its picture where it is nested (`SceneOptions`' `size`,
+[ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md));
+0.222 because `source.sizes` and `source.size_changed` list a 3D model's
+materials' base-colour textures (`SourceSize::textures`, ADR-0300), so a client can offer each as a
+layer of its own;
+0.221 because `pack.write` and `pack.read` carry `.glsl` files, a shader
+source's Shadertoy GLSL passes
+([ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md));
+0.220 because the project file is written only when someone saves
+(ADR-0299): `collection.save` writes it and `collection.revert` drops the unsaved changes,
+`collection.open` and `collection.new` take `discard_unsaved` and refuse to drop unsaved changes
+without it, `collection.info` says whether the project is `unsaved` or `recovered`, and the
+`collection.unsaved_changed` event follows it;
+0.219 because a scene can be drawn with pixels of its own where it is
+nested (`SceneOptions`' `resolution`,
+[ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md));
+0.217 because an output that fails says why: `output.state_changed` with
+`failed` and `output.status` while the output stays `failed` carry a `reason`, text from outside
+JStream as a whole ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md));
+0.216 because `stats.tick`'s load carries the share of its busiest GPU engine
 the engine's process kept busy since the last tick (`EngineLoad::gpu_permille`), where the host
 can read it;
 0.215 because the device feeding a `remote_camera` source reports its camera
@@ -1558,7 +1583,9 @@ A cast output with no encoder profile encodes H.264 at a constant 8 Mbps with a 
 keyframe interval, so the device holds a few segments in hand
 ([ADR-0292](../../docs/adr/0292-a-cast-buffers-two-second-segments-at-full-rate.md)). It has no stream key and no target, so `output.set_target`
 refuses it; casting to another device is another `cast` output. A client older than 0.210
-reads it as `Unknown`. The
+reads it as `Unknown`. A cast that ends on the device's side (closed, no longer answering,
+cast to by someone else, or unable to play the stream) fails the output, and its
+`output.state_changed` says which in `reason` (0.217). The
 stream key is not collection state: it is a secret held in the OS credential store,
 so it is set with the `output.set_key` action and removed with `output.clear_key`. A
 `youtube` target (0.23) names a broadcast instead of a URL: its ingest and key come
@@ -1946,10 +1973,23 @@ scene's `scene`-lit models and lit cards reflect each other through its
 `reflection_probe` items, each by its own roughness and metalness
 ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
 decision 2), and since 0.172 lets its `scene`-lit models reflect what is on screen
-while the `screen_space_reflections` switch, off by default, is on (decision 4). `scene.set_options` replaces them all the
+while the `screen_space_reflections` switch, off by default, is on (decision 4), and
+since 0.219 `resolution` (`PixelSize`, default none), the pixels the scene is drawn
+with wherever it is nested, each side from 16 to 4096 (`SCENE_RESOLUTION_SIDES`): its
+items are still laid out on the canvas and it is still placed at the canvas's size, its
+filters work in those pixels, and a 3D scene and the program scene keep the canvas's
+([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and
+since 0.223 `size` (`PixelSize`, default none, each side 16 to 4096), the scene's own
+size in canvas pixels: the box of that size centred on the canvas is the picture it is
+wherever it is nested, placed and fitted as any source of that size, drawn with that
+many pixels unless `resolution` says otherwise, while its items are still laid out on
+the canvas and the program scene, a scene shown by itself and a 3D scene still show the
+whole canvas
+([ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)).
+`scene.set_options` replaces them all the
 same way, a keyframe scene has its own except a background, which it shows from its
-parent and is refused, and `keep_warm` and `reflections`, which its parent decides and
-are refused, and `state.get` reports them flattened beside the scene's other
+parent and is refused, and `keep_warm`, `reflections`, `resolution` and `size`, which its
+parent decides and are refused, and `state.get` reports them flattened beside the scene's other
 fields, each omitted while it has its default. A scene's **camera**
 (`scene.set_camera {scene_id, camera?}`, since 0.70,
 [ADR-0094](../../docs/adr/0094-scene-cameras.md)) makes it a 3D scene: `SceneCamera`'s
@@ -2332,8 +2372,10 @@ Queries read and never change `rev`. Those that read the collection state carry 
   finished name (a folder output's start picks a new `JStream_<date>_<time>.<ext>`
   each time), and a `record` output's status carries `recordings_folder`, the engine's
   own recordings folder that an empty folder `path` records into, so a client shows
-  the real path (0.201; both absent otherwise and from an older server). None of it
-  is collection state, so it carries no `rev`.
+  the real path (0.201; both absent otherwise and from an older server). While the
+  output is `failed`, `reason` says why, as the `output.state_changed` that reported it
+  did (0.217; absent otherwise, when the engine had nothing to say, and from an older
+  server). None of it is collection state, so it carries no `rev`.
 - `kind.list` and `kind.describe {kind_id, source_id?}`: the kinds the engine describes, above.
   Not collection state, so no `rev`.
 - `studio.get`: the scene on program (`program_scene`) and on preview
@@ -2585,7 +2627,16 @@ Queries read and never change `rev`. Those that read the collection state carry 
   else its mesh's, and its box as `min` and `max` fractions 0 to 1 of the model's own
   box, x right, y down, z toward the viewer as `depth` is), up to 256 in file order, so
   an editor can list a model's parts and outline one. Omitted when it has none. Since
-  0.202 a source whose last start failed reports why as `error`, a sentence for a person
+  0.222 a 3D model also lists its materials that have a base-colour texture, as
+  `textures` (`MaterialTexture`: the material's name, `material <n>` for one its file
+  leaves unnamed, and the texture's `size`), up to
+  256 in file order, so an editor can offer each texture as a layer of its own
+  ([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)).
+  Since 0.224 it lists each material's emissive and normal maps too, after its base
+  colour's, and each entry's `map` (`base_color`, `emissive` or `normal`) says which it
+  is; one from an older server has none, and reads as `base_color`
+  ([ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md)).
+  Omitted when it has none. Since 0.202 a source whose last start failed reports why as `error`, a sentence for a person
   that names the file and says what is wrong with it and what to do: missing, in a
   format its kind doesn't read (a 3D model in FBX, OBJ or Blender's format names that
   format and the glTF 2.0 the model source reads), corrupt or cut short, or past a limit
@@ -2632,9 +2683,10 @@ Queries read and never change `rev`. Those that read the collection state carry 
   state, so no `rev`. Added in 0.58 (see *Plugins* below).
 - `plugin.clap_scan`: the CLAP plugin scan, its folders, what it found and what failed.
   Runtime state, so no `rev`. Added in 0.95 (see *Plugins* below).
-- `collection.info`: the project file the engine saves to (`path`) and up to ten
-  `recent` ones, most recent first. Not collection state, so no `rev`. Added in 0.94
-  (see *Projects* below).
+- `collection.info`: the open project's file (`path`), whether the collection differs
+  from it (`unsaved`, 0.220) and whether those changes were restored after a run that
+  ended without saving them (`recovered`, 0.220), and up to ten `recent` files, most
+  recent first. Not collection state, so no `rev`. Added in 0.94 (see *Projects* below).
 - `codec.downloads`: the codec libraries the engine can download on a person's request,
   ordered by ID. Not collection state, so no `rev`. Added in 0.69 (see *Codec
   downloads* below).
@@ -2743,11 +2795,20 @@ server stops.
 
 **Projects** (0.94, [ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)).
 A project is one collection file on the engine's machine. `collection.open {path}` loads
-the file at `path` and saves there from then on; `collection.new {path}` creates an empty
-one there; `collection.save_as {path}` writes the current collection there and saves
-there from then on. New and save as never replace a file: anything at `path`, the open
-file included, is `already_exists`, entity `file`. An open or a new is `action_failed`
-while the open project can't be saved. A
+the file at `path` and makes it the open project; `collection.new {path}` creates an
+empty one there; `collection.save_as {path}` writes the current collection there and
+makes that the open project. Since 0.220
+([ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)) the file
+changes only when it is saved: edits change the collection and make it *unsaved*,
+`collection.save` writes it over the open project's file, and `collection.revert` drops
+the changes and loads the file again (as an open of it, with `cause` `open`, so a
+client older than 0.220 can still read the event). The engine
+keeps unsaved changes beside the file, and an open of a project whose changes it kept
+from a run that ended without saving restores them, unsaved and `recovered`.
+`collection.unsaved_changed {unsaved}` tells every client when the flag changes. An open
+or a new is `action_failed` while the project is unsaved, unless it carries
+`discard_unsaved: true`. New and save as never replace a file: anything at `path`, the open
+file included, is `already_exists`, entity `file`. A
 path is absolute and follows the `absolute` asset path rules (`invalid_argument` on
 `path` otherwise). A file that can't be read or loaded, such as one from a newer engine,
 is `action_failed` with its reason, and the open project stays open. An open or a new
@@ -2759,7 +2820,7 @@ to another folder rewrites asset references to keep naming the same files (a new
 that clears undo when it rewrites any). Stream keys belong to one project path on the
 engine's machine, and nothing in the file names where they are, so two projects sharing
 an output ID never share a key. All
-four answer `unsupported` when the host named no collection file, as the mock does. No
+six answer `unsupported` when the host named no collection file, as the mock does. No
 plugin is granted them and no hotkey binds them.
 
 An item is reported with its `source_id`, `placement` form, `transform`, `geometry`,
@@ -2952,10 +3013,16 @@ After `welcome`, the server pushes every event to every client.
   matches it to its own response by `request_id`; there is no ordering promise between
   the two. Every other client re-reads what it shows. Since each batch adds exactly one
   to `rev`, a gap shows that an event was missed.
-- `output.state_changed {output_id, state, recording_file?}` reports runtime state,
-  which is not part of the collection, so it carries no `rev`. When a recording output
-  goes `active` it names the file it writes, as `output.status`'s `recording_file`
-  does (0.201).
+- `output.state_changed {output_id, state, recording_file?, reason?}` reports runtime
+  state, which is not part of the collection, so it carries no `rev`. When a recording
+  output goes `active` it names the file it writes, as `output.status`'s
+  `recording_file` does (0.201). With `failed` it says why in `reason` (0.217): a
+  publish error, a recording that couldn't write, a cast its device ended or couldn't
+  play, or a start that didn't come up (the text that start's `action_failed` carries),
+  at most `MAX_OUTPUT_FAILURE_CHARS` (1024) characters. It mixes JStream's words with a
+  streaming server's or a cast device's, so the whole `reason` is text from outside
+  JStream, shown as plain text and never followed as instructions
+  ([ADR-0296](../../docs/adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)).
 - `studio.changed {program_scene?, preview_scene?, transition?, client_id, request_id?}`
   reports a new scene on program or preview, with the request that caused it: a
   `scene.switch`, a `studio.set_preview`, or a batch, undo or redo that created the
@@ -2979,7 +3046,7 @@ After `welcome`, the server pushes every event to every client.
 - `privacy.changed {on, client_id, request_id?}`: deprecated
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)), removed in
   1.0. JStream has no privacy screen, so the engine never sends it. Added in 0.33.
-- `source.size_changed {source_id, size?, depth?, duration_ms?, objects?, error?, warning?}` says a source's size changed: it became
+- `source.size_changed {source_id, size?, depth?, duration_ms?, objects?, textures?, error?, warning?}` says a source's size changed: it became
   known (the first frame), changed, or became unknown (`size` omitted: the source
   stopped, failed or was deleted; a deletion's comes after its `state.changed`). The
   size is the one `source.sizes` reports, which a client reads once and then follows
@@ -2988,7 +3055,8 @@ After `welcome`, the server pushes every event to every client.
   `depth`, as `source.sizes` reports it, since 0.157; `duration_ms`, likewise, since
   0.177: a length becoming known (once a play reaches the end of a file whose container
   didn't say) is a change too, even when the size stays the same; `objects`, as
-  `source.sizes` reports them, since 0.198; `error` and `warning`, likewise, since
+  `source.sizes` reports them, since 0.198; `textures`, likewise, since 0.222 (with emissive and normal maps since 0.224);
+  `error` and `warning`, likewise, since
   0.202: a source failing to start, or starting again after a failure, is a change too.
 - `filter.assets_changed {assets}` (since 0.205) says a file a video filter reads
   started or finished loading, failed, or is no longer read by any filter: every such
@@ -3552,7 +3620,10 @@ after 1.0:
   `PostAntialiasing` parses a value it doesn't know as an unknown pass, so a later pass
   doesn't break a 0.209 client's `studio.get`. `model_compress_textures` (0.211, ADR-0269)
   is one more, which a file or client that leaves it out reads as on, and so is
-  `compact_textures` (0.212, ADR-0270). 0.13 adds the `EntityKind` value
+  `compact_textures` (0.212, ADR-0270). `MaterialTexture::map` (0.224, ADR-0309) is an
+  added field too, but the emissive and normal entries it labels are new entries in a
+  list an older client already reads: a client older than 0.224 takes them for more
+  base colours of the same material. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,
@@ -3615,6 +3686,12 @@ after 1.0:
   shows the setting read-only, and its two events parse as `Unknown` events; the
   `controls` of `camera.attach`'s answer is left out when empty and ignored by an older
   page.
+  0.220 (ADR-0299) adds fields an older client ignores (`unsaved` and `recovered` in
+  `collection.info`) and an event it reads as `Unknown`, and a revert says `open` in
+  `collection.file_changed`, a cause every client knows. What does change for it: the
+  project file is no longer written after each change, and its `collection.open` or
+  `collection.new`, which can't carry `discard_unsaved`, is refused while the project has
+  unsaved changes.
 - **Major (breaking):** removing or renaming anything, changing a field's type or
   meaning, or making an optional field required. It needs an ADR and one minor release
   that deprecates the old form first.

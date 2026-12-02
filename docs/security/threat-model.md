@@ -58,7 +58,7 @@ shown by the menu item. Nothing is downloaded or installed. That read is not tel
 | A page shown by a browser source | Arbitrary HTML and JavaScript, rendered by the engine's own helper | Yes: untrusted content ([ADR-0021](../adr/0021-browser-source.md)) |
 | A crafted file | A collection file, image, font or media file someone shares | Yes: parsing must not crash the engine or reach outside its asset roots |
 | A hostile streaming server or network | Controls the RTMP(S) or YouTube endpoint's replies | Yes: TLS is verified; its text is untrusted |
-| Text an MCP agent reads | Source names, window titles and application names (`capture.targets`, [ADR-0085](../adr/0085-capture-target-names-marked-as-remote-text.md)), chat (later), server error text | Yes: it may carry instructions (prompt injection) |
+| Text an MCP agent reads | Source names, window titles and application names (`capture.targets`, [ADR-0085](../adr/0085-capture-target-names-marked-as-remote-text.md)), chat (later), server error text (an `action_failed` `reason`, a failed output's `reason`, [ADR-0296](../adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)) | Yes: it may carry instructions (prompt injection) |
 | A WASM plugin | Code the user installed | Yes: sandboxed by default ([R-SEC-003](../RULES.md#R-SEC-003)) |
 | A CLAP plugin or WGSL effect pack | Native code, or GPU code, the user installed or an agent wrote with `pack.write` ([ADR-0097](../adr/0097-agents-write-effect-packs.md)) | Partly: CLAP gets crash isolation, not a security sandbox ([ADR-0035](../adr/0035-clap-plugins-out-of-process.md)); WGSL is validated, not bounded |
 | Another process of the same user | Everything the user can do | No: it can read the token file and the credential store anyway |
@@ -844,7 +844,12 @@ somewhere it shouldn't.
   is refused unread, so one costs at most a few tens of thousands of steps); a sender's audio goes only to the
   `network_audio` source that names it, and its MIDI only to the MIDI state of its own
   name and the every-input one, which the `midi_*` sources draw (and whose clock gives
-  their beat). It moves anything only once the person turns on "Use this sender's MIDI"
+  their beat). Its `clock` state key, while "Use this sender's state" is on, is also
+  its tempo and the every-input one
+  ([ADR-0304](../adr/0304-shaders-read-the-song-and-a-daws-data.md)), as a MIDI clock
+  already is: the song's position shaders and beat-paced borders follow and the
+  `tempo.*` values, parsed on the receive thread with its tempo held to 1,000 BPM. It
+  runs no action. It moves anything only once the person turns on "Use this sender's MIDI"
   for that sender (the desktop app's checkbox, the daemon's `--jtunnel-midi`), off by
   default ([ADR-0123](../adr/0123-lan-inputs-jtunnel-and-visca.md) §3,
   [ADR-0207](../adr/0207-mute-actions-and-held-triggers.md),

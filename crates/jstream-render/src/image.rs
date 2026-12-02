@@ -8,7 +8,7 @@
 //! straight sRGB (a captured frame), or premultiplied sRGB code values (a browser page),
 //! which the shader converts to premultiplied linear after the filter.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use jstream_media::{FrameSize, VideoFrame, VideoFrameInfo};
@@ -37,6 +37,78 @@ pub(crate) const COMPACT_UPLOAD_FORMAT: wgpu::TextureFormat = wgpu::TextureForma
 /// The format of a composited scene placed as an image: the composite pass's own,
 /// premultiplied linear light, the same as an upload.
 pub(crate) const LAYER_FORMAT: wgpu::TextureFormat = UPLOAD_FORMAT;
+
+/// The formats of a surface buffer's three layers on `gpu` (ADR-0170 decision 4,
+/// ADR-0311): the shading normal folded into two half floats (octahedral), `1 / w` and
+/// the flag that its reflection may be replaced, in half floats; the BRDF and the
+/// roughness, which lie in 0 to 1, in 8-bit unorm; the reflected light in three small
+/// floats (`Rg11b10Ufloat`) where the device can draw and multisample into them, else in
+/// half floats. 16 bytes a pixel, or 20, rather than 24.
+pub(crate) fn surface_formats(gpu: &Gpu) -> [wgpu::TextureFormat; 3] {
+    [
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureFormat::Rgba8Unorm,
+        if packs_reflected(gpu) {
+            PACKED_LAYER_FORMAT
+        } else {
+            wgpu::TextureFormat::Rgba16Float
+        },
+    ]
+}
+
+/// Whether `gpu` draws a surface buffer's reflected light packed (`Rg11b10Ufloat`):
+/// where it can render into the format and, wherever it multisamples a colour layer,
+/// multisample and resolve that format too, so a multisampled surface is drawn at the
+/// same samples.
+fn packs_reflected(gpu: &Gpu) -> bool {
+    if !packs_layers(gpu) {
+        return false;
+    }
+    if !gpu
+        .device
+        .features()
+        .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+    {
+        return true;
+    }
+    let colour = gpu.adapter.get_texture_format_features(LAYER_FORMAT).flags;
+    let packed = gpu
+        .adapter
+        .get_texture_format_features(wgpu::TextureFormat::Rg11b10Ufloat)
+        .flags;
+    [2, 4, 8]
+        .into_iter()
+        .filter(|&count| colour.sample_count_supported(count))
+        .all(|count| packed.sample_count_supported(count))
+}
+
+/// The format of a packed layer (ADR-0311): three small floats in four bytes a texel,
+/// half of [`LAYER_FORMAT`]'s eight, and no alpha, which reads as 1. Six bits of mantissa
+/// hold each colour to within about 1.6 % of its value, and none is negative. Only a
+/// picture opaque everywhere goes in one: a fully opaque sky backdrop.
+pub(crate) const PACKED_LAYER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg11b10Ufloat;
+
+/// Whether `gpu` can draw into a packed layer ([`PACKED_LAYER_FORMAT`]).
+pub(crate) fn packs_layers(gpu: &Gpu) -> bool {
+    gpu.device
+        .features()
+        .contains(wgpu::Features::RG11B10UFLOAT_RENDERABLE)
+}
+
+/// A new packed layer ([`PACKED_LAYER_FORMAT`]), where the device can draw one, else a
+/// [`layer`].
+pub(crate) fn packed_layer(
+    maker: &Maker<'_>,
+    width: u32,
+    height: u32,
+) -> Result<Image, RenderError> {
+    let format = if packs_layers(maker.gpu) {
+        PACKED_LAYER_FORMAT
+    } else {
+        LAYER_FORMAT
+    };
+    layer_of(maker, width, height, format)
+}
 
 /// The format of a depth layer: one channel, red, holding `1 / w` as a half
 /// float, the same bits a colour layer's red held. It blends, so the larger value wins,
@@ -155,6 +227,9 @@ pub struct Image {
     /// The part of a canvas a model's layer holds, when it holds only part of it
     /// ([`Self::window`]).
     window: Option<Window>,
+    /// Whether every texel's alpha is 1 whatever the image shows ([`Self::is_opaque`]).
+    /// Shared with its clones, as a rewrite can change it.
+    opaque: Arc<AtomicBool>,
 }
 
 /// Where a layer that holds only part of its canvas sits on it (ADR-0251): a model's
@@ -194,6 +269,35 @@ impl Seen {
 impl PartialEq for Seen {
     fn eq(&self, other: &Self) -> bool {
         Weak::ptr_eq(&self.image, &other.image) && self.generation == other.generation
+    }
+}
+
+/// What an image covered when it was looked at ([`Image::outline`]): which image, the
+/// sizes it is placed by, and how many times its texels had changed, unless it is
+/// opaque. Two are equal when a draw that keeps only where the image's alpha is at least
+/// one half, such as a shadow map's or a view depth's, would draw both the same: an
+/// opaque image covers its whole rectangle whatever it shows, so a new frame of a live
+/// picture doesn't change it.
+#[derive(Clone, Debug)]
+pub struct Outline {
+    /// The counter the image and its clones share, as [`Seen`] holds it.
+    image: Weak<AtomicU64>,
+    /// How many times the texels had changed; `None` for an opaque image.
+    generation: Option<u64>,
+    size: (u32, u32),
+    extent: (u32, u32),
+    full: (u32, u32),
+    window: Option<Window>,
+}
+
+impl PartialEq for Outline {
+    fn eq(&self, other: &Self) -> bool {
+        Weak::ptr_eq(&self.image, &other.image)
+            && self.generation == other.generation
+            && self.size == other.size
+            && self.extent == other.extent
+            && self.full == other.full
+            && self.window == other.window
     }
 }
 
@@ -321,6 +425,26 @@ impl Image {
         Seen {
             image: Arc::downgrade(&self.generation),
             generation: self.generation(),
+        }
+    }
+
+    /// Whether every texel's alpha is 1 whatever the image shows: an import of a captured
+    /// frame ([`crate::Compositor::import_opaque`]), or an upload last written from a CPU
+    /// video frame, which is read as opaque.
+    pub fn is_opaque(&self) -> bool {
+        self.alpha == Alpha::Opaque || self.opaque.load(Ordering::Relaxed)
+    }
+
+    /// What the image covers now ([`Outline`]): as [`Self::seen`], but new texels of an
+    /// opaque image don't change it.
+    pub fn outline(&self) -> Outline {
+        Outline {
+            image: Arc::downgrade(&self.generation),
+            generation: (!self.is_opaque()).then(|| self.generation()),
+            size: (self.width, self.height),
+            extent: self.extent,
+            full: self.full,
+            window: self.window,
         }
     }
 
@@ -600,6 +724,7 @@ fn upload_planes(
     image.ingest = Some(bind);
     image.full = full;
     image.extent = full;
+    image.opaque.store(planes.is_opaque(), Ordering::Relaxed);
     Ok(image)
 }
 
@@ -753,6 +878,7 @@ fn rewrite_planes(
         empty => empty.insert(Ingest::new(maker.gpu)?),
     };
     ingest.convert(maker.gpu, bind, planes, (image.width, image.height))?;
+    image.opaque.store(planes.is_opaque(), Ordering::Relaxed);
     image.mark_changed();
     Ok(())
 }
@@ -841,6 +967,26 @@ pub(crate) fn import_frame(maker: &Maker<'_>, frame: &GpuFrame) -> Result<Image,
 /// an image. Its contents are undefined until the first composite.
 pub(crate) fn layer(maker: &Maker<'_>, width: u32, height: u32) -> Result<Image, RenderError> {
     layer_of(maker, width, height, LAYER_FORMAT)
+}
+
+/// A new layer of a surface buffer: layer `n` (0 to 2) of the three
+/// [`crate::Compositor::draw_model_surface`] and the shared pass write, in
+/// [`surface_formats`]`[n]`.
+pub(crate) fn surface_layer(
+    maker: &Maker<'_>,
+    width: u32,
+    height: u32,
+    n: usize,
+) -> Result<Image, RenderError> {
+    let format =
+        surface_formats(maker.gpu)
+            .get(n)
+            .copied()
+            .ok_or_else(|| RenderError::Invalid {
+                what: "layer",
+                detail: format!("a surface buffer has three layers, not layer {n}"),
+            })?;
+    layer_of(maker, width, height, format)
 }
 
 /// A new depth layer: a one-channel texture
@@ -940,6 +1086,7 @@ fn finish(
         content: Arc::new(Mutex::new(None)),
         drawn: Arc::new(Mutex::new(None)),
         window: None,
+        opaque: Arc::new(AtomicBool::new(false)),
     }
 }
 

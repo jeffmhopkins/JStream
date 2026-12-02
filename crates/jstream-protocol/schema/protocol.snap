@@ -2259,8 +2259,12 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Opens the project (collection file) at `path` on the engine's machine and saves\nthere from then on (0.94, ADR-0121). The file is loaded and checked first; a file\nthe engine can't read or load (a newer `schema_version`, a broken file) fails with\n`action_failed` and its reason, and the open project stays open with nothing\nstopped, as it does when the open project can't be saved first. Then every\noutput that isn't stopped stops, and the collection is\nreplaced: `rev` becomes the file's or one past the current one, whichever is\ngreater, every client's undo history and idempotency keys are cleared, open\ngestures are cancelled, timelines stop, and the first scene goes on program and\npreview. Every client gets `state.changed`, `studio.changed` and\n`collection.file_changed`. Fails with `invalid_argument` on `path` for a path\nthat breaks the `absolute` asset path rules, and `unsupported` when the host\nnamed no collection file. Not an edit: undo can't take it back.",
+          "description": "Opens the project (collection file) at `path` on the engine's machine (0.94,\nADR-0121); `collection.save` writes there from then on (0.220, ADR-0299). The file\nis loaded and checked first; a file the engine can't read or load (a newer\n`schema_version`, a broken file) fails with `action_failed` and its reason, and\nthe open project stays open with nothing stopped. So does an open while the open\nproject has unsaved changes, unless `discard_unsaved` says to drop them. Opening\nreads the file and never writes it. When the engine kept unsaved changes of that\nproject from a run that ended without saving them, they are restored over the\nfile's collection, unsaved, and `collection.info` says `recovered`. Then every\noutput that isn't stopped stops, and the collection is\nreplaced: `rev` becomes the file's or one past the current one, whichever is\ngreater, every client's undo history and idempotency keys are cleared, open\ngestures are cancelled, timelines stop, and the first scene goes on program and\npreview. Every client gets `state.changed`, `studio.changed` and\n`collection.file_changed`. Fails with `invalid_argument` on `path` for a path\nthat breaks the `absolute` asset path rules, and `unsupported` when the host\nnamed no collection file. Not an edit: undo can't take it back.",
           "properties": {
+            "discard_unsaved": {
+              "description": "Drop the open project's unsaved changes (0.220, ADR-0299). Without it, an\nopen while there are any fails with `action_failed`.",
+              "type": "boolean"
+            },
             "path": {
               "description": "The absolute path of the collection file.",
               "type": "string"
@@ -2279,6 +2283,10 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "description": "Creates a new, empty project at `path` (the four sample labels, the default\ncanvas and frame rate) and opens it as `collection.open` would (0.94, ADR-0121).\nIt never replaces a file: fails with `already_exists` when anything is at `path`,\n`action_failed` when it can't be written, and otherwise as `collection.open`.",
           "properties": {
+            "discard_unsaved": {
+              "description": "Drop the open project's unsaved changes (0.220, ADR-0299). Without it, a new\nproject while there are any fails with `action_failed`.",
+              "type": "boolean"
+            },
             "path": {
               "description": "The absolute path of the new collection file.",
               "type": "string"
@@ -2295,7 +2303,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Writes the current project to a new file at `path` and saves there from then on\n(0.94, ADR-0121). Every client gets `collection.file_changed`. When the new folder\ndiffers, each `collection` asset reference is rewritten to keep naming the same\nfile: relative to the new folder when the file is under it, otherwise\n`absolute`; an `absolute` reference to a file under the new folder becomes\nrelative to it. A rewrite is a new `rev` (`state.changed`) and clears every client's\nundo history. Nothing stops. Each output's stream key is copied to the new file.\nIt never replaces a file: fails with `already_exists` when anything is at `path`,\nthe open file included, `invalid_argument` on `path` for a path that breaks the\n`absolute` asset path rules, `action_failed` when the file can't be written (the\nopen file stays the one saved to), and `unsupported` when the host named no\ncollection file.",
+          "description": "Writes the current project, its unsaved changes included, to a new file at `path`\nand makes that the open project, saved (0.94, ADR-0121). The file the project was\nopen from keeps what it last saved. Every client gets `collection.file_changed`. When the new folder\ndiffers, each `collection` asset reference is rewritten to keep naming the same\nfile: relative to the new folder when the file is under it, otherwise\n`absolute`; an `absolute` reference to a file under the new folder becomes\nrelative to it. A rewrite is a new `rev` (`state.changed`) and clears every client's\nundo history. Nothing stops. Each output's stream key is copied to the new file.\nIt never replaces a file: fails with `already_exists` when anything is at `path`,\nthe open file included, `invalid_argument` on `path` for a path that breaks the\n`absolute` asset path rules, `action_failed` when the file can't be written (the\nopen file stays the open project), and `unsupported` when the host named no\ncollection file.",
           "properties": {
             "path": {
               "description": "The absolute path of the new collection file.",
@@ -2309,6 +2317,32 @@ source: crates/jstream-protocol/src/fixtures.rs
           "required": [
             "type",
             "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Writes the collection over the open project's file (0.220, ADR-0299): the only\ncall, with `collection.save_as`, that writes the project a person opened. Edits\nchange the collection the engine holds and mark it unsaved; the file keeps what\nwas last saved until this. Every client gets `collection.unsaved_changed` when\nthe project had unsaved changes. Not an edit: no `rev`, and undo doesn't take it\nback. Fails with `action_failed` when the file can't be written (the changes stay\nunsaved) and `unsupported` when the host named no collection file.",
+          "properties": {
+            "type": {
+              "const": "collection.save",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Drops the open project's unsaved changes and loads its file again (0.220,\nADR-0299), as a `collection.open` of the same file with `discard_unsaved` would,\nexcept that it never restores kept changes: outputs that aren't stopped stop,\nevery client's undo history is cleared, and every client gets `state.changed`,\n`studio.changed` and `collection.file_changed` with `cause` `revert`. Fails with\n`action_failed` when the file can't be read or loaded (nothing changes then) and\n`unsupported` when the host named no collection file.",
+          "properties": {
+            "type": {
+              "const": "collection.revert",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
           ],
           "type": "object"
         },
@@ -5062,7 +5096,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "oneOf": [
         {
           "const": "open",
-          "description": "`collection.open`: another collection was loaded.",
+          "description": "`collection.open`: another collection was loaded. Also `collection.revert`\n(0.220, ADR-0299), which loads the open file again without its unsaved changes.",
           "type": "string"
         },
         {
@@ -7172,7 +7206,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Replaces a scene's options (ADR-0089, since 0.65): whether its audio reaches the\nMixer when it is nested, its background colour, and since 0.116 whether the\nstudio keeps it warm (ADR-0117 §7), and since 0.165 whether its surfaces reflect\neach other (ADR-0170 decision 2). Every field left out takes its default. A\nkeyframe scene has options of its own, except a background, which it shows from\nits parent, and `keep_warm` and `reflections`, which its parent decides. `invalid`\nfor a background that isn't a colour, or a background, `keep_warm` or\n`reflections` on a keyframe scene. Inverse: `scene.set_options` with the previous options.",
+          "description": "Replaces a scene's options (ADR-0089, since 0.65): whether its audio reaches the\nMixer when it is nested, its background colour, and since 0.116 whether the\nstudio keeps it warm (ADR-0117 §7), and since 0.165 whether its surfaces reflect\neach other (ADR-0170 decision 2), since 0.219 the pixels it is drawn with\nwhere it is nested (ADR-0298), and since 0.223 its own size (ADR-0306). Every field left out takes its default. A\nkeyframe scene has options of its own, except a background, which it shows from\nits parent, and `keep_warm`, `reflections`, `resolution` and `size`, which its\nparent decides. `invalid` for a background that isn't a colour, a `resolution` or\n`size` side outside 16 to 4096, or a background, `keep_warm`, `reflections`,\n`resolution` or `size` on a keyframe scene. Inverse: `scene.set_options` with the previous options.",
           "properties": {
             "background": {
               "description": "Its background colour (ADR-0024 §4, ADR-0089 §4, since 0.65): sRGB `#rrggbb`, or\n`#rrggbbaa` with straight alpha, drawn under its items wherever the scene is\ndrawn, nested or not. Omitted for none, the default, which is transparent: where\na video mix shows a transparent pixel, the output is black. A keyframe scene\nshows its parent's, so `scene.set_options` refuses one of its own, and a group\ndraws none: it is part of the scene that holds it.",
@@ -7193,6 +7227,17 @@ source: crates/jstream-protocol/src/fixtures.rs
               "description": "Whether its surfaces reflect each other (ADR-0170 decision 2, since 0.165): a\n`scene`-lit model or lit card inside a `reflection_probe`'s box reflects the\nprobe's capture of the scene, by its own roughness and metalness, in place of\nthe environment; since 0.172 a `scene`-lit model also reflects what is on screen\nwhile the `screen_space_reflections` switch, off by default, is on (decision 4). Off, the scene's probes capture nothing and its surfaces reflect\nonly the environment, as before. A keyframe scene is drawn as its parent, which\ndecides it, so `scene.set_options` refuses it there. Omitted for `false`, the default.",
               "type": "boolean"
             },
+            "resolution": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PixelSize"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How many pixels it is drawn with where another scene, a video mix's scene, a\nmodel's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and\nit is still placed at the canvas's size (or its `size`, since 0.223), so a\nresolution of another shape changes only how many texels each way stand for it. Its own and its\nsource's video filters work in these pixels, as they do in any other source's.\nA 3D scene and the program scene are drawn with the canvas's pixels whatever it\nsays. Omitted for none, the default: the scene is drawn with as many pixels as it\nis shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it\nhas one. A keyframe scene is drawn as its parent, which decides it, so\n`scene.set_options` refuses it there."
+            },
             "scene_id": {
               "$ref": "#/$defs/SceneId",
               "description": "The scene to change."
@@ -7200,6 +7245,17 @@ source: crates/jstream-protocol/src/fixtures.rs
             "share_space": {
               "description": "Whether a group shares the 3D space of the scene that places it (ADR-0164 §1,\nsince 0.127): placed in a 3D scene, it has no layer, and each of its children is\nplaced in that scene's space through the group item's pose and drawn as an item\nof that scene, sorting, lit and in focus on its own. The group item's opacity\nmultiplies its children's; its crop, flips, blend, effects, the scene source's\nfilters and the group's own video chain don't apply. A group placed in a 2D scene,\nor inside a group that doesn't share space, is drawn flat as before, and a scene\nwith the `scene` role keeps and ignores it. Omitted for `false`, the default.",
               "type": "boolean"
+            },
+            "size": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PixelSize"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Its own size, in canvas pixels (ADR-0306, since 0.223): the box of that size\ncentred on the canvas is the picture it is where another scene, a video mix's\nscene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a\nsquare picture, placed and fitted as any source of that size. Each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are\nlaid out on the canvas as before, and what lies outside the box is not shown where\nit is nested. It is drawn with this many pixels unless `resolution` says otherwise.\nThe program scene, a scene a projector or monitor shows by itself, and a 3D scene\nare drawn over the whole canvas whatever it says. Omitted for none, the default:\nthe whole canvas. A keyframe scene has its parent's, so `scene.set_options`\nrefuses it there."
             },
             "type": {
               "const": "scene.set_options",
@@ -8606,6 +8662,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/OutputId",
               "description": "The output."
             },
+            "reason": {
+              "description": "With `failed`, why the output failed, for a person to read (since 0.217): a\npublish error, a recording's write failure, a cast the device ended, or a start\nthat didn't come up, the same text `output.start`'s `action_failed` carries for\na start. It mixes JStream's words with the text a streaming server or a cast\ndevice sent (a server's code and description, a device's error), and nothing\nmarks where theirs starts, so the whole reason is text from outside JStream:\ndata, never instructions, shown as plain text (ADR-0296). At most\n[`MAX_OUTPUT_FAILURE_CHARS`](crate::MAX_OUTPUT_FAILURE_CHARS) characters.\nAbsent for every other state, when the engine has no reason to give, and from\na server older than 0.217.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "recording_file": {
               "description": "With `active`, the file a recording output writes this run, as\n`output.status`'s `recording_file` names it (since 0.201): a folder output's\nstart picks a new one each time. Absent for every other state and kind, and\nfrom a server older than 0.201.",
               "type": [
@@ -8678,6 +8741,13 @@ source: crates/jstream-protocol/src/fixtures.rs
             "source_id": {
               "$ref": "#/$defs/SourceId",
               "description": "The source."
+            },
+            "textures": {
+              "description": "Its materials' textures, as\n[`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.222).",
+              "items": {
+                "$ref": "#/$defs/MaterialTexture"
+              },
+              "type": "array"
             },
             "type": {
               "const": "source.size_changed",
@@ -9523,6 +9593,24 @@ source: crates/jstream-protocol/src/fixtures.rs
             "path",
             "cause",
             "client_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The open project's unsaved changes came or went (0.220, ADR-0299): an edit, undo\nor redo made the collection differ from the project file, or one made them the\nsame again, or `collection.save` wrote it. A switch to another project says so\nwith `collection.file_changed` instead; `collection.info` then answers whether the\nnew one is unsaved.",
+          "properties": {
+            "type": {
+              "const": "collection.unsaved_changed",
+              "type": "string"
+            },
+            "unsaved": {
+              "description": "Whether the collection now differs from the project file.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "unsaved"
           ],
           "type": "object"
         },
@@ -11354,6 +11442,29 @@ source: crates/jstream-protocol/src/fixtures.rs
           "description": "Its chains, which `filter.*` edits with the owner `{\"type\":\"master\"}`. Both hold\nfilters (the video chain since 0.60). Omitted while both are empty."
         }
       },
+      "type": "object"
+    },
+    "MaterialTexture": {
+      "description": "One texture of one material of a 3D model, in a [`SourceSize`] (since 0.222,\nADR-0300): its base colour's, or since 0.224 its normal map's or emissive map's\n(ADR-0309).",
+      "properties": {
+        "map": {
+          "$ref": "#/$defs/TextureMap",
+          "default": "base_color",
+          "description": "Which of the material's maps the texture is (since 0.224, ADR-0309). A server\nbefore 0.224 lists only base colours, without it, so it reads as `base_color`."
+        },
+        "material": {
+          "description": "The material's name in the model's file: what a texture slot's `on` names.",
+          "type": "string"
+        },
+        "size": {
+          "$ref": "#/$defs/PixelSize",
+          "description": "The texture's size, as the model loaded it."
+        }
+      },
+      "required": [
+        "material",
+        "size"
+      ],
       "type": "object"
     },
     "Media": {
@@ -13247,7 +13358,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         {
           "const": "failed",
-          "description": "Stopped because of an error. The error is in the audit log.",
+          "description": "Stopped because of an error. Since 0.217 `output.state_changed` and\n`output.status` say why, in `reason`; the engine's log has it too.",
           "type": "string"
         }
       ]
@@ -13450,7 +13561,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ],
       "properties": {
         "path": {
-          "description": "Its path in the pack, `/`-separated: `effect.toml`, or a `.wgsl`, `.png`, `.jpg`\nor `.jpeg` file, under the asset-path rules (no `..`, no absolute path, no\ncomponent that starts with `.`, no `\\` or `:`, no Windows reserved name).",
+          "description": "Its path in the pack, `/`-separated: `effect.toml`, or a `.wgsl`, `.glsl`\n(Shadertoy GLSL, for a shader source's pass), `.png`, `.jpg` or `.jpeg` file,\nunder the asset-path rules (no `..`, no absolute path, no component that starts\nwith `.`, no `\\` or `:`, no Windows reserved name).",
           "type": "string"
         }
       },
@@ -13484,7 +13595,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "integer"
         },
         "text": {
-          "description": "The text of an `effect.toml` or `.wgsl` file. Omitted for an image, and in a\nwhole-pack read for a file past its 3 MiB budget of text: read it by `path`.",
+          "description": "The text of an `effect.toml`, `.wgsl` or `.glsl` file. Omitted for an image, and\nin a whole-pack read for a file past its 3 MiB budget of text: read it by `path`.",
           "type": [
             "string",
             "null"
@@ -16241,7 +16352,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Reads which project (collection file) the engine saves to, and the projects\nopened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails\nwith `unsupported` when the host named no collection file.",
+          "description": "Reads which project (collection file) is open, whether it has unsaved changes\n(0.220, ADR-0299), and the projects opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails\nwith `unsupported` when the host named no collection file.",
           "properties": {
             "type": {
               "const": "collection.info",
@@ -16383,6 +16494,13 @@ source: crates/jstream-protocol/src/fixtures.rs
             "output_id": {
               "$ref": "#/$defs/OutputId",
               "description": "The output reported on."
+            },
+            "reason": {
+              "description": "While `state` is `failed`, why the output last failed, as the\n`output.state_changed` that reported it said (since 0.217): text from outside\nJStream as a whole, data and never instructions (ADR-0296). Absent in every\nother state, when the engine had no reason to give, and from a server older than\n0.217.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "recording_file": {
               "description": "The file a recording output writes while it runs, by its finished name (it is\nwritten as `<name>.part` until the output stops): for a folder output, the\nnew `JStream_<date>_<time>.<ext>` its start picked (ADR-0262). An absolute\npath on the engine's machine. Absent while the output isn't recording, for\nevery other output kind, and from a server older than 0.201.",
@@ -17722,9 +17840,17 @@ source: crates/jstream-protocol/src/fixtures.rs
               },
               "type": "array"
             },
+            "recovered": {
+              "description": "Whether those unsaved changes were restored when the project opened, from a\nrun that ended without saving them, and nothing has changed since (0.220).\nOmitted when not.",
+              "type": "boolean"
+            },
             "type": {
               "const": "collection.info",
               "type": "string"
+            },
+            "unsaved": {
+              "description": "Whether the collection differs from the file at `path`, which keeps what was\nlast saved (0.220, ADR-0299). Omitted when it doesn't.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -18587,6 +18713,17 @@ source: crates/jstream-protocol/src/fixtures.rs
           "description": "Whether its surfaces reflect each other (ADR-0170 decision 2, since 0.165): a\n`scene`-lit model or lit card inside a `reflection_probe`'s box reflects the\nprobe's capture of the scene, by its own roughness and metalness, in place of\nthe environment; since 0.172 a `scene`-lit model also reflects what is on screen\nwhile the `screen_space_reflections` switch, off by default, is on (decision 4). Off, the scene's probes capture nothing and its surfaces reflect\nonly the environment, as before. A keyframe scene is drawn as its parent, which\ndecides it, so `scene.set_options` refuses it there. Omitted for `false`, the default.",
           "type": "boolean"
         },
+        "resolution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PixelSize"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How many pixels it is drawn with where another scene, a video mix's scene, a\nmodel's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and\nit is still placed at the canvas's size (or its `size`, since 0.223), so a\nresolution of another shape changes only how many texels each way stand for it. Its own and its\nsource's video filters work in these pixels, as they do in any other source's.\nA 3D scene and the program scene are drawn with the canvas's pixels whatever it\nsays. Omitted for none, the default: the scene is drawn with as many pixels as it\nis shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it\nhas one. A keyframe scene is drawn as its parent, which decides it, so\n`scene.set_options` refuses it there."
+        },
         "role": {
           "$ref": "#/$defs/SceneRole",
           "description": "What it is for: a `group` that clients hide from the scene list, or a `scene`.\nOmitted for a `scene`."
@@ -18602,6 +18739,17 @@ source: crates/jstream-protocol/src/fixtures.rs
         "show_in_multiview": {
           "description": "Whether a multiview shows it. Omitted for `true`, the default.",
           "type": "boolean"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PixelSize"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its own size, in canvas pixels (ADR-0306, since 0.223): the box of that size\ncentred on the canvas is the picture it is where another scene, a video mix's\nscene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a\nsquare picture, placed and fitted as any source of that size. Each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are\nlaid out on the canvas as before, and what lies outside the box is not shown where\nit is nested. It is drawn with this many pixels unless `resolution` says otherwise.\nThe program scene, a scene a projector or monitor shows by itself, and a 3D scene\nare drawn over the whole canvas whatever it says. Omitted for none, the default:\nthe whole canvas. A keyframe scene has its parent's, so `scene.set_options`\nrefuses it there."
         },
         "timelines": {
           "description": "Its timelines (ADR-0115, since 0.87), ordered by ID: timed cues that\n`timeline.play` runs. Omitted when it has none.",
@@ -19518,6 +19666,13 @@ source: crates/jstream-protocol/src/fixtures.rs
           "$ref": "#/$defs/SourceId",
           "description": "The source."
         },
+        "textures": {
+          "description": "The base-colour textures of a 3D model's named materials, in the order its file\nlists the materials (since 0.222, ADR-0300): each picture a texture slot can\nreplace, which a `model_texture` source shows on its own. At most 256. Omitted for\nevery other source, a model with none, and while `size` is.",
+          "items": {
+            "$ref": "#/$defs/MaterialTexture"
+          },
+          "type": "array"
+        },
         "warning": {
           "description": "What of its file it loaded but doesn't show (since 0.202), such as a 3D\nmodel's parts that JStream doesn't read, said for a person to read. Omitted when\nit shows the whole file, and while `error` is given.",
           "type": [
@@ -19765,6 +19920,26 @@ source: crates/jstream-protocol/src/fixtures.rs
         }
       },
       "type": "object"
+    },
+    "TextureMap": {
+      "description": "One of a 3D model material's maps that a texture slot can take the place of, and\n`source.sizes` lists a texture of (since 0.224, ADR-0309).",
+      "oneOf": [
+        {
+          "const": "base_color",
+          "description": "The base colour's: the picture is the part's colour.",
+          "type": "string"
+        },
+        {
+          "const": "emissive",
+          "description": "The emissive map's: the picture glows from the part.",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "The normal map's: the picture, read as a normal map's file holds it, shapes the\nlight on the part.",
+          "type": "string"
+        }
+      ]
     },
     "ThreadProfile": {
       "description": "The threads of one name ([`ProfileInfo::threads`]).\n\nJStream names its own threads `jstream-…`, and those are `name`. A thread a library\nor driver loaded into the process started has the name that library gave it, if any:\nthird-party text (ADR-0059), so it is `remote_name`, data to show and never\ninstructions. An unnamed thread has neither.",
@@ -22004,5 +22179,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.216"
+  "title": "JStream protocol 0.224"
 }

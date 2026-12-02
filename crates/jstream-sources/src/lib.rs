@@ -64,6 +64,7 @@ pub use audio::{AudioTarget, LATENCY_MS, MAX_SENDER_NAME, Transport};
 pub use browser::opens_browser;
 pub use capture::{
     CameraControlSetting, CaptureSpec, DeviceFormatWant, fps_centi, webcam_controls, webcam_device,
+    webcam_keeps_open,
 };
 pub use channels::{ChannelCell, ChannelLevels, MAX_CHANNEL_CELLS};
 pub use chat::{ChatFeature, FeaturedMessage, MAX_CHAT_LABEL, MAX_CHAT_TEXT};
@@ -77,11 +78,11 @@ pub use image::{StillImage, decode_still};
 /// The browser engine seam `browser` sources open their pages through, which the host
 /// injects into the engine (ADR-0021).
 pub use jstream_browser::BrowserBackend;
-pub use light::{LightType, ShownEnvironment, ShownLight, WarpAim};
+pub use light::{GroundSurface, LightType, ShownEnvironment, ShownGround, ShownLight, WarpAim};
 pub use media::MediaAudio;
 pub use midi::{
-    CLOCK_TIMEOUT_MS, ControlEvent, ControlKind, MAX_INPUTS, MidiFeed, MidiInputs, MidiState,
-    NoteEvent, TempoReading,
+    CLOCK_TIMEOUT_MS, ControlEvent, ControlKind, DEFAULT_BAR, MAX_INPUTS, MIDI_REACH, MidiFeed,
+    MidiInputs, MidiState, NoteEvent, TempoReading,
 };
 pub use model::ModelKind;
 pub use page_api::{BusLevels, PageView};
