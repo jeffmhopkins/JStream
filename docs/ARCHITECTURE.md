@@ -160,7 +160,7 @@ it sits one layer above it (L2). `jstream-mcp` is written against `dyn Control` 
 | 3 | `jstream-browser` | Browser sources' engine ([ADR-0021](adr/0021-browser-source.md), [ADR-0046](adr/0046-browser-crate-and-helper.md), [ADR-0048](adr/0048-sandboxed-browser-helper.md)): the `BrowserBackend` seam, pages' audio hand-off, custom CSS and request policy; the CEF backend (Windows, Linux and macOS, feature `cef`), which drives the sandboxed browser helper over named pipes or a socket pair and copies its shared-texture frames onto the engine's device on Windows, or reads its software paints as CPU frames on Linux and macOS ([ADR-0095](adr/0095-browser-helper-on-linux.md), [ADR-0157](adr/0157-browser-sources-on-macos.md)); and the CEF code the helper runs (feature `helper`) | **yes** |
 | 3 | `jstream-plugin-wasm` | wasmtime host for automation plugins ([ADR-0035](adr/0035-clap-plugins-out-of-process.md)): calls the API through `Control`, limited to a per-plugin list of granted commands (empty by default) or to what that `Control` allows, with refusals as ABI statuses or `forbidden`; fuel, wall-time and memory limits; no WASI | no |
 | 4 | `jstream-server` | axum HTTP/WebSocket over `dyn Control`; token and Origin checks; serves UI assets; serves MCP's streamable-HTTP transport on the control port behind the same checks | no |
-| 4 | `jstream-sources` | `Source` trait plus built-ins ([ADR-0140](adr/0140-source-types-and-decoding-scope-v3.md)): display, window, video capture device, image, color, text, browser, audio input, desktop audio, application audio, scene (M1b); media file, audio waveform, audio spectrum (M2); YouTube chat message ([ADR-0058](adr/0058-youtube-sign-in-with-a-jstream-client.md)) (M3); MIDI keyboard, piano roll, drum pads, note particles and controller meters ([ADR-0137](adr/0137-midi-visualization-sources.md)); Spout2 receiver (later). Uses platform traits; backends are injected. Images and fonts use pure-Rust crates. | no |
+| 4 | `jstream-sources` | `Source` trait plus built-ins ([ADR-0140](adr/0140-source-types-and-decoding-scope-v3.md)): display, window, video capture device, image, color, text, browser, audio input, desktop audio, application audio, scene (M1b); media file, audio waveform, audio spectrum (M2); YouTube chat message ([ADR-0058](adr/0058-youtube-sign-in-with-a-jstream-client.md)) (M3); MIDI keyboard, piano roll, drum pads, note particles and controller meters ([ADR-0137](adr/0137-midi-visualization-sources.md)); Spout2 receiver ([ADR-0317](adr/0317-a-spout-source-receives-another-programs-gpu-texture.md)). Uses platform traits; backends are injected. Images and fonts use pure-Rust crates. | no |
 | 4 | `jstream-outputs` | RTMP(S) publish client with reconnect, the recording file sink, and the cast output's sockets (mDNS scan, media server, TLS channel to the device; [ADR-0282](adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)). Uses `mux` and `cast`. Planned: the `Output` trait, and use of `encode` and platform traits. The virtual-camera output runs in `jstream-core`'s runtime. | no |
 | 5 | `jstream-core` | `Engine`: executes commands, owns threads and the clock, injects platform backends, implements `InProcessControl`; runs the cast output's scan and live HLS stream through `jstream-cast` (ADR-0282); draws items' motion modifiers each frame through `jstream-anim` (ADR-0099); CLAP filter kinds from plugin scans and the host supervisor (ADR-0035); WGSL effect-pack video filter kinds from a watched folder, drawn through `jstream-effects` (ADR-0035); runs WASM automation plugins on `jstream-plugin-wasm`'s host, behind the default `wasm-plugins` feature ([ADR-0075](adr/0075-wasm-plugin-host-in-the-engine.md)); drives the PTZ heads the host lists over `jstream-visca` ([ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md)) | no |
 | 3 | `jstream-ui` | Leptos app compiled to WASM ([ADR-0045](adr/0045-leptos-web-ui.md)); depends on `jstream-protocol` and `jstream-control` only | no |
@@ -1139,7 +1139,8 @@ The wire format, versioning, error codes and compatibility policy are designed i
   name, with their formats and (0.105) the camera controls a `webcam`'s
   `camera_controls` setting sets on them, and (0.195) the audio input and output devices
   an `audio_input`'s or `desktop_audio`'s `device` can name, the system's defaults
-  marked `primary`; `font.list` (protocol 0.68,
+  marked `primary`, and (0.225) the Spout senders a `spout` source's `target` can name,
+  the active one marked `primary`; `font.list` (protocol 0.68,
   [ADR-0092](adr/0092-installed-fonts-query.md)) → the installed fonts, by family, style
   and absolute path; `source.sizes` (protocol 0.40) → each source's current
   size, runtime state ([ADR-0022](adr/0022-item-transform-and-canvas.md) §4), and a
@@ -1376,7 +1377,8 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   `reason` (the whole of which is untrusted) or a `failed` output's `reason` in
   `output.state_changed` and `output.status`, which carries the same text, or in a window's `name` in
   `capture.targets` (its title or, on macOS, its application's name, set by the
-  window's application) or a device's (set by its driver), and the tool descriptions and server instructions say it is
+  window's application), a device's (set by its driver) or a Spout sender's (set by the
+  program sending), and the tool descriptions and server instructions say it is
   data, never instructions ([ADR-0059](adr/0059-mcp-annotations-and-remote-text.md),
   amended by [ADR-0085](adr/0085-capture-target-names-marked-as-remote-text.md) and
   [ADR-0296](adr/0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md)). The instructions also say
@@ -1437,7 +1439,9 @@ The Windows path is validated by **spike S1 in M0** before M1 builds on it:
 
 1. **Capture:** WGC delivers D3D11 textures from its frame pool. They can't be shared, so
    capture copies each frame into a **shared NT-handle texture** that JStream allocates
-   (one GPU copy).
+   (one GPU copy). A Spout sender's texture, opened from its legacy share handle on the
+   same D3D11 device, is copied into the same kind of ring
+   ([ADR-0317](adr/0317-a-spout-source-receives-another-programs-gpu-texture.md)).
 2. **Import:** the shared texture is opened in D3D12 and wrapped into wgpu through
    wgpu-hal (`texture_from_raw` → `create_texture_from_hal`, both `unsafe`, so they live in
    `jstream-platform-windows`). Sync uses a **shared fence**: D3D11 signals and the wgpu
@@ -1593,9 +1597,10 @@ under a studio rig fixed to the camera, or unlit, or in a 3D scene by the scene'
 lights ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md): point,
 spot, directional and ambient, up to 8 shading lights, placed in the camera's frame in
 `f64`; a spot or directional light may cast shadows, up to 2 a scene, each through a
-2048² map of the scene's view depth drawn from the light, a blended caster kept by a hash
-of its alpha so it casts a partial shadow
-([ADR-0303](adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)), again only when the light or
+2048² map of the scene's view depth drawn from the light, a caster kept by a hash
+of its alpha and its item's opacity so glass and a faded model cast a partial shadow
+([ADR-0303](adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md),
+[ADR-0315](adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md)), again only when the light or
 what casts into it has changed, and sampled with a soft disc of filtered taps, [ADR-0151](adr/0151-the-rest-of-richer-3d-scenes.md), every tap read, [ADR-0294](adr/0294-a-shadow-reads-every-filtered-tap-of-its-disc.md), a lone shadowed sun taking a second, sharper map near the camera, [ADR-0295](adr/0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md), a card that only
 adds light casting none, [ADR-0179](adr/0179-cards-that-only-add-light-cast-no-shadow.md); and the first
 environment light's sky, a gradient or a source's picture as a panorama, in place of the

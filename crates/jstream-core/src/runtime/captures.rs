@@ -43,7 +43,7 @@ use jstream_platform::{
     Capture, CaptureEncoding, CaptureOptions, CaptureStream, CaptureTarget, Codecs, CursorCapture,
     DeviceId, GpuFrame, PlatformError, VideoDeviceFormat, VideoDevices, VideoSurface,
 };
-use jstream_sources::{CaptureSpec, DeviceFormatWant, fps_centi};
+use jstream_sources::{CaptureSpec, DeviceFormatWant, SpoutAlpha, fps_centi};
 
 use crate::snapshot::{CaptureFrame, CaptureImage, CaptureKey, Captures};
 
@@ -209,7 +209,13 @@ fn start_on(backends: &Backends, spec: &CaptureKey) -> Result<Opened, String> {
         Some(source) => CaptureOptions::for_source(source.as_str()),
         None => CaptureOptions::default(),
     }
-    .with_cursor(cursor(spec));
+    .with_cursor(cursor(spec))
+    // A Spout sender's premultiplied colour arrives as `Unorm`, the format
+    // `import_premultiplied` samples (ADR-0317).
+    .with_premultiplied(matches!(
+        spec.spec,
+        CaptureSpec::Spout(_, SpoutAlpha::Premultiplied)
+    ));
     let gpu_failed = match &backends.gpu {
         Some(gpu) => match gpu.start_with(&target, &options) {
             Ok(stream) => {
@@ -234,10 +240,27 @@ fn start_on(backends: &Backends, spec: &CaptureKey) -> Result<Opened, String> {
     }
 }
 
-/// The platform target `spec` names: a display or window by its ID, or the primary
-/// display (else the first one listed).
+/// The platform target `spec` names: a display, window or Spout sender by its ID, the
+/// primary display (else the first one listed), or the active Spout sender (else the
+/// first one listed).
 fn target(capture: &dyn Capture, spec: &CaptureSpec) -> Result<CaptureTarget, String> {
     match spec {
+        CaptureSpec::Spout(Some(id), _) => Ok(CaptureTarget::Spout(DeviceId::new(id.clone()))),
+        CaptureSpec::Spout(None, _) => {
+            let targets = capture
+                .targets()
+                .map_err(|err| format!("listing capture targets: {err}"))?;
+            let senders = || {
+                targets
+                    .iter()
+                    .filter(|info| matches!(info.target, CaptureTarget::Spout(_)))
+            };
+            senders()
+                .find(|info| info.primary)
+                .or_else(|| senders().next())
+                .map(|info| info.target.clone())
+                .ok_or_else(|| "no Spout sender is running".into())
+        }
         CaptureSpec::Display(Some(id)) => Ok(CaptureTarget::Display(DeviceId::new(id.clone()))),
         CaptureSpec::Window(Some(id)) => Ok(CaptureTarget::Window(DeviceId::new(id.clone()))),
         CaptureSpec::Window(None) => Err("no window is chosen".into()),
@@ -1000,7 +1023,10 @@ fn once_per_device<'a>(found: impl Iterator<Item = (&'a CaptureKey, u64)>) -> u6
                     device = Some((target, drops));
                 }
             },
-            CaptureSpec::Display(_) | CaptureSpec::Window(_) | CaptureSpec::Remote => {
+            CaptureSpec::Display(_)
+            | CaptureSpec::Window(_)
+            | CaptureSpec::Remote
+            | CaptureSpec::Spout(..) => {
                 total = total.saturating_add(drops);
             }
         }

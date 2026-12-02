@@ -770,6 +770,10 @@ fn init_segment(config: &Fmp4Config) -> Result<Vec<u8>, MuxError> {
         mvhd(out, tracks + 1)?;
         let mut id = 1;
         if let Some(video) = &config.video {
+            let coded = match &video.config {
+                VideoConfig::Av1(Some(av1)) => coded_size(video, av1.max_frame_size()),
+                _ => None,
+            };
             let (kind, config_kind, record): (&[u8; 4], &[u8; 4], Vec<u8>) = match &video.config {
                 VideoConfig::Avc(Some(avc)) => (b"avc1", b"avcC", avc.to_bytes()),
                 // `hvc1`, the entry every player reads (Apple's only take this one): the
@@ -783,7 +787,7 @@ fn init_segment(config: &Fmp4Config) -> Result<Vec<u8>, MuxError> {
                 id,
                 VIDEO_TIMESCALE,
                 Some((video.width, video.height)),
-                |out| visual_sample_entry(out, video, kind, config_kind, &record),
+                |out| visual_sample_entry(out, video, coded, kind, config_kind, &record),
             )?;
             id += 1;
         }
@@ -940,20 +944,34 @@ fn sample_entry_header(out: &mut Vec<u8>) {
     put_u16(out, 1);
 }
 
+/// The size the track's frames are coded at, when an encoder padded them past the
+/// picture: `max` (the AV1 sequence header's largest frame) when it is larger than the
+/// track's size in one dimension and no smaller in the other, else `None`.
+fn coded_size(video: &VideoTrack, (width, height): (u32, u32)) -> Option<(u16, u16)> {
+    let (width, height) = (u16::try_from(width).ok()?, u16::try_from(height).ok()?);
+    let larger = width >= video.width && height >= video.height;
+    (larger && (width, height) != (video.width, video.height)).then_some((width, height))
+}
+
 /// A visual sample entry (`avc1`, `hvc1` or `av01`) with its decoder configuration box
-/// (`avcC`, `hvcC` or `av1C`) holding `record`.
+/// (`avcC`, `hvcC` or `av1C`) holding `record`. With `coded`, the frames are coded larger
+/// than the track's picture (an encoder's padding, #2045): the entry gives the coded
+/// size, and a `pasp` (square pixels) and a `clap` crop it to the picture from the top
+/// left, as ISO/IEC 14496-12 §12.1.4 places them.
 fn visual_sample_entry(
     out: &mut Vec<u8>,
     video: &VideoTrack,
+    coded: Option<(u16, u16)>,
     kind: &[u8; 4],
     config_kind: &[u8; 4],
     record: &[u8],
 ) -> Result<(), MuxError> {
+    let (width, height) = coded.unwrap_or((video.width, video.height));
     mp4_box(out, kind, |out| {
         sample_entry_header(out);
         out.extend_from_slice(&[0; 16]); // pre_defined, reserved, pre_defined
-        put_u16(out, video.width);
-        put_u16(out, video.height);
+        put_u16(out, width);
+        put_u16(out, height);
         put_u32(out, 0x0048_0000); // 72 dpi
         put_u32(out, 0x0048_0000);
         put_u32(out, 0); // reserved
@@ -964,8 +982,40 @@ fn visual_sample_entry(
         mp4_box(out, config_kind, |out| {
             out.extend_from_slice(record);
             Ok(())
-        })
+        })?;
+        if coded.is_some() {
+            mp4_box(out, b"pasp", |out| {
+                put_u32(out, 1); // hSpacing
+                put_u32(out, 1); // vSpacing
+                Ok(())
+            })?;
+            mp4_box(out, b"clap", |out| {
+                clean_aperture(out, video, (width, height))
+            })?;
+        }
+        Ok(())
     })
+}
+
+/// A `clap` body: the track's picture, `video.width` by `video.height`, at the top left of
+/// frames coded at `coded`. Its offsets are from the coded frame's centre to the
+/// picture's, as fractions over 2, so an odd difference is exact.
+fn clean_aperture(
+    out: &mut Vec<u8>,
+    video: &VideoTrack,
+    (width, height): (u16, u16),
+) -> Result<(), MuxError> {
+    put_u32(out, u32::from(video.width)); // cleanApertureWidthN
+    put_u32(out, 1); // cleanApertureWidthD
+    put_u32(out, u32::from(video.height)); // cleanApertureHeightN
+    put_u32(out, 1); // cleanApertureHeightD
+    // The picture's centre is (picture - coded) / 2 from the coded frame's: negative.
+    let offset = |picture: u16, coded: u16| (i32::from(picture) - i32::from(coded)).cast_unsigned();
+    put_u32(out, offset(video.width, width)); // horizOffN
+    put_u32(out, 2); // horizOffD
+    put_u32(out, offset(video.height, height)); // vertOffN
+    put_u32(out, 2); // vertOffD
+    Ok(())
 }
 
 /// The `mp4a` audio sample entry with its `esds`.
@@ -1876,6 +1926,59 @@ mod tests {
             );
             assert_eq!(tracks[1].0, 2, "{codec:?}: the audio track");
         }
+    }
+
+    /// #2045: AMD's AMF codes a 1920x1080 canvas's AV1 as 1920x1082. The sample entry
+    /// gives the coded size, a `pasp` and a `clap` crop it back to 1920x1080 from the
+    /// top left, and `tkhd` keeps the picture's size. Frames that aren't padded get
+    /// neither box.
+    #[test]
+    fn a_padded_av1_stream_is_cropped_to_its_picture() {
+        let mut config = config_of(VideoConfig::Av1(None));
+        let video = config.video.as_mut().unwrap();
+        (video.width, video.height) = (1920, 1080);
+        let mut muxer = Fmp4Muxer::new(config).unwrap();
+        assert!(muxer.start().unwrap().is_none());
+        let key = crate::av1::tests::padded_1080_tu();
+        let segments = muxer.push(&video_of(Codec::Av1, true, 0, 0, key)).unwrap();
+        let Segment::Init(init) = &segments[0] else {
+            panic!("init first");
+        };
+        let moov = boxes(init)[1].1;
+        let tkhd = find(moov, &["trak", "tkhd"]);
+        assert_eq!(
+            (u32_at(tkhd, 84), u32_at(tkhd, 88)),
+            (1920 << 16, 1080 << 16)
+        );
+        let stsd = find(moov, &["trak", "mdia", "minf", "stbl", "stsd"]);
+        let entry = boxes(&stsd[16..])[0].1;
+        assert_eq!(&entry[32..36], &[0x07, 0x80, 0x04, 0x3A], "coded 1920x1082");
+        let after: Vec<_> = boxes(&entry[86..]);
+        let kinds: Vec<&str> = after.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(kinds, ["av1C", "pasp", "clap"]);
+        let pasp = after[1].1;
+        assert_eq!((u32_at(pasp, 8), u32_at(pasp, 12)), (1, 1));
+        let clap = after[2].1;
+        let fields: Vec<u32> = (0..8).map(|i| u32_at(clap, 8 + 4 * i)).collect();
+        // 1920/1 by 1080/1, 0/2 across and -2/2 down from the coded frame's centre.
+        assert_eq!(
+            fields,
+            [1920, 1, 1080, 1, 0, 2, (-2_i32).cast_unsigned(), 2]
+        );
+
+        // The canvas the stream was coded at exactly: no crop.
+        let mut config = config_of(VideoConfig::Av1(None));
+        let video = config.video.as_mut().unwrap();
+        (video.width, video.height) = (1920, 1082);
+        let mut muxer = Fmp4Muxer::new(config).unwrap();
+        let key = crate::av1::tests::padded_1080_tu();
+        let segments = muxer.push(&video_of(Codec::Av1, true, 0, 0, key)).unwrap();
+        let Segment::Init(init) = &segments[0] else {
+            panic!("init first");
+        };
+        let stsd = find(boxes(init)[1].1, &["trak", "mdia", "minf", "stbl", "stsd"]);
+        let entry = boxes(&stsd[16..])[0].1;
+        assert_eq!(boxes(&entry[86..]).len(), 1, "only av1C");
     }
 
     /// A video track takes only its own codec's packets.

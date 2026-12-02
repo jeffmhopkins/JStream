@@ -699,7 +699,7 @@ fn reference_select(
 }
 
 /// The choices of a capture target list, as (value, label): the empty value first (the
-/// primary display, or no window), then each target of `kind` that `targets` lists, in
+/// primary display, the active Spout sender, or no window), then each target of `kind` that `targets` lists, in
 /// its order. A `current` value it doesn't list as is but that names a listed target (the
 /// same key, else the same part before the key, `TARGET_KEY`) takes that target's place,
 /// so a window found again after it was opened again shows as itself. Any other
@@ -715,6 +715,7 @@ pub fn target_choices(
         CaptureTargetKind::Device => "First device listed",
         CaptureTargetKind::AudioInput => "System default input",
         CaptureTargetKind::AudioOutput => "System default output",
+        CaptureTargetKind::Spout => "Active sender",
         _ => "None",
     };
     let audio = matches!(
@@ -755,6 +756,7 @@ pub fn target_choices(
             CaptureTargetKind::Device
             | CaptureTargetKind::AudioInput
             | CaptureTargetKind::AudioOutput => "Device not connected",
+            CaptureTargetKind::Spout => "Sender not running",
             _ => "Window not open",
         };
         choices.push((current.to_owned(), format!("{gone} ({current})")));
@@ -2271,6 +2273,19 @@ mod tests {
             "hwnd:0x99;w1.-.b.y=Window not open (hwnd:0x99;w1.-.b.y)"
         );
         // Only windows are matched by their parts.
+        let senders = [target(CaptureTargetKind::Spout, "spout:TD", "TD")];
+        assert_eq!(
+            pairs(target_choices(
+                CaptureTargetKind::Spout,
+                &senders,
+                "spout:Gone"
+            )),
+            [
+                "=Active sender",
+                "spout:TD=TD",
+                "spout:Gone=Sender not running (spout:Gone)",
+            ]
+        );
         let device = [target(CaptureTargetKind::Device, "dev;a", "Webcam")];
         assert_eq!(
             pairs(target_choices(CaptureTargetKind::Device, &device, "dev;b"))[2],

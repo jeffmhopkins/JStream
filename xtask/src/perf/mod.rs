@@ -14,6 +14,7 @@
 mod assets;
 mod client;
 pub mod models;
+mod rigged;
 mod scene;
 
 use std::fmt::Write as _;

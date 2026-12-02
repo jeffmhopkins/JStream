@@ -41,7 +41,7 @@ use jstream_render::{
     ResourceCache, Scene,
 };
 use jstream_sources::{
-    CaptureSpec, LightType, ShownEnvironment, ShownLight, ShownModel, ShownProbe,
+    CaptureSpec, LightType, ShownEnvironment, ShownLight, ShownModel, ShownProbe, SpoutAlpha,
 };
 
 use crate::chain::{Chain, ChainOwner, Chains, FloorMirror};
@@ -5050,12 +5050,14 @@ enum Caster {
         crop: Crop,
         opacity: f32,
     },
-    /// A model: which upload, where its item places it, and its pose.
+    /// A model: which upload, where its item places it, its pose, and its item's
+    /// opacity, which sets how much of a shadow it casts (ADR-0315 decision 1).
     Model {
         model: jstream_render::SeenModel,
         geometry: ItemGeometry,
         lighting: jstream_media::model::Lighting,
         pose: Option<Arc<[jstream_media::model::rig::Mat4]>>,
+        opacity: f32,
     },
 }
 
@@ -5085,7 +5087,7 @@ fn casters_of(
         (shot, pass),
         (at, canvas, camera),
         live,
-        true,
+        DepthKind::Shadow,
     )
     .into_iter()
     .map(|drawn| Caster::Model {
@@ -5093,6 +5095,7 @@ fn casters_of(
         geometry: drawn.geometry,
         lighting: drawn.shown.lighting,
         pose: drawn.shown.pose.clone(),
+        opacity: drawn.opacity,
     });
     cards.chain(models).collect()
 }
@@ -7816,8 +7819,17 @@ pub(crate) fn compose_metered(
                 }
                 None => cache.upload_frame(compositor, &key, capture.version, frame)?,
             },
-            // Opaque, as the CPU path ignores a capture's alpha (#451).
-            CaptureImage::Gpu(frame) => cache.import_opaque(compositor, &key, frame)?,
+            // A Spout sender's alpha as its source reads it (ADR-0317); any other
+            // capture opaque, as the CPU path ignores a capture's alpha (#451).
+            CaptureImage::Gpu(frame) => match &spec.spec {
+                CaptureSpec::Spout(_, SpoutAlpha::Straight) => {
+                    cache.import(compositor, &key, frame)?
+                }
+                CaptureSpec::Spout(_, SpoutAlpha::Premultiplied) => {
+                    cache.import_premultiplied(compositor, &key, frame)?
+                }
+                _ => cache.import_opaque(compositor, &key, frame)?,
+            },
         };
         meter.capture(spec, started);
         fallback = Some(key);
@@ -9223,19 +9235,15 @@ fn render_models<'a>(
     } else {
         Vec::new()
     };
-    let mut drives = Vec::with_capacity(poses.len());
-    let mut pictures = Vec::with_capacity(poses.len());
-    let mut probes = Vec::with_capacity(poses.len());
+    let mut drives: Vec<frame::Drives<'_>> = frame::lend(chains.scratch.drives.take());
+    let mut pictures: Vec<frame::Pictures<'_>> = frame::lend(chains.scratch.pictures.take());
+    let mut probes: Vec<Option<jstream_render::ProbeLookup<'_>>> =
+        frame::lend(chains.scratch.probes.take());
     for pose in &poses {
-        let (drive, driving) = match shot.boxes.get(pose.owner) {
-            Some(boxed) => crate::sourced::materials(
-                shot.source_drives(&boxed.item),
-                |m, own| shot.source_value(&boxed.item, m, at, own),
-                |m| shot.tint(&boxed.item, m),
-            ),
-            None => ([jstream_render::MaterialDrive::default(); 32], 0),
-        };
-        drives.push((drive, driving));
+        drives.push(match shot.boxes.get(pose.owner) {
+            Some(boxed) => model_drives((shot, chains), &boxed.item, at),
+            None => Default::default(),
+        });
         pictures.push(model_maps(shot, cache, pose.source, pose.shown));
         let probe = (pose.shown.lighting == Lighting::Scene && pose.shown.reflections)
             .then(|| {
@@ -9250,49 +9258,51 @@ fn render_models<'a>(
             .flatten();
         probes.push(probe);
     }
-    let uploaded: Vec<_> = poses.iter().map(|pose| chains.model(pose.source)).collect();
+    let mut uploaded: Vec<Option<&jstream_render::GpuModel>> =
+        frame::lend(chains.scratch.uploaded.take());
+    uploaded.extend(poses.iter().map(|pose| chains.model(pose.source)));
     for (placed, model) in poses.iter().zip(&uploaded) {
         if let Some(model) = model {
             pose((compositor, &*chains), model, placed.shown);
         }
     }
-    let (drawn_poses, shared): (Vec<usize>, Vec<jstream_render::SharedModel<'_>>) = poses
-        .iter()
-        .enumerate()
-        .filter_map(|(i, pose)| {
-            let model = *uploaded.get(i)?;
-            Some((
-                i,
-                jstream_render::SharedModel {
-                    reflects: pose.shown.lighting == Lighting::Scene && pose.shown.reflections,
-                    draw: jstream_render::ModelDraw {
-                        model: model?,
-                        geometry: pose.geometry,
-                        camera: Some(camera),
-                        lighting: pose.shown.lighting,
-                        lights: (pose.shown.lighting == Lighting::Scene)
-                            .then_some(lights.as_slice()),
-                        shadows: if pose.shown.receives_shadows {
-                            &maps
-                        } else {
-                            &[]
-                        },
-                        environment: environment
-                            .as_ref()
-                            .filter(|_| pose.shown.lighting == Lighting::Scene)
-                            .copied(),
-                        floor: None,
-                        materials: &drives[i].0[..drives[i].1],
-                        textures: &pictures[i].0,
-                        reflection: pictures[i].1,
-                        probe: probes[i],
+    let mut drawn: (Vec<usize>, Vec<jstream_render::SharedModel<'_>>) = (
+        frame::lend(chains.scratch.drawn.take()),
+        frame::lend(chains.scratch.shared.take()),
+    );
+    drawn.extend(poses.iter().enumerate().filter_map(|(i, pose)| {
+        let model = *uploaded.get(i)?;
+        Some((
+            i,
+            jstream_render::SharedModel {
+                reflects: pose.shown.lighting == Lighting::Scene && pose.shown.reflections,
+                draw: jstream_render::ModelDraw {
+                    model: model?,
+                    geometry: pose.geometry,
+                    camera: Some(camera),
+                    lighting: pose.shown.lighting,
+                    lights: (pose.shown.lighting == Lighting::Scene).then_some(lights.as_slice()),
+                    shadows: if pose.shown.receives_shadows {
+                        &maps
+                    } else {
+                        &[]
                     },
-                    opacity: pose.opacity,
-                    blend: pose.blend,
+                    environment: environment
+                        .as_ref()
+                        .filter(|_| pose.shown.lighting == Lighting::Scene)
+                        .copied(),
+                    floor: None,
+                    materials: &drives[i].0[..drives[i].1],
+                    textures: &pictures[i].0,
+                    reflection: pictures[i].1,
+                    probe: probes[i],
                 },
-            ))
-        })
-        .unzip();
+                opacity: pose.opacity,
+                blend: pose.blend,
+            },
+        ))
+    }));
+    let (drawn_poses, shared) = drawn;
     #[cfg(test)]
     chains
         .scene_model_draws
@@ -9393,6 +9403,13 @@ fn render_models<'a>(
         return Err(err);
     }
     restore(compositor);
+    // Nothing borrows from them now: the next draw reuses their room.
+    chains.scratch.shared.set(frame::lend(shared));
+    chains.scratch.drawn.set(drawn_poses);
+    chains.scratch.uploaded.set(frame::lend(uploaded));
+    chains.scratch.probes.set(frame::lend(probes));
+    chains.scratch.pictures.set(frame::lend(pictures));
+    chains.scratch.drives.set(frame::lend(drives));
     if surface.is_some() {
         chains
             .shared_surface
@@ -9738,11 +9755,7 @@ fn draw_model(
         None
     };
     // Its materials as its item's modifiers drive them (ADR-0171 decision 4).
-    let (drives, driving) = crate::sourced::materials(
-        shot.source_drives(&boxed.item),
-        |m, own| shot.source_value(&boxed.item, m, at, own),
-        |m| shot.tint(&boxed.item, m),
-    );
+    let (drives, driving) = model_drives((shot, &*chains), &boxed.item, at);
     let (textures, reflection) = model_maps(shot, &*cache, source, shown);
     // What the scene's probes saw, inside one (ADR-0170 decision 3), unless it opts out.
     let probe = (lit && shown.reflections)
@@ -9828,6 +9841,31 @@ fn draw_model(
             Ok(())
         }
     }
+}
+
+/// How `item`'s modifiers drive its model's materials at `at` (ADR-0171 decision 4),
+/// worked out once a composition: every draw of the model reads the same.
+fn model_drives<'s>(
+    (shot, chains): (&'s Shot, &Chains),
+    item: &ItemId,
+    at: MediaTime,
+) -> frame::Drives<'s> {
+    let of = shot.source_drives(item);
+    if of.is_empty() {
+        return Default::default();
+    }
+    // The item's drives are its own, where the shot keeps them.
+    let key = (of.as_ptr() as usize, at);
+    if let Some(kept) = chains.frame.borrow_mut().drives(key, of) {
+        return kept;
+    }
+    let drives = crate::sourced::materials(
+        of,
+        |m, own| shot.source_value(item, m, at, own),
+        |m| shot.tint(item, m),
+    );
+    chains.frame.borrow_mut().keep_drives(key, of, &drives);
+    drives
 }
 
 /// What model `source`, as `shown`, shows on its surfaces and reflects this frame
@@ -10492,11 +10530,7 @@ fn draw_reflection_models(
             continue;
         }
         pose((compositor, chains), shown.model, shown.shown);
-        let (drives, driving) = crate::sourced::materials(
-            shot.source_drives(shown.item),
-            |m, own| shot.source_value(shown.item, m, at, own),
-            |m| shot.tint(shown.item, m),
-        );
+        let (drives, driving) = model_drives((shot, chains), shown.item, at);
         let reflected = GpuKey::ReflectedModel(shown.scene.clone(), shown.item.clone());
         cache.layer(compositor, &reflected, width, height)?;
         let (textures, reflection) = model_maps(shot, &*cache, shown.source, shown.shown);
@@ -10633,44 +10667,38 @@ fn draw_mirrored_shared(
         return Ok(());
     };
     let environment = scene_environment((shot, cache, chains), &pass.scene, at, live).0;
-    let mut drives = Vec::with_capacity(shown.len());
-    let mut pictures = Vec::with_capacity(shown.len());
+    let mut drives: Vec<frame::Drives<'_>> = frame::lend(chains.scratch.drives.take());
+    let mut pictures: Vec<frame::Pictures<'_>> = frame::lend(chains.scratch.pictures.take());
     for model in shown {
         pose((compositor, chains), model.model, model.shown);
-        drives.push(crate::sourced::materials(
-            shot.source_drives(model.item),
-            |m, own| shot.source_value(model.item, m, at, own),
-            |m| shot.tint(model.item, m),
-        ));
+        drives.push(model_drives((shot, chains), model.item, at));
         pictures.push(model_maps(shot, cache, model.source, model.shown));
     }
-    let shared: Vec<jstream_render::SharedModel<'_>> = shown
-        .iter()
-        .enumerate()
-        .map(|(i, model)| {
-            let lit = model.shown.lighting == Lighting::Scene;
-            jstream_render::SharedModel {
-                draw: jstream_render::ModelDraw {
-                    model: model.model,
-                    geometry: model.geometry,
-                    camera: Some(mirrored),
-                    lighting: model.shown.lighting,
-                    lights: lit.then_some(lights),
-                    shadows: &[],
-                    environment,
-                    // Only what stands above the floor is reflected in it.
-                    floor: Some(floor),
-                    materials: &drives[i].0[..drives[i].1],
-                    textures: &pictures[i].0,
-                    reflection: pictures[i].1,
-                    probe: None,
-                },
-                opacity: model.opacity,
-                blend: model.blend,
-                reflects: false,
-            }
-        })
-        .collect();
+    let mut shared: Vec<jstream_render::SharedModel<'_>> =
+        frame::lend(chains.scratch.shared.take());
+    shared.extend(shown.iter().enumerate().map(|(i, model)| {
+        let lit = model.shown.lighting == Lighting::Scene;
+        jstream_render::SharedModel {
+            draw: jstream_render::ModelDraw {
+                model: model.model,
+                geometry: model.geometry,
+                camera: Some(mirrored),
+                lighting: model.shown.lighting,
+                lights: lit.then_some(lights),
+                shadows: &[],
+                environment,
+                // Only what stands above the floor is reflected in it.
+                floor: Some(floor),
+                materials: &drives[i].0[..drives[i].1],
+                textures: &pictures[i].0,
+                reflection: pictures[i].1,
+                probe: None,
+            },
+            opacity: model.opacity,
+            blend: model.blend,
+            reflects: false,
+        }
+    }));
     #[cfg(test)]
     chains
         .mirrored_model_draws
@@ -10685,6 +10713,9 @@ fn draw_mirrored_shared(
     if encoded {
         compositor.set_blending(Blending::Srgb);
     }
+    chains.scratch.shared.set(frame::lend(shared));
+    chains.scratch.pictures.set(frame::lend(pictures));
+    chains.scratch.drives.set(frame::lend(drives));
     drawn?;
     // The models can cover any texel, so a filter reads the whole picture.
     target.mark_everywhere();
@@ -12735,7 +12766,12 @@ fn draw_view_depth(
         return Ok(None);
     };
     compositor.render_view_depth(drawn, target)?;
-    let casters = from.is_some_and(|(_, casters, _)| casters);
+    // Which depth this is: the scene's own, a light's shadow map or a floor's mirror.
+    let kind = match from {
+        None => DepthKind::View,
+        Some((_, true, _)) => DepthKind::Shadow,
+        Some((_, false, _)) => DepthKind::Mirror,
+    };
     let mut batch: Vec<(jstream_render::ModelDepth<'_>, &jstream_sources::ShownModel)> = Vec::new();
     for DepthModel {
         model,
@@ -12751,7 +12787,7 @@ fn draw_view_depth(
         (shot, pass),
         (at, canvas, camera),
         live,
-        casters,
+        kind,
     ) {
         // Through the scene's own camera, a model whose depth layer its item carries is
         // already there: `render_view_depth` wrote that layer, as the pass tests it.
@@ -12804,13 +12840,20 @@ fn draw_view_depth(
             reflection: None,
             probe: None,
         };
-        // A light's shadow map keeps a blended caster's fragments by a hash of their
-        // alpha, so it casts a partial shadow (ADR-0303 decision 4).
+        // A light's shadow map keeps a caster's fragments by a hash of their alpha and
+        // its item's opacity, so glass and a faded model cast a partial shadow (ADR-0303
+        // decision 4, ADR-0315 decision 1). A floor's mirror keeps every fragment that
+        // shows, so faint glass is reflected (ADR-0315 decision 2).
+        let alpha = match kind {
+            DepthKind::View => jstream_render::DepthAlpha::Half,
+            DepthKind::Shadow => jstream_render::DepthAlpha::Hashed { opacity },
+            DepthKind::Mirror => jstream_render::DepthAlpha::Seen,
+        };
         batch.push((
             jstream_render::ModelDepth {
                 draw,
                 blended_only: in_scene_depth,
-                hashed: casters,
+                alpha,
             },
             shown,
         ));
@@ -12933,7 +12976,7 @@ fn draw_surface(
         (shot, pass),
         (at, canvas, camera),
         live,
-        false,
+        DepthKind::View,
     )
     .into_iter()
     .filter(|drawn| drawn.shown.lighting == Lighting::Scene && drawn.shown.reflections)
@@ -13023,15 +13066,7 @@ fn draw_surface_models(
             .flatten();
         // Its live texture and its materials' drives, as its layer was drawn with.
         let (textures, reflection) = model_maps(shot, cache, drawn.source, shown);
-        let owner = ChainOwner::Item(scene.clone(), item.clone());
-        let (drives, driving) = match shot.boxes.get(&owner) {
-            Some(boxed) => crate::sourced::materials(
-                shot.source_drives(&boxed.item),
-                |m, own| shot.source_value(&boxed.item, m, at, own),
-                |m| shot.tint(&boxed.item, m),
-            ),
-            None => Default::default(),
-        };
+        let (drives, driving) = model_drives((shot, chains), item, at);
         #[cfg(test)]
         chains
             .scene_model_draws
@@ -13059,7 +13094,8 @@ fn draw_surface_models(
 
 /// The models `pass` shows that write a view depth at `at`, each with what it shows and
 /// where its item places it through `camera`: every model whose layer is drawn this
-/// frame at least half opaque, as a card writes depth, and with `casters` only those
+/// frame at least half opaque, as a card writes depth; for a shadow map or a floor's
+/// mirror (`kind`) every model drawn at all (ADR-0315), and for a shadow map only those
 /// that cast shadows (ADR-0151 decision 3). The flag is whether its item carries the
 /// model's depth layer ([`Item::depth`]), drawn with it through `camera`.
 fn depth_models<'a>(
@@ -13067,7 +13103,7 @@ fn depth_models<'a>(
     (shot, pass): (&'a Shot, &'a Pass),
     (at, canvas, camera): (MediaTime, FrameSize, SceneCamera),
     live: &LiveParams,
-    casters: bool,
+    kind: DepthKind,
 ) -> Vec<DepthModel<'a>> {
     let size = [canvas.width() as f32, canvas.height() as f32];
     let mut models = Vec::new();
@@ -13079,8 +13115,8 @@ fn depth_models<'a>(
         let Some((scene_id, item_id)) = layer.image.boxed_item() else {
             continue;
         };
-        // A model under half opaque leaves the depth to what is behind it, as a card
-        // does. Its pose doesn't wait for its layer: a model with effects has its
+        // A model under half opaque leaves the view depth to what is behind it, as a
+        // card does. Its pose doesn't wait for its layer: a model with effects has its
         // effects' output only once its chain has run, after the first model of the
         // frame drew the shadow maps (#1674).
         let Some(item) = layer_pose(
@@ -13096,7 +13132,14 @@ fn depth_models<'a>(
         let Placement::Layer(geometry) = item.placement else {
             continue;
         };
-        if item.opacity < 0.5 {
+        // A shadow map and a floor's mirror take a fainter one too, as much as it shows
+        // (ADR-0315).
+        let least = if kind == DepthKind::View {
+            0.5
+        } else {
+            f32::MIN_POSITIVE
+        };
+        if item.opacity < least {
             continue;
         }
         let Some(source) = shot
@@ -13117,7 +13160,7 @@ fn depth_models<'a>(
             continue;
         };
         // A shadow map leaves out a model that casts none (ADR-0151 decision 3).
-        if casters && !shown.casts_shadows {
+        if kind == DepthKind::Shadow && !shown.casts_shadows {
             continue;
         }
         models.push(DepthModel {
@@ -13132,6 +13175,19 @@ fn depth_models<'a>(
         });
     }
     models
+}
+
+/// Which view depth [`depth_models`] lists the models of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DepthKind {
+    /// The scene's own through its camera: a model at least half opaque.
+    View,
+    /// A light's shadow map: a model that casts shadows, at any opacity, which a hash
+    /// turns into how much of a shadow it casts (ADR-0315 decision 1).
+    Shadow,
+    /// A floor's mirror: a model at any opacity, as faint as it shows (ADR-0315
+    /// decision 2).
+    Mirror,
 }
 
 /// A model [`depth_models`] lists: its upload and what it shows, where its item places

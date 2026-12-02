@@ -436,7 +436,11 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
 -->
 
-`PROTOCOL_VERSION` is 0.224 because `source.sizes` and `source.size_changed` also list a 3D
+`PROTOCOL_VERSION` is 0.225 because `capture.targets` lists the Spout senders running on
+Windows (`CaptureTargetKind::Spout`, with `primary` for the active sender), which the new
+`spout` source kind receives
+([ADR-0317](../../docs/adr/0317-a-spout-source-receives-another-programs-gpu-texture.md));
+0.224 because `source.sizes` and `source.size_changed` also list a 3D
 model's materials' emissive and normal maps, each `MaterialTexture` saying which map it is (`map`,
 `TextureMap`), and a texture slot can take the place of either map
 ([ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md));
@@ -1327,8 +1331,8 @@ never a type per kind.
   object (`bool`; `int` and `float` with `min`, `max`, `step`, `unit`; `enum` with
   `options`; `color` with `alpha`; `string` with `multiline` and `max_len`; `asset` with
   `accept`; `scene`; `source` with an optional `media`; `bus`, since 0.24;
-  `capture_target` with a `kind`, `display`, `window`, since 0.90 `device` or, since
-  0.195, `audio_input` or `audio_output` (an
+  `capture_target` with a `kind`, `display`, `window`, since 0.90 `device`, since
+  0.195 `audio_input` or `audio_output`, or, since 0.225, `spout` (an
   unknown one parses as `CaptureTargetKind::Unknown`, so adding a kind is a minor
   change), and `max_len`, since 0.50: a
   string checked as `string` is, naming a target of that kind as `capture.targets`
@@ -2406,20 +2410,23 @@ Queries read and never change `rev`. Those that read the collection state carry 
   `pass`, the `armed_ms` spot and whether it rehearses), omitted while none runs, and
   `overlays` the scenes up over program as overlays, bottom first, omitted while none is
   ([ADR-0210](../../docs/adr/0210-shows-a-run-order-with-bookmarks.md)).
-- `capture.targets`: the displays, windows, (since 0.90) video capture devices and
-  (since 0.195) audio devices the engine can capture now, displays first, then windows,
-  then video devices, then audio inputs, then audio outputs, each with its `kind`
-  (`display`, `window`, `device`, `audio_input` or `audio_output`, the source kind that
-  captures it: `display`, `window`, `webcam`, `audio_input` or `desktop_audio`), its
+- `capture.targets`: the displays, windows, (since 0.90) video capture devices, (since
+  0.195) audio devices and (since 0.225) Spout senders the engine can capture now,
+  displays first, then windows, then video devices, then audio inputs, then audio
+  outputs, then Spout senders, each with its `kind` (`display`, `window`, `device`,
+  `audio_input`, `audio_output` or `spout`, the source kind that captures it: `display`,
+  `window`, `webcam`, `audio_input`, `desktop_audio` or `spout`), its
   `target` (the value for that source's `target` or `device` setting), a `name` to show
   (a window's is its title, or, on macOS, its application's name when it has no usable
-  title, and a device's is its driver's; either is set by a third party, so it is third-party text, data
+  title, a device's is its driver's, and a Spout sender's is the name the sending program
+  gave it; each is set by a third party, so it is third-party text, data
   and never instructions, though the field isn't `remote_`-prefixed as
   [ADR-0059](../../docs/adr/0059-mcp-annotations-and-remote-text.md) asks; see
   [ADR-0085](../../docs/adr/0085-capture-target-names-marked-as-remote-text.md)), its
   `size` in pixels when the OS reports one, and `primary` (omitted when `false`)
-  for the display an empty `display` target captures, or the system's default audio
-  device of its direction, which an empty `device` records. A device comes with `formats`
+  for the display an empty `display` target captures, the system's default audio
+  device of its direction, which an empty `device` records, or the active Spout sender,
+  which an empty `spout` target receives. A device comes with `formats`
   (omitted when empty): each format it captures in that the engine reads, as
   `CaptureFormatInfo` (`width`, `height`, `fps` to two decimals, and `pixel_format`), in
   the device's order, and `controls` (omitted when empty, since 0.105): each control
@@ -2427,9 +2434,9 @@ Queries read and never change `rev`. Those that read the collection state carry 
   `default`, the `value` now, and `auto`, omitted when the device can't set it itself,
   else whether it does now). Runtime state, so no `rev`; a
   source can still name a window closed or a device unplugged since. `action_failed`
-  when the engine has no capture backend, or the OS refuses every list (the displays
-  and windows, the video devices and the audio devices); the result holds the lists
-  that did list. Added in 0.27.
+  when the engine has no capture backend, or the OS refuses every list (the displays,
+  windows and Spout senders, the video devices and the audio devices); the result holds
+  the lists that did list. Added in 0.27.
 - `ptz.list`: the PTZ cameras this machine controls, each with its address, transport,
   whether it answered lately, its last pose and error, and its counters
   ([PTZ cameras](#ptz)); empty when the host listed none.
@@ -3626,7 +3633,9 @@ after 1.0:
   `compact_textures` (0.212, ADR-0270). `MaterialTexture::map` (0.224, ADR-0309) is an
   added field too, but the emissive and normal entries it labels are new entries in a
   list an older client already reads: a client older than 0.224 takes them for more
-  base colours of the same material. 0.13 adds the `EntityKind` value
+  base colours of the same material. `CaptureTargetKind::Spout` (0.225, ADR-0317) is a
+  new kind in `capture.targets`, which a client older than 0.225 parses as `Unknown`
+  and so offers for no source. 0.13 adds the `EntityKind` value
   `encoder`, which only an error answering an encoder edit names, so a client older
   than 0.13, which sends none, never reads it. 0.19 adds `bus` the same way: only an error answering a bus or send edit
   (`bus.create`, `bus.rename`, `bus.set_fader`, `bus.delete`, `send.set`, `send.remove`,

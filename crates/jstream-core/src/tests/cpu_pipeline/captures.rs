@@ -1,5 +1,5 @@
 //! An output captures what its render snapshots place (C3, C4c): one capture per
-//! display, window or webcam its program mix shows, started when a source comes on
+//! display, window, webcam or Spout sender its program mix shows, started when a source comes on
 //! program, stopped when it goes, and started again after a failure.
 
 use super::super::{add, batch, connected, create, drain, edits, output_call, output_state, query};
@@ -37,7 +37,8 @@ struct Log {
     lost: BTreeSet<String>,
 }
 
-/// Lists two displays and a window, and captures each with the fake display's stream.
+/// Lists two displays, a window and two Spout senders, and captures each with the fake
+/// display's stream.
 struct Targets {
     inner: FakeCapture,
     log: Arc<Mutex<Log>>,
@@ -53,9 +54,15 @@ fn window(id: &str) -> CaptureTarget {
     CaptureTarget::Window(DeviceId::new(id))
 }
 
+fn spout(id: &str) -> CaptureTarget {
+    CaptureTarget::Spout(DeviceId::new(id))
+}
+
 fn id(target: &CaptureTarget) -> String {
     match target {
-        CaptureTarget::Display(id) | CaptureTarget::Window(id) => id.as_str().to_owned(),
+        CaptureTarget::Display(id) | CaptureTarget::Window(id) | CaptureTarget::Spout(id) => {
+            id.as_str().to_owned()
+        }
         _ => String::new(),
     }
 }
@@ -69,8 +76,11 @@ impl Capture for Targets {
             size,
             primary,
         };
+        // Spout senders listed among the rest: the engine lists them last.
         Ok(vec![
+            info(spout("spout:Visuals"), "Visuals", false),
             info(window("w1"), "Editor", false),
+            info(spout("spout:Active"), "Active", true),
             info(display("d2"), "Second", false),
             info(display("d1"), "Main", true),
         ])
@@ -190,8 +200,9 @@ fn capture_source(source: &str, kind: &str, target: &str) -> Edit {
 
 /// `capture.targets` lists what the backend can capture, displays first, then windows,
 /// then the video devices with the formats the engine reads, then the audio inputs and
-/// outputs with the system's defaults marked `primary`, with the IDs a source's `target`
-/// or `device` takes, whether or not an output runs. With no backend it fails.
+/// outputs with the system's defaults marked `primary`, then the Spout senders with the
+/// active one marked `primary`, with the IDs a source's `target` or `device` takes,
+/// whether or not an output runs. With no backend it fails.
 #[test]
 fn capture_targets_lists_the_displays_then_the_windows_then_the_devices() {
     let setup = Setup::new();
@@ -240,10 +251,12 @@ fn capture_targets_lists_the_displays_then_the_windows_then_the_devices() {
                 "Fake speakers",
                 true
             ),
+            (CaptureTargetKind::Spout, "spout:Visuals", "Visuals", false),
+            (CaptureTargetKind::Spout, "spout:Active", "Active", true),
         ]
     );
     assert!(
-        targets[5..]
+        targets[5..7]
             .iter()
             .all(|t| t.size.is_none() && t.formats.is_empty() && t.controls.is_empty()),
         "an audio device has no size, formats or controls"
@@ -365,6 +378,47 @@ fn an_output_captures_what_its_program_shows() {
         "the window's capture started again"
     );
 
+    block_on_stop(&control);
+    assert_eq!(setup.live(), 0, "stopping the output stops every capture");
+}
+
+/// A `spout` source receives the sender its `target` names, or the active one when it
+/// names none, once for each source, as a display is captured (ADR-0317).
+#[test]
+fn an_output_receives_the_spout_senders_its_program_shows() {
+    let setup = Setup::new();
+    let engine = engine(
+        share(&setup.fakes.backends),
+        cpu_draw(),
+        Box::new(RecordingPublish::new()),
+    );
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            capture_source("visuals", "spout", "spout:Visuals"),
+            capture_source("active", "spout", ""),
+            add("a", "i1", "visuals"),
+            add("a", "i2", "active"),
+        ]),
+    )
+    .expect("created");
+    assert!(engine.settle_sources(), "the sources were built in time");
+    let mut events = control.events();
+    start(&control, &mut events);
+    assert!(
+        setup.until(|| setup.live() == 2),
+        "two senders received: {}",
+        setup.live()
+    );
+    assert_eq!(setup.starts(&spout("spout:Visuals")), 1);
+    assert_eq!(setup.starts(&spout("spout:Active")), 1, "the active sender");
+    assert_eq!(
+        setup.log().cursors,
+        [CursorCapture::Drawn, CursorCapture::Drawn],
+        "a sender has no pointer to leave out"
+    );
     block_on_stop(&control);
     assert_eq!(setup.live(), 0, "stopping the output stops every capture");
 }

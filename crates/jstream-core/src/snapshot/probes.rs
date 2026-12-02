@@ -23,6 +23,8 @@
 use jstream_media::{FrameSize, MediaTime};
 use jstream_protocol::{Canvas, Finite32, ItemGeometry, ItemId, SceneCamera, SceneId, Vec3};
 use jstream_render::{Color, Compositor, Item, Placement, RenderError, ResourceCache};
+
+use super::frame;
 use jstream_sources::ShownProbe;
 
 use super::{
@@ -434,44 +436,38 @@ fn capture(
         // Every model the scene shows, in one pass with one depth through this face's
         // camera, lit as it is but unshadowed (ADR-0263): one model hides another
         // where it is nearer, and no model needs a layer of the face's size.
-        let mut drives = Vec::with_capacity(models.len());
-        let mut pictures = Vec::with_capacity(models.len());
+        let mut drives: Vec<frame::Drives<'_>> = frame::lend(chains.scratch.drives.take());
+        let mut pictures: Vec<frame::Pictures<'_>> = frame::lend(chains.scratch.pictures.take());
         for shown in &models {
             pose((compositor, &*chains), shown.model, shown.shown);
-            drives.push(crate::sourced::materials(
-                shot.source_drives(shown.item),
-                |m, own| shot.source_value(shown.item, m, at, own),
-                |m| shot.tint(shown.item, m),
-            ));
+            drives.push(super::model_drives((shot, &*chains), shown.item, at));
             pictures.push(super::model_maps(shot, cache, shown.source, shown.shown));
         }
-        let shared: Vec<jstream_render::SharedModel<'_>> = models
-            .iter()
-            .enumerate()
-            .map(|(n, shown)| {
-                let lit = shown.shown.lighting == jstream_media::model::Lighting::Scene;
-                jstream_render::SharedModel {
-                    draw: jstream_render::ModelDraw {
-                        model: shown.model,
-                        geometry: shown.geometry,
-                        camera: Some(*camera),
-                        lighting: shown.shown.lighting,
-                        lights: lit.then_some(lights.as_slice()),
-                        shadows: &[],
-                        environment: if lit { environment } else { None },
-                        floor: None,
-                        materials: &drives[n].0[..drives[n].1],
-                        textures: &pictures[n].0,
-                        reflection: pictures[n].1,
-                        // A capture never reads a probe, so it never reads itself.
-                        probe: None,
-                    },
-                    opacity: shown.opacity,
-                    blend: shown.blend,
-                    reflects: false,
-                }
-            })
-            .collect();
+        let mut shared: Vec<jstream_render::SharedModel<'_>> =
+            frame::lend(chains.scratch.shared.take());
+        shared.extend(models.iter().enumerate().map(|(n, shown)| {
+            let lit = shown.shown.lighting == jstream_media::model::Lighting::Scene;
+            jstream_render::SharedModel {
+                draw: jstream_render::ModelDraw {
+                    model: shown.model,
+                    geometry: shown.geometry,
+                    camera: Some(*camera),
+                    lighting: shown.shown.lighting,
+                    lights: lit.then_some(lights.as_slice()),
+                    shadows: &[],
+                    environment: if lit { environment } else { None },
+                    floor: None,
+                    materials: &drives[n].0[..drives[n].1],
+                    textures: &pictures[n].0,
+                    reflection: pictures[n].1,
+                    // A capture never reads a probe, so it never reads itself.
+                    probe: None,
+                },
+                opacity: shown.opacity,
+                blend: shown.blend,
+                reflects: false,
+            }
+        }));
         #[cfg(test)]
         chains
             .probe_model_draws
@@ -516,6 +512,9 @@ fn capture(
             drawn?;
             target.mark_everywhere();
         }
+        chains.scratch.shared.set(frame::lend(shared));
+        chains.scratch.pictures.set(frame::lend(pictures));
+        chains.scratch.drives.set(frame::lend(drives));
         run.drawn += 1;
     }
     if run.drawn < 6 {

@@ -245,8 +245,11 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   draws nothing. `kind.describe` with a `source_id` adds what that source's running
   instance knows of its own settings to its kind's descriptor (`LiveSources::describe`,
   a `model`'s animation names, ADR-0151 decision 7); one that isn't running adds
-  nothing. A `display` or `window` source shows what the output pipeline
-  captures for its `target` on the render thread, and a `webcam` source what it
+  nothing. A `display`, `window` or `spout` source shows what the output pipeline
+  captures for its `target` on the render thread (a `spout` source's empty `target`
+  receives the active Spout sender, else the first listed, and its frame is imported
+  with the alpha its `alpha` setting names, where every other capture's is opaque,
+  ADR-0317), and a `webcam` source what it
   captures from its `device` (see *Live sources* and *Snapshots* in
   [Design](#design)).
   Audio-only kinds make no frames and have no live source. The `waveform` and
@@ -715,7 +718,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   *Preview streams* in [Design](#design)).
 - **Runtime** (`runtime/`): the `output.start` pipeline. Every running output shares
   one program stage: the render thread reads the platform capture mailbox of each
-  display, window, webcam and phone camera the program mix, a video mix or a warm scene
+  display, window, Spout sender, webcam and phone camera the program mix, a video mix or a warm scene
   shows, and of each webcam a source keeps open (`keep_open`) (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
   thread),
   composites each video
@@ -1023,8 +1026,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   their own size (NV12 converted on the GPU with its matrix and range), and nested-scene layers reused
   frame after frame then freed after the fence, render-snapshot generations, the
   reader slot and the collector in `runtime/render.rs`, the render thread adopting a
-  published snapshot (CPU stand-in), an output starting a capture for each display and
-  window on program, one per source even when two show the same target, asking for the
+  published snapshot (CPU stand-in), an output starting a capture for each display,
+  window and Spout sender on program (an empty `spout` target receiving the active
+  sender), one per source even when two show the same target, asking for the
   pointer as each source's `show_cursor` says, stopping it when its source leaves
   and starting it again after a failed start or a lost target, and opening each webcam
   on program from the fake video devices, shared between sources, kept open after it
@@ -1672,7 +1676,8 @@ audit entry and errors.
   held, since listing windows and devices calls the OS, and the camera controls it can
   set (`VideoDevices::controls`, since 0.105), then the audio backend's input devices,
   then its output devices (`AudioIo::devices`, since 0.195), each marked `primary` when
-  it is the system's default of its direction. A device whose formats or controls can't
+  it is the system's default of its direction, then the capture backend's Spout senders
+  (since 0.225, ADR-0317), the active one marked `primary`. A device whose formats or controls can't
   be read is listed without them. With no backends it answers `action_failed`, and so it
   does when the OS refuses all three lists; when one fails, it answers with the others
   and logs a warning.
@@ -2446,8 +2451,10 @@ a scene that fails to draw is logged at `debug`. A rendering change reaches the 
 stage only after the program scene was primed with it (see *Program scene*), so its
 next frame finds that scene's new pipelines made; the other scenes are primed after. A program frame that waited for a pipeline
 is logged at `info` ("a program frame stalled on pipeline compiles", with how many it
-made and waited for, the time that took and the frame's), from
-`jstream_render::pipeline_waits_on_this_thread`, which is how a stall the priming
+made and waited for, the time that took and the frame's, and the first 8 by label, each
+made or waited for and how long it took), from
+`jstream_render::pipeline_waits_on_this_thread` and
+`jstream_render::take_pipeline_stalls_on_this_thread`, which is how a stall the priming
 missed shows. A batch, undo or redo that makes a scene or gives one new items or
 effects (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`)
 primes that scene once the call's lock is released (`State::take_primes`), unless it
@@ -2704,7 +2711,10 @@ render, snapshot and preview threads through a `jstream-render` `ResourceCache` 
 by `GpuKey`: a source's upload (or the import of a `browser` page's texture, see
 *Live sources*), each capture's (an upload of a CPU frame, or an import of the
 platform's texture, `ResourceCache::import_opaque`; a capture is opaque on both paths,
-its alpha read as 255, #451), a nested scene's layer at its depth, and
+its alpha read as 255, #451, but for a `spout` source whose `alpha` is `straight` or
+`premultiplied`, whose texture is imported with that alpha, ADR-0317; a premultiplied
+one's capture starts with `CaptureOptions::premultiplied`, so its texture is the `Unorm`
+format `import_premultiplied` takes), a nested scene's layer at its depth, and
 the mix's scene at the canvas size. An unchanged frame is not uploaded again, and each
 nested scene is redrawn into the layer it had (`render_into`), so a steady frame
 allocates no texture. A source's frame that no video chain reads and no model stands on
@@ -3047,7 +3057,7 @@ with no blended material is skipped, and one with some has only those drawn
 more, so fog and the other filters see such a fragment
 ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
-(`a_shared_models_view_depth_is_not_drawn_again`). The models a view depth, a shadow map or the mirror's depth draws are gathered and drawn in one `draw_models_depth` call, one pass and one submit for all of them (#1983); drawn for a light's shadow map, each is marked `hashed`, which keeps a blended caster's fragments by a hash of their alpha so it casts a partial shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md) decision 4); a rigged model already gathered that another item shows in another pose has what was gathered drawn first, since a batch draws after every pose is written. Whether a scene shares is asked by
+(`a_shared_models_view_depth_is_not_drawn_again`). The models a view depth, a shadow map or the mirror's depth draws are gathered and drawn in one `draw_models_depth` call, one pass and one submit for all of them (#1983); each carries a `DepthAlpha` by which depth it is (`DepthKind`): the scene's own keeps a blended fragment at half alpha or more (`Half`); a light's shadow map takes every casting model at any opacity and marks it `Hashed` with its item's opacity, which keeps a fragment by a hash of its alpha times that opacity, so glass and a faded model cast a partial shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md) decision 4, [ADR-0315](../../docs/adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md) decision 1, `a_faded_model_casts_a_partial_shadow`), and a caster's opacity is part of what the kept maps were drawn of (`Caster::Model`); the mirror's depth takes every model at any opacity and marks it `Seen`, which keeps every fragment that shows, so the floor finds faint glass and a faded model in the mirror ([ADR-0315](../../docs/adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md) decision 2, `a_floor_mirrors_glass_and_a_faded_model`); a rigged model already gathered that another item shows in another pose has what was gathered drawn first, since a batch draws after every pose is written. Whether a scene shares is asked by
 every model's draw, every layer's pose and the view depth, so the shot works out once
 which models of each scene's pass can share (`SceneModels`, kept on the shot the first
 time a frame asks, `a_shots_shared_models_are_planned_once_and_leave_the_governor_be`),
@@ -3212,7 +3222,13 @@ a layer's pose before its camera and the frame's drawn depth (`layer_pose`, by l
 time, canvas size, and its image's extent for a 3D group's child only), a scene's lights
 before a camera sees them (`scene_lights`; a billboard light still turns to face each
 view), an environment light's sky without its picture (`environment_at`), and which
-rigged models were posed on the GPU (`pose`). The scene pass, its models, its view depth,
+rigged models were posed on the GPU (`pose`), and how a driven item's modifiers change
+its model's materials (`model_drives`, by the item's drives and the time; an item with
+none skips the lookup). A model's live textures aren't kept: a later chain of the same
+composition may draw their pictures again. The vectors each draw of a scene's models
+gathers its drives, textures, probes and shared models into are kept on `Chains`
+(`frame::Scratch`), emptied rather than let go, so a frame doesn't allocate them again.
+The scene pass, its models, its view depth,
 its shadow maps, its floor mirror, its surface buffer and its probe faces read them in
 place of working them out again; each is worked out the first time it is asked for, so
 what draws first still draws first (`a_floor_mirrors_shared_models_in_one_pass` checks
@@ -6339,7 +6355,8 @@ path keeps the size it had until a frame says otherwise. A follow camera
 capture where the pointer is (`Captures::pointer`, the stream's `CaptureStream::pointer`,
 a few OS calls that return at once on Windows and macOS, `None` elsewhere) as it draws;
 nothing keeps or sends it. The primary display is looked up when its
-capture starts. A webcam or capture card is opened on the backends' `VideoDevices`
+capture starts, and so is the active Spout sender for a `spout` source with an empty
+`target` (else the first one listed; none running is a failed start, retried). A webcam or capture card is opened on the backends' `VideoDevices`
 (shared with the preview thread's captures, `SharedVideoDevices`, which passes a
 camera control's read and set straight to the backend; see *Preview streams*
 in Design), in the format `device_format` picks from those it lists: on the backend's

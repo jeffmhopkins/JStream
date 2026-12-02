@@ -130,6 +130,13 @@ fn known(kind: &str) -> Option<Known> {
             Capture,
             Some((1280.0, 720.0)),
         ),
+        "spout" => (
+            "Spout input",
+            "Video another Windows app shares over Spout, such as TouchDesigner or Resolume.",
+            "spout",
+            Capture,
+            Some((1920.0, 1080.0)),
+        ),
         "remote_camera" => (
             "Phone camera",
             "A phone's or tablet's camera and microphone, over your network.",
@@ -275,10 +282,11 @@ fn known(kind: &str) -> Option<Known> {
 }
 
 /// The prototype's order of the kinds it knows.
-const ORDER: [&str; 23] = [
+const ORDER: [&str; 24] = [
     "display",
     "window",
     "webcam",
+    "spout",
     "remote_camera",
     "audio_input",
     "desktop_audio",
@@ -1150,6 +1158,7 @@ mod tests {
             kind("image", "Image"),
             kind("audio_input", "Audio input"),
             kind("display", "Display capture"),
+            kind("spout", "Spout input"),
             kind("custom-2/shader", "Plasma"),
             KindSummary {
                 category: KindCategory::AudioFilter,
@@ -1334,6 +1343,7 @@ mod tests {
             [
                 ("Display capture", Category::Capture),
                 ("Video capture device", Category::Capture),
+                ("Spout input", Category::Capture),
                 ("Audio input", Category::Audio),
                 ("Image", Category::MediaAndWeb),
                 ("Text", Category::Generated),
@@ -1345,7 +1355,8 @@ mod tests {
         );
         assert_eq!(types[1].description, "A webcam or capture card.");
         assert_eq!(types[1].icon, "webcam");
-        assert_eq!(types[2].native, None, "audio input has no picture");
+        assert_eq!(types[2].icon, "spout");
+        assert_eq!(types[3].native, None, "audio input has no picture");
         assert!(!has_picture("audio_input"));
         assert!(
             !has_picture("network_audio"),

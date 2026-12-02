@@ -885,7 +885,10 @@ fn group_tool(defs: &Map<String, Value>, noun: &str, ops: &[(Op, Value)]) -> Too
              take values from that device's `formats`. An `audio_input` source's \
              `device` takes an `audio_input` target's `target`, and a `desktop_audio` \
              source's `device` an `audio_output` one's; `primary` marks the system's \
-             default, which an empty `device` follows.",
+             default, which an empty `device` follows. A `spout` target is a Spout \
+             sender on Windows, whose `name` the sending program sets (outside text too); \
+             a `spout` source's `target` takes its `target`, and `primary` marks the \
+             active sender, which an empty `target` receives.",
         );
     }
     if ops.iter().any(|(op, _)| op.name == "font.list") {

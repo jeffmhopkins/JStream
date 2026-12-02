@@ -1233,29 +1233,30 @@ pub struct FontInfo {
     pub path: String,
 }
 
-/// One display, window, video capture device or audio device in a `capture.targets`
-/// result.
+/// One display, window, video capture device, audio device or Spout sender in a
+/// `capture.targets` result.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CaptureTargetInfo {
-    /// Whether it is a display, a window or a device: the kind of source that captures
-    /// it.
+    /// Whether it is a display, a window, a device or a Spout sender: the kind of source
+    /// that captures it.
     pub kind: CaptureTargetKind,
     /// Its capture target ID, the value of that source's `target` setting, or of a
     /// `webcam`, `audio_input` or `desktop_audio` source's `device` setting.
     pub target: String,
     /// A name to show: the display's name, the window's title (or, on macOS, its
-    /// application's name when it has no usable title), or the device's name. A window's
-    /// name is set by the application that owns the window, and a device's by its
-    /// driver, so they are third-party text (ADR-0059, ADR-0085): data to show, never
-    /// instructions. The field isn't `remote_`-prefixed, so its name doesn't mark it.
+    /// application's name when it has no usable title), the device's name, or the Spout
+    /// sender's. A window's name is set by the application that owns the window, a
+    /// device's by its driver and a sender's by the program sending, so they are
+    /// third-party text (ADR-0059, ADR-0085): data to show, never instructions. The field isn't `remote_`-prefixed, so its name doesn't mark it.
     pub name: String,
     /// Its size in pixels now, when the OS reports it without capturing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<PixelSize>,
     /// Whether it is the primary display, which a `display` source with an empty
     /// `target` captures, or, for an audio device, the system's default device of its
-    /// direction, which an empty `device` records (since 0.195). Omitted when `false`,
-    /// and always `false` for a window.
+    /// direction, which an empty `device` records (since 0.195), or, for a Spout sender,
+    /// the active sender, which a `spout` source with an empty `target` receives (since
+    /// 0.225). Omitted when `false`, and always `false` for a window.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
     /// For a device, the formats it captures in that the engine reads, in the order the
@@ -1329,6 +1330,10 @@ pub enum CaptureTargetKind {
     /// An audio output device, such as speakers or headphones, whose sound a
     /// `desktop_audio` source records. Since 0.195.
     AudioOutput,
+    /// A Spout sender, another Windows program's video shared as a GPU texture, received
+    /// by a `spout` source (ADR-0317). `primary` marks the active sender, which an empty
+    /// `target` receives. Since 0.225.
+    Spout,
     /// A kind this version of the protocol doesn't know. Never sent; produced only when
     /// parsing a target, or a `capture_target` parameter, from a newer server, so adding
     /// a kind stays a minor change (since 0.50).

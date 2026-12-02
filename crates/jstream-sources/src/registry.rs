@@ -34,8 +34,8 @@ impl Registry {
     /// `spectrum`, `youtube_chat` and the MIDI kinds (`midi_keyboard`, `midi_piano_roll`,
     /// `midi_pads`, `midi_particles`, `midi_beat`, `midi_cc`) produce frames (`browser` and its `youtube_chat`
     /// preset through the injected backend, on the GPU). `display` and `window` say what
-    /// the platform captures ([`Source::capture`]), and so does `webcam`, a webcam or
-    /// capture card. `audio_input`, `desktop_audio`, `app_audio` and `network_audio` are audio-only: the
+    /// the platform captures ([`Source::capture`]), and so do `webcam`, a webcam or
+    /// capture card, and `spout`, a Spout sender on Windows (ADR-0317). `audio_input`, `desktop_audio`, `app_audio` and `network_audio` are audio-only: the
     /// engine records them, and `create` fails with [`SourceError::AudioOnly`].
     pub fn builtin() -> Self {
         let mut kinds: BTreeMap<String, Box<dyn SourceKind>> = BTreeMap::new();
@@ -50,6 +50,7 @@ impl Registry {
         add(Box::new(CaptureKind::display()));
         add(Box::new(CaptureKind::window()));
         add(Box::new(CaptureKind::webcam()));
+        add(Box::new(CaptureKind::spout()));
         add(Box::new(crate::grid::GridKind::new()));
         add(Box::new(ImageKind::new()));
         add(Box::new(LightKind::new()));
