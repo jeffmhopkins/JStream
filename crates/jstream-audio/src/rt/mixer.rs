@@ -20,13 +20,13 @@
 //! subtracted too; an output tap's chain latency only from that tap's stamp. The master
 //! bus (slot 0) after the master chain is the block [`Mixer::mix`] writes out.
 //!
-//! **Time line.** Engine frame `n` is media time `n / rate` (the media clock's zero). A block is the frames `[n, n + block)`; its pts is `n`
-//! minus the compensated latency above (so `n` when no chain has any), in ticks of
-//! `1 / rate` seconds. The mixer produces a block once the clock has passed its end by
-//! the configured arrival latency, [`MixerConfig::latency_frames`] ([`Mixer::poll`]), so
-//! every input's audio for that window has had that long to arrive (device period, the
-//! resampler's look-ahead, and jitter).
-//! Inputs that missed it read as silence and are counted as underrun.
+//! **Time line.** Engine frame `n` is media time `n / rate` (the media clock's zero). A block is
+//! the frames `[n, n + block)`; its pts is `n` minus the compensated latency above (so `n` when no
+//! chain has any), in ticks of `1 / rate` seconds. The mixer produces a block once the clock has
+//! passed its end by the configured arrival latency, [`MixerConfig::latency_frames`]
+//! ([`Mixer::poll`]), so every input's audio for that window has had that long to arrive (device
+//! period, the resampler's look-ahead, and jitter). Inputs that missed it read as silence and are
+//! counted as underrun.
 //!
 //! **Falling behind.** If the mixer thread is stalled so long that the block it is due
 //! to mix is more than half a ring behind the clock, it jumps forward to the newest due
@@ -428,7 +428,8 @@ impl Mixer {
 
     /// What a monitor on bus `bus` hears in the last block mixed (interleaved stereo),
     /// or silence before the first: at `tap`, before or after the bus's filter chain,
-    /// in both cases through its fader and mute and before the master chain. [`MonitorTap::PostFilters`] is [`Self::bus_block`]. A `PreFilters` block
+    /// in both cases through its fader and mute and before the master chain.
+    /// [`MonitorTap::PostFilters`] is [`Self::bus_block`]. A `PreFilters` block
     /// skips the bus chain's latency and its compensation, so it is that many frames
     /// ahead of the `PostFilters` one: a monitor wants the earliest signal. `None` when
     /// the mixer does not hold that bus, as for [`Self::bus_block`].
