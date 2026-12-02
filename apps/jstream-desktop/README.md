@@ -680,7 +680,11 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "docs/adr/0066-portable-windows-
   `projector.rs`): another window of the app with the same rules and script, starting
   on `about:blank` as a window handed back to `window.open` must, placed and sized as
   the page asked, and full screen when it asked for that (`&full=1`), keeping its
-  profile where the main window does (a portable app's own, [Usage](#usage)). Closing the main
+  profile where the main window does (a portable app's own, [Usage](#usage)). A projector's
+  page closes its window by navigating to `/close-projector` (`ui::CLOSE_PROJECTOR`):
+  the window's navigation handler refuses that page and closes the native window,
+  since a page's own `window.close()` ends only the page on WebView2 and leaves the
+  window open and blank (#2044). Closing the main
   window quits the app and closes every projector with it, so a projector left open
   can't keep the app running with no way back to its controls. While the open project
   has unsaved changes, the close is held and the page asks Save, Don't save or Cancel
