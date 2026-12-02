@@ -17,7 +17,7 @@ There is one open wave per milestone group: `wave/m1` (M1a to M1d), `wave/m2` an
 | Bumps `PROTOCOL_VERSION` | The earliest open wave, whatever its milestone ([Protocol versions](#protocol)) |
 | A fix, docs or tests with no roadmap item | The earliest open wave |
 | Exists to change CI, the review gate, the `xtask` commands, governance or the rules themselves (its own subject is `.github/`, `xtask/`, `REVIEW.md`, `CLAUDE.md` or `docs/RULES.md`) | `main` |
-| Opened by Dependabot | `main` |
+| Opened by Dependabot | The open beta wave (`target-branch` in `.github/dependabot.yml`); a security update opens against `main` |
 | An urgent fix the maintainer asks to land now | `main` |
 
 A feature PR that also adds its own rule to `docs/RULES.md` or its own CI step still goes to

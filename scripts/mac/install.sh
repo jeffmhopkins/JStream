@@ -10,7 +10,7 @@
 # leaves packaging and signing for later): JStream runs from Terminal, so macOS attributes
 # its permission prompts to Terminal (ADR-0063 §11), and those grants survive updates.
 #
-# Docs: docs/runbooks/mac-testing.md#script
+# Docs: docs/guide/build-from-source.md#installers
 #
 # Everything runs from `main` at the end, so a download cut short runs nothing.
 

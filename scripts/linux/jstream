@@ -11,7 +11,7 @@
 #                      the daemon's process ID, the UI's URL and the control token (CI)
 #   jstream --running  exit 0 when JStream runs, 1 when it doesn't
 #
-# Docs: docs/runbooks/linux-testing.md#script
+# Docs: docs/guide/build-from-source.md#installers
 
 set -euo pipefail
 

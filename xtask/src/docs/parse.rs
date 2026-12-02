@@ -1,4 +1,4 @@
-//! Parses one Markdown doc into its anchors, sections, rules, links and fact markers
+//! Parses one Markdown doc into its anchors, rules, links and fact markers
 //! (docs/process/docs.md). Structure is scanned line by line; links come from a CommonMark
 //! parser so that text inside code spans and fenced blocks is never mistaken for a
 //! reference.
@@ -17,18 +17,6 @@ pub(crate) struct Diag {
     pub(crate) line: usize,
     pub(crate) msg: String,
     pub(crate) warning: bool,
-}
-
-/// A `##` section.
-#[derive(Debug)]
-pub(crate) struct Section {
-    /// The id of the `<a id>` line above the heading, or else the heading's slug.
-    pub(crate) anchor: String,
-    /// 1-based line of the heading.
-    pub(crate) line: usize,
-    /// 0-based line range of the section body: after its heading, up to (not including)
-    /// the next section's heading or anchor line, or the end of the file.
-    pub(crate) body: (usize, usize),
 }
 
 /// A `### R-…` rule with its `@rule` metadata.
@@ -64,7 +52,6 @@ pub(crate) struct Doc {
     pub(crate) anchors: Vec<(String, usize)>,
     /// The slug of every heading, as GitHub renders it.
     pub(crate) slugs: Vec<String>,
-    pub(crate) sections: Vec<Section>,
     pub(crate) rules: Vec<Rule>,
     pub(crate) links: Vec<Link>,
     pub(crate) facts: Vec<FactRef>,
@@ -91,15 +78,6 @@ impl Doc {
     /// heading's slug.
     pub(crate) fn has_anchor(&self, anchor: &str) -> bool {
         self.anchors.iter().any(|(a, _)| a == anchor) || self.slugs.iter().any(|s| s == anchor)
-    }
-
-    /// The text of the section `anchor`, without its heading.
-    #[cfg(test)]
-    pub(crate) fn section_text(&self, anchor: &str) -> Option<String> {
-        let s = self.sections.iter().find(|s| s.anchor == anchor)?;
-        let lines: Vec<&str> = self.text.lines().collect();
-        let (start, end) = (s.body.0.min(lines.len()), s.body.1.min(lines.len()));
-        Some(lines[start..end].join("\n"))
     }
 }
 
@@ -133,7 +111,6 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
         meta: None,
         anchors: Vec::new(),
         slugs: Vec::new(),
-        sections: Vec::new(),
         rules: Vec::new(),
         links: Vec::new(),
         facts: Vec::new(),
@@ -196,7 +173,9 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
             .contains(&hashes)
             .then(|| line[hashes..].strip_prefix(' '))
             .flatten();
-        let own_slug = heading.map(|h| slug(h, &mut d.slugs));
+        if let Some(h) = heading {
+            slug(h, &mut d.slugs);
+        }
         if let Some(title) = line.strip_prefix("## ") {
             if title.trim() == "Revision history" {
                 err(
@@ -205,17 +184,6 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
                         .into(),
                 );
             }
-            let anchor = i
-                .checked_sub(1)
-                .and_then(|p| anchor_of(lines[p]))
-                .map(str::to_owned)
-                .or(own_slug)
-                .unwrap_or_default();
-            d.sections.push(Section {
-                anchor,
-                line: n,
-                body: (i + 1, lines.len()),
-            });
         } else if let Some(rest) = line.strip_prefix("### R-") {
             let id = format!("R-{}", rest.split(':').next().unwrap_or_default().trim());
             if i.checked_sub(1).and_then(|p| anchor_of(lines[p])) != Some(id.as_str()) {
@@ -248,17 +216,6 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
     }
     if fence.is_some() {
         err(lines.len(), "unterminated code fence".into());
-    }
-
-    // Each body ends where the next section begins: at its anchor line when it has one.
-    for k in 1..d.sections.len() {
-        let heading = d.sections[k].line - 1;
-        let start = match heading.checked_sub(1) {
-            Some(p) if anchor_of(lines[p]).is_some() => p,
-            _ => heading,
-        };
-        let prev = &mut d.sections[k - 1];
-        prev.body.1 = start.max(prev.body.0);
     }
 
     scan_inline(text, &mut d);
@@ -337,18 +294,12 @@ mod tests {
     }
 
     #[test]
-    fn parses_sections_rules_links_and_facts() {
+    fn parses_anchors_rules_links_and_facts() {
         let text = "# T\n\n<a id=\"s\"></a>\n## Sec\n\nSee [x](other.md#y) and `[no](code.md)`.\n\n## Plain One\ntext\n\n<a id=\"R-X-001\"></a>\n### R-X-001: Thing\n<!-- @rule\nstatus = \"active\"\n-->\nbuild 22000<!--fact:min-windows-build-->\n";
         let (d, diags) = p(text);
         assert!(diags.is_empty(), "{diags:?}");
         assert!(d.meta.is_none());
-        assert_eq!(d.sections.len(), 2);
-        assert_eq!(d.sections[0].anchor, "s");
-        assert_eq!(d.sections[1].anchor, "plain-one");
-        assert_eq!(
-            d.section_text("s").unwrap().trim(),
-            "See [x](other.md#y) and `[no](code.md)`."
-        );
+        assert!(d.has_anchor("s") && d.has_anchor("plain-one"));
         assert_eq!(d.rules[0].id, "R-X-001");
         assert!(d.rules[0].meta.as_ref().unwrap().contains_key("status"));
         assert_eq!(d.links.len(), 1, "a link inside code must be ignored");
@@ -393,7 +344,7 @@ mod tests {
     fn headings_inside_fences_are_ignored() {
         let (d, diags) = p("```markdown\n## Not a section\n```\n");
         assert!(diags.is_empty(), "{diags:?}");
-        assert!(d.sections.is_empty());
+        assert!(!d.has_anchor("not-a-section"));
     }
 
     #[test]

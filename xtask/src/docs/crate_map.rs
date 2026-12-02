@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 
-use super::generate::{begin, escape, outside_fences, with_block};
+use super::generate::{begin, end, escape, join, outside_fences};
 use super::parse::{Diag, Doc};
 
 /// The doc that carries the block.
@@ -74,6 +74,24 @@ pub(crate) fn render(entries: &[Entry]) -> String {
         );
     }
     out
+}
+
+/// `doc`'s text with the inside of its `name` block replaced by `body`, and the 1-based
+/// line of the begin marker.
+fn with_block(doc: &Doc, name: &str, body: &str) -> Result<(String, usize), String> {
+    let lines: Vec<&str> = doc.text.lines().collect();
+    let open = outside_fences(&lines);
+    let (b, e) = (begin(name), end(name));
+    let start = (0..lines.len())
+        .find(|&k| open[k] && lines[k].trim_end() == b)
+        .ok_or_else(|| format!("no `{b}` line to generate the `{name}` block into"))?;
+    let stop = (start + 1..lines.len())
+        .find(|&k| lines[k].trim_end() == e)
+        .ok_or_else(|| format!("the `{name}` block is not closed by `{e}`"))?;
+    let mut out: Vec<&str> = lines[..=start].to_vec();
+    out.extend(body.lines());
+    out.extend(&lines[stop..]);
+    Ok((join(&out, &doc.text), start + 1))
 }
 
 /// The new text of [`TARGET`] when its block is out of date: `(path, 1-based line of the

@@ -109,7 +109,6 @@ differs from what the generator would write.
 |---|---|---|
 | `adr-status` | each decision record | its `status` |
 | `adr-index` | `docs/adr/README.md` | every record's metadata |
-| `ui-summary` | `docs/UI-FEATURES.md` | the status column of its tables |
 | `crate-map` | `docs/ARCHITECTURE.md` | each crate's `[package.metadata.jstream]` |
 
 <a id="governance"></a>
