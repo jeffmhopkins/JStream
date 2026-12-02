@@ -2554,6 +2554,11 @@ chain's output, which no item fade reaches.
 before each of its colour passes, through the camera that pass's items are seen
 through, into a canvas-sized `GpuKey::Sky` layer (`draw_sky`), which `under_sky` puts
 under its items, flat and seen through no camera, only in the cache frame that drew it.
+A sky drawn at full opacity (its item's opacity times its fade) gets a packed layer,
+half the memory, where the device can draw one and the `compact_textures` switch is on,
+and one under full opacity (or with the switch off) a plain layer, which keeps its alpha
+and full precision
+([ADR-0311](../../docs/adr/0311-3d-render-target-formats.md)).
 The compositor leaves the layer as it is when it still holds the sky asked for (the same
 values, a camera looking the same way), so a scene whose camera and sky hold still pays
 for its sky once, not once a frame.

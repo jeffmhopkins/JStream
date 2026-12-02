@@ -3,6 +3,7 @@
 
 use super::{DEPTH_FORMAT, LAYER_FORMAT};
 use crate::gpu::Gpu;
+use crate::image::surface_formats;
 
 const SOURCE: &str = include_str!("sky_fill.wgsl");
 
@@ -60,13 +61,16 @@ impl SkyFill {
             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         });
-        // The surface buffer holds no surface where the sky shows.
-        let unwritten = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::empty(),
+        // The surface buffer holds no surface where the sky shows. Its layers are in
+        // their own formats (ADR-0311).
+        let [first, second, third] = surface_formats(gpu).map(|format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::empty(),
+            })
         });
-        let targets = [colour, unwritten.clone(), unwritten.clone(), unwritten];
+        let targets = [colour, first, second, third];
         let desc = wgpu::RenderPipelineDescriptor {
             label: Some("jstream-render-model-sky-fill"),
             layout: Some(&layout),

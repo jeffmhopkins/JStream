@@ -43,6 +43,15 @@ fn point_at(px: vec2<i32>, inv: f32) -> vec3<f32> {
     return vec3<f32>((vec2<f32>(px) + vec2<f32>(0.5) - p.view.yz) * d / f, f - d);
 }
 
+// The unit normal `oct_encode` (`model.wgsl`) folded into `e` (ADR-0311).
+fn oct_decode(e: vec2<f32>) -> vec3<f32> {
+    var n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
+    let t = max(-n.z, 0.0);
+    n.x += select(t, -t, n.x >= 0.0);
+    n.y += select(t, -t, n.y >= 0.0);
+    return normalize(n);
+}
+
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let px = vec2<i32>(in.pos.xy);
@@ -51,8 +60,8 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let reflected = textureLoad(reflected_tex, px, 0);
     let surface = textureLoad(normal_tex, px, 0);
     let brdf = textureLoad(brdf_tex, px, 0);
-    let inv = surface.w;
-    if reflected.a < 0.5 || f <= 0.0 || inv <= 0.0 || brdf.a >= 0.6 || dot(surface.xyz, surface.xyz) < 0.25 {
+    let inv = surface.z;
+    if surface.w < 0.5 || f <= 0.0 || inv <= 0.0 || brdf.a >= 0.6 {
         return c;
     }
     // Something nearer than the surface covers it here: a card in front of the model.
@@ -61,7 +70,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     }
     let size = vec2<i32>(textureDimensions(input_tex));
     let blocks = vec2<i32>(textureDimensions(traced_tex));
-    let n = normalize(surface.xyz);
+    let n = oct_decode(surface.xy);
     let point = point_at(px, inv);
     let d = f / inv;
     // The block whose centre is up and left of this pixel, and the three after it.
@@ -75,13 +84,13 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
         }
         let q = chosen(texel, size);
         let there = textureLoad(normal_tex, q, 0);
-        if there.w <= 0.0 || dot(there.xyz, there.xyz) < 0.25 {
+        if there.z <= 0.0 {
             continue;
         }
         let apart = abs(vec2<f32>(q - px));
         let near = max(1.0 - apart.x / 3.0, 0.0) * max(1.0 - apart.y / 3.0, 0.0);
-        let off = abs(dot(n, point_at(q, there.w) - point)) / (OFF_PLANE * d);
-        let alike = max(dot(n, normalize(there.xyz)), 0.0);
+        let off = abs(dot(n, point_at(q, there.z) - point)) / (OFF_PLANE * d);
+        let alike = max(dot(n, oct_decode(there.xy)), 0.0);
         let w = near * max(1.0 - off, 0.0) * alike * alike * alike * alike;
         found += textureLoad(traced_tex, texel, 0) * w;
         weight += w;

@@ -136,6 +136,9 @@ impl SkyDraw<'_> {
 /// and the deep skies baked for the seeds drawn lately.
 pub(crate) struct SkyRuntime {
     pipeline: wgpu::RenderPipeline,
+    /// [`Self::pipeline`] into a packed layer ([`crate::image::PACKED_LAYER_FORMAT`]),
+    /// where the device can draw one (ADR-0311).
+    packed_pipeline: Option<wgpu::RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     blank: wgpu::TextureView,
@@ -609,6 +612,8 @@ impl SkyRuntime {
             gpu.built.render(device, SOURCE, &(), &desc)
         };
         let pipeline = pipeline_of("fs", LAYER_FORMAT);
+        let packed_pipeline = crate::image::packs_layers(gpu)
+            .then(|| pipeline_of("fs", crate::image::PACKED_LAYER_FORMAT));
         let star_pipeline = pipeline_of("fs_stars", STAR_TABLE_FORMAT);
         let table = |label, size, usage| {
             device
@@ -691,6 +696,7 @@ impl SkyRuntime {
             });
         Self {
             pipeline,
+            packed_pipeline,
             layout,
             sampler,
             blank,
@@ -760,6 +766,14 @@ impl SkyRuntime {
                 detail: "the target is not a layer this compositor made".into(),
             });
         };
+        // A packed layer holds no alpha, so only a fully opaque sky goes in one (ADR-0311).
+        let packed_target = target.texture().format() == crate::image::PACKED_LAYER_FORMAT;
+        if packed_target && (self.packed_pipeline.is_none() || sky.opacity < 1.0) {
+            return Err(RenderError::Invalid {
+                what: "layer",
+                detail: "a packed layer takes only a fully opaque sky".into(),
+            });
+        }
         let canvas = Canvas {
             width: target.width(),
             height: target.height(),
@@ -897,7 +911,14 @@ impl SkyRuntime {
             writing
                 .as_ref()
                 .map(|bind| (&self.star_pipeline, bind, &self.star_table)),
-            Some((&self.pipeline, &bind, view)),
+            Some((
+                match &self.packed_pipeline {
+                    Some(packed) if packed_target => packed,
+                    _ => &self.pipeline,
+                },
+                &bind,
+                view,
+            )),
         ];
         for (pipeline, bind, view) in passes.into_iter().flatten() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
