@@ -155,6 +155,7 @@ cargo xtask perf3d --check                                             # judge t
 cargo xtask perf3d --each-extra --canvas 1920x1080                     # each extra's cost
 cargo xtask perf3d --each-extra --still --post-aa temporal             # a camera held still
 cargo xtask perf3d --lone --still --canvas 1920x1080                   # one model, no floor
+cargo xtask perf3d --rigged                                            # rigged, morphed models
 cargo xtask perf3d --write-baseline xtask/perf/models/baseline-lavapipe.toml
 ```
 
@@ -198,8 +199,13 @@ a draw kept from the last frame would save shows as the difference from a swayin
 `--post-aa <off|fxaa|temporal>` draws every state with that post-process anti-aliasing
 (`model_post_antialiasing`, off unless given). `--lone` builds the scene with one model
 and no floor or floor reflection, so the model is alone in its scene and keeps a layer of
-its own unless it shares as ADR-0290 says; the `full_few` state then hides nothing. None
-of the three is a scene a baseline holds, so none can be given with `--check` or
+its own unless it shares as ADR-0290 says; the `full_few` state then hides nothing.
+`--rigged` makes every model a rigged and morphed tube in place of a built-in shape
+(`perf/rigged.rs`, written into the run folder as `rigged.glb`): 2,352 vertices weighed
+between two joints, the upper of which bends it, and a morph target that swells its
+middle, both played by its `flex` clip, each model at its own speed. Every vertex is then
+skinned and morphed in every pass that draws it, which is what #1986 step 3 weighs. None
+of the four is a scene a baseline holds, so none can be given with `--check` or
 `--write-baseline`. `--still` and `--post-aa` measured #1868 on the 780M, and `--lone`
 measured ADR-0290.
 

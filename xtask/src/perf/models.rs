@@ -30,7 +30,7 @@ use super::{BASE, RECORDING, Run};
 const USAGE: &str = "usage: cargo xtask perf3d [--models <10-50>] [--seconds <n>] [--settle <n>] \
 [--release-wait <n>] [--canvas <w>x<h>] [--openh264 <library>] [--out <dir>] \
 [--check [--baseline <file>]] [--write-baseline <file>] [--each-extra] [--still] \
-[--post-aa <off|fxaa|temporal>] [--lone] [--no-build] [--debug]";
+[--post-aa <off|fxaa|temporal>] [--lone] [--rigged] [--no-build] [--debug]";
 
 /// The models the scene holds unless `--models` says otherwise.
 const DEFAULT_MODELS: u32 = 24;
@@ -75,6 +75,10 @@ struct Options {
     /// One model alone in the scene, with no floor or floor reflection: what a scene
     /// whose only model keeps a layer of its own costs.
     lone: bool,
+    /// Every model is the generated rigged and morphed tube ([`super::rigged`]) playing
+    /// its clip, in place of a built-in shape: what skinning and morphing in every pass
+    /// cost (#1986).
+    rigged: bool,
 }
 
 fn parse(args: &[String]) -> Result<Options> {
@@ -95,6 +99,7 @@ fn parse(args: &[String]) -> Result<Options> {
         still: false,
         post_aa: "off",
         lone: false,
+        rigged: false,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -138,6 +143,7 @@ fn parse(args: &[String]) -> Result<Options> {
             "--each-extra" => o.each_extra = true,
             "--still" => o.still = true,
             "--lone" => o.lone = true,
+            "--rigged" => o.rigged = true,
             "--post-aa" => {
                 let v = value()?;
                 o.post_aa = ["off", "fxaa", "temporal"]
@@ -148,8 +154,10 @@ fn parse(args: &[String]) -> Result<Options> {
             _ => bail!("unknown argument `{arg}`\n{USAGE}"),
         }
     }
-    if (o.still || o.lone || o.post_aa != "off") && (o.check || o.write_baseline.is_some()) {
-        bail!("--still, --lone and --post-aa measure a scene no baseline has\n{USAGE}");
+    if (o.still || o.lone || o.rigged || o.post_aa != "off")
+        && (o.check || o.write_baseline.is_some())
+    {
+        bail!("--still, --lone, --rigged and --post-aa measure a scene no baseline has\n{USAGE}");
     }
     if o.each_extra && (o.check || o.write_baseline.is_some()) {
         bail!("--each-extra measures states no baseline has\n{USAGE}");
@@ -367,7 +375,13 @@ fn model_item(i: u32) -> String {
 /// even one a reflecting metal and every odd one a matte that doesn't reflect, the floor
 /// reflection filter, and a slow sway of the camera so no model's layer is kept from
 /// one frame to the next. Everything is generated here, from built-in kinds.
-fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool, lone: bool) -> Vec<Value> {
+/// With `rigged`, the path of the rigged model's file every model shows.
+fn scene_edits(
+    (cw, ch): (u32, u32),
+    models: u32,
+    (still, lone): (bool, bool),
+    rigged: Option<&Path>,
+) -> Vec<Value> {
     let (w, h) = (f64::from(cw), f64::from(ch));
     let floor_y = h * 0.82;
     let at = |x: f64, y: f64| json!({"x": x, "y": y});
@@ -435,17 +449,27 @@ fn scene_edits((cw, ch): (u32, u32), models: u32, still: bool, lone: bool) -> Ve
         let (col, row) = (f64::from(i % COLS), f64::from(i / COLS));
         let reflects = i % 2 == 0;
         let source = format!("{SCENE}_m{i}");
+        let mut settings = json!({
+            "shape": SHAPES[i as usize % SHAPES.len()],
+            "color": COLOURS[i as usize % COLOURS.len()],
+            "metallic": if reflects { 1.0 } else { 0.0 },
+            "roughness": if reflects { 0.15 } else { 0.65 },
+            "lighting": "scene",
+            "reflections": reflects,
+        });
+        if let Some(file) = rigged {
+            settings["shape"] = json!("file");
+            settings["file"] = json!({
+                "type": "asset", "root": "absolute", "path": file.display().to_string(),
+            });
+            settings["animation"] = json!(super::rigged::CLIP);
+            // Out of step with each other, as several rigged models would be.
+            settings["animation_speed"] = json!(0.75 + f64::from(i % 4) * 0.125);
+        }
         edits.push(json!({
             "type": "source.create", "source_id": source, "name": source,
             "kind": {"type": "builtin", "kind": "model"},
-            "settings": {
-                "shape": SHAPES[i as usize % SHAPES.len()],
-                "color": COLOURS[i as usize % COLOURS.len()],
-                "metallic": if reflects { 1.0 } else { 0.0 },
-                "roughness": if reflects { 0.15 } else { 0.65 },
-                "lighting": "scene",
-                "reflections": reflects,
-            },
+            "settings": settings,
         }));
         edits.push(json!({
             "type": "item.add", "scene_id": SCENE, "item_id": model_item(i), "source_id": source,
@@ -554,7 +578,15 @@ pub fn run(args: &[String], root: &Path) -> Result<bool> {
     run.build_base(o.canvas)?;
     run.record(&run_dir.join("program.mp4"))?;
     // Built in chunks, as the perf scenes are, so no one batch is huge.
-    for chunk in scene_edits(o.canvas, o.models, o.still, o.lone).chunks(40) {
+    let rigged = if o.rigged {
+        let path = run_dir.join(super::rigged::FILE);
+        std::fs::write(&path, super::rigged::glb())
+            .with_context(|| format!("writing {}", path.display()))?;
+        Some(path)
+    } else {
+        None
+    };
+    for chunk in scene_edits(o.canvas, o.models, (o.still, o.lone), rigged.as_deref()).chunks(40) {
         run.mcp.batch(chunk)?;
     }
     run.mcp.switch(SCENE)?;
@@ -1265,10 +1297,10 @@ mod tests {
 
     #[test]
     fn the_scene_is_fixed_and_mixes_reflecting_and_matte_models() {
-        let edits = scene_edits(DEFAULT_CANVAS, 24, false, false);
+        let edits = scene_edits(DEFAULT_CANVAS, 24, (false, false), None);
         assert_eq!(
             edits,
-            scene_edits(DEFAULT_CANVAS, 24, false, false),
+            scene_edits(DEFAULT_CANVAS, 24, (false, false), None),
             "generated the same each time"
         );
         let models: Vec<&Value> = edits
