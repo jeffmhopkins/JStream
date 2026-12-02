@@ -31,7 +31,7 @@ t('recuse only', [mk('recuse', 1)], 'pending');
 t('recuse + independent pass same round', [mk('recuse', 1), mk('pass', 1)], 'success');
 t('round compared numerically (10 > 9)', [mk('fail', 9), mk('pass', 10)], 'success');
 
-// ADR-0109: a pass carries to a head that only merges the base branch in.
+// D-131: a pass carries to a head that only merges the base branch in.
 const C = { from: OLD };
 t('carry: pass at old sha, same change', [mk('pass', 1, { sha: OLD })], 'success', C);
 t('carry: fail at old sha never carries', [mk('fail', 1, { sha: OLD })], 'pending', C);
@@ -45,7 +45,7 @@ const eq = (name, got, want) => { const ok = got === want; if (!ok) fails++; con
 eq('candidate: latest marker sha', carryCandidate([mk('fail', 1, { sha: 'c'.repeat(40) }), mk('pass', 2, { sha: OLD })], H), OLD);
 eq('candidate: none when the head is reviewed', carryCandidate([mk('pass', 1, { sha: OLD }), mk('pass', 2)], H), null);
 eq('candidate: none without markers', carryCandidate([], H), null);
-// ADR-0154: the base a review was made against, from its marker.
+// D-131: the base a review was made against, from its marker.
 const B1 = 'd'.repeat(40), B2 = 'e'.repeat(40);
 eq('base: named by the marker', reviewedBase([mk('pass', 1, { sha: OLD, base: B1 })], OLD), B1);
 eq('base: none in an older marker', reviewedBase([mk('pass', 1, { sha: OLD })], OLD), null);
@@ -91,7 +91,7 @@ const B = { inBase: true, parents: 1, parentInBase: false, files: null };
 eq("merges: main's own squash commits brought in are skipped (#1132 B6)", onlyBaseMerges([B, B, M, R]), true);
 eq('merges: only base commits, no merge of the PR', onlyBaseMerges([B]), false);
 eq('merges: a plain PR commit beside base commits', onlyBaseMerges([B, M, { parents: 1, parentInBase: false, files: ['src/x.rs'] }]), false);
-// ADR-0199: a carry also needs the PR's file modes changed the same way (#1584).
+// D-131: a carry also needs the PR's file modes changed the same way (#1584).
 const tr = (entries, truncated = false) => ({ truncated, tree: Object.entries(entries).map(([path, mode]) => ({ path, mode })) });
 const side = (base, head) => ({ base: tr(base), head: tr(head) });
 const added = [bin('t.opus', S1)];

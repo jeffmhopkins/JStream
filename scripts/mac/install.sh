@@ -6,9 +6,9 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/jeffmhopkins/JStream/main/scripts/mac/install.sh | bash
 #
-# Nothing is signed beyond what the linker does, and there is no app bundle (ADR-0063 §13
-# leaves packaging and signing for later): JStream runs from Terminal, so macOS attributes
-# its permission prompts to Terminal (ADR-0063 §11), and those grants survive updates.
+# Nothing is signed beyond what the linker does, and there is no app bundle (D-004
+# leaves signed packaging for a later decision): JStream runs from Terminal, so macOS attributes
+# its permission prompts to Terminal (D-004), and those grants survive updates.
 #
 # Docs: docs/guide/build-from-source.md#installers
 #
@@ -33,7 +33,7 @@ EOF_USAGE
 }
 
 REPO_URL=https://github.com/jeffmhopkins/JStream.git
-# The floor (ADR-0063 §2) and the release process taps need (§4).
+# The macOS floor (D-004).
 MIN_MACOS=14
 TAPS_MACOS=14.2
 # Free disk the first build wants, in GB: the toolchain, the crates and the target folder.
@@ -87,7 +87,7 @@ check_mac() {
         arm64) note "macOS $version on Apple Silicon" ;;
         x86_64)
             note "macOS $version on Intel"
-            warn "Intel Macs are best effort (ADR-0063): JStream builds, but isn't tested on them"
+            warn "Intel Macs are best effort (D-004): JStream builds, but isn't tested on them"
             ;;
         *) die "unknown processor: $ARCH" ;;
     esac

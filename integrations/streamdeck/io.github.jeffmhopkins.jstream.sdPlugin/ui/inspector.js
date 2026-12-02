@@ -139,7 +139,7 @@ function fromPlugin(message) {
 			drawFound(message.found || []);
 			break;
 		case "probed":
-			// Ask JStream to show Allow / Deny (ADR-0235); the code stays one click away.
+			// Ask JStream to show Allow / Deny (D-031); the code stays one click away.
 			offered = message;
 			$("offered").textContent = message.fingerprint;
 			$("probe").disabled = false;

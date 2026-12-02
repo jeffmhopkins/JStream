@@ -8,15 +8,15 @@ yanked = "deny"
 ignore = [
     # `paste` is archived; Leptos 0.8 reaches it through `either_of` and `tachys`, at build
     # time only (a proc-macro). Expires at the M2 exit: by then Leptos has dropped it, or
-    # jstream-ui moves to a Leptos release that has (ADR-0045).
+    # jstream-ui moves to a Leptos release that has (D-051).
     { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained; a build-time proc-macro under Leptos 0.8 (jstream-ui). Expires: M2 exit" },
     # `proc-macro-error` is unmaintained; gtk-rs 0.18's `gtk3-macros` uses it. It is in the
     # graph only through Tauri's Linux webview (WebKitGTK), built only with jstream-desktop's
-    # `webkitgtk` feature (ADR-0141), and at build time only (a proc-macro): no code of it
+    # `webkitgtk` feature (D-007), and at build time only (a proc-macro): no code of it
     # reaches the app. Tauri 2 pins gtk-rs 0.18, so it goes when Tauri moves to GTK 4 or
     # gtk-rs drops it. The advisory is unmaintained-only, with no vulnerability. The M2
     # exit stays as the backstop: by then it is gone or looked at again.
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; a build-time proc-macro under Tauri's gtk3-macros, Linux only with jstream-desktop's webkitgtk feature (ADR-0141). Expires: M2 exit, or sooner with Tauri on GTK 4 or gtk-rs without it" },
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; a build-time proc-macro under Tauri's gtk3-macros, Linux only with jstream-desktop's webkitgtk feature (D-007). Expires: M2 exit, or sooner with Tauri on GTK 4 or gtk-rs without it" },
 ]
 
 [licenses]
@@ -41,13 +41,13 @@ allow = [
 # BSL-1.0 (Boost) is permissive in the same way as MIT (R-DEP-001): keep the notice in
 # source distributions, nothing for binaries. Allowed for this one crate, a hash that
 # Leptos's `server_fn` always depends on. A license decision is the maintainer's
-# (ADR-0043); this entry rests on his decision on PR #250.
+# (D-130); this entry rests on his decision on PR #250.
 # bzip2-1.0.6 (a BSD-style notice-only licence) and CDLA-Permissive-2.0 (permissive,
 # for data: the Mozilla root certificates) are build-time only: `cef-dll-sys`'s build
 # script downloads and unpacks CEF with `download-cef`, which reaches `libbz2-rs-sys`
 # through `bzip2` and `webpki-roots` through `ureq`. Neither is linked into any JStream
 # binary, and neither is in the graph unless the `helper` feature of jstream-browser is on
-# (ADR-0046, ADR-0048). A license decision is the maintainer's (ADR-0043); these two entries rest
+# (D-055). A license decision is the maintainer's (D-130); these two entries rest
 # on his decision on PR #283 (C8).
 exceptions = [
     { crate = "assert_no_alloc", allow = ["BSD-1-Clause"] },
@@ -68,18 +68,18 @@ skip = [
     { crate = "cpufeatures@0.2.17", reason = "sha1 0.10 (axum and tungstenite WebSocket handshake) uses 0.2; blake3 uses 0.3" },
     { crate = "getrandom@0.2.17", reason = "ring 0.17 (rustls provider, R-DEP-006) uses getrandom 0.2" },
     { crate = "getrandom@0.3.4", reason = "rand_core 0.9 (tungstenite's rand) uses 0.3; tempfile, uuid and the daemon use 0.4" },
-    { crate = "libloading@0.8.9", reason = "ash 0.38 under wgpu-hal, which is pinned exactly (ADR-0004); cef 154 (jstream-browser, feature `helper`) uses 0.9" },
-    { crate = "hashbrown@0.16.1", reason = "gpu-allocator 0.28 under wgpu-hal, which is pinned exactly (ADR-0004)" },
+    { crate = "libloading@0.8.9", reason = "ash 0.38 under wgpu-hal, which is pinned exactly (D-052); cef 154 (jstream-browser, feature `helper`) uses 0.9" },
+    { crate = "hashbrown@0.16.1", reason = "gpu-allocator 0.28 under wgpu-hal, which is pinned exactly (D-052)" },
     { crate = "syn@2.0.119", reason = "windows-implement/windows-interface (windows-core 0.62, pinned exactly) and zerocopy-derive still use syn 2" },
     { crate = "windows-sys@0.52.0", reason = "ring 0.17 (rustls provider, R-DEP-006) uses windows-sys 0.52" },
-    # Leptos 0.8 (jstream-ui, ADR-0045).
+    # Leptos 0.8 (jstream-ui, D-051).
     { crate = "convert_case@0.6.0", reason = "config 0.15 (leptos_config) uses 0.6; leptos_macro uses 0.11" },
     { crate = "r-efi@5.3.0", reason = "getrandom 0.3 uses r-efi 5; getrandom 0.4 (uuid under leptos_macro) uses 6" },
-    { crate = "rustc-hash@1.1.0", reason = "naga 30 (wgpu, pinned exactly by ADR-0004) uses 1; Leptos uses 2" },
+    { crate = "rustc-hash@1.1.0", reason = "naga 30 (wgpu, pinned exactly by D-052) uses 1; Leptos uses 2" },
     { crate = "thiserror@1.0.69", reason = "gloo-net 0.6 (server_fn under Leptos 0.8) uses thiserror 1" },
     { crate = "thiserror-impl@1.0.69", reason = "thiserror 1, for gloo-net 0.6 under Leptos 0.8" },
-    # Tauri 2 (jstream-desktop, ADR-0045), which it depends on for Windows, and on Linux with
-    # its `webkitgtk` feature (ADR-0141). cargo-deny
+    # Tauri 2 (jstream-desktop, D-051), which it depends on for Windows, and on Linux with
+    # its `webkitgtk` feature (D-007). cargo-deny
     # checks every platform's graph, so most of these come from Tauri's dependencies for
     # other platforms or from its build-time code generation; the notes say which.
     # Among these pairs, only base64 0.22 and 0.23 both reach the Windows app binary.
@@ -116,7 +116,7 @@ skip = [
     { crate = "windows_x86_64_msvc@0.42.2", reason = "windows-targets 0.42, for jni (Android only, under Tauri)" },
 ]
 deny = [
-    # R-DEP-002 / ADR-0061: no FFmpeg, GStreamer or bundled C codec libraries.
+    # R-DEP-002 / D-020: no FFmpeg, GStreamer or bundled C codec libraries.
     # Name lists are incomplete by nature; xtask lint-deps also checks `links =` crates.
     { crate = "ffmpeg-next", reason = "R-DEP-002" },
     { crate = "ffmpeg-sys-next", reason = "R-DEP-002" },
@@ -135,7 +135,7 @@ deny = [
     # R-DEP-006: rustls with the ring provider.
     { crate = "aws-lc-sys", reason = "R-DEP-006" },
     # R-RS-003: anyhow only in apps and xtask. `leptos_hot_reload` is a dependency of Leptos
-    # (jstream-ui, ADR-0045) that uses it internally; no JStream error type is an anyhow one.
+    # (jstream-ui, D-051) that uses it internally; no JStream error type is an anyhow one.
     # `tauri`, `tauri-build` and `tauri-utils` (jstream-desktop) use it internally the same way.
     # `cef-dll-sys` (jstream-browser, feature `helper`) uses it in its build script only.
     # `wasmtime-environ` and `wasmprinter` (wasmtime, jstream-plugin-wasm) use it internally;

@@ -1,9 +1,9 @@
 # release: builds the desktop app for every platform from a version tag, the portable
 # Windows zip, the Linux .deb and AppImage, the macOS disk image and the Stream Deck plugin, and publishes them as
-# one GitHub release (docs/runbooks/release.md, ROADMAP.md#beta). The tag is `v` and the workspace version the shipped
+# one GitHub release (docs/process/release.md, ROADMAP.md#beta). The tag is `v` and the workspace version the shipped
 # apps take (Cargo.toml's [workspace.package]); a version with a pre-release part
 # (`0.1.0-alpha.1`) makes a pre-release. Builds are unsigned: Windows until a certificate
-# exists (ADR-0066), Linux as ADR-0141 leaves it, and macOS for good (ROADMAP.md#macos-unsigned). A pushed tag starts it, or the maintainer runs it on main from the Actions
+# exists (D-005), Linux as D-007 leaves it, and macOS for good (ROADMAP.md#macos-unsigned). A pushed tag starts it, or the maintainer runs it on main from the Actions
 # tab (workflow_dispatch): then the tag is `v` and main's version, and `publish` creates it
 # on that commit before the release. Nothing else starts it.
 #
@@ -21,7 +21,7 @@
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
-# Dependabot proposes updates (ADR-0056).
+# Dependabot proposes updates (D-133).
 
 name: release
 
@@ -78,11 +78,11 @@ jobs:
         if: ${{ !inputs.candidate }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::run the release on main, not $GITHUB_REF_NAME (docs/runbooks/release.md)"
+            echo "::error::run the release on main, not $GITHUB_REF_NAME (docs/process/release.md#cut)"
             exit 1
           fi
           if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo "::error::$GITHUB_REF_NAME is not on main: tag a commit of main (docs/runbooks/release.md)"
+            echo "::error::$GITHUB_REF_NAME is not on main: tag a commit of main (docs/process/release.md#cut)"
             exit 1
           fi
       # A candidate is built from the head of a wave's PR into main, never from main itself,
@@ -176,7 +176,7 @@ jobs:
             status=0
             git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null || status=$?
             if [ "$status" -ne 2 ]; then
-              echo "::error::$TAG already exists, or the check failed (exit $status): bump the version to release main again (docs/runbooks/release.md)"
+              echo "::error::$TAG already exists, or the check failed (exit $status): bump the version to release main again (docs/process/release.md#cut)"
               exit 1
             fi
           fi
@@ -240,7 +240,7 @@ jobs:
           $ninja = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
           if (-not (Test-Path (Join-Path $ninja 'ninja.exe'))) { throw "no ninja.exe under $vs" }
           Add-Content -Path $env:GITHUB_PATH -Value $ninja
-      # The DirectX Shader Compiler the zip ships beside the exes (ADR-0175): Microsoft's
+      # The DirectX Shader Compiler the zip ships beside the exes (D-026): Microsoft's
       # release, pinned and checked against its SHA-256 here; `dist` checks each file it
       # copies against its own pinned hash.
       - name: The DirectX Shader Compiler
@@ -260,8 +260,8 @@ jobs:
           TAG: ${{ needs.ui.outputs.tag }}
         run: cargo xtask dist --ui-dir ui-dist --out dist --revision "$TAG" --dxc-dir "$RUNNER_TEMP/dxc"
       # Windows's part of the release text: what the build is, the unsigned warning, the
-      # CEF build it ships (ADR-0021 asks each release to name it), the DirectX Shader
-      # Compiler release it ships (ADR-0175) and the zip's SHA-256.
+      # CEF build it ships (D-021 asks each release to name it), the DirectX Shader
+      # Compiler release it ships (D-026) and the zip's SHA-256.
       - name: Write the checksum and the release notes
         shell: bash
         env:
@@ -351,7 +351,7 @@ jobs:
             echo "::error::expected one .deb and one AppImage, got: ${debs[*]} ${images[*]}"
             exit 1
           fi
-          # As after-review checks: the sandbox setuid root, and ADR-0062's AAC notice.
+          # As after-review checks: the sandbox setuid root, and the AAC notice D-023 requires.
           dpkg-deb --contents "${debs[0]}" \
             | grep -E '^-rwsr-xr-x root/root .* \./usr/lib/jstream/browser/chrome-sandbox$'
           dpkg-deb --contents "${debs[0]}" | grep -E ' \./usr/share/doc/jstream/NOTICE\.txt$'
@@ -409,7 +409,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
-      # With browser sources, as after-review.yml's `macos-app` builds it (ADR-0157).
+      # With browser sources, as after-review.yml's `macos-app` builds it (D-009).
       - run: cargo build --release -p jstream-desktop --features cef --locked
       - name: Ninja for CEF's wrapper build
         run: command -v ninja || brew install ninja

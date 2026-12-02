@@ -6,7 +6,7 @@ exclude = ["vendor/wgpu-core"]
 
 [workspace.package]
 # The release version, which the apps in the portable zip take (`version.workspace`); a
-# release tag is `v` and this (docs/runbooks/release.md). Libraries stay at 0.0.0.
+# release tag is `v` and this (docs/process/release.md#version). Libraries stay at 0.0.0.
 version = "0.1.0-alpha.19"
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -15,15 +15,15 @@ publish = false
 
 [workspace.dependencies]
 # Shared dependency versions live here (R-DEP-003). Member crates use `dep.workspace = true`.
-# Coverage rasterising of glyph outlines for the text source (ADR-0140: pure-Rust font
+# Coverage rasterising of glyph outlines for the text source (D-020: pure-Rust font
 # crates). No dependencies; `std` is its only default feature.
 ab_glyph_rasterizer = { version = "0.1", default-features = false, features = ["std"] }
 anyhow = "1"
-# The render snapshot (ARCH › Threads, "State to RT threads"): the control side swaps an
+# The render snapshot (docs/ARCHITECTURE.md#threading): the control side swaps an
 # immutable snapshot that the render thread loads without a lock. No dependencies.
 arc-swap = { version = "1.9", default-features = false }
 # Vulkan types and calls for the Linux GPU interop's DMA-BUF modifier queries
-# (`jstream-platform-linux`, ADR-0004, ADR-0060 §3), next to wgpu-hal's Vulkan backend.
+# (`jstream-platform-linux`, D-052, D-003), next to wgpu-hal's Vulkan backend.
 # The 0.38 line wgpu-hal 30 already brings in (wgpu is pinned exactly), so it adds no
 # crate. No default features: wgpu-hal turns on the loader it uses.
 ash = { version = "0.38", default-features = false, features = ["std"] }
@@ -43,15 +43,15 @@ bevy_mikktspace = { version = "1", default-features = false, features = ["std"] 
 # `cast`; `min_const_generics` gives every array length.
 bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
-# The CLAP plugin ABI's raw bindings for `jstream-plugin-clap` (ADR-0035, R-UNSAFE-004):
+# The CLAP plugin ABI's raw bindings for `jstream-plugin-clap` (D-121, R-UNSAFE-004):
 # MIT or Apache-2.0, no dependencies.
 clap-sys = { version = "0.6", default-features = false }
-# CEF's C API for browser sources (ADR-0021, picked by spike S4; ADR-0046), pinned
+# CEF's C API for browser sources (D-021, D-055), pinned
 # exactly: the version's build metadata names the CEF build it was generated from, and its
 # sys crate (`cef-dll-sys`, its exact version in Cargo.lock) has a build script that
 # downloads that exact CEF distribution. No default features:
 # `jstream-browser`'s `helper` feature turns `sandbox` on for CEF's bootstrap layout
-# (ADR-0048), and `build-util`/`resources` are app-bundling helpers. Only that feature
+# (D-055), and `build-util`/`resources` are app-bundling helpers. Only that feature
 # pulls it in.
 cef = { version = "=156.7.0", default-features = false }
 # Benchmarks (`benches/` in jstream-render, jstream-audio and jstream-encode), dev-only.
@@ -63,11 +63,11 @@ criterion = { version = "~0.7", default-features = false, features = ["cargo_ben
 # Lock-free bounded queues for the audio mixer's commands and the collector (R-RT-003).
 # A send on a bounded channel does not allocate. `std` is the only feature.
 crossbeam-channel = { version = "0.5", default-features = false, features = ["std"] }
-# The capture backends' latest-frame mailbox (`jstream_platform::mailbox`, ARCH › Threads):
-# `AtomicCell`'s safe single-word swap, so the mailbox needs no `unsafe` in
+# The capture backends' latest-frame mailbox (`jstream_platform::mailbox`,
+# docs/ARCHITECTURE.md#threading): `AtomicCell`'s safe single-word swap, so the mailbox needs no `unsafe` in
 # `jstream-platform`. Already in the tree through `crossbeam-channel`; no dependencies.
 crossbeam-utils = { version = "0.8", default-features = false }
-# Deflate and CRC-32 for the portable Windows zip (`cargo xtask dist`, ADR-0020). Already in
+# Deflate and CRC-32 for the portable Windows zip (`cargo xtask dist`, D-005). Already in
 # the tree through `png`, with the same pure-Rust backend (`miniz_oxide`).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-core = { version = "0.3", default-features = false }
@@ -78,11 +78,11 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 # OS randomness (the daemon's control token). 0.4 is already in the tree through
 # `tempfile` and `uuid`, so this adds no version.
 getrandom = { version = "0.4", default-features = false }
-# GIF decoding for the image source (ADR-0140: pure-Rust image crates). No default
+# GIF decoding for the image source (D-020: pure-Rust image crates). No default
 # features: `color_quant` only matters for encoding RGBA frames.
 gif = { version = "0.14", default-features = false, features = ["std"] }
 globset = { version = "0.4", default-features = false }
-# WebP decoding (still and animated) for the image source (ADR-0140).
+# WebP decoding (still and animated) for the image source (D-020).
 image-webp = { version = "0.2", default-features = false }
 insta = { version = "1", default-features = false }
 # JavaScript built-ins (`Array`) for the browser WebSocket client. Part of wasm-bindgen.
@@ -125,15 +125,15 @@ jstream-sources = { path = "crates/jstream-sources" }
 jstream-vcam-proto = { path = "crates/jstream-vcam-proto" }
 jstream-visca = { path = "crates/jstream-visca" }
 jstream-youtube = { path = "crates/jstream-youtube" }
-# `clock_gettime(CLOCK_MONOTONIC)` and `close` for the Linux backends (ADR-0060). Already
+# `clock_gettime(CLOCK_MONOTONIC)` and `close` for the Linux backends (D-003). Already
 # in the tree under tokio, getrandom and others; no build script compiling C.
 libc = { version = "0.2", default-features = false }
 # `dlopen` for the Linux backends' system libraries (libpipewire, libva), loaded at run
-# time so the workspace builds without their headers (ADR-0060), and for loading a CLAP
-# plugin file (a DLL) in the plugin host (`jstream-plugin-clap`, ADR-0035). Already in
+# time so the workspace builds without their headers (D-003), and for loading a CLAP
+# plugin file (a DLL) in the plugin host (`jstream-plugin-clap`, D-121). Already in
 # the tree at 0.9 under cef; no build script.
 libloading = { version = "0.9", default-features = false, features = ["std"] }
-# Opening the JTunnel receiver's mDNS listener (ADR-0123 §3): a UDP socket that shares port
+# Opening the JTunnel receiver's mDNS listener (D-034): a UDP socket that shares port
 # 5353 with the system's own responder (SO_REUSEADDR, and SO_REUSEPORT where it exists,
 # set before bind, which `std` can't do) and joins mDNS's group. Already in the tree under
 # tokio with the same `all` feature; no build script.
@@ -142,76 +142,75 @@ socket2 = { version = "0.6", default-features = false, features = ["all"] }
 # counting wrapper around the system allocator. MIT, no dependencies, no build script.
 stats_alloc = { version = "0.1", default-features = false }
 # WGSL parsing and validation for effect packs (`jstream-effects`). Pinned to wgpu's
-# exact version (ADR-0004), so it is the copy wgpu already brings in. `wgsl-in` reads
+# exact version (D-052), so it is the copy wgpu already brings in. `wgsl-in` reads
 # pack shaders; `glsl-in` and `wgsl-out` turn a shader source's Shadertoy GLSL passes
-# into WGSL (ADR-0301), adding `pp-rs` (BSD-3-Clause). No `std`-only extras.
+# into WGSL (D-112), adding `pp-rs` (BSD-3-Clause). No `std`-only extras.
 naga = { version = "=30.0.2", default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
-# PNG for `video.snapshot` (ADR-0140: pure-Rust image crates are not banned codecs).
+# PNG for `video.snapshot` (D-020: pure-Rust image crates are not banned codecs).
 # Encoding is part of the crate. `default-features = false` leaves deflate on the
 # pure-Rust backend.
 png = { version = "0.18", default-features = false }
-# The web UI framework (ADR-0045): client-side rendering only, no server functions or
+# The web UI framework (D-051): client-side rendering only, no server functions or
 # hydration. Its `csr` feature also turns on `getrandom`'s browser backend.
 leptos = { version = "0.8", default-features = false, features = ["csr"] }
-# `mach_absolute_time` and `mach_timebase_info` for the macOS media clock (ADR-0063 §5).
+# `mach_absolute_time` and `mach_timebase_info` for the macOS media clock (D-004).
 # Maintained bindings to <mach/mach_time.h> (R-UNSAFE-004), already in the tree at 0.6
 # under wasmtime; no build script and no default features.
 mach2 = { version = "0.6", default-features = false }
-# Foundation through the objc2 framework crates (ADR-0063 §12), for the running macOS
+# Foundation through the objc2 framework crates (D-004), for the running macOS
 # version (`NSProcessInfo`), the arrays, errors and strings ScreenCaptureKit hands back,
 # the numbers and UUIDs of a Core Audio tap description (`NSValue`, `NSUUID`), and a
 # camera output's video settings (`NSDictionary`, with `NSObject` for its keys).
 # The 0.3 line wgpu's Metal backend already uses; no build script. No default features:
 # only `std` and the classes the macOS crate calls.
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSProcessInfo", "NSString", "NSURL", "NSUUID", "NSValue"] }
-# AppKit's open and save panels through the objc2 framework crates (ADR-0063 §12), for
+# AppKit's open and save panels through the objc2 framework crates (D-004), for
 # the desktop app's Browse dialogs on macOS. Already in the tree under Tauri's window
 # (`tao`, `wry`); only the panels' headers.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow"] }
 # Core Foundation, Core Media, Core Video and VideoToolbox through the objc2 framework
-# crates (ADR-0063 §6, §12), for the VideoToolbox H.264 and HEVC encoder: CF dictionaries
+# crates (D-004), for the VideoToolbox H.264 and HEVC encoder: CF dictionaries
 # and numbers for the session's properties, `CMSampleBuffer` and `CMTime` for its output,
 # `CVPixelBuffer` for its input; the decoder's `VTDecompressionSession`, fed
 # `CMSampleBuffer`s made from `CMBlockBuffer`s and H.264 or HEVC format descriptions;
-# CF data for the Keychain store's secrets (§9); and the run loop and Mach port the global
-# hotkeys' wheel tap runs on (ADR-0112 §5). The
+# CF data for the Keychain store's secrets (D-036); and the run loop and Mach port the global
+# hotkeys' wheel tap runs on (D-013). The
 # 0.3 line, as `objc2-foundation`; plain C APIs, so no `objc2` feature and no build
 # script. Only the headers the macOS crate calls.
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFBase", "CFData", "CFDate", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString"] }
 objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "CMTimeRange", "objc2-core-audio-types", "objc2-core-video"] }
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferIOSurface", "CVPixelBufferPool", "CVReturn", "objc2-io-surface"] }
 objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTBase", "VTCompressionProperties", "VTCompressionSession", "VTDecompressionProperties", "VTDecompressionSession", "VTErrors", "VTSession", "VTVideoEncoderList", "objc2-core-media", "objc2-core-video"] }
-# AudioToolbox and Core Audio's base types through the objc2 framework crates (ADR-0063 §7,
-# §12), for the AAC-LC `AudioConverter`: the converter and its properties, the codec's
+# AudioToolbox and Core Audio's base types through the objc2 framework crates (D-004), for the AAC-LC `AudioConverter`: the converter and its properties, the codec's
 # bit-rate control mode, and `AudioStreamBasicDescription` and `AudioBufferList` for its
 # formats and buffers. The 0.3 line, as above; plain C APIs and no build script. Only the
 # headers the macOS crate calls (no AudioUnit, AudioQueue, blocks or Core MIDI).
 objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioCodec", "AudioConverter", "objc2-core-audio-types"] }
 objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
-# The Core Audio HAL through the objc2 framework crates (ADR-0063 §4, §12), for audio
+# The Core Audio HAL through the objc2 framework crates (D-004), for audio
 # devices and input: the device list and defaults, device and stream properties and
 # their listeners, the IOProc that records a device, and process taps with their private
 # aggregate devices. The 0.3 line, as above, already in the tree; no build script. The
 # `objc2` and `objc2-foundation` features are only for `CATapDescription`, an
 # Objective-C class (no blocks or dispatch features).
 objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware", "objc2", "objc2-core-audio-types", "objc2-foundation"] }
-# AVFoundation through the objc2 framework crates (ADR-0063 §4, §6, §10, §11, §12), for
+# AVFoundation through the objc2 framework crates (D-004), for
 # the Microphone and Camera permissions (`AVCaptureDevice`'s authorization status and
-# request); webcams (ADR-0063 §10): the discovery session, the device's formats, and a
+# request); webcams (D-004): the discovery session, the device's formats, and a
 # capture session with a video data output; and the media-file source: `AVURLAsset`,
 # its tracks, and the `AVAssetReader` that demuxes and decodes them. The 0.3 line, as
 # above; no build script. Only those headers, `block2` for the completion handlers,
 # `dispatch2` for the video output's callback queue, and the Core Media and Core Video
 # types the frames come in.
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureVideoDataOutput", "AVError", "AVMediaFormat", "block2", "dispatch2", "objc2-core-media", "objc2-core-video"] }
-# ScreenCaptureKit through the objc2 framework crates (ADR-0063 §3, §12), for display and
+# ScreenCaptureKit through the objc2 framework crates (D-004), for display and
 # window capture: `SCShareableContent` lists targets, `SCStream` captures them, and
 # `SCError` has the codes for a refused permission or a stopped stream. The 0.3 line, as
 # above; no build script. No default features: no content-sharing picker, screenshots,
 # recording output, AVFoundation or UTType. `libc` is only for `pid_t`, so JStream's own
 # windows can be left out of the list.
 objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "SCError", "SCShareableContent", "SCStream", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
-# The Security framework through the objc2 framework crates (ADR-0063 §9, §12), for the
+# The Security framework through the objc2 framework crates (D-004, D-036), for the
 # Keychain stream-key and OAuth-token store: `SecItemAdd`, `SecItemCopyMatching`,
 # `SecItemUpdate` and `SecItemDelete` on generic-password items, and the `kSec*` keys and
 # `errSec*` codes they take. The 0.3 line, as above; plain C APIs and no build script.
@@ -222,7 +221,7 @@ objc2-security = { version = "0.3", default-features = false, features = ["std",
 # capture asks for, and the pointer's location over a captured display (`CGEventCreate`,
 # `CGEventGetLocation` and `CGDisplayBounds`). The 0.3 line, which ScreenCaptureKit's crate already brings in.
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace", "CGDirectDisplay", "CGEvent", "CGEventTypes", "CGWindow"] }
-# Metal and IOSurface through the objc2 framework crates (ADR-0063 §8, §12), for GPU
+# Metal and IOSurface through the objc2 framework crates (D-004), for GPU
 # frames: an IOSurface plane wrapped as a Metal texture, adopted into wgpu through
 # wgpu-hal, and the `MTLSharedEvent` that says when the GPU is done with it. The 0.3 line
 # wgpu's Metal backend already brings in, so they add no crate. Only the headers the
@@ -243,7 +242,7 @@ dispatch2 = { version = "0.3", default-features = false, features = ["std", "obj
 # no `bit-set`.
 proptest = { version = "~1.11", default-features = false, features = ["std"] }
 pulldown-cmark = { version = "0.13", default-features = false }
-# The QR code a phone scans to pair and open its camera page (`jstream-ui`, ADR-0283).
+# The QR code a phone scans to pair and open its camera page (`jstream-ui`, D-111).
 # Pure Rust, no dependencies with its default features off: no `image`, and the UI draws
 # the modules itself as SVG.
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
@@ -256,7 +255,7 @@ realfft = { version = "3.5", default-features = false }
 # SHA-256 and the OS random source for OAuth PKCE (`jstream-youtube`). Already in the tree
 # as rustls' crypto provider (R-DEP-006), so this adds no crate; no default features.
 ring = { version = "0.17", default-features = false }
-# Self-signed certificates: the network listener's (ADR-0104 §4, `jstream-server`'s `tls`
+# Self-signed certificates: the network listener's (D-032, `jstream-server`'s `tls`
 # feature) and the RTMPS tests'; `ring` instead of the default aws-lc-rs (R-DEP-006).
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 # TLS (R-DEP-006): rustls with the `ring` provider. No default features, so no aws-lc-rs
@@ -272,13 +271,13 @@ serde = { version = "1", default-features = false, features = ["derive", "std"] 
 # it, a number with more digits than an `f64` holds can parse one ULP off, and then not
 # round-trip. Found by the `protocol_decode` fuzz target.
 serde_json = { version = "1", default-features = false, features = ["std", "float_roundtrip"] }
-# Font parsing and glyph outlines for the text source (ADR-0140: pure-Rust font crates),
+# Font parsing and glyph outlines for the text source (D-020: pure-Rust font crates),
 # from Google's fontations. Pulls in `read-fonts`, `font-types`, `bytemuck`, `yoke` and
 # `once_cell`, plus derive macros at build time. Chosen over `ab_glyph` and `fontdue`
 # because their `ttf-parser` is unmaintained (RUSTSEC-2026-0192). No default features:
 # `autohint_shaping` only serves the autohinter, which is not used.
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
-# The desktop app's window and webview (ADR-0045): WebView2 on Windows through `wry`.
+# The desktop app's window and webview (D-051): WebView2 on Windows through `wry`.
 # No default features: no compression of embedded assets (the app embeds none), no
 # dynamic ACL, and no Linux `x11`/`dbus`; `wry` is the webview runtime, and
 # `common-controls-v6` gives native dialogs the current Windows look.
@@ -288,25 +287,25 @@ tauri = { version = "2.12", default-features = false, features = ["wry", "common
 # Tauri's build script: generates the app context from `tauri.conf.json` and embeds the
 # Windows resources (icon, manifest).
 tauri-build = { version = "2.7", default-features = false, features = ["config-json"] }
-# Test-only reference AAC decoder for jstream-aac's round-trip tests (ADR-0062: never
+# Test-only reference AAC decoder for jstream-aac's round-trip tests (D-023: never
 # shipped): Symphonia's pure-Rust AAC-LC decoder, MPL-2.0, and the core crate its decoder
 # API is in. Neither has default features; `symphonia-core`'s optional `rustfft` stays off.
 symphonia-codec-aac = { version = "0.6", default-features = false }
-# Linux's media-file audio (ADR-0072 (c), (d)): symphonia's readers for WAV, FLAC, Ogg and
+# Linux's media-file audio (D-025): symphonia's readers for WAV, FLAC, Ogg and
 # MP3 files, and its pure-Rust decoders for the royalty-free codecs, PCM, FLAC, Vorbis and
-# MP3, and its AAC-LC decoder and ADTS reader (`aac`, ADR-0160: LC only, never SBR or
+# MP3, and its AAC-LC decoder and ADTS reader (`aac`, D-024: LC only, never SBR or
 # parametric stereo). MPL-2.0. No default features, so no SIMD (`rustfft`) and no MKV or
 # MP4 reader (the crate demuxes those itself). The crate turns on only the features it
 # uses.
 symphonia = { version = "0.6", default-features = false }
-# Linux's media-file Opus audio (ADR-0159): a pure-Rust decoder (and encoder, unused),
+# Linux's media-file Opus audio (D-025): a pure-Rust decoder (and encoder, unused),
 # BSD-3-Clause, with no dependencies and no default features. Its `unsafe` is confined to
 # SIMD kernels, each with a scalar twin it is tested against.
 rusty-opus = "1.2"
 symphonia-core = { version = "0.6", default-features = false }
 thiserror = { version = "2", default-features = false, features = ["std"] }
 tokio = { version = "1", default-features = false }
-# The network listener's TLS over tokio (ADR-0104, `jstream-server`'s `tls` feature): the
+# The network listener's TLS over tokio (D-032, `jstream-server`'s `tls` feature): the
 # rustls project's async adapter, on the workspace's `rustls`. No default features, so no
 # aws-lc-rs provider and no `log`; the server builds its own `rustls::ServerConfig` on ring.
 tokio-rustls = { version = "0.26", default-features = false }
@@ -327,10 +326,10 @@ wasm-bindgen = { version = "0.2", default-features = false, features = ["std"] }
 wasm-bindgen-futures = "0.4"
 # Web API bindings; each crate enables the interfaces it uses.
 web-sys = { version = "0.3", default-features = false, features = ["std"] }
-# GPU (ADR-0004): pinned exactly, because wgpu-hal interop can change between releases;
+# GPU (D-052): pinned exactly, because wgpu-hal interop can change between releases;
 # the version spike S1 proved the Windows interop on. Backends are picked per crate.
 wgpu = { version = "=30.0.2", default-features = false, features = ["std"] }
-# The WASM automation plugin host (`jstream-plugin-wasm`, ADR-0035). No default features:
+# The WASM automation plugin host (`jstream-plugin-wasm`, D-120). No default features:
 # `cranelift` compiles a plugin once at load, `runtime` runs it, and nothing else: no WASI,
 # no async (plugins reach `Control` through a blocking bridge), no component model, GC,
 # threads, cache or profiling.
@@ -346,7 +345,7 @@ windows = { version = "=0.62.2", default-features = false }
 # `#[implement]` (COM callbacks) expands to `windows_core::` paths, so it is a direct
 # dependency at the version `windows` uses.
 windows-core = { version = "=0.62.2", default-features = false }
-# JPEG decoding for the image source (ADR-0140), and `zune-core` for its options. No
+# JPEG decoding for the image source (D-020), and `zune-core` for its options. No
 # `log`; the `x86` and `neon` features keep the SIMD paths, chosen at run time.
 zune-core = { version = "0.5", default-features = false, features = ["std"] }
 zune-jpeg = { version = "0.5", default-features = false, features = ["std", "x86", "neon"] }
