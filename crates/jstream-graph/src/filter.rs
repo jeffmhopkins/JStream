@@ -1,23 +1,21 @@
-//! Filter chains: the `filter.*` edits (ADR-0026, docs/adr/0026-source-filter-chains.md).
+//! Filter chains: the `filter.*` edits.
 //!
-//! A source has a video chain and an audio chain. The master stage and every output have
-//! a video chain, and the master stage and each output that carries audio an audio
-//! chain (ADR-0080).
-//! A filter's kind is a filter kind of its chain, and its settings are checked and
-//! completed against the kind's descriptor exactly as a source's are (ADR-0025). Scene
-//! and source references in a source's filter settings are edges of that source
-//! ([`crate::deps`]), so the edits that set them run the cycle check. The master's and
-//! outputs' filters take no scene, source or bus reference yet: nothing would keep what
-//! they name from being deleted. They may name a file (an asset reference), which is not
-//! an edge, so a LUT or a mask image grades the program or one output.
+//! A source has a video chain and an audio chain. The master stage and every output have a
+//! video chain, and the master stage and each output that carries audio an audio chain. A
+//! filter's kind is a filter kind of its chain, and its settings are checked and completed
+//! against the kind's descriptor exactly as a source's are. Scene and source references in
+//! a source's filter settings are edges of that source ([`crate::deps`]), so the edits that
+//! set them run the cycle check. The master's and outputs' filters take no scene, source or
+//! bus reference yet: nothing would keep what they name from being deleted. They may name a
+//! file (an asset reference), which is not an edge, so a LUT or a mask image grades the
+//! program or one output.
 //!
-//! A scene and an item own a video chain each (ADR-0065): a scene's filters and an
-//! item's effects. A keyframe scene owns none, since it shows its parent's. References in
-//! them are edges of the scene, or of the item's scene, so they run the cycle check and
-//! block deletes as a source's do. The `keyframe` owner names a keyframe scene's
-//! override of an item's effects (ADR-0088): the first edit copies the item's own into
-//! the override, and its inverse clears the override; its references are edges of the
-//! keyframe scene.
+//! A scene and an item own a video chain each: a scene's filters and an item's effects. A
+//! keyframe scene owns none, since it shows its parent's. References in them are edges of
+//! the scene, or of the item's scene, so they run the cycle check and block deletes as a
+//! source's do. The `keyframe` owner names a keyframe scene's override of an item's
+//! effects: the first edit copies the item's own into the override, and its inverse clears
+//! the override; its references are edges of the keyframe scene.
 
 use crate::apply::{
     Kinds, already_exists, check_id, check_index, check_value, complete_settings, invalid,
@@ -50,9 +48,9 @@ pub(crate) fn apply(
     dispatch(state, kinds, edit, at)
 }
 
-/// Applies a `filter.*` edit on the `keyframe` owner (ADR-0088): while keyframe scene
-/// `scene_id` follows `item_id`'s own effects, it first copies them into its override,
-/// and the edit's inverse is then `item.clear_override` of `effects`.
+/// Applies a `filter.*` edit on the `keyframe` owner: while keyframe scene `scene_id`
+/// follows `item_id`'s own effects, it first copies them into its override, and the edit's
+/// inverse is then `item.clear_override` of `effects`.
 fn keyframe_edit(
     state: &mut State,
     kinds: &Kinds,
@@ -128,7 +126,7 @@ fn edit_owner(edit: &Edit) -> Option<&FilterOwner> {
 }
 
 /// Refuses a keyframe scene as the owner, for every filter edit, with `invalid_argument`
-/// on `owner`: it shows its parent's filters and has none of its own (ADR-0065 §3).
+/// on `owner`: it shows its parent's filters and has none of its own.
 fn check_not_variant(state: &State, owner: &FilterOwner, at: usize) -> Result<(), ProtocolError> {
     if let FilterOwner::Scene { scene_id } = owner
         && let Some(parent) = state.scene(scene_id).and_then(|s| s.variant_of.as_ref())
@@ -236,7 +234,7 @@ fn restore(owner: &FilterOwner, chain: FilterChain, filter: &Filter, index: Opti
 impl State {
     /// The filter `filter_id` in `owner`'s chains, found as `filter.set_settings` finds
     /// it (a keyframe's own effects, else its item's), or `None` when either is missing.
-    /// The engine reads its kind to check a live value of its settings (ADR-0213).
+    /// The engine reads its kind to check a live value of its settings.
     pub fn filter(&self, owner: &FilterOwner, filter_id: &FilterId) -> Option<&Filter> {
         chains(self, owner)
             .ok()?
@@ -334,7 +332,7 @@ fn chains_mut<'a>(
 }
 
 /// The owner whose chains `owner` has: for a keyframe's override of an item's effects,
-/// the item's (ADR-0088); else `owner` itself.
+/// the item's; else `owner` itself.
 fn chain_owner(owner: &FilterOwner) -> FilterOwner {
     match owner {
         FilterOwner::Keyframe { item_id, .. } => FilterOwner::Item {
@@ -351,12 +349,11 @@ fn unknown_owner() -> ProtocolError {
     }
 }
 
-/// Checks that `owner` has `chain`, or `invalid_argument` on `chain`. A source has a
-/// video chain if its kind produces video, and an audio chain if it produces audio and
-/// is not a `scene` source (ADR-0026 §1); a kind the graph doesn't describe has neither.
-/// The master stage and every output have a video chain, and the master stage and an
-/// output that carries audio an audio chain (ADR-0080). A scene and an item have a
-/// video chain only (ADR-0065 §1).
+/// Checks that `owner` has `chain`, or `invalid_argument` on `chain`. A source has a video
+/// chain if its kind produces video, and an audio chain if it produces audio and is not a
+/// `scene` source; a kind the graph doesn't describe has neither. The master stage and
+/// every output have a video chain, and the master stage and an output that carries audio
+/// an audio chain. A scene and an item have a video chain only.
 fn check_chain(
     state: &State,
     kinds: &Kinds,
@@ -475,13 +472,12 @@ fn filter_kind<'a>(
     }
 }
 
-/// Puts a filter whose kind this graph doesn't describe on its chain, as a collection
-/// file saved it: a pack kind that isn't installed, or a CLAP kind before the scan that
-/// describes it (ADR-0035). Its settings are kept verbatim and unchecked, and
-/// `kind_version` is kept for the next save, so loading in a build without the kind
-/// destroys nothing (ADR-0025 › Versioning a kind). The engine reports such a filter as
-/// an error and bypasses it until its kind appears. Only a load does this: `filter.add`
-/// refuses a kind it can't check.
+/// Puts a filter whose kind this graph doesn't describe on its chain, as a collection file
+/// saved it: a pack kind that isn't installed, or a CLAP kind before the scan that
+/// describes it. Its settings are kept verbatim and unchecked, and `kind_version` is kept
+/// for the next save, so loading in a build without the kind destroys nothing. The engine
+/// reports such a filter as an error and bypasses it until its kind appears. Only a load
+/// does this: `filter.add` refuses a kind it can't check.
 pub(crate) fn add_unknown_kind(
     state: &mut State,
     kinds: &Kinds,
@@ -502,7 +498,7 @@ pub(crate) fn add_unknown_kind(
             reason: "invariant: a load adds filters with `filter.add`, last".into(),
         });
     };
-    // As `filter.*` does: a keyframe scene shows its parent's filters (ADR-0065 §1).
+    // As `filter.*` does: a keyframe scene shows its parent's filters.
     check_not_variant(state, owner, 0)?;
     let filters = chains(state, owner)?;
     check_id(filter_id.as_str(), 0, "filter_id")?;
@@ -609,9 +605,9 @@ fn add(
     }])
 }
 
-/// Refuses a follow camera's filter (ADR-0120) anywhere but an item's own effects, on an
-/// item that shows a display or window capture, with `invalid_argument` on `owner`: it
-/// follows the pointer over that capture and drives the item's scene's camera.
+/// Refuses a follow camera's filter anywhere but an item's own effects, on an item that
+/// shows a display or window capture, with `invalid_argument` on `owner`: it follows the
+/// pointer over that capture and drives the item's scene's camera.
 fn check_follows(state: &State, owner: &FilterOwner, at: usize) -> Result<(), ProtocolError> {
     let FilterOwner::Item { item_id } = owner else {
         return Err(invalid(
@@ -799,8 +795,8 @@ pub struct Upgraded {
     /// `source.set_settings` or `filter.set_settings` that sets them to what they hold
     /// now: what clients re-read, and what [`touched`](Self::touched) is made from. Empty when only a kind's version changed.
     pub set: Vec<Edit>,
-    /// What the upgrade touched, for the engine's undo history (ADR-0032): an earlier
-    /// step that set one of these settings no longer undoes over it.
+    /// What the upgrade touched, for the engine's undo history: an earlier step that set
+    /// one of these settings no longer undoes over it.
     pub touched: crate::Touched,
 }
 
@@ -851,8 +847,8 @@ fn every_filter(state: &State) -> Vec<(FilterOwner, &Filter)> {
 }
 
 /// `migrated` with a default for each parameter of `descriptor` it lacks. Nothing else
-/// changes: a value under an ID the kind doesn't declare stays, as ADR-0025 › Versioning
-/// a kind keeps unknown data, and so does a value the kind would refuse.
+/// changes: a value under an ID the kind doesn't declare stays, as a kind's versioning
+/// keeps unknown data, and so does a value the kind would refuse.
 fn completed(descriptor: &KindDescriptor, mut migrated: Settings) -> Settings {
     for p in &descriptor.params {
         if migrated.get(&p.id).is_none() {
@@ -879,10 +875,10 @@ fn changed_keys(old: &Settings, new: &Settings) -> Settings {
     patch
 }
 
-/// Records the version each `builtin` source and filter of a kind being removed was
-/// stored by, so the kind coming back at a newer version moves them through its renames
-/// (ADR-0025): `kinds` maps each removed kind to the version it was described at. One
-/// that already holds a version keeps it.
+/// Records the version each `builtin` source and filter of a kind being removed was stored
+/// by, so the kind coming back at a newer version moves them through its renames: `kinds`
+/// maps each removed kind to the version it was described at. One that already holds a
+/// version keeps it.
 pub(crate) fn stamp_removed(state: &mut State, kinds: &std::collections::BTreeMap<&str, u32>) {
     let stamp = |chains: &mut Chains| {
         for filter in chains.video.iter_mut().chain(chains.audio.iter_mut()) {
@@ -967,21 +963,19 @@ fn upgrade_of(
 }
 
 impl crate::Graph {
-    /// Upgrades the stored settings of every `builtin` source and every filter of the
-    /// kinds in `kinds` to the descriptor this graph holds for each now (ADR-0025 ›
-    /// Versioning a kind): what an effect pack's reload or first load calls once
-    /// [`with_kinds`](Self::with_kinds) has the new descriptors (#1353, #1412). `kinds`
-    /// maps each kind ID to the version this graph described it at before, or `None`
-    /// when it didn't.
+    /// Upgrades the stored settings of every `builtin` source and every filter of the kinds
+    /// in `kinds` to the descriptor this graph holds for each now: what an effect pack's
+    /// reload or first load calls once [`with_kinds`](Self::with_kinds) has the new
+    /// descriptors. `kinds` maps each kind ID to the version this graph described it at
+    /// before, or `None` when it didn't.
     ///
-    /// Settings were stored by the version the source or filter records (one loaded
-    /// while its kind was missing, or whose kind was removed since), else by the version
-    /// before. Only when that differs from the kind's do they change: `migrate(kind,
-    /// settings, from)` moves them through the kind's renames, and a parameter they lack
-    /// takes its default. Every other value stays as it is, a key the kind doesn't
-    /// declare included (ADR-0025 keeps unknown data). `None` from `migrate` (a newer
-    /// version's settings than the pack's) keeps them, recording the version they came
-    /// from for the next save.
+    /// Settings were stored by the version the source or filter records (one loaded while
+    /// its kind was missing, or whose kind was removed since), else by the version before.
+    /// Only when that differs from the kind's do they change: `migrate(kind, settings,
+    /// from)` moves them through the kind's renames, and a parameter they lack takes its
+    /// default. Every other value stays as it is, a key the kind doesn't declare included.
+    /// `None` from `migrate` (a newer version's settings than the pack's) keeps them,
+    /// recording the version they came from for the next save.
     ///
     /// Not an undo step: no client made it. When any settings change, or a kind this
     /// graph described before is now at another version, the revision goes up by one
@@ -989,7 +983,7 @@ impl crate::Graph {
     /// a recorded version is no revision. The new version alone counts because an undo
     /// step can still hold a source or filter of the kind that the graph no longer has (a
     /// deleted one, its settings under the old IDs): logging the revision lets that step's undo
-    /// answer `undo_conflict` rather than the kind's refusal (#1418, ADR-0032).
+    /// answer `undo_conflict` rather than the kind's refusal (#1418).
     pub fn upgrade_kinds(
         &mut self,
         kinds: &std::collections::BTreeMap<String, Option<u32>>,

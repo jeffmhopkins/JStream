@@ -28,10 +28,9 @@ fn param(id: &str, ty: ParamType, default: Value) -> ParamDescriptor {
 }
 
 /// The kinds the tests create: `color`, a video kind with a scalar, a reference of each
-/// sort, and an asset; `tone`, an audio kind with no parameters; `scope`, a video kind
-/// that draws a bus (as `waveform` and `spectrum` do); and the filter kinds `tint`
-/// (video, with a scene reference), `follow_pointer` (the follow camera, ADR-0120) and
-/// `gain` (audio).
+/// sort, and an asset; `tone`, an audio kind with no parameters; `scope`, a video kind that
+/// draws a bus (as `waveform` and `spectrum` do); and the filter kinds `tint` (video, with
+/// a scene reference), `follow_pointer` (the follow camera) and `gain` (audio).
 fn kinds() -> Vec<KindDescriptor> {
     vec![
         KindDescriptor {
@@ -692,8 +691,8 @@ fn outputs_are_created_retargeted_and_deleted_with_exact_inverses() {
     }
 }
 
-/// A YouTube-bound output (ADR-0058) is an RTMP target naming a broadcast: it is
-/// created, retargeted to and from a generic URL, and its broadcast ID is checked.
+/// A YouTube-bound output is an RTMP target naming a broadcast: it is created, retargeted
+/// to and from a generic URL, and its broadcast ID is checked.
 #[test]
 fn a_youtube_target_is_stored_retargeted_and_checked() {
     let youtube = |id: &str| RtmpTarget::YouTube {
@@ -843,9 +842,9 @@ fn folder_create(id: &str, path: &str) -> Edit {
     }
 }
 
-/// A folder output's folder (ADR-0262) may be empty, end in a separator or be a root,
-/// but is otherwise checked as a file's path is, and `output.set_path` keeps it a
-/// folder output, checked by the folder rules.
+/// A folder output's folder may be empty, end in a separator or be a root, but is otherwise
+/// checked as a file's path is, and `output.set_path` keeps it a folder output, checked by
+/// the folder rules.
 #[test]
 fn recording_folders_are_validated() {
     let mut graph = Graph::new();
@@ -1635,8 +1634,8 @@ mod property {
                 item_id: ItemId::new(item(rng)),
                 blend: blend(rng),
             },
-            // A tint on a source, a scene or an item (ADR-0065), whose mask may close a
-            // cycle through the scene.
+            // A tint on a source, a scene or an item, whose mask may close a cycle through
+            // the scene.
             40 => Edit::FilterAdd {
                 owner: match rng.below(3) {
                     0 => owner(source(rng)),
@@ -1730,8 +1729,7 @@ mod property {
                     Edit::HotkeySet { chord, action }
                 }
             }
-            // A gain on the master or an output's audio chain (ADR-0080), mostly in
-            // range.
+            // A gain on the master or an output's audio chain, mostly in range.
             47 => Edit::FilterAdd {
                 owner: match rng.below(3) {
                     0 => jstream_protocol::FilterOwner::Master,
@@ -2061,10 +2059,9 @@ mod property {
         }
     }
 
-    /// ADR-0025: for every scene and source, a plain delete is refused exactly when it
-    /// has blockers, and then the error lists them; the plan always applies as one batch
-    /// at the planned rev, deletes the target, and undoes exactly. Returns how many
-    /// targets had blockers.
+    /// For every scene and source, a plain delete is refused exactly when it has blockers,
+    /// and then the error lists them; the plan always applies as one batch at the planned
+    /// rev, deletes the target, and undoes exactly. Returns how many targets had blockers.
     fn check_delete_plans(graph: &Graph) -> usize {
         let state = graph.state();
         let scenes = state.scenes().iter().map(|s| {
@@ -2402,7 +2399,7 @@ fn referenced_objects_cannot_be_deleted() {
             add("a", "i1", "mic"),
         ],
     );
-    // ADR-0025: the error lists every blocker, not just the first kind found.
+    // The error lists every blocker, not just the first kind found.
     let delete_scene = Edit::SceneDelete {
         scene_id: SceneId::new("c"),
     };
@@ -2637,9 +2634,9 @@ fn a_bus_reference_must_name_a_bus() {
     );
 }
 
-/// #362: a bus a source draws can't be deleted, as a referenced scene or source can't
-/// (ADR-0025): the error lists the settings that hold it, and `delete.plan` clears them
-/// (the source then draws the program mix) before it deletes the bus with its sends.
+/// #362: a bus a source draws can't be deleted, as a referenced scene or source can't: the
+/// error lists the settings that hold it, and `delete.plan` clears them (the source then
+/// draws the program mix) before it deletes the bus with its sends.
 #[test]
 fn a_drawn_bus_is_deleted_only_with_its_references_cleared() {
     let mut graph = fixture();
@@ -2759,10 +2756,12 @@ fn a_deleted_source_comes_back_with_its_settings() {
     assert_eq!(settings.get("size"), Some(&json!(7)));
 }
 
-/// ADR-0025: every edit that can add a dependency edge runs the cycle check: `item.add`
-/// and `item.set_source` (scene to source, see `set_source_rejects_missing_objects_and_cycles`), `source.create` and `source.set_settings` (source to the scenes
-/// and sources its settings refer to). `source.duplicate` copies outgoing edges onto a
-/// source nothing depends on yet, so it can't close a cycle.
+/// Every edit that can add a dependency edge runs the cycle check: `item.add` and
+/// `item.set_source` (scene to source, see
+/// `set_source_rejects_missing_objects_and_cycles`), `source.create` and
+/// `source.set_settings` (source to the scenes and sources its settings refer to).
+/// `source.duplicate` copies outgoing edges onto a source nothing depends on yet, so it
+/// can't close a cycle.
 #[test]
 fn every_edge_adding_edit_is_cycle_checked() {
     // item.add
@@ -3142,8 +3141,7 @@ fn move_is_cycle_checked() {
     assert_eq!(ids(&g, "c"), ["c1", "ca"]);
 }
 
-/// ADR-0024 §1's grouping batch and the ungrouping batch keep every item ID, and each
-/// undoes exactly.
+/// The grouping batch and the ungrouping batch keep every item ID, and each undoes exactly.
 #[test]
 fn grouping_and_ungrouping_keep_item_ids() {
     let mut g = fixture();
@@ -3174,7 +3172,7 @@ fn grouping_and_ungrouping_keep_item_ids() {
     assert_eq!(ids(&g, "a"), ["bottom", "place", "top"]);
     assert_eq!(ids(&g, "grp"), ["x", "y"]);
     assert_eq!(role(&g, "grp"), SceneRole::Group);
-    // A group can be placed twice, like any scene (ADR-0040 §2).
+    // A group can be placed twice, like any scene.
     apply_ok(&mut g, vec![add("b", "again", "sgrp")]);
     // Ungroup: move the children back above the placement, then remove the group.
     apply_ok(
@@ -3435,8 +3433,8 @@ fn a_geometry_item_reads_its_geometry_and_a_transform_view() {
     assert_eq!(view.rotation_deg, boxed().rotation_deg);
 }
 
-/// From protocol 0.34 any drawable 3D is accepted (ADR-0050 decision 8), read back as stored, and
-/// undone to the placement before it. Before, each field was `invalid_argument`.
+/// From protocol 0.34 any drawable 3D is accepted, read back as stored, and undone to the
+/// placement before it. Before, each field was `invalid_argument`.
 #[test]
 fn a_3d_geometry_is_accepted_and_read_back() {
     let mut graph = fixture();
@@ -3571,8 +3569,8 @@ fn the_base_frame_rate_defaults_to_30_and_60_is_an_option() {
     assert!(!saved.contains("base_fps"), "{saved}");
 }
 
-/// ADR-0126 §2: a new collection blends browser-style, `linear` is one edit away and
-/// undoes back, and the file names the space only when it is `linear`.
+/// A new collection blends browser-style, `linear` is one edit away and undoes back, and
+/// the file names the space only when it is `linear`.
 #[test]
 fn the_blending_space_defaults_to_srgb_and_linear_is_an_option() {
     use jstream_protocol::Blending;
@@ -3674,7 +3672,7 @@ fn reported_original(graph: &Graph, id: &str) -> Option<String> {
         .map(|o| o.to_string())
 }
 
-/// ADR-0023 §4: `item.set_source` changes only which source an item places.
+/// `item.set_source` changes only which source an item places.
 #[test]
 fn set_source_keeps_the_item_and_its_placement() {
     let mut g = fixture();
@@ -3774,8 +3772,8 @@ fn set_source_rejects_missing_objects_and_cycles() {
     );
 }
 
-/// ADR-0023 §4: `source.duplicate` records the original, the link is reported only while
-/// the original exists, and every inverse keeps it.
+/// `source.duplicate` records the original, the link is reported only while the original
+/// exists, and every inverse keeps it.
 #[test]
 fn duplicated_from_is_a_plain_link() {
     let mut g = fixture();
@@ -3856,8 +3854,7 @@ fn duplicated_from_is_a_plain_link() {
     apply_ok(&mut g, vec![add("a", "ix", "x"), linked("sa2", "sa")]);
 }
 
-/// ADR-0023 §4: converting between reference and clone is one batch each way, and keeps
-/// the item.
+/// Converting between reference and clone is one batch each way, and keeps the item.
 #[test]
 fn reference_and_clone_convert_in_one_batch_each() {
     let mut g = fixture();
@@ -4119,7 +4116,7 @@ fn item_info(graph: &Graph, item: &str) -> jstream_protocol::ItemInfo {
 }
 
 /// Opacity is checked to [0, 1], reported, and undone to the previous value; every blend
-/// mode is taken, since the compositor draws them all (ADR-0082), and undone to the last.
+/// mode is taken, since the compositor draws them all, and undone to the last.
 #[test]
 fn opacity_and_blend_are_checked_reported_and_undone() {
     let mut g = fixture();
@@ -4151,7 +4148,7 @@ fn opacity_and_blend_are_checked_reported_and_undone() {
         assert_eq!(field, "edits.0.opacity", "{bad}");
         assert!(reason.contains("0 to 4"), "{reason}");
     }
-    // The same addressing as every placement edit (ADR-0024 §2).
+    // The same addressing as every placement edit.
     let elsewhere = Edit::ItemSetOpacity {
         item_id: ItemId::new("i"),
         scene_id: Some(SceneId::new("b")),
@@ -4218,8 +4215,8 @@ fn item_add_takes_opacity_and_blend_and_remove_restores_them() {
     assert_eq!(g.state(), &before);
 }
 
-/// `item.set_locked` (ADR-0096) locks the item, its inverse unlocks it, and removing a
-/// locked item is undone locked.
+/// `item.set_locked` locks the item, its inverse unlocks it, and removing a locked item is
+/// undone locked.
 #[test]
 fn a_lock_is_undone_and_survives_a_removal() {
     let mut g = fixture();
@@ -4261,8 +4258,8 @@ fn a_lock_is_undone_and_survives_a_removal() {
     assert_eq!(g.state(), &before);
 }
 
-/// `item.set_effects_space` (ADR-0106) sets where the item's effects run, its inverse
-/// puts the old space back, and removing a canvas-space item is undone in canvas space.
+/// `item.set_effects_space` sets where the item's effects run, its inverse puts the old
+/// space back, and removing a canvas-space item is undone in canvas space.
 #[test]
 fn an_effects_space_is_undone_and_survives_a_removal() {
     let mut g = fixture();
@@ -4318,9 +4315,8 @@ fn db(value: f32) -> Finite32 {
     Finite32::new(value).expect("finite")
 }
 
-/// ADR-0028's defaults: an audio input follows `always` and sends to the master at
-/// 0 dB, a nested scene follows `when_shown` and sends nowhere, and a kind without
-/// audio has no audio settings.
+/// An audio input follows `always` and sends to the master at 0 dB, a nested scene follows
+/// `when_shown` and sends nowhere, and a kind without audio has no audio settings.
 #[test]
 fn new_sources_get_their_kinds_audio_defaults() {
     let mut graph = fixture();
@@ -4698,8 +4694,8 @@ fn a_filter_kind_cannot_be_created_as_a_source() {
 }
 
 mod hotkeys {
-    //! Hotkey bindings (ADR-0024 §5) and the delete rule of ADR-0040 §3: deleting what a
-    //! binding names removes the binding in the same edit, and undo restores both.
+    //! Hotkey bindings and their delete rule: deleting what a binding names removes the
+    //! binding in the same edit, and undo restores both.
 
     use super::{apply_err, apply_ok, fixture, output_create, plan};
     use crate::Graph;
@@ -4789,7 +4785,7 @@ mod hotkeys {
     }
 
     /// A wheel chord binds an action that takes a step, `scene.zoom_camera`, and
-    /// nothing else (ADR-0112 §3).
+    /// nothing else.
     #[test]
     fn a_wheel_chord_binds_only_an_action_that_takes_steps() {
         let mut graph = fixture();
@@ -4813,15 +4809,15 @@ mod hotkeys {
             ProtocolError::invalid_argument(
                 "edits.0.action.type",
                 "a wheel chord runs once per notch, so it can only be bound to an action \
-                 that takes one step, such as `scene.zoom_camera` (ADR-0112)",
+                 that takes one step, such as `scene.zoom_camera`",
             )
         );
         // A key binds a step action too.
         apply_ok(&mut graph, vec![set("Equal", zoom(1))]);
     }
 
-    /// Rebinding is a clear then a set, in one batch; a set alone adds an action
-    /// (ADR-0208), and an equal one is refused.
+    /// Rebinding is a clear then a set, in one batch; a set alone adds an action, and an
+    /// equal one is refused.
     #[test]
     fn a_bound_chord_is_rebound_by_a_clear_and_a_set() {
         let mut graph = bound();
@@ -4845,9 +4841,8 @@ mod hotkeys {
         assert_eq!(graph.state().hotkey(&Chord::new("F1")), [switch("b")]);
     }
 
-    /// ADR-0208: a chord runs several actions in the order they were bound; clearing one
-    /// keeps the others, and every inverse puts the chord back exactly, order and labels
-    /// included.
+    /// A chord runs several actions in the order they were bound; clearing one keeps the
+    /// others, and every inverse puts the chord back exactly, order and labels included.
     #[test]
     fn a_chord_runs_several_actions_in_order() {
         let mut graph = bound();
@@ -5000,9 +4995,9 @@ mod hotkeys {
         assert_eq!(chords(&applied), ["Ctrl+Digit1", "F1", "F2"]);
     }
 
-    /// ADR-0040 §3, with ADR-0208: if another client bound a restored chord since, the
-    /// inverse adds the restored action beside that binding rather than overwriting it,
-    /// and undo history sees the two batches touch the same binding.
+    /// If another client bound a restored chord since, the inverse adds the restored action
+    /// beside that binding rather than overwriting it, and undo history sees the two
+    /// batches touch the same binding.
     #[test]
     fn undoing_a_delete_keeps_a_binding_made_since() {
         let mut graph = bound();
@@ -5218,9 +5213,9 @@ mod hotkeys {
         Edit::BindingSet { trigger, action }
     }
 
-    /// Controller bindings (ADR-0122) follow the hotkeys' rules: one equal action per trigger,
-    /// set and clear are inverses, and a delete takes the bindings naming its target with
-    /// it, both kinds in the same edit, and undo restores them after the target.
+    /// Controller bindings follow the hotkeys' rules: one equal action per trigger, set and
+    /// clear are inverses, and a delete takes the bindings naming its target with it, both
+    /// kinds in the same edit, and undo restores them after the target.
     #[test]
     fn controller_bindings_follow_the_hotkeys_rules() {
         let mut graph = bound();
@@ -5289,9 +5284,9 @@ mod hotkeys {
     }
 }
 
-/// A stinger preset's scene holds the scene like any other reference (ADR-0025, ADR-0037
-/// §1): `scene.delete` is refused with the preset as its blocker, and the delete plan
-/// sets the preset's `scene` back to `null` before deleting the scene.
+/// A stinger preset's scene holds the scene like any other reference: `scene.delete` is
+/// refused with the preset as its blocker, and the delete plan sets the preset's `scene`
+/// back to `null` before deleting the scene.
 #[test]
 fn a_stinger_preset_blocks_deleting_its_scene_and_the_plan_clears_it() {
     use jstream_protocol::{Easing, TransitionPresetId};

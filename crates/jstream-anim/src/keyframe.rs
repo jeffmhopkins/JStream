@@ -1,11 +1,11 @@
-//! A variant's override set, its edits and their inverses (ADR-0049 §1 and §2).
+//! A variant's override set, its edits and their inverses.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// One of the fields a keyframe can override (ADR-0024 §2, ADR-0088). Each is overridden
-/// whole: an overridden geometry replaces all of the parent's, angles included, and an
-/// overridden effects list all of the parent's effects.
+/// One of the fields a keyframe can override. Each is overridden whole: an overridden
+/// geometry replaces all of the parent's, angles included, and an overridden effects list
+/// all of the parent's effects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     /// The item's placement on the canvas.
@@ -16,12 +16,12 @@ pub enum Field {
     Visible,
     /// Straight-alpha multiplier in `0..=1`.
     Opacity,
-    /// The item's effects, a whole list (ADR-0088).
+    /// The item's effects, a whole list.
     Effects,
-    /// The item's motion modifiers, a whole list (ADR-0099).
+    /// The item's motion modifiers, a whole list.
     Motion,
     /// The item's timing in transitions into the keyframe: its delay, easing and
-    /// duration there (ADR-0129). Nothing animates it.
+    /// duration there. Nothing animates it.
     Timing,
 }
 
@@ -81,10 +81,9 @@ pub enum Value<G, C, E = (), M = (), T = ()> {
     Opacity(f32),
     /// A whole effects list, checked by the graph before writing.
     Effects(E),
-    /// A whole list of motion modifiers (ADR-0099), checked by the graph before writing.
+    /// A whole list of motion modifiers, checked by the graph before writing.
     Motion(M),
-    /// A timing in transitions into the keyframe (ADR-0129), checked by the graph before
-    /// writing.
+    /// A timing in transitions into the keyframe, checked by the graph before writing.
     Timing(T),
 }
 
@@ -154,9 +153,9 @@ pub struct Override<G, C, E = (), M = (), T = ()> {
     /// The overridden effects, if any: the whole list, which replaces the parent's.
     pub effects: Option<E>,
     /// The overridden motion modifiers, if any: the whole list, which replaces the
-    /// parent's (ADR-0099 decision 3).
+    /// parent's.
     pub motion: Option<M>,
-    /// The overridden timing in transitions into the keyframe, if any (ADR-0129).
+    /// The overridden timing in transitions into the keyframe, if any.
     pub timing: Option<T>,
 }
 
@@ -204,10 +203,9 @@ impl<G: Clone, C: Clone, E: Clone, M: Clone, T: Clone> Override<G, C, E, M, T> {
         Field::ALL.into_iter().filter_map(|f| self.get(f))
     }
 
-    /// The item's effective values over `parent`: each overridden field takes the
-    /// override, and every other field takes the parent's value as given, so it follows
-    /// the parent live (ADR-0049 §1). The effects are not in [`Props`]: read
-    /// [`Override::effects`].
+    /// The item's effective values over `parent`: each overridden field takes the override,
+    /// and every other field takes the parent's value as given, so it follows the parent
+    /// live. The effects are not in [`Props`]: read [`Override::effects`].
     pub fn apply(&self, parent: &Props<G, C>) -> Props<G, C> {
         Props {
             geometry: self
@@ -247,7 +245,7 @@ impl<G: Clone, C: Clone, E: Clone, M: Clone, T: Clone> Override<G, C, E, M, T> {
     }
 }
 
-/// The edit that undoes a write or a clear (ADR-0049 §2), for the same item.
+/// The edit that undoes a write or a clear, for the same item.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Inverse<G, C, E = (), M = (), T = ()> {
     /// Write this value back: the field held it before.
@@ -311,8 +309,8 @@ impl<K: Ord + Clone, G: Clone, C: Clone, E: Clone, M: Clone, T: Clone> Keyframe<
         self.overrides.iter()
     }
 
-    /// `item`'s effective values in this keyframe over the parent's current values
-    /// (ADR-0049 §1). An item with no overrides looks exactly as in the parent.
+    /// `item`'s effective values in this keyframe over the parent's current values. An item
+    /// with no overrides looks exactly as in the parent.
     pub fn effective(&self, item: &K, parent: &Props<G, C>) -> Props<G, C> {
         match self.overrides.get(item) {
             Some(o) => o.apply(parent),
@@ -346,10 +344,9 @@ impl<K: Ord + Clone, G: Clone, C: Clone, E: Clone, M: Clone, T: Clone> Keyframe<
         self.overrides.get_mut(item)?.effects.as_mut()
     }
 
-    /// Clears one field of `item`'s override (`item.clear_override`). Returns the
-    /// write that undoes it, or `None` when the field was absent: that clear changes
-    /// nothing and has no inverse (ADR-0049 §2). An item left with no field loses its
-    /// entry.
+    /// Clears one field of `item`'s override (`item.clear_override`). Returns the write
+    /// that undoes it, or `None` when the field was absent: that clear changes nothing and
+    /// has no inverse. An item left with no field loses its entry.
     pub fn clear(&mut self, item: &K, field: Field) -> Option<Inverse<G, C, E, M, T>> {
         let entry = self.overrides.get_mut(item)?;
         let old = entry.take(field)?;
@@ -375,10 +372,10 @@ impl<K: Ord + Clone, G: Clone, C: Clone, E: Clone, M: Clone, T: Clone> Keyframe<
             .collect()
     }
 
-    /// Drops the overrides of every item `keep` refuses, as an edit that takes items out
-    /// of the variant's tree does (ADR-0040 §1, ADR-0024 §2 on `item.remove`). Returns
-    /// each dropped item's whole override, in ID order, for the edit's result and for
-    /// [`Keyframe::restore`] in its inverse.
+    /// Drops the overrides of every item `keep` refuses, as an edit that takes items out of
+    /// the variant's tree does, such as `item.remove`. Returns each dropped item's whole
+    /// override, in ID order, for the edit's result and for [`Keyframe::restore`] in its
+    /// inverse.
     pub fn drop_unless(
         &mut self,
         mut keep: impl FnMut(&K) -> bool,

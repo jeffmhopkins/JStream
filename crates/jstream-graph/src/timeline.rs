@@ -1,12 +1,12 @@
-//! Timelines ([ADR-0115](../../../docs/adr/0115-timelines-on-the-wire.md)): the
-//! `timeline.set` and `timeline.delete` edits, and the timelines a scene holds.
+//! Timelines: the `timeline.set` and `timeline.delete` edits, and the timelines a scene
+//! holds.
 //!
 //! A timeline belongs to one scene, but its ID is unique across the collection, so an
-//! action names it alone. The objects its cues name are not checked: a cue naming a
-//! deleted item stays, inert, as a follow camera's item does (ADR-0113), so deleting an
-//! object never edits a timeline, and an undo or a load can restore timelines in any order.
-//! The timing rules are `jstream-anim`'s, which the engine plays them by, and the
-//! protocol's [`TimelineInfo::problem`] holds them for clients too.
+//! action names it alone. The objects its cues name are not checked: a cue naming a deleted
+//! item stays, inert, as a follow camera's item does, so deleting an object never edits a
+//! timeline, and an undo or a load can restore timelines in any order. The timing rules are
+//! `jstream-anim`'s, which the engine plays them by, and the protocol's
+//! [`TimelineInfo::problem`] holds them for clients too.
 
 use crate::apply::{already_exists, invalid, not_found};
 use crate::model::{Scene, State};
@@ -40,11 +40,10 @@ fn set(
     if let Some((field, reason)) = timeline.problem() {
         return Err(invalid(at, &format!("timeline.{field}"), reason));
     }
-    // Its labels exist and are each listed once, and it keeps them ordered by ID
-    // (ADR-0133).
+    // Its labels exist and are each listed once, and it keeps them ordered by ID.
     let labels =
         crate::organise::checked_labels_in(state, &timeline.labels, at, "timeline.labels")?;
-    // Its folder is one of its scene's family's (ADR-0222).
+    // Its folder is one of its scene's family's.
     crate::organise::check_timeline_folder(state, scene_id, timeline.folder.as_ref(), at)?;
     let timeline = &TimelineInfo {
         labels: labels.into_iter().collect(),

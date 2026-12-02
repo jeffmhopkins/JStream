@@ -1,9 +1,9 @@
-//! Shows (alpha.13 show timeline): a running order of scenes in show time, with pausing
-//! bookmarks that wait for Continue, loops, overlays, keyframe markers, sequence clips
-//! and one-off events. This module is the pure schedule: what a show puts up at any point
-//! of show time ([`spanning`]) and the state machine that walks it ([`Runner`]). The
-//! engine instantiates it with its protocol types through [`ShowKeys`] and runs the
-//! [`Effect`]s it returns, as it runs a timeline's cues.
+//! Shows: a running order of scenes in show time, with pausing bookmarks that wait for
+//! Continue, loops, overlays, keyframe markers, sequence clips and one-off events. This
+//! module is the pure schedule: what a show puts up at any point of show time
+//! ([`spanning`]) and the state machine that walks it ([`Runner`]). The engine instantiates
+//! it with its protocol types through [`ShowKeys`] and runs the [`Effect`]s it returns, as
+//! it runs a timeline's cues.
 //!
 //! # Show time
 //!
@@ -63,12 +63,12 @@
 //! # Audio clips
 //!
 //! An audio clip brings its source up for its span ([`Effect::AudioOn`]), and its fader
-//! follows [`AudioClip::gain_db_at`]: up to its level over its fade in, down over its
-//! fade out. The engine works the level out from the play head as it ticks; the runner
-//! only says when a clip comes up and goes. One that ends while playing goes with no
-//! fade, as its own fade out has brought it down; one a jump, a wrap or a stop cuts off
-//! goes over a short fade (300 ms, ADR-0210 decision 6). One that stays up through a jump
-//! or a wrap is brought up again at its new place, so its media seeks there.
+//! follows [`AudioClip::gain_db_at`]: up to its level over its fade in, down over its fade
+//! out. The engine works the level out from the play head as it ticks; the runner only says
+//! when a clip comes up and goes. One that ends while playing goes with no fade, as its own
+//! fade out has brought it down; one a jump, a wrap or a stop cuts off goes over a short
+//! fade (300 ms). One that stays up through a jump or a wrap is brought up again at its new
+//! place, so its media seeks there.
 //!
 //! **Jump equals play:** after landing at `t`, what the show owns (program clip and its
 //! media position, keyframe, overlays, audio clips and their positions, sequences and

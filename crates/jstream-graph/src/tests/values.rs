@@ -1,6 +1,5 @@
-//! Value bindings (ADR-0178): `binding.set_value` and `binding.clear_value`, their
-//! checks and inverses, the setter edit a binding gives its target, and the collection
-//! file.
+//! Value bindings: `binding.set_value` and `binding.clear_value`, their checks and
+//! inverses, the setter edit a binding gives its target, and the collection file.
 
 use super::{apply_err, apply_ok, fixture, invalid_reason, tone};
 use crate::{ValueRange, value_edit};
@@ -265,8 +264,8 @@ fn the_setter_keeps_the_value_within_the_range() {
     assert_eq!(gain_db.map(Finite32::get), Some(-6.0));
 }
 
-/// ADR-0207: a mute and a placement's visibility are switches a binding drives, on at one
-/// half, and the setter refuses what has no mute.
+/// A mute and a placement's visibility are switches a binding drives, on at one half, and
+/// the setter refuses what has no mute.
 #[test]
 fn mutes_and_visibility_are_switch_targets() {
     use jstream_protocol::{ItemId, SceneId};
@@ -418,9 +417,9 @@ fn a_filters_on_off_is_a_switch_target() {
     ));
 }
 
-/// ADR-0209: a PTZ axis takes whole head counts over its protocol range, names a
-/// camera the collection can't look up (it belongs to the machine), and gives no setter
-/// edit, since the engine aims the head instead.
+/// A PTZ axis takes whole head counts over its protocol range, names a camera the
+/// collection can't look up (it belongs to the machine), and gives no setter edit, since
+/// the engine aims the head instead.
 #[test]
 fn a_ptz_axis_is_bound_without_a_lookup_and_gives_no_edit() {
     use jstream_protocol::PtzAxis;

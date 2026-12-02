@@ -1,19 +1,18 @@
-//! Value bindings (ADR-0122 decision 1, ADR-0178): the `binding.set_value` and
-//! `binding.clear_value` edits, what number a binding's target takes
-//! ([`ValueRange`]), and the setter edit that gives it a value ([`value_edit`]).
+//! Value bindings: the `binding.set_value` and `binding.clear_value` edits, what number a
+//! binding's target takes ([`ValueRange`]), and the setter edit that gives it a value
+//! ([`value_edit`]).
 //!
-//! A value binding names a source setting, a filter setting on any chain, a fader, a
-//! send, since 0.187 a switch: a source's or bus's mute, or whether a placement shows
-//! its item (ADR-0207), and since 0.199 whether a filter runs, which take a `bool`, or
-//! (ADR-0209) one axis of a PTZ camera's position, which the engine turns into aims
-//! rather than edits ([`value_edit`] gives none). `binding.set_value` checks the target exists and takes a number: a setting its
-//! kind marks `live` of type `int`, `float` or `bool`, an audio source's fader (not a
+//! A value binding names a source setting, a filter setting on any chain, a fader, a send,
+//! since 0.187 a switch: a source's or bus's mute, or whether a placement shows its item,
+//! and since 0.199 whether a filter runs, which take a `bool`, or one axis of a PTZ
+//! camera's position, which the engine turns into aims rather than edits ([`value_edit`]
+//! gives none). `binding.set_value` checks the target exists and takes a number: a setting
+//! its kind marks `live` of type `int`, `float` or `bool`, an audio source's fader (not a
 //! `scene` source's), a bus's, or a send that exists. Unlike an action binding, a value
 //! binding is not removed with the object it names: it is left driving nothing, as a
 //! timeline's cue is, and drives it again if an object with that ID returns. The engine
 //! gives the target its value as a live value ([`value_edit`] through
-//! [`Graph::with_values`](crate::Graph::with_values)), never as an edit of the
-//! collection.
+//! [`Graph::with_values`](crate::Graph::with_values)), never as an edit of the collection.
 
 use crate::Graph;
 use crate::apply::{Kinds, invalid, not_found};
@@ -132,7 +131,7 @@ pub fn value_edit(target: &ValueTarget, range: ValueRange, value: f64) -> Option
 }
 
 impl Graph {
-    /// Every value binding (ADR-0178), ordered by ID.
+    /// Every value binding, ordered by ID.
     pub fn value_bindings(&self) -> impl ExactSizeIterator<Item = &ValueBinding> {
         self.state.value_bindings.values()
     }
@@ -146,7 +145,7 @@ impl Graph {
     /// The number `target` holds in the collection, as stored: a setting's own value or
     /// its kind's default, a fader's or a send's gain in dB, a switch as 0 or 1. `None`
     /// while what it names is missing or holds no number. An `add` binding
-    /// ([ADR-0203](../../../docs/adr/0203-mappings-add-or-replace.md)) adds to it.
+    /// adds to it.
     pub fn stored_value(&self, target: &ValueTarget) -> Option<f64> {
         let number = |v: &Value| match v {
             Value::Bool(on) => Some(if *on { 1.0 } else { 0.0 }),
@@ -227,8 +226,8 @@ fn set(
         ));
     }
     let range = range(state, kinds, &binding.target, at)?;
-    // A PTZ axis (ADR-0209) is no setting of the collection: the engine aims the head, so
-    // there is no setter to probe. Its camera belongs to the machine and isn't looked up.
+    // A PTZ axis is no setting of the collection: the engine aims the head, so there is no
+    // setter to probe. Its camera belongs to the machine and isn't looked up.
     if matches!(binding.target, ValueTarget::PtzAxis { .. }) {
         let old = state.value_bindings.insert(id.clone(), binding.clone());
         return Ok(vec![match old {
@@ -359,8 +358,8 @@ fn range(
                 .ok_or_else(|| not_found(EntityKind::Bus, bus_id.as_str()))?;
             return Ok(fader);
         }
-        // Switches (ADR-0207): the setter checks the rest (a source without audio, a
-        // `scene` source's mute, a placement its scene can't change).
+        // Switches: the setter checks the rest (a source without audio, a `scene` source's
+        // mute, a placement its scene can't change).
         ValueTarget::SourceMute { source_id } => {
             state
                 .source(source_id)
@@ -391,8 +390,7 @@ fn range(
                 .ok_or_else(|| not_found(EntityKind::Filter, filter_id.as_str()))?;
             return Ok(ValueRange::Switch);
         }
-        // The head's own counts (ADR-0146 §5, ADR-0209): whole numbers over the range
-        // the protocol carries.
+        // The head's own counts: whole numbers over the range the protocol carries.
         ValueTarget::PtzAxis { axis, .. } => {
             let (min, max) = axis.range();
             return Ok(ValueRange::Number {

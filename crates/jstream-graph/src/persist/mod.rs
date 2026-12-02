@@ -11,7 +11,15 @@
 //! no undo history, and no secret. Stream keys are in the OS credential store and output
 //! URLs never carry one (R-SEC-001).
 //!
-//! Docs: docs/ARCHITECTURE.md#persistence, docs/RULES.md#R-API-003, crates/jstream-graph/README.md#purpose
+//! A source or filter whose kind the graph doesn't describe (an effect pack that isn't
+//! installed, a CLAP plugin the engine hasn't scanned yet, a kind of a newer build) loads
+//! as saved: its settings unchecked but for their references, and its `kind_version` kept
+//! for the next save, so a build without the kind destroys nothing.
+//! [`Graph::upgrade_kinds`] brings it up to date once the kind is described.
+//!
+//! Errors never quote a value beyond IDs, so they are safe to log. `serde_json`'s own
+//! messages quote the offending value, so a parse error keeps only a missing field's name,
+//! a fixed reason, and the line and column of a syntax error.
 
 use crate::model::MASTER_NAME;
 use crate::{Graph, Placement, audio};
@@ -69,8 +77,8 @@ const MIGRATIONS: [Migration; SCHEMA_VERSION as usize - 1] = [
     v26_to_v27,
 ];
 
-/// Version 27 adds a scene's own size (`scenes[].size`, ADR-0306). A version 26 scene
-/// has none, so it upgrades unchanged, and the field there is refused.
+/// Version 27 adds a scene's own size (`scenes[].size`). A version 26 scene has none, so it
+/// upgrades unchanged, and the field there is refused.
 fn v26_to_v27(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     if scenes
@@ -84,8 +92,8 @@ fn v26_to_v27(value: &mut Value) -> Result<(), String> {
 }
 
 /// Version 26 adds the pixels a scene is drawn with where it is nested
-/// (`scenes[].resolution`, ADR-0298). A version 25 scene has none, so it upgrades
-/// unchanged, and the field there is refused.
+/// (`scenes[].resolution`). A version 25 scene has none, so it upgrades unchanged, and the
+/// field there is refused.
 fn v25_to_v26(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     if scenes
@@ -98,15 +106,14 @@ fn v25_to_v26(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 25 holds the default audio as sources (ADR-0276). A version 24 collection
-/// with no audio-only source (none of [`AUDIO_ONLY_KINDS`](crate::AUDIO_ONLY_KINDS))
-/// had the system's default input and what its default output plays recorded with no
-/// source, so it gains the default audio sources ([`DEFAULT_AUDIO`](crate::DEFAULT_AUDIO)),
-/// each following its default device, sent to the master at 0 dB: it sounds as it did,
-/// and the Mixer now shows and controls them. Their settings are left out, so they load
-/// with their kind's defaults: an empty `device`, the default one. An ID already taken
-/// is skipped. A file
-/// with an audio-only source upgrades unchanged.
+/// Version 25 holds the default audio as sources. A version 24 collection with no
+/// audio-only source (none of [`AUDIO_ONLY_KINDS`](crate::AUDIO_ONLY_KINDS)) had the
+/// system's default input and what its default output plays recorded with no source, so it
+/// gains the default audio sources ([`DEFAULT_AUDIO`](crate::DEFAULT_AUDIO)), each
+/// following its default device, sent to the master at 0 dB: it sounds as it did, and the
+/// Mixer now shows and controls them. Their settings are left out, so they load with their
+/// kind's defaults: an empty `device`, the default one. An ID already taken is skipped. A
+/// file with an audio-only source upgrades unchanged.
 fn v24_to_v25(value: &mut Value) -> Result<(), String> {
     let Some(file) = value.as_object_mut() else {
         return Ok(());
@@ -161,12 +168,12 @@ fn v24_to_v25(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 24 records into folders (ADR-0262): a recording output's `folder`. A version
-/// 23 recording output names one file, which can be recorded to only once, so each
-/// becomes a folder output into the file's folder, and a file with no recording output
-/// gains the default one ([`DEFAULT_RECORDING`](crate::DEFAULT_RECORDING), into the
-/// engine's own recordings folder), as a new collection has. A version 23 output that
-/// already has `folder` is refused, as version 23 refused it.
+/// Version 24 records into folders: a recording output's `folder`. A version 23 recording
+/// output names one file, which can be recorded to only once, so each becomes a folder
+/// output into the file's folder, and a file with no recording output gains the default one
+/// ([`DEFAULT_RECORDING`](crate::DEFAULT_RECORDING), into the engine's own recordings
+/// folder), as a new collection has. A version 23 output that already has `folder` is
+/// refused, as version 23 refused it.
 fn v23_to_v24(value: &mut Value) -> Result<(), String> {
     let Some(outputs) = value.as_object_mut().map(|file| {
         file.entry("outputs")
@@ -227,9 +234,9 @@ fn parent_folder(path: &str) -> String {
     }
 }
 
-/// Version 23 adds a scene's own folders (ADR-0222): a folder's `scene`, a keyframe
-/// scene's `folder` and a timeline's `folder`. A version 22 file has none of them, so it
-/// upgrades unchanged; any of them there is refused, as version 22 refused it.
+/// Version 23 adds a scene's own folders: a folder's `scene`, a keyframe scene's `folder`
+/// and a timeline's `folder`. A version 22 file has none of them, so it upgrades unchanged;
+/// any of them there is refused, as version 22 refused it.
 fn v22_to_v23(value: &mut Value) -> Result<(), String> {
     let folders = value.get("folders").and_then(Value::as_array);
     if folders
@@ -257,9 +264,9 @@ fn v22_to_v23(value: &mut Value) -> Result<(), String> {
 }
 
 /// Version 2 adds scene filters (`scenes[].filters`) and item effects (a non-empty
-/// `items[].effects`, ADR-0065). A version 1 file has no scene filters, and its items'
-/// `effects` could only be empty, so it upgrades unchanged; a non-empty list there is
-/// refused, as version 1 refused it.
+/// `items[].effects`). A version 1 file has no scene filters, and its items' `effects`
+/// could only be empty, so it upgrades unchanged; a non-empty list there is refused, as
+/// version 1 refused it.
 fn v1_to_v2(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     for scene in scenes.into_iter().flatten() {
@@ -280,9 +287,9 @@ fn v1_to_v2(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 3 adds a keyframe scene's overridden effects (`scenes[].overrides[].effects`,
-/// ADR-0088). A version 2 file has none, so it upgrades unchanged; one there is
-/// refused, as version 2 refused it.
+/// Version 3 adds a keyframe scene's overridden effects (`scenes[].overrides[].effects`). A
+/// version 2 file has none, so it upgrades unchanged; one there is refused, as version 2
+/// refused it.
 fn v2_to_v3(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     for scene in scenes.into_iter().flatten() {
@@ -298,9 +305,9 @@ fn v2_to_v3(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 4 adds motion modifiers (ADR-0099): an item's own (`items[].motion`) and a
-/// keyframe scene's override of them (`scenes[].overrides[].motion`). A version 3 file
-/// has neither, so it upgrades unchanged; one there is refused, as version 3 refused it.
+/// Version 4 adds motion modifiers: an item's own (`items[].motion`) and a keyframe scene's
+/// override of them (`scenes[].overrides[].motion`). A version 3 file has neither, so it
+/// upgrades unchanged; one there is refused, as version 3 refused it.
 fn v3_to_v4(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     for scene in scenes.into_iter().flatten() {
@@ -324,9 +331,9 @@ fn v3_to_v4(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 5 adds a scene's camera motion and follow camera (`scenes[].camera_motion`
-/// and `scenes[].camera_follow`, ADR-0113). A version 4 file has neither, so it upgrades
-/// unchanged; one there is refused, as version 4 refused it.
+/// Version 5 adds a scene's camera motion and follow camera (`scenes[].camera_motion` and
+/// `scenes[].camera_follow`). A version 4 file has neither, so it upgrades unchanged; one
+/// there is refused, as version 4 refused it.
 fn v4_to_v5(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     for scene in scenes.into_iter().flatten() {
@@ -337,8 +344,8 @@ fn v4_to_v5(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 6 adds a scene's timelines (`scenes[].timelines`, ADR-0115). A version 5 file
-/// has none, so it upgrades unchanged; one there is refused, as version 5 refused it.
+/// Version 6 adds a scene's timelines (`scenes[].timelines`). A version 5 file has none, so
+/// it upgrades unchanged; one there is refused, as version 5 refused it.
 fn v5_to_v6(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     for scene in scenes.into_iter().flatten() {
@@ -349,10 +356,10 @@ fn v5_to_v6(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 7 moves a scene's follow camera onto its item (ADR-0120): a scene's
-/// `camera_follow` becomes a `follow_pointer` effect, last in the followed item's
-/// `effects`, with the follow's numbers as its settings. A follow whose item has left the
-/// scene was inert and is dropped, as is one whose item's effects are already full.
+/// Version 7 moves a scene's follow camera onto its item: a scene's `camera_follow` becomes
+/// a `follow_pointer` effect, last in the followed item's `effects`, with the follow's
+/// numbers as its settings. A follow whose item has left the scene was inert and is
+/// dropped, as is one whose item's effects are already full.
 fn v6_to_v7(value: &mut Value) -> Result<(), String> {
     let Some(scenes) = value.get_mut("scenes").and_then(Value::as_array_mut) else {
         return Ok(());
@@ -413,12 +420,11 @@ fn v6_to_v7(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 8 gives each kind of data a `browser` page may read its own checkbox
-/// (ADR-0124): `page_api_shared_values` for the names in `page_api_values`, and
-/// `page_api_audio` for the bus in `page_api_bus`. Loading rebuilds each source with its
-/// kind's defaults, which would turn both off, so a version 7 source whose names or bus
-/// are set gets its checkbox on: nothing a user granted is taken away, and nothing new
-/// is granted.
+/// Version 8 gives each kind of data a `browser` page may read its own checkbox:
+/// `page_api_shared_values` for the names in `page_api_values`, and `page_api_audio` for
+/// the bus in `page_api_bus`. Loading rebuilds each source with its kind's defaults, which
+/// would turn both off, so a version 7 source whose names or bus are set gets its checkbox
+/// on: nothing a user granted is taken away, and nothing new is granted.
 fn v7_to_v8(value: &mut Value) -> Result<(), String> {
     let sources = value.get_mut("sources").and_then(Value::as_array_mut);
     for source in sources.into_iter().flatten() {
@@ -447,8 +453,8 @@ fn v7_to_v8(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 9 adds controller bindings (`bindings`, ADR-0122). A version 8 file has none,
-/// so it upgrades unchanged; one there is refused, as version 8 refused it.
+/// Version 9 adds controller bindings (`bindings`). A version 8 file has none, so it
+/// upgrades unchanged; one there is refused, as version 8 refused it.
 fn v8_to_v9(value: &mut Value) -> Result<(), String> {
     if value.get("bindings").is_some() {
         return Err("a version 8 file has no `bindings`".into());
@@ -457,8 +463,8 @@ fn v8_to_v9(value: &mut Value) -> Result<(), String> {
 }
 
 /// Version 10 adds a keyframe scene's timing for an item in transitions into it
-/// (`scenes[].overrides[].timing`, ADR-0129). A version 9 file has none, so it upgrades
-/// unchanged; one there is refused, as version 9 refused it.
+/// (`scenes[].overrides[].timing`). A version 9 file has none, so it upgrades unchanged;
+/// one there is refused, as version 9 refused it.
 fn v9_to_v10(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     for scene in scenes.into_iter().flatten() {
@@ -474,10 +480,10 @@ fn v9_to_v10(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 11 adds the labels a hotkey binding and a timeline carry (`hotkeys[].labels`
-/// and `scenes[].timelines[].labels`, ADR-0133). A version 10 file has none, so it
-/// upgrades unchanged. A binding's labels there are refused, as version 10 refused them;
-/// a timeline's are dropped, as version 10 ignored them, so nothing loads that didn't.
+/// Version 11 adds the labels a hotkey binding and a timeline carry (`hotkeys[].labels` and
+/// `scenes[].timelines[].labels`). A version 10 file has none, so it upgrades unchanged. A
+/// binding's labels there are refused, as version 10 refused them; a timeline's are
+/// dropped, as version 10 ignored them, so nothing loads that didn't.
 fn v10_to_v11(value: &mut Value) -> Result<(), String> {
     let hotkeys = value.get("hotkeys").and_then(Value::as_array);
     if hotkeys
@@ -499,17 +505,17 @@ fn v10_to_v11(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The blend modes ADR-0105 added and ADR-0126 folded into the project's space, and the
-/// mode each one now is.
+/// The blend modes a file before schema version 12 may hold, which the blending space
+/// replaced, and the mode each one now is.
 const SRGB_MODES: [(&str, &str); 2] = [("normal_srgb", "normal"), ("additive_srgb", "additive")];
 
-/// Version 12 adds the project's blending space (`blending`, ADR-0126) and drops the
-/// `_srgb` blend modes. A version 11 file has no `blending`, and drew every mode but
-/// those two in linear light. Its `normal_srgb` and `additive_srgb` items become
-/// `normal` and `additive`. The project is `srgb` when no item used any other mode,
-/// including an item that left the default `normal`, and `linear` otherwise, so its
-/// scenes keep their look; a file that mixed both keeps its linear items' look. A
-/// `blending` there is refused, as version 11 refused it.
+/// Version 12 adds the project's blending space (`blending`) and drops the `_srgb` blend
+/// modes. A version 11 file has no `blending`, and drew every mode but those two in linear
+/// light. Its `normal_srgb` and `additive_srgb` items become `normal` and `additive`. The
+/// project is `srgb` when no item used any other mode, including an item that left the
+/// default `normal`, and `linear` otherwise, so its scenes keep their look; a file that
+/// mixed both keeps its linear items' look. A `blending` there is refused, as version 11
+/// refused it.
 fn v11_to_v12(value: &mut Value) -> Result<(), String> {
     if value.get("blending").is_some() {
         return Err("a version 11 file has no `blending`".into());
@@ -540,10 +546,9 @@ fn v11_to_v12(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 13 adds motion modifiers that drive an effect's setting (ADR-0138): property
-/// `effect` with its `effect` target, on an item's motion or a keyframe override's. A
-/// version 12 file has none, so it upgrades unchanged; one there is refused, as version
-/// 12 refused it.
+/// Version 13 adds motion modifiers that drive an effect's setting: property `effect` with
+/// its `effect` target, on an item's motion or a keyframe override's. A version 12 file has
+/// none, so it upgrades unchanged; one there is refused, as version 12 refused it.
 fn v12_to_v13(value: &mut Value) -> Result<(), String> {
     let drives = |motion: Option<&Value>| {
         motion
@@ -571,8 +576,8 @@ fn v12_to_v13(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 14 adds a scene's PTZ shots (`scenes[].ptz_shots`, ADR-0146). A version 13
-/// file has none, so it upgrades unchanged, and shots there are refused.
+/// Version 14 adds a scene's PTZ shots (`scenes[].ptz_shots`). A version 13 file has none,
+/// so it upgrades unchanged, and shots there are refused.
 fn v13_to_v14(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     if scenes
@@ -585,9 +590,8 @@ fn v13_to_v14(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 15 adds whether the studio keeps a scene warm (`scenes[].keep_warm`, ADR-0117
-/// §7). A version 14 file keeps none warm, so it upgrades unchanged, and the field there
-/// is refused.
+/// Version 15 adds whether the studio keeps a scene warm (`scenes[].keep_warm`). A version
+/// 14 file keeps none warm, so it upgrades unchanged, and the field there is refused.
 fn v14_to_v15(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     if scenes
@@ -600,9 +604,9 @@ fn v14_to_v15(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 16 adds a group that shares its 3D scene's space (`scenes[].share_space`)
-/// and the group a scene's camera rides with (`scenes[].camera_anchor`, ADR-0164). A
-/// version 15 file has neither, so it upgrades unchanged, and either there is refused.
+/// Version 16 adds a group that shares its 3D scene's space (`scenes[].share_space`) and
+/// the group a scene's camera rides with (`scenes[].camera_anchor`). A version 15 file has
+/// neither, so it upgrades unchanged, and either there is refused.
 fn v15_to_v16(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     for scene in scenes.into_iter().flatten() {
@@ -616,9 +620,8 @@ fn v15_to_v16(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 18 adds whether a scene's surfaces reflect each other (`scenes[].reflections`,
-/// ADR-0170 decision 2). A version 17 file has none on, so it upgrades unchanged, and
-/// the field there is refused.
+/// Version 18 adds whether a scene's surfaces reflect each other (`scenes[].reflections`).
+/// A version 17 file has none on, so it upgrades unchanged, and the field there is refused.
 fn v17_to_v18(value: &mut Value) -> Result<(), String> {
     let scenes = value.get("scenes").and_then(Value::as_array);
     if scenes
@@ -631,10 +634,10 @@ fn v17_to_v18(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Version 17 adds motion modifiers that drive a setting of their item's source
-/// (ADR-0171 decision 4): property `source` with its `source` target, on an item's motion
-/// or a keyframe override's. A version 16 file has none, so it upgrades unchanged; one
-/// there is refused, as version 16 refused it.
+/// Version 17 adds motion modifiers that drive a setting of their item's source: property
+/// `source` with its `source` target, on an item's motion or a keyframe override's. A
+/// version 16 file has none, so it upgrades unchanged; one there is refused, as version 16
+/// refused it.
 fn v16_to_v17(value: &mut Value) -> Result<(), String> {
     let drives = |motion: Option<&Value>| {
         motion
@@ -663,8 +666,8 @@ fn v16_to_v17(value: &mut Value) -> Result<(), String> {
 }
 
 /// Version 21 adds a timeline's `lanes`, `starts` and `stops`, and `timeline.play`'s
-/// `delay_ms` (ADR-0184). A version 20 file has none of them, so it upgrades unchanged;
-/// any of them there is refused, as version 20 refused it.
+/// `delay_ms`. A version 20 file has none of them, so it upgrades unchanged; any of them
+/// there is refused, as version 20 refused it.
 fn v20_to_v21(value: &mut Value) -> Result<(), String> {
     fn walk(value: &Value) -> Result<(), String> {
         match value {
@@ -691,9 +694,9 @@ fn v20_to_v21(value: &mut Value) -> Result<(), String> {
 }
 
 /// Version 22 adds shows (`shows`), the marker naming the internal show scene
-/// (`show_scene`) and the `show.*` actions a hotkey or binding may run (ADR-0210). A
-/// version 21 file has none of them, so it upgrades unchanged; any of them there is
-/// refused, as version 21 refused it.
+/// (`show_scene`) and the `show.*` actions a hotkey or binding may run. A version 21 file
+/// has none of them, so it upgrades unchanged; any of them there is refused, as version 21
+/// refused it.
 fn v21_to_v22(value: &mut Value) -> Result<(), String> {
     for key in ["shows", "show_scene"] {
         if value.get(key).is_some() {
@@ -720,9 +723,8 @@ fn v21_to_v22(value: &mut Value) -> Result<(), String> {
 }
 
 /// Version 20 adds channels (`channels`), the `channel` motion kind, the `note` MIDI
-/// control and a modifier's or value binding's `amount` (ADR-0183). A version 19 file has
-/// none of them, so it upgrades unchanged; any of them there is refused, as version 19
-/// refused it.
+/// control and a modifier's or value binding's `amount`. A version 19 file has none of
+/// them, so it upgrades unchanged; any of them there is refused, as version 19 refused it.
 fn v19_to_v20(value: &mut Value) -> Result<(), String> {
     if value.get("channels").is_some() {
         return Err("a version 19 file has no `channels`".into());
@@ -758,8 +760,8 @@ fn v19_to_v20(value: &mut Value) -> Result<(), String> {
 }
 
 /// Version 19 adds value bindings (`value_bindings`) and motion modifiers on an item's
-/// width or height alone (ADR-0178). A version 18 file has neither, so it upgrades
-/// unchanged; either there is refused, as version 18 refused it.
+/// width or height alone. A version 18 file has neither, so it upgrades unchanged; either
+/// there is refused, as version 18 refused it.
 fn v18_to_v19(value: &mut Value) -> Result<(), String> {
     if value.get("value_bindings").is_some() {
         return Err("a version 18 file has no `value_bindings`".into());
@@ -853,15 +855,14 @@ struct File {
     schema_version: u32,
     rev: Rev,
     canvas: Canvas,
-    /// The base frame rate (ADR-0119). Omitted while it is 30, so a collection that
-    /// has not opted into 60 saves as it did before.
+    /// The base frame rate. Omitted while it is 30, so a collection that has not opted into
+    /// 60 saves as it did before.
     #[serde(
         default = "default_base_fps",
         skip_serializing_if = "is_default_base_fps"
     )]
     base_fps: u32,
-    /// The space every blend mode mixes in (ADR-0126). Omitted at `srgb`, a new
-    /// collection's.
+    /// The space every blend mode mixes in. Omitted at `srgb`, a new collection's.
     #[serde(default, skip_serializing_if = "is_srgb")]
     blending: Blending,
     /// In display order.
@@ -888,46 +889,45 @@ struct File {
     /// one with no audio), every channel source keeps its default master send.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sends: Option<Vec<FileSend>>,
-    /// The master stage (ADR-0080); omitted while it has no filters.
+    /// The master stage; omitted while it has no filters.
     #[serde(default, skip_serializing_if = "FileMaster::is_empty")]
     master: FileMaster,
     /// Folders of the scene list, in folder order; omitted when there are none, like
-    /// `labels` (ADR-0024 §3 and §4).
+    /// `labels`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     folders: Vec<FileFolder>,
     /// Labels, in label order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     labels: Vec<FileLabel>,
-    /// Hotkey bindings (ADR-0024 §5), ordered by chord; omitted when there are none, so
-    /// a collection without hotkeys saves as it did before they existed.
+    /// Hotkey bindings, ordered by chord; omitted when there are none, so a collection
+    /// without hotkeys saves as it did before they existed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hotkeys: Vec<FileHotkey>,
-    /// Controller bindings (ADR-0122), ordered by trigger; omitted when there are none,
-    /// like `hotkeys`.
+    /// Controller bindings, ordered by trigger; omitted when there are none, like
+    /// `hotkeys`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bindings: Vec<FileBinding>,
-    /// Value bindings (ADR-0178), ordered by ID; omitted when there are none. Loaded as
-    /// saved, without looking up what they name: one whose target is gone, or of a
-    /// kind not installed, is kept, as the collection keeps it.
+    /// Value bindings, ordered by ID; omitted when there are none. Loaded as saved, without
+    /// looking up what they name: one whose target is gone, or of a kind not installed, is
+    /// kept, as the collection keeps it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     value_bindings: Vec<jstream_protocol::ValueBinding>,
-    /// Channels (ADR-0183), ordered by ID; omitted when there are none. Loaded as
-    /// saved, without looking up what they name; only a cycle through their `channel`
-    /// inputs is refused.
+    /// Channels, ordered by ID; omitted when there are none. Loaded as saved, without
+    /// looking up what they name; only a cycle through their `channel` inputs is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     channels: Vec<jstream_protocol::ChannelInfo>,
-    /// Shows (ADR-0210), ordered by ID; omitted when there are none. Loaded as saved,
-    /// without looking up what their clips name.
+    /// Shows, ordered by ID; omitted when there are none. Loaded as saved, without looking
+    /// up what their clips name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shows: Vec<jstream_protocol::ShowInfo>,
-    /// The internal show scene the engine draws overlays in (ADR-0210 decision 12), one
-    /// of `scenes`; omitted while the engine has made none. A marker naming a scene the
-    /// file doesn't hold, or one something shows, is dropped on load.
+    /// The internal show scene the engine draws overlays in, one of `scenes`; omitted while
+    /// the engine has made none. A marker naming a scene the file doesn't hold, or one
+    /// something shows, is dropped on load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     show_scene: Option<SceneId>,
-    /// Transition presets and the default (ADR-0029); omitted while they are the one
-    /// `cut` preset a new collection starts with, so such a collection saves as it did
-    /// before presets existed.
+    /// Transition presets and the default; omitted while they are the one `cut` preset a
+    /// new collection starts with, so such a collection saves as it did before presets
+    /// existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transitions: Option<FileTransitions>,
 }
@@ -946,7 +946,7 @@ struct FilePreset {
     id: TransitionPresetId,
     name: String,
     kind: String,
-    /// The kind descriptor's version the settings follow (ADR-0025, ADR-0037).
+    /// The kind descriptor's version the settings follow.
     kind_version: u32,
     duration_ms: u32,
     easing: Easing,
@@ -973,10 +973,10 @@ impl FileMaster {
 struct FileScene {
     id: SceneId,
     name: String,
-    /// `group` for a group (ADR-0024); omitted for the default, `scene`.
+    /// `group` for a group; omitted for the default, `scene`.
     #[serde(default, skip_serializing_if = "SceneRole::is_scene")]
     role: SceneRole,
-    /// The scene's transition overrides (ADR-0029); omitted when none.
+    /// The scene's transition overrides; omitted when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transition_in: Option<TransitionPresetId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -996,59 +996,55 @@ struct FileScene {
     favourite: bool,
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     show_in_multiview: bool,
-    /// Whether its audio reaches the Mixer when nested (ADR-0089); omitted for `true`.
+    /// Whether its audio reaches the Mixer when nested; omitted for `true`.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     include_audio: bool,
-    /// Its background colour (ADR-0089 §4); omitted for none.
+    /// Its background colour; omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     background: Option<String>,
-    /// Whether the studio keeps it warm (ADR-0117 §7, schema_version 15); omitted for
-    /// `false`.
+    /// Whether the studio keeps it warm (schema_version 15); omitted for `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     keep_warm: bool,
-    /// Whether a group shares its 3D scene's space (ADR-0164 §1, schema_version 16);
-    /// omitted for `false`.
+    /// Whether a group shares its 3D scene's space (schema_version 16); omitted for
+    /// `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     share_space: bool,
-    /// Whether its surfaces reflect each other (ADR-0170 decision 2, schema_version 18);
-    /// omitted for `false`.
+    /// Whether its surfaces reflect each other (schema_version 18); omitted for `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     reflections: bool,
-    /// The pixels it is drawn with where it is nested (ADR-0298, schema_version 26);
-    /// omitted for none.
+    /// The pixels it is drawn with where it is nested (schema_version 26); omitted for
+    /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     resolution: Option<PixelSize>,
-    /// Its own size (ADR-0306, schema_version 27); omitted for none.
+    /// Its own size (schema_version 27); omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     size: Option<PixelSize>,
-    /// Its camera (ADR-0094), or a keyframe scene's override of its parent's; omitted
-    /// for none, so a file without cameras is unchanged.
+    /// Its camera, or a keyframe scene's override of its parent's; omitted for none, so a
+    /// file without cameras is unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     camera: Option<SceneCamera>,
-    /// Its camera motion (ADR-0113, schema_version 5); omitted when empty, and always
-    /// for a keyframe scene.
+    /// Its camera motion (schema_version 5); omitted when empty, and always for a keyframe
+    /// scene.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     camera_motion: Vec<CameraMotionModifier>,
-    /// The group item its camera rides with (ADR-0164 §5, schema_version 16); omitted
-    /// for none, and always for a keyframe scene.
+    /// The group item its camera rides with (schema_version 16); omitted for none, and
+    /// always for a keyframe scene.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     camera_anchor: Option<ItemId>,
-    /// Its PTZ shots (ADR-0146, schema_version 14), a keyframe scene's own included;
-    /// omitted when empty.
+    /// Its PTZ shots (schema_version 14), a keyframe scene's own included; omitted when
+    /// empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ptz_shots: Vec<PtzShot>,
-    /// Its timelines (ADR-0115, schema_version 6), ordered by ID; omitted when it has
-    /// none.
+    /// Its timelines (schema_version 6), ordered by ID; omitted when it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     timelines: Vec<TimelineInfo>,
-    /// The scene it is a keyframe scene of (ADR-0024 §2); omitted for any other scene.
+    /// The scene it is a keyframe scene of; omitted for any other scene.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     variant_of: Option<SceneId>,
     /// A keyframe scene's overrides, in item ID order; omitted when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     overrides: Vec<FileOverride>,
-    /// Its filters (ADR-0065, schema_version 2), a video chain; omitted when there are
-    /// none.
+    /// Its filters (schema_version 2), a video chain; omitted when there are none.
     #[serde(default, skip_serializing_if = "FileChains::is_empty")]
     filters: FileChains,
     /// Bottom first.
@@ -1072,16 +1068,16 @@ struct FileOverride {
     visible: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     opacity: Option<Finite32>,
-    /// The overridden effects (ADR-0088, schema_version 3), first first; omitted when
-    /// the keyframe follows the item's own. An empty list is an override.
+    /// The overridden effects (schema_version 3), first first; omitted when the keyframe
+    /// follows the item's own. An empty list is an override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effects: Option<Vec<FileFilter>>,
-    /// The overridden motion modifiers (ADR-0099, schema_version 4), in order; omitted
-    /// when the keyframe follows the item's own. An empty list is an override.
+    /// The overridden motion modifiers (schema_version 4), in order; omitted when the
+    /// keyframe follows the item's own. An empty list is an override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     motion: Option<Vec<MotionModifier>>,
-    /// The item's timing in transitions into the keyframe (ADR-0129, schema_version 9);
-    /// omitted when the keyframe follows the item's own and the preset's. Never empty.
+    /// The item's timing in transitions into the keyframe (schema_version 9); omitted when
+    /// the keyframe follows the item's own and the preset's. Never empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     timing: Option<KeyframeTiming>,
 }
@@ -1094,8 +1090,7 @@ struct FileFolder {
     /// Omitted at the top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parent: Option<FolderId>,
-    /// The scene it belongs to (ADR-0222, schema_version 23); omitted for a folder of
-    /// the scene list.
+    /// The scene it belongs to (schema_version 23); omitted for a folder of the scene list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scene: Option<SceneId>,
 }
@@ -1127,7 +1122,7 @@ fn yes() -> bool {
 struct FileItem {
     id: ItemId,
     source_id: SourceId,
-    /// A legacy placement (ADR-0022): exactly one of `transform` and `geometry` is set.
+    /// A legacy placement: exactly one of `transform` and `geometry` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transform: Option<ItemTransform>,
     /// A placement as a box on the canvas.
@@ -1135,29 +1130,28 @@ struct FileItem {
     geometry: Option<ItemGeometry>,
     crop: Crop,
     visible: bool,
-    /// The alpha multiplier (ADR-0023); omitted at 1.
+    /// The alpha multiplier; omitted at 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     opacity: Option<Finite32>,
     /// The blend mode; omitted at `normal`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     blend: Option<BlendMode>,
-    /// Its effects (ADR-0065, schema_version 2), first first; omitted when there are none.
-    /// A version 1 file could hold only an empty list.
+    /// Its effects (schema_version 2), first first; omitted when there are none. A version
+    /// 1 file could hold only an empty list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     effects: Vec<FileFilter>,
-    /// Its transition settings (ADR-0029 §6); omitted while they are the defaults.
+    /// Its transition settings; omitted while they are the defaults.
     #[serde(default, skip_serializing_if = "ItemTransition::is_default")]
     transition: ItemTransition,
-    /// Whether its canvas box is locked (ADR-0096); omitted while unlocked, so a
-    /// collection with no locked item saves as it did before, with no schema bump.
+    /// Whether its canvas box is locked; omitted while unlocked, so a collection with no
+    /// locked item saves as it did before, with no schema bump.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     locked: bool,
-    /// Its motion modifiers (ADR-0099, schema_version 4), in order; omitted when there
-    /// are none.
+    /// Its motion modifiers (schema_version 4), in order; omitted when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     motion: Vec<MotionModifier>,
-    /// Where its effects run (ADR-0106); omitted while `box`, so a collection with no
-    /// canvas-space item saves as it did before, with no schema bump.
+    /// Where its effects run; omitted while `box`, so a collection with no canvas-space
+    /// item saves as it did before, with no schema bump.
     #[serde(default, skip_serializing_if = "EffectsSpace::is_box")]
     effects_space: EffectsSpace,
 }
@@ -1168,14 +1162,13 @@ struct FileSource {
     id: SourceId,
     name: String,
     kind: SourceKind,
-    /// The kind descriptor's version the settings follow (ADR-0025). Only `builtin`
-    /// sources have one.
+    /// The kind descriptor's version the settings follow. Only `builtin` sources have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     kind_version: Option<u32>,
     #[serde(default, skip_serializing_if = "Settings::is_empty")]
     settings: Settings,
-    /// The source this one was copied from (ADR-0023), saved as stored: a plain link
-    /// that may name a source since deleted.
+    /// The source this one was copied from, saved as stored: a plain link that may name a
+    /// source since deleted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     duplicated_from: Option<SourceId>,
     /// An audio source's audio settings; omitted when they are its kind's defaults,
@@ -1188,7 +1181,7 @@ struct FileSource {
     labels: Vec<LabelId>,
     #[serde(default, skip_serializing_if = "is_false")]
     favourite: bool,
-    /// Its filter chains (ADR-0026); omitted while both are empty.
+    /// Its filter chains; omitted while both are empty.
     #[serde(default, skip_serializing_if = "FileChains::is_empty")]
     filters: FileChains,
 }
@@ -1239,7 +1232,7 @@ struct FileOutput {
     /// The output's encoder profile; omitted for the engine's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     encoder_profile: Option<EncoderProfileId>,
-    /// Its own filter chains (ADR-0080); omitted while both are empty.
+    /// Its own filter chains; omitted while both are empty.
     #[serde(default, skip_serializing_if = "FileChains::is_empty")]
     filters: FileChains,
     /// The video mix the output shows; omitted for none.
@@ -1277,8 +1270,7 @@ struct FileHotkey {
     /// The action request, as `hotkey.set` takes it. A stream key is never bound, so
     /// none is saved.
     action: Action,
-    /// The labels it carries, ordered by ID (ADR-0133, schema_version 11); omitted for
-    /// none.
+    /// The labels it carries, ordered by ID (schema_version 11); omitted for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     labels: Vec<LabelId>,
 }
@@ -1615,7 +1607,7 @@ impl Graph {
                         .and_then(|s| s.kind_version),
                 ),
                 // A keyframe's overridden effects keep a missing kind's filter verbatim,
-                // as an item's own effects do (ADR-0088).
+                // as an item's own effects do.
                 Edit::ItemSetEffects {
                     scene_id,
                     item_id,
@@ -1646,7 +1638,7 @@ impl Graph {
                 error: Box::new(error),
             })?;
         }
-        // A marker naming no scene, or a scene something shows, is dropped (ADR-0210):
+        // A marker naming no scene, or a scene something shows, is dropped:
         // `set_show_scene` refuses both and leaves none.
         graph.set_show_scene(file.show_scene);
         graph.rev = file.rev;
@@ -1791,8 +1783,8 @@ fn rebuild(graph: &Graph, file: &File) -> Result<Vec<(String, Edit)>, LoadError>
         ));
     }
     // Folders are created top level in folder order, then nested, so a parent may come
-    // after its child in the file. A scene's own folders (ADR-0222) come after the
-    // scenes, the same way, and a reorder then puts every folder back in file order.
+    // after its child in the file. A scene's own folders come after the scenes, the same
+    // way, and a reorder then puts every folder back in file order.
     let (scene_folders, list_folders): (Vec<&FileFolder>, Vec<&FileFolder>) =
         file.folders.iter().partition(|f| f.scene.is_some());
     for folder in &list_folders {
@@ -2486,7 +2478,7 @@ fn file_filter_version(
         }
         FilterOwner::Master => &file.master.filters,
         FilterOwner::Scene { scene_id } => &file.scenes.iter().find(|s| &s.id == scene_id)?.filters,
-        // An item's effects are one video chain (ADR-0065 §1).
+        // An item's effects are one video chain.
         FilterOwner::Item { item_id } => {
             let effects = &file
                 .scenes
