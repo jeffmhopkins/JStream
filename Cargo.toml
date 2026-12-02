@@ -142,8 +142,9 @@ socket2 = { version = "0.6", default-features = false, features = ["all"] }
 # counting wrapper around the system allocator. MIT, no dependencies, no build script.
 stats_alloc = { version = "0.1", default-features = false }
 # WGSL parsing and validation for effect packs (`jstream-effects`). Pinned to wgpu's
-# exact version (ADR-0004), so it is the copy wgpu already brings in. `wgsl-in` is the
-# only feature: no back ends, no `std`-only extras.
+# exact version (ADR-0004), so it is the copy wgpu already brings in. `wgsl-in` reads
+# pack shaders; `glsl-in` and `wgsl-out` turn a shader source's Shadertoy GLSL passes
+# into WGSL (ADR-0301), adding `pp-rs` (BSD-3-Clause). No `std`-only extras.
 naga = { version = "=30.0.2", default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
 # PNG for `video.snapshot` (ADR-0140: pure-Rust image crates are not banned codecs).
 # Encoding is part of the crate. `default-features = false` leaves deflate on the
