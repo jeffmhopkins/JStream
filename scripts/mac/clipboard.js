@@ -3,7 +3,7 @@
 // marked concealed and transient so clipboard managers skip it, and cleared after two
 // minutes unless something else was copied since. Run with `osascript -l JavaScript`.
 //
-// Docs: docs/runbooks/mac-testing.md#script
+// Docs: docs/guide/build-from-source.md#installers
 ObjC.import("AppKit");
 
 function run() {
