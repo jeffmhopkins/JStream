@@ -108,8 +108,8 @@ certificate is available.
 **Maintainer.** Registering the virtual camera is an opt-in the user chooses, named as
 optional in the app and the docs. Nothing registers it or asks for elevation on its own.
 Inside one UAC prompt, JStream copies the camera DLL to `%ProgramFiles%\JStream\vcam\`
-with a protected DACL (SYSTEM and Administrators full control, Users read and execute)
-and registers that copy; the DLL in the portable folder is never registered. An update
+with a protected DACL (SYSTEM and Administrators full control, LOCAL SERVICE and Users
+read and execute) and registers that copy; the DLL in the portable folder is never registered. An update
 offers to re-register with its own prompt, and unregistering removes the keys and the
 copy. Nothing else in JStream ever needs admin rights.
 *Why:* a COM camera registered from a user-writable folder would let any process swap
@@ -142,6 +142,14 @@ Browser sources work in the Windows, Linux and macOS desktop apps and in the dae
 Linux and macOS share one helper design (D-055). In a build without the helper, the app
 starts and browser sources fail with the backend's error.
 *Was ADR-0157, ADR-0158.*
+
+<a id="D-014"></a>
+### D-014 · Browser sources on Linux run in Chromium's sandbox
+**Maintainer.** Browser sources are supported on Linux. Chromium's sandbox is always on
+there, through unprivileged user namespaces or the setuid-root `chrome-sandbox` that an
+install creates beside the helper. There is no switch that turns it off, and the helper
+refuses to start for the root user, saying why.
+*Was ADR-0095.*
 
 <a id="D-010"></a>
 ### D-010 · Item effects, native motion and timelines are in scope
@@ -293,7 +301,8 @@ paired device's token, even on localhost, and checks `Host` (and `Origin` when p
 Listeners bind to `127.0.0.1` by default. The control token lives in a file only the user
 can read; the stdio MCP proxy and the desktop UI read it there. Every agent action goes to
 the audit log. The only requests answered without a token are the pairing ones in D-031.
-R-SEC-002 holds the full rule.
+The LAN sockets, the network announcement and the cast media server in D-033 to D-035 are
+not control listeners and run no protocol call. R-SEC-002 holds the full rule.
 *Was ADR-0006.*
 
 <a id="D-031"></a>
@@ -636,8 +645,8 @@ MCP tools are generated from the protocol schema, one tool per noun with an `op`
 reports drops. Each tool carries every annotation explicitly: `destructiveHint` marks only
 what undo can't take back (an action outside a short reversible list, or a history call),
 so `batch`, which refuses `output.delete` and `output.set_target`, is not destructive;
-`openWorldHint` marks tools that reach outside JStream. People-only nouns (D-012, D-031's
-pairing answer, plugin grants, `effect.enable`) get no tool. Calls a server answers itself
+`openWorldHint` marks tools that reach outside JStream. People-only nouns (YouTube per
+D-012, plugins, effect quarantine, codecs, agent approval, remote cameras) get no tool. Calls a server answers itself
 (pairing, devices, UI settings) answer `unsupported` where no server is in front.
 *Was ADR-0036, ADR-0057, ADR-0059, ADR-0098, ADR-0110.*
 
@@ -736,7 +745,7 @@ stable code. There is no silent fallback to software encoding.
 
 <a id="D-080"></a>
 ### D-080 · Motion modifiers
-An item holds up to 8 motion modifiers, each on one property (position, scale, angles,
+An item holds up to 32 motion modifiers, each on one property (position, scale, angles,
 opacity, crop, or a number or colour setting of one of its effects). Kinds are wiggle,
 oscillate, drift, and readers that follow audio, MIDI, live data or a channel. A modifier
 is evaluated each frame from the animation time and never writes the collection; it adds
@@ -810,7 +819,7 @@ shadows, reflections, ambient occlusion, volumetric fog, environments and skies,
 multisampling and anti-aliasing are part of a scene. Each costly feature sits under an
 app-wide rendering switch, a per-machine setting (D-058) that caps what every scene may
 draw without changing the collection, so one project runs on a strong and a weak GPU
-alike. Reflection probes and screen-space reflections are off by default.
+alike. Screen-space reflections are off by default.
 *Was ADR-0107, ADR-0143, ADR-0151, ADR-0167, ADR-0170, ADR-0185, ADR-0242, ADR-0265,
 ADR-0270, ADR-0284, ADR-0308.*
 
@@ -910,7 +919,11 @@ instruments and note effects are out of scope. JStream never loads a CLAP plugin
 the engine's process. `jstream-plugin-host` runs one plugin instance per process, with
 audio crossing through shared-memory rings, so a crashing plugin takes down only its own
 filter. A CLAP filter on the master chain gets its own host on each bus that feeds an
-output, with the same settings and separate state.
+output, with the same settings and separate state. Running out of process is crash
+isolation, not a security sandbox: a CLAP plugin is native code the user chose, runs with
+the user's rights, and adding one says so. Its host gets no control token, no protocol
+connection, no inherited handles beyond its shared memory and synchronisation objects, and
+a scrubbed environment.
 *Was ADR-0035, ADR-0086.*
 
 <a id="D-122"></a>
@@ -943,8 +956,11 @@ it on, only in the source's own document's main frame, and only for what each gr
 gives: the clock and its own visibility with the API itself; scene names, named shared
 values, one bus's levels, tempo and MIDI each behind their own checkbox, off by default
 and shown with a warning that a web page can send what it reads anywhere. Only a control
-client can change a grant; nothing a page does can. A page given as HTML gets its own
-unique secure origin.
+client can change a grant; nothing a page does can. The API is one-way: no message from a
+page reaches the engine, and no member sends. No grant ever exposes raw audio samples,
+another source's content, the control API or any command, credentials, paths outside the
+page's own folder, or an output's targets or stream keys. A page given as HTML gets its
+own unique secure origin.
 *Was ADR-0102, ADR-0124, ADR-0134, ADR-0147.*
 
 ## Process
@@ -957,9 +973,10 @@ unique secure origin.
   licensing (the project's licence, and a dependency or asset under a licence not already
   accepted), security and privacy posture (what data leaves the machine, what the app may
   access, what a remote client or plugin is trusted to do), public compatibility promises
-  (protocol, MCP tools, file formats, plugin interfaces), spending, and this list and the
-  decision-comment rules. It opens as proposed with the `needs-human` label, and the
-  maintainer decides.
+  (protocol, MCP tools, file formats, plugin interfaces), spending (anything that costs
+  money, such as paid services, certificates or hardware), and this list and the
+  decision-comment rules, so that agents can't widen their own authority. It opens as
+  proposed with the `needs-human` label, and the maintainer decides.
 - **Agent tier** is everything else, including architecture, internal design, crates, the
   review process, the docs, CI and rules, and amending an entry whose subject is not on the
   list. It lands on merge after the usual review. Weakening a check still needs the
