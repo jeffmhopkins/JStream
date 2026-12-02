@@ -311,4 +311,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0311](0311-3d-render-target-formats.md) | 3D render target formats: a smaller surface buffer and a packed opaque sky | accepted | agent |  |
 | [ADR-0312](0312-a-glossy-ground-mirrors-the-scene.md) | A glossy ground mirrors the scene's items | accepted | agent |  |
 | [ADR-0313](0313-the-ground-is-in-the-view-depth.md) | A 3D scene's ground is in its view depth | accepted | agent |  |
+| [ADR-0314](0314-a-floor-mirror-is-drawn-only-over-the-floor.md) | A floor's mirror is drawn only over the floor | accepted | agent |  |
 <!-- @generated end adr-index -->

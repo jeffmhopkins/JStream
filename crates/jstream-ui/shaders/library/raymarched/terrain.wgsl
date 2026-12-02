@@ -12,6 +12,12 @@ fn terrain(x: vec2<f32>) -> f32 {
     return fbm(x * 0.25, 6) * 3.0 * p.hills;
 }
 
+// The same hills with fewer octaves, for finding where a ray lands: cheap enough to
+// march at full HD on a laptop GPU, with the fine detail added for the shading only.
+fn coarse(x: vec2<f32>) -> f32 {
+    return fbm(x * 0.25, 3) * 3.0 * p.hills;
+}
+
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let aspect = sys.size.x / sys.size.y;
@@ -24,17 +30,23 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let sun = normalize(vec3<f32>(-0.6, 0.35, 0.7));
     var d = 0.1;
     var hit = false;
-    for (var i = 0; i < 120; i++) {
+    for (var i = 0; i < 80; i++) {
         let pos = eye + rd * d;
-        let h = pos.y - terrain(pos.xz);
-        if (h < 0.002 * d) {
+        let h = pos.y - coarse(pos.xz);
+        if (h < 0.004 * d) {
             hit = true;
             break;
         }
-        d = d + max(h * 0.4, 0.01);
+        // Longer steps further away, where a near miss doesn't show.
+        d = d + max(h * 0.45, 0.01 + d * 0.002);
         if (d > 60.0) {
             break;
         }
+    }
+    // A ray that ran out of steps without leaving the hills is skimming a slope: count
+    // it as landing there rather than showing sky through the ground.
+    if (!hit && d < 60.0) {
+        hit = true;
     }
     let skyc = mix(p.sky.rgb, p.sky.rgb * 0.4, clamp(rd.y * 2.0, 0.0, 1.0))
         + vec3<f32>(1.0, 0.7, 0.4) * pow(max(dot(rd, sun), 0.0), 16.0);

@@ -1407,6 +1407,9 @@ pub(crate) struct ModelRuntime {
     /// The samples a model's layer is drawn with (ADR-0242), as
     /// [`Self::set_samples`] last set it and the device takes: 1 draws it aliased.
     samples: u32,
+    /// The part of its target, `[x0, y0, x1, y1]` in texels, a shared scene pass draws
+    /// into, as [`Self::set_clip`] last set it: none draws all of it.
+    clip: Option<[u32; 4]>,
     /// The multisampled targets of the sizes drawn last, and the pass that resolves a
     /// multisampled surface buffer.
     msaa: msaa::Targets,
@@ -1834,6 +1837,7 @@ impl ModelRuntime {
             shader,
             layout,
             samples: 1,
+            clip: None,
             msaa: msaa::Targets::default(),
             surface_resolve: msaa::SurfaceResolve::new(gpu),
             seed: msaa::Seed::new(gpu),
@@ -3285,6 +3289,12 @@ impl ModelRuntime {
         });
         #[cfg(test)]
         SHARED_RENDER_PASSES.with(|count| count.set(count.get() + 1));
+        if let Some([x0, y0, x1, y1]) = self.clip {
+            let (width, height) = (pass.target.width(), pass.target.height());
+            let (x0, y0) = (x0.min(width), y0.min(height));
+            let (x1, y1) = (x1.clamp(x0, width), y1.clamp(y0, height));
+            render.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+        }
         // The pipeline last set, by whether it is the additive one and its [`Cull`]: set
         // again only when a primitive needs another.
         let mut current: Option<(bool, Cull)> = None;
@@ -4533,6 +4543,15 @@ impl ModelRuntime {
     pub(crate) fn set_samples(&mut self, gpu: &Gpu, samples: u32) -> u32 {
         self.samples = msaa::supported(gpu, samples);
         self.samples
+    }
+
+    /// Sets the part of its target, `[x0, y0, x1, y1]` in texels, each shared scene pass
+    /// from now on draws into, cut to the target; `None` draws all of it. The rest of the
+    /// target is cleared as before and drawn nothing, so a pass whose reader looks at no
+    /// texel outside the part costs only the part's fragments. Returns the one it
+    /// replaces.
+    pub(crate) fn set_clip(&mut self, clip: Option<[u32; 4]>) -> Option<[u32; 4]> {
+        std::mem::replace(&mut self.clip, clip)
     }
 
     /// Sets the post-process anti-aliasing models are smoothed with from now on

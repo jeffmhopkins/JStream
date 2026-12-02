@@ -1377,6 +1377,49 @@ fn the_shared_pass_leaves_out_a_model_off_its_target() {
     assert_near(rgb(&shot, 80, 50), [0, 0, 0], (80, 50));
 }
 
+/// A clipped shared pass draws its models only inside the clip, cut to the target,
+/// and leaves the rest cleared; with no clip it draws them all again (ADR-0310).
+#[test]
+fn a_clipped_shared_pass_draws_only_inside_its_clip() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let shown = [crate::tests::item(
+        &layer,
+        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+        Crop::NONE,
+        1.0,
+    )];
+    let both = [
+        shared_cube(&cube, boxed(40.0, 50.0, 30.0)),
+        shared_cube(&cube, boxed(120.0, 50.0, 30.0)),
+    ];
+    // The right half, and past the target, which is cut to it.
+    assert_eq!(
+        compositor.set_model_clip(Some([80, 0, WIDTH + 50, HEIGHT + 50])),
+        None
+    );
+    compositor
+        .draw_shared_models(&layer, &both)
+        .expect("the models draw");
+    let shot = render(compositor, &shown);
+    assert_near(rgb(&shot, 40, 50), [0, 0, 0], (40, 50));
+    assert_near(rgb(&shot, 120, 50), FRONT, (120, 50));
+    assert_eq!(
+        compositor.set_model_clip(None),
+        Some([80, 0, WIDTH + 50, HEIGHT + 50])
+    );
+    compositor
+        .draw_shared_models(&layer, &both)
+        .expect("the models draw");
+    let shot = render(compositor, &shown);
+    assert_near(rgb(&shot, 40, 50), FRONT, (40, 50));
+    assert_near(rgb(&shot, 120, 50), FRONT, (120, 50));
+}
+
 /// ADR-0263: a card seen through the same camera tests the depth the shared pass wrote.
 /// A nearer model hides it. An item with no camera is not in that space.
 #[test]
