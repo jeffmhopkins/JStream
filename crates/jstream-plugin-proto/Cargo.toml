@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 0
-summary = "Shared-memory contract between the mixer and the CLAP plugin host: `repr(C)` audio and parameter rings and a status block; no OS calls"
+summary = "Shared-memory contract between the mixer and the out-of-process CLAP plugin host (ADR-0035): `repr(C)` audio rings, parameter-event rings and a status block, all atomics; no OS calls"
 unsafe_allowed = false
 
 [lints]

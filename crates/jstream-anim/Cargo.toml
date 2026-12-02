@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 0
-summary = "Keyframe-scene and motion model: overrides and their inverses, effective values over the live parent, switch plans, motion modifiers and timelines; no dependencies"
+summary = "Keyframe-scene and motion model (ADR-0049, ADR-0099): a variant's overrides and their inverses, effective values over the live parent, the switch plan between keyframes, motion modifiers and timelines; generic over geometry, no dependencies"
 unsafe_allowed = false
 
 [lints]

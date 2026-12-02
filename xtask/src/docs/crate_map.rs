@@ -1,76 +1,42 @@
 //! The `crate-map` block in `docs/ARCHITECTURE.md` (docs/process/docs.md#generated): one
 //! row per crate under `crates/` or `apps/`, with its layer, a link to its README, its
-//! `summary` and whether it may use `unsafe`, all read from its manifest's
-//! `[package.metadata.jstream]`. `docs generate` writes it and `docs check` reports drift.
-//! A doc without the block is left alone. A manifest without the metadata is skipped here:
-//! `cargo xtask lint-deps` fails it (R-ARCH-005).
+//! `description` and whether it may use `unsafe`, from the rows the crates reference page
+//! is built from ([`reference::crate_rows`]). `docs generate` writes it and `docs check`
+//! reports drift. A doc without the block is left alone.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use super::generate::{begin, end, escape, join, outside_fences};
 use super::parse::{Diag, Doc};
+use super::reference::{self, CrateRow};
 
 /// The doc that carries the block.
 pub(crate) const TARGET: &str = "docs/ARCHITECTURE.md";
 /// The name of the generated block.
 pub(crate) const BLOCK: &str = "crate-map";
 
-/// One crate's row.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Entry {
-    pub(crate) layer: i64,
-    pub(crate) name: String,
-    pub(crate) dir: String,
-    pub(crate) summary: String,
-    pub(crate) unsafe_allowed: bool,
-    pub(crate) readme: bool,
-}
-
-/// The crates on the map: every tracked `Cargo.toml` under `crates/` or `apps/` whose
-/// `[package.metadata.jstream]` has a `layer` and a `summary`, sorted by layer then name.
-/// `read` returns a tracked file's text.
-pub(crate) fn entries(files: &[String], read: impl Fn(&str) -> Option<String>) -> Vec<Entry> {
-    let mut out: Vec<Entry> = files
+/// The inside of the block: the rows under `crates/` and `apps/`, by layer then name,
+/// with links relative to [`TARGET`].
+pub(crate) fn render(rows: &[CrateRow]) -> String {
+    let mut rows: Vec<&CrateRow> = rows
         .iter()
-        .filter(|p| p.starts_with("crates/") || p.starts_with("apps/"))
-        .filter_map(|p| p.strip_suffix("/Cargo.toml"))
-        .filter_map(|dir| {
-            let manifest: toml::Table = read(&format!("{dir}/Cargo.toml"))?.parse().ok()?;
-            let package = manifest.get("package")?;
-            let meta = package.get("metadata")?.get("jstream")?;
-            let readme = format!("{dir}/README.md");
-            Some(Entry {
-                layer: meta.get("layer")?.as_integer()?,
-                name: package.get("name")?.as_str()?.to_owned(),
-                dir: dir.to_owned(),
-                summary: meta.get("summary")?.as_str()?.trim().to_owned(),
-                unsafe_allowed: meta
-                    .get("unsafe_allowed")
-                    .and_then(toml::Value::as_bool)
-                    .unwrap_or(false),
-                readme: files.binary_search(&readme).is_ok(),
-            })
-        })
+        .filter(|r| r.dir.starts_with("crates/") || r.dir.starts_with("apps/"))
         .collect();
-    out.sort();
-    out
-}
-
-/// The inside of the block: a table of `entries`, with links relative to [`TARGET`].
-pub(crate) fn render(entries: &[Entry]) -> String {
+    rows.sort();
     let mut out = String::from("| Layer | Crate | What it is | `unsafe` |\n|---|---|---|---|\n");
-    for e in entries {
-        let name = if e.readme {
-            format!("[`{}`](../{}/README.md)", e.name, e.dir)
+    for r in rows {
+        let name = if r.readme {
+            format!("[`{}`](../{}/README.md)", r.name, r.dir)
         } else {
-            format!("`{}`", e.name)
+            format!("`{}`", r.name)
         };
         let _ = writeln!(
             out,
             "| {} | {name} | {} | {} |",
-            e.layer,
-            escape(&e.summary),
-            if e.unsafe_allowed { "**yes**" } else { "no" }
+            r.layer,
+            escape(&reference::unlink(&r.description)),
+            if r.unsafe_allowed { "**yes**" } else { "no" }
         );
     }
     out
@@ -97,11 +63,18 @@ fn with_block(doc: &Doc, name: &str, body: &str) -> Result<(String, usize), Stri
 /// The new text of [`TARGET`] when its block is out of date: `(path, 1-based line of the
 /// block, text)`; and the problems that stopped it.
 pub(crate) fn generate(
+    root: &Path,
+    files: &[String],
     docs: &[Doc],
-    entries: &[Entry],
 ) -> (Option<(String, usize, String)>, Vec<Diag>) {
     let Some(doc) = docs.iter().find(|d| d.path == TARGET) else {
         return (None, Vec::new());
+    };
+    let problem = |line: usize, msg: String| Diag {
+        path: TARGET.to_owned(),
+        line,
+        msg,
+        warning: false,
     };
     let lines: Vec<&str> = doc.text.lines().collect();
     let open = outside_fences(&lines);
@@ -109,7 +82,23 @@ pub(crate) fn generate(
     let Some(block_line) = (0..lines.len()).find(|&k| open[k] && lines[k].trim_end() == b) else {
         return (None, Vec::new());
     };
-    match with_block(doc, BLOCK, &render(entries)) {
+    let rows = match reference::crate_rows(root, files) {
+        Ok(rows) => rows,
+        Err(msg) => {
+            let msg = format!("cannot generate the `{BLOCK}` block: {msg}");
+            return (None, vec![problem(block_line + 1, msg)]);
+        }
+    };
+    with_rows(doc, block_line, &rows)
+}
+
+/// [`generate`] for `doc` with `rows` already read.
+fn with_rows(
+    doc: &Doc,
+    block_line: usize,
+    rows: &[CrateRow],
+) -> (Option<(String, usize, String)>, Vec<Diag>) {
+    match with_block(doc, BLOCK, &render(rows)) {
         Ok((new, _)) if new == doc.text => (None, Vec::new()),
         Ok((new, line)) => (Some((TARGET.to_owned(), line, new)), Vec::new()),
         Err(msg) => (
@@ -125,8 +114,8 @@ pub(crate) fn generate(
 }
 
 /// Drift diagnostics for `docs check` (R-DOC-006).
-pub(crate) fn check(docs: &[Doc], entries: &[Entry]) -> Vec<Diag> {
-    let (file, mut out) = generate(docs, entries);
+pub(crate) fn check(root: &Path, files: &[String], docs: &[Doc]) -> Vec<Diag> {
+    let (file, mut out) = generate(root, files, docs);
     if let Some((path, line, _)) = file {
         out.push(Diag {
             path,
@@ -145,80 +134,76 @@ mod tests {
     use super::*;
     use crate::docs::parse::parse;
 
-    fn manifest(name: &str, layer: i64, summary: &str, unsafe_allowed: bool) -> String {
-        format!(
-            "[package]\nname = \"{name}\"\n\n[package.metadata.jstream]\nlayer = {layer}\n\
-             summary = \"{summary}\"\nunsafe_allowed = {unsafe_allowed}\n"
-        )
+    fn row(
+        layer: i64,
+        dir: &str,
+        description: &str,
+        unsafe_allowed: bool,
+        readme: bool,
+    ) -> CrateRow {
+        CrateRow {
+            layer,
+            name: dir.rsplit('/').next().unwrap_or(dir).to_owned(),
+            dir: dir.to_owned(),
+            description: description.to_owned(),
+            unsafe_allowed,
+            readme,
+        }
     }
 
-    fn fixture() -> (Vec<String>, impl Fn(&str) -> Option<String>) {
-        let files: Vec<String> = [
-            "apps/jstream-app/Cargo.toml",
-            "crates/jstream-a/Cargo.toml",
-            "crates/jstream-a/README.md",
-            "crates/jstream-b/Cargo.toml",
-            "crates/jstream-b/README.md",
-            "crates/jstream-bare/Cargo.toml",
-            "xtask/Cargo.toml",
+    fn rows() -> Vec<CrateRow> {
+        vec![
+            row(6, "apps/jstream-app", "The app.", false, false),
+            row(2, "crates/jstream-a", "A | pipe, see [`T`].", true, true),
+            row(0, "crates/jstream-b", "B.", false, true),
+            row(99, "xtask", "Tools.", false, false),
         ]
-        .map(str::to_owned)
-        .to_vec();
-        let read = |p: &str| match p {
-            "apps/jstream-app/Cargo.toml" => Some(manifest("jstream-app", 6, "The app", false)),
-            "crates/jstream-a/Cargo.toml" => Some(manifest("jstream-a", 2, "A | pipe", true)),
-            "crates/jstream-b/Cargo.toml" => Some(manifest("jstream-b", 0, "B", false)),
-            "crates/jstream-bare/Cargo.toml" => Some("[package]\nname = \"bare\"\n".to_owned()),
-            "xtask/Cargo.toml" => Some(manifest("xtask", 99, "Tools", false)),
-            _ => None,
-        };
-        (files, read)
     }
 
     #[test]
-    fn rows_come_from_the_manifests_in_layer_order() {
-        let (files, read) = fixture();
-        let table = render(&entries(&files, read));
+    fn rows_are_crates_and_apps_in_layer_order() {
         assert_eq!(
-            table,
+            render(&rows()),
             "| Layer | Crate | What it is | `unsafe` |\n|---|---|---|---|\n\
-             | 0 | [`jstream-b`](../crates/jstream-b/README.md) | B | no |\n\
-             | 2 | [`jstream-a`](../crates/jstream-a/README.md) | A \\| pipe | **yes** |\n\
-             | 6 | `jstream-app` | The app | no |\n"
+             | 0 | [`jstream-b`](../crates/jstream-b/README.md) | B. | no |\n\
+             | 2 | [`jstream-a`](../crates/jstream-a/README.md) | A \\| pipe, see `T`. | **yes** |\n\
+             | 6 | `jstream-app` | The app. | no |\n"
         );
     }
 
     #[test]
-    fn the_block_is_generated_and_drift_is_reported() {
-        let (files, read) = fixture();
-        let e = entries(&files, read);
+    fn the_block_is_generated_and_regenerating_changes_nothing() {
         let text = "# Architecture\n\n<!-- @generated begin crate-map -->\nold\n<!-- @generated end crate-map -->\n\nAfter.\n";
         let doc = parse(TARGET, text, &mut Vec::new());
-        let msgs: Vec<String> = check(std::slice::from_ref(&doc), &e)
-            .into_iter()
-            .map(|d| format!("{}:{}", d.line, d.msg))
-            .collect();
-        assert_eq!(
-            msgs,
-            [
-                "3:the generated `crate-map` block is out of date with the crates' manifests: run `cargo xtask docs generate` (R-DOC-006)"
-            ]
-        );
-        let (file, problems) = generate(std::slice::from_ref(&doc), &e);
+        let (file, problems) = with_rows(&doc, 2, &rows());
         assert!(problems.is_empty(), "{problems:?}");
-        let (_, _, new) = file.expect("invariant: the block changes");
+        let (path, line, new) = file.expect("invariant: the block changes");
+        assert_eq!((path.as_str(), line), (TARGET, 3));
         assert!(
             new.ends_with("| no |\n<!-- @generated end crate-map -->\n\nAfter.\n"),
             "{new}"
         );
         let again = parse(TARGET, &new, &mut Vec::new());
-        assert!(check(&[again], &e).is_empty());
+        assert_eq!(with_rows(&again, 2, &rows()), (None, Vec::new()));
+    }
+
+    #[test]
+    fn an_unclosed_block_is_reported() {
+        let text = "# Architecture\n\n<!-- @generated begin crate-map -->\nold\n";
+        let doc = parse(TARGET, text, &mut Vec::new());
+        let (file, problems) = with_rows(&doc, 2, &rows());
+        assert!(file.is_none());
+        assert_eq!(
+            problems.iter().map(|d| d.msg.as_str()).collect::<Vec<_>>(),
+            ["the `crate-map` block is not closed by `<!-- @generated end crate-map -->`"]
+        );
     }
 
     #[test]
     fn a_doc_without_the_block_is_left_alone() {
         let doc = parse(TARGET, "# Architecture\n", &mut Vec::new());
-        assert!(check(&[doc], &[]).is_empty());
-        assert!(check(&[], &[]).is_empty());
+        let root = Path::new(".");
+        assert_eq!(generate(root, &[], &[doc]), (None, Vec::new()));
+        assert_eq!(generate(root, &[], &[]), (None, Vec::new()));
     }
 }

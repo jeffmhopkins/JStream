@@ -1,7 +1,7 @@
 [package]
 name = "jstream-render"
 version = "0.0.0"
-description = "The JStream GPU compositor: one scene, drawn with wgpu into an offscreen sRGB target."
+description = "The JStream GPU compositor: scenes, nested scenes, effects and 3D drawn with wgpu in linear light, and colour conversion for the encoders."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

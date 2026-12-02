@@ -118,7 +118,7 @@ fn main() -> ExitCode {
                 ),
                 (
                     "docs generate",
-                    "write the generated blocks: record status banners, the record index, the crate map",
+                    "write the generated blocks: record status banners, the record index, the reference pages, the crate map",
                 ),
                 (
                     "docs for",

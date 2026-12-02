@@ -7,6 +7,7 @@ mod crates;
 pub(crate) mod generate;
 mod govern;
 pub(crate) mod parse;
+mod reference;
 mod test_list;
 
 use std::path::Path;
@@ -72,22 +73,23 @@ fn load(root: &Path) -> Result<Loaded> {
     })
 }
 
-/// The crate map's rows, from the tracked manifests under `root`.
-fn crate_entries(root: &Path, files: &[String]) -> Vec<crate_map::Entry> {
-    crate_map::entries(files, |p| std::fs::read_to_string(root.join(p)).ok())
-}
-
 /// Rewrites every `@generated` block from its source, as `docs generate` does: the
-/// decision records' status banners and index, and the crate map. Returns what was
-/// written and the problems that stopped a block.
+/// decision records' status banners and index, the reference pages and the crate map.
+/// Returns what was written and the problems that stopped a block.
 pub(crate) fn write_generated(root: &Path) -> Result<generate::Generated> {
     let l = load(root)?;
     let mut g = generate::generate(&l.docs);
-    let (map, problems) = crate_map::generate(&l.docs, &crate_entries(root, &l.files));
+    let (pages, problems) = reference::generate(root, &l.files, &l.docs);
+    g.files.extend(pages);
+    g.problems.extend(problems);
+    let (map, problems) = crate_map::generate(root, &l.files, &l.docs);
     g.files
         .extend(map.map(|(path, line, text)| (path, Some(line), text)));
     g.problems.extend(problems);
     for (path, _, text) in &g.files {
+        if let Some(dir) = root.join(path).parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
         std::fs::write(root.join(path), text).with_context(|| format!("writing {path}"))?;
     }
     Ok(g)
@@ -121,7 +123,8 @@ pub(crate) fn check_repo(root: &Path) -> Result<Vec<Diag>> {
     }
     diags.extend(check::check(&repo));
     diags.extend(generate::check(&l.docs));
-    diags.extend(crate_map::check(&l.docs, &crate_entries(root, &l.files)));
+    diags.extend(reference::check(root, &l.files, &l.docs));
+    diags.extend(crate_map::check(root, &l.files, &l.docs));
     diags.sort();
     diags.dedup();
     Ok(diags)

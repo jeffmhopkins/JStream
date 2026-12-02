@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 4
-summary = "The `Source` trait and the built-in source kinds; platform backends are injected"
+summary = "`Source` trait plus built-ins (ADR-0140): display, window, video capture device, image, color, text, browser, audio input, desktop audio, application audio, scene (M1b); media file, audio waveform, audio spectrum (M2); YouTube chat message (ADR-0058) (M3); MIDI keyboard, piano roll, drum pads and controller meters (ADR-0137); Spout2 receiver (ADR-0317). Uses platform traits; backends are injected. Images and fonts use pure-Rust crates."
 unsafe_allowed = false
 
 [lints]

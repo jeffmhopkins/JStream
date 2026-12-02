@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 6
-summary = "Headless engine host: serves the WebSocket API, MCP over HTTP and the web UI; links core, server and the platform crate"
+summary = "`jstream-daemon` (links core and server)"
 unsafe_allowed = false
 
 [lints]

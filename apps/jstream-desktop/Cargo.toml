@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 6
-summary = "The desktop app: a Tauri shell running the engine in-process, its webview UI connected over the same authenticated WebSocket"
+summary = "`jstream-desktop` (links core and server)"
 unsafe_allowed = false
 
 [lints]

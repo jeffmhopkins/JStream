@@ -34,6 +34,8 @@ const STRICT: bool = false;
 /// path sets it, and a doc that matches none has no budget. Raising a number here is a
 /// governance change (R-GOV-001).
 const BUDGETS: &[(&str, usize)] = &[
+    // The generated reference pages have a cap of their own: an index, not a dump.
+    ("docs/reference/*.md", 1000),
     ("README.md", 200),
     ("CLAUDE.md", 120),
     ("REVIEW.md", 200),
@@ -144,7 +146,8 @@ pub(crate) fn check(repo: &Repo<'_>) -> Vec<Diag> {
             check_link(repo, doc, &link.dest, link.line, &by_path, &mut out);
         }
         check_budget(doc, &mut out);
-        if doc.path != DECISIONS {
+        // The reference pages are generated: they quote the code's own text.
+        if doc.path != DECISIONS && !doc.path.starts_with(super::reference::DIR) {
             check_history(doc, &mut out);
         }
     }

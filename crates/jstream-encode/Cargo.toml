@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 3
-summary = "Encoder sessions shared by mix and settings; rate control; fan-out of packet streams to outputs"
+summary = "Shared encoder sessions keyed by (mix, settings); rate control; fan-out of packet streams"
 unsafe_allowed = false
 
 [lints]

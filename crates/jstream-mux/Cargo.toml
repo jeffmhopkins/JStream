@@ -1,7 +1,7 @@
 [package]
 name = "jstream-mux"
 version = "0.0.0"
-description = "Pure-Rust container muxers: FLV tags and files for RTMP, with AMF0 and H.264/AAC framing helpers."
+description = "Pure-Rust container muxers: FLV for RTMP, with AMF0 and H.264/AAC framing helpers, and MP4 and fragmented MP4."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

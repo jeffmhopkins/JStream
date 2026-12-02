@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 4
-summary = "axum HTTP and WebSocket server over `dyn Control`: token, `Host` and `Origin` checks, MCP over HTTP, the UI's files and the TLS network listener"
+summary = "axum HTTP/WebSocket over `dyn Control`; serves UI assets; mounts MCP over HTTP; token and Origin checks"
 unsafe_allowed = false
 
 [lints]
