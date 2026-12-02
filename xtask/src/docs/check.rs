@@ -1,6 +1,6 @@
 //! The checks over the parsed docs (docs/process/docs.md): rule metadata, facts,
 //! conflict markers, decision-record metadata, links, size budgets and history markers.
-//! Generated blocks are checked in `generate.rs` and `summary.rs`.
+//! Generated blocks are checked in `generate.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};

@@ -110,7 +110,6 @@ differs from what the generator would write.
 |---|---|---|
 | `adr-status` | each decision record | its `status` |
 | `adr-index` | `docs/adr/README.md` | every record's metadata |
-| `ui-summary` | `docs/UI-FEATURES.md` | the status column of its tables |
 | `reference` | each page in `docs/reference/` | the protocol and MCP schema snapshots, the apps' `USAGE` help, the crates' `Cargo.toml` |
 
 <a id="governance"></a>

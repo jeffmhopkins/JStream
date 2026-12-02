@@ -678,6 +678,7 @@ That branch's PR into `main` runs every check ([ADR-0055](adr/0055-wave-branches
 | `perf-linux` | `cargo xtask perf --check` on lavapipe with Cisco's pinned OpenH264, then `jstream bench` judged by `xtask/perf/bench/gates-lavapipe.json` ([PERF-SUITE › The runner](../xtask/perf/README.md#runner)): on `main`, on demand, and on a PR into `main` that touches the perf suite and carries the `bench` label, with its report uploaded as an artifact | no | now |
 | `perf-3d` | `cargo xtask perf3d --check` on lavapipe with Cisco's pinned OpenH264: a generated scene of 24 models through the 3D rendering switches and anti-aliasing counts, judged by `xtask/perf/models/baseline-lavapipe.toml` for CPU and GPU frame time, heap allocations a frame and memory not given back ([PERF-SUITE › The 3D benchmark](../xtask/perf/README.md#models)): on `main`, on demand, and on a PR into `main` that touches what draws 3D and carries the `bench` label, with its report uploaded as an artifact | no | now |
 | `sweep` | weekly scheduled sweep into one issue: `cargo deny`, `cargo xtask docs check` on `main`, `cargo update --dry-run`, override audit list | n/a | M1 |
+| `close-fork-prs` | on a pull request opened from a fork: closes it with a fixed comment pointing to `CONTRIBUTING.md`, since outside code contributions are closed through the beta series | n/a | now |
 | `fuzz` | nightly scheduled run of every fuzz target for a few minutes; a crashing input opens or updates an issue for its target ([Fuzz targets › In CI](../fuzz/README.md#ci)) | n/a | now |
 
 <a id="R-GIT-004"></a>
@@ -696,8 +697,9 @@ status = "active"
 enforced_by = ["review"]
 applies_to = []
 -->
-The description covers what changed, why, what was not run, and any new crate, new
-dependency or performance claim (`.github/pull_request_template.md`).
+The description covers what changed, why, a one-line release note (or "none"), what was not
+run, and any new crate, new dependency or performance claim
+(`.github/pull_request_template.md`).
 
 <a id="documentation"></a>
 ## Documentation
