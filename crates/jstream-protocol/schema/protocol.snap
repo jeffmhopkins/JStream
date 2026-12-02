@@ -8731,6 +8731,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               "$ref": "#/$defs/SourceId",
               "description": "The source."
             },
+            "textures": {
+              "description": "Its materials' textures, as\n[`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.222).",
+              "items": {
+                "$ref": "#/$defs/MaterialTexture"
+              },
+              "type": "array"
+            },
             "type": {
               "const": "source.size_changed",
               "type": "string"
@@ -11424,6 +11431,24 @@ source: crates/jstream-protocol/src/fixtures.rs
           "description": "Its chains, which `filter.*` edits with the owner `{\"type\":\"master\"}`. Both hold\nfilters (the video chain since 0.60). Omitted while both are empty."
         }
       },
+      "type": "object"
+    },
+    "MaterialTexture": {
+      "description": "The base-colour texture of one named material of a 3D model, in a [`SourceSize`]\n(since 0.222, ADR-0300).",
+      "properties": {
+        "material": {
+          "description": "The material's name in the model's file: what a texture slot's `on` names.",
+          "type": "string"
+        },
+        "size": {
+          "$ref": "#/$defs/PixelSize",
+          "description": "The texture's size, as the model loaded it."
+        }
+      },
+      "required": [
+        "material",
+        "size"
+      ],
       "type": "object"
     },
     "Media": {
@@ -19614,6 +19639,13 @@ source: crates/jstream-protocol/src/fixtures.rs
           "$ref": "#/$defs/SourceId",
           "description": "The source."
         },
+        "textures": {
+          "description": "The base-colour textures of a 3D model's named materials, in the order its file\nlists the materials (since 0.222, ADR-0300): each picture a texture slot can\nreplace, which a `model_texture` source shows on its own. At most 256. Omitted for\nevery other source, a model with none, and while `size` is.",
+          "items": {
+            "$ref": "#/$defs/MaterialTexture"
+          },
+          "type": "array"
+        },
         "warning": {
           "description": "What of its file it loaded but doesn't show (since 0.202), such as a 3D\nmodel's parts that JStream doesn't read, said for a person to read. Omitted when\nit shows the whole file, and while `error` is given.",
           "type": [
@@ -22100,5 +22132,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.221"
+  "title": "JStream protocol 0.222"
 }

@@ -565,6 +565,14 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   longer side 512 px (`NATURAL_SIDE`), which is the size a new item takes, and
   `Source::model` hands the engine the model, which an item draws in the stand-in's
   place (`jstream-core`'s README).
+- `model_texture` ([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)):
+  `ModelTextureKind` (`model/texture.rs`), one material's base-colour texture of a glTF
+  file as a still picture: `file` (as `model`'s) and `material` (the material's name,
+  empty for the first with one; a name with none fails the source naming the file). It
+  reads the file through `model`'s loader (`load_file`) with block compression off, so
+  its frame is the full-size texture, straight sRGB RGBA8 like an image. Placed in a
+  scene that a model's texture slot shows, it gives the file's own texture filters,
+  layers and animation on the model.
 - `light` ([ADR-0143](../../docs/adr/0143-scene-lights-and-depth-aware-scene-filters.md)): `LightKind`, a light for the `scene`-lit models of a 3D
   scene. `type` (`point`, `spot`, `directional` or `ambient`), `color`, `intensity` (0
   to 64), `range_px` (0 never fades), `cone_deg` (1 to 170) and `softness` (0 to 1, the

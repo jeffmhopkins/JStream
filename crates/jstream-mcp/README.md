@@ -283,7 +283,10 @@ light that adds evenly, chosen before tuning opacities, ADR-0126), 3D sets throu
 `depth_px`, camera moves animated by keyframe scenes, and flat overlays in a 2D scene
 above the set, [ADR-0094](../../docs/adr/0094-scene-cameras.md)), 3D models (built-in shapes or a glTF
 file, studio, unlit or scene lighting, live textures, up to sixteen, each on a named material, node or mesh
-([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), and a
+([ADR-0250](../../docs/adr/0250-a-model-shows-a-live-texture-on-each-part-it-names.md)), a file's own
+texture changed rather than replaced, as a `model_texture` source stretched over a scene
+of its own that a texture slot shows
+([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)), and a
 `reflection` of a scene source, [ADR-0107](../../docs/adr/0107-3d-models.md)), a camera move through
 several shots as one switch with `via`, an orbiting `move` preset (`camera_path`
 `orbit`) and turns in more than one angle as one rotation

@@ -3069,6 +3069,38 @@ source: crates/jstream-sources/tests/kinds.rs
     ]
   },
   {
+    "kind_id": "model_texture",
+    "category": "source",
+    "name": "3D model texture",
+    "version": 1,
+    "video": true,
+    "audio": false,
+    "params": [
+      {
+        "id": "file",
+        "type": "asset",
+        "accept": [
+          "glb",
+          "gltf"
+        ],
+        "default": null,
+        "label": "Model file",
+        "description": "The glTF 2.0 file (.glb, or .gltf with its files beside it) whose texture it shows.",
+        "live": false
+      },
+      {
+        "id": "material",
+        "type": "string",
+        "multiline": false,
+        "max_len": 256,
+        "default": "",
+        "label": "Material",
+        "description": "The material whose base-colour texture it shows, by its name in the file. Empty shows the first material's that has one.",
+        "live": false
+      }
+    ]
+  },
+  {
     "kind_id": "network_audio",
     "category": "source",
     "name": "Network audio",
