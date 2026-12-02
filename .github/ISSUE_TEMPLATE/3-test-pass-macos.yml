@@ -30,7 +30,7 @@ body:
     id: install
     attributes:
       label: Install and first run
-      description: "Open the disk image and start JStream. macOS warns that the app is unsigned (Gatekeeper), and asks for screen recording, camera and microphone permission."
+      description: "Open the disk image, drag JStream to Applications and start it from there. macOS stops the unsigned app the first time (choose Open Anyway in System Settings, Privacy & Security), then asks for screen recording, camera and microphone permission."
       options:
         - Worked
         - Failed
