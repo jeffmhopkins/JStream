@@ -4,8 +4,8 @@ The release pass: checks an unzipped JStream release on this Windows machine, th
 automatic checks first, then the release's checks by hand, and writes one report.
 
 .DESCRIPTION
-What each check does and what passes is in docs/runbooks/windows-hardware-pass.md (The
-release pass, and the alpha.5 checklist). Unlike windows-pass.ps1 it builds nothing: it
+What each check does and what passes is in docs/process/hardware-pass.md#windows, and how
+the manual checklist is kept is in its #windows-manual section. It builds nothing: it
 runs the release's own jstream-daemon.exe and jstream-cli.exe, from the zip you
 downloaded or the folder you unzipped it to. No Rust, git or checkout is needed.
 
@@ -767,7 +767,7 @@ function Test-PtzController {
 }
 
 # The alpha.5 checklist's manual items: the item, its issues, what to do and the question.
-# Their steps and pass lines in full are in the runbook (docs/runbooks/windows-hardware-pass.md#alpha5).
+# This table is the checklist; docs/process/hardware-pass.md#windows-manual says how it is kept.
 $ManualItems = @(
     @{ Id = 'M1'; Issues = '#1221 #1217'; Title = 'Thread model and a seamless preview'
        Do = 'In jstream.exe, open a busy scene (browser page, display capture, webcam, animated text) and turn on studio mode. Switch preview and program 10 times, with Fade and with Cut.'
@@ -817,7 +817,7 @@ $ManualItems = @(
 
 function Invoke-Manual {
     Section 'Manual checklist'
-    Say 'Each item says what to do in jstream.exe, from the release folder. The full steps and pass lines are in docs/runbooks/windows-hardware-pass.md (the alpha.5 checklist).'
+    Say 'Each item says what to do in jstream.exe, from the release folder. How this checklist is run is in docs/process/hardware-pass.md#windows-manual.'
     Say "Release folder: $script:Release"
     foreach ($m in $ManualItems) {
         $script:Item = $m.Id
