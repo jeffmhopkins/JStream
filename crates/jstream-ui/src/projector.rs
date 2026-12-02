@@ -543,6 +543,22 @@ fn screen_pixels() -> (u32, u32) {
 }
 
 /// Whether the page fills the screen through the Fullscreen API.
+/// The path the desktop app closes a projector window on (`apps/jstream-desktop`'s
+/// `ui::CLOSE_PROJECTOR` names it too).
+pub const CLOSE_PATH: &str = "/close-projector";
+
+/// Closes this projector window. In the desktop app the page navigates to
+/// [`CLOSE_PATH`] and the app closes the native window: `window.close()` there ends only
+/// the page and leaves the window open and blank (#2044). In a browser it is
+/// `window.close()`, which a window the page opened may do.
+fn close_window() {
+    if crate::host::desktop().is_some() {
+        let _asked = window().location().replace(CLOSE_PATH);
+    } else {
+        let _closed = window().close();
+    }
+}
+
 fn is_full_screen() -> bool {
     !js_sys_get(&document(), "fullscreenElement").is_null()
         && !js_sys_get(&document(), "fullscreenElement").is_undefined()
@@ -638,7 +654,7 @@ pub fn Projector(
     show_hint();
     let escape = window_event_listener(leptos::ev::keydown, move |event| {
         if event.key() == "Escape" && !is_full_screen() {
-            let _closed = window().close();
+            close_window();
         }
     });
     on_cleanup(move || escape.remove());
@@ -765,13 +781,28 @@ fn Multiview() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{MULTIVIEW_SCENES, Request, Target, decode, encode, multiview_scenes, subscribe};
+    use super::{
+        CLOSE_PATH, MULTIVIEW_SCENES, Request, Target, decode, encode, multiview_scenes, subscribe,
+    };
     use jstream_control::protocol::{
         Action, PreviewCodec, SceneId, SceneInfo, SceneRole, SourceId,
     };
 
     fn request(target: Target, full: bool) -> Request {
         Request { target, full }
+    }
+
+    /// #2044: Esc in the desktop app closes a projector by navigating to the path the
+    /// app's navigation handler closes the window on, so the two must name the same one.
+    #[test]
+    fn the_close_path_is_the_one_the_desktop_app_closes_on() {
+        let desktop = include_str!("../../../apps/jstream-desktop/src/ui.rs");
+        assert!(
+            desktop.contains(&format!(
+                "pub const CLOSE_PROJECTOR: &str = \"{CLOSE_PATH}\";"
+            )),
+            "apps/jstream-desktop/src/ui.rs names another close path than {CLOSE_PATH}"
+        );
     }
 
     #[test]
