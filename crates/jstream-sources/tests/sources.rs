@@ -10,7 +10,7 @@ use jstream_media::{MediaTime, PixelFormat, Timebase, VideoFrame};
 use jstream_protocol::{AssetRoot, Reference, Settings};
 use jstream_sources::{
     AssetRoots, AudioTarget, CaptureSpec, Context, DeviceFormatWant, Limits, Registry, SourceError,
-    decode_still, needs_restart, webcam_device,
+    SpoutAlpha, decode_still, needs_restart, webcam_device,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -110,6 +110,7 @@ fn the_registry_describes_every_builtin_kind_in_order() {
             "remote_camera",
             "shape",
             "spectrum",
+            "spout",
             "text",
             "timer",
             "waveform",
@@ -222,7 +223,7 @@ fn a_colour_source_is_one_solid_frame_and_its_colour_is_live() {
 }
 
 #[test]
-fn display_window_and_webcam_sources_say_what_to_capture() {
+fn display_window_webcam_and_spout_sources_say_what_to_capture() {
     let registry = Registry::builtin();
     let ctx = Context::default();
     let spec = |kind_id: &str, target: &str| {
@@ -253,6 +254,37 @@ fn display_window_and_webcam_sources_say_what_to_capture() {
         spec("window", "hwnd:0x1a2b"),
         CaptureSpec::Window(Some("hwnd:0x1a2b".into()))
     );
+    assert_eq!(
+        spec("spout", ""),
+        CaptureSpec::Spout(None, SpoutAlpha::Opaque),
+        "the active sender, its alpha ignored"
+    );
+    assert_eq!(
+        spec("spout", "spout:TouchDesigner"),
+        CaptureSpec::Spout(Some("spout:TouchDesigner".into()), SpoutAlpha::Opaque)
+    );
+    let alpha = |value: &str| {
+        let settings = complete(
+            "spout",
+            &[("target", json!("spout:TD")), ("alpha", json!(value))],
+        );
+        registry
+            .create("spout", &settings, &ctx)
+            .map(|s| s.capture().cloned().expect("a capture source"))
+    };
+    assert_eq!(
+        alpha("straight").expect("straight"),
+        CaptureSpec::Spout(Some("spout:TD".into()), SpoutAlpha::Straight)
+    );
+    assert_eq!(
+        alpha("premultiplied").expect("premultiplied"),
+        CaptureSpec::Spout(Some("spout:TD".into()), SpoutAlpha::Premultiplied)
+    );
+    assert!(alpha("glow").is_err(), "an unknown alpha is refused");
+    let sender = registry
+        .create("spout", &complete("spout", &[]), &ctx)
+        .expect("a source");
+    assert!(sender.show_cursor(), "a sender has no pointer to leave out");
 
     let device = |id: &str| {
         let settings = complete("webcam", &[("device", json!(id))]);

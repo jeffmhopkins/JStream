@@ -41,7 +41,7 @@ use jstream_render::{
     ResourceCache, Scene,
 };
 use jstream_sources::{
-    CaptureSpec, LightType, ShownEnvironment, ShownLight, ShownModel, ShownProbe,
+    CaptureSpec, LightType, ShownEnvironment, ShownLight, ShownModel, ShownProbe, SpoutAlpha,
 };
 
 use crate::chain::{Chain, ChainOwner, Chains, FloorMirror};
@@ -7819,8 +7819,17 @@ pub(crate) fn compose_metered(
                 }
                 None => cache.upload_frame(compositor, &key, capture.version, frame)?,
             },
-            // Opaque, as the CPU path ignores a capture's alpha (#451).
-            CaptureImage::Gpu(frame) => cache.import_opaque(compositor, &key, frame)?,
+            // A Spout sender's alpha as its source reads it (ADR-0317); any other
+            // capture opaque, as the CPU path ignores a capture's alpha (#451).
+            CaptureImage::Gpu(frame) => match &spec.spec {
+                CaptureSpec::Spout(_, SpoutAlpha::Straight) => {
+                    cache.import(compositor, &key, frame)?
+                }
+                CaptureSpec::Spout(_, SpoutAlpha::Premultiplied) => {
+                    cache.import_premultiplied(compositor, &key, frame)?
+                }
+                _ => cache.import_opaque(compositor, &key, frame)?,
+            },
         };
         meter.capture(spec, started);
         fallback = Some(key);

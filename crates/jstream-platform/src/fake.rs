@@ -134,41 +134,78 @@ impl MediaClock for FakeClock {
 /// The ID of the one display [`FakeCapture`] offers.
 pub const FAKE_DISPLAY: &str = "fake-display-0";
 
-/// Video capture of one fake display. A started stream delivers an all-zero BGRA8 frame,
-/// stamped with the clock, whenever the clock has moved since its last frame.
+/// The ID of [`FakeCapture::with_spout`]'s Spout sender.
+pub const FAKE_SPOUT: &str = "spout:Fake sender";
+
+/// Video capture of one fake display, and of one fake Spout sender when
+/// [`with_spout`](Self::with_spout) adds it. A started stream delivers an all-zero BGRA8
+/// frame, stamped with the clock, whenever the clock has moved since its last frame.
 #[derive(Clone, Debug)]
 pub struct FakeCapture {
     clock: FakeClock,
     size: FrameSize,
+    /// The Spout sender's size, when there is one.
+    spout: Option<FrameSize>,
 }
 
 impl FakeCapture {
     /// One display ([`FAKE_DISPLAY`]) of `size`, stamped by `clock`.
     pub fn new(clock: FakeClock, size: FrameSize) -> Self {
-        Self { clock, size }
+        Self {
+            clock,
+            size,
+            spout: None,
+        }
+    }
+
+    /// This capture with a Spout sender too ([`FAKE_SPOUT`], the active sender) of `size`.
+    #[must_use]
+    pub fn with_spout(mut self, size: FrameSize) -> Self {
+        self.spout = Some(size);
+        self
+    }
+
+    fn stream(&self, size: FrameSize) -> Box<dyn CaptureStream> {
+        Box::new(FakeCaptureStream {
+            clock: self.clock.clone(),
+            size,
+            last: None,
+            stats: CaptureStats::default(),
+        })
     }
 }
 
 impl Capture for FakeCapture {
     fn targets(&self) -> Result<Vec<CaptureTargetInfo>, PlatformError> {
-        Ok(vec![CaptureTargetInfo {
+        let display = CaptureTargetInfo {
             target: CaptureTarget::Display(DeviceId::new(FAKE_DISPLAY)),
             name: "Fake display".into(),
             size: Some(self.size),
             primary: true,
-        }])
+        };
+        let spout = self.spout.map(|size| CaptureTargetInfo {
+            target: CaptureTarget::Spout(DeviceId::new(FAKE_SPOUT)),
+            name: "Fake sender".into(),
+            size: Some(size),
+            primary: true,
+        });
+        Ok(std::iter::once(display).chain(spout).collect())
     }
 
     fn start(&self, target: &CaptureTarget) -> Result<Box<dyn CaptureStream>, PlatformError> {
         match target {
-            CaptureTarget::Display(id) if id.as_str() == FAKE_DISPLAY => {
-                Ok(Box::new(FakeCaptureStream {
-                    clock: self.clock.clone(),
-                    size: self.size,
-                    last: None,
-                    stats: CaptureStats::default(),
-                }))
-            }
+            CaptureTarget::Display(id) if id.as_str() == FAKE_DISPLAY => Ok(self.stream(self.size)),
+            CaptureTarget::Spout(id) if id.as_str() == FAKE_SPOUT => match self.spout {
+                Some(size) => Ok(self.stream(size)),
+                None => Err(PlatformError::NotFound {
+                    kind: "Spout sender",
+                    id: id.to_string(),
+                }),
+            },
+            CaptureTarget::Spout(id) => Err(PlatformError::NotFound {
+                kind: "Spout sender",
+                id: id.to_string(),
+            }),
             CaptureTarget::Display(id) => Err(PlatformError::NotFound {
                 kind: "display",
                 id: id.to_string(),
