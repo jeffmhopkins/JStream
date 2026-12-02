@@ -1,13 +1,9 @@
 //! Audio filter kernels, as pure DSP over interleaved stereo blocks at the engine rate:
 //! [`Gain`], [`NoiseGate`], [`Compressor`] (with an optional sidechain key),
-//! [`Limiter`] (look-ahead) and [`Delay`]. ADR-0028 runs filter chains on the mixer
-//! thread, so each kernel allocates its fixed-size state in its constructor and nothing
+//! [`Limiter`] (look-ahead) and [`Delay`]. Filter chains run on the mixer thread, so each kernel allocates its fixed-size state in its constructor and nothing
 //! after that allocates, locks or blocks (R-RT-001). Each reports its latency in frames
 //! through [`AudioFilter::latency_frames`], which the mixer compensates. The mixer runs
-//! them in each input's and bus's filter chain (`FilterSpec`); sidechain keys in the
-//! mixer and settings in the protocol come later.
-//!
-//! Docs: crates/jstream-audio/README.md#filters, docs/adr/0028-audio-model-v2.md
+//! them in each input's, bus's, master's and output tap's filter chain (`FilterSpec`).
 
 mod compressor;
 mod delay;
@@ -41,7 +37,7 @@ pub trait AudioFilter: Send {
         self.process(block);
     }
 
-    /// Whether the filter reads a key input (ADR-0028's sidechain keys), so the mixer
+    /// Whether the filter reads a key input (a sidechain key), so the mixer
     /// must process the key's source first.
     fn wants_key(&self) -> bool {
         false

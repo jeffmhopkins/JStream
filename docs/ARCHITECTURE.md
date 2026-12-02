@@ -115,7 +115,7 @@ lower layers.
 | 1 | [`jstream-jtunnel`](../crates/jstream-jtunnel/README.md) | The JTunnel wire format and discovery records, for receiving a DAW's audio, MIDI and live data over the network. | no |
 | 1 | [`jstream-platform`](../crates/jstream-platform/README.md) | Platform backend traits: video capture, audio I/O, encoders and decoders, the virtual-camera sink and the media clock. | no |
 | 1 | [`jstream-protocol`](../crates/jstream-protocol/README.md) | The JStream control API: commands (edits and actions), queries, events, errors and their JSON Schema. | no |
-| 2 | [`jstream-audio`](../crates/jstream-audio/README.md) | The JStream real-time audio mixer: adaptive resampling of each input onto the engine time line, a stereo mix bus with per-input gain, and metering. | no |
+| 2 | [`jstream-audio`](../crates/jstream-audio/README.md) | The JStream real-time audio mixer: adaptive resampling of each input onto the engine time line, a send matrix into stereo buses with filter chains, the master chain and output taps, and the broadcast meters. | no |
 | 2 | [`jstream-control`](../crates/jstream-control/README.md) | The JStream Control trait: the async API every client (CLI, MCP, UI) uses to talk to the engine. | no |
 | 2 | [`jstream-crash`](../crates/jstream-crash/README.md) | Local crash reports for the JStream apps: the panic hook, secret redaction by digest, the report format and pruning. | no |
 | 2 | [`jstream-graph`](../crates/jstream-graph/README.md) | The JStream scene graph: sources, scenes and items, atomic edit batches with inverses for undo, and the state revision. | no |

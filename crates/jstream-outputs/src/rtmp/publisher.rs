@@ -313,7 +313,7 @@ fn remote_text(text: &str) -> String {
 /// [`audio`](Self::send_audio) messages, and end with [`finish`](Self::finish).
 ///
 /// I/O is blocking. Use the publisher from one dedicated thread (see
-/// crates/jstream-outputs/README.md#purpose), and set read and write timeouts on the
+/// the crate docs), and set read and write timeouts on the
 /// transport so a stalled server surfaces as an error.
 ///
 /// The server sends small messages during the session (acknowledgements, pings, status

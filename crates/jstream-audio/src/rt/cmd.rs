@@ -399,7 +399,7 @@ impl ControlPlane {
 
     /// Runs master CLAP filter `id` on the bus in `slot` with id `bus` on the host
     /// using `memory`, or with `None` on the stand-in that delays the dry signal by the
-    /// filter's latency (ADR-0086: one host per bus that feeds an output). The master
+    /// filter's latency (one host per bus that feeds an output). The master
     /// bus's copy runs the host the filter was added with, so `slot` 0 is refused.
     ///
     /// # Errors

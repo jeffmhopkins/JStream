@@ -1,6 +1,6 @@
 //! Which `Control` calls a plugin may make.
 //!
-//! `Control` is full access to the engine (ADR-0006), so a plugin never gets it whole.
+//! `Control` is full access to the engine, so a plugin never gets it whole.
 //! Each plugin carries a list of command names the user granted (`scene.list`,
 //! `item.set_visible`, `output.start`), and a call reaches `Control` only when every
 //! command in it is on that list. The list is empty by default. Which commands are safe to
@@ -38,7 +38,7 @@ impl Capabilities {
     }
 
     /// Grants every command, for a caller whose `Control` checks each call itself, as
-    /// `jstream-core` does against the plugin's protocol grant (ADR-0069). A call that
+    /// `jstream-core` does against the plugin's protocol grant. A call that
     /// names no command is still denied.
     pub fn every() -> Self {
         Capabilities {

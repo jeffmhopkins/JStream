@@ -16,10 +16,10 @@ unsafe_allowed = false
 workspace = true
 
 [dependencies]
-# The cast output's random stream path (ADR-0281 §3), from the OS's random source; already
+# The cast output's random stream path, from the OS's random source; already
 # in the tree for the daemon's token.
 getrandom.workspace = true
-# The cast output's framing, sender session, mDNS records and HLS window (ADR-0282).
+# The cast output's framing, sender session, mDNS records and HLS window.
 jstream-cast.workspace = true
 jstream-media.workspace = true
 jstream-mux.workspace = true

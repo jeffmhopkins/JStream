@@ -1,4 +1,4 @@
-//! The cap on how many commands a plugin sends to `Control` a second (ADR-0069).
+//! The cap on how many commands a plugin sends to `Control` a second.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};

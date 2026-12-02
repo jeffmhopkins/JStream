@@ -47,8 +47,7 @@ pub enum Refusals {
     #[default]
     Statuses,
     /// The protocol's `forbidden` error, as [`abi::STATUS_FAILED`] with the wire error for
-    /// its result, which is how the engine answers a plugin's call outside its grant
-    /// (ADR-0069).
+    /// its result, which is how the engine answers a plugin's call outside its grant.
     Forbidden,
 }
 
@@ -243,7 +242,7 @@ impl Plugin {
     }
 
     /// Where the engine queues events for this plugin, from any thread. The queue holds at
-    /// most [`MAX_QUEUED_EVENTS`](crate::MAX_QUEUED_EVENTS) (ADR-0069): an event that
+    /// most [`MAX_QUEUED_EVENTS`](crate::MAX_QUEUED_EVENTS): an event that
     /// finds it full drops the queued events, and the plugin is next handed one
     /// `events.dropped` notice with their count.
     pub fn events(&self) -> EventSender {
@@ -365,7 +364,7 @@ fn call(state: &mut HostState, bytes: &[u8]) -> (i32, Vec<u8>) {
             ),
         };
     }
-    // Every edit of a batch is a command (ADR-0013), so each counts against the cap.
+    // Every edit of a batch is a command, so each counts against the cap.
     let commands = names.len().max(1);
     if !state.rate.admit(Instant::now(), commands) {
         let cap = state.rate.cap();

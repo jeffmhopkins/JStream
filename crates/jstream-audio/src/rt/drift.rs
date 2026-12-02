@@ -1,5 +1,5 @@
 //! Running linear regression of a device's clock against the media clock. Ported from
-//! M0's clock spike S3, whose results are in docs/ARCHITECTURE.md#threading.
+//! the engine's early clock spike, whose tuning it keeps.
 //!
 //! Each timestamped packet gives a point `(x, y)`: `x` is the packet's media-clock time
 //! and `y` is its device position divided by the nominal sample rate, both in seconds.

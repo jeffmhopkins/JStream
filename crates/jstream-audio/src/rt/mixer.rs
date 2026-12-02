@@ -2,12 +2,12 @@
 //! applies each input's fader, sends it into the buses, applies each bus's fader, and
 //! meters inputs and buses.
 //!
-//! **Signal order** (docs/adr/0028-audio-model-v2.md): per input, ring → filter chain
+//! **Signal order**: per input, ring → filter chain
 //! → fader and mute → (meter) → activity gain → each send's gain → bus sum. Per bus, sum → filter chain → fader
 //! and mute → output (the monitor tap, [`Mixer::bus_block`]). Sends are post-fader.
 //! Each input's signal after its activity gain, before the send gains, is kept as its
 //! own monitor block ([`Mixer::input_block`]).
-//! Then (docs/adr/0080-program-master-and-output-chains-v2.md), on each bus that feeds an
+//! Then, on each bus that feeds an
 //! output: → master chain (each bus its own copy) → the master bus's block, and each
 //! output tap on the bus → the tap's chain → [`Mixer::output_block`].
 //!
@@ -15,13 +15,12 @@
 //! input chain's latency and each bus to the longest bus chain's, so the paths line up.
 //! A block's `pts` is the media time of the input it was computed from: its first frame
 //! minus that total latency ([`Mixer::latency_frames`]). A `Delay` filter adds no
-//! latency, so its audio from media time `t` is stamped `t` plus its delay: ADR-0028's
+//! latency, so its audio from media time `t` is stamped `t` plus its delay: a
 //! deliberate shift. The master chain's latency is the same on every bus and is
 //! subtracted too; an output tap's chain latency only from that tap's stamp. The master
 //! bus (slot 0) after the master chain is the block [`Mixer::mix`] writes out.
 //!
-//! **Time line.** Engine frame `n` is media time `n / rate` (the media clock's zero,
-//! docs/adr/0014-media-clock.md). A block is the frames `[n, n + block)`; its pts is `n`
+//! **Time line.** Engine frame `n` is media time `n / rate` (the media clock's zero). A block is the frames `[n, n + block)`; its pts is `n`
 //! minus the compensated latency above (so `n` when no chain has any), in ticks of
 //! `1 / rate` seconds. The mixer produces a block once the clock has passed its end by
 //! the configured arrival latency, [`MixerConfig::latency_frames`] ([`Mixer::poll`]), so
@@ -118,7 +117,7 @@ impl MixerConfig {
     }
 }
 
-/// Where a bus monitor listens (ADR-0028, D22): before or after the bus's filter chain.
+/// Where a bus monitor listens: before or after the bus's filter chain.
 /// Both are after the bus's fader and mute, and before the master chain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum MonitorTap {
@@ -238,7 +237,7 @@ fn key_block(inputs: &[Slot], id: u64) -> &[[f32; 2]] {
 }
 
 /// Puts `inputs` in key order: each input after every input its chain's keyed filters
-/// read (ADR-0028), so their blocks are ready first. Never allocates: depths relax in at
+/// read, so their blocks are ready first. Never allocates: depths relax in at
 /// most `inputs.len()` passes, which also bounds a cycle the engine should have refused.
 fn order_by_keys(inputs: &mut [Slot]) {
     for slot in inputs.iter_mut() {
@@ -429,8 +428,7 @@ impl Mixer {
 
     /// What a monitor on bus `bus` hears in the last block mixed (interleaved stereo),
     /// or silence before the first: at `tap`, before or after the bus's filter chain,
-    /// in both cases through its fader and mute and before the master chain (ADR-0028,
-    /// D22). [`MonitorTap::PostFilters`] is [`Self::bus_block`]. A `PreFilters` block
+    /// in both cases through its fader and mute and before the master chain. [`MonitorTap::PostFilters`] is [`Self::bus_block`]. A `PreFilters` block
     /// skips the bus chain's latency and its compensation, so it is that many frames
     /// ahead of the `PostFilters` one: a monitor wants the earliest signal. `None` when
     /// the mixer does not hold that bus, as for [`Self::bus_block`].
@@ -1468,7 +1466,7 @@ mod tests {
     }
 
     /// The activity gain scales every send and ramps over one block, but leaves the
-    /// input's post-fader meter alone (ADR-0028's audio that follows the program).
+    /// input's post-fader meter alone (audio that follows the program).
     #[test]
     fn activity_gain_ramps_the_sends_and_not_the_meter() {
         let mut m = Mixer::new(config(4)).unwrap();
@@ -1641,7 +1639,7 @@ mod tests {
 
     /// A keyed compressor ducks its input under another input's block from the same
     /// mix, whichever was added first, on an input's chain and on a bus's; a muted key
-    /// ducks nothing, and a removed key reads as silence (ADR-0028's sidechain keys).
+    /// ducks nothing, and a removed key reads as silence.
     #[test]
     fn a_keyed_compressor_ducks_under_another_input() {
         use crate::filter::CompressorParams;
@@ -1786,7 +1784,7 @@ mod tests {
         assert_eq!(blk.pts.ticks(), 41_920);
     }
 
-    /// ADR-0028 (D22): a monitor hears a bus before or after its filters, through its
+    /// A monitor hears a bus before or after its filters, through its
     /// fader and mute either way, and before the master chain.
     #[test]
     fn monitor_taps_hear_the_bus_before_or_after_its_filters() {
@@ -1822,7 +1820,7 @@ mod tests {
         assert!(m.monitor_block(aux.id(), MonitorTap::PreFilters).is_none());
     }
 
-    /// ADR-0080: the master chain runs after each bus that feeds an output (the master
+    /// The master chain runs after each bus that feeds an output (the master
     /// and every tapped bus), each with its own copy; monitoring hears the bus before
     /// it; a bus added later gets the master filters with their current settings.
     #[test]
@@ -1947,7 +1945,7 @@ mod tests {
         assert_frames(&out, [0.5; 2], "removed");
     }
 
-    /// ADR-0086: a bus that feeds an output runs its copy of a master CLAP filter on a
+    /// A bus that feeds an output runs its copy of a master CLAP filter on a
     /// host of its own once it gets one, at the filter's latency, so each output hears
     /// the plugin with its own state; taking the host away goes back to delayed dry.
     /// The master bus keeps the host it was added with, a host of another latency is
@@ -2128,7 +2126,7 @@ mod tests {
         m.add_output_tap(BusId::MASTER).unwrap();
     }
 
-    /// ADR-0028: a delay filter's output is stamped later by its delay. It has no
+    /// A delay filter's output is stamped later by its delay. It has no
     /// latency, so `pts` stays the mixed frame while the samples it carries come from
     /// the input that much earlier.
     #[test]
