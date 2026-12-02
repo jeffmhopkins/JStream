@@ -6,7 +6,7 @@
 //! scene places it with [`crate::Placement::Layer`], which sorts it with the scene's other
 //! items at the model's centre.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use jstream_media::model::{
     AlphaMode, Model, ModelTexture, TextureColor, TextureEncoding, TextureRef, UV_IDENTITY, Wrap,
@@ -1470,7 +1470,11 @@ pub(crate) struct ModelRuntime {
     )>,
     /// The layer's pipelines at each sample count drawn with (ADR-0242), made the
     /// first time a count is: single-sampled first.
-    layer: Vec<(u32, [LayerPipelines; Cull::COUNT])>,
+    /// Each count holds a set for each [`Cull`]: the back-culled one, which one-sided
+    /// models drawn as placed take, is made with the count, the others the first time a
+    /// draw needs them (a mirrored or double-sided model), so opening the renderer
+    /// makes a third of them.
+    layer: Vec<(u32, [OnceLock<LayerPipelines>; Cull::COUNT])>,
     /// The model shader and its pipeline layout, which a count's pipelines are made of.
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
@@ -3369,33 +3373,33 @@ impl ModelRuntime {
             None => attachments,
         };
         // Each role's pipeline for each [`Cull`]: a primitive draws with its material's.
-        let sets = &self.layer[at].1;
-        let role = |at: usize| {
-            sets.each_ref().map(|set| {
-                if with_surface {
-                    &set.surface[at]
-                } else {
-                    &set.plain[at]
-                }
+        let (samples, sets) = &self.layer[at];
+        let make = |cull| layer_pipelines_culled(gpu, (&self.shader, &self.layout), *samples, cull);
+        let role = |pick| RolePipelines {
+            sets,
+            make: &make,
+            pick,
+        };
+        let shading = |at| {
+            role(if with_surface {
+                Pick::Surface(at)
+            } else {
+                Pick::Plain(at)
             })
         };
-        let (prepass, opaque, blended) = (role(0), role(1), role(2));
-        let additive = sets.each_ref().map(|set| {
-            if with_surface {
-                &set.additive_surface
-            } else {
-                &set.additive
-            }
+        let (prepass, opaque, blended) = (shading(0), shading(1), shading(2));
+        let additive = role(if with_surface {
+            Pick::AdditiveSurface
+        } else {
+            Pick::Additive
         });
-        let faded = sets.each_ref().map(|set| {
-            if with_surface {
-                &set.faded_surface
-            } else {
-                &set.faded
-            }
+        let faded = role(if with_surface {
+            Pick::FadedSurface
+        } else {
+            Pick::Faded
         });
         let prepass = if velocity.is_some() {
-            sets.each_ref().map(|set| &set.prepass_velocity)
+            role(Pick::PrepassVelocity)
         } else {
             prepass
         };
@@ -3468,7 +3472,7 @@ impl ModelRuntime {
             let draw_one =
                 |render: &mut wgpu::RenderPass<'_>,
                  p: &GpuPrimitive,
-                 (role, in_layers): (&[&wgpu::RenderPipeline; Cull::COUNT], bool),
+                 (role, in_layers): (&RolePipelines<'_>, bool),
                  current: &mut Option<*const wgpu::RenderPipeline>| {
                     let Some(material) = uploaded.materials.get(p.material) else {
                         return;
@@ -3488,7 +3492,7 @@ impl ModelRuntime {
                     let (culls, count) =
                         Cull::passes(material.double_sided, model.mirrored, in_layers);
                     for &cull in &culls[..count] {
-                        let pipeline = role[cull.index()];
+                        let pipeline = role.get(cull);
                         if *current != Some(std::ptr::from_ref(pipeline)) {
                             render.set_pipeline(pipeline);
                             *current = Some(std::ptr::from_ref(pipeline));
@@ -3813,15 +3817,17 @@ impl ModelRuntime {
             };
             // Each role's pipeline for each [`Cull`]: a primitive draws with its
             // material's.
-            let sets = &self.layer[at].1;
-            let role = |at: usize| {
-                sets.each_ref().map(|set| {
-                    if with_surface {
-                        &set.surface[at]
-                    } else {
-                        &set.plain[at]
-                    }
-                })
+            let (samples, sets) = &self.layer[at];
+            let make =
+                |cull| layer_pipelines_culled(gpu, (&self.shader, &self.layout), *samples, cull);
+            let role = |at| RolePipelines {
+                sets,
+                make: &make,
+                pick: if with_surface {
+                    Pick::Surface(at)
+                } else {
+                    Pick::Plain(at)
+                },
             };
             let (prepass, opaque, blended) = (role(0), role(1), role(2));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3859,7 +3865,7 @@ impl ModelRuntime {
             // A double-sided one `in_layers` draws back faces first ([`Cull::passes`]).
             let draw_one = |pass: &mut wgpu::RenderPass<'_>,
                             p: &GpuPrimitive,
-                            (role, in_layers): (&[&wgpu::RenderPipeline; Cull::COUNT], bool),
+                            (role, in_layers): (&RolePipelines<'_>, bool),
                             current: &mut Option<Cull>| {
                 let Some(material) = model.materials.get(p.material) else {
                     return;
@@ -3878,7 +3884,7 @@ impl ModelRuntime {
                 let (culls, count) = Cull::passes(material.double_sided, mirrored, in_layers);
                 for &cull in &culls[..count] {
                     if *current != Some(cull) {
-                        pass.set_pipeline(role[cull.index()]);
+                        pass.set_pipeline(role.get(cull));
                         *current = Some(cull);
                     }
                     pass.draw_indexed(0..p.index_count, 0, 0..1);
@@ -5172,13 +5178,60 @@ struct LayerPipelines {
 }
 
 /// The layer's pipelines drawn with `samples` (ADR-0242), of the model shader and its
-/// pipeline layout.
+/// pipeline layout: the back-culled set made now, the other [`Cull`]s' left to
+/// [`RolePipelines::get`].
 fn layer_pipelines(
     gpu: &Gpu,
     (shader, layout): (&wgpu::ShaderModule, &wgpu::PipelineLayout),
     samples: u32,
-) -> [LayerPipelines; Cull::COUNT] {
-    Cull::ALL.map(|cull| layer_pipelines_culled(gpu, (shader, layout), samples, cull))
+) -> [OnceLock<LayerPipelines>; Cull::COUNT] {
+    let sets = [const { OnceLock::new() }; Cull::COUNT];
+    let back = Cull::of(false, false);
+    sets[back.index()].get_or_init(|| layer_pipelines_culled(gpu, (shader, layout), samples, back));
+    sets
+}
+
+/// Which of a [`LayerPipelines`]' pipelines a role draws with.
+#[derive(Clone, Copy)]
+enum Pick {
+    /// `plain[at]`: the prepass (0), the opaque shading (1) or the blended draw (2).
+    Plain(usize),
+    /// `surface[at]`, as [`Self::Plain`] beside a surface buffer.
+    Surface(usize),
+    Additive,
+    AdditiveSurface,
+    PrepassVelocity,
+    Faded,
+    FadedSurface,
+}
+
+impl Pick {
+    fn of(self, set: &LayerPipelines) -> &wgpu::RenderPipeline {
+        match self {
+            Self::Plain(at) => &set.plain[at],
+            Self::Surface(at) => &set.surface[at],
+            Self::Additive => &set.additive,
+            Self::AdditiveSurface => &set.additive_surface,
+            Self::PrepassVelocity => &set.prepass_velocity,
+            Self::Faded => &set.faded,
+            Self::FadedSurface => &set.faded_surface,
+        }
+    }
+}
+
+/// One role's pipeline for each [`Cull`] at a sample count: a primitive draws with its
+/// material's, and a [`Cull`] no draw has needed yet has its set made then.
+struct RolePipelines<'a> {
+    sets: &'a [OnceLock<LayerPipelines>; Cull::COUNT],
+    make: &'a dyn Fn(Cull) -> LayerPipelines,
+    pick: Pick,
+}
+
+impl<'a> RolePipelines<'a> {
+    fn get(&self, cull: Cull) -> &'a wgpu::RenderPipeline {
+        let set = self.sets[cull.index()].get_or_init(|| (self.make)(cull));
+        self.pick.of(set)
+    }
 }
 
 /// [`layer_pipelines`] for one [`Cull`].
