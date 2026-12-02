@@ -515,6 +515,10 @@ pub(crate) fn edits() -> Vec<Edit> {
                     width: 512,
                     height: 512,
                 }),
+                size: Some(PixelSize {
+                    width: 1024,
+                    height: 1024,
+                }),
             },
         },
         Edit::SceneSetCamera {
@@ -3863,6 +3867,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                         share_space: false,
                         reflections: false,
                         resolution: None,
+                        size: None,
                     },
                     camera: None,
                 },
