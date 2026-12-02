@@ -1,12 +1,12 @@
 //! Linux platform backends: the implementations of the `jstream-platform` traits on
-//! Linux, as ADR-0060 lays them out. It has the `CLOCK_MONOTONIC` media clock
+//! Linux. It has the `CLOCK_MONOTONIC` media clock
 //! (`MonotonicClock`), session and support-tier detection (`Session`), display and
 //! window capture through the ScreenCast portal and a PipeWire video stream
 //! (`PortalCapture`, on the crate's own minimal D-Bus client), webcams and capture
 //! cards through V4L2 (`V4l2Devices`), the GPU interop on Vulkan that imports the
 //! stream's DMA-BUF frames into the engine's device (`LinuxGpu`), run-time loading of
 //! libpipewire (`PipeWire`) with audio input, output and loopback through it
-//! (`PipeWireAudio`), ALSA audio input and output as ADR-0060 §4's fallback
+//! (`PipeWireAudio`), ALSA audio input and output as the fallback
 //! (`AlsaAudio`, libasound loaded at run time), libva, VA-API H.264, HEVC and AV1 encoding from CPU
 //! frames behind `VaapiCodecs`, Cisco's OpenH264 binary as the software H.264 encoder
 //! and the decoder of the engine's own H.264 streams, downloaded only on the user's
@@ -15,13 +15,13 @@
 //! (`RustAacEncoder`, feature `aac-encoder`), which `VaapiCodecs` opens,
 //! the stream-key and OAuth-token store (`LinuxSecrets`): the Secret
 //! Service, else a `0600` file, the process's CPU time (`LinuxProcessCpu`) and its threads' (`LinuxThreadCpu`), and
-//! `LinuxMediaDecoders`, the media-file backend ADR-0072 lays out (so far symphonia's
+//! `LinuxMediaDecoders`, the media-file backend (so far symphonia's
 //! readers and decoders for WAV, FLAC, Ogg Vorbis, MP3 and AAC-LC files, Opus in Ogg, Matroska
 //! and WebM through `rusty-opus`, and H.264 video in MP4, MOV and Matroska
 //! files, VP8 and VP9 in WebM and AV1 in MP4, Matroska and WebM decoded through
 //! VA-API), and
 //! `GlobalHotkeys`, the desktop app's global hotkeys as X11 key grabs, and its
-//! Browse dialogs through the FileChooser portal (`portal_pick_path`). `LinuxBackends` builds them together, choosing PipeWire or ALSA as ADR-0060 §4 says
+//! Browse dialogs through the FileChooser portal (`portal_pick_path`). `LinuxBackends` builds them together, choosing PipeWire when a daemon runs, else ALSA,
 //! and pairing webcams with that backend's microphones (`PairedAudio`). Layer 2, and
 //! one of the crates allowed `unsafe` (R-UNSAFE-001): every system call is wrapped here
 //! behind safe APIs.
@@ -30,8 +30,6 @@
 //! crate builds and tests on any machine without their headers. The backends exist only
 //! on Linux. On other platforms the crate builds empty except for its
 //! platform-independent helpers, which are tested everywhere.
-//!
-//! Docs: crates/jstream-platform-linux/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/adr/0060-linux-platform-support.md, docs/adr/0140-source-types-and-decoding-scope-v3.md, docs/adr/0062-aac-lc-encoder-patent-check.md, docs/adr/0014-media-clock.md, docs/adr/0071-linux-secret-store.md, docs/adr/0072-linux-media-file-decoding.md, docs/adr/0112-assignable-camera-zoom-bindings.md, docs/adr/0156-linux-virtual-camera-through-v4l2loopback.md, docs/security/threat-model.md#vcam
 
 #[cfg(feature = "aac-encoder")]
 mod aac;

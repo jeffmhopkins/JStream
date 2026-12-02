@@ -1,6 +1,5 @@
 //! Global hotkeys on X11: the desktop app hears the collection's bound chords while
-//! another application has the focus
-//! ([ADR-0112](../../../docs/adr/0112-assignable-camera-zoom-bindings.md) §5 and §6).
+//! another application has the focus.
 //!
 //! Each chord is a passive grab on the root window (`xcb_grab_key`), X11's single-chord
 //! API, so the process never sees any other key. One listener thread owns its own X
@@ -31,8 +30,6 @@
 //! Wayland has no grab: on a Wayland session the host doesn't start this listener.
 //!
 //! [`set`]: GlobalHotkeys::set
-//!
-//! Docs: crates/jstream-platform-linux/README.md#purpose
 
 /// The modifiers and key of one chord, as an X11 grab takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

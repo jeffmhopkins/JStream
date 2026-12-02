@@ -1,4 +1,4 @@
-//! Frames that stay on the GPU (README › GPU frames): the device the platform opens for
+//! Frames that stay on the GPU (crate docs › GPU frames): the device the platform opens for
 //! the engine, shared textures, and the fence staging around a submit.
 //!
 //! The types use `wgpu`. Platform crates implement them with wgpu-hal, whose
@@ -14,7 +14,7 @@ use jstream_media::{FrameSize, VideoFrameInfo};
 use crate::PlatformError;
 
 /// The allocator hint every wgpu device the engine opens takes: the render device and
-/// each platform's (README › GPU frames).
+/// each platform's (crate docs › GPU frames).
 ///
 /// The allocator suballocates from blocks of 8 to 16 MiB (half that for memory the CPU
 /// can see; wgpu derives it), so a target larger than a block gets memory of its own,
@@ -247,7 +247,7 @@ pub trait GpuInterop: Send + Sync {
 /// The platform's hold on a shared texture's synchronisation. Each
 /// [`stage`](FrameSync::stage) is one use.
 ///
-/// The rules for implementations (README › GPU frames):
+/// The rules for implementations (crate docs › GPU frames):
 /// - [`stage`](FrameSync::stage) stages a wait for the value that makes the texture ready
 ///   and a signal for the value that releases it, around the queue's next submit.
 /// - A hold that is dropped without being staged releases its texture at once, since no

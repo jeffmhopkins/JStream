@@ -2,8 +2,6 @@
 //! default project, Downloads, for screenshots, and Videos, for recordings. They are known folders, which a
 //! person or OneDrive's backup can move (Documents is often under `OneDrive`), so they
 //! are asked of the shell rather than built from `USERPROFILE`.
-//!
-//! Docs: crates/jstream-platform-windows/README.md#purpose
 
 use jstream_platform::PlatformError;
 use jstream_platform::paths::UserFolder;

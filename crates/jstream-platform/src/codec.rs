@@ -3,7 +3,7 @@
 //! sources drive decoders, whatever platform provides them.
 //!
 //! Every implementation wraps an OS or GPU-vendor codec, never a bundled C codec library
-//! (docs/adr/0140-source-types-and-decoding-scope-v3.md). The call pattern is the one spike S1 drives
+//! (the one exception is Cisco's OpenH264 on Linux, downloaded on request). The call pattern is the one spike S1 drives
 //! a Media Foundation encoder MFT with: check [`can_accept`](VideoEncoder::can_accept),
 //! submit, then [`poll`](VideoEncoder::poll) without blocking for whatever output is
 //! ready, and [`finish`](VideoEncoder::finish) to drain at the end of the stream. A
@@ -40,8 +40,8 @@ pub struct CodecInfo {
     pub hardware: bool,
 }
 
-/// Whether to use a hardware codec. ADR-0140: hardware first, with the OS software codec
-/// as the fallback.
+/// Whether to use a hardware codec: hardware first by default, with the OS software
+/// codec as the fallback.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum HardwarePreference {
     /// Hardware if there is one, otherwise software.
@@ -115,7 +115,7 @@ pub struct VideoDecoderConfig {
 
 /// A codec library the platform downloads on a person's request, from its maker's own
 /// server, because its patent licence covers only the maker's copy delivered that way:
-/// Cisco's OpenH264 on Linux (docs/adr/0140-source-types-and-decoding-scope-v3.md).
+/// Cisco's OpenH264 on Linux.
 /// The engine lists these, and downloads or deletes one only when a person asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodecDownload {
@@ -179,9 +179,8 @@ pub trait Codecs: Send + Sync {
     ) -> Result<Box<dyn VideoDecoder>, PlatformError>;
 
     /// Opens a video decoder session for a stream received from another device, such as
-    /// a phone camera's H.264 (docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md),
-    /// not one the engine encoded. ADR-0140 decodes received video with the OS or
-    /// GPU-vendor decoder only. The default is [`video_decoder`](Codecs::video_decoder),
+    /// a phone camera's H.264, not one the engine encoded. Received video is decoded with
+    /// the OS or GPU-vendor decoder only. The default is [`video_decoder`](Codecs::video_decoder),
     /// which is that decoder on Windows (Media Foundation) and macOS (VideoToolbox). A
     /// platform whose `video_decoder` is limited to the engine's own streams (Linux's
     /// OpenH264) overrides it.
@@ -197,8 +196,8 @@ pub trait Codecs: Send + Sync {
 
     /// A decoder for a capture device's compressed frames, to pass to
     /// [`VideoDevices::open`](crate::VideoDevices::open): MJPEG is a video codec, so the
-    /// platform's codec path decodes it, never the device backend
-    /// (docs/adr/0031-source-types-and-decoding-scope.md). Each call makes a new decoder,
+    /// platform's codec path decodes it, never the device backend.
+    /// Each call makes a new decoder,
     /// one per stream.
     ///
     /// # Errors
@@ -249,7 +248,7 @@ pub trait Codecs: Send + Sync {
     /// This backend on `context`'s device: its video encoders take `VideoSurface::Gpu`
     /// frames, the platform's encode targets on that context
     /// ([`GpuInterop::encode_target`](crate::GpuInterop::encode_target)), and read them
-    /// without a CPU copy (README › GPU frames). `Ok(None)`, the default, when the
+    /// without a CPU copy (crate docs › GPU frames). `Ok(None)`, the default, when the
     /// backend has no GPU path; the engine then keeps this backend and CPU frames.
     ///
     /// The encoders it opens take GPU frames only, and drop each frame once they have

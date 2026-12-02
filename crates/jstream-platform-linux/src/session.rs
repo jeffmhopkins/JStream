@@ -1,4 +1,4 @@
-//! The desktop session JStream runs in, and its support tier under ADR-0060 §2.
+//! The desktop session JStream runs in, and its support tier.
 //!
 //! Only the session type and the desktop are read here, from the environment the session
 //! manager sets. Distribution and library versions are checked by the backends that
@@ -15,7 +15,7 @@ pub enum SessionKind {
     Headless,
 }
 
-/// How ADR-0060 §2 classifies a session.
+/// How well JStream supports a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SupportTier {
     /// Supported and tested: GNOME or KDE Plasma on Wayland.
@@ -68,14 +68,14 @@ impl Session {
         Self { kind, desktops }
     }
 
-    /// Whether the desktop is one ADR-0060 supports: GNOME or KDE Plasma.
+    /// Whether the desktop is one JStream supports: GNOME or KDE Plasma.
     pub fn is_supported_desktop(&self) -> bool {
         self.desktops
             .iter()
             .any(|d| d.eq_ignore_ascii_case("GNOME") || d.eq_ignore_ascii_case("KDE"))
     }
 
-    /// The session's tier under ADR-0060 §2.
+    /// The session's support tier.
     pub fn tier(&self) -> SupportTier {
         match self.kind {
             SessionKind::Headless => SupportTier::Headless,

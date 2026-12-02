@@ -1,7 +1,7 @@
 //! Media files on Linux: the [`MediaDecoders`] backend, [`LinuxMediaDecoders`].
 //!
-//! Linux has no OS media stack, so the crate demuxes and decodes on its own, in the
-//! order ADR-0072 sets: pure-Rust demuxers and decoders first, VA-API for video, and
+//! Linux has no OS media stack, so the crate demuxes and decodes on its own, in this
+//! order: pure-Rust demuxers and decoders first, VA-API for video, and
 //! the system's FFmpeg only for the gaps, once its two gates pass (it isn't built yet).
 //!
 //! What plays so far:
@@ -17,6 +17,12 @@
 //! can't decode, is [`PlatformError::Unsupported`], naming it.
 //!
 //! Everything here is pure Rust and platform-independent, and tested everywhere.
+//!
+//! Not built yet: video codecs other than H.264, VP8, VP9 and AV1; compressed Matroska
+//! tracks other than header stripping; H.264 field pictures and 10-bit or 4:2:2 streams;
+//! VP9 and AV1 beyond 8-bit profile 0; AV1's spatial layers and large-scale tiles; video
+//! that changes its frame size partway; and the system's FFmpeg as the fallback behind its
+//! two gates. A movie whose audio doesn't decode plays without sound.
 
 #[cfg_attr(
     not(target_os = "linux"),

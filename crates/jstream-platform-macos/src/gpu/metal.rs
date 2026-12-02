@@ -104,7 +104,7 @@ unsafe impl Sync for PixelBuffer {}
 /// The platform's state for one [`GpuContext`].
 ///
 /// Fields drop in order: the raw Metal objects go before `device`, a clone of the wgpu
-/// device, so it outlives them (README › GPU frames, driver lifetime).
+/// device, so it outlives them (`jstream_platform` crate docs › GPU frames, driver lifetime).
 pub(crate) struct Shared {
     /// Signalled only by the context's queue, after each staged use (module docs).
     event: SharedEvent,

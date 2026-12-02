@@ -8,8 +8,8 @@
 //!
 //! # Behaviour
 //!
-//! **`WindowsVcam`** (`VcamSink`), the virtual camera's engine side
-//!. It is the producer of
+//! **`WindowsVcam`** (`VcamSink`), the virtual camera's engine side.
+//! It is the producer of
 //! the `jstream-vcam-proto` contract that the
 //! `jstream-vcam-windows` media source reads
 //! inside Frame Server:

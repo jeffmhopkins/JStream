@@ -11,8 +11,6 @@
 //!
 //! The item names, the secret checks and the mapping of `errSec*` codes to errors are
 //! platform independent and tested everywhere; the store exists only on macOS.
-//!
-//! Docs: docs/ARCHITECTURE.md#persistence
 
 use jstream_platform::PlatformError;
 

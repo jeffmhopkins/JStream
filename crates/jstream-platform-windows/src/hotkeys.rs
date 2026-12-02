@@ -1,6 +1,5 @@
 //! Global hotkeys: the desktop app hears the collection's bound chords while another
-//! application has the focus ([ADR-0112](../../../docs/adr/0112-assignable-camera-zoom-bindings.md)
-//! §5 and §6).
+//! application has the focus.
 //!
 //! Each chord is registered with `RegisterHotKey`, the OS's single-chord API, so the
 //! process never sees any other key. Registration belongs to the thread that made it, so
@@ -23,8 +22,6 @@
 //! platform.
 //!
 //! [`set`]: GlobalHotkeys::set
-//!
-//! Docs: crates/jstream-platform-windows/README.md#purpose
 
 /// How a chord's key reaches a virtual key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

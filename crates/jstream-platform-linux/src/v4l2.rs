@@ -1,5 +1,5 @@
-//! Webcams and capture cards through V4L2, the kernel's video capture API (ADR-0060 §9's
-//! "plain V4L2 backend"): the [`VideoDevices`](jstream_platform::VideoDevices) backend.
+//! Webcams and capture cards through V4L2, the kernel's video capture API, with no
+//! library in between: the [`VideoDevices`](jstream_platform::VideoDevices) backend.
 //!
 //! There is no library: the device nodes (`/dev/videoN`) are opened and driven with
 //! `ioctl`s (`abi`, declared by hand from `<linux/videodev2.h>`, and `device`). A node is

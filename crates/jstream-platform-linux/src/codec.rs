@@ -36,7 +36,7 @@ pub fn choose_encoder<'a>(
         Codec::Av1 => "a VA-API driver with AV1 encode",
         other => {
             return Err(PlatformError::Unsupported {
-                what: format!("{other:?} encoding on Linux (H.264, HEVC and AV1 only, ADR-0060)"),
+                what: format!("{other:?} encoding on Linux (H.264, HEVC and AV1 only)"),
             });
         }
     };
@@ -44,7 +44,7 @@ pub fn choose_encoder<'a>(
         return Err(PlatformError::Unsupported {
             what: match config.codec {
                 Codec::H264 => "a software H.264 encoder through VA-API (software H.264 on \
-                                Linux is Cisco's OpenH264, ADR-0140)"
+                                Linux is Cisco's OpenH264)"
                     .into(),
                 other => {
                     format!("a software {other:?} encoder (Linux encodes it through VA-API only)")
@@ -278,7 +278,7 @@ mod backend {
                 Err(PlatformError::Unsupported {
                     what: format!(
                         "{:?} encoding on Linux (this build has the AAC encoder switched \
-                         off, ADR-0062)",
+                         off)",
                         config.codec
                     ),
                 })
@@ -292,8 +292,7 @@ mod backend {
             if config.codec != Codec::H264 {
                 return Err(PlatformError::Unsupported {
                     what: format!(
-                        "{:?} decoding on Linux (H.264 only, through Cisco's OpenH264, \
-                         ADR-0140)",
+                        "{:?} decoding on Linux (H.264 only, through Cisco's OpenH264)",
                         config.codec
                     ),
                 });
@@ -318,7 +317,7 @@ mod backend {
             Err(PlatformError::Unsupported {
                 what: format!(
                     "decoding {:?} received from another device on Linux (VA-API decoding of \
-                     a received stream is not built yet, ADR-0283)",
+                     a received stream is not built yet)",
                     config.codec
                 ),
             })

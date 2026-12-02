@@ -1,8 +1,8 @@
-//! The `CLOCK_MONOTONIC` media clock (docs/adr/0014-media-clock.md).
+//! The `CLOCK_MONOTONIC` media clock.
 //!
 //! Every timestamp this crate produces is in 100 ns ticks on the `CLOCK_MONOTONIC` time
-//! line, the unit the Windows backend uses and the `jstream-platform` README proposes for
-//! every platform. PipeWire and V4L2 stamp their data on the same clock in nanoseconds,
+//! line, the unit every platform uses (`jstream_platform` crate docs ›
+//! Conventions). PipeWire and V4L2 stamp their data on the same clock in nanoseconds,
 //! so mapping one of their timestamps is a division by 100.
 
 use jstream_platform::media::Timebase;

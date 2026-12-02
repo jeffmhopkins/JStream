@@ -1,5 +1,4 @@
-//! The engine side of the virtual camera
-//! (docs/adr/0020-portable-windows-distribution.md).
+//! The engine side of the virtual camera.
 
 use jstream_media::{FrameSize, PixelFormat, Timebase};
 

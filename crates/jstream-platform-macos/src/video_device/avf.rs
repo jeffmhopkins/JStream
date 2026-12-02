@@ -88,7 +88,7 @@ struct GpuPath {
 }
 
 impl AvFoundationVideoDevices {
-    /// The backend, on a release at or above ADR-0063's floor.
+    /// The backend, on a release at or above [`MacosVersion::FLOOR`](crate::MacosVersion::FLOOR).
     ///
     /// # Errors
     /// [`PlatformError::Unsupported`] below macOS 14.0.
@@ -294,8 +294,7 @@ impl VideoDevices for AvFoundationVideoDevices {
     /// delivers each pixel buffer as a `GpuFrame` over its own IOSurface
     /// (`Bgra8UnormSrgb`, `TEXTURE_BINDING | COPY_SRC`) at the open format's size,
     /// labelled as `policy::Delivery::color` says: the CPU path's colour space, in full
-    /// range. AVFoundation's capture buffers come from IOSurface-backed pools (ADR-0063
-    /// §10), and each goes back to its pool once the GPU is done with it. It opens every
+    /// range. AVFoundation's capture buffers come from IOSurface-backed pools, and each goes back to its pool once the GPU is done with it. It opens every
     /// listed format that fits in one of the device's textures.
     ///
     /// # Errors

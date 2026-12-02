@@ -8,8 +8,7 @@
 //! # Behaviour
 //!
 //! **`MfMediaDecoders`** (`MediaDecoders`), local media files through the Media
-//! Foundation Source Reader (`decode/`,
-//! ADR-0140):
+//! Foundation Source Reader (`decode/`):
 //! - **Opening:** `MFCreateSourceReaderFromURL` on the file's host path, with the
 //!   `\\?\` prefix `canonicalize` adds removed, since the source resolver would read it
 //!   as a URL scheme. Advanced video processing is on, so the reader converts the

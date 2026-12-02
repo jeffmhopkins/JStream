@@ -1,5 +1,4 @@
-//! Screen and window capture through the xdg-desktop-portal ScreenCast interface
-//!.
+//! Screen and window capture through the xdg-desktop-portal ScreenCast interface.
 //!
 //! The desktop's own picker chooses what is captured, so [`PortalCapture`] lists one
 //! target per kind rather than every display and window. Starting one runs the portal's
@@ -76,7 +75,7 @@ pub enum PersistMode {
     None = 0,
     /// The grant lasts while JStream runs.
     WhileRunning = 1,
-    /// The grant lasts until the user revokes it: what ADR-0060 asks for, so a collection
+    /// The grant lasts until the user revokes it, so a collection
     /// reopens on the same screen without a prompt.
     UntilRevoked = 2,
 }

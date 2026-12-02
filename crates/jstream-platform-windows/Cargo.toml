@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 2
-summary = "WGC capture, MF webcam and capture-card capture (with MJPEG decode), WASAPI (incl. process loopback), MF encode/decode, MF hardware encoders, direct NVENC and AMF (ADR-0217), D3D11↔D3D12 interop, Credential Manager store for stream keys, vcam sink side, CEF browser backend (ADR-0021)"
+summary = "Windows backends: QPC clock, WGC and Spout capture, Media Foundation webcams and capture cards (with MJPEG decode), WASAPI (incl. process loopback), Media Foundation encode, decode and media files, direct NVENC and AMF encoders, D3D11↔D3D12 GPU interop, the Credential Manager store, the virtual camera's engine side and its registration, the CLAP plugin hosts, global hotkeys, dialogs and crash dumps."
 unsafe_allowed = true
 
 # Its own table, not `workspace = true`: the workspace forbids `unsafe_code`, and this is
@@ -36,7 +36,7 @@ hw-tests = []
 
 [dependencies]
 jstream-platform.workspace = true
-# The CLAP filter's shared block, which `PluginBlock` maps (ADR-0035).
+# The CLAP filter's shared block, which `PluginBlock` maps.
 jstream-plugin-proto.workspace = true
 jstream-vcam-proto.workspace = true
 # Logs the hardware encoder's software fallback (R-RS-005).
@@ -62,7 +62,7 @@ windows = { workspace = true, features = [
     "Win32_Devices_FunctionDiscovery",
     "Win32_Devices_Properties",
     "Win32_Foundation",
-    # MultiByteToWideChar: a Spout sender's name, in the ANSI code page (ADR-0317).
+    # MultiByteToWideChar: a Spout sender's name, in the ANSI code page.
     "Win32_Globalization",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
@@ -104,6 +104,6 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = { workspace = true, features = ["std"] }
-# The DX12 backend, for the GPU interop's wgpu-hal import (ADR-0004). The version is the
+# The DX12 backend, for the GPU interop's wgpu-hal import. The version is the
 # workspace's exact pin, the one jstream-platform re-exports.
 wgpu = { workspace = true, features = ["dx12"] }

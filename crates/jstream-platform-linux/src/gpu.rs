@@ -1,4 +1,4 @@
-//! GPU interop on Linux (`jstream-platform` README › GPU frames):
+//! GPU interop on Linux (`jstream_platform` crate docs › GPU frames):
 //! the engine's wgpu device on Vulkan, with DMA-BUF import where the driver has it, so
 //! the ScreenCast portal's PipeWire frames reach the compositor without a CPU copy.
 //!

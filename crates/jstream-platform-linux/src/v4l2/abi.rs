@@ -1,6 +1,6 @@
 //! The parts of the V4L2 kernel ABI (`<linux/videodev2.h>`) this crate uses, written by
 //! hand: no library sits in between, the calls are `ioctl`s on the device node. The
-//! structs are the 64-bit layouts (x86_64 and aarch64, ADR-0060's tiers), whose sizes
+//! structs are the 64-bit layouts (x86_64 and aarch64, the supported architectures), whose sizes
 //! are part of each `ioctl` number; the test checks them against the kernel headers.
 
 use std::ffi::c_ulong;

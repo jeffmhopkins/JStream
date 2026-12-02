@@ -1,4 +1,4 @@
-//! The `mach_absolute_time` media clock (docs/adr/0014-media-clock.md).
+//! The `mach_absolute_time` media clock.
 //!
 //! Every timestamp this crate produces is in 100 ns ticks on the `mach_absolute_time` time
 //! line, the unit the Windows and Linux backends use. Core Media's host clock,

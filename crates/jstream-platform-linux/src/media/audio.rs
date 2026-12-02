@@ -1,6 +1,6 @@
 //! Audio decoding: PCM, FLAC, Vorbis and MP3 through symphonia, Opus
 //! through `rusty-opus` ([`super::opus`]), and AAC-LC through symphonia within
-//! ADR-0160's limits: never SBR or parametric stereo ([`super::aac`] refuses a stream
+//! the AAC-LC decoder's patent limits: never SBR or parametric stereo ([`super::aac`] refuses a stream
 //! that signals them).
 //!
 //! [`AudioFile`] reads a file symphonia's own readers open (WAV, FLAC, Ogg, MP3 and ADTS

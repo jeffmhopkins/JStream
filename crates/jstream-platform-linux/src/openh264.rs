@@ -1,6 +1,7 @@
 //! Cisco's OpenH264 binary: Linux's software H.264 encoder, and the decoder for the
 //! streams the engine encodes itself, downloaded from Cisco on the user's request and
-//! loaded at run time (docs/adr/0140-source-types-and-decoding-scope-v3.md).
+//! loaded at run time. Why, and Cisco's terms, are in `docs/DECISIONS.md` (Cisco's
+//! OpenH264 on Linux).
 //!
 //! JStream never ships, mirrors, builds or patches OpenH264. [`OpenH264Store::install`]
 //! fetches the one pinned release ([`OPENH264_PIN`]) from Cisco's server, checks the
@@ -43,7 +44,7 @@ pub use https::HttpsFetch;
 pub const OPENH264_COMPONENT: &str = "Cisco's OpenH264 (software H.264)";
 
 /// The attribution the app shows wherever it offers the download and in its licence
-/// information, beside a link to [`OPENH264_LICENSE_URL`] (ADR-0140 › Notices).
+/// information, beside a link to [`OPENH264_LICENSE_URL`], as Cisco's terms require.
 pub const OPENH264_NOTICE: &str = "OpenH264 Video Codec provided by Cisco Systems, Inc.";
 
 /// Cisco's licence page for its binary, which the app links to wherever it offers the
@@ -194,7 +195,7 @@ impl OpenH264Store {
             return Err(PlatformError::Unsupported {
                 what: format!(
                     "downloading OpenH264 {}: this JStream has no recorded SHA-256 for \
-                     Cisco's file yet (ADR-0140)",
+                     Cisco's file yet",
                     version(&self.pin)
                 ),
             });
@@ -457,8 +458,8 @@ fn check_sha256(what: &'static str, data: &[u8], pinned: &[u8; 32]) -> Result<()
 
 /// Whether `config` should go to the software encoder: H.264 with
 /// [`HardwarePreference::Avoid`](jstream_platform::HardwarePreference::Avoid), or with
-/// `Prefer` when there is no hardware encoder (ADR-0140: hardware first, OpenH264 last
-/// in line).
+/// `Prefer` when there is no hardware encoder (hardware first, OpenH264 last in
+/// line).
 pub fn wants_software(hardware_encoders: usize, config: &VideoEncoderConfig) -> bool {
     use jstream_platform::HardwarePreference;
     config.codec == Codec::H264

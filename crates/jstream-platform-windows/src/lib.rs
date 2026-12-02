@@ -15,6 +15,30 @@
 //! The backends exist only on Windows. On other platforms the crate builds empty except
 //! for its platform-independent helpers, which are tested everywhere.
 //!
+//! # Open questions
+//!
+//! - **Allocator bind flags.** The GPU path's input textures take the encode targets' bind
+//!   flags (render target and shader resource), which the adapter is known to allocate in
+//!   NV12. Whether every vendor's encoder reads those, or some want
+//!   `D3D11_BIND_VIDEO_ENCODER`, shows only on hardware. The direct encoders' own input
+//!   textures take the same flags.
+//! - **Direct encoders on hardware.** NVENC and AMF are checked against their headers'
+//!   layouts at build time, not against a GPU. Each needs a `hw-tests` run on its vendor's
+//!   hardware (the `_directly` tests) before it is on by default (`Vendor::proven`).
+//! - **Hardware encoders and CPU frames.** A hardware MFT that takes NV12 when its media
+//!   types are set might still refuse system-memory samples at `ProcessInput`. With
+//!   `Prefer`, a refusal of the first frame falls back to the software MFT; a later one
+//!   fails the output. Whether Intel and NVIDIA encoders refuse at all still needs a
+//!   `hw-tests` run on them. The GPU path, which feeds hardware encoders D3D11 textures,
+//!   makes the question moot for them.
+//! - **Render times.** `AudioRenderBuffer::time` (when the first frame will play) is always
+//!   `None`. `IAudioClock` can give it once the engine needs output sync, for example for
+//!   monitoring with delay compensation.
+//! - **A default device that changes format.** The stream ends with `DeviceLost` and the
+//!   engine reopens it. The backend could instead ask WASAPI to convert to the old format,
+//!   which keeps the stream running but resamples if the rates differ. Decided with
+//!   `jstream-audio`.
+//!
 //! # Tests
 //!
 //! The GPU and CPU priority classes the `JSTREAM_GPU_PRIORITY` and `JSTREAM_CPU_PRIORITY`
@@ -99,8 +123,6 @@
 //! DX12 GPU with hardware H.264, HEVC and AV1 encoders: `cargo test -p jstream-
 //! platform-windows --features hw-tests -- --ignored`. The virtual-camera test also
 //! needs the `jstream-vcam-windows` DLL registered (its Hardware check).
-//!
-//! Docs: crates/jstream-platform-windows/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#gpu-pipeline, docs/adr/0004-wgpu-with-native-interop.md, docs/adr/0140-source-types-and-decoding-scope-v3.md, docs/adr/0014-media-clock.md, docs/security/threat-model.md#vcam
 
 mod audio;
 mod capture;

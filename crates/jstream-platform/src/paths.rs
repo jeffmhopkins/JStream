@@ -46,8 +46,8 @@ pub const RENDERING_FILE: &str = "rendering.json";
 /// restores them. The desktop app and the daemon both keep it there.
 pub const RECOVERY_DIR: &str = "recovery";
 
-/// The file in the data folder that keeps the projects opened most recently (ADR-0121
-/// §6). Only the desktop app keeps one; the daemon opens the file it is given.
+/// The file in the data folder that keeps the projects opened most recently.
+/// Only the desktop app keeps one; the daemon opens the file it is given.
 pub const RECENT_COLLECTIONS_FILE: &str = "recent-collections.json";
 
 /// The folder the desktop app keeps its default project in, inside the person's
@@ -65,8 +65,7 @@ pub enum UserFolder {
     Documents,
     /// Downloads: screenshots are saved there, where a browser's download goes.
     Downloads,
-    /// Videos (`Movies` on macOS): the engine's own recordings folder is in it
-    ///.
+    /// Videos (`Movies` on macOS): the engine's own recordings folder is in it.
     Videos,
 }
 
@@ -77,8 +76,7 @@ pub enum UserFolder {
 pub const RECORDINGS_DIR: &str = "JStream";
 
 /// The file in the data folder that keeps the encoding of the last recording the engine
-/// made, which a recording output with no encoder profile of its own records with
-///.
+/// made, which a recording output with no encoder profile of its own records with.
 pub const LAST_RECORDING_FILE: &str = "last-recording.json";
 
 /// Whether the exe in `exe_dir` is portable: a [`PORTABLE_MARKER`] file sits beside it.
@@ -179,7 +177,7 @@ pub fn data_dir() -> Option<PathBuf> {
 /// `%APPDATA%\JStream` on Windows, `~/Library/Application Support/JStream` on macOS,
 /// `$XDG_DATA_HOME/jstream` (else `~/.local/share/jstream`) elsewhere. Only absolute
 /// variables count: a relative one would resolve against the working folder, often the
-/// exe's, which ADR-0020 keeps unwritten without the portable marker.
+/// exe's, which stays unwritten without the portable marker.
 pub fn data_dir_for(
     exe_dir: Option<&Path>,
     var: impl Fn(&str) -> Option<OsString>,

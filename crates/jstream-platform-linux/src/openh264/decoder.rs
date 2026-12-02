@@ -1,7 +1,7 @@
 //! [`OpenH264Decoder`]: Cisco's OpenH264 binary as a software `VideoDecoder`.
 //!
 //! It decodes the H.264 streams the engine encodes itself, such as the quality probe's
-//! packets, never a media file (ADR-0072 decides those). OpenH264 decodes synchronously:
+//! packets, never a media file. OpenH264 decodes synchronously:
 //! each packet given to `decode` puts out at most one picture before the call returns,
 //! already in presentation order, and `finish` flushes the pictures a stream with
 //! reordering still holds. Pictures come out as CPU frames in I420, as the library

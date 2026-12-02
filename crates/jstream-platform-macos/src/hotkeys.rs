@@ -1,6 +1,5 @@
 //! Global hotkeys: the desktop app hears the collection's bound chords while another
-//! application has the focus ([ADR-0112](../../../docs/adr/0112-assignable-camera-zoom-bindings.md)
-//! §5 and §6), as `jstream-platform-windows`' and `jstream-platform-linux`' listeners do.
+//! application has the focus, as `jstream-platform-windows`' and `jstream-platform-linux`' listeners do.
 //!
 //! **Keys** are registered with Carbon's `RegisterEventHotKey`, the system's single-chord
 //! API, which needs no permission and lets the process see no other key. Carbon delivers
@@ -30,8 +29,6 @@
 //! `set` returns each wheel chord with the reason, and wheel chords are heard only while
 //! JStream has the focus. The next `set` (a binding changed, or a follow camera went
 //! live) tries again.
-//!
-//! Docs: crates/jstream-platform-macos/README.md#purpose
 
 /// The modifiers and key of one chord, as `RegisterEventHotKey` takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

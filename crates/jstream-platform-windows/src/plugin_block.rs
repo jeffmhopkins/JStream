@@ -6,8 +6,7 @@
 //!
 //! # Behaviour
 //!
-//! **`PluginBlock`** and **`ProAudioThread`**, for CLAP filters hosted out of process
-//!.
+//! **`PluginBlock`** and **`ProAudioThread`**, for CLAP filters hosted out of process.
 //! - `PluginBlock` is one filter instance's
 //!   `jstream-plugin-proto` `Shared` block
 //!   as an unnamed file mapping (#351). `create` (the engine) makes a new, zeroed one

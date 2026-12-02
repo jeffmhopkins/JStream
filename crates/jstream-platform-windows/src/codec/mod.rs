@@ -10,8 +10,8 @@
 //!
 //! # Behaviour
 //!
-//! **`MfCodecs`** (`Codecs`), Media Foundation codecs
-//!: the **AAC encoder** and
+//! **`MfCodecs`** (`Codecs`), Media Foundation codecs:
+//! the **AAC encoder** and
 //! the **video encoders** (H.264, HEVC and AV1), from CPU frames or from encode targets on
 //! the GPU. AAC:
 //! - **Encoder:** the first AAC encoder MFT Media Foundation ranks for 16-bit PCM in. On
@@ -107,8 +107,8 @@
 //! - **H.264 decoder:** the first synchronous, in-process H.264 decoder MFT Media
 //!   Foundation ranks (Microsoft's software decoder), NV12 out in system memory, cropped
 //!   to the display aperture and handed out as I420 or NV12 CPU frames with each
-//!   packet's exact `pts` (`codec/decoder.rs`). It is for the engine's own streams
-//!  ; media files decode through `MfMediaDecoders`. `Require` is
+//!   packet's exact `pts` (`codec/decoder.rs`). It is for the engine's own streams;
+//!   media files decode through `MfMediaDecoders`. `Require` is
 //!   `Unsupported`, and so is a machine with no H.264 decoder MFT (an N edition without
 //!   the Media Feature Pack).
 //! - **Direct vendor encoders** (`codec/direct/`): on the GPU path the
@@ -166,7 +166,7 @@ mod backend {
     use super::video::{Format, MfVideoEncoder};
     use crate::gpu::EncodeGpu;
 
-    /// Codecs through Media Foundation, the OS codecs ADR-0140 chooses.
+    /// Codecs through Media Foundation, the OS's own codecs.
     ///
     /// It holds no COM objects, so it is `Send + Sync`. Each session starts Media
     /// Foundation for itself and can be driven from any thread. Open sessions from a
@@ -573,7 +573,7 @@ mod device_tests {
         out
     }
 
-    /// ADR-0140: the H.264 decoder gives back every picture of a stream the software
+    /// The H.264 decoder gives back every picture of a stream the software
     /// encoder made, at the stream's size (cropped from the decoder's 1280x736 buffer
     /// where it pads), in presentation order with each packet's `pts`.
     #[test]
@@ -818,7 +818,7 @@ mod device_tests {
 
     #[allow(
         clippy::print_stderr,
-        reason = "the report is the measurement ADR-0217 asks for; --nocapture shows it"
+        reason = "the report is the measurement the direct-encoder comparison needs; --nocapture shows it"
     )]
     fn live_1080p30(gpu_path: bool, policy: Policy) {
         use std::collections::VecDeque;

@@ -1,5 +1,5 @@
 //! The store itself: the Secret Service client, the fallback file and the moves between
-//! them (ADR-0071 §1-§3). Linux only.
+//! them. Linux only.
 
 use std::fs;
 use std::io::{Read, Write};

@@ -130,7 +130,7 @@ pub trait Capture: Send + Sync {
     }
 
     /// This backend on `context`'s device: its captures deliver `VideoSurface::Gpu`
-    /// frames that render samples without a CPU copy (README › GPU frames). `Ok(None)`,
+    /// frames that render samples without a CPU copy (crate docs › GPU frames). `Ok(None)`,
     /// the default, when the backend has no GPU path; the engine then keeps this
     /// backend and its CPU frames.
     ///

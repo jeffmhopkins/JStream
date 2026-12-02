@@ -1,4 +1,4 @@
-//! The media clock (docs/adr/0014-media-clock.md).
+//! The media clock.
 
 use jstream_media::{MediaTime, Timebase};
 

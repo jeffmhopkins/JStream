@@ -123,7 +123,7 @@ mod backend {
     }
 
     impl CoreAudioIo {
-        /// The backend, on a release at or above ADR-0063's floor.
+        /// The backend, on a release at or above [`MacosVersion::FLOOR`](crate::MacosVersion::FLOOR).
         ///
         /// # Errors
         /// [`PlatformError::Unsupported`] below macOS 14.0.

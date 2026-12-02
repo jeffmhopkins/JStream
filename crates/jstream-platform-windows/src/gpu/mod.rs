@@ -1,4 +1,4 @@
-//! GPU interop on Windows (`jstream-platform` README › GPU frames, ARCH › GPU pipeline):
+//! GPU interop on Windows (`jstream_platform` crate docs › GPU frames, ARCH › GPU pipeline):
 //! the engine's wgpu device on the media adapter, a D3D11 device beside it, NV12 encode
 //! targets shared between them, and the shared fence that orders their use. Ported from
 //! spike S1, which proved each piece on real hardware.
@@ -87,8 +87,8 @@ impl WindowsGpu {
 /// and the D3D11 device beside it.
 ///
 /// Fields drop in order: every raw object goes before `device`, a clone of the wgpu
-/// device that keeps wgpu-hal's `d3d12.dll` loaded until they are released (README › GPU
-/// frames, driver lifetime).
+/// device that keeps wgpu-hal's `d3d12.dll` loaded until they are released (`jstream_platform`
+/// crate docs › GPU frames, driver lifetime).
 pub(crate) struct Shared {
     fence: SharedFence,
     /// Signalled by D3D11 after it reads an encode target (module docs, fence values).

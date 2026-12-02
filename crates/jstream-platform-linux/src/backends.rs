@@ -1,5 +1,5 @@
 //! The Linux backend set: the backends this crate has, built together, with the audio
-//! backend chosen as ADR-0060 §4 says (PipeWire when a daemon runs, else ALSA) and
+//! backend chosen at run time (PipeWire when a daemon runs, else ALSA) and
 //! handed to V4L2 so webcams are paired with microphones that backend opens.
 
 #[cfg(any(all(target_os = "linux", target_pointer_width = "64"), test))]

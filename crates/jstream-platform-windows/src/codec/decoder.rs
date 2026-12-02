@@ -31,10 +31,7 @@ const FALLBACK_NAME: &str = "Media Foundation H.264 decoder";
 pub(crate) fn check(config: &VideoDecoderConfig) -> Result<(), PlatformError> {
     if config.codec != jstream_platform::media::Codec::H264 {
         return Err(PlatformError::Unsupported {
-            what: format!(
-                "{:?} decoding on Windows (H.264 only, ADR-0140)",
-                config.codec
-            ),
+            what: format!("{:?} decoding on Windows (H.264 only)", config.codec),
         });
     }
     if !matches!(config.output_format, PixelFormat::I420 | PixelFormat::Nv12) {

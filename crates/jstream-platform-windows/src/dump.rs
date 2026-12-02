@@ -9,8 +9,8 @@
 //! The filter builds the file name on the stack. It does not allocate, lock,
 //! or call back into JStream.
 //!
-//! The dump gets the crash report's protected DACL for SYSTEM and the user
-//!. Building it looks up the user's SID, which the filter must not
+//! The dump gets the crash report's protected DACL for SYSTEM and the user.
+//! Building it looks up the user's SID, which the filter must not
 //! do, so [`install`] builds it once and keeps it for the process; the filter
 //! only passes it to `CreateFileW`. If it can't be built, install says so and
 //! dumps keep the process's default DACL, as before.
@@ -313,8 +313,7 @@ mod tests {
     use super::*;
 
     /// A dump of this process is a minidump: the file starts with `MDMP`. Its DACL
-    /// is protected and lets in only SYSTEM and this user, as a crash report's
-    ///.
+    /// is protected and lets in only SYSTEM and this user, as a crash report's.
     #[test]
     fn a_dump_of_this_process_is_a_minidump_only_its_user_may_open() {
         let dir = std::env::temp_dir().join(format!("jstream-dump-{}", std::process::id()));

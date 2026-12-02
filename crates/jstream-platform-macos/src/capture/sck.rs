@@ -91,7 +91,7 @@ pub struct ScreenCaptureKitCapture {
 }
 
 impl ScreenCaptureKitCapture {
-    /// The backend, on a release at or above ADR-0063's floor. Asks for nothing yet.
+    /// The backend, on a release at or above [`MacosVersion::FLOOR`](crate::MacosVersion::FLOOR). Asks for nothing yet.
     ///
     /// # Errors
     /// [`PlatformError::Unsupported`] below macOS 14.0.
