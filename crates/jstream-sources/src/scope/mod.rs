@@ -201,8 +201,8 @@ impl AudioScopes {
     /// asked for. After one, only the buses the last `retain` kept have scopes: for any
     /// other this returns a scope of its own, which nothing feeds and
     /// [`buses`](Self::buses) doesn't list. A source built from settings that an edit
-    /// has since changed can then not bring back a scope the edit's `retain` dropped
-    ///, and it is built again from the new settings anyway.
+    /// has since changed can then not bring back a scope the edit's `retain` dropped,
+    /// and it is built again from the new settings anyway.
     pub fn bus(&self, bus: &BusId) -> Arc<AudioScope> {
         self.buses.get(bus)
     }
