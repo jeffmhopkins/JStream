@@ -95,6 +95,12 @@ fn allowed(url: &Url, blank: bool) -> bool {
     allowed
 }
 
+/// Whether `url` is a projector page asking for its window to close
+/// ([`ui::CLOSE_PROJECTOR`]).
+fn closes_projector(url: &Url) -> bool {
+    is_app_page(url) && url.path() == ui::CLOSE_PROJECTOR
+}
+
 /// Opens `url`, one [`links::opens_in_browser`] accepts, in the system browser:
 /// Explorer hands an `https` URL to the default browser on Windows, and `xdg-open` (the
 /// desktop's handler, found on `PATH`) on Linux. The URL is one argument, never parsed
@@ -128,7 +134,9 @@ fn open_in_browser(url: &Url) {
 /// Opens the projector window `window.open` asked for (`url`, `features`), opens a link
 /// to one of the project's pages in the system browser, or refuses it. A projector
 /// starts blank, as a window handed to the opener must, then shows `url`. It keeps
-/// its profile in `profile` as the main window does, so both share one.
+/// its profile in `profile` as the main window does, so both share one. Its page closes
+/// it by navigating to [`ui::CLOSE_PROJECTOR`], which closes the native window instead
+/// (#2044): a page's own `window.close()` ends only the page on WebView2.
 fn open_projector(
     app: &AppHandle<Wry>,
     script: Option<&str>,
@@ -149,12 +157,29 @@ fn open_projector(
     let Ok(blank) = Url::parse("about:blank") else {
         return NewWindowResponse::Deny;
     };
+    let closer = app.clone();
+    let own = label.clone();
     let mut window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank))
         .window_features(features)
         .title("JStream projector")
         .min_inner_size(160.0, 90.0)
         .fullscreen(full)
-        .on_navigation(|url| allowed(url, true))
+        .on_navigation(move |url| {
+            if closes_projector(url) {
+                // Closed from another thread, so the close is posted to the event loop
+                // rather than run inside the webview's own navigation callback.
+                let closer = closer.clone();
+                let own = own.clone();
+                tauri::async_runtime::spawn(async move {
+                    let closed = closer.get_webview_window(&own).map(|window| window.close());
+                    if !matches!(closed, Some(Ok(()))) {
+                        tracing::warn!(window = %own, "a projector asked to close but did not");
+                    }
+                });
+                return false;
+            }
+            allowed(url, true)
+        })
         .on_new_window(|_url, _features| NewWindowResponse::Deny)
         .on_document_title_changed(|window, title| {
             let _set = window.set_title(&title);

@@ -74,6 +74,16 @@ pub fn dialog_filters(extensions: &[String]) -> Vec<(String, String)> {
     rows
 }
 
+/// The filter rows a dialog of `kind` gets: none for a folder picker, which refuses file
+/// types (`SetFileTypes` fails with `E_UNEXPECTED` and the dialog never opens, #2050),
+/// else [`dialog_filters`].
+pub fn dialog_file_types(kind: PickKind, extensions: &[String]) -> Vec<(String, String)> {
+    match kind {
+        PickKind::Folder => Vec::new(),
+        PickKind::Open | PickKind::Save => dialog_filters(extensions),
+    }
+}
+
 /// `folder` when it is a path the dialog may open in: absolute, and not a UNC or
 /// device path (two leading separators). Anything else is no starting folder.
 pub fn starting_folder(folder: &str) -> Option<&str> {
@@ -164,7 +174,7 @@ pub fn pick_path(owner: isize, pick: &Pick) -> Result<Option<String>, PlatformEr
     unsafe { dialog.SetOptions(options) }.os("IFileDialog::SetOptions")?;
 
     let extensions = dialog_extensions(&pick.extensions);
-    let filters = dialog_filters(&extensions);
+    let filters = dialog_file_types(pick.kind, &extensions);
     let labels: Vec<HSTRING> = filters
         .iter()
         .map(|(label, _)| HSTRING::from(label))
@@ -181,9 +191,11 @@ pub fn pick_path(owner: isize, pick: &Pick) -> Result<Option<String>, PlatformEr
             pszSpec: PCWSTR(pattern.as_ptr()),
         })
         .collect();
-    // SAFETY: each spec points at an HSTRING in `labels` or `patterns`, both of which
-    // outlive Show. The slice's length is the number of filters.
-    unsafe { dialog.SetFileTypes(&specs) }.os("IFileDialog::SetFileTypes")?;
+    if !specs.is_empty() {
+        // SAFETY: each spec points at an HSTRING in `labels` or `patterns`, both of
+        // which outlive Show. The slice's length is the number of filters.
+        unsafe { dialog.SetFileTypes(&specs) }.os("IFileDialog::SetFileTypes")?;
+    }
 
     if !pick.title.is_empty() {
         let title = HSTRING::from(&pick.title);
@@ -246,8 +258,23 @@ pub fn pick_path(owner: isize, pick: &Pick) -> Result<Option<String>, PlatformEr
 #[cfg(test)]
 mod tests {
     use super::{
-        Pick, PickKind, dialog_extensions, dialog_filters, starting_folder, suggested_name,
+        Pick, PickKind, dialog_extensions, dialog_file_types, dialog_filters, starting_folder,
+        suggested_name,
     };
+
+    /// #2050: a folder picker gets no file types, which it would refuse, and the other
+    /// pickers keep theirs.
+    #[test]
+    fn a_folder_picker_gets_no_file_types() {
+        let png = vec!["png".to_owned()];
+        assert!(dialog_file_types(PickKind::Folder, &png).is_empty());
+        assert!(dialog_file_types(PickKind::Folder, &[]).is_empty());
+        assert_eq!(
+            dialog_file_types(PickKind::Open, &png),
+            dialog_filters(&png)
+        );
+        assert_eq!(dialog_file_types(PickKind::Save, &[]), dialog_filters(&[]));
+    }
 
     #[test]
     fn a_pick_keeps_what_browse_asked_for() {

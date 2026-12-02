@@ -1200,7 +1200,7 @@ fn measure(
         take(&mut events, &mut last, &mut ticks);
         thread::sleep(Duration::from_millis(50));
     }
-    let seconds = options.seconds.clamp(1, MAX_SECONDS);
+    let seconds = profile_seconds(window.elapsed());
     let profile = match query(
         control,
         Query::ProfileGet {
@@ -1219,6 +1219,18 @@ fn measure(
         profile,
         views_at_start,
     }))
+}
+
+/// The `seconds` of the run's `profile.get`, `elapsed` after the window opened: whole
+/// seconds less one. `profile.get` starts at the newest sample at least that old, and the
+/// engine samples about once a second, so its start falls inside the window and leaves
+/// out the sources' first frames before it, as the window's other counts do. Asking for
+/// `--seconds` reached back past the window's start whenever the switches and probes
+/// made the run end early in a second, and gated the first upload of a 1080p colour
+/// (one ~124 ms frame on a Radeon 780M, #2059).
+fn profile_seconds(elapsed: Duration) -> u32 {
+    let whole = u32::try_from(elapsed.as_secs()).unwrap_or(u32::MAX);
+    whole.saturating_sub(1).clamp(1, MAX_SECONDS)
 }
 
 /// The first of `sources` with no picture once [`FRAME_TIMEOUT`] has passed, if any.
@@ -1698,6 +1710,20 @@ fn number(value: f64) -> String {
 mod tests {
     use super::*;
     use jstream_control::protocol::{DrawerProfile, Finite32, OutputHealth};
+
+    /// #2059: the profile's window stays inside the measured one. A 20 s run that ended
+    /// 20.7 s after its window opened asked for 20 s, so the engine's sample from before
+    /// the window (with the scene's first frame) was the base; 19 s keeps it out.
+    #[test]
+    fn the_profile_window_starts_inside_the_run() {
+        let at = |ms| profile_seconds(Duration::from_millis(ms));
+        assert_eq!(at(20_700), 19);
+        assert_eq!(at(20_000), 19);
+        assert_eq!(at(25_900), 24);
+        assert_eq!(at(1_500), 1, "at least one second");
+        assert_eq!(at(0), 1);
+        assert_eq!(at(3_600_000), MAX_SECONDS, "at most the engine's longest");
+    }
 
     fn stats(frames: u64, uptime_ms: u64, bytes: u64, dropped: u64) -> OutputStatsInfo {
         OutputStatsInfo {

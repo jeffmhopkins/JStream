@@ -112,7 +112,8 @@ adds, which makes soft glows and veils brighter.
    then type its name.
 2. In **Sources**, click **+** under the list (or right-click and choose **Add source…**).
    Pick a type, or type in the search box to find one: display or window capture, a
-   webcam, a phone camera (a phone's or tablet's camera and microphone over your
+   webcam, a Spout input (on Windows, the video another app such as TouchDesigner
+   shares over Spout), a phone camera (a phone's or tablet's camera and microphone over your
    network: its properties' **Connect a phone…** shows a QR code to scan, once **Allow
    devices on my network** is on), an audio input (another microphone or interface: a new project already has a
    **Microphone** and a **Desktop audio** source on your system's default devices, which
@@ -128,7 +129,7 @@ adds, which makes soft glows and veils brighter.
    a timer (a countdown, stopwatch or clock), or an audio visualiser. Name it and press
    **Create**
    (or choose **Existing** and pick a source to reuse it); its properties open, so you can choose the
-   display or window from the list of those open now, the device (an audio input's
+   display, window or Spout sender from the list of those open now, the device (an audio input's
    microphone or interface, desktop audio's speakers or headphones, or, for a webcam,
    the camera and
    its resolution, frame rate and video format, or Auto, and under **Camera** its
