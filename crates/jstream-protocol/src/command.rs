@@ -851,13 +851,13 @@ pub enum Edit {
     /// Replaces a scene's options (ADR-0089, since 0.65): whether its audio reaches the
     /// Mixer when it is nested, its background colour, and since 0.116 whether the
     /// studio keeps it warm (ADR-0117 §7), and since 0.165 whether its surfaces reflect
-    /// each other (ADR-0170 decision 2), and since 0.219 the pixels it is drawn with
-    /// where it is nested (ADR-0298). Every field left out takes its default. A
+    /// each other (ADR-0170 decision 2), since 0.219 the pixels it is drawn with
+    /// where it is nested (ADR-0298), and since 0.223 its own size (ADR-0306). Every field left out takes its default. A
     /// keyframe scene has options of its own, except a background, which it shows from
-    /// its parent, and `keep_warm`, `reflections` and `resolution`, which its parent
-    /// decides. `invalid` for a background that isn't a colour, a `resolution` side
-    /// outside 16 to 4096, or a background, `keep_warm`, `reflections` or `resolution` on
-    /// a keyframe scene. Inverse: `scene.set_options` with the previous options.
+    /// its parent, and `keep_warm`, `reflections`, `resolution` and `size`, which its
+    /// parent decides. `invalid` for a background that isn't a colour, a `resolution` or
+    /// `size` side outside 16 to 4096, or a background, `keep_warm`, `reflections`,
+    /// `resolution` or `size` on a keyframe scene. Inverse: `scene.set_options` with the previous options.
     #[serde(rename = "scene.set_options")]
     SceneSetOptions {
         /// The scene to change.

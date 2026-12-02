@@ -2592,6 +2592,51 @@ pub fn Canvas() -> impl IntoView {
         let (width, height) = canvas_size();
         format!("0 0 {width} {height}")
     };
+    // The box a scene with a size of its own is where it is nested (ADR-0306), outlined
+    // under the item boxes, with what is outside it dimmed.
+    let size_box = move || {
+        let scene = layout.with(|l| l.as_ref().and_then(|l| shown_scene(l).cloned()))?;
+        let (width, height) = canvas_size();
+        let (w, h) = studio.collection.with(|c| {
+            let c = c.as_ref()?;
+            let scene = c.scene(&scene)?;
+            let decides = match scene.variant_of {
+                Some(_) => c.parent_of(&scene.scene_id)?,
+                None => scene,
+            };
+            // A 3D scene shows the whole canvas wherever it is nested (ADR-0306).
+            if scene.camera.is_some() || decides.camera.is_some() {
+                return None;
+            }
+            decides.options.size.map(|size| (size.width, size.height))
+        })?;
+        let x = (f64::from(width) - f64::from(w)) / 2.0;
+        let y = (f64::from(height) - f64::from(h)) / 2.0;
+        let outside = format!(
+            "M{l} {t}H{r}V{b}H{l}Z M{x} {y}V{yb}H{xr}V{y}Z",
+            l = x.min(0.0),
+            t = y.min(0.0),
+            r = (x + f64::from(w)).max(f64::from(width)),
+            b = (y + f64::from(h)).max(f64::from(height)),
+            yb = y + f64::from(h),
+            xr = x + f64::from(w),
+        );
+        Some(view! {
+            <g class="scene-size" pointer-events="none">
+                <path d=outside fill="#0f111566" fill-rule="evenodd" />
+                <rect
+                    x=x
+                    y=y
+                    width=w
+                    height=h
+                    fill="none"
+                    stroke="#f4f4f2"
+                    stroke-dasharray="6 4"
+                    vector-effect="non-scaling-stroke"
+                />
+            </g>
+        })
+    };
     // The preview shows the scene the canvas shows (the program mix for the program
     // scene), so it lies under the boxes once its stream draws.
     let pictured = move || {
@@ -3288,6 +3333,7 @@ pub fn Canvas() -> impl IntoView {
                             </text>
                         })
                     }}
+                    {size_box}
                     {boxes}
                     {guide_lines}
                     {selection_chrome}

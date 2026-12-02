@@ -270,13 +270,17 @@ const SHOWN: &[(&str, &str, &str)] = &[
         "autofocus blur_px depth_sort fixed_aperture focus_px fov_deg position \
          roll_deg target",
     ),
-    ("PixelSize", "Scene properties: Resolution", "height width"),
+    (
+        "PixelSize",
+        "Scene properties: Size and Resolution",
+        "height width",
+    ),
     (
         "SceneInfo",
         "Scenes panel, Inspector (scene), Scene properties, Automation tab",
         "background camera camera_anchor camera_follow camera_motion color \
          favourite filters folder icon include_audio items keep_warm labels \
-         name overrides ptz_shots reflections resolution role scene_id share_space \
+         name overrides ptz_shots reflections resolution role scene_id share_space size \
          show_in_multiview timelines transition_in transition_out variant_of",
     ),
     ("SendInfo", "Mixer panel: sends", "bus_id gain_db source_id"),

@@ -843,6 +843,9 @@ pub(crate) struct Shot {
     /// is nested (ADR-0298): a keyframe scene's is its parent's. A scene without one isn't
     /// here.
     resolutions: BTreeMap<SceneId, FrameSize>,
+    /// The own size of each copied scene that has one (ADR-0306), in canvas pixels: a
+    /// keyframe scene's is its parent's. A scene without one isn't here.
+    sizes: BTreeMap<SceneId, FrameSize>,
     /// The camera each copied 3D scene draws through (ADR-0094), by scene. A scene
     /// without one isn't here, and is 2D.
     cameras: BTreeMap<SceneId, PassCamera>,
@@ -1295,6 +1298,7 @@ impl Default for Shot {
             reflective: BTreeSet::new(),
             backgrounds: BTreeMap::new(),
             resolutions: BTreeMap::new(),
+            sizes: BTreeMap::new(),
             cameras: BTreeMap::new(),
             frames: BTreeMap::new(),
             chains: BTreeMap::new(),
@@ -2184,6 +2188,7 @@ impl PartialEq for Shot {
             && self.reflective == other.reflective
             && self.backgrounds == other.backgrounds
             && self.resolutions == other.resolutions
+            && self.sizes == other.sizes
             && self.cameras == other.cameras
             && self.frames == other.frames
             && self.chains == other.chains
@@ -3265,12 +3270,28 @@ impl<'a> Planner<'a, '_> {
     /// The pixels the planned scene `id` is drawn with where it is nested, if it has a
     /// resolution of its own (ADR-0298): a keyframe scene's parent's.
     fn resolution(&self, id: &SceneId) -> Option<FrameSize> {
+        self.parents_option(id, |options| options.resolution)
+    }
+
+    /// The own size of the planned scene `id`, if it has one (ADR-0306): a keyframe
+    /// scene's parent's.
+    fn own_size(&self, id: &SceneId) -> Option<FrameSize> {
+        self.parents_option(id, |options| options.size)
+    }
+
+    /// A size option of the planned scene `id`, as `option` reads it from its options:
+    /// a keyframe scene's parent's.
+    fn parents_option(
+        &self,
+        id: &SceneId,
+        option: impl Fn(&jstream_protocol::SceneOptions) -> Option<jstream_protocol::PixelSize>,
+    ) -> Option<FrameSize> {
         let (scene, _) = self.drawn(id)?;
         let scene = scene
             .variant_of()
             .and_then(|parent| self.state.scene(parent))
             .unwrap_or(scene);
-        let size = scene.options().resolution?;
+        let size = option(scene.options())?;
         FrameSize::new(size.width, size.height).ok()
     }
 
@@ -4203,8 +4224,10 @@ impl<'a> Planner<'a, '_> {
                             .iter()
                             .all(|inner| inner.blend().is_normal())
                         && self.scene_chain(scene_id).is_none()
-                        // One drawn with pixels of its own is one picture (ADR-0298).
+                        // One drawn with pixels or a size of its own is one picture
+                        // (ADR-0298, ADR-0306).
                         && self.resolution(scene_id).is_none()
+                        && self.own_size(scene_id).is_none()
                         && !self.filters_scene(source)
                         && !item.effects().iter().any(|effect| {
                             effect.enabled()
@@ -4362,6 +4385,9 @@ impl<'a> Planner<'a, '_> {
         }
         if let Some(resolution) = self.resolution(id) {
             out.resolutions.insert(id.clone(), resolution);
+        }
+        if let Some(size) = self.own_size(id) {
+            out.sizes.insert(id.clone(), size);
         }
         if self.reflective(id) {
             out.reflective.insert(id.clone());
@@ -5138,6 +5164,9 @@ struct Pass {
     /// [`pinned`] says whether it gets; `None` for a scene without a resolution of its
     /// own.
     resolution: Option<FrameSize>,
+    /// Its scene's own size (ADR-0306), which [`pinned`] says whether it gets; `None`
+    /// for a scene without one.
+    size: Option<FrameSize>,
 }
 
 /// The committed cameras a pass resolves its camera from (ADR-0094 §6), so that live
@@ -5519,6 +5548,7 @@ fn schedule(shot: &Shot, program: &SceneId) -> Vec<Pass> {
             reflection: None,
             surface: false,
             resolution: None,
+            size: None,
         }];
     }
     let mut passes = Vec::new();
@@ -5872,6 +5902,7 @@ fn visit_into(
         reflection,
         surface,
         resolution: shot.resolutions.get(id).copied(),
+        size: shot.sizes.get(id).copied(),
     });
 }
 
@@ -7809,10 +7840,12 @@ pub(crate) fn compose_metered(
             under_sky(&mut items, (cache, chains), pass, canvas, camera);
             // A layer with fewer pixels than the canvas, for a nested scene shown small
             // (ADR-0249), is drawn at its own size.
+            // So is one with a size or resolution of its own (ADR-0298, ADR-0306).
             let layer = image(cache, &pass.key)?;
             let drawn = FrameSize::new(layer.width(), layer.height()).unwrap_or(canvas);
-            if drawn != canvas {
-                scale_items(&mut items, canvas, drawn);
+            let (layout, origin) = layout_of(pass, canvas);
+            if drawn != canvas || layout != canvas {
+                scale_items(&mut items, (layout, origin), drawn);
             }
             render_models(
                 compositor,
@@ -8218,8 +8251,9 @@ fn run_chains(
                 // A nested 2D scene shown small has a layer of fewer pixels (ADR-0249);
                 // a 3D scene's, whose depth the filters read, never has.
                 let size = FrameSize::new(layer.width(), layer.height()).unwrap_or(canvas);
-                if size != canvas {
-                    scale_items(&mut items, canvas, size);
+                let (layout, origin) = layout_of(pass, canvas);
+                if size != canvas || layout != canvas {
+                    scale_items(&mut items, (layout, origin), size);
                 }
                 let shared = render_models(
                     compositor,
@@ -11680,10 +11714,10 @@ fn claim_drawn_layer(
     canvas: FrameSize,
 ) -> Result<(), RenderError> {
     if let Some(size) = pinned(pass) {
-        // Drawn with the pixels its scene asks for, placed at the canvas's size
-        // (ADR-0298).
+        // Drawn with the pixels its scene asks for, placed at its own size or the
+        // canvas's (ADR-0298, ADR-0306).
         cache.layer(compositor, &pass.key, size.width(), size.height())?;
-        cache.set_extent(&pass.key, canvas);
+        cache.set_extent(&pass.key, layout_of(pass, canvas).0);
     } else if drawn_small(shot, pass) {
         let planned = layer_need(shot, Some(&*cache), &pass.key, MAX_NESTING);
         cache.layer_drawn(compositor, &pass.key, canvas, planned)?;
@@ -11698,9 +11732,10 @@ fn claim_drawn_layer(
 /// the canvas's own pixels ([`Placement::Layer`]), whatever reads it. A video chain or a
 /// model reads its texels as it reads any source's frame. A 3D scene's, and one that
 /// draws a view depth, a reflection, a surface buffer or shadow maps, keeps the canvas's
-/// pixels, as [`drawn_small`] says.
+/// pixels, as [`drawn_small`] says. A scene with a size of its own and no resolution is
+/// drawn with its size's pixels (ADR-0306).
 fn pinned(pass: &Pass) -> Option<FrameSize> {
-    let size = pass.resolution?;
+    let size = pass.resolution.or(pass.size)?;
     (matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)
         && pass.camera.is_none()
         && pass.view_depth.is_none()
@@ -11712,6 +11747,23 @@ fn pinned(pass: &Pass) -> Option<FrameSize> {
             .iter()
             .any(|layer| matches!(layer.placement, Placement::Layer(_))))
     .then_some(size)
+}
+
+/// The canvas nested pass `pass`'s items are laid out on, its part that the pass's
+/// layer stands for, and that part's top-left in canvas pixels: the box of its scene's
+/// own size centred on the canvas when [`pinned`] lets it have one (ADR-0306), else the
+/// whole canvas from its origin.
+fn layout_of(pass: &Pass, canvas: FrameSize) -> (FrameSize, [f32; 2]) {
+    match pass.size.filter(|_| pinned(pass).is_some()) {
+        Some(size) => (
+            size,
+            [
+                (canvas.width() as f32 - size.width() as f32) / 2.0,
+                (canvas.height() as f32 - size.height() as f32) / 2.0,
+            ],
+        ),
+        None => (canvas, [0.0, 0.0]),
+    }
 }
 
 /// Whether nested pass `pass` may draw into a layer with fewer pixels than the canvas
@@ -11966,7 +12018,7 @@ fn layer_need(
         let parent = if levels > 0 && (drawn_small(shot, pass) || pinned(pass).is_some()) {
             let held = cache
                 .and_then(|cache| cache.get(&pass.key))
-                .map(|layer| layer.width() as f32 / shot.canvas.width.max(1) as f32);
+                .map(|layer| layer.width() as f32 / layer.extent().0.max(1) as f32);
             held.unwrap_or_else(|| layer_need(shot, cache, &pass.key, levels - 1))
         } else {
             0.0
@@ -11978,29 +12030,55 @@ fn layer_need(
     most
 }
 
-/// Places `items`, laid out on a canvas of `canvas`, on one of `drawn` instead: a
-/// nested scene drawn into a layer with fewer pixels (ADR-0249). Each axis is scaled by
+/// Places `items`, laid out on the canvas, on a layer of `drawn` pixels that stands
+/// for the part `layout` of it whose top-left is at `origin`: a nested scene drawn into
+/// a layer with fewer pixels (ADR-0249), with pixels of its own (ADR-0298), or of a size
+/// of its own (ADR-0306). Positions are moved by `origin`, then each axis is scaled by
 /// its own ratio; lengths along neither (an item's depth and perspective) by their
 /// mean. A layer rounds its size up, so the two ratios differ by less than a texel's
 /// worth, and a rotated item is drawn as at their mean.
-fn scale_items(items: &mut [Item<'_>], canvas: FrameSize, drawn: FrameSize) {
-    let sx = drawn.width() as f32 / canvas.width() as f32;
-    let sy = drawn.height() as f32 / canvas.height() as f32;
+fn scale_items(items: &mut [Item<'_>], (layout, origin): (FrameSize, [f32; 2]), drawn: FrameSize) {
+    let sx = drawn.width() as f32 / layout.width() as f32;
+    let sy = drawn.height() as f32 / layout.height() as f32;
     let mean = (sx + sy) / 2.0;
     for item in items {
         item.placement = match item.placement {
             Placement::Legacy(transform) => Placement::Legacy(LegacyTransform {
-                position: [transform.position[0] * sx, transform.position[1] * sy],
+                position: [
+                    (transform.position[0] - origin[0]) * sx,
+                    (transform.position[1] - origin[1]) * sy,
+                ],
                 scale: [transform.scale[0] * sx, transform.scale[1] * sy],
                 rotation_deg: transform.rotation_deg,
             }),
-            Placement::Geometry(geometry) => {
-                Placement::Geometry(scaled_geometry(geometry, [sx, sy], mean))
-            }
+            Placement::Geometry(geometry) => Placement::Geometry(scaled_geometry(
+                moved_geometry(geometry, origin),
+                [sx, sy],
+                mean,
+            )),
             // `drawn_small` leaves out a pass that places one.
             Placement::Layer(geometry) => Placement::Layer(geometry),
         };
     }
+}
+
+/// `geometry` with its centre moved by minus `origin`, or as it was where a moved value
+/// would not be finite.
+fn moved_geometry(
+    geometry: jstream_protocol::ItemGeometry,
+    origin: [f32; 2],
+) -> jstream_protocol::ItemGeometry {
+    if origin == [0.0, 0.0] {
+        return geometry;
+    }
+    let mut moved = geometry;
+    if let Some(center) = jstream_protocol::Vec2::new(
+        geometry.center.x.get() - origin[0],
+        geometry.center.y.get() - origin[1],
+    ) {
+        moved.center = center;
+    }
+    moved
 }
 
 /// `geometry` with its centre and size scaled by `[sx, sy]` and its depth and
@@ -16637,6 +16715,100 @@ pub(crate) mod tests {
                 assert_eq!(
                     (image.width(), image.height(), image.extent()),
                     (64, 128, (1920, 1080))
+                );
+            }
+        }
+    }
+
+    /// A nested scene with a size of its own (ADR-0306) is the box of that size centred
+    /// on the canvas: its layer stands for that box, with its pixels unless a resolution
+    /// says otherwise, and what lies outside the box isn't shown. Without one, the same
+    /// scene shows its whole canvas.
+    #[test]
+    fn a_nested_scene_with_a_size_shows_its_box() {
+        use jstream_graph::Graph;
+        use serde_json::json;
+        let geometry = |cx: f32, cy: f32, w: f32, h: f32| json!({"center": [cx, cy], "size": [w, h], "fit_mode": "stretch"});
+        let planned = |options: serde_json::Value| {
+            let mut edits = vec![
+                json!({"type": "scene.create", "scene_id": "program", "name": "Program"}),
+                json!({"type": "scene.create", "scene_id": "monitor", "name": "Monitor"}),
+                json!({"type": "source.create", "source_id": "green", "name": "Green",
+                       "kind": {"type": "builtin", "kind": "image"}}),
+                json!({"type": "source.create", "source_id": "red", "name": "Red",
+                       "kind": {"type": "builtin", "kind": "image"}}),
+                json!({"type": "item.add", "scene_id": "monitor", "item_id": "green",
+                       "source_id": "green", "geometry": geometry(960.0, 540.0, 1920.0, 1080.0)}),
+                // Red over the canvas's left quarter, outside a centred box half as wide.
+                json!({"type": "item.add", "scene_id": "monitor", "item_id": "red",
+                       "source_id": "red", "geometry": geometry(240.0, 540.0, 480.0, 1080.0)}),
+                json!({"type": "source.create", "source_id": "mon", "name": "Monitor",
+                       "kind": {"type": "scene", "scene_id": "monitor"}}),
+                json!({"type": "item.add", "scene_id": "program", "item_id": "mon",
+                       "source_id": "mon", "geometry": geometry(960.0, 540.0, 240.0, 270.0)}),
+            ];
+            if let serde_json::Value::Object(options) = options {
+                let mut edit = options;
+                edit.insert("type".into(), json!("scene.set_options"));
+                edit.insert("scene_id".into(), json!("monitor"));
+                edits.push(serde_json::Value::Object(edit));
+            }
+            let edits = edits
+                .into_iter()
+                .map(|edit| serde_json::from_value::<Edit>(edit).expect("an edit"))
+                .collect::<Vec<_>>();
+            let mut graph = Graph::new().with_kinds(crate::kinds::builtin());
+            graph.apply(&edits, None).expect("edits");
+            let frames = BTreeMap::from([
+                (
+                    SourceId::new("green"),
+                    Frame::new(1, 1, &GREEN, 1).expect("a pixel"),
+                ),
+                (
+                    SourceId::new("red"),
+                    Frame::new(1, 1, &RED, 1).expect("a pixel"),
+                ),
+            ]);
+            super::plan(&graph, &frames)
+        };
+        let whole = planned(json!(null));
+        let sized = planned(json!({"size": {"width": 960, "height": 1080}}));
+        let scaled = planned(json!({"size": {"width": 960, "height": 1080},
+                                    "resolution": {"width": 64, "height": 128}}));
+        let key = layer("monitor", 1);
+        let pass = sized
+            .passes
+            .iter()
+            .find(|pass| pass.key == key)
+            .expect("nested");
+        assert_eq!(
+            super::layout_of(pass, FrameSize::new(1920, 1080).expect("a size")),
+            (FrameSize::new(960, 1080).expect("a size"), [480.0, 0.0])
+        );
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let canvas = FrameSize::new(1920, 1080).expect("invariant: non-zero");
+        for (shot, left, texels) in [
+            (&whole, RED, None),
+            (&sized, GREEN, Some((960, 1080))),
+            (&scaled, GREEN, Some((64, 128))),
+        ] {
+            let mut cache = ResourceCache::new();
+            cache.draw_uploads_small(true);
+            for _ in 0..2 {
+                let out = frame_at(&mut compositor, &mut cache, shot, None, canvas);
+                assert_eq!(
+                    out.pixel(960 - 110, 540),
+                    Some(left),
+                    "the monitor's left edge"
+                );
+                assert_eq!(out.pixel(960 + 60, 540), Some(GREEN), "the monitor's right");
+            }
+            if let Some(texels) = texels {
+                let image = cache.get(&key).expect("a layer");
+                assert_eq!(
+                    ((image.width(), image.height()), image.extent()),
+                    (texels, (960, 1080))
                 );
             }
         }
