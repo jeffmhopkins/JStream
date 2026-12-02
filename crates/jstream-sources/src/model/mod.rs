@@ -9,11 +9,14 @@
 //! the picture itself is [`Source::model`].
 
 mod gltf;
+mod texture;
+
+pub(crate) use texture::ModelTextureKind;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jstream_media::model::shapes::Shape;
-use jstream_media::model::{Lighting, Material, Model, ObjectPose};
+use jstream_media::model::{AlphaMode, Lighting, Material, Model, ObjectPose};
 use jstream_media::{FrameSize, MediaTime, Rounding, Timebase, VideoFrame};
 use jstream_protocol::{
     AssetRoot, EnumOption, KindDescriptor, Media, ParamDescriptor, ParamType, Reference, Settings,
@@ -173,6 +176,23 @@ impl ModelKind {
                         json!(false),
                     ),
                     "Draw a shape's back faces too. A file's materials keep their own.",
+                )),
+                live(described(
+                    param(
+                        "transparency",
+                        "Transparency",
+                        options(&[
+                            ("opaque", "Opaque"),
+                            ("blend", "Blend"),
+                            ("cutout", "Cutout"),
+                        ]),
+                        json!("opaque"),
+                    ),
+                    "How a shape shows the alpha of its colour and its texture's picture: \
+                     opaque ignores it; blend shows partial alpha, drawn after the solid \
+                     parts of its scene, far to near; cutout shows a pixel at half alpha \
+                     or more and hides the rest, and sorts with the solid parts. A file's \
+                     materials keep their own.",
                 )),
                 live(described(
                     param(
@@ -424,6 +444,8 @@ struct Look {
     roughness: f32,
     lighting: Lighting,
     double_sided: bool,
+    /// How a shape shows alpha: its material's alpha mode.
+    alpha_mode: AlphaMode,
     casts_shadows: bool,
     receives_shadows: bool,
     /// Whether it reflects the rest of its scene (ADR-0170 decision 2).
@@ -507,6 +529,13 @@ impl Look {
         let double_sided = setting(settings, "double_sided")?
             .as_bool()
             .ok_or_else(|| bad("double_sided", "must be true or false"))?;
+        // Settings saved before it existed have none: opaque, as shapes were drawn.
+        let alpha_mode = match settings.get("transparency").map(Value::as_str) {
+            None | Some(Some("opaque")) => AlphaMode::Opaque,
+            Some(Some("blend")) => AlphaMode::Blend,
+            Some(Some("cutout")) => AlphaMode::Mask { cutoff: 0.5 },
+            Some(_) => return Err(bad("transparency", "must be `opaque`, `blend` or `cutout`")),
+        };
         // Settings saved before shadows had neither: both on.
         let flag = |id: &str| match settings.get(id) {
             None => Ok(true),
@@ -563,6 +592,7 @@ impl Look {
             roughness: unit("roughness")?,
             lighting,
             double_sided,
+            alpha_mode,
             casts_shadows,
             receives_shadows,
             reflections,
@@ -581,6 +611,7 @@ impl Look {
                 m.metallic = self.metallic;
                 m.roughness = self.roughness;
                 m.double_sided = self.double_sided;
+                m.alpha_mode = self.alpha_mode;
             }),
             Base::File(model) => {
                 let tinted = model.with_materials(|m| {
@@ -757,6 +788,20 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
     let Some((root, path)) = source::asset(settings, "file")? else {
         return Ok((None, Vec::new()));
     };
+    let side = texture_side(settings)?;
+    let (model, ignored) = load_file(root, &path, side, ctx)?;
+    Ok((Some(Base::File(model)), ignored))
+}
+
+/// Reads and builds the glTF file at `path` under `root`, its textures at most `side`
+/// texels a side, with what of it isn't drawn: blocks on I/O, decoding and checking.
+fn load_file(
+    root: AssetRoot,
+    path: &str,
+    side: u32,
+    ctx: &Context,
+) -> Result<(Model, Vec<String>), SourceError> {
+    let path = path.to_owned();
     // A model file may be as large as the memory a model may take, when that is more
     // than any other asset's.
     let model_limits = ctx.limits.model;
@@ -769,7 +814,7 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
         errors: Mutex::new(Vec::new()),
     };
     let limits = jstream_media::model::ModelLimits {
-        texture_side: texture_side(settings)?.min(model_limits.texture_side),
+        texture_side: side.min(model_limits.texture_side),
         ..model_limits
     };
     let loaded = gltf::load_within(&bytes, &mut files, limits);
@@ -816,7 +861,7 @@ fn build(settings: &Settings, ctx: &Context) -> Result<(Option<Base>, Vec<String
     if !ignored.is_empty() {
         tracing::warn!(path = %path, "the model's {} are not drawn", ignored.join(", "));
     }
-    Ok((Some(Base::File(model)), ignored))
+    Ok((model, ignored))
 }
 
 /// The files a `.gltf` names, read beside it under the same asset root.

@@ -427,6 +427,7 @@ fn capture_sources_report_their_captures_sizes() {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: None,
         warning: None,
     };

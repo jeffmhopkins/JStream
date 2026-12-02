@@ -223,7 +223,7 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
   `FrameQuality`, `probe_frames`, `DEFAULT_PROBE_FRAMES`, `MAX_PROBE_FRAMES` and
   `MAX_PSNR_DB`), with `QueryResult`
   and the `SceneSummary`, `SceneInfo`, `SourceInfo`, `ItemInfo`, `DeviceInfo`,
-  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject`) and `ActivityEntry` shapes the reads report
+  `CaptureTargetInfo`, `FontInfo`, `SourceSize` (with `ModelObject` and, since 0.222, `MaterialTexture`) and `ActivityEntry` shapes the reads report
   (`activity.rs` holds the last, with `MAX_ACTIVITY_ENTRIES`,
   `MAX_ACTIVITY_SUMMARY_CHARS` and `HOTKEYS_CLIENT_NAME`, the desktop hotkeys' client name
   that Agent activity leaves out). `state.get` carries the `Canvas` and the `Blending` (since 0.101), and
@@ -439,6 +439,12 @@ covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src
 `PROTOCOL_VERSION` is 0.223 because a scene can have a size of its own, the box of the canvas
 that is its picture where it is nested (`SceneOptions`' `size`,
 [ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md));
+0.222 because `source.sizes` and `source.size_changed` list a 3D model's
+materials' base-colour textures (`SourceSize::textures`, ADR-0300), so a client can offer each as a
+layer of its own;
+0.221 because `pack.write` and `pack.read` carry `.glsl` files, a shader
+source's Shadertoy GLSL passes
+([ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md));
 0.220 because the project file is written only when someone saves
 (ADR-0299): `collection.save` writes it and `collection.revert` drops the unsaved changes,
 `collection.open` and `collection.new` take `discard_unsaved` and refuse to drop unsaved changes
@@ -2617,7 +2623,12 @@ Queries read and never change `rev`. Those that read the collection state carry 
   else its mesh's, and its box as `min` and `max` fractions 0 to 1 of the model's own
   box, x right, y down, z toward the viewer as `depth` is), up to 256 in file order, so
   an editor can list a model's parts and outline one. Omitted when it has none. Since
-  0.202 a source whose last start failed reports why as `error`, a sentence for a person
+  0.222 a 3D model also lists its materials that have a base-colour texture, as
+  `textures` (`MaterialTexture`: the material's name, `material <n>` for one its file
+  leaves unnamed, and the texture's `size`), up to
+  256 in file order, so an editor can offer each texture as a layer of its own
+  ([ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)).
+  Omitted when it has none. Since 0.202 a source whose last start failed reports why as `error`, a sentence for a person
   that names the file and says what is wrong with it and what to do: missing, in a
   format its kind doesn't read (a 3D model in FBX, OBJ or Blender's format names that
   format and the glTF 2.0 the model source reads), corrupt or cut short, or past a limit
@@ -3027,7 +3038,7 @@ After `welcome`, the server pushes every event to every client.
 - `privacy.changed {on, client_id, request_id?}`: deprecated
   ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)), removed in
   1.0. JStream has no privacy screen, so the engine never sends it. Added in 0.33.
-- `source.size_changed {source_id, size?, depth?, duration_ms?, objects?, error?, warning?}` says a source's size changed: it became
+- `source.size_changed {source_id, size?, depth?, duration_ms?, objects?, textures?, error?, warning?}` says a source's size changed: it became
   known (the first frame), changed, or became unknown (`size` omitted: the source
   stopped, failed or was deleted; a deletion's comes after its `state.changed`). The
   size is the one `source.sizes` reports, which a client reads once and then follows
@@ -3036,7 +3047,8 @@ After `welcome`, the server pushes every event to every client.
   `depth`, as `source.sizes` reports it, since 0.157; `duration_ms`, likewise, since
   0.177: a length becoming known (once a play reaches the end of a file whose container
   didn't say) is a change too, even when the size stays the same; `objects`, as
-  `source.sizes` reports them, since 0.198; `error` and `warning`, likewise, since
+  `source.sizes` reports them, since 0.198; `textures`, likewise, since 0.222;
+  `error` and `warning`, likewise, since
   0.202: a source failing to start, or starting again after a failure, is a change too.
 - `filter.assets_changed {assets}` (since 0.205) says a file a video filter reads
   started or finished loading, failed, or is no longer read by any filter: every such

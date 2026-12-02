@@ -181,6 +181,9 @@ pub(crate) struct Program {
     /// The scope it hears, for a shader source that hears audio: measured each frame
     /// it draws.
     pub(crate) heard: Option<Heard>,
+    /// What it reads the DAW data image from, for a shader source that reads one
+    /// (ADR-0304): read each frame it draws.
+    pub(crate) daw: Option<crate::daw::DawFeed>,
 }
 
 /// The audio scope a program hears. Two are equal when they are the same scope.
@@ -301,6 +304,12 @@ impl Chain {
                     .heard()
                     .get(source.id())
                     .map(|scope| Heard(Arc::clone(scope))),
+                daw: program.reads_daw().then(|| {
+                    crate::daw::DawFeed::new(
+                        assets.data(),
+                        assets.tempo().map(|tempo| tempo.0.as_ref()),
+                    )
+                }),
             }),
         };
         let mut chain = chain.unwrap_or(Self {
@@ -417,11 +426,22 @@ impl Chain {
 
     /// The floor the first of its filters that mirrors its scene mirrors it in (ADR-0151
     /// decision 4), so the scene's composite draws the scene mirrored there for it.
-    pub(crate) fn reflection_floor(&self) -> Option<f32> {
+    /// With it, how many times smaller than the canvas, each way, that filter's mirror is
+    /// drawn (ADR-0310 decision 3).
+    pub(crate) fn reflection(&self) -> Option<(f32, u32)> {
         self.filters.iter().find_map(|filter| {
             (filter.effect.is_none() && filter.program.is_none())
                 .then(|| {
                     jstream_render::video_filter_reflection_floor(&filter.kind, &filter.settings)
+                        .map(|floor| {
+                            (
+                                floor,
+                                jstream_render::video_filter_reflection_divisor(
+                                    &filter.kind,
+                                    &filter.settings,
+                                ),
+                            )
+                        })
                 })
                 .flatten()
         })
@@ -675,6 +695,9 @@ struct Running {
     /// What measures a program's audio: made with the filter, or when it starts to hear
     /// some, so on a chain or settings change and never while a steady frame draws.
     meter: Option<Box<AudioMeter>>,
+    /// What reads a program's DAW data (ADR-0304): made with the filter, or when its
+    /// feed changes, so on a chain change and never while a steady frame draws.
+    daw: Option<Box<crate::daw::DawReader>>,
     filter: VideoFilter,
     /// The version of the asset whose image `filter` reads, if any.
     reference: Option<u64>,
@@ -1034,6 +1057,9 @@ pub(crate) struct Chains {
     /// The follow cameras the scenes it draws glide through (ADR-0113 §3): state the
     /// frames carry, like a stateful filter's.
     cameras: std::cell::RefCell<crate::follow::Cameras>,
+    /// What the shot being composed looks like now, worked out once a composition
+    /// (#1982): its passes' cameras, its scenes' lights and its layers' poses.
+    pub(crate) frame: std::cell::RefCell<crate::snapshot::frame::SceneFrame>,
     /// The owners whose chain failed to draw this frame, which draw nothing.
     failed: BTreeSet<ChainOwner>,
     /// The model items whose surface was drawn with their layer since the chains last
@@ -1120,6 +1146,10 @@ pub(crate) struct Chains {
     /// The cache frame that last drew each scene's [`GpuKey::Ground`] layer (ADR-0308),
     /// as a scene places it only in the frame that drew it.
     pub(crate) grounds_drawn: BTreeMap<jstream_protocol::SceneId, u64>,
+    /// The cache frame that last drew each scene mirrored in its ground's plane
+    /// (ADR-0312) into its [`GpuKey::Reflection`], with that plane's height: a
+    /// `floor_reflection` mirroring in the same plane that frame reads it as it is.
+    pub(crate) ground_mirrors: BTreeMap<jstream_protocol::SceneId, (u64, f32)>,
     /// The average colour of each arrival picture a backdrop shows now (ADR-0188),
     /// straight sRGB, with the version of the frame it was taken from: the colour its
     /// light shines in. A picture no longer shown is let go.
@@ -1344,7 +1374,7 @@ impl Chains {
         compositor: &mut Compositor,
         cache: &mut ResourceCache<GpuKey>,
         (source, chain): (&ChainOwner, &Chain),
-        (at, beat): (MediaTime, f64),
+        (at, song): (MediaTime, crate::tempo::Song),
     ) {
         let Some(running) = self.running.get_mut(source) else {
             return;
@@ -1403,6 +1433,9 @@ impl Chains {
             {
                 hear(r, heard, at);
             }
+            if let Some(reader) = r.daw.as_mut() {
+                r.filter.set_daw(reader.read(at));
+            }
             // A depth-aware filter reads its scene's view depth drawn this run, and
             // anywhere else has none, so it passes its input through (ADR-0143).
             if r.filter.reads_depth() {
@@ -1426,7 +1459,10 @@ impl Chains {
         }
         let clock = FilterClock {
             seconds: at.as_secs_f64(),
-            beat,
+            beat: song.beat,
+            bpm: song.bpm,
+            bar: song.bar,
+            playing: song.playing,
         };
         let cache = &*cache;
         let mut input = &chain.input;
@@ -1750,6 +1786,9 @@ impl Chains {
         }
         // The old upload goes first, so two versions are never held at once.
         self.models.remove(source);
+        // A new upload may take the old one's place, which a pose this composition
+        // was counted by: it is posed again when next drawn.
+        self.frame.get_mut().forget_posed();
         let uploaded = compositor.upload_model(model)?;
         self.models
             .insert(source.clone(), (model.version(), uploaded));
@@ -1851,6 +1890,7 @@ fn sync(
                     program: f.program.as_ref().map(|p| (p.source.clone(), p.shown)),
                     slots: Vec::new(),
                     meter: meter_for(f),
+                    daw: daw_for(f),
                     filter,
                     reference: None,
                     scene: None,
@@ -1902,6 +1942,7 @@ fn update(
         if running.meter.is_none() {
             running.meter = meter_for(filter);
         }
+        running.daw = daw_for(filter);
         return;
     }
     if let (Some((_, shown)), Some((_, now))) = (&mut running.program, &program)
@@ -1917,6 +1958,25 @@ fn update(
     if running.meter.is_none() {
         running.meter = meter_for(filter);
     }
+    let feed = filter.program.as_ref().and_then(|p| p.daw.as_ref());
+    let stale = match (&running.daw, feed) {
+        (Some(reader), Some(feed)) => !reader.reads(feed),
+        (None, None) => false,
+        _ => true,
+    };
+    if stale {
+        running.daw = daw_for(filter);
+    }
+}
+
+/// A reader of the DAW data `filter` reads, when it is a program that reads some
+/// (ADR-0304).
+fn daw_for(filter: &ChainFilter) -> Option<Box<crate::daw::DawReader>> {
+    filter
+        .program
+        .as_ref()
+        .and_then(|p| p.daw.clone())
+        .map(|feed| Box::new(crate::daw::DawReader::new(feed)))
 }
 
 /// A meter for `filter` when it is a program that hears a scope: its FFT is planned and
@@ -2648,6 +2708,81 @@ mod tests {
         scope.push(48_000, &samples);
         let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
         assert_eq!(pixel, WHITE, "the tone");
+    }
+
+    /// A shader source that reads the DAW data image (ADR-0304) reads the Mods from the
+    /// live data and the notes from the bindable MIDI each frame it draws.
+    #[test]
+    fn a_shader_source_reads_the_daw_data() {
+        use crate::effect_packs::test_pack::{self, Temp};
+        use jstream_midi::{Channel, Message};
+
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let temp = Temp::new("chain-pad");
+        let pad = test_pack::pad(&temp);
+        assert!(pad.reads_daw());
+        let data = jstream_sources::LiveData::new();
+        let midi = Arc::new(jstream_sources::MidiInputs::new());
+        let assets = FilterAssets::new()
+            .with_sources(Arc::new(
+                [(test_pack::PAD_KIND.to_owned(), pad.clone())]
+                    .into_iter()
+                    .collect(),
+            ))
+            .with_data(data.clone())
+            .with_tempo(crate::tempo::Tempo(Arc::clone(&midi)));
+        let mut graph = graph(&[]).with_kinds([pad.descriptor()]);
+        apply(
+            &mut graph,
+            vec![
+                Edit::SourceCreate {
+                    source_id: SourceId::new("pad"),
+                    name: "Pad".into(),
+                    kind: SourceKind::Builtin {
+                        kind: test_pack::PAD_KIND.into(),
+                    },
+                    settings: Settings::default(),
+                    duplicated_from: None,
+                },
+                Edit::ItemAdd {
+                    scene_id: SceneId::new("main"),
+                    item_id: ItemId::new("pad"),
+                    source_id: SourceId::new("pad"),
+                    transform: None,
+                    geometry: None,
+                    opacity: None,
+                    blend: None,
+                },
+            ],
+        );
+        let shot = shot_with(&graph, &assets);
+        assert_eq!(
+            shot,
+            shot_with(&graph, &assets),
+            "the same feed plans the same"
+        );
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
+        assert_eq!(pixel, BLACK, "nothing moving");
+        let mut values = vec![0.0; 32];
+        values[2] = 0.9;
+        let json = serde_json::to_vec(&serde_json::json!({ "values": values })).expect("json");
+        data.put("Bitwig", "params", &json, 0).expect("put");
+        midi.set_bindable(["pads".to_owned()]);
+        let channel = Channel::new(9).expect("a channel");
+        midi.push(
+            "pads",
+            0,
+            &Message::NoteOn {
+                channel,
+                key: 36,
+                velocity: 127,
+            },
+        );
+        let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
+        assert_eq!(pixel, WHITE, "Mod 3 up and the pad struck");
     }
 
     /// Applies `edits` to `graph`.
@@ -6173,6 +6308,21 @@ mod tests {
             mirrored(&graph).expect("an adapter"),
             Some((30.0, CANVAS.0, CANVAS.1)),
             "the scene mirrored in the floor reaches the filter"
+        ); // ADR-0310 decision 3: a blurred floor gets its mirror at half the canvas each way.
+        apply(
+            &mut graph,
+            vec![Edit::FilterSetSettings {
+                owner: FilterOwner::Scene {
+                    scene_id: SceneId::new("main"),
+                },
+                filter_id: FilterId::new("mirror"),
+                patch: [("blur_px", serde_json::json!(4.0))].into_iter().collect(),
+            }],
+        );
+        assert_eq!(
+            mirrored(&graph).expect("an adapter"),
+            Some((30.0, CANVAS.0.div_ceil(2), CANVAS.1.div_ceil(2))),
+            "a blurred floor's mirror is drawn at half the canvas"
         );
     }
 
@@ -6312,7 +6462,7 @@ mod tests {
         .expect("valid");
         floor.fit_mode = jstream_protocol::FitMode::Stretch;
         floor.tilt_deg = jstream_protocol::Finite32::new(90.0).expect("finite");
-        let mirror = |strength: f32| Edit::FilterAdd {
+        let mirror = |strength: f32, blur: f32| Edit::FilterAdd {
             owner: FilterOwner::Scene {
                 scene_id: SceneId::new("main"),
             },
@@ -6322,6 +6472,7 @@ mod tests {
             settings: [
                 ("floor_y_px", serde_json::json!(30.0)),
                 ("strength", serde_json::json!(strength)),
+                ("blur_px", serde_json::json!(blur)),
             ]
             .into_iter()
             .collect(),
@@ -6384,11 +6535,21 @@ mod tests {
             bare[0].abs_diff(bare[1]) < 8,
             "the floor alone is grey under the card: {bare:?}"
         );
-        apply(&mut graph, vec![mirror(1.0)]);
+        let mut blurred = graph.clone();
+        apply(&mut graph, vec![mirror(1.0, 0.0)]);
         let reflected = under(&graph).expect("an adapter");
         assert!(
             reflected[0] > reflected[1] + 40,
             "the red card is reflected in the floor under it: {reflected:?}"
+        );
+        // ADR-0310 decision 3: a blurred mirror is drawn at half the canvas each way, and
+        // the floor shows it in the same place.
+        apply(&mut blurred, vec![mirror(1.0, 2.0)]);
+        let reflected = under(&blurred).expect("an adapter");
+        assert!(
+            reflected[0] > reflected[1] + 40,
+            "the red card is reflected in the floor under it from a half-size mirror: \
+             {reflected:?}"
         );
     }
 
@@ -6522,15 +6683,28 @@ mod tests {
                 (&shot, &LiveParams::default()),
                 &points,
             );
+            let frame = chains.frame.borrow();
+            let (worked, asked) = (frame.worked, frame.asked);
+            drop(frame);
             Some((
                 read,
                 chains.mirrored_model_draws.get(),
                 chains.mirror_depth_draws.get(),
+                (worked, asked),
             ))
         };
-        let Some((mirrored, draws, depth_draws)) = draw(&graph) else {
+        let Some((mirrored, draws, depth_draws, (worked, asked))) = draw(&graph) else {
             return;
         };
+        // #1982: the scene pass, its view depth and the mirror each read the camera and
+        // each layer's pose, worked out once a composition: the scene's four layers,
+        // posed once each, however many of those draws asked.
+        assert!(worked.poses <= 4, "each layer posed once: {worked:?}");
+        assert!(
+            asked.poses > worked.poses,
+            "the draws share them: {asked:?}"
+        );
+        assert!(asked.cameras > worked.cameras, "and the camera: {asked:?}");
         if let Some(dir) = std::env::var_os("JSTREAM_DUMP_SSR") {
             let bytes: Vec<u8> = mirrored.iter().flatten().copied().collect();
             std::fs::write(std::path::Path::new(&dir).join("mirror"), bytes).expect("dump");
@@ -6565,7 +6739,7 @@ mod tests {
                 enabled: false,
             }],
         );
-        let (unmirrored, none, _) = draw(&plain).expect("an adapter");
+        let (unmirrored, none, _, _) = draw(&plain).expect("an adapter");
         assert_eq!(none, 0, "no mirror without the filter");
         for (at, (a, b)) in mirrored.iter().zip(&unmirrored).enumerate() {
             let (x, y) = (at as u32 % CANVAS.0, at as u32 / CANVAS.0);

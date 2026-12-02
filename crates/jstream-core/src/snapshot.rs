@@ -55,6 +55,7 @@ use crate::profile::{self, DrawMeter, Phase};
 use crate::runtime::{RenderCaptures, RenderSnapshot, SharedGpu};
 use crate::transition::{self, From, Planned, Running, Seen, ShowFade, Visual};
 
+pub(crate) mod frame;
 mod groups;
 mod probes;
 
@@ -181,16 +182,40 @@ fn model_key(model: Option<&ShownModel>) -> Option<(u64, Lighting, bool, Option<
 /// bounds front to back, at the scale its width and height are (ADR-0107 decision 8). A
 /// model with no width or height but some depth takes the extent's larger side.
 /// A model's whole box and its named objects in the model's space, as `source.sizes`
-/// lists them (protocol 0.198).
+/// lists them (protocol 0.198), with its named materials' base-colour textures
+/// (protocol 0.222, ADR-0300).
 pub(crate) type Objects = (
     jstream_media::model::Bounds,
     Arc<[jstream_media::model::Object]>,
+    Arc<[jstream_protocol::MaterialTexture]>,
 );
 
-/// `shown`'s [`Objects`], `None` when its model names none.
+/// The most materials' textures `source.sizes` lists for one model.
+const MAX_LISTED_TEXTURES: usize = 256;
+
+/// `shown`'s [`Objects`], `None` when its model names no object and no material with a
+/// base-colour texture.
 pub(crate) fn model_objects(shown: &ShownModel) -> Option<Objects> {
-    let objects = shown.model.objects();
-    (!objects.is_empty()).then(|| (shown.model.bounds(), Arc::clone(objects)))
+    let model = &shown.model;
+    let objects = model.objects();
+    let textures: Arc<[jstream_protocol::MaterialTexture]> = model
+        .materials()
+        .iter()
+        .filter(|material| !material.name.is_empty())
+        .filter_map(|material| {
+            let texture = model.textures().get(material.base_color_texture?.texture)?;
+            Some(jstream_protocol::MaterialTexture {
+                material: material.name.clone(),
+                size: jstream_protocol::PixelSize {
+                    width: texture.width(),
+                    height: texture.height(),
+                },
+            })
+        })
+        .take(MAX_LISTED_TEXTURES)
+        .collect();
+    (!objects.is_empty() || !textures.is_empty())
+        .then(|| (model.bounds(), Arc::clone(objects), textures))
 }
 
 pub(crate) fn model_depth(shown: &ShownModel, extent: [u32; 2]) -> u32 {
@@ -1415,9 +1440,18 @@ impl Shot {
     }
 
     /// The song's position at `at`, in quarter notes since its start, from the engine's
-    /// MIDI clock (ADR-0148): 0 without one.
+    /// MIDI clock or a DAW's clock over JTunnel (ADR-0148, ADR-0304): 0 without one.
+    #[cfg(test)]
     fn beat_at(&self, at: MediaTime) -> f64 {
-        self.tempo.as_ref().map_or(0.0, |tempo| tempo.beat_at(at))
+        self.song_at(at).beat
+    }
+
+    /// The song's position, tempo and transport at `at` (ADR-0304): at rest without a
+    /// clock.
+    fn song_at(&self, at: MediaTime) -> crate::tempo::Song {
+        self.tempo
+            .as_ref()
+            .map_or_else(Default::default, |tempo| tempo.song_at(at))
     }
 
     /// What the copied scene `id` clears to under its items: its background, or
@@ -5121,8 +5155,10 @@ struct Pass {
     /// the pass draws them when no model that receives them has.
     reads_shadows: bool,
     /// The floor its chain mirrors the scene in (ADR-0151 decision 4), so the pass draws
-    /// the scene mirrored there; `None` without such a filter, or a view depth.
-    reflection: Option<f32>,
+    /// the scene mirrored there, with how many times smaller than the canvas, each way,
+    /// the mirror is drawn (ADR-0310 decision 3); `None` without such a filter, or a view
+    /// depth.
+    reflection: Option<(f32, u32)>,
     /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
@@ -5854,10 +5890,7 @@ fn visit_into(
         && chain.is_some_and(Chain::reads_depth))
     .then(|| GpuKey::ViewDepth(id.clone()));
     let reads_shadows = view_depth.is_some() && chain.is_some_and(Chain::reads_shadows);
-    let reflection = view_depth
-        .as_ref()
-        .and(chain)
-        .and_then(Chain::reflection_floor);
+    let reflection = view_depth.as_ref().and(chain).and_then(Chain::reflection);
     let surface = view_depth.is_some() && chain.is_some_and(Chain::reads_surface);
     passes.pass(Pass {
         scene: id.clone(),
@@ -7433,11 +7466,12 @@ pub(crate) fn compose_metered(
         readback,
     } = to;
     let canvas = shot.canvas()?;
-    // Read once, so every chain of the frame is on the same beat (ADR-0148).
-    let beat = shot.beat_at(at);
+    // Read once, so every chain of the frame is on the same beat (ADR-0148, ADR-0304).
+    let song = shot.song_at(at);
     compositor.set_blending(shot.blending);
     // Every model of the frame is drawn with the samples the rendering switches ask
-    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284), and
+    // for (ADR-0242), at least 4 where the temporal pass doesn't reach (ADR-0284; a
+    // floor's mirror draws with one, ADR-0310), and
     // one while the GPU is short of time (`Chains::economy`).
     compositor.set_model_post_antialiasing(post_antialiasing(shot.features));
     compositor.set_model_antialiasing(model_samples(shot.features, chains.economy));
@@ -7445,6 +7479,8 @@ pub(crate) fn compose_metered(
     compositor.set_compact_textures(shot.features.compact_textures);
     // A follow camera no frame has drawn for a while starts again at rest.
     chains.cameras().sweep(at);
+    // What the shot looks like now is worked out again for this composition (#1982).
+    chains.frame.get_mut().clear();
     let uploads = Instant::now();
     let mut planned = None;
     // The arrival pictures shown now (ADR-0188): only theirs light a scene, so only
@@ -7606,7 +7642,7 @@ pub(crate) fn compose_metered(
         (&mut *cache, &mut *chains, &mut *meter),
         shot,
         (live, captures),
-        (at, beat),
+        (at, song),
     );
     meter.gpu_unit_none(compositor);
     meter.phase_since(Phase::Chains, chaining);
@@ -7626,7 +7662,7 @@ pub(crate) fn compose_metered(
             compositor,
             (cache, chains, meter),
             stage,
-            (at, beat),
+            (at, song),
             (output, readback),
         );
     }
@@ -7690,7 +7726,7 @@ pub(crate) fn compose_metered(
                     compositor,
                     (cache, chains, meter),
                     stage,
-                    (at, beat),
+                    (at, song),
                     (output, readback),
                 ),
                 None => Err(RenderError::Invalid {
@@ -7980,7 +8016,7 @@ pub(crate) fn compose_metered(
             compositor,
             (cache, chains, meter),
             stage,
-            (at, beat),
+            (at, song),
             (output, readback),
         ),
         // Every path without a stage returned above.
@@ -8004,7 +8040,7 @@ fn finish_stage(
     compositor: &mut Compositor,
     (cache, chains, meter): (&mut ResourceCache<GpuKey>, &mut Chains, &mut DrawMeter),
     stage: &Stage<'_>,
-    (at, beat): (MediaTime, f64),
+    (at, song): (MediaTime, crate::tempo::Song),
     (output, readback): (FrameSize, bool),
 ) -> Result<Output, RenderError> {
     let started = Instant::now();
@@ -8015,7 +8051,7 @@ fn finish_stage(
         if chains.stage(&key) {
             let running = Instant::now();
             meter.gpu_unit_chain(compositor, owner);
-            chains.run_one(compositor, cache, (owner, chain), (at, beat));
+            chains.run_one(compositor, cache, (owner, chain), (at, song));
             meter.gpu_unit_none(compositor);
             meter.chain(owner, running);
         }
@@ -8090,7 +8126,7 @@ fn run_chains(
     (cache, chains, meter): (&mut ResourceCache<GpuKey>, &mut Chains, &mut DrawMeter),
     shot: &Shot,
     (live, captures): (&LiveParams, &dyn Captures),
-    (at, beat): (MediaTime, f64),
+    (at, song): (MediaTime, crate::tempo::Song),
 ) -> Result<(), RenderError> {
     // A Move blending an item's effects gives its chain this frame's settings (ADR-0127),
     // and motion moves the settings it drives from there (ADR-0138).
@@ -8130,7 +8166,7 @@ fn run_chains(
                         other => other,
                     };
                     meter.gpu_unit_chain(compositor, timed);
-                    chains.run_one(compositor, cache, (source, chain), (at, beat));
+                    chains.run_one(compositor, cache, (source, chain), (at, song));
                     meter.chain(timed, started);
                 }
             }
@@ -8265,7 +8301,7 @@ fn run_chains(
                     lights.clear();
                     shadowed.clear();
                     scene_lights(
-                        shot,
+                        (shot, &*chains),
                         &pass.scene,
                         (at, &view),
                         live,
@@ -8296,12 +8332,24 @@ fn run_chains(
                     }
                     // The scene mirrored in its floor, for a filter that reflects it.
                     let reflection = match (pass.reflection, camera) {
-                        (Some(floor), Some(camera)) => draw_reflection(
+                        // The ground mirrored the scene in this plane this frame
+                        // (ADR-0312): the same picture, at whatever size it drew it.
+                        (Some((floor, _)), Some(_))
+                            if chains.ground_mirrors.get(&pass.scene)
+                                == Some(&(cache.frame(), floor)) =>
+                        {
+                            Some((
+                                GpuKey::Reflection(pass.scene.clone()),
+                                GpuKey::ReflectionDepth(pass.scene.clone()),
+                                floor,
+                            ))
+                        }
+                        (Some((floor, divisor)), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
                             (shot, at),
                             pass,
-                            (floor, camera),
+                            ((floor, divisor, true), camera),
                             &lights,
                             (live, captures),
                         )
@@ -8498,11 +8546,17 @@ fn draw_box(
 /// every draw that follows: its layer, its reflection, its view depth and the shadow
 /// maps.
 fn pose(
-    compositor: &Compositor,
+    (compositor, chains): (&Compositor, &Chains),
     model: &jstream_render::GpuModel,
     shown: &jstream_sources::ShownModel,
 ) {
-    if let Some(palette) = &shown.pose {
+    // Once a composition: the draws after the first would find the palette there.
+    if let Some(palette) = &shown.pose
+        && chains.frame.borrow_mut().first_pose(
+            std::ptr::from_ref(model).addr(),
+            Arc::as_ptr(palette).addr(),
+        )
+    {
         compositor.pose_model(model, palette);
     }
 }
@@ -8731,7 +8785,7 @@ fn nearer_models<'c>(
         if !writes {
             continue;
         }
-        pose(compositor, model, shown);
+        pose((compositor, chains), model, shown);
         nearer.push(jstream_render::ModelDraw {
             model,
             geometry,
@@ -8925,7 +8979,26 @@ fn render_models<'a>(
             compositor.set_blending(Blending::Srgb);
         }
     };
-    if let Err(err) = compositor.render_into(&scene(size, background, &items[..split]), layer) {
+    // A sky backdrop alone under the models, over nothing, is drawn by the shared pass
+    // itself where no opaque model covers it (#1989), rather than composited into the
+    // layer first and copied into the pass's samples.
+    let sky: Vec<&jstream_render::Image> = sky_layers(&pass.scene, (cache, chains), canvas)
+        .into_iter()
+        .filter(|image| (image.width(), image.height()) == (layer.width(), layer.height()))
+        .collect();
+    let in_pass_sky = !sky.is_empty()
+        && !has_depth_of_field(camera)
+        && background.a == 0.0
+        && split == sky.len()
+        && items[..split].iter().zip(&sky).all(|(item, image)| {
+            std::ptr::eq(item.image, *image)
+                && item.opacity == OPAQUE
+                && item.blend == BlendMode::Normal
+                && item.placement == Placement::Legacy(LegacyTransform::IDENTITY)
+        });
+    if !in_pass_sky
+        && let Err(err) = compositor.render_into(&scene(size, background, &items[..split]), layer)
+    {
         restore(compositor);
         return Err(err);
     }
@@ -8974,7 +9047,7 @@ fn render_models<'a>(
     let uploaded: Vec<_> = poses.iter().map(|pose| chains.model(pose.source)).collect();
     for (placed, model) in poses.iter().zip(&uploaded) {
         if let Some(model) = model {
-            pose(compositor, model, placed.shown);
+            pose((compositor, &*chains), model, placed.shown);
         }
     }
     let (drawn_poses, shared): (Vec<usize>, Vec<jstream_render::SharedModel<'_>>) = poses
@@ -9050,6 +9123,9 @@ fn render_models<'a>(
         compositor.draw_shared_models_focused(layer, &shared, surface, camera)
     } else {
         match surface {
+            _ if in_pass_sky => {
+                compositor.draw_shared_models_under_sky(layer, &shared, surface, &sky)
+            }
             Some(targets) => {
                 compositor.draw_shared_models_over_with_surface(layer, &shared, targets)
             }
@@ -9306,7 +9382,7 @@ fn draw_model(
         return Ok(());
     }
     if let Some(model) = chains.model(source) {
-        pose(compositor, model, shown);
+        pose((compositor, &*chains), model, shown);
     }
     // A model a track draws is not one the pass draws (`SceneModels::sharing`), so
     // it keeps its layer here as the pass leaves it out (#1885).
@@ -9582,7 +9658,7 @@ fn light_scene(
         return (lights, shadowed);
     };
     scene_lights(
-        shot,
+        (shot, &*chains),
         scene_id,
         (at, view),
         live,
@@ -10001,8 +10077,10 @@ fn pass_models<'s>(
 /// [`GpuKey::ReflectionDepth`]: its cards with their cameras mirrored, and each model it
 /// shows drawn again through the mirrored camera into its [`GpuKey::ReflectedModel`],
 /// lit as it is but unshadowed, in place of its layer. An item without a camera isn't in
-/// the scene's space and isn't mirrored. Returns the two keys and the floor, or `None`
-/// for a camera that can't be mirrored or seen.
+/// the scene's space and isn't mirrored. A mirror read `blurred` (a filter's, faded and
+/// blurred) has its models drawn single-sampled; a sharp one (a glossy ground's) with the
+/// frame's anti-aliasing. Returns the two keys and the floor, or `None` for a camera that
+/// can't be mirrored or seen.
 ///
 /// # Errors
 /// What the compositor reports for making or drawing into the layers.
@@ -10011,22 +10089,105 @@ fn draw_reflection(
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
     (shot, at): (&Shot, MediaTime),
     pass: &Pass,
-    (floor, camera): (f32, SceneCamera),
+    ((floor, divisor, blurred), camera): ((f32, u32, bool), SceneCamera),
     lights: &[jstream_render::SceneLight],
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
     let Some(mirrored) = mirrored_camera(camera, floor, shot.canvas) else {
         return Ok(None);
     };
+    // No pixel can be on a floor the camera doesn't see, so the filter would read none of
+    // the mirror: it isn't drawn, and the filter leaves the picture as it is.
+    let Ok(view) = camera.view(shot.canvas) else {
+        return Ok(None);
+    };
+    if !floor_in_view(&view, floor, (shot.canvas.width, shot.canvas.height)) {
+        return Ok(None);
+    }
+    // A mirror read faded and blurred has its models drawn single-sampled and not
+    // smoothed after, as a probe's faces are (ADR-0310), and the frame's are again after.
+    // A sharp one keeps the frame's.
+    let samples = compositor.model_antialiasing();
+    let post = compositor.model_post_antialiasing();
+    if blurred {
+        compositor.set_model_antialiasing(1);
+        compositor.set_model_post_antialiasing(jstream_render::PostAntialiasing::Off);
+    }
+    let drawn = draw_reflection_models(
+        compositor,
+        (cache, chains),
+        (shot, at),
+        pass,
+        ((floor, divisor), camera, mirrored),
+        lights,
+        (live, captures),
+    );
+    compositor.set_model_antialiasing(samples);
+    compositor.set_model_post_antialiasing(post);
+    drawn
+}
+
+/// Whether the camera `view` sees any of the floor plane `y = floor` across a canvas of
+/// `size`: whether a ray through a corner of it, a few pixels out, heads towards the
+/// plane. The rays that reach a plane are a half-space of directions, so if none of the
+/// corners' does, no ray between them does either. The margin keeps a pixel within the
+/// floor filter's footprint of the plane (two pixels at its distance) counted.
+fn floor_in_view(view: &jstream_protocol::CameraView, floor: f32, size: (u32, u32)) -> bool {
+    const MARGIN: f64 = 4.0;
+    let to_floor = f64::from(floor) - view.position()[1];
+    if to_floor == 0.0 {
+        return true;
+    }
+    let [right, down, forward] = view.axes();
+    let focal = f64::from(view.focal_px());
+    let [cx, cy] = view.principal().map(f64::from);
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    [
+        (-MARGIN, -MARGIN),
+        (w + MARGIN, -MARGIN),
+        (-MARGIN, h + MARGIN),
+        (w + MARGIN, h + MARGIN),
+    ]
+    .iter()
+    .any(|&(x, y)| {
+        let ray_y = right[1] * (x - cx) / focal + down[1] * (y - cy) / focal + forward[1];
+        ray_y * to_floor > 0.0
+    })
+}
+
+/// [`draw_reflection`] past its checks, with the models' anti-aliasing set for the
+/// mirror. Every draw of the mirror belongs in here: [`draw_reflection`] sets one sample
+/// and no post-process anti-aliasing around this call only for a blurred mirror
+/// (ADR-0310 decision 1), so a mirror draw made outside it would take the frame's
+/// settings.
+fn draw_reflection_models(
+    compositor: &mut Compositor,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
+    (shot, at): (&Shot, MediaTime),
+    pass: &Pass,
+    ((floor, divisor), camera, mirrored): ((f32, u32), SceneCamera, SceneCamera),
+    lights: &[jstream_render::SceneLight],
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
     let canvas = shot.canvas()?;
-    let (width, height) = (canvas.width(), canvas.height());
+    let size = [canvas.width() as f32, canvas.height() as f32];
+    // A blurred mirror is drawn smaller (ADR-0310 decision 3). Seen through a camera, a
+    // canvas smaller each way draws the same picture smaller: a camera's focal length
+    // and centre follow the canvas. What is placed stays in the scene's own pixels.
+    let divisor = divisor.max(1);
+    let Ok(drawn) = FrameSize::new(
+        canvas.width().div_ceil(divisor),
+        canvas.height().div_ceil(divisor),
+    ) else {
+        return Ok(None);
+    };
+    let (width, height) = (drawn.width(), drawn.height());
     let image_key = GpuKey::Reflection(pass.scene.clone());
     let depth_key = GpuKey::ReflectionDepth(pass.scene.clone());
     cache.layer(compositor, &image_key, width, height)?;
     cache.depth_layer(compositor, &depth_key, width, height)?;
     // Each model the pass shows, drawn through the mirrored camera, by the layer the
     // pass places for it.
-    let size = [width as f32, height as f32];
     let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
     // The models the scene pass draws together are drawn together in the mirror too, in
     // one mirrored pass with one depth, rather than into a layer each (ADR-0263).
@@ -10036,7 +10197,7 @@ fn draw_reflection(
             sharing.push(shown);
             continue;
         }
-        pose(compositor, shown.model, shown.shown);
+        pose((compositor, chains), shown.model, shown.shown);
         let (drives, driving) = crate::sourced::materials(
             shot.source_drives(shown.item),
             |m, own| shot.source_value(shown.item, m, at, own),
@@ -10123,7 +10284,7 @@ fn draw_reflection(
     let (Some(target), Some(_)) = (cache.get(&image_key), cache.get(&depth_key)) else {
         return Ok(None);
     };
-    let seen = scene(canvas, Color::TRANSPARENT, &mirror);
+    let seen = scene(drawn, Color::TRANSPARENT, &mirror);
     let folded = !sharing.is_empty();
     if folded {
         draw_mirrored_shared(
@@ -10181,7 +10342,7 @@ fn draw_mirrored_shared(
     let mut drives = Vec::with_capacity(shown.len());
     let mut pictures = Vec::with_capacity(shown.len());
     for model in shown {
-        pose(compositor, model.model, model.shown);
+        pose((compositor, chains), model.model, model.shown);
         drives.push(crate::sourced::materials(
             shot.source_drives(model.item),
             |m, own| shot.source_value(model.item, m, at, own),
@@ -10496,14 +10657,56 @@ fn near_light_camera(
 /// left out. A billboard light turns to face the camera `view` (ADR-0151 decision 2),
 /// so it shines away from it.
 fn scene_lights(
-    shot: &Shot,
+    (shot, chains): (&Shot, &Chains),
     id: &SceneId,
     (at, view): (MediaTime, &CameraView),
     live: &LiveParams,
     (lights, shadowed): (&mut Vec<jstream_render::SceneLight>, &mut Vec<(usize, f32)>),
 ) {
+    // Placed once a composition, however many views of the scene ask (#1982).
+    let kept = chains.frame.borrow_mut().lights(id, at);
+    let placed = match kept {
+        Some(placed) => placed,
+        None => {
+            let placed: std::sync::Arc<[frame::PlacedLight]> =
+                place_lights(shot, id, at, live).into();
+            chains
+                .frame
+                .borrow_mut()
+                .keep_lights(id, at, std::sync::Arc::clone(&placed));
+            placed
+        }
+    };
+    for light in placed.iter() {
+        let (position, aim) = light.geometry.light_pose_seen(view);
+        let [r, g, b] = light.look.color;
+        lights.push(jstream_render::SceneLight {
+            kind: light.kind,
+            position,
+            aim,
+            color: Color { r, g, b, a: 1.0 },
+            intensity: light.look.intensity * light.opacity,
+            range_px: light.look.range_px,
+            cone_deg: light.look.cone_deg,
+            softness: light.look.softness,
+        });
+        if light.shadows {
+            shadowed.push((lights.len() - 1, light.look.shadow_softness));
+        }
+    }
+}
+
+/// The lights scene `id` places at `at`, as [`scene_lights`] says, before any camera
+/// sees them.
+fn place_lights(
+    shot: &Shot,
+    id: &SceneId,
+    at: MediaTime,
+    live: &LiveParams,
+) -> Vec<frame::PlacedLight> {
+    let mut placed_lights = Vec::new();
     let Some(placed) = shot.lights.get(id) else {
-        return;
+        return placed_lights;
     };
     for placed in placed {
         // An environment light lights through its sky, not as a light (ADR-0151
@@ -10532,7 +10735,6 @@ fn scene_lights(
         else {
             continue;
         };
-        let (position, aim) = geometry.light_pose_seen(view);
         // Its settings as its item's modifiers drive them (ADR-0171 decision 4).
         let look = crate::sourced::light(
             light,
@@ -10540,31 +10742,24 @@ fn scene_lights(
             |m, own| shot.source_value(&placed.item, m, at, own),
             |m| shot.tint(&placed.item, m),
         );
-        let [r, g, b] = look.color;
-        lights.push(jstream_render::SceneLight {
+        placed_lights.push(frame::PlacedLight {
+            geometry,
             kind: match light.kind {
                 LightType::Point => jstream_render::LightKind::Point,
                 LightType::Spot => jstream_render::LightKind::Spot,
                 LightType::Directional => jstream_render::LightKind::Directional,
                 LightType::Ambient | LightType::Environment => jstream_render::LightKind::Ambient,
             },
-            position,
-            aim,
-            color: Color { r, g, b, a: 1.0 },
-            intensity: look.intensity * opacity,
-            range_px: look.range_px,
-            cone_deg: look.cone_deg,
-            softness: look.softness,
+            look,
+            opacity,
+            // A spot or directional light may cast shadows (ADR-0151 decision 3), unless
+            // the shadows switch is off (ADR-0170 decision 1).
+            shadows: light.shadows
+                && shot.features.shadows
+                && matches!(light.kind, LightType::Spot | LightType::Directional),
         });
-        // A spot or directional light may cast shadows (ADR-0151 decision 3), unless the
-        // shadows switch is off (ADR-0170 decision 1).
-        if light.shadows
-            && shot.features.shadows
-            && matches!(light.kind, LightType::Spot | LightType::Directional)
-        {
-            shadowed.push((lights.len() - 1, look.shadow_softness));
-        }
     }
+    placed_lights
 }
 
 /// The sky of scene `id` at `at` (ADR-0151 decision 9): its first environment light, in
@@ -10584,7 +10779,7 @@ fn scene_environment<'c>(
     let (first, count) = first_environment(shot, id);
     let found = first.map(|(placed, light, sky)| {
         let (environment, _, opacity) =
-            environment_at((shot, cache), (placed, light, sky), at, live);
+            environment_at((shot, cache, chains), (placed, light, sky), at, live);
         let [turn_deg, tilt_deg, roll_deg] = chains
             .skies
             .borrow()
@@ -10645,12 +10840,44 @@ fn first_environment<'s>(
 /// item's opacity; also the sky's settings as its item's modifiers change them
 /// ([`crate::sourced::environment`]), which a backdrop draws with.
 fn environment_at<'c>(
-    (shot, cache): (&Shot, &'c ResourceCache<GpuKey>),
+    (shot, cache, chains): (&Shot, &'c ResourceCache<GpuKey>, &Chains),
     (placed, light, sky): (&Lit, &ShownLight, &ShownEnvironment),
     at: MediaTime,
     live: &LiveParams,
 ) -> (
     jstream_render::Environment<'c>,
+    crate::sourced::SkyLook,
+    f32,
+) {
+    // Placed once a composition, however many draws of the scene ask (#1982).
+    let key = (std::ptr::from_ref(placed).addr(), at);
+    let kept = chains.frame.borrow_mut().environment(key);
+    let (environment, look, opacity) = match kept {
+        Some(kept) => kept,
+        None => {
+            let worked = environment_now(shot, (placed, light, sky), at, live);
+            chains.frame.borrow_mut().keep_environment(key, worked);
+            worked
+        }
+    };
+    let environment = jstream_render::Environment {
+        image: sky
+            .image
+            .as_ref()
+            .and_then(|image| cache.get(&GpuKey::Frame(image.clone()))),
+        ..environment
+    };
+    (environment, look, opacity)
+}
+
+/// [`environment_at`] without its picture, worked out.
+fn environment_now(
+    shot: &Shot,
+    (placed, light, sky): (&Lit, &ShownLight, &ShownEnvironment),
+    at: MediaTime,
+    live: &LiveParams,
+) -> (
+    jstream_render::Environment<'static>,
     crate::sourced::SkyLook,
     f32,
 ) {
@@ -10693,10 +10920,7 @@ fn environment_at<'c>(
         turn_deg,
         tilt_deg,
         roll_deg,
-        image: sky
-            .image
-            .as_ref()
-            .and_then(|image| cache.get(&GpuKey::Frame(image.clone()))),
+        image: None,
     };
     (environment, look, opacity)
 }
@@ -10765,7 +10989,7 @@ fn draw_sky_of(
     // The sky steps once a frame, before its layers are drawn.
     let state = {
         let (environment, look, _) =
-            environment_at((shot, &*cache), (placed, light, sky), at, live);
+            environment_at((shot, &*cache, chains), (placed, light, sky), at, live);
         let mut skies = chains.skies.borrow_mut();
         let state = skies.entry(sky_family(shot, scene)).or_default();
         state.step(
@@ -10788,7 +11012,7 @@ fn draw_sky_of(
         return Ok(());
     };
     let (environment, look, opacity) =
-        environment_at((shot, cache), (placed, light, sky), at, live);
+        environment_at((shot, cache, chains), (placed, light, sky), at, live);
     let colour = |[r, g, b]: [f32; 3]| Color { r, g, b, a: 1.0 };
     // Its arrival's pictures (ADR-0188, ADR-0198), where their frames were uploaded this
     // frame, at `shown` over the deep sky's fade (ADR-0239).
@@ -10922,7 +11146,9 @@ fn draw_ground(
 /// Draws scene `scene`'s ground at `at` through `camera` into its [`GpuKey::Ground`]
 /// layer, at its environment light item's opacity times `fade`, lit by the scene's
 /// lights and their shadow maps, which it draws if no model has this frame, and records
-/// that it drew it this frame; nothing for a scene without a ground or a camera.
+/// that it drew it this frame; nothing for a scene without a ground or a camera. A
+/// glossy ground that mirrors the scene first draws the scene's pass mirrored in its
+/// plane (ADR-0312), as [`draw_reflection`] does for `floor_reflection`.
 ///
 /// # Errors
 /// What the compositor reports for the layer or the draw.
@@ -10951,17 +11177,44 @@ fn draw_ground_of(
         (view.as_ref(), true),
         (live, captures),
     );
+    let surface = ground_surface(plane.surface);
+    let mirrors = surface.mirrors() && plane.reflection > 0.0;
+    let mirrored = match scene_pass(shot, scene).filter(|_| mirrors) {
+        Some(pass) => draw_reflection(
+            compositor,
+            (&mut *cache, &*chains),
+            (shot, at),
+            pass,
+            ((plane.height_px, 1, false), camera),
+            &lights,
+            (live, captures),
+        )
+        .unwrap_or_else(|error| {
+            tracing::debug!(%scene, %error, "the ground's mirror not drawn this frame");
+            None
+        }),
+        None => None,
+    };
+    if mirrored.is_some() {
+        chains
+            .ground_mirrors
+            .insert(scene.clone(), (cache.frame(), plane.height_px));
+    }
     let drawn = {
         let cache = &*cache;
         let shadows = shadow_maps(cache, chains, scene);
+        let mirror = mirrored
+            .as_ref()
+            .and_then(|(image, _, _)| cache.get(image))
+            .map(|image| (image, plane.reflection));
         let (environment, _, opacity) =
-            environment_at((shot, cache), (placed, light, sky), at, live);
+            environment_at((shot, cache, chains), (placed, light, sky), at, live);
         let [r, g, b] = plane.tint;
         match cache.get(&key) {
             Some(target) => compositor
                 .draw_ground(
                     &jstream_render::GroundDraw {
-                        surface: ground_surface(plane.surface),
+                        surface,
                         height_px: plane.height_px,
                         scale_px: plane.scale_px,
                         fade_px: plane.fade_px,
@@ -10973,6 +11226,7 @@ fn draw_ground_of(
                         lights: &lights,
                         shadows: &shadows,
                         environment: Some(environment),
+                        mirror,
                     },
                     target,
                 )
@@ -11028,7 +11282,7 @@ pub(crate) fn arrival_light(
     let part = arrival_parts(shot, placed, arrival)?.last()?;
     let source = &part.source;
     let (environment, look, opacity) =
-        environment_at((shot, cache), (placed, light, sky), at, live);
+        environment_at((shot, cache, chains), (placed, light, sky), at, live);
     let shown = crate::chain::picture_shown(state.warp, state.dropping);
     let intensity = look.intensity * opacity * sky.sky_picture_light * shown;
     if intensity <= 0.0 {
@@ -11957,30 +12211,31 @@ fn layer_pose<'a>(
     if chains.failed(&layer.image) {
         return None;
     }
-    if let Some((start, track)) = &layer.moving {
-        let elapsed = transition::elapsed_ms(*start, at);
-        let by = layer
-            .motion
-            .offsets(track, elapsed, |item, m| shot.motion_at(item, m, at));
-        let sampled = moved_track(
-            shot.is_canvas_box(&layer.image),
-            &by,
-            track.sample(elapsed, size)?,
-        );
+    // Placed once a composition, however many draws of its scene ask (#1982).
+    // Only a 3D group's child is boxed by its image's extent: any other is posed alike
+    // with or without it.
+    let extent = extent.filter(|_| layer.groups.is_some());
+    let key = frame::PoseKey::new(std::ptr::from_ref(layer).addr(), at, size, extent);
+    let kept = chains.frame.borrow_mut().pose(&key);
+    let posed = match kept {
+        Some(posed) => posed,
+        None => {
+            let posed = layer_posed(layer, shot, (at, size), (live, extent));
+            chains.frame.borrow_mut().keep_pose(key, posed);
+            posed
+        }
+    }?;
+    // A layer moving through a Move carries no depth of its own.
+    if layer.moving.is_some() {
         return Some(LayerPose {
-            placement: track_placement(shot, &layer.image, sampled.geometry),
-            crop: sampled.crop,
-            opacity: sampled.opacity,
-            blend: sampled.blend,
+            placement: posed.placement,
+            crop: posed.crop,
+            opacity: posed.opacity,
+            blend: posed.blend,
             depth: None,
             occludes: false,
         });
     }
-    let (placement, crop) = live.apply(layer);
-    // Its motion moves it on top of its live values (ADR-0099).
-    let (item, modifiers) = &layer.motion.to;
-    let by = shot.motion_at(item, modifiers, at);
-    let (placement, crop, opacity) = motion::apply(&by, placement, crop, layer.opacity);
     // A model's own depth, in a 3D scene (ADR-0107 decision 7), for the cards after it
     // to test and the view depth. Its layer is placed untested: it was drawn behind the
     // scene's other models (ADR-0291). The view depth and a scene-depth write still
@@ -12000,6 +12255,46 @@ fn layer_pose<'a>(
     };
     let occludes =
         depth.is_some() && layer.blend == BlendMode::Normal && model_occludes(shot, &layer.image);
+    Some(LayerPose {
+        placement: posed.placement,
+        crop: posed.crop,
+        opacity: posed.opacity,
+        blend: posed.blend,
+        depth,
+        occludes,
+    })
+}
+
+/// Where [`layer_pose`] places `layer`, worked out: what depends neither on the camera
+/// it is seen through nor on what the frame has drawn so far.
+fn layer_posed(
+    layer: &Layer,
+    shot: &Shot,
+    (at, size): (MediaTime, [f32; 2]),
+    (live, extent): (&LiveParams, Option<(u32, u32)>),
+) -> Option<frame::Posed> {
+    if let Some((start, track)) = &layer.moving {
+        let elapsed = transition::elapsed_ms(*start, at);
+        let by = layer
+            .motion
+            .offsets(track, elapsed, |item, m| shot.motion_at(item, m, at));
+        let sampled = moved_track(
+            shot.is_canvas_box(&layer.image),
+            &by,
+            track.sample(elapsed, size)?,
+        );
+        return Some(frame::Posed {
+            placement: track_placement(shot, &layer.image, sampled.geometry),
+            crop: sampled.crop,
+            opacity: sampled.opacity,
+            blend: sampled.blend,
+        });
+    }
+    let (placement, crop) = live.apply(layer);
+    // Its motion moves it on top of its live values (ADR-0099).
+    let (item, modifiers) = &layer.motion.to;
+    let by = shot.motion_at(item, modifiers, at);
+    let (placement, crop, opacity) = motion::apply(&by, placement, crop, layer.opacity);
     let (placement, crop) = match &layer.boxed {
         // A model's layer is in the canvas's pixels; it sorts by the model's pose.
         Some(boxed) if boxed.model => match placement {
@@ -12024,13 +12319,11 @@ fn layer_pose<'a>(
         Some(fade) => faded(fade, (placement, crop, opacity, layer.blend), at, size)?,
         None => (placement, opacity),
     };
-    Some(LayerPose {
+    Some(frame::Posed {
         placement,
         crop,
         opacity,
         blend: layer.blend,
-        depth,
-        occludes,
     })
 }
 
@@ -12162,7 +12455,7 @@ fn draw_view_depth(
         {
             draw_depth_batch(compositor, &mut batch, target)?;
         }
-        pose(compositor, model, shown);
+        pose((compositor, chains), model, shown);
         #[cfg(test)]
         match from {
             None => chains
@@ -12197,7 +12490,60 @@ fn draw_view_depth(
     }
     // Every model in one pass and one submit, not one a model (#1983).
     draw_depth_batch(compositor, &mut batch, target)?;
+    // The scene's ground, where it drew one this frame (ADR-0313): through its own
+    // camera only, as a shadow map's casters and the mirror's view don't include it.
+    if from.is_none() && chains.grounds_drawn.get(&pass.scene) == Some(&cache.frame()) {
+        draw_ground_depth(
+            compositor,
+            (shot, cache, chains),
+            &pass.scene,
+            (at, camera),
+            live,
+            target,
+        )?;
+    }
     Ok(Some(view))
+}
+
+/// Max-blends scene `scene`'s ground into `target`, its view depth through `camera`
+/// (ADR-0313), at its environment light item's opacity; nothing for a scene without a
+/// ground.
+///
+/// # Errors
+/// What the compositor reports for the draw.
+fn draw_ground_depth(
+    compositor: &mut Compositor,
+    (shot, cache, chains): (&Shot, &ResourceCache<GpuKey>, &Chains),
+    scene: &SceneId,
+    (at, camera): (MediaTime, SceneCamera),
+    live: &LiveParams,
+    target: &jstream_render::Image,
+) -> Result<(), RenderError> {
+    let (Some((placed, light, sky)), _) = first_environment(shot, scene) else {
+        return Ok(());
+    };
+    let Some(plane) = sky.ground_plane else {
+        return Ok(());
+    };
+    let (_, _, opacity) = environment_at((shot, cache, chains), (placed, light, sky), at, live);
+    compositor.draw_ground_depth(
+        &jstream_render::GroundDraw {
+            surface: ground_surface(plane.surface),
+            height_px: plane.height_px,
+            scale_px: plane.scale_px,
+            fade_px: plane.fade_px,
+            tint: Color::WHITE,
+            opacity,
+            time_s: 0.0,
+            hazes: sky.backdrop,
+            camera,
+            lights: &[],
+            shadows: &[],
+            environment: None,
+            mirror: None,
+        },
+        target,
+    )
 }
 
 /// Draws `batch`, the models [`draw_view_depth`] gathered, into `target` together and
@@ -12332,7 +12678,7 @@ fn draw_surface_models(
             continue;
         }
         let shown = drawn.shown;
-        pose(compositor, drawn.model, shown);
+        pose((compositor, chains), drawn.model, shown);
         let reflects = shown.lighting == Lighting::Scene && shown.reflections;
         let environment = reflects
             .then(|| scene_environment((shot, cache, chains), &pass.scene, at, live).0)
@@ -12480,6 +12826,29 @@ struct DepthModel<'a> {
 /// motion and follow camera (ADR-0113) at `at`, for a pass first shown at `shown`, and
 /// turned by its family's live aim (ADR-0152).
 fn moved_camera(
+    base: Option<SceneCamera>,
+    planned: Option<&PassCamera>,
+    (shot, at, shown): (&Shot, MediaTime, Option<MediaTime>),
+    (live, captures): (&LiveParams, &dyn Captures),
+    chains: &Chains,
+) -> Option<SceneCamera> {
+    // Worked out once a composition, however many draws of the pass ask (#1982).
+    let key = frame::CameraKey {
+        planned: planned.map_or(0, |planned| std::ptr::from_ref(planned).addr()),
+        base,
+        at,
+        shown,
+    };
+    if let Some(camera) = chains.frame.borrow_mut().camera(&key) {
+        return camera;
+    }
+    let camera = moved_camera_now(base, planned, (shot, at, shown), (live, captures), chains);
+    chains.frame.borrow_mut().keep_camera(key, camera);
+    camera
+}
+
+/// [`moved_camera`], worked out.
+fn moved_camera_now(
     base: Option<SceneCamera>,
     planned: Option<&PassCamera>,
     (shot, at, shown): (&Shot, MediaTime, Option<MediaTime>),
@@ -13157,8 +13526,9 @@ pub(crate) fn is_no_adapter(error: &ProtocolError) -> bool {
 /// The render crate's post-process anti-aliasing for the rendering switches' (ADR-0265).
 /// The samples a frame's models are drawn with: what `model_antialiasing` asks for, at
 /// least [`TEMPORAL_FALLBACK_SAMPLES`] under the temporal pass, which smooths only a shared
-/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer and a
-/// mirror are multisampled instead. One while the GPU is short of time (`economy`).
+/// scene pass drawn over its sky (ADR-0284 decision 2): a model in its own layer is
+/// multisampled instead. A floor's mirror is drawn with one sample whatever this says
+/// (ADR-0310, `draw_reflection`). One while the GPU is short of time (`economy`).
 fn model_samples(features: jstream_protocol::RenderFeatures, economy: bool) -> u32 {
     if economy {
         1
@@ -13292,6 +13662,57 @@ pub(crate) mod tests {
         assert!(
             close(r, mirror(right).map(|c| -c)),
             "{r:?} against {right:?}"
+        );
+    }
+
+    /// ADR-0310 decision 2: the mirror is drawn only for a camera that sees some of the
+    /// floor. A camera above the floor sees it looking level or down, not looking up
+    /// steeply; one below it sees it only looking up.
+    #[test]
+    fn the_floor_is_in_view_only_where_a_ray_reaches_it() {
+        let canvas = Canvas {
+            width: 64,
+            height: 36,
+        };
+        let finite = |v: f32| jstream_protocol::Finite32::new(v).expect("finite");
+        let looking = |y: f32, at_y: f32| {
+            jstream_protocol::SceneCamera {
+                position: jstream_protocol::Vec3 {
+                    x: finite(32.0),
+                    y: finite(y),
+                    z: finite(80.0),
+                },
+                target: jstream_protocol::Vec3 {
+                    x: finite(32.0),
+                    y: finite(at_y),
+                    z: finite(0.0),
+                },
+                ..jstream_protocol::SceneCamera::framing(canvas)
+            }
+            .view(canvas)
+            .expect("a view")
+        };
+        let size = (canvas.width, canvas.height);
+        // The scene's y is down: the floor at 40 is below a camera at 20.
+        assert!(
+            super::floor_in_view(&looking(20.0, 20.0), 40.0, size),
+            "level"
+        );
+        assert!(
+            super::floor_in_view(&looking(20.0, 60.0), 40.0, size),
+            "down"
+        );
+        assert!(
+            !super::floor_in_view(&looking(20.0, -400.0), 40.0, size),
+            "steeply up"
+        );
+        assert!(
+            super::floor_in_view(&looking(60.0, -400.0), 40.0, size),
+            "from below, up"
+        );
+        assert!(
+            !super::floor_in_view(&looking(60.0, 600.0), 40.0, size),
+            "from below, steeply down"
         );
     }
 
@@ -16567,9 +16988,9 @@ pub(crate) mod tests {
         assert_eq!(kind(next_job(&jobs, &mut primes)), "none");
     }
 
-    /// ADR-0284 decision 2: under the temporal pass the models it doesn't smooth (a
-    /// model in its own layer, a mirror) are drawn with 4 samples at least; one in
-    /// economy, and the switch's own count otherwise.
+    /// ADR-0284 decision 2: under the temporal pass a model in its own layer, which it
+    /// doesn't smooth, is drawn with 4 samples at least; one in economy, and the
+    /// switch's own count otherwise. (A floor's mirror draws with one, ADR-0310.)
     #[test]
     fn the_temporal_pass_draws_what_it_leaves_with_4_samples_at_least() {
         use jstream_protocol::{PostAntialiasing, RenderFeatures};

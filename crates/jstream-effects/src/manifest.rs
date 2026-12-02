@@ -52,6 +52,32 @@ pub(crate) const SOURCE_SETTINGS: [&str; 4] = ["width", "height", "audio", "audi
 /// The name a shader source reads its audio as.
 pub(crate) const AUDIO_INPUT: &str = "audio";
 
+/// The name a shader source reads the DAW data image as (ADR-0304).
+pub(crate) const DAW_INPUT: &str = "daw";
+
+/// The input a GLSL pass reads Shadertoy's keyboard through (ADR-0297).
+pub(crate) const KEYBOARD_INPUT: &str = "keyboard";
+
+/// The settings a source with `mouse = true` has (ADR-0297): where the pointer is and
+/// was clicked, 0 to 1 across and up from the bottom, and whether it is down.
+pub(crate) const MOUSE_SETTINGS: [&str; 5] =
+    ["mouse_x", "mouse_y", "mouse_down", "click_x", "click_y"];
+
+/// The most keys a source reads.
+pub const MAX_KEYS: usize = 32;
+
+/// The setting ID of key `code`.
+pub(crate) fn key_setting(code: u32) -> String {
+    format!("key_{code}")
+}
+
+/// A `keys` table's key as a key code, 0 to 255.
+pub(crate) fn key_code(text: &str) -> Option<u32> {
+    text.parse::<u32>()
+        .ok()
+        .filter(|c| *c <= 255 && c.to_string() == text)
+}
+
 /// The manifest as written.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,9 +110,25 @@ pub(crate) struct SourceSection {
     /// `audio` input.
     #[serde(default)]
     pub audio: bool,
+    /// Whether the source reads what a DAW or MIDI controller is doing: its `daw`
+    /// input (ADR-0304).
+    #[serde(default)]
+    pub daw: bool,
     /// The pack's images it reads, by the name a pass reads them as.
     #[serde(default)]
     pub images: BTreeMap<String, String>,
+    /// Cube maps (ADR-0297): by name, six face images in the order +X, −X, +Y, −Y, +Z,
+    /// −Z, read by a GLSL pass with a direction and by a WGSL pass as `<name>_cube`.
+    #[serde(default)]
+    pub cubes: BTreeMap<String, Vec<String>>,
+    /// Whether the source has the [`MOUSE_SETTINGS`] Shadertoy's `iMouse` reads
+    /// (ADR-0297).
+    #[serde(default)]
+    pub mouse: bool,
+    /// Keys a Shadertoy keyboard reads (ADR-0297): each key code (0 to 255) with its
+    /// label, a `key_<code>` switch setting.
+    #[serde(default)]
+    pub keys: BTreeMap<String, String>,
     #[serde(default)]
     pub renames: BTreeMap<String, String>,
     #[serde(default, rename = "param")]
@@ -111,7 +153,7 @@ pub(crate) struct PassSection {
     pub shader: String,
     #[serde(default = "default_scale")]
     pub scale: f64,
-    /// The names it reads: passes, images, `scene` parameters and `audio`.
+    /// The names it reads: passes, images, `scene` parameters, `audio` and `daw`.
     #[serde(default)]
     pub inputs: Vec<String>,
 }
@@ -296,7 +338,7 @@ fn check(path: &Path, manifest: &Manifest) -> Result<(), PackError> {
         if effect.version == 0 {
             return Err(fail(at("version"), "versions start at 1".into()));
         }
-        check_shader_path(&effect.shader).map_err(|m| fail(at("shader"), m))?;
+        check_shader_path(&effect.shader, false).map_err(|m| fail(at("shader"), m))?;
         if effect.params.len() > MAX_PARAMS {
             return Err(fail(
                 at("param"),
@@ -350,8 +392,9 @@ fn check(path: &Path, manifest: &Manifest) -> Result<(), PackError> {
 
 /// Checks one shader source, whose ID shares `ids` with the pack's effects.
 /// The names the shader-source prelude and header define, which no pass, image or scene
-/// parameter may take: its bindings, entry points, helpers and `audio`'s helpers.
-const PRELUDE_NAMES: [&str; 21] = [
+/// parameter may take: its bindings, entry points, helpers, and `audio`'s and `daw`'s
+/// helpers.
+const PRELUDE_NAMES: [&str; 27] = [
     "sys",
     "lin",
     "rep",
@@ -373,10 +416,16 @@ const PRELUDE_NAMES: [&str; 21] = [
     "luma",
     "audio_band",
     "audio_wave",
+    "daw_mod",
+    "daw_bend",
+    "daw_pressure",
+    "daw_note",
+    "daw_hit",
+    "daw_cc",
 ];
 
 /// What the header appends to an input's name for its texture and helpers.
-const INPUT_SUFFIXES: [&str; 4] = ["_tex", "_wrap", "_texel", "_size"];
+const INPUT_SUFFIXES: [&str; 5] = ["_tex", "_wrap", "_texel", "_size", "_cube"];
 
 fn check_source<'a>(
     source: &'a SourceSection,
@@ -404,7 +453,7 @@ fn check_source<'a>(
         }
     }
     if let Some(common) = &source.common {
-        check_shader_path(common).map_err(|m| (at("common"), m))?;
+        check_shader_path(common, true).map_err(|m| (at("common"), m))?;
     }
     // Every name a pass can read: passes, images, scene parameters and `audio`.
     let mut names: BTreeSet<&str> = BTreeSet::new();
@@ -428,6 +477,9 @@ fn check_source<'a>(
     };
     if source.audio {
         claim(AUDIO_INPUT, at("audio"))?;
+    }
+    if source.daw {
+        claim(DAW_INPUT, at("daw"))?;
     }
     if source.params.len() > MAX_PARAMS {
         return Err((
@@ -458,16 +510,66 @@ fn check_source<'a>(
             claim(&param.id, at("id"))?;
         }
     }
-    if source.images.len() > MAX_IMAGES {
+    // The settings `mouse` and `keys` add take their IDs.
+    let mut generated: Vec<(String, String)> = Vec::new();
+    if source.mouse {
+        generated.extend(
+            MOUSE_SETTINGS
+                .iter()
+                .map(|id| ((*id).to_owned(), at("mouse"))),
+        );
+    }
+    if source.keys.len() > MAX_KEYS {
+        return Err((
+            at("keys"),
+            format!("a source reads at most {MAX_KEYS} keys"),
+        ));
+    }
+    for (code, label) in &source.keys {
+        let field = format!("source.{}.keys.{code}", source.id);
+        let code = key_code(code).ok_or_else(|| {
+            (
+                field.clone(),
+                "a key is its code, 0 to 255, as Shadertoy's keyboard numbers it".to_owned(),
+            )
+        })?;
+        check_name(label).map_err(|m| (field.clone(), m))?;
+        generated.push((key_setting(code), field));
+    }
+    for (id, field) in &generated {
+        if param_ids.contains(id.as_str()) {
+            return Err((
+                field.clone(),
+                format!("adds the setting `{id}`, which a parameter declares already"),
+            ));
+        }
+    }
+    if !source.keys.is_empty() {
+        claim(KEYBOARD_INPUT, at("keys"))?;
+    }
+    if source.images.len() + source.cubes.len() > MAX_IMAGES {
         return Err((
             at("images"),
-            format!("a source names at most {MAX_IMAGES} images"),
+            format!("a source names at most {MAX_IMAGES} images and cube maps together"),
         ));
     }
     for (name, path) in &source.images {
         let field = format!("source.{}.images.{name}", source.id);
         claim(name, field.clone())?;
         check_image_path(path).map_err(|m| (field, m))?;
+    }
+    for (name, faces) in &source.cubes {
+        let field = format!("source.{}.cubes.{name}", source.id);
+        claim(name, field.clone())?;
+        if faces.len() != 6 {
+            return Err((
+                field,
+                "a cube map is six face images: +X, -X, +Y, -Y, +Z, -Z".into(),
+            ));
+        }
+        for path in faces {
+            check_image_path(path).map_err(|m| (field.clone(), m))?;
+        }
     }
     if source.passes.is_empty() || source.passes.len() > jstream_render::PROGRAM_MAX_PASSES {
         return Err((
@@ -497,7 +599,8 @@ fn check_source<'a>(
     let last = source.passes.len() - 1;
     for (n, pass) in source.passes.iter().enumerate() {
         let at = |field: &str| format!("source.{}.pass.{}.{field}", source.id, pass.id);
-        check_shader_path(&pass.shader).map_err(|m| (at("shader"), m))?;
+        check_shader_path(&pass.shader, true).map_err(|m| (at("shader"), m))?;
+        let glsl = is_glsl(&pass.shader);
         if !(pass.scale.is_finite() && (1.0 / 16.0..=1.0).contains(&pass.scale)) {
             return Err((at("scale"), "must be 1/16 to 1".into()));
         }
@@ -516,12 +619,33 @@ fn check_source<'a>(
                 ),
             ));
         }
+        // A Shadertoy pass's inputs are its channels, `iChannel0` to `iChannel3`; an
+        // empty name leaves one unbound (ADR-0301).
+        if glsl && pass.inputs.len() > crate::glsl::MAX_CHANNELS {
+            return Err((
+                at("inputs"),
+                format!(
+                    "a GLSL pass reads at most {} names, `iChannel0` to `iChannel{}`",
+                    crate::glsl::MAX_CHANNELS,
+                    crate::glsl::MAX_CHANNELS - 1
+                ),
+            ));
+        }
         let mut read = BTreeSet::new();
         for input in &pass.inputs {
+            if glsl && input.is_empty() {
+                continue;
+            }
+            if !glsl && input == KEYBOARD_INPUT && !source.keys.is_empty() {
+                return Err((
+                    at("inputs"),
+                    "only a GLSL pass reads `keyboard`; a WGSL pass reads `p.key_<code>`".into(),
+                ));
+            }
             if !names.contains(input.as_str()) {
                 return Err((
                     at("inputs"),
-                    format!("`{input}` names no pass, image, scene parameter or audio"),
+                    format!("`{input}` names no pass, image, scene parameter, audio or daw"),
                 ));
             }
             if !read.insert(input.as_str()) {
@@ -604,14 +728,27 @@ fn check_name(name: &str) -> Result<(), String> {
 }
 
 /// A shader path is relative to the pack folder, with `/` separators, and stays in it.
-fn check_shader_path(shader: &str) -> Result<(), String> {
-    let has_wgsl = Path::new(shader)
+/// It names a `.wgsl` file, or for a shader source's pass or `common` file a `.glsl`
+/// one, Shadertoy GLSL (ADR-0301).
+fn check_shader_path(shader: &str, source: bool) -> Result<(), String> {
+    let wgsl = Path::new(shader)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("wgsl"));
-    if !has_wgsl {
-        return Err("must name a `.wgsl` file".into());
+    if !wgsl && !(source && is_glsl(shader)) {
+        return Err(if source {
+            "must name a `.wgsl` or a `.glsl` file".into()
+        } else {
+            "must name a `.wgsl` file".into()
+        });
     }
     jstream_protocol::check_asset_path(jstream_protocol::AssetRoot::Collection, shader)
+}
+
+/// Whether a shader path names a Shadertoy GLSL file (ADR-0301).
+pub(crate) fn is_glsl(shader: &str) -> bool {
+    Path::new(shader)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("glsl"))
 }
 
 fn check_param(ty: &ParamKind) -> Result<(), (&'static str, String)> {

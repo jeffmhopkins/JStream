@@ -500,6 +500,7 @@ fn golden_model_a_texture_reads_its_set_through_its_transform() {
                 texture: 0,
                 set,
                 transform,
+                wrap: Default::default(),
             }),
             unlit: true,
             ..plane.materials()[0].clone()
@@ -5916,6 +5917,64 @@ fn a_shared_pass_submits_its_steps_together() {
     }
 }
 
+/// #1865: a shared pass records one render pass for each of its phases, not one for
+/// each step: eight opaque models are two (every prepass, then every shading), and
+/// fading every other one adds one for their transparent primitives, however many runs
+/// of one model's they make. Each is still drawn.
+#[test]
+fn a_shared_pass_draws_each_phase_in_one_render_pass() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let grid = |faded: bool| -> Vec<SharedModel<'_>> {
+        (0..8)
+            .map(|i| {
+                let mut model = turned_pair(&cube, camera)[0];
+                model.draw.geometry = boxed(
+                    20.0 + 40.0 * (i % 4) as f32,
+                    25.0 + 50.0 * (i / 4) as f32,
+                    16.0,
+                );
+                if faded && i % 2 == 1 {
+                    model.opacity = 0.5;
+                }
+                model
+            })
+            .collect()
+    };
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let passes = || super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
+    for (faded, expected) in [(false, 2), (true, 3)] {
+        let models = grid(faded);
+        let (before, submits) = (passes(), crate::submits_on_this_thread());
+        compositor
+            .draw_shared_models(&layer, &models)
+            .expect("the models draw");
+        assert_eq!(passes() - before, expected, "render passes, faded: {faded}");
+        assert!(
+            crate::submits_on_this_thread() - submits <= 2,
+            "one submit for the steps"
+        );
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        let shot = render(compositor, &items);
+        for i in 0..8u32 {
+            let (x, y) = (20 + 40 * (i % 4), 25 + 50 * (i / 4));
+            assert!(
+                rgb(&shot, x, y).iter().any(|&c| c > 40),
+                "cube {i} at ({x}, {y}) is drawn, faded: {faded}"
+            );
+        }
+    }
+}
+
 /// ADR-0284: a still scene under the temporal pass settles and stays settled: once its
 /// history has filled, no texel changes by more than 8 levels from one frame to the
 /// next, though each frame's samples move (before the still texels' rule, 338 of the
@@ -6360,6 +6419,155 @@ fn golden_model_a_thin_soft_shadow_darkens_every_pixel_its_disc_crosses() {
     // Well clear of the disc nothing changes.
     for x in [62, 98] {
         assert_eq!(luma(rgb(&lit, x, 50)), luma(rgb(&shadowed, x, 50)), "x {x}");
+    }
+}
+
+/// #1986: a primitive is left out of a view only when its whole box is past one side
+/// of the clip volume, or behind the viewer; one that straddles a side, or reaches in
+/// from behind the viewer, is drawn.
+#[test]
+fn a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view() {
+    // A plain perspective: w is the depth in front of the viewer, x and y as they are.
+    let clip = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, 0.0],
+    ];
+    let boxed = |min: [f32; 3], max: [f32; 3]| jstream_protocol::SolidBounds { min, max };
+    let outside = |b| super::box_outside(b, &clip);
+    assert!(
+        !outside(boxed([-0.5, -0.5, 1.0], [0.5, 0.5, 2.0])),
+        "in view"
+    );
+    assert!(
+        outside(boxed([3.0, -0.5, 1.0], [4.0, 0.5, 2.0])),
+        "off to the right"
+    );
+    assert!(
+        outside(boxed([-4.0, -0.5, 1.0], [-3.0, 0.5, 2.0])),
+        "off to the left"
+    );
+    assert!(
+        outside(boxed([-0.5, 3.0, 1.0], [0.5, 4.0, 2.0])),
+        "off the top"
+    );
+    assert!(
+        outside(boxed([-0.5, -0.5, -2.0], [0.5, 0.5, -1.0])),
+        "behind the viewer"
+    );
+    assert!(
+        !outside(boxed([0.5, -0.5, 1.0], [3.0, 0.5, 2.0])),
+        "across the edge"
+    );
+    assert!(
+        !outside(boxed([-0.5, -0.5, -1.0], [0.5, 0.5, 1.0])),
+        "from behind into view"
+    );
+    // Past the right side at one depth and the left at another: no one side holds
+    // every corner, so it is drawn.
+    assert!(
+        !outside(boxed([-4.0, -0.5, 1.0], [4.0, 0.5, 2.0])),
+        "wider than the view"
+    );
+}
+
+/// #1989: a shared pass drawn onto its sky (`draw_shared_models_under_sky`) draws the
+/// same picture as the sky composited into its layer first and the models drawn over it,
+/// at one sample and at four, with a faded model blended over the sky; and the pass
+/// adds one render pass for the sky to its phases'.
+#[test]
+fn a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    // A sky that changes across the layer, so a texel read from the wrong place shows.
+    let gradient: Vec<u8> = (0..HEIGHT)
+        .flat_map(|y| {
+            (0..WIDTH)
+                .flat_map(move |x| [(x * 255 / WIDTH) as u8, 40, (y * 255 / HEIGHT) as u8, 255])
+        })
+        .collect();
+    let picture = compositor
+        .upload_rgba8(WIDTH, HEIGHT, &gradient)
+        .expect("the sky uploads");
+    let sky = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_into(
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &[crate::tests::item(
+                    &picture,
+                    Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                    Crop::NONE,
+                    1.0,
+                )],
+            },
+            &sky,
+        )
+        .expect("the sky layer draws");
+    let mut shared = turned_pair(&cube, camera);
+    shared[1].opacity = 0.5;
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        render(
+            compositor,
+            &[crate::tests::item(
+                layer,
+                Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                Crop::NONE,
+                1.0,
+            )],
+        )
+    };
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let before = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .render_into(
+                &Scene {
+                    canvas,
+                    background: Color::TRANSPARENT,
+                    items: &[crate::tests::item(
+                        &sky,
+                        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                        Crop::NONE,
+                        1.0,
+                    )],
+                },
+                &before,
+            )
+            .expect("the sky composites");
+        compositor
+            .draw_shared_models_over(&before, &shared)
+            .expect("the models draw");
+        let expected = shown(compositor, &before);
+        let within = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        let passes = super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
+        compositor
+            .draw_shared_models_under_sky(&within, &shared, None, &[&sky])
+            .expect("the models draw onto their sky");
+        assert_eq!(
+            super::SHARED_RENDER_PASSES.with(std::cell::Cell::get) - passes,
+            4,
+            "prepass, shading, sky and transparent at {samples} samples"
+        );
+        let got = shown(compositor, &within);
+        for y in (0..HEIGHT).step_by(3) {
+            for x in (0..WIDTH).step_by(3) {
+                let (a, b) = (rgb(&got, x, y), rgb(&expected, x, y));
+                assert!(
+                    a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 3),
+                    "({x}, {y}) at {samples} samples: {a:?}, composited first {b:?}"
+                );
+            }
+        }
     }
 }
 

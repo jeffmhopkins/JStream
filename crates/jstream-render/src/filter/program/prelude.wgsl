@@ -22,10 +22,21 @@ struct System {
     peak: f32,
     // An audio source's onset: 1 on a sudden rise of the spectrum, decaying to 0.
     onset: f32,
-    _pad: vec2<f32>,
+    // The song's position (ADR-0304), from a DAW's clock over JTunnel or a MIDI clock:
+    // quarter notes since its start, wrapped to 3360, and where it is in its beat, 0
+    // to 1. All the song's values are 0 before any clock is heard.
+    beat: f32,
+    beat_phase: f32,
     // How each input stores alpha, by input index (`alpha[i / 4][i % 4]`), as
     // `to_premul_linear` reads it.
     alpha: array<vec4<f32>, 3>,
+    // Where the song is in its bar, 0 to 1, from the time signature a DAW sends (4/4
+    // for MIDI clock); whole bars since its start; its tempo in quarter notes per
+    // minute (0 while none is known); and 1 while it plays, 0 while stopped.
+    bar_phase: f32,
+    bar: f32,
+    bpm: f32,
+    playing: f32,
 }
 
 struct VsOut {

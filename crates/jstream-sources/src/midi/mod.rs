@@ -15,7 +15,7 @@ mod kinds;
 mod tempo;
 
 pub(crate) use kinds::{BeatKind, CcKind, KeyboardKind, PadsKind, ParticlesKind, PianoRollKind};
-pub use tempo::{CLOCK_TIMEOUT_MS, MidiFeed, TempoReading};
+pub use tempo::{CLOCK_TIMEOUT_MS, DEFAULT_BAR, MIDI_REACH, MidiFeed, TempoReading};
 
 use crate::color::{parse_color, rgba_frame};
 use crate::source::{at_millis, changed_non_live, millis, setting};

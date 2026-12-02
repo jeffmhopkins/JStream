@@ -12,9 +12,9 @@ use jstream_control::ControlError;
 use jstream_control::protocol::{
     Action, Batch, BusInfo, Call, CallResult, Canvas, Chord, DeleteTarget, Edit, Event,
     FilterChains, FilterOwner, FolderId, FolderInfo, HotkeyBinding, ItemId, ItemInfo, ItemOverride,
-    KindDescriptor, KindSummary, LabelInfo, ModelObject, OutputId, OutputInfo, OverrideField,
-    PlacementForm, Query, QueryResult, Rev, SceneId, SceneInfo, SceneRole, SourceId, SourceInfo,
-    SourceKind, SourceSize, TransitionPresetId, TransitionPresetInfo, TransitionsInfo,
+    KindDescriptor, KindSummary, LabelInfo, MaterialTexture, ModelObject, OutputId, OutputInfo,
+    OverrideField, PlacementForm, Query, QueryResult, Rev, SceneId, SceneInfo, SceneRole, SourceId,
+    SourceInfo, SourceKind, SourceSize, TransitionPresetId, TransitionPresetInfo, TransitionsInfo,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -490,6 +490,11 @@ pub type SourceDepths = HashMap<SourceId, u32>;
 /// and `source.size_changed` list them (protocol 0.198). Every other source is absent.
 pub type SourceObjects = HashMap<SourceId, Vec<ModelObject>>;
 
+/// The named materials' base-colour textures of each 3D model source that has any, as
+/// `source.sizes` and `source.size_changed` list them (protocol 0.222, ADR-0300). Every
+/// other source is absent.
+pub type SourceTextures = HashMap<SourceId, Vec<MaterialTexture>>;
+
 /// Why a source shows nothing, or what of its file it leaves out, as `source.sizes`
 /// and `source.size_changed` report it (protocol 0.202).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -538,6 +543,15 @@ pub fn objects_of(sources: &[SourceSize]) -> SourceObjects {
         .iter()
         .filter(|s| s.objects.len() >= 2)
         .map(|s| (s.source_id.clone(), s.objects.clone()))
+        .collect()
+}
+
+/// The materials' textures a `source.sizes` result lists, for the models with any.
+pub fn textures_of(sources: &[SourceSize]) -> SourceTextures {
+    sources
+        .iter()
+        .filter(|s| !s.textures.is_empty())
+        .map(|s| (s.source_id.clone(), s.textures.clone()))
         .collect()
 }
 
@@ -950,6 +964,9 @@ pub struct Studio {
     /// The named objects of each model source with two or more, as the engine last
     /// listed them: the Sources panel lists them under the model's item.
     pub objects: RwSignal<SourceObjects>,
+    /// The named materials' textures of each model source with any, as the engine last
+    /// listed them: the Sources panel lists them under the model's item (ADR-0300).
+    pub textures: RwSignal<SourceTextures>,
     /// Each source that failed to start, or shows its file only in part, as the engine
     /// last reported it: Sources marks its row and the Inspector says why.
     pub problems: RwSignal<SourceProblems>,
@@ -1082,6 +1099,7 @@ impl Studio {
             sizes: RwSignal::new(Sizes::new()),
             depths: RwSignal::new(SourceDepths::new()),
             objects: RwSignal::new(SourceObjects::new()),
+            textures: RwSignal::new(SourceTextures::new()),
             problems: RwSignal::new(SourceProblems::new()),
             filter_assets: RwSignal::new(Vec::new()),
             hovered_object: RwSignal::new(None),
@@ -1116,6 +1134,7 @@ impl Studio {
         self.sizes.set(Sizes::new());
         self.depths.set(SourceDepths::new());
         self.objects.set(SourceObjects::new());
+        self.textures.set(SourceTextures::new());
         self.selected_object.set(None);
         self.crop_mode.set(false);
         self.kinds.set(None);
@@ -1317,10 +1336,25 @@ impl Studio {
                 size,
                 depth,
                 objects,
+                textures,
                 error,
                 warning,
                 ..
             } => {
+                let same = self.textures.with_untracked(|known| {
+                    known
+                        .get(source_id)
+                        .map_or(textures.is_empty(), |known| known == textures)
+                });
+                if !same {
+                    self.textures.update(|known| {
+                        if textures.is_empty() {
+                            known.remove(source_id);
+                        } else {
+                            known.insert(source_id.clone(), textures.clone());
+                        }
+                    });
+                }
                 let problem = SourceProblem::of(error.as_ref(), warning.as_ref());
                 if self
                     .problems
@@ -1458,6 +1492,7 @@ impl Studio {
             Ok(QueryResult::SourceSizes { sources }) => {
                 self.depths.set(depths_of(&sources));
                 self.objects.set(objects_of(&sources));
+                self.textures.set(textures_of(&sources));
                 self.problems.set(problems_of(&sources));
                 self.sizes.set(sizes_of(sources));
             }
@@ -1814,9 +1849,10 @@ mod tests {
     use super::{
         Collection, Selection, Studio, apply, followed_scene, fresh_id, list_kinds, newly_placed,
         newly_placed_note, objects_of, optimistic_program, optimistic_timeline, plan_summary,
-        query, reset_edits, scene_click, sizes_of, unplace_edits,
+        query, reset_edits, scene_click, sizes_of, textures_of, unplace_edits,
     };
     use crate::session::Session;
+    use jstream_control::protocol::MaterialTexture;
     use jstream_control::protocol::{
         Action, Batch, Call, CallResult, Edit, Hello, ItemId, KindCategory, KindSummary,
         OverrideField, ProtocolError, Query, QueryResult, RequestId, Response, SceneId, SceneRole,
@@ -1979,6 +2015,7 @@ mod tests {
             depth: Some(100),
             duration_ms: None,
             objects,
+            textures: Vec::new(),
             error: None,
             warning: None,
         };
@@ -1995,6 +2032,32 @@ mod tests {
         assert_eq!(names, ["hull", "canopy"]);
     }
 
+    /// Protocol 0.222 (ADR-0300): a model with one textured material lists it, and a
+    /// source with none is left out.
+    #[test]
+    fn a_model_lists_its_materials_textures() {
+        let size = |id: &str, textures: Vec<MaterialTexture>| SourceSize {
+            source_id: SourceId::new(id),
+            size: None,
+            depth: None,
+            duration_ms: None,
+            objects: Vec::new(),
+            textures,
+            error: None,
+            warning: None,
+        };
+        let glaze = MaterialTexture {
+            material: "glaze".into(),
+            size: jstream_control::protocol::PixelSize {
+                width: 64,
+                height: 64,
+            },
+        };
+        let listed = textures_of(&[size("pot", vec![glaze.clone()]), size("cube", Vec::new())]);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[&SourceId::new("pot")], [glaze]);
+    }
+
     #[test]
     fn source_sizes_come_from_the_engine_or_the_canvas_for_a_scene() {
         let c = collection();
@@ -2008,6 +2071,7 @@ mod tests {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                textures: Vec::new(),
                 error: None,
                 warning: None,
             },
@@ -2017,6 +2081,7 @@ mod tests {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                textures: Vec::new(),
                 error: None,
                 warning: None,
             },

@@ -47,7 +47,7 @@ pub enum FieldType {
 }
 
 impl FieldType {
-    fn of(ty: &ParamType) -> Self {
+    pub(crate) fn of(ty: &ParamType) -> Self {
         match ty {
             ParamType::Int { .. } => Self::I32,
             ParamType::Float { .. } => Self::F32,
@@ -268,7 +268,8 @@ pub(crate) fn validate_parts(
     };
     let module = naga::front::wgsl::parse_str(&full).map_err(|e| {
         let (part, prefix) = at(e.location(&full));
-        (part, format!("{prefix}{}", e.message()))
+        let hint = host_name_hint(&head, e.message());
+        (part, format!("{prefix}{}{hint}", e.message()))
     })?;
     Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&module)
@@ -286,6 +287,34 @@ pub(crate) fn validate_parts(
     // What the header declares (`p`, a pass's inputs) belongs to the host.
     let declared = header_globals(prelude, header);
     check_contract(&host, &module, &declared).map_err(|m| (last, m))
+}
+
+/// For a parse error that redefines a name the prelude or the generated header
+/// defines (`redefinition of `noise``), a hint naming it as built in, so a shader that
+/// brings its own `noise` or `fbm` is told to rename it; otherwise nothing.
+fn host_name_hint(head: &str, message: &str) -> String {
+    let Some(name) = message
+        .strip_prefix("redefinition of `")
+        .and_then(|rest| rest.strip_suffix('`'))
+    else {
+        return String::new();
+    };
+    let Ok(host) = naga::front::wgsl::parse_str(head) else {
+        return String::new();
+    };
+    let named = |n: &Option<String>| n.as_deref() == Some(name);
+    let built_in = host.functions.iter().any(|(_, f)| named(&f.name))
+        || host.global_variables.iter().any(|(_, g)| named(&g.name))
+        || host.constants.iter().any(|(_, c)| named(&c.name))
+        || host.types.iter().any(|(_, t)| named(&t.name));
+    if built_in {
+        format!(
+            "; `{name}` is built in (the shader prelude or a generated name), so give yours \
+             another name"
+        )
+    } else {
+        String::new()
+    }
 }
 
 /// The globals `header` declares after `prelude`, by name; empty when it declares none

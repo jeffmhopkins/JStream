@@ -1144,7 +1144,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   and absolute path; `source.sizes` (protocol 0.40) → each source's current
   size, runtime state ([ADR-0022](adr/0022-item-transform-and-canvas.md) §4), and a
   3D model's depth (0.157, [ADR-0107](adr/0107-3d-models.md) decision 8) and a media
-  file's length once known (`duration_ms`, 0.177);
+  file's length once known (`duration_ms`, 0.177), its named objects (0.198) and its
+  named materials' textures (0.222,
+  [ADR-0300](adr/0300-a-models-textures-are-layers-of-their-own.md));
   `activity.list` (protocol 0.51) → the engine's last 100 audit entries, each with a
   sentence saying what it did ([ADR-0083](adr/0083-activity-log-over-the-protocol.md));
   `profile.get` (protocol 0.73, [ADR-0103](adr/0103-per-item-performance-profile.md)) →
@@ -1407,7 +1409,8 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **Design guidance:** the server instructions end with how to build graphics that look
   finished (the title-safe area, backdrops, shapes, type, colour, lower-third, ticker,
   countdown and grouping recipes, fitting boxes to text, a custom shader or shader
-  source the UI's shader editor opens, animating with keyframe
+  source the UI's shader editor opens, a Shadertoy shader as a source's `.glsl` pass
+  (ADR-0301) with its cube maps, mouse and keys (ADR-0297), animating with keyframe
   scenes, continuous motion with `item.set_motion` (an `audio` modifier to follow sound, a
   `midi` one to follow a controller, a `data` one to follow a sender's live data, and a
   value binding, `binding.set_value`, for a filter's or source's setting, a fader, a send
@@ -1415,7 +1418,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   and one-shot jolts that
   `item.trigger_motion` fires, the light and framing filters (bloom, glow, vignette, scanlines), the hologram effect, borders
   and how to stack them, layering light, masks and reflections, which blending space to pick, 3D sets through a scene camera, 3D models with a live
-  texture or a reflection, a camera
+  texture, a file's own texture filtered and layered as a scene, or a reflection, a camera
   that sways or follows the pointer, and
   checking each step with `video.snapshot`), since what an agent
   builds is only as good as its choices
@@ -1537,6 +1540,10 @@ sample moved by a sub-pixel offset each frame instead, its prepass writes each m
 screen motion, and a pass blends the picture into the frames before along it, a still
 texel keeping most of its history so it doesn't shimmer
 ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
+When a scene's sky is all that lies under its shared models, the pass draws the sky
+itself, after its opaque depth and only where no model covers a sample, rather than
+compositing it first and copying it into the samples (#1989); a temporal pass still
+composites it first.
 Under the camera's depth of field the pass draws its models apart from the sky, and one
 depth-of-field blur over all of them is placed under the cards
 ([ADR-0287](adr/0287-depth-of-field-blurs-a-scenes-shared-models-once.md)). A card is tested against the same depth, so one that sorts in front of a model but
@@ -1625,8 +1632,16 @@ still camera pays for it once. The same light can lay a ground
 pass meets each pixel's ray with a level plane and shades a procedural surface there
 (grass, sand, water, rock, snow, a studio floor or a grid) with the scene's lights,
 shadow maps and sky, hazing into the horizon and fading out far away, into a layer placed
-over the sky and under every item, with no view depth either; it too is skipped while
-its layer holds the ground asked for, and water redraws each frame. Its
+over the sky and under every item. Unlike the sky it is in the view depth
+([ADR-0313](adr/0313-the-ground-is-in-the-view-depth.md)): where it is at least half
+opaque its `1 / w` is max-blended in after the items', so fog, ambient occlusion and
+`floor_reflection` see it as they see a card, and through a camera with depth of field it
+is blurred by its own distance with the passes a model's layer is. It is skipped while
+its layer holds the ground asked for, and water redraws each frame. Water, the studio
+floor and the grid also mirror the scene's items
+([ADR-0312](adr/0312-a-glossy-ground-mirrors-the-scene.md)): the engine draws the scene through its
+camera mirrored in the ground's plane, as for `floor_reflection`, and the ground reads that
+picture at each pixel's mirror pixel, rippled and blurred by its surface. Its
 model-to-clip map is composed in `f64` relative to the camera, so a far camera doesn't
 jitter, and the GPU's own near clip is ADR-0050's near plane. A scene filter that reads depth
 ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md), `depth_fog` first)

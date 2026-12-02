@@ -502,7 +502,7 @@ pub fn with_custom(mut types: Vec<FilterType>, video: bool) -> Vec<FilterType> {
             chain: FilterChain::Video,
             group: "Effect packs",
             name: "Custom shader".to_owned(),
-            hint: "Write your own WGSL, with live compile. It becomes an effect pack any item can use.",
+            hint: "Start from the shader library or write your own WGSL, with live compile. It becomes an effect pack any item can use.",
         },
     );
     types
