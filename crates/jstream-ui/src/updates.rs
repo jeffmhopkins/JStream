@@ -1,5 +1,5 @@
-//! Help › Check for updates, and the Settings checkbox that runs it at launch
-//! (docs/UI-FEATURES.md#header), on the Settings dialog's General page (`settings.rs`).
+//! Help › Check for updates, and the Settings checkbox that runs it at launch,
+//! on the Settings dialog's General page (`settings.rs`).
 //!
 //! The desktop app serves GitHub's public releases list at [`CHECK_PATH`] (its
 //! `updates.rs`). This page reads that list and compares it with the version it was
@@ -10,8 +10,6 @@
 //! user turns it on. When it is on, the desktop app's main window checks once each time
 //! it opens and shows a notice only when a newer release exists. A failure stays quiet
 //! there; the menu item is what reports it.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header
 
 use crate::about::{REPOSITORY, VERSION};
 use crate::dialog::{Info, Modal};
@@ -453,7 +451,7 @@ pub fn UpdateDialog(
 pub fn LaunchCheckSetting() -> impl IntoView {
     let on = RwSignal::new(kept_launch_check());
     // Global hotkeys, in the desktop app only: the server keeps the switch, which the
-    // desktop app reads (ADR-0112 §6).
+    // desktop app reads.
     let session = host::desktop().and_then(|_| {
         use_context::<crate::app::SessionContext>().and_then(|context| context.get())
     });

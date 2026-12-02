@@ -1,4 +1,4 @@
-//! The header bar along the top of the shell (docs/UI-FEATURES.md#header): the brand,
+//! The header bar along the top of the shell: the brand,
 //! the File, Edit, View, Layout and Help menus (Help's links and About dialog are in
 //! `about.rs`; Check for updates is in `updates.rs`, on in the desktop app only, and File ›
 //! Settings…, Video settings… and Plugins… open the Settings dialog in `settings.rs`), the stats readout (frame rate, dropped frames,
@@ -7,8 +7,6 @@
 //! dock (`workspace.rs`), and the View menu opens the program and multiview projectors
 //! (`projector.rs`). It keeps its own copy of the outputs, like the outputs panel does, and reports
 //! a failed call in the shell's problem bar.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header, docs/UI-FEATURES.md#docking
 
 use crate::about::{self, About, Link};
 use crate::app::{SessionContext, SessionInfo};
@@ -445,7 +443,7 @@ pub fn Header(
     // The project dialog, with the path its field starts with, the folder Browse… opens
     // in, and whether it drops the open project's unsaved changes.
     let project_ask = RwSignal::new(None::<(ProjectAsk, String, String, bool)>);
-    // "Save changes?", with what waits on the answer (ADR-0299).
+    // "Save changes?", with what waits on the answer.
     let unsaved_ask = RwSignal::new(None::<AfterSave>);
     // "Unsaved changes restored", said once per page for a recovered project.
     let recovered_open = RwSignal::new(false);
@@ -483,7 +481,7 @@ pub fn Header(
         });
     };
 
-    // The open project and the recent ones (ADR-0121): read at start and after every
+    // The open project and the recent ones: read at start and after every
     // switch, whichever client or agent made it.
     let reload_project = move || {
         let Some(session) = session.get() else {
@@ -677,7 +675,7 @@ pub fn Header(
         save_project();
     });
     on_cleanup(move || save_key.remove());
-    // The desktop app asks before it closes with unsaved changes (ADR-0299).
+    // The desktop app asks before it closes with unsaved changes.
     let closing = crate::host::on_close_requested(move || {
         if unsaved() {
             unsaved_ask.set(Some(AfterSave::Quit));

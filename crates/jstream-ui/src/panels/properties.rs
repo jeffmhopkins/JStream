@@ -1,5 +1,5 @@
 //! The properties form of a source, with a field for each parameter its kind's
-//! descriptor (`kind.describe`) lists, and no code per kind (ADR-0025). The Properties
+//! descriptor (`kind.describe`) lists, and no code per kind. The Properties
 //! dialog (`source_properties.rs`) and a filter's settings (`filters.rs`) draw it. Fields
 //! follow the descriptor's display order, groups, `advanced` and `visible_if` hints.
 //! A changed field is checked with the descriptor's own check, then sent as a
@@ -16,14 +16,12 @@
 //! one `capture.targets` answer.
 //! A whole or decimal number is the shared click-drag [`NumberField`], with the
 //! descriptor's range, step and unit (#1734). A form whose changes go to a draft (the
-//! Properties dialog, whose live settings show at once, ADR-0091) takes a drag's value
+//! Properties dialog, whose live settings show at once) takes a drag's value
 //! as it goes, once per animation frame, and a slider's as it moves. A form given `live`
 //! (a filter's settings, where each change is an undo step) hands a drag's or a slider's
 //! values of a parameter its kind marks `live` to it as they go, for a gesture's
-//! `live.set`, and commits once, on release, which ends the gesture (ADR-0213, #1739);
+//! `live.set`, and commits once, on release, which ends the gesture (#1739);
 //! any other number is committed once, on release.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/adr/0025-typed-settings-kind-descriptors.md
 
 use crate::app::SessionContext;
 use crate::icons::Icon;
@@ -227,8 +225,8 @@ fn root_from(name: &str) -> AssetRoot {
     }
 }
 
-/// What a form's `live` gets while a live parameter's number or slider is dragged
-/// (ADR-0213): the parameter and the checked value to show, or `None` when the drag
+/// What a form's `live` gets while a live parameter's number or slider is dragged:
+/// the parameter and the checked value to show, or `None` when the drag
 /// ended, which ends a gesture the release's `commit` didn't.
 pub type LiveField = (String, Option<Value>);
 
@@ -248,8 +246,8 @@ pub fn Form(
     errors: RwSignal<HashMap<String, String>>,
     /// Takes each checked change.
     commit: impl Fn(SourceId, String, Value) + Copy + Send + Sync + 'static,
-    /// What owns the settings, for a learn button beside each live number and switch
-    /// (ADR-0178); none for a form whose changes aren't stored yet, such as a new
+    /// What owns the settings, for a learn button beside each live number and switch;
+    /// none for a form whose changes aren't stored yet, such as a new
     /// source's.
     #[prop(optional)]
     learn: Option<LearnOwner>,
@@ -259,7 +257,7 @@ pub fn Form(
     #[prop(optional)]
     follows_drags: bool,
     /// Takes a drag's values of each parameter the kind marks `live`, to show them live
-    /// before the release's `commit` (ADR-0213). Ignored when `follows_drags`.
+    /// before the release's `commit`. Ignored when `follows_drags`.
     #[prop(optional, into)]
     live: Option<Callback<LiveField>>,
 ) -> impl IntoView {
@@ -412,7 +410,7 @@ fn Field(
 }
 
 /// How a number field hands on a drag: each value to `send` as it goes (`follows`, a
-/// draft), or to `live` as it goes and to `send` once on release (ADR-0213), or to
+/// draft), or to `live` as it goes and to `send` once on release, or to
 /// `send` once on release only.
 #[derive(Clone, Copy)]
 struct Drags {
@@ -612,7 +610,7 @@ fn input_for(
     }
 }
 
-/// A model's object poses (ADR-0268), which the Inspector and the canvas's gizmo edit
+/// A model's object poses, which the Inspector and the canvas's gizmo edit
 /// one object at a time: here, the names of the objects moved and a button that puts
 /// them all back where the file has them.
 fn object_poses_input(
@@ -654,7 +652,7 @@ fn object_poses_input(
 
 /// Whether a source reference parameter restricted to `media` offers `source`. An
 /// audio reference offers only sources with a mixer channel: those that report audio
-/// settings, less `scene` sources, which have none of their own (ADR-0028), so the
+/// settings, less `scene` sources, which have none of their own, so the
 /// select lists what the engine accepts (#459). A video one offers every source, as
 /// a source's info doesn't say whether its kind makes video.
 fn offers(source: &SourceInfo, media: Option<Media>) -> bool {
@@ -1331,7 +1329,7 @@ fn camera_controls_input(
     .into_any()
 }
 
-/// A Phone camera's controls (ADR-0289): a row like a webcam's for each control the
+/// A Phone camera's controls: a row like a webcam's for each control the
 /// device feeding the source reports, read with `camera.controls` as the field opens and
 /// kept by the store from each `camera.controls_changed`. While no device feeds the
 /// source, it says so.
@@ -1567,7 +1565,7 @@ fn capture_target_input(
 }
 
 /// Whether an `asset` parameter takes font files only, so the form offers the installed
-/// fonts (ADR-0092): its `accept` names `ttf` or `otf`, and nothing but font types.
+/// fonts: its `accept` names `ttf` or `otf`, and nothing but font types.
 pub fn takes_fonts(accept: &[String]) -> bool {
     let font = |e: &String| {
         ["ttf", "otf", "ttc"]
@@ -1609,7 +1607,7 @@ pub fn font_choices(fonts: &[FontInfo], current: &Value) -> (Vec<(String, String
     (choices, selected)
 }
 
-/// A font setting: a list of the installed fonts (`font.list`, ADR-0092), with the
+/// A font setting: a list of the installed fonts (`font.list`), with the
 /// bundled font first and "Other file…" last, which shows the root and path of any
 /// other file. Until the list arrives, or if the engine can't list them, only the root
 /// and path show.
@@ -1789,7 +1787,7 @@ fn asset_input(
                 send(value);
             },
         )}
-        // Where the path starts, after the path and its Browse… (DL-02).
+        // Where the path starts, after the path and its Browse….
         <select class="asset-root" aria-label="Path is relative to" title="Where the path starts" prop:value=move || root_name(root.get()) on:change=on_root>
             <option value="collection">"Collection"</option>
             <option value="app">"App assets"</option>

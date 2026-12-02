@@ -4,8 +4,6 @@
 //! scene a scene-input filter uses) back to its default, so a preset looks the same
 //! whatever was set before. A preset is plain settings, so an agent sets the same values
 //! over MCP. Plain functions, tested natively.
-//!
-//! Docs: docs/UI-FEATURES.md#filters
 
 use jstream_control::protocol::{KindDescriptor, ParamType, Settings};
 use serde_json::{Value, json};

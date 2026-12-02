@@ -1,12 +1,12 @@
-// An item's own filters (FL-09, ADR-0065): with an item selected, the Filters panel's
-// "Source | This item" control (C14) shows its source's chains or the item's own filters,
+// An item's own filters: with an item selected, the Filters panel's
+// "Source | This item" control shows its source's chains or the item's own filters,
 // which the Add filter dialog adds to and whose rows work as a chain's. They belong to
 // the one placement, not to its source. The mock
 // engine lists and describes no kinds, so the page's socket answers for Vignette (with the
 // core kind's four settings, so it opens the Filters window), Sharpen and Gain
 // (`describeKinds`). In a keyframe scene the panel shows the item's effects as the keyframe
 // shows them: they follow the item's own until a change gives the keyframe its own, and
-// Follow the item clears that override (ADR-0088).
+// Follow the item clears that override.
 import { test, expect, connect, describeKinds, rev, showPanel } from '../fixtures.js';
 
 /** The centre of `locator`, or a point `dy` from its top. */
@@ -73,7 +73,7 @@ test('an item\'s filters are its own: added, reordered, turned off and removed b
   await expect(effects(page).locator('.filter-chain-title')).toHaveText('Video');
   await expect(effects(page).locator('.filter-chain-count')).toHaveText('0 filters');
   await expect(effects(page)).toContainText('No item filters.');
-  // Over the canvas is a switch row under the list (ADR-0106).
+  // Over the canvas is a switch row under the list.
   await expect(effects(page).getByRole('switch', { name: 'Over the canvas' })).toHaveAttribute('aria-checked', 'false');
 
   await effects(page).getByRole('button', { name: '+ Add filter…' }).click();

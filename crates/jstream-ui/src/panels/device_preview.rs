@@ -1,4 +1,4 @@
-//! The Properties dialog's live picture of its source (DL-02), on a channel tapped from
+//! The Properties dialog's live picture of its source, on a channel tapped from
 //! the canvas's binary channel ([`taps`](crate::canvas::taps)). A display, window,
 //! webcam or capture card shows what the settings being edited capture, before OK saves
 //! them, so the user sees the device they pick: a `preview.subscribe` stream of the
@@ -9,8 +9,6 @@
 //! (`source_id`, 0.56), with its filters, so a live setting's live value shows as it is
 //! edited and the rest once OK saves it. The Filters window shows the chain's owner the
 //! same way: a source by its ID, or a scene by its (`scene_id`), as it is drawn.
-//!
-//! Docs: docs/UI-FEATURES.md#dialogs
 
 use crate::app::SessionContext;
 use crate::canvas::screen::Screen;
@@ -176,7 +174,7 @@ pub fn SourcePreview(
 }
 
 /// The picture of a saved source or a scene, which doesn't change while it shows, as
-/// the Filters window shows the chain's owner (FL-04).
+/// the Filters window shows the chain's owner.
 #[component]
 pub fn SavedPreview(
     /// What it shows.

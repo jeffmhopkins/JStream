@@ -1,5 +1,5 @@
-//! The control button beside a live setting or a fader, and its menu (ADR-0178,
-//! ADR-0183, UI-FEATURES VC-03). A right-click on the setting opens the same menu
+//! The control button beside a live setting or a fader, and its menu. A
+//! right-click on the setting opens the same menu
 //! ([`row_context`]). The menu offers Map control… (the dialog in `map_control.rs`),
 //! Learn, what the setting is mapped to already with its smoothing, Edit and Remove,
 //! and Add to sequence.
@@ -22,7 +22,7 @@ use leptos::prelude::*;
 /// The throw a learned fader gets, in dB: wide enough to fade out, short of the top.
 pub const FADER_THROW: (f64, f64) = (-60.0, 6.0);
 /// The range of a switch (a `bool` setting, a mute, a placement's visibility): on at one
-/// half or more (ADR-0207).
+/// half or more.
 pub const SWITCH: (f64, f64) = (0.0, 1.0);
 
 /// What owns the settings a form shows, for the learn button beside each.
@@ -195,7 +195,7 @@ pub fn long_name(binding: &ValueBinding) -> String {
 }
 
 /// The note in `now` played since `baseline`: the first input whose note count grew, or
-/// that wasn't there before (ADR-0202 decision 6).
+/// that wasn't there before.
 pub fn note_played(baseline: &[MidiNoteInfo], now: &[MidiNoteInfo]) -> Option<MidiNoteInfo> {
     now.iter()
         .find(|note| {
@@ -224,8 +224,8 @@ pub(crate) async fn controls(session: &crate::session::Session) -> Option<Vec<Mi
     }
 }
 
-/// The binding of channel `channel_id` to `target` over `range`, named [`learn_id`]
-/// (ADR-0183 decision 5): the setting follows the channel, mapped onto `range`.
+/// The binding of channel `channel_id` to `target` over `range`, named [`learn_id`]:
+/// the setting follows the channel, mapped onto `range`.
 pub fn follows(channel_id: &str, target: &ValueTarget, range: (f64, f64)) -> ValueBinding {
     let end = |v: f64| Finite32::new(v as f32).unwrap_or(Finite32::ZERO);
     ValueBinding {
@@ -405,8 +405,8 @@ enum Menu {
     Sequence(f64, f64),
 }
 
-/// The control button for `target`, mapping a controller or a channel onto `range`
-/// (ADR-0178, ADR-0183): one menu to learn a MIDI control, make a channel, follow one
+/// The control button for `target`, mapping a controller or a channel onto `range`:
+/// one menu to learn a MIDI control, make a channel, follow one
 /// or remove the control. Once the setting follows a channel, the button shows its name.
 #[component]
 pub fn Learn(

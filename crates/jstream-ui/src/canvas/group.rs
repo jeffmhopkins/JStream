@@ -5,8 +5,6 @@
 //!
 //! Like [`transform`](super::transform), everything here is pure and works on the
 //! items' boxes alone.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas
 
 use crate::canvas::snap::{Bounds, Guide, SnapTargets};
 use crate::canvas::transform::{

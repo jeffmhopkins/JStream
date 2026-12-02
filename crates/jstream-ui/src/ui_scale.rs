@@ -16,8 +16,6 @@
 //!   style sheet divides viewport units by `--ui-scale` for the same reason.
 //!
 //! Projector windows aren't scaled: they show a picture.
-//!
-//! Docs: docs/UI-FEATURES.md#header, crates/jstream-ui/README.md#design
 
 use leptos::prelude::*;
 use std::cell::Cell;

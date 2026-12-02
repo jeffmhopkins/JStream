@@ -1,4 +1,4 @@
-//! A custom easing curve's four points (ADR-0129): number fields for `x1`, `y1`, `x2` and
+//! A custom easing curve's four points: number fields for `x1`, `y1`, `x2` and
 //! `y2`, and a small drawing of the curve. The preset form and the Inspector share it.
 
 use jstream_control::protocol::{Bezier, Finite32, MAX_BEZIER_OVERSHOOT};

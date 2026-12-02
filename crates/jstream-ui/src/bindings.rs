@@ -1,4 +1,4 @@
-//! Keys and MIDI triggers, and the actions they run (ADR-0024 §5, ADR-0122, ADR-0208):
+//! Keys and MIDI triggers, and the actions they run:
 //! the model behind the trigger list, the action picker and Settings › Keys & MIDI.
 //!
 //! A trigger is a key chord or a MIDI note, control change or program change. Each runs
@@ -6,8 +6,6 @@
 //! collection's triggers with what they run ([`rows`]), describes them for people
 //! ([`When::label`], [`describe`]), names every kind of action a person can bind
 //! ([`Pick`], [`Pick::ALL`]) and builds the edits that add and remove them.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#keyboard
 
 use crate::store::Collection;
 use jstream_control::protocol::{
@@ -20,8 +18,8 @@ use jstream_control::protocol::{
 pub enum When {
     /// A key chord, heard while JStream has the focus or, in the desktop app, anywhere.
     Key(Chord),
-    /// A MIDI note, control change or program change, or a live-data trigger
-    /// (ADR-0202), which the engine hears.
+    /// A MIDI note, control change or program change, or a live-data trigger,
+    /// which the engine hears.
     Midi(Trigger),
 }
 
@@ -75,7 +73,7 @@ pub fn midi_label(trigger: &Trigger) -> String {
         Trigger::MidiNote { note, .. } => format!("Note {note}"),
         Trigger::MidiCc { controller, .. } => format!("CC {controller}"),
         Trigger::MidiProgram { program, .. } => format!("Program {program}"),
-        // A live-data trigger (ADR-0202) says what it reads as the protocol writes it.
+        // A live-data trigger says what it reads as the protocol writes it.
         Trigger::Data { .. } => return trigger.to_string(),
     };
     let mut parts = vec![what];
@@ -247,7 +245,7 @@ pub fn describe(action: &Action, c: &Collection) -> String {
     }
 }
 
-/// A mute action on `name` as people read it (ADR-0207): "Mute Mic", "Push to talk on Mic".
+/// A mute action on `name` as people read it: "Mute Mic", "Push to talk on Mic".
 fn mute_words(to: MuteTo, name: &str) -> String {
     match to {
         MuteTo::Muted => format!("Mute {name}"),
@@ -339,7 +337,7 @@ pub enum Pick {
     SceneSwitch,
     /// A scene to preview.
     ScenePreview,
-    /// A scene warmed ahead of a switch (ADR-0288).
+    /// A scene warmed ahead of a switch.
     SceneWarm,
     /// A warmed scene let go of.
     SceneCool,
@@ -867,7 +865,7 @@ pub fn midi_trigger(kind: &str, number: u32, channel: u32, input: &str) -> Optio
     trigger.problem().is_none().then_some(trigger)
 }
 
-/// A ready-made live-data trigger (ADR-0202): what Bitwig's JTunnel sender streams, so
+/// A ready-made live-data trigger: what Bitwig's JTunnel sender streams, so
 /// a person picks "a scene launched" rather than typing its key and field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataPreset {

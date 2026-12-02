@@ -1,4 +1,4 @@
-//! The pairing panel (ADR-0044, ADR-0047), the Settings dialog's Devices page
+//! The pairing panel, the Settings dialog's Devices page
 //! (`settings.rs`): start pairing, show the one-time code until
 //! it is used or expires, and list and revoke the paired devices.
 //!
@@ -14,17 +14,15 @@
 //!   seconds, and a device that wasn't there when the code was drawn means the code was
 //!   used. New code replaces it and Done closes the dialog. The code is never logged or
 //!   stored by the page (R-SEC-001).
-//! - **Allow devices on my network** (ADR-0104), in the desktop app only: a switch above
+//! - **Allow devices on my network**, in the desktop app only: a switch above
 //!   the panel that asks the app to save the setting (`host::allow_network`, the app's own
 //!   command, which no engine client reaches). It applies at once: the app opens or
-//!   closes its network listener (ADR-0234). When the listener didn't open (its port
+//!   closes its network listener. When the listener didn't open (its port
 //!   taken), at start or when switched on, it says devices can't connect, and why.
-//! - **The network listener** (ADR-0130). When the server also listens on the local
+//! - **The network listener**. When the server also listens on the local
 //!   network, `pairing.start` names its addresses and its certificate's fingerprint, and
 //!   the panel shows both, with when to continue past the browser's certificate warning:
 //!   only if the fingerprint matches.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/adr/0047-browser-pairing-page-and-device-cookie.md
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -50,7 +48,7 @@ pub struct OpenCode {
     /// How long it stays open, in seconds.
     pub expires_in_secs: u32,
     /// The network listener's addresses and certificate fingerprint, when the server
-    /// listens on the local network (ADR-0130).
+    /// listens on the local network.
     pub network: Option<NetworkAccess>,
 }
 
@@ -313,7 +311,7 @@ impl Panel {
 }
 
 /// Where a device on the local network opens the pairing page, and the fingerprint
-/// that tells it the certificate warning is this host's (ADR-0130).
+/// that tells it the certificate warning is this host's.
 fn network_view(network: NetworkAccess) -> impl IntoView {
     view! {
         <div class="pairing-network">
@@ -340,8 +338,8 @@ fn network_view(network: NetworkAccess) -> impl IntoView {
 /// What "Allow devices on my network" says when the listener didn't open.
 const NOT_OPEN: &str = "Port 4456 could not be opened (another program, such as the JStream daemon, may use it), so devices can't connect.";
 
-/// "Allow devices on my network", in the desktop app only (ADR-0104 decision 1, as
-/// ADR-0234 amends it: it applies at once).
+/// "Allow devices on my network", in the desktop app only. It applies
+/// at once.
 #[component]
 pub fn NetworkAccessSetting() -> impl IntoView {
     let Some(started) = crate::host::desktop_network() else {
@@ -392,7 +390,7 @@ pub fn NetworkAccessSetting() -> impl IntoView {
 }
 
 /// "Let devices find JStream on my network", under "Allow devices on my network", in a
-/// desktop app that has it (ADR-0233): whether the network listener is announced on
+/// desktop app that has it: whether the network listener is announced on
 /// mDNS, so a device such as a Stream Deck finds JStream without its address.
 #[component]
 fn AnnounceSetting() -> impl IntoView {

@@ -1,13 +1,11 @@
-//! The scene Properties dialog's camera moves (ADR-0113, ADR-0120): Follow pointer and
-//! Camera motion. Follow pointer is a filter on a display or window capture (ADR-0120),
+//! The scene Properties dialog's camera moves: Follow pointer and
+//! Camera motion. Follow pointer is a filter on a display or window capture,
 //! so the dialog only says which capture's filter moves the camera and opens it, or
 //! opens Add filter on the scene's first capture; the filter's settings and its Zoom in
 //! and Zoom out keys are in the Filters window. Camera motion, the camera's motion
 //! modifiers (a wiggle on its position is a hand-held sway), is part of the dialog's
 //! draft, sent on OK as `scene.set_camera_motion`, and offered on a scene's own camera
 //! only: a keyframe scene draws its parent's.
-//!
-//! Docs: docs/UI-FEATURES.md#dialogs
 
 use super::data_read::{DataReads, MOD_SLOTS, mod_reader, mod_slot};
 use super::motion::{
@@ -74,8 +72,8 @@ pub fn camera_kinds(has_channels: bool) -> Vec<&'static str> {
 }
 
 /// A new camera modifier of the kind named `name`, `size` its amount. A MIDI one
-/// (ADR-0176) follows CC 1 on any input, a DAW data one the first of a JTunnel sender's
-/// Mod params `mods` doesn't hold (ADR-0181), and a Channel one `channel`, each across
+/// follows CC 1 on any input, a DAW data one the first of a JTunnel sender's
+/// Mod params `mods` doesn't hold, and a Channel one `channel`, each across
 /// a range big enough to see, resting at the camera's stored view. The clocked kinds are
 /// an item's. `None` for Channel with no channel.
 pub fn camera_kind(
@@ -165,7 +163,7 @@ pub fn followable(collection: &Collection, scene_id: &SceneId) -> Vec<(ItemId, S
         .collect()
 }
 
-/// What the Follow pointer note says for scene `scene_id` (ADR-0120): the capture whose
+/// What the Follow pointer note says for scene `scene_id`: the capture whose
 /// filter moves its camera, by its source's name, or how to add one.
 pub fn follow_note(collection: &Collection, scene_id: &SceneId) -> String {
     let name = |item_id: &ItemId| {
@@ -582,7 +580,7 @@ pub fn CameraMoves(
 mod tests {
     use super::*;
 
-    /// ADR-0176: MIDI is offered on a camera, resting at the stored view, and the list
+    /// MIDI is offered on a camera, resting at the stored view, and the list
     /// it makes is one the engine takes.
     #[test]
     fn a_camera_takes_a_midi_move() {
@@ -614,7 +612,7 @@ mod tests {
     }
 
     /// A camera follows a JTunnel Mod or a channel from the dialog, as the engine takes
-    /// them (ADR-0176, ADR-0183), and is never offered audio.
+    /// them, and is never offered audio.
     #[test]
     fn a_camera_takes_a_mod_or_a_channel() {
         assert_eq!(
@@ -672,7 +670,7 @@ mod tests {
         );
     }
 
-    /// ADR-0120: the note names the capture whose filter moves the camera, or says how
+    /// The note names the capture whose filter moves the camera, or says how
     /// to add one.
     #[test]
     fn the_follow_note_names_the_filters_capture() {

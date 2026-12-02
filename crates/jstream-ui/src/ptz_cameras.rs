@@ -1,7 +1,4 @@
-//! "Control PTZ cameras" ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
-//! §4, [ADR-0146](../../../docs/adr/0146-ptz-cameras-shots-and-actions.md) §1,
-//! [ADR-0209](../../../docs/adr/0209-value-bindings-aim-ptz-cameras.md) decision 1), on the
-//! Settings dialog's Devices page (`settings.rs`), in the desktop app only. The PTZ panel's
+//! "Control PTZ cameras", on the Settings dialog's Devices page (`settings.rs`), in the desktop app only. The PTZ panel's
 //! Add camera… opens it (`panels/ptz.rs`).
 //!
 //! - **The switch** lets JStream drive this machine's PTZ heads. Off until the person
@@ -19,8 +16,6 @@
 //!
 //! Outside the desktop app the list is the daemon's `--ptz-camera` flags, and the page
 //! shows nothing.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::host::{PtzCameraEntry, PtzCameraSetting};
 use leptos::prelude::*;

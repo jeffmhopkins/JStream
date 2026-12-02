@@ -1,14 +1,12 @@
-//! The Inspector's Motion section (ADR-0099): the selected item's motion modifiers,
+//! The Inspector's Motion section: the selected item's motion modifiers,
 //! each a row with what it moves, how (wiggle, oscillate, drift or shake, with that
-//! kind's parameters, audio: what it hears and measures, ADR-0100, or MIDI: which
-//! controller it follows, its range and smoothing, ADR-0168), its clock and
+//! kind's parameters, audio: what it hears and measures, or MIDI: which
+//! controller it follows, its range and smoothing), its clock and
 //! whether it is on, and Add and Remove. A row on the trigger clock has a Fire button,
 //! which sends `item.trigger_motion` for it (#1107). Every change sends
 //! `item.set_motion` with the whole list, addressed to the shown scene, so in a keyframe
 //! scene it writes the keyframe's own list. The engine draws the motion; the canvas
 //! shows the item where its values put it.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#inspector
 
 use super::inspector::Fold;
 use super::number::NumberField;
@@ -38,9 +36,9 @@ pub fn property_name(property: MotionProperty) -> &'static str {
         MotionProperty::CropBottom => "Crop bottom",
         MotionProperty::Width => "Width",
         MotionProperty::Height => "Height",
-        // An effect's setting (ADR-0138): shown, but not offered here yet.
+        // An effect's setting: shown, but not offered here yet.
         MotionProperty::Effect => "Effect setting",
-        // A source's setting (ADR-0171): shown, but not offered here yet.
+        // A source's setting: shown, but not offered here yet.
         MotionProperty::Source => "Source setting",
         // One from a newer engine: shown, but not offered.
         _ => "Other",
@@ -71,7 +69,7 @@ pub const KINDS: [&str; 7] = [
     "DAW data",
 ];
 
-/// What a MIDI modifier can follow, by name (ADR-0168).
+/// What a MIDI modifier can follow, by name.
 pub const CONTROLS: [(MotionMidiControl, &str); 3] = [
     (MotionMidiControl::Cc, "Control change"),
     (MotionMidiControl::PitchBend, "Pitch bend"),
@@ -153,7 +151,7 @@ pub fn default_kind(name: &str, property: MotionProperty) -> Option<MotionKind> 
     }
     if name == "DAW data" {
         // The transport's play state, on or off at once: a light that is lit while the
-        // song plays, or a panel that moves while it does (ADR-0171 decision 3).
+        // song plays, or a panel that moves while it does.
         let (from, to) = match property {
             MotionProperty::Opacity => (-1.0, 0.0),
             _ => match property_unit(property) {
@@ -689,7 +687,7 @@ pub fn with_states(kind: &MotionKind, text: &str) -> Option<MotionKind> {
     Some(kind)
 }
 
-/// The ways a data modifier on a colour setting can colour it (ADR-0171 decision 5), as
+/// The ways a data modifier on a colour setting can colour it, as
 /// the Colour field names them.
 pub const COLOR_MODES: [(Option<MotionColorFrom>, &str); 3] = [
     (None, "Lightens it"),
@@ -994,8 +992,8 @@ pub fn MotionSection(
                                 .into_iter()
                                 .map(|p| view! { <option value=property_name(p)>{property_name(p)}</option> })
                                 .collect_view()}
-                            // An effect setting it drives (ADR-0138), or a source setting
-                            // (ADR-0171), shows as itself.
+                            // An effect setting it drives, or a source setting,
+                            // shows as itself.
                             {move || {
                                 at()
                                     .filter(|m| {
@@ -1553,7 +1551,7 @@ mod tests {
         assert!(matches!(unwrapped, MotionKind::Drift { wrap: None, .. }));
     }
 
-    /// ADR-0100: an audio modifier's fields, its measure switch and its defaults, all of
+    /// An audio modifier's fields, its measure switch and its defaults, all of
     /// which the wire accepts.
     #[test]
     fn an_audio_row_reads_and_writes_its_fields() {
@@ -1613,7 +1611,7 @@ mod tests {
         assert_eq!(kind_name(&pushed), "Audio");
     }
 
-    /// ADR-0168: a MIDI modifier's fields, its control switch, its input and its
+    /// A MIDI modifier's fields, its control switch, its input and its
     /// defaults, all of which the wire accepts.
     #[test]
     fn a_midi_row_reads_and_writes_its_fields() {
@@ -1689,7 +1687,7 @@ mod tests {
         assert_eq!(with_input(&wiggle, "x"), None);
     }
 
-    /// ADR-0171: a data modifier's fields, its path, its states table and its
+    /// A data modifier's fields, its path, its states table and its
     /// defaults, all of which the wire accepts.
     #[test]
     fn a_data_row_reads_and_writes_its_fields() {
@@ -1765,7 +1763,7 @@ mod tests {
         assert_eq!(states_text(&wiggle), "");
     }
 
-    /// ADR-0171 decision 5: a data row on a colour setting can set the colour from its
+    /// A data row on a colour setting can set the colour from its
     /// field's text or from a palette, and every choice is one the wire accepts.
     #[test]
     fn a_data_row_colours_its_setting_from_its_field_or_a_palette() {

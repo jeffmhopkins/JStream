@@ -1,7 +1,7 @@
-// Groups in the Sources panel (OB-04, OB-06): grouping the selection from the
+// Groups in the Sources panel: grouping the selection from the
 // item menu, a group's caret showing its items, a click on one of them opening the
 // group's scene, dragging an item into a group, and ungrouping, which a second client
-// follows. Groups stay out of the Scenes panel (ADR-0024).
+// follows. Groups stay out of the Scenes panel.
 import { test, expect, connect, openAddSource, rev } from '../fixtures.js';
 
 function menu(page) {

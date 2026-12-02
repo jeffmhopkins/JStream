@@ -1,4 +1,4 @@
-// The header's stats readout (HD-04): the program's frame rate, the frames the outputs
+// The header's stats readout: the program's frame rate, the frames the outputs
 // dropped since they started and the engine's CPU and GPU use, from `stats.tick`'s drops,
 // outputs and load. The mock engine runs no pipeline, so the test sends the ticks (`statsTicks`).
 import { test, expect, connect, statsTicks } from '../fixtures.js';

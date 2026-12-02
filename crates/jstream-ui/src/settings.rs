@@ -1,4 +1,4 @@
-//! The application Settings dialog (docs/UI-FEATURES.md#header): one dialog for the
+//! The application Settings dialog: one dialog for the
 //! settings that belong to the application rather than to a scene or a selected item,
 //! with its pages listed on the left, as OBS's Settings has them.
 //!
@@ -9,14 +9,14 @@
 //!   Cancel and Save while it is shown or holds a change, since a new canvas or rate is
 //!   heavy, and every other page applies each change at once, with Close.
 //! - **3D rendering** holds one switch per costly 3D effect, for every scene at once
-//!   (`rendering.rs`, ADR-0170 decision 1).
+//!   (`rendering.rs`).
 //! - **Audio** holds the Audio plugins section: where the engine looks for CLAP audio
 //!   effects, what it found and Rescan (`clap_plugins.rs`).
 //! - **JTunnel** is everything about receiving from JTunnel senders (`jtunnel.rs`): in
 //!   the desktop app "Receive from JTunnel senders", the connection, the accepted
 //!   senders and those heard on the network; everywhere, the receiver's statistics.
 //! - **Keys & MIDI** lists every key and MIDI trigger with the actions each runs, in
-//!   order, and adds, unbinds and removes them (`panels/triggers.rs`, ADR-0208).
+//!   order, and adds, unbinds and removes them (`panels/triggers.rs`).
 //! - **Plugins** is the WASM automation plugins' list, install and permissions
 //!   (`plugins.rs`).
 //! - **Devices** pairs remote browsers and lists the paired devices (`pairing.rs`),
@@ -28,8 +28,6 @@
 //! The shell provides [`SettingsDialog`] as a context, so a menu item or a notice can
 //! open the dialog on the page it is about. The dialog shows one page at a time; a page
 //! reads what it shows each time it is opened.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header
 
 use crate::app::SessionContext;
 use crate::clap_plugins::ClapPlugins;
@@ -56,9 +54,9 @@ pub enum SettingsPage {
     Plugins,
     /// Pairing remote browsers, and the paired devices.
     Devices,
-    /// The 3D rendering switches (ADR-0170 decision 1).
+    /// The 3D rendering switches.
     Rendering,
-    /// Every key and MIDI trigger and the actions it runs (ADR-0208).
+    /// Every key and MIDI trigger and the actions it runs.
     Keys,
 }
 

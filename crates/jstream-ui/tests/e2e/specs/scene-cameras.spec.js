@@ -1,4 +1,4 @@
-// 3D scenes (ADR-0094): the scene Properties dialog's camera, and the canvas seen
+// 3D scenes: the scene Properties dialog's camera, and the canvas seen
 // through it, where Alt-drag orbits the camera. The mock engine keeps scene cameras.
 import { test, expect, connect, describeKinds, openAddSource, recordCalls, rev } from '../fixtures.js';
 
@@ -229,7 +229,7 @@ test('the 3D camera section fits the settings column', async ({ page, daemon }) 
   const dialog = await sceneProperties(page);
   await dialog.getByRole('checkbox', { name: '3D camera' }).check();
   await dialog.getByRole('checkbox', { name: 'Depth of field' }).check();
-  // Follow pointer is a filter on the capture (ADR-0120): the section offers to add it.
+  // Follow pointer is a filter on the capture: the section offers to add it.
   await expect(dialog.getByRole('button', { name: 'Add Follow pointer…' })).toBeVisible();
   await dialog.getByRole('button', { name: '+ Add camera motion' }).click();
 

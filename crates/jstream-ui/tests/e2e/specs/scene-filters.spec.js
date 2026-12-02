@@ -1,4 +1,4 @@
-// A scene's video chain (FL-06, ADR-0065): the Filters panel shows the selected scene's
+// A scene's video chain: the Filters panel shows the selected scene's
 // chain when no item is selected, the Scenes panel's and the canvas margin's Edit
 // filters… show a scene's chain, and the Add filter dialog and the Scene properties
 // dialog add to it. The mock engine lists and describes no kinds, so the page's socket

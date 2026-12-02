@@ -1,4 +1,4 @@
-//! Projector windows (DL-07): the program mix, one scene, one source alone, or a
+//! Projector windows: the program mix, one scene, one source alone, or a
 //! multiview in a window of its own, or full screen. A projector is this same page,
 //! opened by [`open`] with a `?projector=` query ([`Request`]): the app connects as it
 //! always does and shows [`Projector`] instead of the workspace. Each picture is a
@@ -11,8 +11,6 @@
 //! desktop app opens as a full-screen window (`apps/jstream-desktop`); a browser only
 //! lets a page fill the screen after a click on it, so there it opens as a window as big
 //! as the screen and says so.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#dialogs
 
 use crate::app::SessionContext;
 use crate::canvas::screen::Screen;
@@ -195,7 +193,7 @@ pub fn open_and_report(studio: Studio, request: &Request) {
     }
 }
 
-/// The Pop out submenu of a scene (spec-workspace.md 5.2): the scene in a window, or
+/// The Pop out submenu of a scene: the scene in a window, or
 /// full screen.
 pub fn pop_out(studio: Studio, scene_id: Option<SceneId>) -> crate::menu::Entry {
     use crate::menu::Entry;
@@ -221,7 +219,7 @@ pub fn pop_out(studio: Studio, scene_id: Option<SceneId>) -> crate::menu::Entry 
     Entry::submenu("Pop out", entries)
 }
 
-/// The Pop out submenu of a source's item (spec-workspace.md 5.2.10): the source alone
+/// The Pop out submenu of a source's item: the source alone
 /// in a window, or full screen.
 pub fn pop_out_source(studio: Studio, source_id: SourceId) -> crate::menu::Entry {
     use crate::menu::Entry;
@@ -388,8 +386,8 @@ fn Picture(
     let canvas = NodeRef::<Canvas>::new();
     let shown = RwSignal::new(Shown::Starting);
     let channel = channels.take();
-    // What the picture did with its frames, reported to the engine (`preview.report`,
-    // ADR-0132), under a label naming what it shows.
+    // What the picture did with its frames, reported to the engine (`preview.report`),
+    // under a label naming what it shows.
     let tally = crate::views::ViewTally::default();
     {
         let tally = tally.clone();
@@ -660,7 +658,7 @@ pub fn Projector(
     on_cleanup(move || escape.remove());
 
     // A single picture runs at the collection's base rate, full quality as the canvas
-    // is, and opens again when the rate changes (ADR-0119).
+    // is, and opens again when the rate changes.
     let live_fps = Memo::new(move |_| {
         studio.collection.with(|c| {
             crate::canvas::preview::live_fps(

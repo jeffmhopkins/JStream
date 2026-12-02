@@ -1,4 +1,4 @@
-//! Keys, MIDI and data triggers in the GUI (ADR-0024 §5, ADR-0122, ADR-0202, ADR-0208):
+//! Keys, MIDI and data triggers in the GUI:
 //! the trigger list, the action picker, the MIDI trigger form (whose Learn takes the
 //! next pad played or control moved) and the data trigger form (a Bitwig scene selected
 //! or launched, a Mod rising to a level, or any key and field), and Settings › Keys &
@@ -11,8 +11,6 @@
 //! unbinds that one action, and Remove unbinds the trigger. The model is
 //! [`crate::bindings`]; these components are what other panels reuse (the Mappings
 //! panel's Triggers tab lists its keys and MIDI with [`TriggerList`]).
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#keyboard
 
 use crate::app::SessionContext;
 use crate::bindings::{self, DataForm, DataPreset, Needs, Pick, When};
@@ -30,11 +28,11 @@ const POLL: Duration = Duration::from_millis(150);
 const TRIES: u32 = 100;
 
 /// The note under the MIDI form about JTunnel senders, whose MIDI runs triggers only
-/// where the person allowed it (ADR-0123 §3).
+/// where the person allowed it.
 pub const JTUNNEL_MIDI_NOTE: &str = "A JTunnel sender's MIDI runs triggers only when \"Use this sender's MIDI\" is on for it in Settings › JTunnel.";
 
 /// The note under the data trigger form: a sender's data fires triggers only where its
-/// state is used (ADR-0202 decision 3).
+/// state is used.
 pub const JTUNNEL_DATA_NOTE: &str = "A JTunnel sender's data fires triggers only when \"Use this sender's state\" is on for it in Settings › JTunnel. What a field holds when JStream starts listening fires nothing.";
 
 /// Settings › Keys & MIDI: every key and MIDI trigger in the project, with what each
@@ -497,7 +495,7 @@ pub fn MidiTriggerForm(
     }
 }
 
-/// A live-data trigger (ADR-0202): a preset (a Bitwig scene selected or launched, a Mod
+/// A live-data trigger: a preset (a Bitwig scene selected or launched, a Mod
 /// rising to a level) or any key and field, the sender, and when it fires. `done` gets
 /// the trigger on Next, or `None` on Cancel.
 #[component]
@@ -632,7 +630,7 @@ pub fn DataTriggerForm(
 enum Heard {
     /// A control change.
     Control(MidiControlInfo),
-    /// A note-on (`midi.last_notes`, ADR-0202 decision 6).
+    /// A note-on (`midi.last_notes`).
     Note(MidiNoteInfo),
 }
 
