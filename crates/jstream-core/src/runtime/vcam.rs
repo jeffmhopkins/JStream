@@ -12,6 +12,37 @@
 //! the camera and returns the sink to the slot, so the next start finds it, and the tap
 //! leaves on its next tick and goes to the collector. Whatever drops the sink instead (a
 //! start that fails) does the same.
+//!
+//! # Virtual camera
+//!
+//! **Virtual camera.** `with_backends` takes the backends' `VcamSink` out and keeps it for
+//! the engine's life. When the collection's output is `VirtualCam`, the start takes that
+//! sink and joins the program stage like any output (opening it when no other output runs),
+//! but with no encoder session (`launch_vcam`, `runtime/vcam.rs`). With no sink it fails
+//! with `action_failed` before `starting`: `this engine has no virtual camera`, or
+//! `the virtual camera is in use by another output` when another `VirtualCam` output has
+//! it. It starts the camera at the canvas size the collection has then, as BGRA8 at 1/30 s
+//! (a refusal fails the start with `starting the virtual camera: <reason>`), hands the
+//! render thread a tap, and starts the output's camera thread, `jstream-vcam`. The tap and
+//! that thread share only the output's stop flag and two bounded channels, never a lock
+//! (R-RT-003). On each camera tick (every base tick at 30 fps, every second base tick at
+//! 60) the tap copies the program frame (RGBA) into a buffer the camera thread handed back
+//! and sends it (a camera with its own video chain is fed a program frame of its own, drawn
+//! through that chain, which the render thread holds for it as it holds the shared one),
+//! without blocking: with a frame still waiting, it drops this one and counts it in
+//! `output_stats`' output drops. The camera thread converts each frame to BGRA at the
+//! canvas size (as is when the program frame is the canvas size, otherwise fitted inside
+//! it, centred, by nearest neighbour, with black bars: when the canvas changed after the
+//! program stage opened, or has an odd edge, which the stage rounds down to even),
+//! publishes it and hands the buffer back. It runs beside streams and recordings on the
+//! same program frame, and `output_stats` counts no encoder input for it. A publish error
+//! fails that output alone, through its own failure line; the others keep running. Once the
+//! camera thread ends (a stop, or a failed publish) it stops the camera and returns the
+//! sink to the engine, as a start that fails does, so the next start finds it. A stop sets
+//! the flag and waits for that as it waits for any output thread (`STOP_DRAIN` plus the
+//! grace); the render thread never waits on it, and the tap leaves on its next tick, to the
+//! collector. A canvas resize applies from the next start. The daemon's backends don't
+//! carry `WindowsVcam` yet; that wiring is the daemon's.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError};
@@ -124,7 +155,7 @@ pub(crate) struct VcamTap {
     /// The output's drop count: frames the camera thread was too far behind to take.
     drops: Arc<AtomicU64>,
     /// The camera's output when it has its own video chain, so it is fed a program
-    /// frame of its own (ADR-0080 §2); `None` shares the program frame.
+    /// frame of its own; `None` shares the program frame.
     owner: Option<OutputId>,
 }
 

@@ -1,5 +1,5 @@
-//! The warm budget's file (ADR-0117 §7): how many scenes besides the program the studio
-//! keeps warm and the limit on their GPU bytes (ADR-0150), as `studio.set_warm` last
+//! The warm budget's file: how many scenes besides the program the studio
+//! keeps warm and the limit on their GPU bytes, as `studio.set_warm` last
 //! set them, kept in the file the host names
 //! (`warm-scenes.json` in the data folder, [`Engine::with_warm_file`]). Per machine and
 //! never in the collection, so it holds whatever collection is open.

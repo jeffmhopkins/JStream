@@ -1,6 +1,6 @@
 //! Where the output thread sends the encoded packets: FLV tags to a live publish
 //! target, fragmented MP4 to a recording file, or fragmented MP4 segments to the live
-//! HLS stream a Cast device plays (ADR-0282).
+//! HLS stream a Cast device plays.
 //!
 //! A recording is opened by `launch`, on the thread running `output.start`, so a path
 //! that can't be written (a missing directory, a file already there) fails the start

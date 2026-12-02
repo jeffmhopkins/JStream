@@ -1,4 +1,4 @@
-//! `font.list` (ADR-0092): the fonts in the font folders, read once and kept, with each
+//! `font.list`: the fonts in the font folders, read once and kept, with each
 //! one's family, style and absolute path.
 
 use super::{connected, query};

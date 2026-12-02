@@ -1,4 +1,4 @@
-//! One CLAP filter in a source's audio chain (ADR-0035): its [`HostSupervisor`], and
+//! One CLAP filter in a source's audio chain: its [`HostSupervisor`], and
 //! its settings sent to the plugin as parameter changes.
 //!
 //! The chain ([`crate::filters::Chain`]) owns one [`ClapFilter`] per CLAP filter it

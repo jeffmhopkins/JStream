@@ -1,5 +1,5 @@
-//! The engine's media clock, which a client can hold and step one frame at a time
-//! (ADR-0172): `clock.hold`, `clock.step` and `clock.release`.
+//! The engine's media clock, which a client can hold and step one frame at a time:
+//! `clock.hold`, `clock.step` and `clock.release`.
 //!
 //! Every animation the engine draws reads its time from one clock: transitions and
 //! Moves, motion modifiers, timelines, the sky's warp, animated sources and what
@@ -63,7 +63,7 @@ impl HeldClock {
 
     /// How far it is ahead of the platform's clock: `None` while it runs with it, and
     /// the held time's lead (zero or more) while held, or the floor's while it waits
-    /// after a release for real time to catch up (ADR-0172 decision 4). An output
+    /// after a release for real time to catch up. An output
     /// follows real time, so it starts only while this is `None`.
     pub(crate) fn lead(&self) -> Option<std::time::Duration> {
         let state = self.lock();

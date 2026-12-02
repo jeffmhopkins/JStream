@@ -1,4 +1,4 @@
-//! The show running (ADR-0210): studio state, like the program scene, which the
+//! The show running: studio state, like the program scene, which the
 //! `show.*` actions change, the live ticker advances and `studio.get` reports.
 //!
 //! The schedule is `jstream-anim`'s [`Runner`]: a pure state machine over a [`Plan`]
@@ -6,6 +6,104 @@
 //! takes effect at once. This file turns its [`Effect`]s into the calls a key, a pad or
 //! MCP would make (`scene.switch`, `scene.set_keyframe`, `timeline.play`, a cue's
 //! action), each at the exact time it fell due, and into `show.changed` events.
+//!
+//! # Shows
+//!
+//! The engine runs one show at a time as studio state beside the program scene
+//! (`engine/shows.rs`): `show.play` builds `jstream-anim`'s show `Plan` from the
+//! collection's `ShowInfo` (overlay tracks flattened by start, a `timeline.play` cue as a
+//! sequence clip as long as its sequence, every other cue an event) and starts a `Runner`
+//! from the start or as a jump to a bookmark would land. The plan is built again on every
+//! call and tick, and when an edit (`show.set`) changes it the runner re-plans onto it at
+//! the same show time (`Runner::replan`), so a clip changed or removed under the play head
+//! takes effect at once. The live ticker advances it before the timelines (`show_tick`), as
+//! do `clock.step` and `clock.release`, so a sequence clip's cues fire on time. A show call
+//! ends by ticking the show and the timelines and waking the ticker (`show_settle`), so
+//! after a jump it plans from the landing, not the point it was waiting for. `show.play` at
+//! a bookmark lands as a jump there would, with its arrive transition; `show.play` with no
+//! bookmark of the show the runner holds by hand (`show.pause`, `Runner::pause`) plays it
+//! on from where it holds instead of from the start. `show.pause` holds a playing show's
+//! play head where it is, stops the sequences it started and keeps program as it is;
+//! `show.continue` plays on from there too. Program, its media included, runs on through
+//! the pause. Each `Effect` runs as of its own time (`cue_at`) as the call a key or pad
+//! would make: `scene.switch` with the clip's preset; for a keyframe marker, a
+//! `scene.switch` of program to that keyframe scene (or back to its family's own scene for
+//! none), with the marker's preset, when the keyframe is of the scene on program (a placed
+//! keyframe, `scene.set_keyframe`, only changes how other scenes draw a scene, never
+//! program itself), else `scene.set_keyframe` on the program scene; `timeline.play` or
+//! `timeline.seek` and `timeline.stop`, or the cue's own action (a `show.*` action in a cue
+//! is skipped, so a cue can't re-enter the runner). A clip whose scene draws a `media` file
+//! is timed: a jump into it, or within it, seeks every such file the scene's family draws
+//! to that spot (`source.seek`'s `LiveSources::seek`, as of the effect's time), and so does
+//! an overlay put up partway through its clip. After each tick the scene of the program
+//! clip after the one under the play head is the upcoming scene (`State::set_upcoming`, see
+//! *Program scene*), or at a loop's last clip, unless the runner is leaving it
+//! (`Runner::leaving`), the clip at the loop's start, which the wrap runs to; so its file
+//! is held at its first frame and the cut to it starts nothing; it clears when the show
+//! stops. `show.continue` is ignored while a scene switch's transition plays. A
+//! `scene.switch` that the show didn't make takes the running show off script. `show.stop`,
+//! deleting the show and opening a collection stop it, taking its overlays down and
+//! stopping its sequences (a deleted show by the plan it ran, `Run::plan`). A show that
+//! starts on the scene already on program restarts every `timer` source that scene draws
+//! (`source.restart`), as the cut to it would have. `studio.get`'s `show` reports it, and
+//! `show.changed` says what it did. `show.play` with `rehearse` runs the show on preview
+//! instead (`rehearse` in the report): its program clips, and keyframe markers of the scene
+//! on preview, go to preview as `studio.set_preview` would, its pauses, jumps, loops and
+//! end report as usual, and nothing else runs, so program, the overlays, the sequences, the
+//! cues, the channels and the mixer are left alone; it names no upcoming scene, restarts no
+//! timer, and a hand switch of program doesn't take it off script.
+//!
+//! An overlay clip, and `overlay.show`, `overlay.hide` and `overlay.toggle` with or without
+//! a show running, put a scene over program through the internal show scene (Program
+//! scene): the first time a scene is an overlay, the engine makes the show scene if the
+//! collection has none ("Show overlays"), a `scene` source of the overlay scene unless one
+//! exists (`Overlay: <name>`), and a hidden item of it in the show scene, as one engine
+//! change that is no client's undo step, and saves the collection (if the show scene can't
+//! be marked, the change is still logged and announced, and no item is returned). Showing
+//! or hiding it then goes through `State::set_show_scene_item_shown`, so it fades over
+//! program on its own, apart from any scene switch: a clip's `fade_in_ms` or `fade_out_ms`
+//! is a plain fade of that length, and 0 uses the item's own show or hide transition.
+//! `studio.get`'s `overlays` lists the scenes shown over program. A batch can't delete the
+//! show scene (`not_found`, as for a scene it can't see). The overlay scene sources are
+//! still listed with the collection's sources, and an overlay's place among the others
+//! follows the order the items were made, not later track order. An audio clip
+//! (`engine/show_audio.rs`) brings its source up for its span. A source whose audio follows
+//! `when_shown` (a webcam's microphone, a nested scene) or that is a `media` file gets an
+//! item of the show scene at opacity 0 (`show-audio-<n>`, made as an overlay's is), shown
+//! while a clip of it is up: the show scene is drawn over program, so the source is shown
+//! on the Program mix and heard, and the plan reaches it, so a file plays from its start as
+//! it comes up. A clip brought up part way in, or again across a jump or a loop wrap, seeks
+//! it to its place (`LiveSources::seek`). An `always` source gets no item. While a show
+//! runs, every source on its audio tracks is the show's: its fader follows the clip up
+//! (`AudioClip::gain_db_at`: up to the clip's level over its fade in, down over its fade
+//! out, linear in amplitude), sits at −100 dB while no clip of it is up, and falls over
+//! about 0.3 s when a jump, a wrap or a stop cuts a clip off, then the item hides. The
+//! levels are live values the collection is drawn and heard with (`refresh_shown`), under a
+//! live drag's and the value bindings', so the collection's own fader is never written; the
+//! live ticker moves them a frame at a time while a fade runs, and wakes at the next fade
+//! out. A source whose fader is set while the show drives it is left to that until its next
+//! clip comes up. When the show stops, its faders go back to the collection's over the same
+//! short fade, once the clips it had up have faded. A clip that ends while another clip of
+//! the same source (on another track) is up leaves it up. A rehearsal moves no fader.
+//! `src/tests/shows.rs` checks playing through, pausing before a pausing bookmark's point
+//! and continuing, a cue firing, a non-pausing bookmark playing through, the end, going to
+//! bookmarks by ID and number, Back, early Continue, arming, a hand switch going off
+//! script, stopping, deleting, refused calls, a sequence clip's cue firing within the
+//! `clock.step` that starts it, a jump waking the live ticker in real time, `show.pause`
+//! holding show time until `show.continue` or `show.play` plays on, keyframe markers moving
+//! program to a keyframe scene and back, an edit of the running show cutting program to the
+//! clip now under the play head, an overlay clip up for its span and taken down when an
+//! edit removes it or the show is deleted, the overlay actions with no show, the show scene
+//! refusing a delete and being heard, the next program clip named upcoming (the loop's
+//! first at its last clip), a rehearsal on preview leaving program, its cues and off script
+//! alone, a webcam's audio clip held at the floor before it, heard and rising, level,
+//! falling and down again over its clip, a hand on its fader taking over until the show
+//! stops, a jump fading a cut-off clip down over the short fade, the stopped show handing a
+//! source at the floor back to its own fader over that fade, and a source kept up by its
+//! clip on a second track when the first ends. `src/tests/sources.rs` checks that a show's
+//! jump into a timed clip, and within it, seeks its file
+//! (`a_show_jump_into_a_timed_clip_seeks_its_file`). `src/tests/timelines.rs` checks that a
+//! timeline played while the ticker waits for a later cue fires on time.
 
 use std::task::Waker;
 
@@ -50,7 +148,7 @@ pub(super) struct Run {
     /// The plan as of the last call, so an edit of the running show can be carried over
     /// (`Runner::replan`).
     pub(super) plan: Plan<Keys>,
-    /// Whether it rehearses on preview (ADR-0210 decision 13): its clips and keyframes
+    /// Whether it rehearses on preview: its clips and keyframes
     /// go to preview, and program, the overlays, the sequences, the cues, the channels
     /// and the mixer are left alone.
     pub(super) rehearse: bool,
@@ -179,7 +277,7 @@ pub(super) fn plan(info: &ShowInfo, graph: &Graph) -> Plan<Keys> {
 }
 
 /// The `media` sources `scene` draws (its family's tree), which a jump into a clip of
-/// it seeks (`source.seek`, ADR-0210 decision 9): what makes a clip timed.
+/// it seeks (`source.seek`): what makes a clip timed.
 fn media_sources(state: &jstream_graph::State, scene: &SceneId) -> Vec<SourceId> {
     sources_of_kind(state, scene, "media")
 }
@@ -312,8 +410,7 @@ impl State {
         Some(done)
     }
 
-    /// Whether a scene switch's transition is still playing, so Continue is ignored
-    /// (ADR-0210 decision 5).
+    /// Whether a scene switch's transition is still playing, so Continue is ignored.
     fn in_transition(&self) -> bool {
         let now = self.live.now();
         self.studio
@@ -497,7 +594,7 @@ impl State {
 
     /// Names the scene of the program clip after the one under the play head as the
     /// upcoming scene, kept warm with its media held at the first frame, so the cut to
-    /// it starts nothing (ADR-0210 decision 9, `State::set_upcoming`). None while no show
+    /// it starts nothing (`State::set_upcoming`). None while no show
     /// runs, after the last clip, or in a rehearsal.
     fn show_upcoming(&mut self, plan: &Plan<Keys>) {
         let now = self.show_now();
@@ -720,7 +817,7 @@ impl State {
         }
     }
 
-    /// Runs one effect of a rehearsal (ADR-0210 decision 13): a program clip, or a
+    /// Runs one effect of a rehearsal: a program clip, or a
     /// keyframe of the scene on preview, goes to preview; the show's own reports go out
     /// as when it runs; everything else (overlays, sequences, cues and media seeks,
     /// which would reach program, the channels or the mixer) is left out.
@@ -787,7 +884,7 @@ impl State {
     }
 
     /// Seeks every `media` source `scene` draws to `offset_ms` into it, as of the
-    /// effect's time (`source.seek`, ADR-0210 decision 9).
+    /// effect's time (`source.seek`).
     fn seek_media(&mut self, scene: &SceneId, offset_ms: u32) {
         let to =
             jstream_media::MediaTime::new(i64::from(offset_ms), jstream_media::Timebase::MILLIS);
@@ -813,8 +910,8 @@ impl State {
             .map(|item| item.id().clone())
     }
 
-    /// The item in the show scene that draws `scene` as an overlay (ADR-0210 decision
-    /// 12), made if there is none: the engine makes the show scene the first time it
+    /// The item in the show scene that draws `scene` as an overlay,
+    /// made if there is none: the engine makes the show scene the first time it
     /// needs it, then a `scene` source for `scene` and a hidden item placing it, as one
     /// batch of its own (`engine` in the history, never an undo step). `None` for a
     /// scene the collection doesn't hold, or one that can't be nested in the show scene.

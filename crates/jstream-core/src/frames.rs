@@ -11,7 +11,44 @@
 //! tiles them into one PNG ([`Sheet`]). A slow GPU then delays the answer, never a
 //! picture. At most [`MAX_SHEETS`] sheets are taken at once.
 //!
-//! Docs: crates/jstream-core/README.md#design, crates/jstream-protocol/README.md#design
+//! # Frame sheets
+//!
+//! `video.frames` and `scene.switch_and_watch` (see `jstream-protocol`) answer with a
+//! frame sheet: several pictures taken in real time, tiled into one PNG (`frames.rs`). Each
+//! sheet gets a `jstream-frames` thread, which wakes when each picture is due (the call's
+//! `Instant` plus `delay_ms + i × interval_ms`, but never sooner than `interval_ms` after
+//! the picture before was read, `engine::sample_due`: a thread that starts late or falls
+//! behind takes its overdue pictures an interval apart, not all at one instant showing one
+//! frame, so the sheet runs longer instead) and reads, under the collection lock, what
+//! `video.snapshot` would draw then (`Shared::sample`): the published program render
+//! snapshot, or for `scene_id` that scene planned alone as its preview stream plans it
+//! (`State::plan_scene_alone`, reaching no source), with the live values, `rev` and the
+//! media clock's time, and what each frame slot it shows holds then (`Shot::pin`), which
+//! the picture draws in place of what the slot holds when the sheet is drawn. A scene sheet
+//! also follows its audio modifiers on the way, so they hear the mix instead of staying at
+//! silence. Its envelope starts at silence and takes one 50 ms step before the first
+//! picture, so a modifier whose attack is much longer than that reads lower on the first
+//! picture or two than the same item on program, whose envelope has already been running.
+//! It only collects: once the last picture is due it hands every sample to the snapshot
+//! thread as one job, which draws each at its own time, scales it to a tile with an area
+//! average (not nearest-neighbour, so thin lines and text stay) and tiles them on a dark
+//! background. So a slow GPU delays the answer, never a picture, and each tile's `at_ms` is
+//! the time it shows, counted from the call's own read of the clock. A picture keeps its
+//! render snapshot alive until the sheet is drawn. At most four sheets are taken at once
+//! across the engine (`frames::MAX_SHEETS`); a fifth is refused at once with
+//! `action_failed`. No adapter fails a sheet as it fails `video.snapshot`, with
+//! `action_failed` naming the driver. A scene deleted while its sheet is taken ends it with
+//! `not_found`, and an engine dropped meanwhile with `internal`.
+//!
+//! `scene.switch_and_watch` checks the sheet's limits, then runs the `scene.switch` it
+//! carries through `Engine::execute`, so the switch is logged, audited and emitted as a
+//! `scene.switch`; once it succeeds the sheet starts, after the switch has published the
+//! new render snapshot. Its `at_ms` count from the time the switch started its transition
+//! (`State::switched_at`), not from the sheet's own start, so however late a loaded machine
+//! starts the sheet, each picture's `at_ms` is how far into the transition it is; a switch
+//! to the scene already on program counts from the sheet's start. A failed switch takes no
+//! sheet. A running transition is drawn at each picture's time, so the sheet shows it as
+//! the output does.
 
 use std::sync::Arc;
 
@@ -34,7 +71,7 @@ const BACKGROUND: [u8; 4] = [24, 24, 27, 255];
 /// What one picture draws: as `video.snapshot` reads it, at one moment.
 pub(crate) struct Sample {
     pub(crate) snapshot: Arc<RenderSnapshot>,
-    /// What its frame slots held when it was read, which the picture shows (ADR-0117 §3).
+    /// What its frame slots held when it was read, which the picture shows.
     pub(crate) pinned: Pinned,
     pub(crate) live: Arc<LiveParams>,
     pub(crate) rev: Rev,

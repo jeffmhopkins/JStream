@@ -1,4 +1,4 @@
-//! Keyframe tracks (ADR-0116) through `InProcessControl`: `scene.set_keyframe` draws a
+//! Keyframe tracks through `InProcessControl`: `scene.set_keyframe` draws a
 //! placed scene through one of its keyframe scenes wherever another scene places it,
 //! independently of every other placed scene, with a Move on program; the placing
 //! scene's own keyframe wins where it overrides the placed scene's items; and deleting
@@ -471,7 +471,7 @@ fn a_switch_on_the_program_family_starts_no_move() {
 }
 
 /// A timeline cue switches a track, and a seek runs only the last switch of each scene
-/// before where it starts (a state keyed by the scene, ADR-0116 decision 5).
+/// before where it starts (a state keyed by the scene).
 #[test]
 fn cues_switch_tracks_and_a_seek_keeps_the_last_for_each_scene() {
     use jstream_protocol::{TimelineCue, TimelineId, TimelineInfo, TimelineLoop};
@@ -521,7 +521,7 @@ fn cues_switch_tracks_and_a_seek_keeps_the_last_for_each_scene() {
     .expect("stop");
 }
 
-/// A hotkey bound to a switch goes with the keyframe scene it names (ADR-0040 §3).
+/// A hotkey bound to a switch goes with the keyframe scene it names.
 #[test]
 fn a_hotkey_bound_to_a_switch_goes_with_its_keyframe_scene() {
     let (_engine, control) = three_tracks();

@@ -1,5 +1,5 @@
 //! The LAN ranges JStream's sockets outside the TLS listener may talk to: JTunnel's
-//! senders and PTZ heads (ADR-0123 §2, ADR-0146 §8). One predicate, so both follow the
+//! senders and PTZ heads. One predicate, so both follow the
 //! maintainer's ranges.
 
 use std::net::IpAddr;

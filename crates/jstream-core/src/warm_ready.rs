@@ -1,4 +1,4 @@
-//! Whether each warm scene is ready (ADR-0288): every source it draws has settled, and,
+//! Whether each warm scene is ready: every source it draws has settled, and,
 //! with a GPU context the snapshot thread shares with the program stage, it has been
 //! drawn ahead there with what it draws now, so a switch to it waits for no shader.
 //!
@@ -26,7 +26,7 @@ pub(crate) struct Print {
 pub(crate) struct Seen<'a> {
     pub(crate) scene_id: &'a SceneId,
     pub(crate) by: WarmBy,
-    /// Whether the GPU-byte limit leaves it cold (ADR-0150).
+    /// Whether the GPU-byte limit leaves it cold.
     pub(crate) cold: bool,
     /// The sources it draws, nested scenes' included.
     pub(crate) sources: &'a [SourceId],

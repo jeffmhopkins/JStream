@@ -96,7 +96,7 @@ use crate::runtime::{
 use crate::snapshot::{self, CaptureImage, CaptureKey, Captures, GpuKey, LiveParams, Shot, View};
 
 /// Numerator of a base-rate frame period. The denominator is the collection's base
-/// frame rate, 30 by default and 60 when it opts in (ADR-0119).
+/// frame rate, 30 by default and 60 when it opts in.
 pub(crate) const FRAME_NUM: u32 = 1;
 /// The default base frame rate, for a stage that has not been told otherwise.
 pub(crate) const FRAME_DEN: u32 = jstream_protocol::DEFAULT_BASE_FPS;
@@ -112,8 +112,7 @@ const _: () = assert!(
         && jstream_protocol::FAST_BASE_FPS.is_multiple_of(VCAM_FPS)
 );
 
-/// The base frame period at `fps`: what a frame may take for the program to keep up
-/// (ADR-0103).
+/// The base frame period at `fps`: what a frame may take for the program to keep up.
 pub(crate) fn frame_budget_at(fps: u32) -> Duration {
     Duration::from_secs(u64::from(FRAME_NUM)) / fps.max(1)
 }
@@ -227,7 +226,7 @@ pub(crate) struct MixFrame {
     /// This tick draws it for the first time: it is drawn, and nothing of it is read
     /// back or pushed, so its sessions' first frame is one the next follows on time.
     pub(crate) priming: bool,
-    /// A monitored scene it shows instead of a mix, for a preview stream (ADR-0117 §6):
+    /// A monitored scene it shows instead of a mix, for a preview stream:
     /// drawn from the scene's own snapshot, before any output stage, after every mix,
     /// and skipped (and counted) on a tick that has already used its period.
     pub(crate) scene: Option<SceneId>,
@@ -239,22 +238,22 @@ pub(crate) struct MixFrame {
     /// The first base tick it is due on again.
     pub(crate) next: u64,
     /// Whether this tick reads it back into `out`: a session on the CPU path or a
-    /// virtual camera is fed it, or a quality probe is armed on a GPU session it feeds
-    /// (ADR-0145). Without, `out` is left as it was.
+    /// virtual camera is fed it, or a quality probe is armed on a GPU session it feeds.
+    /// Without, `out` is left as it was.
     pub(crate) readback: bool,
-    /// Whether it is read back as NV12, converted on the GPU first (ADR-0117 §4): only
+    /// Whether it is read back as NV12, converted on the GPU first: only
     /// encoder sessions take it, which encode NV12, and its size is even. Otherwise
     /// RGBA8, as a virtual camera and a JPEG or PNG stream take it.
     pub(crate) planar: bool,
     /// Where it is read back: at `size` once a readback the draw recorded has finished,
-    /// a tick or two after it was drawn (ADR-0117 §4), in NV12 when `out_planar` says
+    /// a tick or two after it was drawn, in NV12 when `out_planar` says
     /// so and RGBA8 otherwise.
     pub(crate) out: Vec<u8>,
     /// Whether `out` holds NV12, set with `ready`.
     pub(crate) out_planar: bool,
     /// Frames read back on the same tick as `out` but drawn before it, oldest first,
     /// each with the time it was drawn for and whether it is NV12. A readback's latency
-    /// varies, so two can finish in one tick: each still goes out (ADR-0117 §4), the
+    /// varies, so two can finish in one tick: each still goes out, the
     /// older ones just before the newest.
     pub(crate) earlier: Vec<(MediaTime, Vec<u8>, bool)>,
     /// How many of `earlier` [`MixFrame::push_time`] dropped, at the front: those at or
@@ -286,14 +285,14 @@ pub(crate) struct MixFrame {
     pub(crate) push_at: Option<MediaTime>,
     /// Whether `push_at` is a frame newly read back, at the time it was drawn for,
     /// rather than the last one repeated: only such a frame is the reference of the GPU
-    /// frame of its draw (ADR-0145).
+    /// frame of its draw.
     pub(crate) push_fresh: bool,
     /// Ticks this mix was not read back because every readback buffer was still on its
     /// way (R-RT-004), counted by the draw.
     pub(crate) unread: u64,
     /// Whether this tick reads it back only for a quality probe of a GPU session, which
     /// is sent every frame whether or not the readback keeps up: its `unread` are no
-    /// dropped frames, so [`MixFrame::take_unread`] counts none (ADR-0145).
+    /// dropped frames, so [`MixFrame::take_unread`] counts none.
     pub(crate) probe_only: bool,
     /// The platform's NV12 encode target on the compositor's device to convert it into
     /// this tick (ARCH › GPU pipeline, step 4), for the sessions on the GPU path.
@@ -526,8 +525,7 @@ fn yields(local: bool, busy: bool, yielded: &mut u32) -> bool {
 const RETIRED_BUFFERS: usize = 8;
 
 /// How many ticks' encode-target conversions the GPU may still be running when the
-/// render thread records another: it records frame N while the GPU runs N − 1
-/// (ADR-0117 §1).
+/// render thread records another: it records frame N while the GPU runs N − 1.
 pub(crate) const FRAMES_IN_FLIGHT: usize = 2;
 
 /// How many due ticks in a row a picture only this machine sees gives way to the
@@ -581,7 +579,7 @@ impl EncodeFlights {
 }
 
 /// Encode targets the render thread converts one feed into. A target is written again
-/// only once the ring holds its only clone (`jstream-platform` README › GPU frames):
+/// only once the ring holds its only clone (see the GPU frame types in `jstream_platform`'s rustdoc):
 /// every frame queued from it has been read or dropped. A session queues up to
 /// [`SessionOptions::input_capacity`] frames and its encoder reads one more, so with
 /// one session keeping up there is always a free target; when none is free, the tick's
@@ -975,7 +973,7 @@ impl MixKey {
     };
 }
 
-/// The key that decides which outputs share an encoder session (ADR-0080 §3): the mix
+/// The key that decides which outputs share an encoder session: the mix
 /// they show, the profile they name (`None` for the engine's default) with its encoding
 /// when the session opened, and, for an output with its own video chain, that output.
 /// An output with an audio chain of its own shares the video session but encodes its
@@ -990,7 +988,7 @@ pub(crate) struct OutputEncode {
     pub(crate) own_audio: bool,
     /// The running outputs whose sessions hold hardware video encoders. While there is
     /// one, a new video session opens with `require`, and a refused open is the
-    /// hardware session limit (ADR-0080 §3, #443), not a fallback to software.
+    /// hardware session limit, not a fallback to software.
     pub(crate) hardware_held: Vec<OutputId>,
     /// When its `output.start` call began, before any wait for an earlier start, the
     /// destination's open and the program stage's launch: where its uptime counts from.
@@ -1035,7 +1033,7 @@ const PREVIEW_RECLAIM_WAIT: Duration = Duration::from_secs(2);
 
 /// `profile` as a new video session opens it while `held` hold hardware sessions: a
 /// hardware preference becomes `require`, so a full hardware session limit fails the
-/// start instead of falling back to software (ADR-0080 §3). `avoid` stays software, and
+/// start instead of falling back to software. `avoid` stays software, and
 /// so does a codec the machine has no hardware encoder for (`hardware_listed` false):
 /// no session limit can refuse that one, so `prefer` falls back and a failure stays
 /// `action_failed`. Whether it was changed comes back with it.
@@ -1073,7 +1071,7 @@ pub(crate) struct AudioTap {
 
 /// The stage every running output shares: capture, the render thread compositing the
 /// program, the audio devices and the mixer thread. It runs while any output or H.264
-/// preview stream of the program holds it (ADR-0117 §6), and stops when the last one
+/// preview stream of the program holds it, and stops when the last one
 /// lets go.
 ///
 /// The render and mixer threads push each frame and block into every encoder session
@@ -1098,7 +1096,7 @@ pub(crate) struct Program {
     /// Allocates a GPU session's encode targets as it opens ([`encode_targets`]).
     gpu: Arc<dyn GpuInterop>,
     size: FrameSize,
-    /// The base frame rate this stage opened at (ADR-0119).
+    /// The base frame rate this stage opened at.
     pub(crate) base_fps: u32,
     format: AudioFormat,
     /// How far the mixer's blocks run behind the clock; an output's stream origin
@@ -1203,7 +1201,7 @@ impl Program {
                 )
             };
             let mut video = open();
-            // Outputs come first (ADR-0080 §3): when this open wanted a hardware
+            // Outputs come first: when this open wanted a hardware
             // encoder and got none while a preview stream holds one, the stream gives
             // it up and the open is made again. The hold keeps the slot from being
             // taken again until this session is open.
@@ -1334,7 +1332,7 @@ impl Program {
     }
 
     /// Feeds the program mix, or the monitored `scene`, to a preview stream's encoder
-    /// session (ADR-0117 §6): the render thread draws it at `size` on its own
+    /// session: the render thread draws it at `size` on its own
     /// compositor, every `divisor`th base tick, reads it back and pushes it into `input`
     /// until the session closes. At the stage's size the program is its own frame,
     /// drawn once for every consumer; a scene is drawn once per tick for every stream of
@@ -1626,7 +1624,7 @@ struct Feed {
     divisor: u32,
     /// The output whose own chain it runs through; `None` is shared.
     owner: Option<OutputId>,
-    /// A monitored scene drawn in place of `mix`, for a preview stream (ADR-0117 §6).
+    /// A monitored scene drawn in place of `mix`, for a preview stream.
     scene: Option<SceneId>,
 }
 
@@ -1648,7 +1646,7 @@ pub(crate) struct Encoders {
     /// [`Program::attach`] hands them to the render thread with the tap (#1689).
     targets: Mutex<Vec<GpuFrame>>,
     /// Where the render thread copies the frames it feeds the video session while a
-    /// `quality.probe` is armed (ADR-0145).
+    /// `quality.probe` is armed.
     probe: Arc<ProbeTap>,
     drop_guard: Option<DropGuard>,
 }
@@ -1682,7 +1680,7 @@ impl Encoders {
         self.video.codec().hardware
     }
 
-    /// What a `quality.probe` of the video session needs (ADR-0145): its tap, a
+    /// What a `quality.probe` of the video session needs: its tap, a
     /// subscription to its packets, and its size and encoder.
     pub(crate) fn probe_job(&self, codecs: Arc<dyn Codecs>, frames: u32) -> ProbeJob {
         let codec = self.video.codec();
@@ -1738,7 +1736,7 @@ impl Drop for AudioEncode {
     }
 }
 
-/// The audio encode of an output with an audio chain of its own (ADR-0080): an output
+/// The audio encode of an output with an audio chain of its own: an output
 /// tap on the master bus runs the chain, and only this output reads the encode. Its
 /// drop removes the tap.
 pub(crate) struct OwnAudio {
@@ -2108,15 +2106,15 @@ pub(crate) struct Parts {
     /// The collection's canvas (width, height) when the program stage opens: the output
     /// size follows it ([`output_size`]).
     canvas: (u32, u32),
-    /// The collection's base frame rate when the stage opens (ADR-0119).
+    /// The collection's base frame rate when the stage opens.
     base_fps: u32,
-    /// The device cameras `remote_camera` sources show (ADR-0283).
+    /// The device cameras `remote_camera` sources show.
     cameras: Arc<crate::cameras::Cameras>,
 }
 
 impl Parts {
-    /// These parts with the engine's device cameras, which `remote_camera` sources show
-    /// (ADR-0283). Without them, [`parts_from`] gives a set no device feeds.
+    /// These parts with the engine's device cameras, which `remote_camera` sources show.
+    /// Without them, [`parts_from`] gives a set no device feeds.
     pub(crate) fn with_cameras(mut self, cameras: Arc<crate::cameras::Cameras>) -> Parts {
         self.cameras = cameras;
         self
@@ -2200,7 +2198,7 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
         // A still drawn small holds only the texels it is drawn with (#1139).
         cache.draw_uploads_small(true);
         let mut chains = Chains::default();
-        // This thread never stops for a model's upload (ADR-0177).
+        // This thread never stops for a model's upload.
         chains.upload_models_aside(&compositor);
         let mut nv12 = Nv12Passes::default();
         let mut readbacks = Readbacks::copied();
@@ -2215,7 +2213,7 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
         // guards them (#349).
         let mut timing = false;
         // Chooses the size 3D models are drawn at, once the first tick says what a
-        // frame may take (ADR-0197).
+        // frame may take.
         let mut governor: Option<crate::resolution::Governor> = None;
         let draw: DrawFn = Box::new(
             move |program, scenes, live, captures, frames, at, meter, (warm, stills)| {
@@ -2230,7 +2228,7 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                 }
                 // The pack passes' GPU times that came back since the last tick, a tick or
                 // two late, go to the guard (#349), and the built-in 3D extras' too: one
-                // of those that ran too long holds them at their cheapest (ADR-0247).
+                // of those that ran too long holds them at their cheapest.
                 let mut slow_3d = None;
                 if let Some(guard) = meter.pass_guard() {
                     if !timing {
@@ -2254,13 +2252,12 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                 scales
                     .begin(&compositor, frames, &mut scaled)
                     .map_err(|err| draw_error(&compositor, &err))?;
-                // The warm scenes' models stay uploaded, so showing one uploads nothing
-                // (ADR-0177 decision 5).
+                // The warm scenes' models stay uploaded, so showing one uploads nothing.
                 chains.keep_models(&compositor, warm);
                 // Read once, after the poll above brought back what the GPU has finished:
                 // every mix of the tick is converted, or none is.
                 let behind = flights.behind();
-                // How many pixels this tick's 3D models are drawn with (ADR-0197): fewer
+                // How many pixels this tick's 3D models are drawn with: fewer
                 // while the GPU is short of time, so the outputs' frames are not what
                 // gives way.
                 // It lowers it only while the frames before this one drew a model.
@@ -2319,7 +2316,7 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                     claimed.map_err(|err| draw_error(&compositor, &err))?;
                 }
                 // The mixes first, then the pictures scaled from them, then the monitored
-                // scenes: the program never waits for one (ADR-0117 §6).
+                // scenes: the program never waits for one.
                 for pass in [Pass::Mixes, Pass::Scaled, Pass::Scenes] {
                     for (index, frame) in frames
                         .iter_mut()
@@ -2358,7 +2355,7 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                         }
                         // The GPU is still running the conversions of two ticks back: this
                         // tick's frame is dropped for the sessions on the GPU path, and
-                        // counted, so the queue doesn't grow (ADR-0117 §1, R-RT-004). Its
+                        // counted, so the queue doesn't grow (R-RT-004). Its
                         // target goes back to the ring unwritten.
                         if behind && frame.nv12.take().is_some() {
                             frame.starved = true;
@@ -2378,7 +2375,7 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                             }
                             continue;
                         }
-                        // Read back without waiting for the GPU (ADR-0117 §4): what has mapped
+                        // Read back without waiting for the GPU: what has mapped
                         // is collected first, freeing its buffer.
                         if frame.readback {
                             let ring = readbacks.ring(frame);
@@ -2395,7 +2392,7 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                             });
                             // Every buffer still on its way: the GPU is behind. A mix only read
                             // back skips its composite, so the queue doesn't grow, and the tick
-                            // pushes nothing; it is counted (ADR-0117 §1, R-RT-004). Its layers
+                            // pushes nothing; it is counted (R-RT-004). Its layers
                             // are kept, as a mix not due keeps them.
                             if ring.is_full() && frame.nv12.is_none() {
                                 // A lost device's maps may never finish (DX12), so the ring
@@ -2485,7 +2482,7 @@ fn open_gpu_draw(hook: Option<DrawHook>, flights: EncodeFlights) -> OpenDraw {
                     }
                 }
                 // The warm scenes' stills the cache holds no texture of, after every
-                // draw of the tick, so a switch to one draws them at once (ADR-0212).
+                // draw of the tick, so a switch to one draws them at once.
                 snapshot::keep_warm_stills(&compositor, &mut cache, stills)
                     .map_err(|err| draw_error(&compositor, &err))?;
                 meter.end_gpu(&mut compositor);
@@ -2632,7 +2629,7 @@ impl Scales {
 }
 
 /// The captures the render thread runs: the program's, those of the monitored scenes it
-/// draws, and the warm scenes' (ADR-0117 §7), rebuilt only when the program's snapshot,
+/// draws, and the warm scenes', rebuilt only when the program's snapshot,
 /// the scenes', the warm captures or the scenes drawn change.
 #[derive(Default)]
 struct Watched {
@@ -2701,7 +2698,7 @@ fn view_of(frame: &MixFrame) -> View<'_> {
 /// The readback rings of the mixes read back, one per mix by its feed's identity
 /// ([`Frames::add`]), kept in the draw so they go with its compositor's device. Their
 /// mapped buffers are copied out on the draw's `jstream-readback` thread, so the render
-/// thread copies no pixels (ADR-0117 §4); the thread ends with the draw.
+/// thread copies no pixels; the thread ends with the draw.
 #[derive(Default)]
 struct Readbacks {
     rings: Vec<(ReadbackKey, ReadbackRing<MediaTime>)>,
@@ -3044,7 +3041,7 @@ fn until_due(now: MediaTime, due: MediaTime) -> Duration {
 }
 
 /// Puts the calling thread in its role's scheduling class until the guard drops, when
-/// the host gave the engine a [`ThreadPriority`] (ADR-0117 §8). Called once, as the
+/// the host gave the engine a [`ThreadPriority`]. Called once, as the
 /// thread starts, before its loop.
 fn raise(priority: Option<&dyn ThreadPriority>, role: ThreadRole) -> Option<RaisedThread> {
     priority?.raise(role)
@@ -3637,7 +3634,7 @@ fn codec_name(codec: Codec) -> &'static str {
 
 /// Why opening a video encoder for `config` failed with `err`, as `output.start`
 /// reports it. A missing component keeps the platform's own error, whose remedy (a
-/// driver package, the OpenH264 download) says more than any list could (ADR-0060 §6).
+/// driver package, the OpenH264 download) says more than any list could.
 /// Otherwise, when the platform's encoder list explains the failure, that names what the
 /// machine lacks ([`check_video_encoder`]), with the open's own error logged, and else
 /// the open's error stands.
@@ -3747,7 +3744,7 @@ fn video_config(
     Ok(VideoEncoderConfig {
         codec: video_codec(profile)?,
         size: feed.size,
-        // The mix is read back as NV12 when only encoders take it (ADR-0117 §4); a
+        // The mix is read back as NV12 when only encoders take it; a
         // session converts an RGBA8 frame on its own thread.
         input_format: PixelFormat::Nv12,
         frame_period: period,
@@ -3842,7 +3839,7 @@ pub(crate) struct VideoTap {
     /// A GPU session's claim on the context, released once the render thread has the
     /// tap ([`Frames::add`]), from when [`Frames::feeds_gpu`] keeps it there.
     claim: Option<GpuClaim>,
-    /// Where the frames pushed are copied while a `quality.probe` is armed (ADR-0145):
+    /// Where the frames pushed are copied while a `quality.probe` is armed:
     /// an output's session has one, a preview's none.
     probe: Option<Arc<ProbeTap>>,
     /// A preview stream's tap: its picture stays on this machine, and gives way to the
@@ -3875,7 +3872,7 @@ impl VideoTap {
 pub(crate) enum TapInput {
     /// An encoder session's input.
     Session(VideoInput),
-    /// A JPEG or PNG preview stream's pictures (ADR-0117 §6).
+    /// A JPEG or PNG preview stream's pictures.
     Pictures(PictureInput),
 }
 
@@ -4109,7 +4106,7 @@ struct RenderJob {
     cams: Receiver<VcamTap>,
     size: FrameSize,
     period: MediaTime,
-    /// The base frame rate this stage opened at (ADR-0119).
+    /// The base frame rate this stage opened at.
     base_fps: u32,
     stop: Arc<AtomicBool>,
     ready: mpsc::Sender<Result<(), String>>,
@@ -4125,7 +4122,7 @@ struct RenderJob {
     /// kind whose pass ran too long (#349): the engine handles them on its
     /// `jstream-device-losses` thread, never on this one.
     losses: Sender<GpuEvent>,
-    /// Times each tick and its units for `profile.get` (ADR-0103), and guards the pack
+    /// Times each tick and its units for `profile.get`, and guards the pack
     /// passes' GPU time (#349, [`PassGuard`](crate::runtime::PassGuard)).
     meter: DrawMeter,
 }
@@ -4158,7 +4155,7 @@ struct Frames {
     /// The owners of the program frames at the program stage's size that the virtual
     /// cameras need, so each is drawn even with no session on it: `None` for a camera
     /// without its own video chain, which shares the program frame of an output that
-    /// shows no mix, or the camera's output for one with a chain (ADR-0080 §2).
+    /// shows no mix, or the camera's output for one with a chain.
     held: Vec<Option<OutputId>>,
     /// Frames GPU sessions missed because the GPU was behind, one per such session,
     /// since the render loop last took the count ([`Frames::draw`]).
@@ -4353,7 +4350,7 @@ impl Frames {
                 .iter()
                 .any(|owner| is_program(frame, size, owner.as_ref()));
             // A GPU session is read back too while a probe is armed on it: the readback
-            // is its reference frame (ADR-0145).
+            // is its reference frame.
             let fed = held || taps.iter().any(|tap| !tap.gpu);
             let probed = taps.iter().any(|tap| tap.probed());
             frame.readback = fed || probed;
@@ -4608,7 +4605,7 @@ fn render_loop(job: RenderJob) {
     // session that arrives afterwards with a new feed has nothing drawn to repeat, so
     // it gets no frames until the pipeline (already failing) stops.
     let mut broken = false;
-    // Audio motion modifiers' meters and envelopes (ADR-0100), followed once a tick.
+    // Audio motion modifiers' meters and envelopes, followed once a tick.
     let mut follower = crate::reactive::Follower::default();
     let mut watched = Watched::default();
     let budget = frame_budget_at(base_fps);
@@ -4649,7 +4646,7 @@ fn render_loop(job: RenderJob) {
         };
         if now < due {
             // Asleep until the tick is due, rather than waking every millisecond to
-            // look (ADR-0117 §8); a long wait wakes on the way, for a stop or a session.
+            // look; a long wait wakes on the way, for a stop or a session.
             thread::sleep(until_due(now, due));
             continue;
         }
@@ -5043,8 +5040,8 @@ fn render_loop(job: RenderJob) {
                 collector.free(Garbage::Vcam(cams.swap_remove(at)));
             }
         }
-        // The next tick on the frame grid, where the live sources' thread plans for it
-        // (ADR-0117 §3): a period on from a tick on the grid, and sooner from the first,
+        // The next tick on the frame grid, where the live sources' thread plans for it:
+        // a period on from a tick on the grid, and sooner from the first,
         // which is drawn at once wherever it falls.
         let after = due
             .checked_add(MediaTime::new(1, due.timebase()))
@@ -5072,7 +5069,8 @@ fn render_loop(job: RenderJob) {
         };
     }
     // The held frames, the compositor and the streams all use the context's device: they
-    // go before the context, as its platform state requires (README › GPU frames).
+    // go before the context, as its platform state requires (see the GPU frame
+    // types in `jstream_platform`'s rustdoc).
     captures.release_frames();
     drop(frames);
     drop(draw);
@@ -5096,7 +5094,8 @@ fn render_loop(job: RenderJob) {
 /// device) and puts the new compositor in place of the old one, which goes on the render
 /// thread: it is owned there and never shared, so it is not the collector's to free
 /// (R-RT-003). The context itself stays until the render loop ends, after the captures
-/// have stopped, as its platform state requires (README › GPU frames).
+/// have stopped, as its platform state requires (see the GPU frame types in
+/// `jstream_platform`'s rustdoc).
 ///
 /// A lost device (#349) starts one too, at once: on the context it leaves the GPU path as
 /// above, and on the render thread's own device it opens the compositor on a new one
@@ -5189,7 +5188,7 @@ impl Switch {
 /// Whether `frame` is the program at the program stage's `size` on every base tick: what an
 /// output with no mix, and every virtual camera, is fed.
 /// For a camera with its own video chain, `owner` is its output, whose frame it alone
-/// is fed (ADR-0080 §2).
+/// is fed.
 fn is_program(frame: &MixFrame, size: FrameSize, owner: Option<&OutputId>) -> bool {
     frame.mix.is_none()
         && frame.scene.is_none()
@@ -5260,8 +5259,8 @@ impl EncodeRing {
 /// The tick to draw when the clock reads `now` and the next tick was `due`, and how
 /// many whole periods before it were missed. Not late by a period: `due`, none missed.
 /// The first program tick at or after `at`: the render thread ticks on multiples of
-/// `period` on the media clock, so other threads can time their work to its ticks
-/// (ADR-0117 §3). `None` on overflow; `at` itself for a period too fine to step.
+/// `period` on the media clock, so other threads can time their work to its ticks.
+/// `None` on overflow; `at` itself for a period too fine to step.
 pub(crate) fn on_frame_grid(at: MediaTime, period: MediaTime) -> Option<MediaTime> {
     let step = period
         .rescale(at.timebase(), Rounding::Nearest)
@@ -5553,7 +5552,7 @@ fn mixer_loop(
                 }
                 meter.mixed(began.elapsed());
             }
-            // Asleep until the next block is due on the media clock (ADR-0117 §9), not
+            // Asleep until the next block is due on the media clock, not
             // in 1 ms polls; before the first block, a short wait.
             Ok(None) => thread::sleep(mixer.next_due().map_or(Duration::from_millis(1), |due| {
                 until_block(clock.now(), due)
@@ -6384,7 +6383,7 @@ mod tests {
                 "this machine has no hardware H.264 encoder, and the encoder profile requires one"
             )
         );
-        // ...but a missing component keeps the platform's remedy (ADR-0060 §6), even
+        // ...but a missing component keeps the platform's remedy, even
         // when the list has no encoder at all: Linux without a VA-API H.264 driver and
         // without OpenH264 (#807 B1).
         let bare = Listed(Ok(vec![]), true);
@@ -6848,7 +6847,7 @@ mod tests {
     }
 
     /// An output with its own video chain gets its own drawn frame even when another
-    /// session shows the same mix at the same size and rate (ADR-0080 §3).
+    /// session shows the same mix at the same size and rate.
     #[test]
     fn an_owned_feed_is_drawn_on_its_own() {
         let shared = Feed {
@@ -7328,7 +7327,7 @@ mod tests {
 
     /// A virtual camera with its own video chain holds a program frame of its own,
     /// drawn through its chain, beside the shared one another camera holds; each is
-    /// dropped once its camera goes (ADR-0080 §2).
+    /// dropped once its camera goes.
     #[test]
     fn a_camera_with_a_chain_holds_a_frame_of_its_own() {
         let size = FrameSize::new(64, 36).expect("size");
@@ -7380,10 +7379,7 @@ mod tests {
         frame.fresh = Some(us(100));
         frame.awaiting = true;
         assert_eq!(frame.push_time(us(133), false), Some(us(100)));
-        assert!(
-            frame.push_fresh,
-            "a probe of a GPU session takes it (ADR-0145)"
-        );
+        assert!(frame.push_fresh, "a probe of a GPU session takes it");
         // Nothing drawn this tick (a failed draw, a fallback opening): a repeat.
         assert_eq!(frame.push_time(us(166), false), Some(us(166)));
         assert!(!frame.push_fresh, "a repeat is no GPU frame's reference");
@@ -7455,7 +7451,7 @@ mod tests {
 
     /// A mix read back only for a probe of a GPU session drops no frame when its
     /// readback falls behind, so its misses never reach the published drops; a mix
-    /// whose readback feeds a session or a camera counts them (R-RT-004, ADR-0145).
+    /// whose readback feeds a session or a camera counts them (R-RT-004).
     #[test]
     fn a_readback_only_for_a_probe_counts_no_drops() {
         let size = FrameSize::new(4, 4).expect("size");
@@ -7620,7 +7616,7 @@ mod tests {
 
     /// A monitored scene draws from its own snapshot after the mixes, and one the tick
     /// has no time left for is skipped, its readback counted and nothing pushed; one
-    /// whose scene isn't planned draws nothing (ADR-0117 §6).
+    /// whose scene isn't planned draws nothing.
     #[test]
     fn a_monitored_scene_draws_in_time_or_is_skipped_and_counted() {
         use crate::runtime::{RenderSnapshot, SceneShots};
@@ -7802,7 +7798,7 @@ mod tests {
         assert!(matches!(&freed[1], Garbage::Shared(buffer) if Arc::ptr_eq(buffer, &held[0])));
     }
 
-    /// ADR-0117 §7: the warm scenes' captures run beside the program's, and the set is
+    /// The warm scenes' captures run beside the program's, and the set is
     /// rebuilt only when the published warm captures change.
     #[test]
     fn the_warm_scenes_captures_are_wanted_with_the_programs() {

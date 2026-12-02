@@ -1,4 +1,4 @@
-//! Preview streams (ADR-0045): the program mix, or one scene, as low-resolution
+//! Preview streams: the program mix, or one scene, as low-resolution
 //! pictures, sent to the session that subscribed as binary frames
 //! ([`jstream_protocol::BinaryFrame`]).
 //!
@@ -30,7 +30,7 @@
 //! draw the new scene, as a keyframe.
 //!
 //! **The program stage.** A stream of the program or of a scene is drawn by the program
-//! stage (ADR-0117 §6): the hub holds the stage while such a stream is open, opening it
+//! stage: the hub holds the stage while such a stream is open, opening it
 //! when no output has, and hands it the stream's H.264 encoder session, or for JPEG and
 //! PNG a picture queue ([`Staged`]); the stage's render thread draws the program, or the
 //! scene as a monitored scene, at the stream's size and feeds it, and a sender thread
@@ -44,7 +44,7 @@
 //! draws itself it owns a compositor, like `video.snapshot`'s thread, never on the
 //! render thread. On each pass
 //! it reads the published render snapshot and `rev` and the live values on the render
-//! parameter channel (ADR-0032), and for each stream that is due draws the shot with
+//! parameter channel, and for each stream that is due draws the shot with
 //! them at the stream's size, reads it back and encodes it. A stream is due at most
 //! `fps` times a second, when the snapshot or the live values changed, when a keyframe was asked
 //! for, or [`KEYFRAME_EVERY`] after its last keyframe, so a reader that lost frames
@@ -59,7 +59,7 @@
 //! up to 1080p at 30 fps in software and 1080p at 60 fps on hardware; if it can't be opened, the
 //! stream falls back to JPEG when the client accepts it, and ends otherwise. Every frame
 //! names its codec. JPEG is this module's own baseline encoder ([`jpeg`]). PNG, which is
-//! lossless, is for a client taking a screenshot (ADR-0096), with `video.snapshot`'s
+//! lossless, is for a client taking a screenshot, with `video.snapshot`'s
 //! encoder. The encoders and pacing live on the hub thread alone ([`Work`]), so a
 //! stream shared with its session holds only flags and its settings.
 //!
@@ -79,6 +79,369 @@
 //! [`BINARY_BUFFER`] frames, and a [`KeyframeGate`] drops the rest of a stream's
 //! frames until a keyframe finds room, which the hub then forces. A stream whose reader
 //! has no room is not drawn at all.
+//!
+//! # Preview streams
+//!
+//! `preview.subscribe` (see `jstream-protocol`) sends the program mix, as
+//! `video.snapshot` draws it, to the session that asked. The session first opens its binary
+//! channel with `Control::binary` (the server does this after `hello`; MCP never does, so
+//! its subscriptions fail with `action_failed`), a queue of 8 frames that reopening ends. A
+//! session holds at most 16 streams, by the channel number the client chose, and they end
+//! with `preview.unsubscribe` or the session.
+//!
+//! A stream with a `scene_id` shows that scene instead, whether or not it is on program:
+//! what the UI's projector windows and multiview draw. `publish_render`, after it has
+//! planned and published the program mix, plans each scene a live stream shows
+//! (`PreviewHub::scenes`) into a shot of its own (`snapshot::plan_scene`: the scene as the
+//! program scene, with no transition and no video mix) and keeps them, each replaced only
+//! when what it draws changed (`RenderSnapshot::following`), for the preview thread alone:
+//! the render thread never sees them, so a scene stream costs an output nothing, and the
+//! displays and windows a scene shows are captured by the preview thread (below). It looks
+//! its sources up with `LiveSources::look_quiet`, which doesn't count as reaching them, so
+//! a scene stream never makes a source shown again or heard, and the plans' next frame
+//! changes join the program's wake. `preview.subscribe` and a `preview.unsubscribe` of a
+//! scene stream re-plan at once, as does the end of a session that had one; until its scene
+//! is planned the stream waits. A scene the collection doesn't have is `not_found`, and
+//! when a scene with streams is deleted the re-plan ends them with the end frame "the scene
+//! was deleted" (`PreviewHub::end_scene`).
+//!
+//! A stream with a `source` shows a source the collection doesn't hold: the Properties
+//! dialog's picture of the display, window or webcam being picked, before the source exists
+//! or its new settings are saved (`preview/draft.rs`). `preview.subscribe` reads the kinds,
+//! the canvas and the base rate under the lock and plans the draft once, after it (the
+//! source built at the base rate, as the collection's are, so a draft webcam asks its
+//! device for the format a source of it in the collection would), on a collection of its
+//! own: the one source, checked as `source.create` checks it (a refused setting is
+//! `invalid_argument` naming `source.settings.<param>`), and one scene whose item covers
+//! the canvas. Only a kind whose source captures something can be drawn this way, so any
+//! other is `invalid_argument` naming `source.kind`, as is a request with a `scene_id` too
+//! (naming `source`). The draft's snapshot lives on its stream and is never re-planned: it
+//! keeps the canvas size it was planned at, and a client subscribes again for other
+//! settings. The preview thread captures what it shows like a scene's, beside the program's
+//! and the scenes' captures, and a draft stream doesn't count as showing the program;
+//! nothing reaches the engine's collection, plan or sources, so a draft is never shown on
+//! program, heard or listed.
+//!
+//! A stream with a `source_id` shows one of the collection's sources alone: a projector of
+//! the source. `publish_render` plans each source a live stream shows
+//! (`PreviewHub::sources`) after the scenes, with `snapshot::plan_source`: on a copy of the
+//! collection, one scene of its own whose one item (each under an ID the collection doesn't
+//! hold, numbered when it holds the plain one) places the source over the whole canvas,
+//! planned as `plan_scene` plans a scene, so the source's own filters draw and no item's
+//! do. The copy is kept per source with the revision and live values it was made at
+//! (`SourceCopies`, `source_copies`), and made again only once the revision has moved on or
+//! the live values drawn over the collection changed (`refresh_shown` calls
+//! `SourceCopies::values_changed`), so a drag shows on the source's stream before it is
+//! committed: the collection changes only through edits, which move the revision, so a
+//! re-plan with neither (a new frame, an installed asset, a timed wake) copies nothing, and
+//! loading a collection file forgets every copy. A source no longer previewed lets its copy
+//! go at the next re-plan. The cost is memory: each previewed source keeps a whole copy of
+//! the collection (its state and kind descriptors, not the undo history) while a stream
+//! shows it, so the copies grow with the collection times the sources previewed. Its shots
+//! are kept beside the scenes' (`source_shots`), replaced only when what they draw changed,
+//! and read by the preview thread alone, which captures what they show as it does a
+//! draft's. Like a scene stream it looks its source up quietly, so it never makes the
+//! source shown or heard, and a subscription or unsubscription re-plans at once. A source
+//! the collection doesn't have is `not_found`, a request with `scene_id` or `source` too
+//! (or both) is `invalid_argument` naming `source_id`, checked before the two of them, and
+//! a deleted source's streams end with "the source was deleted" (`PreviewHub::end_source`).
+//!
+//! The codec is picked when the client subscribes: the first of its `codecs` the engine can
+//! encode, H.264 when `codecs.list` names an H.264 encoder (only with backends), and JPEG
+//! and PNG always. One `jstream-preview` thread per engine, started by the first stream and
+//! gone once none is left, serves them all. It owns a compositor, on the engine's GPU
+//! context when it has one, so it draws browser pages, else on a device of its own
+//! (`Compositor::open`, hardware adapter first with the software one as the fallback), or
+//! the CPU stand-in under `with_cpu_compositor`, and keeps each stream's encoder and pacing
+//! to itself, so the stream its session holds is only flags. On each pass it loads the
+//! published render snapshot, `rev`, the live values on the render parameter channel and
+//! the media clock's time (a brief collection lock, never held while drawing), and for each
+//! stream that is due draws the shot with the live values over it, as the render thread
+//! does, at the stream's size and that time, reads it back and encodes it. A stream is due
+//! at most `fps` times a second, and only when the snapshot or the live values changed, a
+//! transition is running in it (its picture changes with time), it one of the displays or
+//! windows it shows took a new frame, a keyframe was asked for, or 2 s passed since its
+//! last keyframe; one whose queue is full isn't drawn. H.264 runs on a `jstream-encode`
+//! `VideoSession` that avoids hardware when the hub draws the stream itself (a source, a
+//! draft, or no program stage), VBR at about half a bit per pixel per frame (at most 32
+//! Mbit/s in software and 64 Mbit/s on a hardware encoder, so 1080p keeps that rate at 30
+//! and at 60 fps and text in an editing view stays sharp; `preview_kbps`, a session
+//! `Prefer` opened in software above the software cap opens again with `Avoid`), with a
+//! keyframe every 2 s, reopened when the picture size changes; its packets go out with the
+//! `rev` of the picture they encode. If it can't be opened the stream falls back to JPEG
+//! (quality 95) when the client accepts JPEG, and ends with an end frame otherwise, as it
+//! does when more than 30 draws in a row fail, or after a panic on the thread. When a frame
+//! finds the queue full, the stream's frames are dropped up to the next keyframe, which the
+//! hub then forces (`KeyframeGate`).
+//!
+//! **Program and scene streams on the program stage**. A stream of the program or of a
+//! scene, in H.264, JPEG or PNG, isn't drawn by the hub: once the engine has backends, the
+//! hub takes the program stage (`Engine::preview_stage`: the running one, or one it opens
+//! with no output, under the start lock but never waiting for a start, asking again 200 ms
+//! later while an output is starting and 5 s later after a stage that failed to open) and
+//! holds it while such a stream is open. It opens the stream's encoder session, or joins
+//! the one another stream of the same picture already has: streams of the same scene, or of
+//! the program, at the same size and rate share one session (`SharedEncode`, listed on the
+//! stage in `Program::preview_encodes`), so three views of one scene are drawn, read back
+//! and encoded once. Each stream sends the packets on from its own subscription, which
+//! starts on a keyframe the session is asked for when it joins, with its own times and its
+//! own queue; a keyframe one of them asks for goes to all of them. The session closes when
+//! its last stream lets go, and each stream's sender ends within 20 ms of its stream
+//! closing (`send_packets`). In `profile.get` each stream reports the shared encoder's
+//! frames and time, as outputs on one session do
+//! (`streams_of_the_same_picture_share_one_encoder_session`). The session opens as above,
+//! but on a hardware encoder for up to four pictures at a time
+//! (`PREVIEW_HARDWARE_SESSIONS`): a software H.264 encoder can cost a whole core for one
+//! canvas. `open_staged_h264` asks for hardware `Prefer` while the stage's `HardwareSlot`
+//! has a session free and keeps it while the session it got is a hardware one; a picture
+//! past the four, and any when `Prefer` opens software or fails to open, as VA-API's does
+//! without a software fallback, is opened with `Avoid`. Outputs come first: the slot is the
+//! stage's (`Program::preview_hardware`), and an output whose own open wanted a hardware
+//! encoder and got none, an error or a software one, takes every preview hardware session
+//! back (`HardwareSlot::reclaim` in `Program::encoders`). The streams holding them see that
+//! on the hub's next pass (`Staged::gives_way`), close their sessions and open again with
+//! `Avoid`, sharing as before and starting on a keyframe; the output waits for that, at
+//! most 2 s (`PREVIEW_RECLAIM_WAIT`), and opens again, and no stream takes a hardware
+//! session until it has. An output that got its hardware encoder the first time leaves the
+//! previews' alone, so on an encoder with sessions to spare all stay on hardware.
+//! `output.status` counts the previews' hardware sessions in `encoder_sessions` and
+//! `hardware_sessions`. `staged_previews_encode_on_hardware_up_to_the_cap`,
+//! `a_refused_hardware_encoder_falls_back_to_software`,
+//! `an_output_takes_the_hardware_session_back_from_a_preview`,
+//! `a_reclaim_of_a_free_or_stuck_slot_returns_at_once_or_at_its_wait`. And for NV12 input
+//! at an even picture size, `staged_format`, so the render thread converts the picture on
+//! the GPU and reads back the planes, as it does for an output's session, and the encoder
+//! converts nothing; RGBA8 at an odd one, `a_staged_preview_encodes_nv12_at_an_even_size`)
+//! and hands its input to the stage (`Program::attach_preview`). A hardware open at an even
+//! size is made on the stage's GPU context, as an output's session is
+//! (`VideoSession::open_on`, with a claim on the context from `Program::claim_context` so
+//! the render thread can't leave it between the open and the attach): where the platform's
+//! encoder takes GPU frames there (AMF direct on an AMD GPU), the stream's tap is a GPU one
+//! with its encode targets allocated ahead, so the render thread converts the picture into
+//! them and reads nothing back for it, and the encoder copies nothing from the CPU (on a
+//! Radeon 780M the Media Foundation encoder fed CPU frames cost about 16% of a core at
+//! 1080p60, against about 2% for AMF direct). A software encoder, an odd size, a stage
+//! without a context, or a platform whose encoder takes no GPU frames stays on CPU frames,
+//! as before; a session moved by `preview.show` claims the context again for its new tap
+//! (`a_staged_preview_encodes_from_gpu_encode_targets`). While such a tap is fed, the
+//! render thread stays on the context as it does for an output's GPU session
+//! (`Frames::feeds_gpu`), so a run of composite errors fails the stage rather than moving
+//! it to a device of its own. The stage's render thread then draws the program at the
+//! stream's picture size, on every `base / fps`th base tick (at least every tick), on the
+//! stage's compositor, with the stage's captures. The encoder is opened at the rate that
+//! gives, never above the base rate, so a 60 fps ask of a 30 fps stage encodes 30.
+//! `preview.subscribe` already caps every stream at the collection's base rate when it
+//! opens, so a hub-drawn stream doesn't pace faster than the program either. At the stage's
+//! own size it is the program's frame itself, drawn once for every consumer. At a smaller
+//! size of the same shape, beside a larger picture of the program the stage draws anyway
+//! (an output's, or a camera's), the scene is not drawn again: the stream's picture is that
+//! frame scaled down on the GPU (`Downscaler`, each texel the box average of the texels it
+//! covers, in linear light), due only on that frame's ticks (`MixFrame::scaled_from`,
+//! *Runtime*). On CPU frames the render thread reads it back without waiting and pushes it
+//! to the session; on GPU frames it pushes the encode target it converted the picture into.
+//! A `jstream-preview-send` thread per stream sends each packet as it comes, timed from the
+//! stream's first one, with the collection's `rev` at that moment. The hub only opens the
+//! session again when the picture size changes (logging at info each stream the stage
+//! starts drawing, with its channel, scene, codec and size, so a wrong picture can be
+//! matched to its stream), passes keyframe requests on, and lets go of it when the stream
+//! closes. So the preview shows what goes out, and costs no second composite, no second
+//! device and no second capture of the program's displays. Outputs that start while the
+//! preview holds the stage share it, as they share each other's. A stage only the hub holds
+//! is let go of once the canvas differs from the size it opened at, and reopened at the new
+//! one.
+//!
+//! **Moving a stream** (`preview.show`). A stream of the program or a scene changes the
+//! scene it shows on its channel: `SessionPreviews::show` sets the stream's scene and its
+//! keyframe flag, wakes the hub, and re-plans when what the streams show changed, as a
+//! subscription does (a channel not open, or a source's or draft's stream, is
+//! `invalid_argument` naming `channel`; a scene the collection doesn't have, `not_found`).
+//! The hub moves it on its first pass once the new scene is planned, sending the old one
+//! until then. A staged H.264 stream that has its `SharedEncode` alone (its `streams`
+//! count, the `Staged`s holding it, is 1; not the `Arc`'s strong count, which anything
+//! reading the open sessions raises for a moment), when no open session already encodes the
+//! new picture, keeps that session (`Staged::show`, `SharedEncode::show`): the tap the
+//! render thread feeds it is cut (`VideoTap::cut`, set before the new tap is sent, so no
+//! tick pushes both; `Frames::prune` hands a cut tap to the collector even if its mix isn't
+//! due), a tap of the new picture is attached in its place, and the session is asked for a
+//! keyframe, so the encoder, a hardware session it holds, the sender and the stream's times
+//! carry on. Otherwise it opens again on the new picture, joining its session if one is
+//! open; a JPEG or PNG stream always does. The hub's own streams draw the new scene as a
+//! keyframe. `preview_show_moves_a_stream_to_another_scene_on_its_encoder`,
+//! `preview_show_moves_a_hub_stream_to_another_scene`, `preview_show_is_checked`,
+//! `a_cut_preview_tap_goes_and_its_new_tap_stays`. `preview.request_keyframe` sets a
+//! stream's keyframe flag and wakes the hub
+//! (`preview_keyframe_asks_for_a_keyframe_at_once`); the audit log leaves it out, as it
+//! does `preview.report`.
+//!
+//! **Editor views** (`preview.set_view`). `SessionPreviews::set_view` keeps the view on the
+//! stream with the scene it was set for (`PreviewStream::view`), so a view never shows
+//! another scene, and `show` clears it; a channel not open, or a stream of the program, a
+//! source or a draft, is `invalid_argument` naming `channel`, and a camera
+//! `SceneCamera::validate` refuses names `view`. A stream with a view isn't `stageable`:
+//! the hub draws it, with its scene's snapshot and `LiveParams::with_view`, a copy of the
+//! channel's live values naming the scene and the view, kept in its `Work` (`Work::values`)
+//! while neither changes so a still view isn't drawn again. `moved_camera` draws the view,
+//! for the pass of the scene it names, in place of the scene's camera and before its glide,
+//! camera motion, live aim, 3D group and autofocus, and the compositor doesn't note that
+//! pass with `DrawMeter::drew_camera`, so `scene.drawn_camera` keeps the scene's own. Once
+//! the view goes the stream is staged again
+//! (`an_editors_view_is_drawn_by_the_preview_thread`, `preview_set_view_is_checked`,
+//! `an_editors_view_draws_its_scene_as_it_is`); the audit log leaves it out, as an editor's
+//! view moves many times a second.
+//!
+//! A scene stream's session is handed over the same way, with its scene: a **monitored
+//! scene**. The engine publishes the scenes it plans for streams
+//! (`RenderHub::publish_scenes`, after the program's plan) and the render thread adopts
+//! them with the program's snapshot, handing the replaced ones to the collector. It draws
+//! each monitored scene from the scene's own snapshot, before any output stage
+//! (`View::monitored`), at the stream's picture size of the scene's canvas, once per due
+//! tick for every stream of that scene at that size, and with the scene's captures as well
+//! as the program's. Monitored scenes draw after every mix, so the program never waits for
+//! one: one not begun within the tick's period (`MixFrame::deadline`) is skipped, its
+//! layers kept, nothing pushed, and counted in the program drawer's `preview_skipped`, not
+//! in `render_ticks`: no output missed it. A scene not planned yet waits; one deleted ends
+//! its stream as before. A monitored scene, and the program at a size only preview streams
+//! take, also give way while the GPU is behind and an output has a picture to draw, so an
+//! open preview costs a stream no frame: its own rate falls, to about two pictures a second
+//! at the least (Runtime).
+//!
+//! The **warm scenes'** captures run beside the program's, so a switch to one, or a
+//! transition toward it, finds its webcam open and its display already capturing. The
+//! engine plans them (`WarmCaptures`, with a look-up that answers only captures, so it
+//! reaches no source) only when the collection's `rev`, its placed keyframes, the warm
+//! scenes or an installed source changed, and publishes the set (`RenderHub::publish_warm`)
+//! after each plan, after `studio.set_preview` and after the upcoming scene changes
+//! (`State::set_upcoming`). The render thread adopts it with the program's snapshot, hands
+//! the replaced one to the collector, and adds it to the captures it runs (`Watched::of`).
+//! The same plan notes every source the warm scenes draw, and the live sources keep those
+//! from resting: one resting when its scene turns warm is told it is drawn and painted
+//! again on the sources' thread, and one whose scene stops being warm rests then, unless a
+//! mix drew it. One that no mix looked at and the program didn't reach is cued instead
+//! (`Source::cue`, once until it is looked at again): a `restart_on_show` media file goes
+//! to its start and holds its first frame, which the sources' thread takes once decoded, so
+//! the switch to its scene shows that frame in its first plan and plays on with no seek. A
+//! source `source.seek` sought since the program last reached it isn't cued: it plays on
+//! from the seek. A preview that looks at a cued source first lets it play on from there
+//! (`Source::uncue`). A warm scene is not composited unless it is monitored. The 3D models
+//! the warm scenes' sources show are published beside the captures
+//! (`RenderHub::publish_warm_models`, a `WarmModels` map the plan replaces only when a
+//! model changed): the render thread's draw uploads and keeps them (`Chains::keep_models`),
+//! so a switch to a warm scene uploads nothing
+//! (`a_warm_scenes_model_is_published_for_the_program_stage`). The limit's estimate doesn't
+//! count them. Their still images are published the same way
+//! (`RenderHub::publish_warm_stills`, a `WarmStills` list that `LiveSources::warm_stills`
+//! replaces only when a still changed, each the frame a plan of its scene draws; a source
+//! with a stored frame is left out): the render thread uploads each one its cache holds no
+//! texture of after its draws (`snapshot::keep_warm_stills`, see *Snapshots*), so a switch
+//! to a warm scene draws its stills on its first frame, even on a program stage that opened
+//! since they were last drawn
+//! (`a_warm_scenes_still_is_published_as_the_frame_the_program_draws`). The limit counts
+//! each one as it counts any source's frame. The set is also published after
+//! `studio.set_warm` changes the budget, and after each plan when an edit kept a scene warm
+//! or bound one. The GPU-memory limit is applied to what was planned on every update, since
+//! the sizes it reads change without a new plan (`WarmCaptures::trim`): each source a warm
+//! scene draws is estimated at one RGBA8 frame of its size (its stored frame's, else its
+//! live instance's, else the last size seen, else the canvas), counted once, and at nothing
+//! when a mix looked at it in the latest plan (`LiveSources::reached`). The scenes are
+//! walked in the warm order; the first that would take the total past the limit is left
+//! cold with every one after it, and neither the Preview scene nor the upcoming scene ever
+//! is. A cold scene's captures aren't published and its sources may rest. `profile.get`'s
+//! `warm` reports each scene's estimate and whether it is cold (`WarmCaptures::report`,
+//! read under the collection lock after the profile is built).
+//!
+//! A **webcam or capture card kept open** runs with the warm scenes' captures whatever is
+//! shown, from the moment the collection opens: the same plan gathers the capture of each
+//! video device a `webcam` source keeps open (`keep_open`, on by default;
+//! `jstream_sources::webcam_keeps_open`) into the published set (`held_devices`), past the
+//! warm budget and the GPU limit, so the first time the source is shown its device is
+//! already open and delivering frames. Opening a device is the slow part of that first
+//! show: the backend lists the device's formats, opens it and starts it, and the device
+//! sends its first frame, all off the render thread but before any picture. The capture
+//! thread logs how long the listing and the open took (`listed_ms`, `opened_ms`) and the
+//! render thread how long the first frame took after the start was asked for
+//! (`first_frame_ms`). Each device is held once, as the sources showing it share its one
+//! capture; a device its sources ask for in different formats is not held, so a capture
+//! held in one format never switches the shared device away from the format a shown source
+//! asked for. A device that is missing or that another application holds fails to start and
+//! is tried again every `RETRY_MS`, as any warm capture is. Turning `keep_open` off (live)
+//! closes a device that nothing shows at the next plan
+//! (`a_webcam_kept_open_is_captured_before_it_is_shown`,
+//! `a_device_is_held_once_and_not_in_two_formats`).
+//!
+//! A JPEG or PNG stream gets a picture queue instead of an encoder session
+//! (`Program::attach_pictures`, `picture_queue`): the render thread queues each frame read
+//! back in it, as the mix's own buffer shared and not a copy (*Runtime*), at most two
+//! waiting (one beyond is dropped), and its `jstream-preview-send` thread encodes and sends
+//! a picture when it differs from the last one sent (a repeated frame is the same buffer,
+//! so that costs no compare), a keyframe was asked for (the request is that thread's to
+//! take, never the hub's), or 2 s passed, and only while the stream's queue has room. A
+//! staged stream's `pts_us` go on from the hub's own across stages and sizes
+//! (`StreamClock`): its first picture on a stage is timed by how long the stream has been
+//! open, later ones by their media time past that one's, always after the last time the
+//! stream sent (never the same, so a decoder never gets two pictures at one time), whether
+//! the hub, this stage's sender or an earlier one sent it (`Work::last_pts`, shared). The
+//! hub doesn't wait for that thread when it closes the stream: it sees the close within its
+//! 100 ms wait, sends nothing more and ends, and the render thread then lets go of the
+//! queue. A JPEG or PNG stream the stage can't take is drawn by the hub from then on, with
+//! one warning, until the client subscribes again. Source and draft streams, an engine
+//! without backends, and a stage that can't be had yet still draw on the hub's compositor
+//! as described above, and the hub captures a scene's displays only while it draws a stream
+//! of that scene itself.
+//!
+//! The hub captures the displays, windows, webcams and capture cards the program mix and
+//! each streamed scene show itself, so they show with no output running: once the engine
+//! has backends, it runs the program stage's `RenderCaptures` (`runtime/captures.rs`) on a
+//! `jstream-capture` thread of its own, started the first time a stream shows one and
+//! stopped when the `jstream-preview` thread ends (its last stream gone), on the CPU path:
+//! GPU capture frames come from the stage's capture backend on the context, and the hub has
+//! none. The program's captures run only while a stream the hub draws itself shows the
+//! program. A stream showing a capture is due when one of the captures it shows took a new
+//! frame since its last picture (`CaptureFrame::version`), so a still desktop costs no
+//! redraw. While an output runs, its stage captures the same display again. The sizes these
+//! captures see go nowhere; `source.sizes` reports the program stage's. A webcam or capture
+//! card opens once, so the two share it: the engine wraps the backends' `VideoDevices` in
+//! `SharedVideoDevices` (`runtime/devices.rs`), whose open of a device already open returns
+//! another reader of the same stream. An open asking another format the device lists
+//! switches it in place, for every reader: the stream closes and opens again in the new
+//! format, on the CPU path when the device is there (even when the GPU view asks), its
+//! counters carried on; when the new format doesn't open, it opens again in the old one on
+//! the CPU path (not for MJPEG, which needs a decoder that open lacks), and when that fails
+//! too every reader reports it lost. A format the device doesn't list never closes it; the
+//! open shares it in the format it has. Each reader takes every frame that arrives after it
+//! joined, once; the newest frame waits in the device's slot until every reader has taken
+//! it or a newer one replaces it, and the last reader moves it out while the others copy
+//! it, outside the lock. A read takes the device's lock with `try_lock` and reads nothing
+//! when the other reader holds it, so the render thread never waits on the preview thread;
+//! the frame is still there on its next tick. The device closes with its last reader, and
+//! once it is lost every reader reports it and the next open opens it afresh. Each reader's
+//! `stats` count from when it joined, so an output that joins a webcam the preview opened
+//! reports only its own frames and drops in `stats.tick`. A reader's skips are the frames
+//! it didn't get: those the device's stream replaced, and those another reader took and a
+//! newer frame replaced before this one read. The program stage on the GPU context opens
+//! through a second view of the same devices (`VideoDevices::on_context`), which opens a
+//! device that isn't open yet on the platform's GPU path, shares one open on the GPU path,
+//! and refuses one open on the CPU path, which the program then shares through the CPU
+//! view, on CPU frames. The preview can't read GPU frames, so when it joins a device open
+//! on the GPU path, the device is closed there and opened again on the CPU backend in the
+//! same format, under its lock: the program's reader reads on, its counters carried over,
+//! missing only the frames of the move, and the device stays on the CPU path until it
+//! closes. One that doesn't open again is lost (`DeviceLost`) for both, so each capture
+//! stops and opens it afresh later. While the program stage reads a device the preview also
+//! shows, the reader that is not last copies each frame; a run on a capture card at 1080p60
+//! has not measured that copy. `video.snapshot` still draws every capture as nothing. A
+//! `scene.switch` republishes the render snapshot, so the preview shows the transition onto
+//! the new program scene, then the scene, with the same `rev` (the switch changes none).
+//! Not yet: video mixes other than program, sources on their own, and the post-master
+//! stage, which come with the video mixes and the master chain.
+//!
+//! Each H.264 session a stream opens, the hub's own or the program stage's, is metered in
+//! `profile.get`'s `streams` while it is open: the subscription hands the stream the
+//! profiler's `StreamRegistry`, and the stream counts each picture its binary queue took or
+//! refused (`SentCounts`), so its `frames_out` and `dropped` are what reached the client's
+//! queue and what its keyframe gate dropped, beside the encoder's own drops. Each stream's
+//! profile names the video encoder encoding it now and whether it is a hardware one
+//! (`encoder`, `hardware`; `streams::encoder_of` reads `StatsHandle::codec`, which follows
+//! a first-frame fallback), an output's too. JPEG and PNG streams are not metered.
 
 mod draft;
 mod jpeg;
@@ -169,7 +532,7 @@ pub(crate) struct Current {
     pub(crate) scenes: Arc<BTreeMap<SceneId, Arc<RenderSnapshot>>>,
     /// What each source with an open stream draws alone, once the engine has planned it.
     pub(crate) sources: Arc<BTreeMap<SourceId, Arc<RenderSnapshot>>>,
-    /// The live values (ADR-0032) on the render parameter channel now.
+    /// The live values on the render parameter channel now.
     pub(crate) live: Arc<LiveParams>,
     /// The `rev` the snapshots were published at.
     pub(crate) rev: Rev,
@@ -183,7 +546,7 @@ pub(crate) trait PreviewSource: Send + Sync {
     fn current(&self) -> Current;
 
     /// A meter for a run of the hub thread, which times its pictures for
-    /// `profile.get` (ADR-0103). Without one the hub's pictures are timed for no one.
+    /// `profile.get`. Without one the hub's pictures are timed for no one.
     fn meter(&self) -> DrawMeter {
         DrawMeter::default()
     }
@@ -281,7 +644,7 @@ impl Default for StreamGpu {
     }
 }
 
-/// The hub's draw: a wgpu compositor on the engine's GPU context (ADR-0117 §5), so it
+/// The hub's draw: a wgpu compositor on the engine's GPU context, so it
 /// draws the browser pages painted there, or, when the engine has none, on a device of
 /// its own, hardware adapter first with the software one as the fallback
 /// (`OpenOptions::hardware`). It draws the program mix with [`snapshot::compose`] and the
@@ -435,7 +798,7 @@ pub(crate) struct Opening {
 pub(crate) struct SessionPreviews {
     binary: Mutex<Option<Sink>>,
     streams: Mutex<BTreeMap<u32, Arc<PreviewStream>>>,
-    /// The device cameras this session feeds (ADR-0283): the other way along the
+    /// The device cameras this session feeds: the other way along the
     /// binary channel.
     pub(crate) cameras: crate::cameras::SessionCameras,
 }
@@ -570,7 +933,7 @@ impl SessionPreviews {
             if changed {
                 tracing::debug!(channel, scene = ?scene, "preview stream shows another picture");
                 *shown = scene;
-                // The new picture is seen through its own camera (ADR-0267).
+                // The new picture is seen through its own camera.
                 *lock(&stream.view) = None;
             }
             changed
@@ -582,7 +945,7 @@ impl SessionPreviews {
         Ok(changed)
     }
 
-    /// `preview.set_view` (ADR-0267): the scene the stream on `channel` shows is drawn
+    /// `preview.set_view`: the scene the stream on `channel` shows is drawn
     /// through `view` from its next picture, or through its own camera again for `None`,
     /// until [`show`](Self::show) moves the stream to another picture.
     ///
@@ -679,7 +1042,7 @@ pub(crate) struct PreviewStream {
     settings: PreviewSettings,
     /// The scene it shows, or `None` for the program mix; `preview.show` changes it.
     scene: Mutex<Option<SceneId>>,
-    /// The editor's view it shows its scene through (`preview.set_view`, ADR-0267), with
+    /// The editor's view it shows its scene through (`preview.set_view`), with
     /// the scene it was set for; `preview.show` clears it.
     view: Mutex<Option<(SceneId, SceneCamera)>>,
     /// The collection's source it shows alone instead.
@@ -796,7 +1159,7 @@ impl PreviewStream {
     }
 
     /// The editor's view it shows its scene through now, with that scene, if it has one
-    /// for the scene it shows (ADR-0267).
+    /// for the scene it shows.
     fn view(&self) -> Option<(SceneId, SceneCamera)> {
         let scene = self.scene()?;
         lock(&self.view)
@@ -868,7 +1231,7 @@ struct Work {
     /// rather than ask again on every pass. It lasts for the stream's life, so after a
     /// one-off failure the hub keeps drawing it until the client subscribes again.
     unstaged: bool,
-    /// The live values its editor's view was last drawn with (ADR-0267): the channel's,
+    /// The live values its editor's view was last drawn with: the channel's,
     /// the view, and the copy with the view, kept while neither changes so a still view
     /// is not drawn again.
     viewed: Option<Viewed>,
@@ -912,7 +1275,7 @@ impl Work {
     }
 
     /// The live values to draw the stream with: the channel's `live`, with `view` when
-    /// the stream shows its scene through an editor's view (ADR-0267), the same copy
+    /// the stream shows its scene through an editor's view, the same copy
     /// while neither changes.
     fn values(
         &mut self,
@@ -1028,11 +1391,11 @@ pub(crate) struct PreviewCapture {
     pub(crate) stage: Option<StageOpener>,
     /// The engine's GPU context, which the hub's compositor opens on.
     pub(crate) gpu: Arc<SharedGpu>,
-    /// The device cameras `remote_camera` sources show (ADR-0283).
+    /// The device cameras `remote_camera` sources show.
     pub(crate) cameras: Arc<crate::cameras::Cameras>,
 }
 
-/// Gives the hub the program stage to draw the program on (ADR-0117 §6): the running one,
+/// Gives the hub the program stage to draw the program on: the running one,
 /// or one it opens now. `Ok(None)` when it can't be had yet (an output is starting).
 pub(crate) type StageOpener = Arc<dyn Fn() -> Result<Option<Arc<Program>>, String> + Send + Sync>;
 
@@ -1041,7 +1404,7 @@ pub(crate) type StageOpener = Arc<dyn Fn() -> Result<Option<Arc<Program>>, Strin
 const STAGE_RETRY: Duration = Duration::from_millis(200);
 const STAGE_RETRY_FAILED: Duration = Duration::from_secs(5);
 
-/// A program or scene stream fed by the program stage (ADR-0117 §6): the stage's render
+/// A program or scene stream fed by the program stage: the stage's render
 /// thread draws it at the stream's size on the engine's one compositor and pushes it
 /// into this H.264 session, or into a JPEG or PNG stream's picture queue; a
 /// `jstream-preview-send` thread sends its packets, or encodes and sends its pictures,
@@ -1075,7 +1438,7 @@ const PREVIEW_HARDWARE_SESSIONS: u32 = 4;
 /// hardware encoder while one is free, so the canvas doesn't cost a CPU core on a
 /// software encoder. Any other stream encodes in software.
 ///
-/// Outputs come first (ADR-0080 §3): an output whose own open did not get a hardware
+/// Outputs come first: an output whose own open did not get a hardware
 /// encoder [`reclaim`](Self::reclaim)s them all, the streams holding them reopen in
 /// software, and the output opens again. The stage owns the slot, so its outputs and
 /// the hub see the same one.
@@ -1317,7 +1680,7 @@ struct StagedH264 {
 /// the slot. The slot stays taken while the session is a hardware one.
 ///
 /// A hardware encoder opens on `gpu`'s context when the platform has one that takes GPU
-/// frames there, as an output's does (ADR-0217): the stage then converts the picture into
+/// frames there, as an output's does: the stage then converts the picture into
 /// the encoder's encode targets on the GPU, with no readback and no CPU copy (#1831).
 /// The claim is kept only while it does; a software encoder always takes CPU frames.
 fn open_staged_h264(
@@ -1766,13 +2129,13 @@ fn send_pictures(
 }
 
 /// Whether `stream` is one the program stage draws for, given its `work` so far: a
-/// stream of the program or of a scene not seen through an editor's view (ADR-0267), in
-/// H.264 when the engine has an encoder, or in JPEG or PNG (ADR-0117 §6).
+/// stream of the program or of a scene not seen through an editor's view, in
+/// H.264 when the engine has an encoder, or in JPEG or PNG.
 fn stageable(stream: &PreviewStream, work: Option<&Work>, can_stage: bool) -> bool {
     can_stage
         && stream.source_id.is_none()
         && stream.draft.is_none()
-        // The stage draws each scene once, through its own camera (ADR-0267).
+        // The stage draws each scene once, through its own camera.
         && stream.view().is_none()
         && work.is_none_or(|work| !work.unstaged)
         && match work.map_or(stream.codec, |work| work.codec) {
@@ -2389,7 +2752,7 @@ struct Canvas<'a> {
     rgba: Vec<u8>,
     /// The last JPEG encoded.
     jpeg: Vec<u8>,
-    /// Times each picture for `profile.get` (ADR-0103).
+    /// Times each picture for `profile.get`.
     meter: DrawMeter,
 }
 
@@ -2427,7 +2790,7 @@ fn serve(
     // can a video filter (a scroll, a video delay) and a capture. The slots' stamp is
     // read before the draw: a frame a slot takes during it is drawn again next time.
     let slots = snapshot.shot().slot_stamp();
-    // So does a scene camera's live aim while a drive or a glide moves it (ADR-0152),
+    // So does a scene camera's live aim while a drive or a glide moves it,
     // which the parameter channel doesn't republish as it moves.
     let changed = snapshot.shot().changes_with_time()
         || live.aims_move()
@@ -2913,7 +3276,7 @@ mod hardware_tests {
         );
     }
 
-    /// Outputs come first (ADR-0080 §3): on an encoder with one hardware session to
+    /// Outputs come first: on an encoder with one hardware session to
     /// give, an output whose open found it held by a preview stream takes it back. The
     /// stream opens again in software, and the output's next open is on hardware.
     #[test]

@@ -1,4 +1,4 @@
-//! PTZ cameras through the engine (ADR-0146): `ptz.*` actions and `ptz.list` reach an
+//! PTZ cameras through the engine: `ptz.*` actions and `ptz.list` reach an
 //! emulated head, and scenes fire their shots when they go on program or preview.
 
 use super::{add, batch, block_on, code, connected, create, edits, query};
@@ -53,7 +53,7 @@ fn preview(control: &dyn Control, scene: &str) {
     call(control, action).expect("studio.set_preview");
 }
 
-/// `profile.get`'s `ptz_cameras` (ADR-0155).
+/// `profile.get`'s `ptz_cameras`.
 fn ptz_profile(control: &dyn Control) -> Vec<PtzCameraProfile> {
     match query(
         control,
@@ -89,7 +89,7 @@ fn aims(head: &HeadState) -> Vec<(i32, u8)> {
 
 /// Without `start_ptz` the engine controls no camera: an action fails and the list is
 /// empty. With it, actions reach the head, `ptz.list` shows its pose and `profile.get`
-/// counts its link (ADR-0155).
+/// counts its link.
 #[test]
 fn actions_and_the_list_reach_the_heads_the_host_starts() {
     let engine = Engine::new();
@@ -178,7 +178,7 @@ fn actions_and_the_list_reach_the_heads_the_host_starts() {
 
 /// A scene going on program sends its shots; a keyframe scene sends its own shot for a
 /// camera and its parent's for the others; a shot for a camera this machine doesn't
-/// list is skipped (ADR-0146 §6, §7). A longer transition paces a pose more slowly.
+/// list is skipped. A longer transition paces a pose more slowly.
 #[test]
 fn program_switches_fire_the_scenes_shots() {
     let engine = Engine::new().with_cpu_compositor();
@@ -271,7 +271,7 @@ fn program_switches_fire_the_scenes_shots() {
 }
 
 /// A scene going on preview moves only the cameras the program's shots don't name, so
-/// a preview never moves a live shot (ADR-0146 §7). Editing shots moves nothing.
+/// a preview never moves a live shot. Editing shots moves nothing.
 #[test]
 fn preview_never_moves_a_camera_the_program_frames() {
     let engine = Engine::new();
@@ -314,7 +314,7 @@ fn preview_never_moves_a_camera_the_program_frames() {
     assert!(close.wait(|h| recalled(h) == [3, 3]), "{:?}", close.state());
 }
 
-/// ADR-0209: a value binding on a PTZ axis aims the head as its control moves: zoom on
+/// A value binding on a PTZ axis aims the head as its control moves: zoom on
 /// its own, and pan with the tilt the head last answered. Nothing moves until the control
 /// does, a camera this machine doesn't list is skipped, and the collection keeps no pose.
 #[test]
@@ -400,7 +400,7 @@ fn value_bindings_aim_ptz_axes() {
         "nothing moves before the control does"
     );
     let midi = engine.midi_inputs();
-    // The pad is a sender whose MIDI is let in (ADR-0220).
+    // The pad is a sender whose MIDI is let in.
     midi.set_bindable(["Pad".to_owned()]);
     midi.push("Pad", 0, &cc(1, 64));
     assert!(head.wait(|h| h.zoom == 640), "{:?}", head.state());

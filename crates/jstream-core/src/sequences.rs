@@ -1,4 +1,4 @@
-//! What plays and stops sequences ([ADR-0184](../../../docs/adr/0184-sequences-lanes-and-triggers.md)):
+//! What plays and stops sequences:
 //! the timelines waiting on a delay, and the triggers in each timeline's `starts` and
 //! `stops`, checked on the `jstream-values` thread's tick.
 //!

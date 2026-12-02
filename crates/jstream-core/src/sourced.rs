@@ -1,5 +1,4 @@
-//! Source settings that motion modifiers drive
-//! ([ADR-0171](../../../docs/adr/0171-live-data-from-a-daw-drives-scenes.md) decision 4).
+//! Source settings that motion modifiers drive.
 //!
 //! A modifier with `property` `source` names a live setting of its item's own source.
 //! Planning keeps each item's such modifiers ([`of`]); each frame the render thread
@@ -12,7 +11,7 @@
 //!
 //! # Behaviour
 //!
-//! **Driven source settings** (`sourced.rs`, ADR-0171 decision 4): a `source` modifier
+//! **Driven source settings** (`sourced.rs`): a `source` modifier
 //! adds its value to one live setting of its item's source as that item draws it, each
 //! frame, on the item's clocks and with an `audio` modifier's envelope. Modifiers on the
 //! same setting add up. A light's `intensity` is kept within 0 to 64, `range_px` within 0
@@ -25,16 +24,14 @@
 //! source's kind doesn't drive, an `emissive` one with no material, and a material the
 //! model doesn't have add nothing. A `replace` modifier on a material setting drives
 //! nothing, except on `emissive_strength`, where the last one sets the multiplier before
-//! the others add to it ([ADR-0260](../../../docs/adr/0260-a-replace-sets-a-models-glow-strength.md)).
+//! the others add to it.
 //! An environment light's `intensity` follows too, and so does its sky
 //! ([`environment`]): `stars`, `nebula` and `galaxy` within 0 to 1, `star_brightness`
 //! within 0 to 8 and `warp` within 0 to 1, which its backdrop's ramp then eases toward; its `sky_color`, `horizon_color`, `ground_color`, `nebula_color` and
 //! `nebula_color_2` take theirs as `color` does. Its `sky_seed` and `warp_ramp_s` don't.
-//! A `data` modifier that paints (ADR-0171 decision 5) sets a light's `color`, or a
+//! A `data` modifier that paints sets a light's `color`, or a
 //! model's `color` or a material's `emissive`, to its field's colour while it has one,
 //! before the others on it add theirs; it adds nothing to any setting.
-//!
-//! Docs: docs/adr/0171-live-data-from-a-daw-drives-scenes.md
 
 use std::sync::Arc;
 
@@ -47,7 +44,7 @@ use jstream_sources::{ShownEnvironment, ShownLight};
 /// An item's modifiers on its source's settings, each with the setting it drives.
 pub(crate) type SourceDrives = Arc<[(MotionSetting, Modifier)]>;
 
-/// For a modifier: `Some` when it paints a colour (ADR-0171 decision 5), with the colour
+/// For a modifier: `Some` when it paints a colour, with the colour
 /// it sets now, straight sRGB 0 to 1, if any; `None` when it adds its value instead.
 pub(crate) type Tint = Option<Option<[f32; 3]>>;
 
@@ -159,8 +156,8 @@ pub(crate) fn light(
     look
 }
 
-/// How an environment light lights and draws its sky this frame (ADR-0151 decision 9,
-/// ADR-0167): the settings of its source's sky as its item's modifiers change them.
+/// How an environment light lights and draws its sky this frame:
+/// the settings of its source's sky as its item's modifiers change them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SkyLook {
     /// How bright the light is, 0 to 64.
@@ -286,9 +283,9 @@ pub(crate) fn environment(
 /// modifier, on the stack: the drives and how many of them there are. A painting
 /// modifier (`tint`) sets a `color` or an `emissive` while it has a colour, and adds
 /// nothing. `value` gives what a modifier adds to 0. A material's values are the model's
-/// own, which this doesn't know, so a `replace` modifier (ADR-0203) drives nothing here,
+/// own, which this doesn't know, so a `replace` modifier drives nothing here,
 /// except on `emissive_strength`, whose own value is 1: there `value` gives what it sets
-/// from 1, and the last one sets it before the others add (ADR-0260).
+/// from 1, and the last one sets it before the others add.
 pub(crate) fn materials(
     drives: &[(MotionSetting, Modifier)],
     value: impl Fn(&Modifier, f64) -> f64,
@@ -320,7 +317,7 @@ pub(crate) fn materials(
         }
         if modifier.replace {
             // Only the glow's strength has an own value the frame knows: it is 1 at rest,
-            // whatever the file's glow (ADR-0260).
+            // whatever the file's glow.
             if setting.param != "emissive_strength" || !modifier.enabled {
                 continue;
             }
@@ -555,7 +552,7 @@ mod tests {
         assert_eq!(materials(&[], by_id, |_| None).1, 0);
     }
 
-    /// ADR-0260: a `replace` modifier sets a material's glow strength from its rest of
+    /// A `replace` modifier sets a material's glow strength from its rest of
     /// 1, whatever the file's glow, and drives no other material setting.
     #[test]
     fn a_replace_sets_the_glow_strength_and_nothing_else_on_a_material() {
@@ -595,7 +592,7 @@ mod tests {
         );
     }
 
-    /// ADR-0171 decision 5: a painting modifier sets a light's colour, a model's colour
+    /// A painting modifier sets a light's colour, a model's colour
     /// or a material's glow while it has a colour, before the others add, and never adds
     /// itself.
     #[test]

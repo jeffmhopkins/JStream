@@ -383,7 +383,7 @@ fn an_output_captures_what_its_program_shows() {
 }
 
 /// A `spout` source receives the sender its `target` names, or the active one when it
-/// names none, once for each source, as a display is captured (ADR-0317).
+/// names none, once for each source, as a display is captured.
 #[test]
 fn an_output_receives_the_spout_senders_its_program_shows() {
     let setup = Setup::new();
