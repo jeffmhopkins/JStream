@@ -1,6 +1,6 @@
-//! `screen_space_reflections` (ADR-0170 decision 4): its steps, what a floor seen
+//! `screen_space_reflections`: its steps, what a floor seen
 //! through the framing camera reflects of a wall behind it, against hand-made depth and
-//! surface images, and its march at half the picture's size (ADR-0189).
+//! surface images, and its march at half the picture's size.
 
 use std::sync::Arc;
 
@@ -88,7 +88,7 @@ fn scene_with_kerb(opened: &Opened, replaceable: bool, env: f32, kerb: u32) -> (
     let floor = |y: u32, on: [f32; 4]| if row_depth(y).1 { on } else { [0.0; 4] };
     let surface = DepthSurface {
         // The floor faces up, which is -y; the kerb faces the viewer, which is +z. Each
-        // folded onto the octahedron (ADR-0311): -y is (0, -1), +z is (0, 0). Then 1 / w,
+        // folded onto the octahedron: -y is (0, -1), +z is (0, 0). Then 1 / w,
         // and whether the environment's reflection may be replaced.
         normal: upload(opened, |y| {
             let up = if y < kerb { -1.0 } else { 0.0 };
@@ -123,7 +123,7 @@ fn apply(opened: &mut Opened, filter: &mut VideoFilter, input: &Image) -> Snapsh
     read(opened, &output)
 }
 
-/// ADR-0170 decision 4: the floor in front of the wall reflects it, the wall itself is
+/// The floor in front of the wall reflects it, the wall itself is
 /// left, a floor whose reflection may not be replaced stays black, and without a
 /// surface buffer the picture passes through.
 #[test]
@@ -158,7 +158,7 @@ fn a_floor_reflects_the_wall_behind_it() {
     assert!(floor[1] < 4, "no surface buffer: {floor:?}");
 }
 
-/// ADR-0170 decision 5: what the wall shows takes the place of the environment's
+/// What the wall shows takes the place of the environment's
 /// reflection, which is taken out as much as the hit is put in.
 #[test]
 fn a_hit_replaces_the_environments_reflection() {
@@ -179,7 +179,7 @@ fn a_hit_replaces_the_environments_reflection() {
     assert!(edge[0] > floor[0], "{edge:?} against {floor:?}");
 }
 
-/// ADR-0189: the march is drawn at half the picture's size, and a pixel takes only
+/// The march is drawn at half the picture's size, and a pixel takes only
 /// what marched pixels of its own surface found. The kerb's rays find nothing, so its
 /// row beside the floor keeps its environment's reflection, and the floor's row beside
 /// the kerb still shows the wall.

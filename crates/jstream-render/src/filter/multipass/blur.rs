@@ -142,9 +142,9 @@ mod tests {
         );
     }
 
-    /// The radius counts in the input's extent, not its texels (#1680): an image with
-    /// half the texels of the size it is placed at (a model's layer drawn smaller,
-    /// ADR-0197) blurs over the same share of the picture as one with them all, so
+    /// The radius counts in the input's extent, not its texels: an image with
+    /// half the texels of the size it is placed at (a model's layer drawn smaller)
+    /// blurs over the same share of the picture as one with them all, so
     /// each of its texels is the mean of the two full-size pixels it stands for.
     #[test]
     fn a_blur_spreads_over_the_same_share_of_an_image_with_fewer_texels() {

@@ -1,5 +1,5 @@
-//! The built-in video filter kinds' descriptors, snapshot-tested (ADR-0025, "Kinds get
-//! their own snapshot"; #369): adding or changing a kind changes no protocol schema, so
+//! The built-in video filter kinds' descriptors, snapshot-tested:
+//! adding or changing a kind changes no protocol schema, so
 //! this diff is where a filter's settings are reviewed like an API. Regenerate it with
 //! `INSTA_UPDATE=always cargo test -p jstream-render --test kinds`.
 

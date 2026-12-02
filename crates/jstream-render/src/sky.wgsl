@@ -1,8 +1,8 @@
-// A 3D scene's sky backdrop (ADR-0167): the sky of its environment light seen through
+// A 3D scene's sky backdrop: the sky of its environment light seen through
 // the camera, infinitely far away. Each pixel looks along its ray from the camera, so the
 // sky turns with where the camera looks and never moves with where it is. The sky is the
 // environment's gradient, or its picture as an equirectangular panorama, with nebulae
-// and a galaxy band read from their bake (ADR-0174) and procedural stars over it. Stars
+// and a galaxy band read from their bake and procedural stars over it. Stars
 // are laid out around the direction of travel, the sky's -z, so at warp each one streaks
 // away from it along its own line, the same from any angle the camera looks. Out:
 // premultiplied linear light, at the backdrop's opacity.
@@ -18,7 +18,7 @@ struct Sky {
     sky: vec4<f32>,
     // rgb: at the horizon; w: 1 when the nebulae's bake is packed (`sky_deep.wgsl`'s
     // `fs_packed`), else 0. The camera's axes above are already in the sky's own frame,
-    // its orientation undone (ADR-0182).
+    // its orientation undone.
     horizon: vec4<f32>,
     // rgb: below the horizon; w: how the picture stores alpha, or -1 for none.
     ground: vec4<f32>,
@@ -36,7 +36,7 @@ struct Sky {
     // crowds the stars ahead and shifts their light; z: how much the warp is dropping,
     // 0 to 1; w: the warp, 0 to 1.
     seed: vec4<f32>,
-    // The pictures pinned in the sky (ADR-0188), four vec4s each, bottom first. 0, xyz:
+    // The pictures pinned in the sky, four vec4s each, bottom first. 0, xyz:
     // its centre's direction in the sky's frame, unit length; w: the tangent of half its
     // width, 0 for none. 1, xyz: its right axis; w: the tangent of half its height.
     // 2, xyz: its down axis; w: how opaque it is, 0 to 1. 3, x: how it stores alpha.
@@ -54,7 +54,7 @@ struct Sky {
 // Which cells of the bright stars' layer hold a star, as `fs_stars` writes it for the
 // frame: a column across, 32 rows to a texel down, a bit a row.
 @group(0) @binding(6) var star_table: texture_2d<u32>;
-// The pictures pinned in the sky (ADR-0188), read through `sky_sampler`.
+// The pictures pinned in the sky, read through `sky_sampler`.
 @group(0) @binding(7) var pinned_0: texture_2d<f32>;
 @group(0) @binding(8) var pinned_1: texture_2d<f32>;
 @group(0) @binding(9) var pinned_2: texture_2d<f32>;
@@ -85,7 +85,7 @@ fn ray(p: vec2<f32>) -> vec3<f32> {
     return normalize(u.right.xyz * x + u.down.xyz * y + u.forward.xyz);
 }
 
-// The gradient along `d`, as a model's environment light reads it (ADR-0151 decision 9).
+// The gradient along `d`, as a model's environment light reads it.
 fn gradient(d: vec3<f32>) -> vec3<f32> {
     let up = clamp(-d.y, -1.0, 1.0);
     if up >= 0.0 {
@@ -102,7 +102,7 @@ fn panorama(d: vec3<f32>) -> vec3<f32> {
     return c.rgb * u.stars.z;
 }
 
-// Pinned picture `i` along `d` (ADR-0188), premultiplied linear light at the intensity:
+// Pinned picture `i` along `d`, premultiplied linear light at the intensity:
 // a flat picture seen through its centre's tangent plane, so its shape holds where it is
 // in the sky. None off its edges or behind.
 fn pinned(d: vec3<f32>, i: u32, tex: texture_2d<f32>) -> vec4<f32> {
@@ -153,7 +153,7 @@ fn seed() -> u32 {
 // ---- Nebulae and the galaxy band, read from their bake. ----
 
 // The nebulae and the galaxy band along `d`: light added to the sky. Their shapes are
-// read from the seed's bake (`sky_deep.wgsl`, ADR-0174), and the settings applied here:
+// read from the seed's bake (`sky_deep.wgsl`), and the settings applied here:
 // the nebulae's two colours and their amount, and how bright the band is.
 fn deep_sky(d: vec3<f32>) -> vec3<f32> {
     var c = vec3<f32>(0.0);

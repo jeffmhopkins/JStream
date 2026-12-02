@@ -1,6 +1,5 @@
 // The input placed `pad` pixels in from the top-left of a larger output, transparent
-// around it: the room an effect that draws past its input needs on an item (ADR-0065
-// §5).
+// around it: the room an effect that draws past its input needs on an item.
 
 struct Params {
     pad: i32,

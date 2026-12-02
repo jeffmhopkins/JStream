@@ -315,14 +315,14 @@ fn a_program_over_its_memory_cap_draws_nothing() {
     assert!(error.contains("MiB"), "{error}");
 }
 
-/// Colours the panorama by direction (ADR-0307): red straight up, green straight ahead
+/// Colours the panorama by direction: red straight up, green straight ahead
 /// (-z), blue to the right (+x), black elsewhere.
 const COMPASS: &str = "@fragment fn fs(in: VsOut) -> @location(0) vec4<f32> { \
     let d = sky_dir(in.uv); \
     let c = vec3<f32>(select(0.0, 1.0, d.y > 0.8), select(0.0, 1.0, d.z < -0.8), select(0.0, 1.0, d.x > 0.8)); \
     return vec4<f32>(c, 1.0); }";
 
-/// `sky_dir` lays a panorama out as the sky backdrop reads one (ADR-0307): straight
+/// `sky_dir` lays a panorama out as the sky backdrop reads one: straight
 /// ahead at its centre, up at its top and right three quarters across, and a camera
 /// looking each way through an environment light showing it sees that colour.
 #[test]
@@ -397,7 +397,7 @@ fn sky_dir_draws_the_panorama_a_backdrop_reads() {
     }
 }
 
-/// `sky_uv` undoes `sky_dir` at every pixel (ADR-0307), and takes a zero direction to
+/// `sky_uv` undoes `sky_dir` at every pixel, and takes a zero direction to
 /// straight ahead.
 #[test]
 fn sky_uv_undoes_sky_dir() {

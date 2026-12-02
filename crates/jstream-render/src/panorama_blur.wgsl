@@ -1,5 +1,5 @@
-// A panorama's blurred reflections, made once per build of its mip chain (ADR-0170
-// decision 3) rather than on every fragment that reflects it.
+// A panorama's blurred reflections, made once per build of its mip chain
+// rather than on every fragment that reflects it.
 //
 // Level `m` of the output is what `model.wgsl`'s `sky` and `probe_light` would read at a
 // spread whose `blur_level` is exactly `m`: the 9-tap ring around each texel's direction

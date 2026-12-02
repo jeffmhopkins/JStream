@@ -594,7 +594,7 @@ fn pollster_ready<F: std::future::Future<Output = Result<T, wgpu::RequestDeviceE
 }
 
 /// Binding a conversion on a lost device fails with an error, not a panic, so the
-/// render thread can treat it as the loss it is (#695 review B2).
+/// render thread can treat it as the loss it is.
 #[test]
 fn binding_on_a_lost_device_is_an_error() {
     let Some(opened) = open() else {

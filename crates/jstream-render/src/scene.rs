@@ -59,8 +59,7 @@ impl Color {
     }
 
     /// The opaque colour this one shows over black, blended in the project's `blending`
-    /// space as the compositor blends: a scene background where a video mix shows it
-    /// (ADR-0024 §4, ADR-0126).
+    /// space as the compositor blends: a scene background where a video mix shows it.
     pub fn over_black(self, blending: Blending) -> Self {
         let [r, g, b, _] = crate::color::premultiplied_in(self, blending);
         crate::color::from_premultiplied_in([r, g, b, 1.0], blending)
@@ -68,7 +67,7 @@ impl Color {
 
     /// The colour `t` of the way from `self` to `other`, `t` clamped to `0..=1`, mixed
     /// premultiplied in the project's `blending` space, as a cross-fade of the two would
-    /// show (ADR-0126).
+    /// show.
     pub fn mix(self, other: Self, t: f32, blending: Blending) -> Self {
         let t = if t.is_finite() {
             t.clamp(0.0, 1.0)
@@ -114,7 +113,7 @@ impl Crop {
 /// rotation about that top-left.
 ///
 /// The same fields as the protocol's `ItemTransform`. `place` maps them onto that type
-/// and calls `legacy_quad`, every frame, against the image's size (ADR-0022 decision 5).
+/// and calls `legacy_quad`, every frame, against the image's size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LegacyTransform {
     /// Top-left corner, in canvas pixels. x right, y down.
@@ -141,17 +140,17 @@ impl Default for LegacyTransform {
     }
 }
 
-/// Where an item sits on the canvas: one of ADR-0022's two placement forms.
+/// Where an item sits on the canvas: one of two placement forms.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Placement {
     /// A 0.3 transform, evaluated against the image's size on every render.
     Legacy(LegacyTransform),
     /// A box on the canvas, with the protocol's own type. The cropped image is fitted
     /// into the box by its fit mode, and `fill` is clipped to the box. Non-neutral 3D
-    /// draws ADR-0050's drawn polygon.
+    /// draws the geometry's drawn polygon.
     Geometry(jstream_protocol::ItemGeometry),
     /// A layer already drawn in the canvas's own pixels, such as a 3D model's
-    /// ([`crate::Compositor::draw_model`], ADR-0107 decision 6): the image is drawn flat at
+    /// ([`crate::Compositor::draw_model`]): the image is drawn flat at
     /// its own size from the canvas's top-left, whatever the scene's camera, and in a 3D
     /// scene it sorts as an item with this geometry would. Crop is ignored.
     Layer(jstream_protocol::ItemGeometry),
@@ -180,12 +179,12 @@ pub struct Item<'a> {
     pub crop: Crop,
     /// Straight-alpha multiplier in `0..=1`.
     pub opacity: f32,
-    /// How it composites onto what is below it (ADR-0082). [`BlendMode::Normal`] is
+    /// How it composites onto what is below it. [`BlendMode::Normal`] is
     /// source-over.
     pub blend: BlendMode,
     /// When false, the item is not drawn and its frame sync is not staged.
     pub visible: bool,
-    /// The camera of the 3D scene the item is in (ADR-0094), or `None` in a 2D scene.
+    /// The camera of the 3D scene the item is in, or `None` in a 2D scene.
     /// Through one, a geometry item is placed in the scene's 3D space and seen through
     /// it, its own `perspective_px` ignored; a legacy placement is drawn as in a 2D scene
     /// and sorts as if at the canvas centre. The items of one scene carry the same
@@ -196,7 +195,7 @@ pub struct Item<'a> {
     /// their own, so they stay over the scenes under them through an equal camera.
     /// `0` otherwise.
     pub depth_run: u32,
-    /// A 3D model's own view depth (ADR-0107 decision 7), for the item that places its
+    /// A 3D model's own view depth, for the item that places its
     /// layer: a layer of the image's size whose red holds `1 / w` where the model covers
     /// the pixel and 0 elsewhere, as [`crate::Compositor::draw_model_depth`] draws it.
     /// When a scene has one, its pass gets a depth target: this item writes the model's
@@ -204,15 +203,15 @@ pub struct Item<'a> {
     /// it is hidden where the model is nearer. An item with no camera (drawn on the
     /// screen itself) isn't tested either. The item itself is placed untested: a model
     /// in a 3D scene was drawn behind its scene's other models
-    /// ([`crate::Compositor::draw_model_and_depth_behind`], ADR-0291), so its layer
+    /// ([`crate::Compositor::draw_model_and_depth_behind`]), so its layer
     /// holds only what is in front of them. `None` for every other item, and in a scene
     /// with none of them nothing changes.
     pub depth: Option<&'a Image>,
     /// Whether a model with [`Self::depth`] writes that depth: a `normal` item whose
-    /// model has an opaque or masked material, even when it also has a blended one
-    /// (ADR-0263). Seen through a camera, the compositor also skips the write for an
+    /// model has an opaque or masked material, even when it also has a blended one.
+    /// Seen through a camera, the compositor also skips the write for an
     /// item under half opacity or with another blend, and draws one that writes before
-    /// the other items of its depth run (ADR-0256 decision 1). Ignored when `depth` is
+    /// the other items of its depth run. Ignored when `depth` is
     /// `None`.
     pub occludes: bool,
 }
@@ -227,7 +226,7 @@ pub struct Scene<'a> {
     /// Stacking order. The first item is at the bottom. Each run of consecutive items
     /// seen through the same camera that sorts ([`Item::camera`]), in the same
     /// [`Item::depth_run`], draws far to near instead, equal depths keeping stacking
-    /// order (ADR-0094 decision 4).
+    /// order.
     pub items: &'a [Item<'a>],
 }
 

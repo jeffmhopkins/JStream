@@ -1,4 +1,4 @@
-//! A 3D scene's ground (ADR-0308): a level plane under the scene, infinitely wide, with
+//! A 3D scene's ground: a level plane under the scene, infinitely wide, with
 //! one of a few procedural surfaces, drawn through the scene's camera into a layer the
 //! scene places over its sky and under every item.
 //!
@@ -22,7 +22,7 @@ use std::sync::Weak;
 use std::sync::atomic::AtomicU64;
 use wgpu::util::DeviceExt;
 
-/// What a ground is covered with (ADR-0308 decision 2).
+/// What a ground is covered with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroundSurface {
     /// Green turf in patches of lusher and drier, with fine blades.
@@ -42,7 +42,7 @@ pub enum GroundSurface {
 }
 
 impl GroundSurface {
-    /// Whether it is glossy enough to mirror the scene's items (ADR-0312):
+    /// Whether it is glossy enough to mirror the scene's items:
     /// water, the studio floor and the grid's floor.
     #[must_use]
     pub fn mirrors(self) -> bool {
@@ -67,7 +67,7 @@ impl GroundSurface {
 /// worked out from it in `f32`, which keeps them smooth this far.
 const TIME_WRAP_S: f64 = 3600.0;
 
-/// A ground to draw (ADR-0308): where it is, what it is covered with, and the scene's
+/// A ground to draw: where it is, what it is covered with, and the scene's
 /// camera, lights and sky that it is seen through and lit by.
 #[derive(Clone, Copy, Debug)]
 pub struct GroundDraw<'a> {
@@ -97,8 +97,8 @@ pub struct GroundDraw<'a> {
     /// The scene's environment light, which lights it and which it reflects.
     pub environment: Option<Environment<'a>>,
     /// The scene's items drawn through its camera mirrored in the ground's plane, at the
-    /// target's size, as the engine draws them for `floor_reflection` (ADR-0308 decision
-    /// 8), with how strongly the ground mirrors them, 0 to 1. A surface that doesn't
+    /// target's size, as the engine draws them for `floor_reflection`,
+    /// with how strongly the ground mirrors them, 0 to 1. A surface that doesn't
     /// [`GroundSurface::mirrors`], a strength of 0 or `None` mirrors only the sky.
     pub mirror: Option<(&'a Image, f32)>,
 }
@@ -161,7 +161,7 @@ impl Kept {
 /// picture or mirror.
 pub(crate) struct GroundRuntime {
     pipeline: wgpu::RenderPipeline,
-    /// `fs_depth` into a depth layer, nearest winning (ADR-0313).
+    /// `fs_depth` into a depth layer, nearest winning.
     depth_pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -503,7 +503,7 @@ impl GroundRuntime {
 
 impl GroundRuntime {
     /// Max-blends `ground`'s `1 / w` into `target`, a depth layer of this compositor,
-    /// where it is at least half opaque (ADR-0313): the view depth the depth-aware
+    /// where it is at least half opaque: the view depth the depth-aware
     /// filters read. Only the ground's place, camera, fade and opacity count. With
     /// `clear`, `target` is emptied first, so it holds the ground's depth alone.
     pub(crate) fn draw_depth(

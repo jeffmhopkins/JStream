@@ -4,7 +4,32 @@
 //! Layer 2: no `unsafe`. The scene graph is the same layer, so the engine builds the
 //! [`Scene`] snapshot and calls in.
 //!
-//! Docs: docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#gpu-pipeline, crates/jstream-render/README.md#purpose, crates/jstream-render/README.md#design, crates/jstream-render/README.md#filters, crates/jstream-render/README.md#testing, docs/adr/0004-wgpu-with-native-interop.md, docs/adr/0107-3d-models.md, docs/adr/0264-the-shared-3d-pass-is-multisampled.md
+//! **Real-time contract.** This crate has no render thread: calling
+//! [`Compositor::render`] is the caller's tick, on `jstream-core`'s render thread. It
+//! does not wait on the control plane and does no file or network I/O, and it does not
+//! allocate per item on the steady path (GPU calls may allocate inside the driver). The
+//! one thread it starts is a [`Copier`]'s `jstream-readback`, which only copies mapped
+//! readback buffers out. What it frees comes back as [`Reclaimed`], so the caller's thread
+//! hands it to a collector. The images it drops itself are a filter's scratch layers, a
+//! video delay's held frames and a program's feedback layers, and only when a filter's
+//! size or settings change.
+//!
+//! **Working space.** Linear light, premultiplied, in `Rgba16Float` (or `Rgba8UnormSrgb`
+//! for uploads once compact textures are on). The output a caller samples or reads back
+//! is `Rgba8UnormSrgb`: straight alpha, sRGB transfer, BT.709 primaries.
+//!
+//! **Interop.** The engine builds every compositor on the platform's `GpuContext`
+//! ([`Compositor::on_context`]) so capture, composite and encode share one device and its
+//! pipelines; [`Compositor::open`] opens a device of its own for fakes, CI and headless
+//! machines. A `GpuFrame` keeps its `FrameSync`, which `render` stages before the submit
+//! that samples it. Staging is the platform's safe method; this crate never calls
+//! wgpu-hal. An [`Image`] draws only in the compositor that made it: `render` refuses an
+//! item whose image came from another one before any GPU work.
+//!
+//! **Not here.** The render thread, its snapshots and the choice of encode target are
+//! `jstream-core`'s, and so is the video filter chain runtime (the built-in filters'
+//! passes are here). Loading effect packs and shader sources is `jstream-effects`'s; this
+//! crate only draws them. No P010, BT.601 or BT.2020 conversion.
 
 #![forbid(unsafe_code)]
 

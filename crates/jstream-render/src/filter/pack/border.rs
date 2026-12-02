@@ -1,19 +1,19 @@
-//! `border`: the full set of border tools for an item (#1227), as one filter. A rounded
+//! `border`: the full set of border tools for an item, as one filter. A rounded
 //! rectangle with a radius per corner (or one for all) that can clip the picture; an
 //! inner stroke inside its edge and an outer stroke past it, after a gap, each with its
 //! own colour and width; a style (solid, double, dashed with its dash and gap, dotted);
 //! a fill (the colour, or a linear or conic gradient to a second colour); and a speed
 //! that moves the dashes and the gradient around the edge, in px/s or, following the
-//! engine's MIDI tempo, in beats a lap (#1294, ADR-0148).
+//! engine's MIDI tempo, in beats a lap.
 //!
 //! The rectangle is the frame inset by the padding the chain gives the filter
 //! ([`super::super::VideoFilter::set_pad`]): on an item whose border is the first
 //! effect that draws past the box, that is the box itself, so the outer stroke shows
-//! around it (ADR-0125). On a source or scene chain there is no padding: the rectangle
-//! is the frame and the outer stroke past it is cut (ADR-0065 §5). A shadow or glow
+//! around it. On a source or scene chain there is no padding: the rectangle
+//! is the frame and the outer stroke past it is cut. A shadow or glow
 //! after a clipping border follows its rounded shape, since they follow the alpha.
 //!
-//! With a frame image (#1294), the inner stroke is drawn from it as a 9-slice frame
+//! With a frame image, the inner stroke is drawn from it as a 9-slice frame
 //! instead of in its style and fill: the image's corners, `frame_slice` image pixels
 //! square, fill the stroke's corners, `width` px square, unstretched, and its edges
 //! stretch or tile along the sides between them. The image is a decoded asset the
@@ -268,7 +268,7 @@ fn within(v: f32, lo: f64, hi: f64, fallback: f32) -> f32 {
     }
 }
 
-/// How far the border draws past its input at `settings`, px (ADR-0136, #1376): its outer
+/// How far the border draws past its input at `settings`, px: its outer
 /// stroke after its gap, and the stroke's antialiased pixel; nothing without one.
 pub(super) fn outset(settings: &Settings) -> f32 {
     let look = read(settings);
@@ -371,7 +371,7 @@ impl Border {
         let pad = self.pad as f32;
         let half = [width as f32 * 0.5 - pad, height as f32 * 0.5 - pad];
         let perimeter = perimeter(half, l.radii);
-        // In beats, a lap of the edge every `lap_beats` beats of the song (ADR-0148).
+        // In beats, a lap of the edge every `lap_beats` beats of the song.
         let travelled = match l.lap_beats {
             Some(lap) if lap != 0.0 => clock.beat / lap * perimeter,
             Some(_) => 0.0,
@@ -379,8 +379,7 @@ impl Border {
         };
         // Dashes repeat every period, so only the distance within one matters; the
         // gradient goes once round the edge per perimeter travelled. Dots repeat every
-        // stroke's own width and gap, so each stroke gets its own distance (#1296
-        // review B1).
+        // stroke's own width and gap, so each stroke gets its own distance.
         let wrap = |w: f32| {
             let period = match l.style {
                 3 => f64::from(w + l.gap),
@@ -515,7 +514,7 @@ mod tests {
 
     /// Dots repeat every stroke's own width and gap, so each stroke's distance wraps
     /// by its own period: wrapping the inner stroke's by the outer's would jump its dots
-    /// half a period at each wrap (#1296 review B1).
+    /// half a period at each wrap.
     #[test]
     fn each_strokes_dots_wrap_by_their_own_period() {
         let b = Border::new(&settings(
@@ -565,7 +564,7 @@ mod tests {
     }
 
     /// In beats the pattern goes once round the edge every `lap_beats` beats of the song,
-    /// whatever the time, and a lap of 0 holds still (#1294, ADR-0148).
+    /// whatever the time, and a lap of 0 holds still.
     #[test]
     fn in_beats_the_pattern_laps_the_edge_on_the_beat() {
         let look = |lap: f64| {
@@ -681,7 +680,7 @@ mod tests {
         near(&s, 6, 0, R, 1);
     }
 
-    /// An outer stroke after a gap: on a padded input (an item's effects, ADR-0125) it
+    /// An outer stroke after a gap: on a padded input (an item's effects) it
     /// rings the box, and the box keeps its picture and inner stroke.
     #[test]
     fn padded_the_outer_stroke_rings_the_box() {
@@ -761,9 +760,9 @@ mod tests {
         crate::filter::testing::image(opened, 6, &[row; 6].concat())
     }
 
-    /// A 9-slice frame (#1294): the image's 2 px corners fill the stroke's 2 px corners
+    /// A 9-slice frame: the image's 2 px corners fill the stroke's 2 px corners
     /// unstretched, and its middle stretches along the side, or tiles at the corners'
-    /// scale; no slice samples its neighbour's texels (#1377); inside the band the
+    /// scale; no slice samples its neighbour's texels; inside the band the
     /// picture shows.
     #[test]
     fn a_frame_image_draws_the_stroke_as_nine_slices() {
@@ -775,7 +774,7 @@ mod tests {
         let asset = json!({"type": "asset", "root": "app", "path": "frame.png"});
         for (edges, expected) in [
             // Stretched, the 2 middle image px span the 18 px between the corners; the
-            // px next to a corner (2 and 19) take none of the corner's red (#1377).
+            // px next to a corner (2 and 19) take none of the corner's red.
             (
                 "stretch",
                 [

@@ -1,8 +1,8 @@
-// A model's surface (ADR-0170 decision 4), drawn with its layer by `fs_with_surface`,
+// A model's surface, drawn with its layer by `fs_with_surface`,
 // merged into its scene's surface buffer where it is nearer than what the buffer holds:
 // one full-screen triangle, its depth `surface_depth` of the texel's 1 / w, as
 // `fs_surface` writes it. The model's layers are the buffer's size, or smaller for a
-// model drawn with fewer pixels than its canvas (ADR-0197): each of the buffer's texels
+// model drawn with fewer pixels than its canvas: each of the buffer's texels
 // then takes the layers' texel it falls in, unfiltered, so no normal or depth is a blend
 // of two surfaces.
 
@@ -50,7 +50,7 @@ fn fs(in: VsOut) -> Merged {
 }
 
 // The buffer's own depth, from what a shared scene pass wrote into it as it shaded its
-// models (ADR-0263): each texel's 1 / w, squeezed as `fs` squeezes it, so a model merged
+// models: each texel's 1 / w, squeezed as `fs` squeezes it, so a model merged
 // or drawn into the buffer afterwards is kept only where it is nearer. The pass binds the
 // buffer itself and has no colour target.
 @fragment

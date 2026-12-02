@@ -106,7 +106,7 @@ impl Pack {
         })
     }
 
-    /// The shader sources (ADR-0093), in manifest order.
+    /// The shader sources, in manifest order.
     pub fn sources(&self) -> &[ShaderSource] {
         &self.sources
     }
@@ -163,7 +163,7 @@ impl Effect {
         &self.descriptor.kind_id
     }
 
-    /// The kind's descriptor (ADR-0025): a `video_filter`, every parameter live.
+    /// The kind's descriptor: a `video_filter`, every parameter live.
     pub fn descriptor(&self) -> &KindDescriptor {
         &self.descriptor
     }
@@ -190,8 +190,8 @@ impl Effect {
         &self.shader_path
     }
 
-    /// Migrates settings stored by version `from` of this kind (ADR-0025 › Versioning a
-    /// kind): each declared rename moves its old ID's value to the new ID, unless the new
+    /// Migrates settings stored by version `from` of this kind:
+    /// each declared rename moves its old ID's value to the new ID, unless the new
     /// ID already has one. Parameters added since take their defaults when the engine
     /// fills the map. `None` when `from` is newer than this version: the engine keeps
     /// those settings verbatim and reports them.
@@ -237,8 +237,8 @@ impl Effect {
 }
 
 /// The pack ID the `effect.toml` in `dir` names, read and checked as a load reads it,
-/// without validating any shader: for telling which folder holds which pack
-/// (ADR-0097 decision 2), whether or not the pack loads.
+/// without validating any shader: for telling which folder holds which pack,
+/// whether or not the pack loads.
 ///
 /// # Errors
 /// When the manifest is missing, too large or doesn't parse.

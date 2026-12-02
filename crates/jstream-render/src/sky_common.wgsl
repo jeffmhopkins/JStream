@@ -1,4 +1,4 @@
-// What the sky backdrop's two shaders share (ADR-0167, ADR-0174): `sky.wgsl`, which draws
+// What the sky backdrop's two shaders share: `sky.wgsl`, which draws
 // a frame's sky, and `sky_deep.wgsl`, which bakes its nebulae and galaxy band. Each
 // defines `seed()`, the sky's seed, from its own uniform.
 

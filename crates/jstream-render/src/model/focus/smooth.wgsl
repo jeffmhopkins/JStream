@@ -1,4 +1,4 @@
-// Pass 5: smooths the gather's grain, at the gather's half size (ADR-0193). The input is
+// Pass 5: smooths the gather's grain, at the gather's half size. The input is
 // the gathered layer, `aux` the packed `1 / w` and reach at full size. A texel whose
 // pixel's own circle of confusion is under 1.5 px is copied, so what spreads over a
 // sharp part keeps its shape. A softer one becomes a mean of the 5 x 5 texels around it,

@@ -4,7 +4,7 @@
 //
 // A premultiplied linear input is read in pairs: one bilinear sample between texels
 // `i` and `i + 1`, placed by their weights, gives their weighted sum, so a pass costs
-// about half the reads. A software rasterizer pays for every read (#1449). It holds
+// about half the reads. A software rasterizer pays for every read. It holds
 // wherever the clamped sampler reads what load_edge does: always for a clamped edge,
 // and for a transparent one where the whole span lies inside the input. An input of
 // any other alpha mode, whose texels are converted before they are weighted, is read

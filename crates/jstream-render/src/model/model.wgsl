@@ -1,4 +1,4 @@
-// A 3D model's triangles (ADR-0107 decisions 3, 4 and 6), drawn into a layer with their
+// A 3D model's triangles, drawn into a layer with their
 // own depth test, shaded with glTF's metallic-roughness model in linear light.
 //
 // `frame.clip` takes a model point to clip space with reversed depth (larger nearer);
@@ -11,18 +11,18 @@
 // and reflections. Back faces are discarded unless the material is double-sided, where
 // they are lit from their own side; `frame.mirrored` swaps which face is the front.
 //
-// With scene lights (ADR-0143 decision 3) the rig is replaced by the scene's point, spot
+// With scene lights the rig is replaced by the scene's point, spot
 // and directional lights, placed in the same viewing frame on the CPU, and the
 // environment is scaled by the scene's ambient light. A scene's environment light
-// (ADR-0151 decision 9) replaces the studio gradient with its sky, in the scene's space:
+// replaces the studio gradient with its sky, in the scene's space:
 // a gradient from its ground through its horizon to its sky straight up, or its
 // picture as an equirectangular panorama, oriented by its turn, tilt and roll. A model's
-// own `reflection` (ADR-0107 decision 5) is such a panorama too, with or without scene
+// own `reflection` is such a panorama too, with or without scene
 // lights, in place of either. A rough
 // reflection, and the diffuse light, read the panorama over a ring of taps around the
 // direction, wider the rougher. With no ambient light the sky lights a model on its own.
 //
-// Inside a reflection probe's box (ADR-0170 decision 3) a scene-lit surface reflects the
+// Inside a reflection probe's box a scene-lit surface reflects the
 // probe's capture of the scene around it in place of the environment: its reflected
 // direction is corrected to where it meets the box, so nearby walls line up, and the
 // capture's panorama is read with the same blur as the sky. Where the capture saw
@@ -43,7 +43,7 @@ struct Light {
     cone: vec4<f32>,
 }
 
-// The item this model is drawn for (ADR-0263): x is its opacity. 1 draws the
+// The item this model is drawn for: x is its opacity. 1 draws the
 // material as authored. A shared scene pass multiplies it here, because the
 // model is not composited as its own layer afterwards. y is 1 for a model in a shared
 // pass that writes a surface buffer without reflecting its scene: where it is nearest,
@@ -66,19 +66,19 @@ struct Frame {
     lights: array<Light, MAX_LIGHTS>,
     shadows: array<Shadow, MAX_SHADOWS>,
     environment: Environment,
-    // A floor the model is cut at (ADR-0151 decision 4): a fragment whose dot(xyz, seen)
+    // A floor the model is cut at: a fragment whose dot(xyz, seen)
     // + w is at or above 0 is at or below it, and isn't drawn. (0, 0, 0, -1) cuts nothing.
     cut: vec4<f32>,
     probe: Probe,
     item: ItemFade,
     // The model's clip transform without the temporal pass's jitter, now and on the
-    // frame before (ADR-0266): where a vertex is on screen and where it was. Both are the
+    // frame before: where a vertex is on screen and where it was. Both are the
     // unjittered `clip` when nothing moves or no temporal pass reads the motion.
     motion_now: mat4x4<f32>,
     motion_prev: mat4x4<f32>,
 }
 
-// The reflection probe a surface reads (ADR-0170 decision 3), in the viewing frame.
+// The reflection probe a surface reads, in the viewing frame.
 struct Probe {
     // xyz: the box's centre; w: 1 when there is one.
     centre: vec4<f32>,
@@ -95,7 +95,7 @@ fn below_floor(seen: vec3<f32>) -> bool {
     return dot(frame.cut.xyz, seen) + frame.cut.w >= 0.0;
 }
 
-// The scene's sky (ADR-0151 decision 9).
+// The scene's sky.
 struct Environment {
     // rgb: straight up, linear light times intensity; w: 1 when there is one.
     sky: vec4<f32>,
@@ -111,7 +111,7 @@ struct Environment {
     forward: vec4<f32>,
 }
 
-// One light's shadow map (ADR-0151 decision 3), in the viewing frame.
+// One light's shadow map, in the viewing frame.
 struct Shadow {
     // xyz: the light's position; w: the light slot it shadows, -1 for none.
     at: vec4<f32>,
@@ -131,13 +131,13 @@ struct Material {
     surface: vec4<f32>,
     // alpha mode (0 opaque, 1 mask, 2 blend), cutoff, double-sided, unlit.
     flags: vec4<f32>,
-    // x: 1 for a lit card (ADR-0151 decision 10), whose base and emissive textures are
+    // x: 1 for a lit card, whose base and emissive textures are
     // its picture in premultiplied linear light, so it emits its own colour. y: 1 when
-    // the base texture is another source's picture (ADR-0107 decision 5), a mip chain in
-    // premultiplied linear light. z: 1 when the normal map is another source's picture
-    // (ADR-0309), read back to the values a normal map's file holds.
+    // the base texture is another source's picture, a mip chain in
+    // premultiplied linear light. z: 1 when the normal map is another source's picture,
+    // read back to the values a normal map's file holds.
     card: vec4<f32>,
-    // A live texture's region (ADR-0250): the texture coordinates `uv * xy + zw` read
+    // A live texture's region: the texture coordinates `uv * xy + zw` read
     // the picture, so the part of the coordinates the region gives spans all of it.
     // (1, 1, 0, 0) for every other texture.
     region: vec4<f32>,
@@ -156,7 +156,7 @@ fn tex_uv(slot: u32, uv: vec4<f32>) -> vec2<f32> {
     return vec2<f32>(dot(r0.xy, c) + r0.z, dot(r1.xy, c) + r1.z);
 }
 
-// A live normal map's texel (ADR-0309): a picture in premultiplied linear light, its
+// A live normal map's texel: a picture in premultiplied linear light, its
 // colour unpremultiplied and encoded to sRGB again, as an image of a normal map holds
 // it. A clear texel is the flat normal.
 fn live_normal(texel: vec4<f32>) -> vec3<f32> {
@@ -170,7 +170,7 @@ fn live_normal(texel: vec4<f32>) -> vec3<f32> {
 }
 
 // The texture coordinates the base colour texture is read at: a live texture's, the
-// first set within its region (ADR-0250), the file's own as its slot says.
+// first set within its region, the file's own as its slot says.
 fn base_uv(uv: vec4<f32>) -> vec2<f32> {
     let at = select(tex_uv(0u, uv), uv.xy, material.card.y > 0.5);
     return at * material.region.xy + material.region.zw;
@@ -199,10 +199,10 @@ fn base_uv(uv: vec4<f32>) -> vec2<f32> {
 @group(1) @binding(8) var normal_sampler: sampler;
 @group(1) @binding(9) var occlusion_sampler: sampler;
 @group(1) @binding(10) var emissive_sampler: sampler;
-// A rigged model's palette (ADR-0151 decision 7): a vertex stands at the weighted sum of
+// A rigged model's palette: a vertex stands at the weighted sum of
 // its joints' matrices times its position. A model without a rig weighs none of it.
 @group(2) @binding(0) var<storage, read> pose: array<mat4x4<f32>>;
-// A primitive's morph targets that a clip's weights blend in (ADR-0278): a header of its
+// A primitive's morph targets that a clip's weights blend in: a header of its
 // target count, its vertex count and where its weights start in `pose` (in floats, after
 // the slots' matrices), then each target's position, normal and tangent deltas, vertex
 // by vertex. A count of 0 blends nothing.
@@ -237,7 +237,7 @@ struct VsOut {
     @location(3) uv: vec4<f32>,
     @location(4) color: vec4<f32>,
     // The vertex through `motion_now` and `motion_prev`, for the motion `fs_velocity`
-    // writes (ADR-0266).
+    // writes.
     @location(5) now: vec4<f32>,
     @location(6) prev: vec4<f32>,
 }
@@ -304,7 +304,7 @@ fn vs(
 }
 
 // `vs` for a primitive that only its depth is drawn of and that neither a rig nor morph
-// targets move, with an opaque material (#1986): it reads its position alone, from the
+// targets move, with an opaque material: it reads its position alone, from the
 // first of the primitive's two vertex streams. Everything it places is placed as `vs`
 // places it, so the shading pass's equal test keeps what its prepass left; what no depth
 // pipeline reads it leaves at zero.
@@ -350,7 +350,7 @@ fn environment(dir: vec3<f32>) -> vec3<f32> {
 }
 
 // `dir`, in the viewing frame, as a direction in the sky's own frame: the environment's
-// axes are the camera's with the sky's turn, tilt and roll undone (ADR-0182). x right,
+// axes are the camera's with the sky's turn, tilt and roll undone. x right,
 // y down, z toward where the camera looks from at rest.
 fn sky_dir(dir: vec3<f32>) -> vec3<f32> {
     let e = frame.environment;
@@ -358,7 +358,7 @@ fn sky_dir(dir: vec3<f32>) -> vec3<f32> {
 }
 
 // The mip level a ring blur over `spread` (as `sky` takes it) reads of a panorama
-// `width` texels around with `levels` levels (ADR-0170 decision 3): the one whose texels
+// `width` texels around with `levels` levels: the one whose texels
 // are about as wide as the ring's 8 taps are apart, `atan(spread)` out, so the taps
 // together cover the ring rather than land as 9 sharp points. 0 for a single sample.
 fn blur_level(spread: f32, width: f32, levels: u32) -> f32 {
@@ -498,7 +498,7 @@ fn probe_dir(local: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     return normalize(local + d * t);
 }
 
-// What a surface at `seen` reflects along `dir` of its probe (ADR-0170 decision 5).
+// What a surface at `seen` reflects along `dir` of its probe.
 struct Probed {
     // The capture's light along the ray, premultiplied by its alpha.
     found: vec4<f32>,
@@ -595,7 +595,7 @@ fn light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, strength: f32, diffuse: vec3<
     return (kd + spec) * strength * n_dot_l;
 }
 
-// One scene light's reflected radiance at `seen` (ADR-0143 decision 3): a point or spot
+// One scene light's reflected radiance at `seen`: a point or spot
 // light fades as (1 - (d / range)^2)^2 to nothing at its range, a spot light also over
 // the outer part of its cone, and a directional light arrives along its aim unfaded.
 fn scene_light(source: Light, seen: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: vec3<f32>, f0: vec3<f32>, roughness: f32) -> vec3<f32> {
@@ -743,8 +743,8 @@ fn map_disc(s: u32, point: vec4<f32>, spin: f32) -> f32 {
     return lit / 12.0;
 }
 
-// How much of light slot `light` reaches `seen`, with the surface normal `n`
-// (ADR-0151 decision 3, ADR-0294, ADR-0295): 1 for a light that casts no shadow. A
+// How much of light slot `light` reaches `seen`, with the surface normal `n`:
+// 1 for a light that casts no shadow. A
 // light may have two maps, the first sharper over the part of the scene near the
 // camera: the first whose map holds the fragment's whole disc answers, and otherwise
 // the light's last map does, where outside it is lit.
@@ -781,8 +781,8 @@ fn env_brdf(f0: vec3<f32>, roughness: f32, n_dot_v: f32) -> vec3<f32> {
     return f0 * ab.x + ab.y;
 }
 
-// What `fs` draws at a fragment, and what a screen-space reflection (ADR-0170 decision
-// 4) reads of it: the shading normal in the viewing frame, the roughness, the split-sum
+// What `fs` draws at a fragment, and what a screen-space reflection
+// reads of it: the shading normal in the viewing frame, the roughness, the split-sum
 // BRDF the environment's reflection was weighed by, and that reflection as it was added,
 // both times the occlusion. `reflects` is 1 where a scene-lit surface reflected its
 // environment, which a reflection found on screen may replace.
@@ -858,7 +858,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
             // false with either one alone and true with both, so its sign covers them.
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
             // Only red and green are read, and z made from them: a BC5 normal map holds
-            // no blue (ADR-0269), and an RGBA8 one's blue is the same z.
+            // no blue, and an RGBA8 one's blue is the same z.
             var held = textureSampleBias(normal_tex, normal_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS);
             if material.card.z > 0.5 {
                 held = vec4<f32>(live_normal(held), 1.0);
@@ -909,7 +909,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
         // The gradient is smooth, so a rough reflection samples it nearer the normal.
         let blurred = normalize(mix(r, n, roughness * roughness));
         if frame.environment.sky.w > 0.5 {
-            // The scene's sky, or the picture the model reflects (ADR-0107 decision 5),
+            // The scene's sky, or the picture the model reflects,
             // scaled by the scene's ambient light when it has one.
             if frame.environment.right.w < 0.5 {
                 ambient = vec3<f32>(1.0);
@@ -963,7 +963,7 @@ fn fs_prepass(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, prepass_test(in));
 }
 
-// How a pipeline draws a cutout (glTF `MASK`) material's edge (ADR-0303 decision 2):
+// How a pipeline draws a cutout (glTF `MASK`) material's edge:
 // 0 cuts it at the cutoff, as a blended or depth pipeline does; 1 turns the edge's alpha
 // into the samples it covers (alpha to coverage, in a multisampled pass); 2 keeps a pixel
 // where the edge's alpha is above a fixed noise (one sample). 1 and 2 soften the cut over
@@ -1015,8 +1015,8 @@ fn prepass_test(in: VsOut) -> f32 {
     return 1.0;
 }
 
-// The opaque primitives' depth prepass of a shared pass a temporal pass reads
-// (ADR-0266): what `fs_prepass` keeps, writing where the fragment was on the frame before
+// The opaque primitives' depth prepass of a shared pass a temporal pass reads:
+// what `fs_prepass` keeps, writing where the fragment was on the frame before
 // as it goes, the screen motion from then to now in texture coordinates (x right, y
 // down). The nearest fragment's motion is the one left, as its depth is.
 @fragment
@@ -1027,22 +1027,21 @@ fn fs_velocity(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>((now - prev) * vec2<f32>(0.5, -0.5), 0.0, 0.0);
 }
 
-// The model's view depth (ADR-0143 decision 4): red holds 1 / w, the viewer's distance
+// The model's view depth: red holds 1 / w, the viewer's distance
 // over the fragment's along the viewing axis, where the material's alpha is at least one
 // half. The pipeline keeps the larger value, so the nearest thing wins. Only a model seen
-// with perspective (a camera) is drawn here. A model's own layer keeps this limit
-// (ADR-0263 decision 1): its depth is what cards behind faint glass are tested against.
+// with perspective (a camera) is drawn here. A model's own layer keeps this limit:
+// its depth is what cards behind faint glass are tested against.
 // `item.opacity.z` says otherwise (`DepthAlpha`): 1, a shadow map's, keeps a fragment
 // where its alpha times the caster's opacity (`item.opacity.x`) is above the texel's
-// noise (ADR-0303 decision 4, ADR-0315 decision 1); 2, a floor mirror's, keeps every
-// fragment that shows (ADR-0315 decision 2).
+// noise; 2, a floor mirror's, keeps every
+// fragment that shows.
 @fragment
 fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     if below_floor(in.seen) {
         discard;
     }
-    // An opaque material's alpha is 1 whatever its texture holds, so it samples none
-    // (#1983).
+    // An opaque material's alpha is 1 whatever its texture holds, so it samples none.
     let mode = material.flags.x;
     var alpha = 1.0;
     if mode > 0.5 {
@@ -1068,18 +1067,18 @@ fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(1.0 / w, 0.0, 0.0, 1.0);
 }
 
-// The least alpha a floor mirror's view depth keeps (ADR-0315 decision 2): one step of an
+// The least alpha a floor mirror's view depth keeps: one step of an
 // 8-bit picture, so a texel too faint to show leaves the depth to what is behind it.
 const SEEN_ALPHA: f32 = 1.0 / 255.0;
 
-// What a screen-space reflection reads of the nearest opaque surface (ADR-0170 decision
-// 4), where `fs_depth` would write its view depth: the shading normal in the viewing
+// What a screen-space reflection reads of the nearest opaque surface,
+// where `fs_depth` would write its view depth: the shading normal in the viewing
 // frame folded into two values (`oct_encode`), 1 / w and whether a reflection found on
 // screen may replace the environment's; the BRDF and the roughness; the environment's
-// reflection as `fs` added it (ADR-0311). All zero where nothing that may be replaced
+// reflection as `fs` added it. All zero where nothing that may be replaced
 // is: past the camera, or under half opaque.
-// A unit normal folded onto the octahedron and flattened into two values in -1..1
-// (ADR-0311), as the surface buffer's first layer holds it.
+// A unit normal folded onto the octahedron and flattened into two values in -1..1,
+// as the surface buffer's first layer holds it.
 fn oct_encode(n: vec3<f32>) -> vec2<f32> {
     let m = n / (abs(n.x) + abs(n.y) + abs(n.z));
     if m.z >= 0.0 {
@@ -1116,7 +1115,7 @@ fn surface_depth(inv: f32) -> f32 {
     return inv / (1.0 + inv);
 }
 
-// The model's layer and its surface at once (ADR-0170 decision 4), so a scene whose
+// The model's layer and its surface at once, so a scene whose
 // screen-space reflections read the surface doesn't shade its models twice.
 struct LayerAndSurface {
     @location(0) color: vec4<f32>,

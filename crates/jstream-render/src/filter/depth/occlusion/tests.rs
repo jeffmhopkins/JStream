@@ -1,4 +1,4 @@
-//! `ambient_occlusion` (ADR-0151 decision 5): its settings, and its shading against depth
+//! `ambient_occlusion`: its settings, and its shading against depth
 //! images of known shapes: a flat wall, a step and nothing drawn.
 
 use std::sync::Arc;
@@ -127,7 +127,7 @@ fn luma(shot: &Snapshot, x: u32, y: u32) -> u8 {
     shot.pixel(x, y).expect("inside")[1]
 }
 
-/// ADR-0151 decision 5: with no view depth it changes nothing.
+/// With no view depth it changes nothing.
 #[test]
 fn without_a_depth_it_passes_through() {
     let Some(mut opened) = open() else {
@@ -140,7 +140,7 @@ fn without_a_depth_it_passes_through() {
     near(&shot, 7, 7, [40, 90, 200, 255], 1);
 }
 
-/// ADR-0151 decision 5: a flat wall facing the camera has no creases, so nothing on it
+/// A flat wall facing the camera has no creases, so nothing on it
 /// is shaded.
 #[test]
 fn a_flat_wall_is_not_shaded() {
@@ -156,7 +156,7 @@ fn a_flat_wall_is_not_shaded() {
     }
 }
 
-/// ADR-0151 decision 5: at a step, the farther side next to it is shaded by the nearer
+/// At a step, the farther side next to it is shaded by the nearer
 /// side, and neither far from the step nor on the nearer side is; where nothing was
 /// drawn is unchanged; the colour tints the shade.
 #[test]

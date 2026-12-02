@@ -1,4 +1,4 @@
-//! What every filter kind shares: descriptor builders (ADR-0025), a reader that turns
+//! What every filter kind shares: descriptor builders, a reader that turns
 //! complete settings into shader values, and a uniform-buffer writer that follows WGSL's
 //! uniform layout.
 

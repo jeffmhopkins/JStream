@@ -7,7 +7,7 @@
 //! `2 * MAX_TAPS + 1` taps each, read back bilinear at full size. So every radius up
 //! to [`MAX_RADIUS`] costs at most 64 loads per downsampled texel and 17 per blur pass
 //! (9 where the pass can read them in pairs, `gauss.wgsl`), and three scratch layers. The tap bound is low because a software rasterizer pays
-//! for every load (#1070): above 8 px, a blur at half scale or less costs a fraction of
+//! for every load: above 8 px, a blur at half scale or less costs a fraction of
 //! one at full scale, and its gaussian is still several texels wide, so the bilinear
 //! read back stays smooth.
 
@@ -234,7 +234,7 @@ pub(super) fn blur(
 
 /// Blurs the whole of `input` by `radius` px straight into `output`, of the same size,
 /// when the blur runs at full scale: then the vertical pass is the result, and drawing
-/// it into a scratch layer to copy it out would cost a full-size pass more (#1070).
+/// it into a scratch layer to copy it out would cost a full-size pass more.
 /// Returns `false`, having drawn nothing, when the blur works at a coarser scale or is
 /// no blur, so the caller reads [`blur`]'s result back instead.
 pub(super) fn blur_whole_into(
@@ -381,7 +381,7 @@ mod tests {
 
     /// The paired bilinear reads of a premultiplied linear input (an upload) give what
     /// the per-texel reads of any other input give: the same picture imported, so read
-    /// a texel at a time, blurs to the same pixels, a clamped edge included (#1449).
+    /// a texel at a time, blurs to the same pixels, a clamped edge included.
     #[test]
     fn paired_reads_blur_as_per_texel_reads_do() {
         let Some(mut opened) = crate::tests::open() else {

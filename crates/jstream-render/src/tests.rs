@@ -285,7 +285,7 @@ fn an_image_is_placed_at_its_extent() {
         return;
     };
     // 8x4 texels, each row red for its first quarter and green for the rest, standing
-    // for a 4x2 image (ADR-0073): it places as 4x2, and its crop counts in those pixels.
+    // for a 4x2 image: it places as 4x2, and its crop counts in those pixels.
     let mut pixels = Vec::new();
     for _row in 0..4 {
         for x in 0..8 {
@@ -560,7 +560,7 @@ fn a_rendered_image_is_refused_by_another_compositor() {
 }
 
 /// An opaque import reads every texel's alpha as 1, so half-transparent red over black
-/// is full red, as a capture should draw (#451), still faded by the item's opacity. A
+/// is full red, as a capture should draw, still faded by the item's opacity. A
 /// filter over it sees an opaque input too.
 #[test]
 fn an_opaque_import_ignores_the_textures_alpha() {
@@ -812,7 +812,7 @@ fn a_gpu_frame_is_staged_once_and_a_hidden_one_is_not() {
 }
 
 /// A readback too large for a buffer fails before any hold is staged, so the scene's
-/// frame is neither armed on a later submit nor kept by the compositor (#391).
+/// frame is neither armed on a later submit nor kept by the compositor.
 #[test]
 fn a_refused_readback_stages_and_keeps_no_hold() {
     let Some(mut opened) = open() else {
@@ -875,7 +875,7 @@ impl FrameSync for LockSync {
 
 /// On a platform context, render holds the context's submit lock while it stages a
 /// frame and lets it go after the submit, so a platform thread that submits on the same
-/// queue under that lock can't take the staged wait and signal (#667).
+/// queue under that lock can't take the staged wait and signal.
 #[test]
 fn a_frame_is_staged_under_the_contexts_submit_lock() {
     let Some(opened) = open() else {
@@ -1141,7 +1141,7 @@ fn render_into_refuses_a_bad_target() {
 
 /// A view depth (a light's shadow map, 2048 texels square in a scene) makes no backdrop
 /// and no scene depth at its size, since its pass reads neither: the backdrop only
-/// grows, so one made at a shadow map's size stayed after shadows went off (#1896).
+/// grows, so one made at a shadow map's size stayed after shadows went off.
 #[test]
 fn a_view_depth_leaves_the_scene_targets_at_the_canvas_size() {
     let Some(mut opened) = open() else {
@@ -1355,8 +1355,8 @@ fn halves() -> Vec<u8> {
         .collect()
 }
 
-/// An upload only items draw is held at the size they drew it at the frame before
-/// (#1139): whole at first, a quarter each way once drawn at an eighth, the same size
+/// An upload only items draw is held at the size they drew it at the frame before:
+/// whole at first, a quarter each way once drawn at an eighth, the same size
 /// while it stays about that small, whole again once drawn large or in 3D. It is placed
 /// at its frame's size throughout, and looks as the whole frame does. A new entry starts
 /// at the size its placement was planned to need.
@@ -1426,7 +1426,7 @@ fn the_cache_holds_an_upload_at_the_size_it_is_drawn() {
 }
 
 /// A layer for a picture only items place is held at the size they drew it at the
-/// frame before (ADR-0249), as an upload is: whole at first, a quarter each way once
+/// frame before, as an upload is: whole at first, a quarter each way once
 /// drawn at an eighth, smaller too once drawn small in 3D (unlike an upload), whole
 /// again once drawn large. It is placed at its picture's size throughout, and looks as
 /// the whole picture does. A new entry starts at what its placement was planned to
@@ -1537,7 +1537,7 @@ fn grey_nv12(luma: u8) -> jstream_media::VideoFrame {
 }
 
 /// A capture's CPU frame only items draw is held at the size they drew it at the frame
-/// before, as an upload of packed pixels is (#1139): whole at first, a quarter each way
+/// before, as an upload of packed pixels is: whole at first, a quarter each way
 /// once drawn at an eighth, and a new frame is converted straight into that small
 /// texture, so a webcam shown small never fills a texture of its frame's size. It is
 /// placed at its frame's size throughout and shows the frame's colour. A new entry
@@ -1718,7 +1718,7 @@ fn the_cache_frees_after_the_frame_fence() {
     assert_eq!(cache.pending(), 1);
     assert!(cache.reclaim().is_none(), "frame {frame} has not ended");
     // `end_frame` polls without blocking, so a GPU that has already finished this
-    // frame's (empty) work hands the replaced texture back here: count it too (#502).
+    // frame's (empty) work hands the replaced texture back here: count it too.
     let first = cache.end_frame(compositor).map_or(0, |freed| freed.len());
 
     // The next frame uses only "kept": "swapped" retires after this frame's fence.
@@ -1966,7 +1966,7 @@ fn grid(snapshot: &Snapshot, step: u32) -> String {
     out
 }
 
-/// Golden test of ADR-0022 geometry on a 64×36 canvas, sampled every 4 pixels:
+/// Golden test of item geometry on a 64×36 canvas, sampled every 4 pixels:
 /// - fit: an 8×4 red|green image letterboxed into a 16×16 box centred at (12, 12);
 /// - fill: a 32×8 red|green|blue|white image in a 16×16 box centred at (36, 12), clipped
 ///   to the box, so only the middle green|blue half shows;
@@ -2088,7 +2088,7 @@ fn a_rotated_geometry_turns_about_its_centre() {
 }
 
 /// Sources an edit may place, thin ones included (a 1-texel-wide colour source is valid),
-/// for the "accepted means drawable" tests (#629 round 2 B4).
+/// for the "accepted means drawable" tests.
 pub(crate) const SOURCES: [(u32, u32); 5] =
     [(64, 36), (8192, 1), (1, 8192), (16384, 1), (1, 16384)];
 
@@ -2167,7 +2167,7 @@ pub(crate) fn extreme_geometries(count: usize) -> Vec<jstream_protocol::ItemGeom
     out
 }
 
-/// A lost device (#349) is reported by `lost`, and drawing on it fails instead of
+/// A lost device is reported by `lost`, and drawing on it fails instead of
 /// panicking, so the caller can open a new compositor. `destroy` stands in for a driver
 /// reset: wgpu reports both through the same device-lost callback. It is called on the
 /// device itself, not through `Compositor::destroy_device`, so that the callback is what
@@ -2416,7 +2416,7 @@ fn a_flipped_geometry_matches_its_legacy_negative_scale() {
 }
 
 /// Two compositors on one context, as the program stage and the preview share it: one
-/// keeps its own errors (#1268). An error its call raises comes back to that call and
+/// keeps its own errors. An error its call raises comes back to that call and
 /// never fails the other's next frame, and an error raised outside it (here, on the
 /// device directly) is left for the other's `render`, not taken by its own.
 #[test]
@@ -2569,7 +2569,7 @@ fn the_cache_counts_the_bytes_its_textures_take() {
 }
 
 /// A backdrop grown for a large canvas shrinks back once no draw has needed its size for
-/// `IDLE_TICKS` ticks, and is let go once no draw reads one at all (#1888). Before, it
+/// `IDLE_TICKS` ticks, and is let go once no draw reads one at all. Before, it
 /// only grew, so one large draw that read it held its texels for good.
 #[test]
 fn a_backdrop_grown_for_a_large_draw_shrinks_once_idle() {
@@ -2607,8 +2607,8 @@ fn a_backdrop_grown_for_a_large_draw_shrinks_once_idle() {
     assert_eq!(compositor.backdrop_size(), None);
 }
 
-/// The device takes the engine's allocator hint (`jstream_platform::memory_hints`,
-/// ADR-0272, ADR-0277): textures share blocks of at most 16 MiB, and one larger than
+/// The device takes the engine's allocator hint (`jstream_platform::memory_hints`):
+/// textures share blocks of at most 16 MiB, and one larger than
 /// that gets memory of its own, given back when it is dropped, so it never leaves a
 /// block behind that smaller live textures pin. wgpu's `MemoryUsage` shares blocks of
 /// up to 64 MiB, and its default of 256 MiB.

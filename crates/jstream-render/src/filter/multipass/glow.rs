@@ -3,11 +3,11 @@
 //! straight edge blurred by `radius` (sigma `radius / 3`) at that distance, times
 //! `strength` and the nearest shape pixel's alpha, clamped to 1, drawn under the input.
 //! So a corner lights as far and as brightly as an edge, and rounds off, where a blur
-//! of the shape gives a corner about half the light of an edge (#1563). It lights the
+//! of the shape gives a corner about half the light of an edge. It lights the
 //! transparent area around an alpha shape (a logo, text, a keyed camera), so on an
 //! opaque picture it shows only past the picture's edge: on an item, in the room its
 //! `max_outset_px` gives the effects layer; on a source or scene chain, whose output is
-//! the input's frame (ADR-0065 §5), not at all. The shape is its pixels at least half
+//! the input's frame, not at all. The shape is its pixels at least half
 //! opaque. `bloom` is the light that bright parts of any picture give off.
 
 use jstream_protocol::{KindDescriptor, ParamDescriptor, Settings};
@@ -157,7 +157,7 @@ mod tests {
         // An 8x8 blue square at (6..14, 6..14) in a transparent 20x20 frame.
         let input = square(&opened, 20, 6, 8, [0, 0, 255, 255]);
         let mut glow = filter("glow", json!({"color": "#ffff00", "radius": 6.0}));
-        // ADR-0065 §5: the frame keeps its size.
+        // The frame keeps its size.
         assert_eq!(glow.output_size(20, 20), (20, 20));
         let out = run(&mut opened, &mut glow, &input, 0.0);
         assert_eq!((out.width(), out.height()), (20, 20));
@@ -194,7 +194,7 @@ mod tests {
         (strength * 0.5 * poly * (-x * x).exp()).min(1.0)
     }
 
-    /// #1563, golden: every pixel around a square takes the light of its distance from
+    /// Golden: every pixel around a square takes the light of its distance from
     /// the square's edge, so a corner lights as far and as brightly as an edge, and
     /// rounds off. A pixel 3 px across and 4 px up from the corner pixel is 5 px from
     /// it, as one 5 px off the middle of an edge, and takes the same light; a blur of
@@ -244,7 +244,7 @@ mod tests {
         }
     }
 
-    /// #1563, the numbers: at Strength 1.5 a pixel just off the edge and one just off
+    /// The numbers: at Strength 1.5 a pixel just off the edge and one just off
     /// the corner, at the same distance, take the same light, near three quarters.
     #[test]
     fn at_strength_one_and_a_half_the_corner_matches_the_edge() {
@@ -293,9 +293,9 @@ mod tests {
         assert!((part - want).abs() <= 3, "{part} against {want}");
     }
 
-    /// Padded, as an item's effects pad their layer (ADR-0065 §5): an opaque frame is
+    /// Padded, as an item's effects pad their layer: an opaque frame is
     /// placed in the middle of a larger transparent one, and the glow shows around it,
-    /// where unpadded it is hidden under the frame (#1226).
+    /// where unpadded it is hidden under the frame.
     #[test]
     fn padded_the_glow_of_an_opaque_frame_shows_around_it() {
         let Some(mut opened) = open() else {
