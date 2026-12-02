@@ -1077,6 +1077,9 @@ pub(crate) struct Chains {
     /// What the shot being composed looks like now, worked out once a composition
     /// (#1982): its passes' cameras, its scenes' lights and its layers' poses.
     pub(crate) frame: std::cell::RefCell<crate::snapshot::frame::SceneFrame>,
+    /// The vectors each draw of a scene's models fills and empties again, kept to reuse
+    /// their room (#1982).
+    pub(crate) scratch: crate::snapshot::frame::Scratch,
     /// The owners whose chain failed to draw this frame, which draw nothing.
     failed: BTreeSet<ChainOwner>,
     /// The model items whose surface was drawn with their layer since the chains last
