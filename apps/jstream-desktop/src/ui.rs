@@ -36,6 +36,13 @@ pub const ORIGIN: &str = if cfg!(windows) {
 /// `Trunk.toml`), replaced with a fresh nonce on every HTML response.
 const NONCE_PLACEHOLDER: &str = "{{__TRUNK NONCE__}}";
 
+/// The path a projector page navigates to when it asks to close (`jstream-ui`'s
+/// `projector::CLOSE_PATH` names it too). The window's navigation handler (`shell.rs`)
+/// closes the projector's native window there and refuses the navigation, because a
+/// page's own `window.close()` ends only the page on WebView2 and leaves its window
+/// open and blank (#2044).
+pub const CLOSE_PROJECTOR: &str = "/close-projector";
+
 /// The largest file served, in bytes. A UI bundle is a few MiB.
 const MAX_FILE_BYTES: u64 = 64 << 20;
 

@@ -934,7 +934,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   storage and followed as the workspace changes it, is on) over up to 8 scenes that are not groups and are marked "Show in
   multiview" (in the scene Properties dialog), red-framed on program and green on preview. A double click fills the
   screen (the Fullscreen API) or leaves it, Escape closes a projector that isn't full
-  screen, and the pointer and the hint at the bottom hide after 2 s without moving. A
+  screen (in the desktop app by navigating to `/close-projector`, where the app closes
+  the native window, `projector::CLOSE_PATH`), and the pointer and the hint at the bottom hide after 2 s without moving. A
   window the browser doesn't open is reported in the problem bar; a full-screen one in
   a browser opens as large as the screen, and the toast says to double-click it.
 - **The Inspector** ([UI features › inspector](../../docs/UI-FEATURES.md#inspector))
