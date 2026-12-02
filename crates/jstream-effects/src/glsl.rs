@@ -39,7 +39,7 @@
 
 use naga::front::glsl::{Frontend, Options};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
-use naga::{AddressSpace, ShaderStage};
+use naga::{AddressSpace, ShaderStage, TypeInner};
 
 use crate::shader::FieldType;
 
@@ -88,6 +88,28 @@ vec4 jstream_texture_colour(vec4 c, float mode) {
 }
 ";
 
+/// Where direction `d` falls in a cube map's atlas of `size` (three faces across, two
+/// down, `+X −X +Y` then `−Y +Z −Z`), each face read as a cube map's is, kept half a
+/// texel inside its face.
+const CUBE: &str = "\
+vec2 jstream_cube_uv(vec3 d, ivec2 size) {
+    vec3 a = abs(d);
+    float face;
+    vec2 st;
+    float m;
+    if (a.x >= a.y && a.x >= a.z) {
+        m = a.x; face = d.x > 0.0 ? 0.0 : 1.0; st = vec2(d.x > 0.0 ? -d.z : d.z, -d.y);
+    } else if (a.y >= a.z) {
+        m = a.y; face = d.y > 0.0 ? 2.0 : 3.0; st = vec2(d.x, d.y > 0.0 ? d.z : -d.z);
+    } else {
+        m = a.z; face = d.z > 0.0 ? 4.0 : 5.0; st = vec2(d.z > 0.0 ? d.x : -d.x, -d.y);
+    }
+    float half_texel = 1.0 / float(size.y);
+    vec2 uv = clamp(st / max(m, 1e-6) * 0.5 + 0.5, vec2(half_texel), vec2(1.0 - half_texel));
+    return (vec2(mod(face, 3.0), floor(face / 3.0)) + uv) / vec2(3.0, 2.0);
+}
+";
+
 /// What a channel reads, which decides how it is sampled and what colour it returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChannelKind {
@@ -99,6 +121,10 @@ pub(crate) enum ChannelKind {
     Scene,
     /// The audio image: its values, clamped, rows as Shadertoy's sound texture.
     Audio,
+    /// A cube map (ADR-0297): its atlas of six faces, read with a direction.
+    Cube,
+    /// Shadertoy's keyboard (ADR-0297), read from the `key_<code>` settings: no texture.
+    Keyboard,
 }
 
 /// One bound channel.
@@ -145,6 +171,10 @@ pub(crate) struct GlslPass<'a> {
     pub last: bool,
     /// The parameters with a uniform form, by ID, as `p` holds them.
     pub params: &'a [(String, FieldType)],
+    /// Whether the source has the mouse settings `iMouse` reads (ADR-0297).
+    pub mouse: bool,
+    /// The key codes the source reads, each a `key_<code>` setting (ADR-0297).
+    pub keys: &'a [u32],
 }
 
 /// The GLSL type of a `Params` field.
@@ -181,7 +211,12 @@ fn prelude(pass: &GlslPass<'_>) -> String {
     let mut g = String::from("#version 450\n");
     g.push_str("layout(set = 0, binding = 1) uniform sampler lin;\n");
     g.push_str("layout(set = 0, binding = 2) uniform sampler rep;\n");
-    for channel in pass.channels.iter().flatten() {
+    for channel in pass
+        .channels
+        .iter()
+        .flatten()
+        .filter(|c| c.kind != ChannelKind::Keyboard)
+    {
         g.push_str(&format!(
             "layout(set = 0, binding = {}) uniform texture2D {}_tex;\n",
             jstream_render::FIRST_INPUT_BINDING + channel.input,
@@ -193,6 +228,16 @@ fn prelude(pass: &GlslPass<'_>) -> String {
         g.push_str(&format!("{} {id};\n", glsl_type(*ty)));
     }
     g.push_str(COLOUR);
+    // Shadertoy's keyboard: row 0 held, row 1 pressed this frame (never: a setting has
+    // no edge), row 2 toggled, which a switch setting is.
+    g.push_str("float jstream_key(int code, int row) {\n    if (row == 1) { return 0.0; }\n");
+    for code in pass.keys {
+        g.push_str(&format!(
+            "    if (code == {code}) {{ return float(key_{code}); }}\n"
+        ));
+    }
+    g.push_str("    return 0.0;\n}\n");
+    g.push_str(CUBE);
     let image = |c: &Channel| {
         let sampler = if c.kind == ChannelKind::Image {
             "rep"
@@ -204,19 +249,24 @@ fn prelude(pass: &GlslPass<'_>) -> String {
     // Rows count up: every image is stored top row first, so `v` reads from the bottom.
     // The audio image's rows are its data, read as Shadertoy's sound texture.
     let flip_uv = |c: &Channel| {
-        if c.kind == ChannelKind::Audio {
+        if matches!(c.kind, ChannelKind::Audio | ChannelKind::Cube) {
             "uv"
         } else {
             "vec2(uv.x, 1.0 - uv.y)"
         }
     };
     let colour = |n: usize, c: &Channel, value: &str| match c.kind {
-        ChannelKind::Image | ChannelKind::Scene => {
+        ChannelKind::Image | ChannelKind::Scene | ChannelKind::Cube => {
             format!("return jstream_texture_colour({value}, jstream_mode[{n}]);")
         }
-        ChannelKind::Pass | ChannelKind::Audio => format!("return {value};"),
+        ChannelKind::Pass | ChannelKind::Audio | ChannelKind::Keyboard => {
+            format!("return {value};")
+        }
     };
     let sample = |n: usize, c: &Channel| {
+        if c.kind == ChannelKind::Keyboard {
+            return "return vec4(jstream_key(int(uv.x * 256.0), int(uv.y * 3.0)));".to_owned();
+        }
         let value = format!("textureLod({}, {}, 0.0)", image(c), flip_uv(c));
         colour(n, c, &value)
     };
@@ -233,6 +283,9 @@ fn prelude(pass: &GlslPass<'_>) -> String {
         pass.channels,
         "vec4(0.0)",
         |n, c| {
+            if c.kind == ChannelKind::Keyboard {
+                return "return vec4(jstream_key(q.x, q.y));".to_owned();
+            }
             let size = format!("textureSize({}, 0)", image(c));
             let at = if c.kind == ChannelKind::Audio {
                 "q".to_owned()
@@ -250,8 +303,33 @@ fn prelude(pass: &GlslPass<'_>) -> String {
         "ivec2 jstream_textureSize(int c, int level)",
         pass.channels,
         "ivec2(1)",
-        |_, c| format!("return textureSize({}, 0);", image(c)),
+        |_, c| match c.kind {
+            ChannelKind::Keyboard => "return ivec2(256, 3);".to_owned(),
+            ChannelKind::Cube => format!("return textureSize({}, 0) / ivec2(3, 2);", image(c)),
+            _ => format!("return textureSize({}, 0);", image(c)),
+        },
     ));
+    // A direction reads a cube map; any other channel reads transparent black.
+    let cube = |n: usize, c: &Channel| {
+        if c.kind == ChannelKind::Cube {
+            let value = format!(
+                "textureLod({}, jstream_cube_uv(d, textureSize({}, 0)), 0.0)",
+                image(c),
+                image(c)
+            );
+            colour(n, c, &value)
+        } else {
+            "return vec4(0.0);".to_owned()
+        }
+    };
+    for signature in [
+        "vec4 jstream_texture(int c, vec3 d)",
+        "vec4 jstream_texture(int c, vec3 d, float bias)",
+        "vec4 jstream_textureLod(int c, vec3 d, float level)",
+        "vec4 jstream_textureGrad(int c, vec3 d, vec3 dx, vec3 dy)",
+    ] {
+        g.push_str(&by_channel(signature, pass.channels, "vec4(0.0)", cube));
+    }
     g.push_str(
         "#define sampler2D int\n\
          #define iChannel0 0\n\
@@ -277,13 +355,36 @@ fn entry(pass: &GlslPass<'_>) -> String {
          \x20   {PREFIX}iTimeDelta = 1.0 / 60.0;\n\
          \x20   {PREFIX}iFrameRate = 60.0;\n\
          \x20   {PREFIX}iFrame = i32(sys.frame);\n\
-         \x20   {PREFIX}iMouse = vec4<f32>(0.0);\n\
+         \x20   {PREFIX}iMouse = {};\n\
          \x20   {PREFIX}iDate = vec4<f32>(0.0, 0.0, 0.0, sys.clock);\n\
          \x20   {PREFIX}iSampleRate = 48000.0;\n\
-         \x20   {PREFIX}iChannelTime = array<f32, 4>(sys.time, sys.time, sys.time, sys.time);\n"
+         \x20   {PREFIX}iChannelTime = array<f32, 4>(sys.time, sys.time, sys.time, sys.time);\n",
+        if pass.mouse {
+            // Shadertoy's sign convention: z is negative while the button is up, and w
+            // is negative except on a click's first frame, which a setting has no
+            // notion of.
+            "vec4<f32>(vec2<f32>(p.mouse_x, p.mouse_y) * sys.pass_size, \
+             select(-1.0, 1.0, p.mouse_down != 0u) * p.click_x * sys.pass_size.x, \
+             -p.click_y * sys.pass_size.y)"
+        } else {
+            "vec4<f32>(0.0)"
+        }
     );
     for (n, channel) in pass.channels.iter().enumerate() {
-        if let Some(c) = channel {
+        if channel
+            .as_ref()
+            .is_some_and(|c| c.kind == ChannelKind::Keyboard)
+        {
+            set.push_str(&format!(
+                "    {PREFIX}iChannelResolution[{n}] = vec3<f32>(256.0, 3.0, 1.0);\n"
+            ));
+        } else if let Some(c) = channel.as_ref().filter(|c| c.kind == ChannelKind::Cube) {
+            set.push_str(&format!(
+                "    {PREFIX}iChannelResolution[{n}] = vec3<f32>(vec2<f32>(textureDimensions({}_tex)) / vec2<f32>(3.0, 2.0), 1.0);\n\
+                 \x20   {PREFIX}jstream_mode[{n}] = input_alpha({}u);\n",
+                c.name, c.input
+            ));
+        } else if let Some(c) = channel {
             set.push_str(&format!(
                 "    {PREFIX}iChannelResolution[{n}] = vec3<f32>(vec2<f32>(textureDimensions({}_tex)), 1.0);\n\
                  \x20   {PREFIX}jstream_mode[{n}] = input_alpha({}u);\n",
@@ -400,6 +501,18 @@ pub(crate) fn translate(pass: &GlslPass<'_>) -> Result<String, GlslError> {
         if let Some(name) = &c.name {
             c.name = Some(format!("{PREFIX}{name}"));
         }
+    }
+    // Its structs too, so one may be called `VsOut` or `System`. `replace` keeps each
+    // handle, the renamed type taking the old one's place.
+    let structs: Vec<_> = module
+        .types
+        .iter()
+        .filter(|(_, t)| t.name.is_some() && matches!(t.inner, TypeInner::Struct { .. }))
+        .map(|(h, t)| (h, t.clone()))
+        .collect();
+    for (handle, mut ty) in structs {
+        ty.name = ty.name.map(|name| format!("{PREFIX}{name}"));
+        module.types.replace(handle, ty);
     }
     let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&module)

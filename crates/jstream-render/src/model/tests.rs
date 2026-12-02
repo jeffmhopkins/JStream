@@ -5943,6 +5943,64 @@ fn a_shared_pass_submits_its_steps_together() {
     }
 }
 
+/// #1865: a shared pass records one render pass for each of its phases, not one for
+/// each step: eight opaque models are two (every prepass, then every shading), and
+/// fading every other one adds one for their transparent primitives, however many runs
+/// of one model's they make. Each is still drawn.
+#[test]
+fn a_shared_pass_draws_each_phase_in_one_render_pass() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let grid = |faded: bool| -> Vec<SharedModel<'_>> {
+        (0..8)
+            .map(|i| {
+                let mut model = turned_pair(&cube, camera)[0];
+                model.draw.geometry = boxed(
+                    20.0 + 40.0 * (i % 4) as f32,
+                    25.0 + 50.0 * (i / 4) as f32,
+                    16.0,
+                );
+                if faded && i % 2 == 1 {
+                    model.opacity = 0.5;
+                }
+                model
+            })
+            .collect()
+    };
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let passes = || super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
+    for (faded, expected) in [(false, 2), (true, 3)] {
+        let models = grid(faded);
+        let (before, submits) = (passes(), crate::submits_on_this_thread());
+        compositor
+            .draw_shared_models(&layer, &models)
+            .expect("the models draw");
+        assert_eq!(passes() - before, expected, "render passes, faded: {faded}");
+        assert!(
+            crate::submits_on_this_thread() - submits <= 2,
+            "one submit for the steps"
+        );
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        let shot = render(compositor, &items);
+        for i in 0..8u32 {
+            let (x, y) = (20 + 40 * (i % 4), 25 + 50 * (i / 4));
+            assert!(
+                rgb(&shot, x, y).iter().any(|&c| c > 40),
+                "cube {i} at ({x}, {y}) is drawn, faded: {faded}"
+            );
+        }
+    }
+}
+
 /// ADR-0284: a still scene under the temporal pass settles and stays settled: once its
 /// history has filled, no texel changes by more than 8 levels from one frame to the
 /// next, though each frame's samples move (before the still texels' rule, 338 of the

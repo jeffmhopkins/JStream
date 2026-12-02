@@ -50,6 +50,15 @@ pub const SHADER_FILE: &str = "shader.wgsl";
 /// The file a Shadertoy shader is in (ADR-0301): text that defines `mainImage`.
 pub const GLSL_FILE: &str = "shader.glsl";
 
+/// The channel a Shadertoy shader reads its declared keys through (ADR-0297).
+const KEYBOARD: &str = "keyboard";
+
+/// The settings `// @mouse` adds (ADR-0297), as the engine names them.
+const MOUSE_SETTINGS: [&str; 5] = ["mouse_x", "mouse_y", "mouse_down", "click_x", "click_y"];
+
+/// The most `// @key` lines a shader has, as the engine allows.
+const MAX_KEYS: usize = 32;
+
 /// The most channels a Shadertoy shader reads, `iChannel0` to `iChannel3`.
 const CHANNELS: usize = 4;
 
@@ -172,7 +181,9 @@ pub const SOURCE_TEMPLATE: &str = r#"// @name Shader source
 //
 // Or paste a Shadertoy shader (GLSL with mainImage) over all of this: it runs as is.
 // `// @iChannel<n> <name>` lines say what iChannel0 to 3 read: previous (its last
-// frame), audio, or a scene setting. Settings read by their IDs, as `speed`.
+// frame), audio, keyboard or a scene setting. Settings read by their IDs, as `speed`.
+// `// @mouse` gives it Mouse settings, which iMouse reads; each `// @key <code> "Label"`
+// line (32 is Space) a switch the keyboard channel reads as that key.
 //
 // @param speed float 0..4 = 1 "Speed"
 // @param color_a color = #1b3a8cff "Colour A"
@@ -259,6 +270,13 @@ pub struct Declared {
     pub channels: Vec<Option<String>>,
     /// A shader source's `// @daw`: it reads the DAW data image (ADR-0304).
     pub daw: bool,
+    /// A shader source's `// @mouse` (ADR-0297): it has the pointer's settings, which
+    /// a Shadertoy shader reads as `iMouse`.
+    pub mouse: bool,
+    /// A shader source's `// @key <code> "Label"` lines (ADR-0297): each key a switch
+    /// setting `key_<code>`, which a Shadertoy shader reads through the `keyboard`
+    /// channel. In order.
+    pub keys: Vec<(u32, String)>,
 }
 
 impl Declared {
@@ -528,6 +546,8 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
     let glsl = is_shadertoy(wgsl);
     let mut channels: Vec<Option<(String, usize)>> = Vec::new();
     let mut daw = false;
+    let mut mouse = false;
+    let mut keys: Vec<(u32, String)> = Vec::new();
     for (at, line) in wgsl.lines().enumerate() {
         let fail = |message: String| LineError {
             line: at + 1,
@@ -537,7 +557,7 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
             continue;
         };
         // A source's own lines: a word after `@`, alone or with a value.
-        let source_line = ["@size", "@feedback", "@audio", "@daw"]
+        let source_line = ["@size", "@feedback", "@audio", "@daw", "@mouse", "@key"]
             .into_iter()
             .find(|tag| {
                 text.strip_prefix(tag)
@@ -583,7 +603,7 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
         } else if let Some(tag) = source_line {
             if mode == Mode::Filter {
                 return Err(fail(format!(
-                    "`{tag}` is for a shader source, from Add source; a filter's size is its input's"
+                    "`{tag}` is for a shader source, from Add source; a filter draws over its input"
                 )));
             }
             let rest = text[tag.len()..].trim();
@@ -594,6 +614,28 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
                     }
                     size_at = Some(size(rest).map_err(fail)?);
                 }
+                "@key" => {
+                    let (body, label) = split_label(rest).map_err(fail)?;
+                    let code = body
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|c| *c <= 255 && c.to_string() == body.trim())
+                        .ok_or_else(|| {
+                            fail(
+                                "a key line is `// @key <code, 0 to 255> \"Label\"`, the code \
+                                 as Shadertoy's keyboard numbers it (32 is Space)"
+                                    .into(),
+                            )
+                        })?;
+                    if keys.iter().any(|(c, _)| *c == code) {
+                        return Err(fail(format!("another `@key` line reads key {code}")));
+                    }
+                    if keys.len() >= MAX_KEYS {
+                        return Err(fail(format!("a shader reads at most {MAX_KEYS} keys")));
+                    }
+                    keys.push((code, label.unwrap_or_else(|| format!("Key {code}"))));
+                }
                 _ if !rest.is_empty() => {
                     return Err(fail(format!(
                         "`{tag}` is a line of its own, with nothing after it"
@@ -601,6 +643,7 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
                 }
                 "@feedback" => feedback = true,
                 "@daw" => daw = true,
+                "@mouse" => mouse = true,
                 _ => audio = true,
             }
         } else if let Some(rest) = text.strip_prefix("@name") {
@@ -696,11 +739,33 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
         let scene = params
             .iter()
             .any(|p| p.id == *name && p.kind == ParamKind::Scene);
-        if name != PREVIOUS && name != "audio" && name != "daw" && !scene {
+        let keyboard = name == KEYBOARD && !keys.is_empty();
+        if name != PREVIOUS && name != "audio" && name != "daw" && !scene && !keyboard {
             return Err(LineError {
                 line: *line,
+                message: if name == KEYBOARD {
+                    "the keyboard reads the keys `// @key <code> \"Label\"` lines declare; \
+                     this shader has none"
+                        .into()
+                } else {
+                    format!(
+                        "`{name}` is not previous, audio, daw, keyboard or a `scene` setting \
+                         this shader declares"
+                    )
+                },
+            });
+        }
+    }
+    // The settings `@mouse` and `@key` add are not declared again.
+    for p in &params {
+        let mouse_setting = mouse && MOUSE_SETTINGS.contains(&p.id.as_str());
+        let key_setting = keys.iter().any(|(c, _)| p.id == format!("key_{c}"));
+        if mouse_setting || key_setting {
+            return Err(LineError {
+                line: 1,
                 message: format!(
-                    "`{name}` is not previous, audio, daw or a `scene` setting this shader declares"
+                    "`{}` is a setting `@mouse` or `@key` adds; give yours another ID",
+                    p.id
                 ),
             });
         }
@@ -730,6 +795,8 @@ pub fn declared_as(wgsl: &str, mode: Mode) -> Result<Declared, LineError> {
             .map(|c| c.map(|(name, _)| name))
             .collect(),
         daw,
+        mouse,
+        keys,
     })
 }
 
@@ -873,6 +940,17 @@ pub fn source_toml_of(pack: &str, declared: &Declared, file: &str) -> String {
     }
     if declared.daw {
         out.push_str("daw = true\n");
+    }
+    if declared.mouse {
+        out.push_str("mouse = true\n");
+    }
+    if !declared.keys.is_empty() {
+        let keys: Vec<String> = declared
+            .keys
+            .iter()
+            .map(|(code, label)| format!("\"{code}\" = {}", toml_string(label)))
+            .collect();
+        out.push_str(&format!("keys = {{ {} }}\n", keys.join(", ")));
     }
     out.push_str(&renames_toml(declared));
     out.push_str(&params_toml("source", &declared.params));
@@ -2589,7 +2667,7 @@ mod tests {
         let e = bad(&format!("// @iChannel0 sky\n{main}"), Mode::Source);
         assert!(
             e.message
-                .contains("`sky` is not previous, audio, daw or a `scene` setting"),
+                .contains("`sky` is not previous, audio, daw, keyboard or a `scene` setting"),
             "{e}"
         );
         let e = bad(
@@ -2632,5 +2710,49 @@ mod tests {
             error_line("invalid argument at `files`: shader.glsl: line 6: Unknown variable: x"),
             Some(6)
         );
+    }
+
+    #[test]
+    fn mouse_and_key_lines_add_their_settings_and_the_keyboard_channel() {
+        let toy = "// @mouse\n// @key 32 \"Boost\"\n// @key 65\n// @iChannel1 keyboard\n\
+                   void mainImage(out vec4 o, in vec2 c) { o = iMouse; }\n";
+        let declared = declared_as(toy, Mode::Source).expect("declared");
+        assert!(declared.mouse);
+        assert_eq!(
+            declared.keys,
+            [(32, "Boost".to_owned()), (65, "Key 65".to_owned())]
+        );
+        let toml = source_toml_of("custom-2", &declared, GLSL_FILE);
+        assert!(toml.contains("\nmouse = true\n"), "{toml}");
+        assert!(
+            toml.contains("\nkeys = { \"32\" = \"Boost\", \"65\" = \"Key 65\" }\n"),
+            "{toml}"
+        );
+        assert!(toml.ends_with("inputs = [\"\", \"keyboard\"]\n"), "{toml}");
+        let main = "void mainImage(out vec4 o, in vec2 c) { o = vec4(1.0); }\n";
+        let bad = |text: &str, mode: Mode| declared_as(text, mode).unwrap_err();
+        for (text, want) in [
+            (format!("// @key 256\n{main}"), "0 to 255"),
+            (format!("// @key 032\n{main}"), "0 to 255"),
+            (
+                format!("// @key 32\n// @key 32 \"Again\"\n{main}"),
+                "reads key 32",
+            ),
+            (format!("// @mouse on\n{main}"), "a line of its own"),
+            (format!("// @iChannel0 keyboard\n{main}"), "has none"),
+            (
+                format!("// @mouse\n// @param mouse_x float = 0 \"X\"\n{main}"),
+                "another ID",
+            ),
+            (
+                format!("// @key 32\n// @param key_32 bool = true\n{main}"),
+                "another ID",
+            ),
+        ] {
+            let e = bad(&text, Mode::Source);
+            assert!(e.message.contains(want), "{text}: {e}");
+        }
+        let e = bad("// @mouse\n@fragment fn fs() {}", Mode::Filter);
+        assert!(e.message.contains("for a shader source"), "{e}");
     }
 }
