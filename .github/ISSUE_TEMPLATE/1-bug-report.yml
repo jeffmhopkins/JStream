@@ -1,0 +1,108 @@
+name: Bug report
+description: Something in JStream doesn't work as it should.
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. One problem per issue, please. Security problems go through a private advisory instead (see SECURITY.md).
+        The [testing guide](https://github.com/jeffmhopkins/JStream/blob/main/docs/TESTING.md) says where the logs and crash reports are. Nothing is uploaded automatically.
+  - type: input
+    id: version
+    attributes:
+      label: Version and build
+      description: From Help, About JStream (the Version and Build lines). If you built from source, the commit.
+      placeholder: 0.1.0-beta.1, build 1a2b3c4
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS version
+      description: On Linux, also the distribution and desktop (for example "Ubuntu 24.04, GNOME on Wayland").
+      placeholder: Windows 11 24H2 (build 26100)
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      placeholder: NVIDIA RTX 4070, driver 566.36
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Windows zip
+        - macOS disk image (.dmg)
+        - Linux .deb
+        - Linux AppImage
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Install and first run
+        - Capture (screen, window, camera)
+        - Other sources (browser, media file, images, text)
+        - Audio
+        - Scenes, compositing and effects
+        - 3D
+        - Timeline and sequencing
+        - Going live and outputs
+        - Recording
+        - Virtual camera
+        - Control by agent (MCP), CLI or API
+        - User interface
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen
+      placeholder: |
+        1. Add a screen capture source
+        2. Start recording
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and crash reports
+      description: Drag the log file or crash report in here, or paste the relevant lines. Remove stream keys and tokens first.
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report contains no stream keys, passwords or tokens.
+          required: true
