@@ -15,8 +15,9 @@
 # candidate; the build carries the version it will ship as, and its commit is in the About
 # dialog. A version-style tag (`v0.1.0-beta.2-rc.1`) must never be used for this: the update
 # check and the `.deb` version both sort it above the final `v0.1.0-beta.2`. A candidate is
-# only cut when main is merged into the branch, that PR is out of draft, and every
-# pull-request workflow on its head has passed, so it has run the full CI.
+# only cut when main is merged into the branch, that PR is out of draft, and its head has
+# passed the full CI: every pull-request workflow, review-gate, and the after-review run
+# (Windows, macOS, the end-to-end jobs) that review-gate dispatches once review passes.
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
@@ -57,6 +58,7 @@ jobs:
       contents: read
       actions: read         # a candidate's check of the PR's workflow runs
       pull-requests: read   # a candidate's check that the commit heads an open PR into main
+      statuses: read        # a candidate's check that review-gate passed on the commit
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
@@ -84,8 +86,9 @@ jobs:
             exit 1
           fi
       # A candidate is built from the head of a wave's PR into main, never from main itself,
-      # and only once that head has passed every pull-request workflow (the full CI runs on
-      # PRs into main) with main merged in, so the release that follows can have the same tree.
+      # and only once that head, with main merged in, has passed the full CI: every
+      # pull-request workflow, review-gate and after-review. The release that follows can then
+      # have the same tree.
       - name: Check that the candidate's commit heads a PR into main that passed the full CI
         if: ${{ inputs.candidate }}
         env:
@@ -121,6 +124,21 @@ jobs:
           fi
           if ! jq -e 'all(.[]; .status == "completed" and (.conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral"))' <<< "$runs" > /dev/null; then
             echo "::error::a workflow on PR #$pr's head is unfinished or didn't pass: wait for the full CI to go green"
+            exit 1
+          fi
+          # The rest of the full CI (Windows, macOS, the end-to-end jobs) is after-review.yml,
+          # which review-gate dispatches only once the review passes: both must be green here.
+          gate=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" \
+            | jq -r '[.statuses[] | select(.context == "review-gate")] | .[0].state // "missing"')
+          if [ "$gate" != success ]; then
+            echo "::error::review-gate on $GITHUB_SHA is $gate: the review has to pass first"
+            exit 1
+          fi
+          after=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/after-review.yml/runs?head_sha=$GITHUB_SHA&per_page=100" \
+            | jq -c '.workflow_runs | max_by(.run_number) // {} | {status, conclusion}')
+          echo "after-review on $GITHUB_SHA: $after"
+          if ! jq -e '.status == "completed" and .conclusion == "success"' <<< "$after" > /dev/null; then
+            echo "::error::after-review on $GITHUB_SHA hasn't passed (Windows, macOS and the end-to-end jobs): wait for it to go green"
             exit 1
           fi
       # A dispatched run has no tag yet: it takes `v` and the version, and stops if that
