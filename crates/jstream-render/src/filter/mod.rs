@@ -26,7 +26,7 @@ pub use assets::{Lut, LutError, lut_image};
 pub use depth::{
     DepthReflection, DepthShadow, DepthSurface, SCREEN_REFLECTIONS_KIND, ViewDepth,
     descriptors as depth_descriptors, reads_depth, reads_shadows, reads_surface,
-    reflection_divisor, reflection_floor, screen_reflections_descriptor,
+    reflection_divisor, reflection_floor, reflection_reach, screen_reflections_descriptor,
 };
 pub use external::ExternalFilter;
 pub use pass::PRELUDE;

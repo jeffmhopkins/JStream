@@ -68,6 +68,11 @@ and calls this crate.
   When another model in the scene is drawn the same way, those models are not drawn into
   their layers: they share the scene's colour and depth
   ([ADR-0264](../../docs/adr/0264-the-shared-3d-pass-is-multisampled.md)).
+  `Compositor::set_model_clip` cuts each shared pass after it to a box of its target
+  (a scissor on each of its render passes, `a_clipped_shared_pass_draws_only_inside_its_clip`):
+  the rest is cleared and drawn nothing, for a reader that looks at none of it, as a
+  floor's mirror is drawn only over the floor
+  ([ADR-0314](../../docs/adr/0314-a-floor-mirror-is-drawn-only-over-the-floor.md)).
   One that keeps
   the layer is tested when the scene composites it, as that record describes. The shared
   pass is drawn at the same samples: its steps draw into one multisampled colour and depth
@@ -2209,7 +2214,11 @@ it out; `filter::testing` reads both lists.
   the filter takes any mirror no larger than its input whose picture and depth are one
   size, reads the mirror's texel under each picture position, and reads the mirror's
   depth with the mirror's own focal length, which is smaller in proportion to its
-  height. Without the view or a reflection it
+  height. The engine draws the mirror's shared pass only over the pixels the filter
+  reads: the floor's part of the canvas widened by the blur and a texel
+  (`video_filter_reflection_reach`), turned about `c.x`
+  ([ADR-0314](../../docs/adr/0314-a-floor-mirror-is-drawn-only-over-the-floor.md)).
+  Without the view or a reflection it
   copies its input (`the_floor_takes_the_reflection_of_what_is_above_it`).
 - `screen_space_reflections`
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)

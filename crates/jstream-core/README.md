@@ -3087,9 +3087,16 @@ post-process anti-aliasing, as a probe's faces are, and the frame's settings are
 after
 ([ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md));
 a glossy ground's, read sharp, keeps the frame's settings and the canvas size.
-No mirror is drawn for a frame whose camera can't see the floor (`floor_in_view`: no
+No mirror is drawn for a frame whose camera can't see the floor (`floor_region`: no
 ray through a corner of the canvas, four pixels out, heads towards the plane), and the
-filter then leaves the picture as it is (`the_floor_is_in_view_only_where_a_ray_reaches_it`).
+filter then leaves the picture as it is. A filter's mirror has its shared pass drawn only
+over the box around the floor's part of the canvas (the canvas cut by the horizon line,
+widened by four pixels and the filter's reach, `Chain::reflection`'s blur and a texel),
+turned about the principal point as the filter reads it (at `2 cx - x`) and taken in
+the mirror's texels (`mirror_clip`, `Compositor::set_model_clip`,
+[ADR-0314](../../docs/adr/0314-a-floor-mirror-is-drawn-only-over-the-floor.md)); the rest
+of it stays cleared (`the_floor_is_seen_only_where_a_ray_reaches_it`). A ground's mirror,
+which its relief moves, is drawn whole.
 A blurred floor (`blur_px` 2 or more, `Chain::reflection`'s divisor) has its mirror, the
 mirror's depth and each mirrored model layer drawn on a canvas half the size each way:
 seen through a camera, a smaller canvas draws the same picture smaller, so the placed

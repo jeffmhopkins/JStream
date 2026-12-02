@@ -962,6 +962,15 @@ impl Compositor {
         self.models.held_msaa()
     }
 
+    /// Sets the part of its target, `[x0, y0, x1, y1]` in texels, each shared scene pass
+    /// ([`Self::draw_shared_models`] and the calls like it) draws its models into from
+    /// now on, cut to the target; `None`, the default, draws all of it. The rest is left
+    /// cleared, so only a pass whose reader looks at nothing outside the part should be
+    /// cut (a floor's mirror, ADR-0310). Returns the one it replaces, to set back after.
+    pub fn set_model_clip(&mut self, clip: Option<[u32; 4]>) -> Option<[u32; 4]> {
+        self.models.set_clip(clip)
+    }
+
     /// The samples set by [`Self::set_model_antialiasing`], as the device draws them.
     pub fn model_antialiasing(&self) -> u32 {
         self.models.samples()
