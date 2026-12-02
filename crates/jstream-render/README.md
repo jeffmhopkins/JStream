@@ -416,9 +416,11 @@ and calls this crate.
   compile ahead of time on a thread of its own: by drawing what will be drawn on any
   compositor of the context, and with `Compositor::warm_3d` for what a 3D scene alone
   draws with (the sky's two pipelines, its bake's, the scene passes' depth pipelines and
-  a model layer's at the samples `set_model_antialiasing` set and at one, otherwise made
-  at the first draw that needs them, and the panorama blur's and probe resampling's;
+  a model layer's at the samples `set_model_antialiasing` set and at one, for every
+  `Cull`, side by side on a thread each, otherwise made at the first draw that needs
+  them, and the panorama blur's and probe resampling's;
   `warming_3d_makes_the_model_layers_pipelines_at_its_samples`,
+  `warming_3d_makes_the_mirrored_and_double_sided_pipelines`,
   `warming_3d_makes_the_probe_and_blur_pipelines_for_the_device`). This covers the blend, depth,
   model, sky, sky bake, panorama blur, probe resampling and filter pipelines; the mip,
   resolve, wipe, NV12 and ingest ones are still each compositor's own, all made with it. At most 1024 are kept, the oldest let go first (a pack's shader
@@ -1341,9 +1343,10 @@ pass that shades (the layer's prepass, shading and blended draws, and the surfac
 draw). A mirrored map (`Solid::mirrored`, or a model in a texture seen from behind)
 swaps which face is the front, so each of those pipelines comes in three (`Cull`:
 back, front, none). The back-culled set, which a one-sided model drawn as placed takes,
-is made with its sample count; the front and none sets are made the first time a draw
-needs them (`RolePipelines::get`), so opening the renderer makes a third of them, as it
-did before the cull moved into pipeline state. A primitive draws with the one its material's `double_sided`
+is made with its sample count; the front and none sets are made by `warm_3d`, or else
+the first time a draw needs them (`RolePipelines::get`), so opening the renderer makes a
+third of them, as it did before the cull moved into pipeline state, and a prime on a
+thread of its own makes the rest before a double-sided or mirrored model's first draw. A primitive draws with the one its material's `double_sided`
 and the draw's mirroring pick, set only when it changes from the primitive before, so
 the draw order is as it was. `fs_depth`'s draws keep both faces. A back face of a
 double-sided material turns its normal and tangent over together, so a normal map tilts

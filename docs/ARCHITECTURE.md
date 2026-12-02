@@ -1721,7 +1721,10 @@ canvas is placed as that capture with no layer
 is nested, its filters included
 ([ADR-0298](adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and one with a
 `size` of its own is there the box of that size centred on the canvas
-([ADR-0306](adr/0306-a-scene-can-have-a-size-of-its-own.md)), and a still image keeps
+([ADR-0306](adr/0306-a-scene-can-have-a-size-of-its-own.md)), a nested 3D scene with
+either drawn on pixels of its own in its box's shape, its view depth, sky, ground,
+mirror, surface buffer and models' own layers too, its camera framed on the box
+([ADR-0316](adr/0316-a-nested-3d-scene-is-drawn-at-its-own-size.md)), and a still image keeps
 no decoded copy once the program stage has uploaded it: the `jstream-stills` thread lets
 go of it then and decodes the file again when a draw needs it, so a render tick never
 decodes, and the program stage's cache keeps the still's texture while no mix draws it,

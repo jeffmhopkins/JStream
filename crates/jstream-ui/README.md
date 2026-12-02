@@ -1528,10 +1528,12 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   ([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and a
   Size row before it, the same two fields (placeholder Canvas) sent as `size`
   ([ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)); while the
-  canvas shows a 2D scene with a size, it outlines the box of that size, centred, under the
+  canvas shows a scene with a size, it outlines the box of that size, centred, under the
   item boxes and dims what is outside it (`size_box`), and `Collection::source_size`
-  gives a scene source its scene's size (`scene_size`, none for a 3D scene) before the
-  canvas's. A
+  gives a scene source its scene's size (`scene_size`, a 3D scene's too, whose camera
+  sees the same box,
+  [ADR-0316](../../docs/adr/0316-a-nested-3d-scene-is-drawn-at-its-own-size.md)) before
+  the canvas's. A
   group's dialog has a
   Share the 3D space check, sent in `scene.set_options`, and a scene's own camera, when
   the scene places a group, a Moves with picker under Roll (`anchor_choices`: Nothing,
