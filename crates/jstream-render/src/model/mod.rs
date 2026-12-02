@@ -4204,7 +4204,7 @@ impl ModelRuntime {
                 floor_cut(draw.floor, camera.as_ref()),
                 probe.as_ref(),
             ),
-            (opacity, no_surface, false),
+            (opacity, no_surface, 0.0),
         );
         // Drawn for a temporal pass (ADR-0266), the samples move by the frame's jitter,
         // and the motion transforms hold where the model is now and was before.
@@ -4394,7 +4394,10 @@ impl ModelRuntime {
                 Lighting::Unlit,
                 None,
                 (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-                (1.0, false, of.hashed),
+                {
+                    let (opacity, keep) = of.alpha.uniform();
+                    (opacity, false, keep)
+                },
             );
             let drawn = model
                 .pose
@@ -4543,7 +4546,7 @@ impl ModelRuntime {
                 Lighting::Unlit,
                 None,
                 (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-                (1.0, false, false),
+                (1.0, false, 0.0),
             );
             frames.push((model, frame, clip));
         }
@@ -5843,33 +5846,62 @@ pub struct ModelDepth<'a> {
     pub draw: ModelDraw<'a>,
     /// Only the blended primitives, as [`crate::Compositor::draw_model_blended_depth`].
     pub blended_only: bool,
-    /// Drawn into a light's shadow map: a blended fragment is kept where its alpha is
-    /// above a fixed per-texel noise rather than at half alpha or more, so the map's
-    /// filtered lookup shades about that fraction of a receiver (ADR-0303 decision 4).
-    pub hashed: bool,
+    /// Which of its see-through fragments the depth keeps.
+    pub alpha: DepthAlpha,
+}
+
+/// Which see-through fragments a model's depth draw keeps: a fragment's alpha is its
+/// blended material's, 1 for an opaque one and for a cutout one past its cutoff.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum DepthAlpha {
+    /// Those at half alpha or more: a view depth (ADR-0279).
+    #[default]
+    Half,
+    /// Those whose alpha times `opacity` (held to 1), its item's, is above a fixed
+    /// per-texel noise: a light's shadow map. The map's filtered lookup then shades
+    /// about that fraction of a receiver, so a tinted window and a faded model cast a
+    /// partial shadow (ADR-0303 decision 4, ADR-0315 decision 1).
+    Hashed {
+        /// The item's opacity, 0 to 4.
+        opacity: f32,
+    },
+    /// Every one that shows at all: the view depth of a floor's mirror, so the floor
+    /// filter places faint glass in the mirror as it places what is opaque (ADR-0315
+    /// decision 2).
+    Seen,
+}
+
+impl DepthAlpha {
+    /// The opacity and the keeping mode a frame uniform passes `fs_depth`:
+    /// 0 at half alpha, 1 hashed, 2 wherever it shows.
+    fn uniform(self) -> (f32, f32) {
+        match self {
+            Self::Half => (1.0, 0.0),
+            Self::Hashed { opacity } => (opacity.clamp(0.0, 1.0), 1.0),
+            Self::Seen => (1.0, 2.0),
+        }
+    }
 }
 
 /// Which of a model's primitives [`ModelRuntime::draw_depth`] draws.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct DepthOf {
     /// Only the primitives of a blended material, else every one.
     pub(crate) blended_only: bool,
-    /// A blended fragment is kept by a hash of its alpha, so a shadow map's filter
-    /// averages it into a partial shadow, rather than kept at half alpha or more
-    /// (ADR-0303 decision 4).
-    pub(crate) hashed: bool,
+    /// Which see-through fragments it keeps.
+    pub(crate) alpha: DepthAlpha,
 }
 
 impl DepthOf {
     /// Every primitive, a blended one at half alpha or more.
     pub(crate) const ALL: Self = Self {
         blended_only: false,
-        hashed: false,
+        alpha: DepthAlpha::Half,
     };
     /// Only the blended primitives, at half alpha or more.
     pub(crate) const BLENDED: Self = Self {
         blended_only: true,
-        hashed: false,
+        alpha: DepthAlpha::Half,
     };
 }
 
@@ -6250,7 +6282,7 @@ fn frame_bytes(
     lighting: Lighting,
     lights: Option<&SceneLighting>,
     (shadows, environment, cut, probe): FrameTail<'_>,
-    (opacity, no_surface, hashed): (f32, bool, bool),
+    (opacity, no_surface, keep): (f32, bool, f32),
 ) -> Vec<f32> {
     let mut values = Vec::with_capacity((FRAME_BYTES / 4) as usize);
     values.extend(clip.iter().flatten());
@@ -6297,15 +6329,10 @@ fn frame_bytes(
     values.extend(cut);
     values.extend(probe.copied().unwrap_or([0.0; 20]));
     // The item's opacity. Existing draws pass 1, so a layer is unchanged; a shared
-    // scene pass passes the item's own. Then whether its surface is left out of the
-    // shared pass's surface buffer, and whether a depth draw keeps a blended fragment by
-    // a hash of its alpha rather than at half (a shadow map's, ADR-0303 decision 4).
-    values.extend([
-        opacity,
-        if no_surface { 1.0 } else { 0.0 },
-        if hashed { 1.0 } else { 0.0 },
-        0.0,
-    ]);
+    // scene pass passes the item's own, and a shadow map's depth draw its caster's.
+    // Then whether its surface is left out of the shared pass's surface buffer, and which
+    // see-through fragments a depth draw keeps ([`DepthAlpha::uniform`]).
+    values.extend([opacity, if no_surface { 1.0 } else { 0.0 }, keep, 0.0]);
     // No motion: the clip transform now and before (ADR-0266).
     values.resize(((FRAME_BYTES - MOTION_BYTES) / 4) as usize, 0.0);
     values.extend(clip.iter().flatten());
