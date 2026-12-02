@@ -2439,8 +2439,10 @@ a scene that fails to draw is logged at `debug`. A rendering change reaches the 
 stage only after the program scene was primed with it (see *Program scene*), so its
 next frame finds that scene's new pipelines made; the other scenes are primed after. A program frame that waited for a pipeline
 is logged at `info` ("a program frame stalled on pipeline compiles", with how many it
-made and waited for, the time that took and the frame's), from
-`jstream_render::pipeline_waits_on_this_thread`, which is how a stall the priming
+made and waited for, the time that took and the frame's, and the first 8 by label, each
+made or waited for and how long it took), from
+`jstream_render::pipeline_waits_on_this_thread` and
+`jstream_render::take_pipeline_stalls_on_this_thread`, which is how a stall the priming
 missed shows. A batch, undo or redo that makes a scene or gives one new items or
 effects (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`)
 primes that scene once the call's lock is released (`State::take_primes`), unless it
