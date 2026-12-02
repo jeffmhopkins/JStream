@@ -490,6 +490,17 @@ mod session {
             // copies the plain-data variant.
             unsafe { ((*(*this).vtbl).set_property)(this, name.as_ptr(), value) }
         }
+
+        /// An integer (or boolean) property, or `None` when it is missing.
+        fn int(&self, name: &[u16]) -> Option<i64> {
+            let this = self.ptr();
+            let mut value = AMFVariantStruct::empty();
+            // SAFETY: a live component; `name` is null-terminated and `value` a valid
+            // out-pointer. Only integer and boolean values are read, which own nothing,
+            // so no `AMFVariantClear` is needed.
+            let result = unsafe { ((*(*this).vtbl).get_property)(this, name.as_ptr(), &mut value) };
+            (result == AMF_OK).then(|| value.as_i64()).flatten()
+        }
     }
 
     impl Drop for Component {
@@ -691,6 +702,15 @@ mod session {
                         ),
                     });
                 }
+                if result != AMF_OK {
+                    tracing::info!(
+                        codec = codec.name,
+                        property = %text(property.name),
+                        value = ?property.value,
+                        result = ffi::result_name(result),
+                        "AMF refused an optional property; the encoder keeps its default"
+                    );
+                }
             }
             let c = component.ptr();
             // SAFETY: a live, configured component. NV12 at the configured size, which is
@@ -705,6 +725,14 @@ mod session {
             };
             if result != AMF_OK {
                 return Err(refused("AMFComponent::Init", result));
+            }
+            if settings.format == crate::codec::video::Format::Av1 {
+                tracing::info!(
+                    width = w,
+                    height = h,
+                    alignment_mode = ?component.int(wide!("Av1AlignmentMode")),
+                    "AMF AV1 session initialised"
+                );
             }
             let ring = Ring::new(gpu, config.size, SLOTS)?;
             Ok(Self {
