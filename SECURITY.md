@@ -39,7 +39,6 @@ has the detail, and the rules it cites are the authority.
   token, apart from the pairing exchange itself; a device token is accepted only over
   loopback or TLS; and the listener binds to localhost by default and checks `Host`, and
   `Origin` when one is present ([R-SEC-002](docs/RULES.md#R-SEC-002)).
-- **Agents:** JStream asks before a new agent connects.
 - **WASM plugins** get no filesystem or network access unless the manifest declares it
   and the user grants it ([R-SEC-003](docs/RULES.md#R-SEC-003)).
 - **No telemetry:** nothing leaves the machine without an explicit user action
@@ -55,6 +54,8 @@ Out of scope:
   their crashes, not their behaviour.
 - **Browser sources** running pages the user chose. The bounds JStream itself sets on
   them are in scope.
+- **The desktop app's prompt before a new agent connects.** It is a notice, not a
+  control: it trusts the name a client gives itself.
 
 Dependencies are checked against the RustSec advisory database in CI (`cargo deny`), so
 a known advisory in a dependency is usually fixed without a report.

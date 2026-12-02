@@ -37,12 +37,13 @@ API, so an AI agent can do whatever a person can do in the window.
 - **Sequencing on a timeline.** A scene's timelines play timed cues, and a show is a
   running order on tracks that you step through live, pausing at bookmarks.
 - **Output.** Stream over RTMP or RTMPS to YouTube or any service that takes a stream key,
-  record to a file at the same time, feed a virtual camera, or play on a Google Cast
-  device. Outputs take video mixes and audio buses rather than scenes, so each can carry
+  record to a file at the same time, feed a virtual camera (Windows and Linux), or play
+  on a Google Cast device. Outputs take video mixes and audio buses rather than scenes, so each can carry
   its own picture and sound.
 - **Audio.** A bus mixer with meters, filters and CLAP plugins hosted out of process.
-- **Control your way.** Hotkeys, MIDI controllers, a Stream Deck plugin and live data from
-  a DAW share one binding system, and pop-out projectors put any scene on another monitor.
+- **Control your way.** Hotkeys, MIDI controllers and live data from a DAW share one
+  binding system, a Stream Deck plugin drives JStream over the network, and pop-out
+  projectors put any scene on another monitor.
 - **Effects you can write.** Built-in filters on sources, items, scenes and outputs, plus
   WGSL shader packs that a person or an agent can write and use straight away.
 - **Agents over MCP.** A built-in MCP server gives an agent the same control a person has:
@@ -90,8 +91,9 @@ More examples, with the code behind them, are in
 | **Linux** | 64-bit, GNOME or KDE Plasma on Wayland, current Ubuntu LTS and Fedora | A `.deb` and an AppImage |
 
 Every build is on the [releases page](https://github.com/jeffmhopkins/JStream/releases),
-with a Stream Deck plugin beside them. The builds are unsigned, so each OS asks you to
-confirm the first time you open one; [Getting started](docs/GETTING-STARTED.md) says how.
+with a Stream Deck plugin beside them. The builds are unsigned, so Windows and macOS ask
+you to confirm the first time you open one; [Getting started](docs/GETTING-STARTED.md)
+says how.
 
 <a id="install"></a>
 ## Get started
@@ -110,7 +112,8 @@ confirm the first time you open one; [Getting started](docs/GETTING-STARTED.md) 
 
 **Driving JStream.** Start JStream with `--mcp`, or run the daemon, then point your MCP
 client at it: through `jstream-cli mcp`, a stdio proxy, or straight at the streamable HTTP
-endpoint with the token as a bearer token. JStream asks you before a new agent connects.
+endpoint with the token as a bearer token. The desktop app asks you before a new agent
+connects; the daemon doesn't.
 [Getting started › Connect an agent](docs/GETTING-STARTED.md#agents) has the steps, and
 [jstream-mcp](crates/jstream-mcp/README.md) describes the tools.
 
