@@ -250,6 +250,21 @@ pub(crate) struct Chain {
     pub(crate) pad: Option<(usize, u32)>,
 }
 
+/// The scene drawn mirrored in a floor, as what reads it asks for it (ADR-0151 decision
+/// 4, ADR-0310, ADR-0312).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FloorMirror {
+    /// The floor's height, `y` in the scene's pixels.
+    pub(crate) floor: f32,
+    /// How many times smaller than the canvas, each way, the mirror is drawn.
+    pub(crate) divisor: u32,
+    /// For a filter's mirror, read faded and blurred: how far from a floor pixel, in
+    /// canvas pixels, it reads it. Its models are then drawn single-sampled, into only the
+    /// floor's part of the canvas widened by this. `None` for a glossy ground's mirror,
+    /// read sharp and moved by its relief, drawn whole with the frame's anti-aliasing.
+    pub(crate) reach: Option<f32>,
+}
+
 impl Chain {
     /// `source`'s chain over `input`, or `None` when no filter of it runs: the chain is
     /// empty, every filter is disabled, or none is of a kind this engine draws (an
@@ -424,23 +439,25 @@ impl Chain {
         })
     }
 
-    /// The floor the first of its filters that mirrors its scene mirrors it in (ADR-0151
-    /// decision 4), so the scene's composite draws the scene mirrored there for it.
-    /// With it, how many times smaller than the canvas, each way, that filter's mirror is
-    /// drawn (ADR-0310 decision 3).
-    pub(crate) fn reflection(&self) -> Option<(f32, u32)> {
+    /// The floor mirror the first of its filters that mirrors its scene asks for
+    /// (ADR-0151 decision 4), so the scene's composite draws the scene mirrored there
+    /// for it: the floor, how many times smaller than the canvas the mirror is drawn and
+    /// how far from a floor pixel the filter reads it (ADR-0310).
+    pub(crate) fn reflection(&self) -> Option<FloorMirror> {
         self.filters.iter().find_map(|filter| {
             (filter.effect.is_none() && filter.program.is_none())
                 .then(|| {
                     jstream_render::video_filter_reflection_floor(&filter.kind, &filter.settings)
-                        .map(|floor| {
-                            (
-                                floor,
-                                jstream_render::video_filter_reflection_divisor(
-                                    &filter.kind,
-                                    &filter.settings,
-                                ),
-                            )
+                        .map(|floor| FloorMirror {
+                            floor,
+                            divisor: jstream_render::video_filter_reflection_divisor(
+                                &filter.kind,
+                                &filter.settings,
+                            ),
+                            reach: Some(jstream_render::video_filter_reflection_reach(
+                                &filter.kind,
+                                &filter.settings,
+                            )),
                         })
                 })
                 .flatten()

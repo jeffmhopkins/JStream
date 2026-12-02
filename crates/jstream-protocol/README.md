@@ -440,6 +440,9 @@ covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src
 model's materials' emissive and normal maps, each `MaterialTexture` saying which map it is (`map`,
 `TextureMap`), and a texture slot can take the place of either map
 ([ADR-0309](../../docs/adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md));
+0.223 because a scene can have a size of its own, the box of the canvas
+that is its picture where it is nested (`SceneOptions`' `size`,
+[ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md));
 0.222 because `source.sizes` and `source.size_changed` list a 3D model's
 materials' base-colour textures (`SourceSize::textures`, ADR-0300), so a client can offer each as a
 layer of its own;
@@ -1975,10 +1978,17 @@ since 0.219 `resolution` (`PixelSize`, default none), the pixels the scene is dr
 with wherever it is nested, each side from 16 to 4096 (`SCENE_RESOLUTION_SIDES`): its
 items are still laid out on the canvas and it is still placed at the canvas's size, its
 filters work in those pixels, and a 3D scene and the program scene keep the canvas's
-([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)).
+([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and
+since 0.223 `size` (`PixelSize`, default none, each side 16 to 4096), the scene's own
+size in canvas pixels: the box of that size centred on the canvas is the picture it is
+wherever it is nested, placed and fitted as any source of that size, drawn with that
+many pixels unless `resolution` says otherwise, while its items are still laid out on
+the canvas and the program scene, a scene shown by itself and a 3D scene still show the
+whole canvas
+([ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)).
 `scene.set_options` replaces them all the
 same way, a keyframe scene has its own except a background, which it shows from its
-parent and is refused, and `keep_warm`, `reflections` and `resolution`, which its
+parent and is refused, and `keep_warm`, `reflections`, `resolution` and `size`, which its
 parent decides and are refused, and `state.get` reports them flattened beside the scene's other
 fields, each omitted while it has its default. A scene's **camera**
 (`scene.set_camera {scene_id, camera?}`, since 0.70,

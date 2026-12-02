@@ -44,7 +44,7 @@ use jstream_sources::{
     CaptureSpec, LightType, ShownEnvironment, ShownLight, ShownModel, ShownProbe,
 };
 
-use crate::chain::{Chain, ChainOwner, Chains};
+use crate::chain::{Chain, ChainOwner, Chains, FloorMirror};
 use crate::filter_assets::FilterAssets;
 use crate::follow::{CameraMotion, CameraMoves, FollowPlan};
 use crate::frames::{self, Sheet};
@@ -853,6 +853,9 @@ pub(crate) struct Shot {
     /// is nested (ADR-0298): a keyframe scene's is its parent's. A scene without one isn't
     /// here.
     resolutions: BTreeMap<SceneId, FrameSize>,
+    /// The own size of each copied scene that has one (ADR-0306), in canvas pixels: a
+    /// keyframe scene's is its parent's. A scene without one isn't here.
+    sizes: BTreeMap<SceneId, FrameSize>,
     /// The camera each copied 3D scene draws through (ADR-0094), by scene. A scene
     /// without one isn't here, and is 2D.
     cameras: BTreeMap<SceneId, PassCamera>,
@@ -1305,6 +1308,7 @@ impl Default for Shot {
             reflective: BTreeSet::new(),
             backgrounds: BTreeMap::new(),
             resolutions: BTreeMap::new(),
+            sizes: BTreeMap::new(),
             cameras: BTreeMap::new(),
             frames: BTreeMap::new(),
             chains: BTreeMap::new(),
@@ -2194,6 +2198,7 @@ impl PartialEq for Shot {
             && self.reflective == other.reflective
             && self.backgrounds == other.backgrounds
             && self.resolutions == other.resolutions
+            && self.sizes == other.sizes
             && self.cameras == other.cameras
             && self.frames == other.frames
             && self.chains == other.chains
@@ -3275,12 +3280,28 @@ impl<'a> Planner<'a, '_> {
     /// The pixels the planned scene `id` is drawn with where it is nested, if it has a
     /// resolution of its own (ADR-0298): a keyframe scene's parent's.
     fn resolution(&self, id: &SceneId) -> Option<FrameSize> {
+        self.parents_option(id, |options| options.resolution)
+    }
+
+    /// The own size of the planned scene `id`, if it has one (ADR-0306): a keyframe
+    /// scene's parent's.
+    fn own_size(&self, id: &SceneId) -> Option<FrameSize> {
+        self.parents_option(id, |options| options.size)
+    }
+
+    /// A size option of the planned scene `id`, as `option` reads it from its options:
+    /// a keyframe scene's parent's.
+    fn parents_option(
+        &self,
+        id: &SceneId,
+        option: impl Fn(&jstream_protocol::SceneOptions) -> Option<jstream_protocol::PixelSize>,
+    ) -> Option<FrameSize> {
         let (scene, _) = self.drawn(id)?;
         let scene = scene
             .variant_of()
             .and_then(|parent| self.state.scene(parent))
             .unwrap_or(scene);
-        let size = scene.options().resolution?;
+        let size = option(scene.options())?;
         FrameSize::new(size.width, size.height).ok()
     }
 
@@ -4213,8 +4234,10 @@ impl<'a> Planner<'a, '_> {
                             .iter()
                             .all(|inner| inner.blend().is_normal())
                         && self.scene_chain(scene_id).is_none()
-                        // One drawn with pixels of its own is one picture (ADR-0298).
+                        // One drawn with pixels or a size of its own is one picture
+                        // (ADR-0298, ADR-0306).
                         && self.resolution(scene_id).is_none()
+                        && self.own_size(scene_id).is_none()
                         && !self.filters_scene(source)
                         && !item.effects().iter().any(|effect| {
                             effect.enabled()
@@ -4372,6 +4395,9 @@ impl<'a> Planner<'a, '_> {
         }
         if let Some(resolution) = self.resolution(id) {
             out.resolutions.insert(id.clone(), resolution);
+        }
+        if let Some(size) = self.own_size(id) {
+            out.sizes.insert(id.clone(), size);
         }
         if self.reflective(id) {
             out.reflective.insert(id.clone());
@@ -5138,11 +5164,9 @@ struct Pass {
     /// Whether its chain also reads the scene's shadow maps (ADR-0151 decision 6), so
     /// the pass draws them when no model that receives them has.
     reads_shadows: bool,
-    /// The floor its chain mirrors the scene in (ADR-0151 decision 4), so the pass draws
-    /// the scene mirrored there, with how many times smaller than the canvas, each way,
-    /// the mirror is drawn (ADR-0310 decision 3); `None` without such a filter, or a view
-    /// depth.
-    reflection: Option<(f32, u32)>,
+    /// The floor mirror its chain reads (ADR-0151 decision 4, ADR-0310), so the pass
+    /// draws the scene mirrored there; `None` without such a filter, or a view depth.
+    reflection: Option<FloorMirror>,
     /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
@@ -5150,6 +5174,9 @@ struct Pass {
     /// [`pinned`] says whether it gets; `None` for a scene without a resolution of its
     /// own.
     resolution: Option<FrameSize>,
+    /// Its scene's own size (ADR-0306), which [`pinned`] says whether it gets; `None`
+    /// for a scene without one.
+    size: Option<FrameSize>,
 }
 
 /// The committed cameras a pass resolves its camera from (ADR-0094 §6), so that live
@@ -5531,6 +5558,7 @@ fn schedule(shot: &Shot, program: &SceneId) -> Vec<Pass> {
             reflection: None,
             surface: false,
             resolution: None,
+            size: None,
         }];
     }
     let mut passes = Vec::new();
@@ -5884,6 +5912,7 @@ fn visit_into(
         reflection,
         surface,
         resolution: shot.resolutions.get(id).copied(),
+        size: shot.sizes.get(id).copied(),
     });
 }
 
@@ -7821,10 +7850,12 @@ pub(crate) fn compose_metered(
             under_sky(&mut items, (cache, chains), pass, canvas, camera);
             // A layer with fewer pixels than the canvas, for a nested scene shown small
             // (ADR-0249), is drawn at its own size.
+            // So is one with a size or resolution of its own (ADR-0298, ADR-0306).
             let layer = image(cache, &pass.key)?;
             let drawn = FrameSize::new(layer.width(), layer.height()).unwrap_or(canvas);
-            if drawn != canvas {
-                scale_items(&mut items, canvas, drawn);
+            let (layout, origin) = layout_of(pass, canvas);
+            if drawn != canvas || layout != canvas {
+                scale_items(&mut items, (layout, origin), drawn);
             }
             render_models(
                 compositor,
@@ -8230,8 +8261,9 @@ fn run_chains(
                 // A nested 2D scene shown small has a layer of fewer pixels (ADR-0249);
                 // a 3D scene's, whose depth the filters read, never has.
                 let size = FrameSize::new(layer.width(), layer.height()).unwrap_or(canvas);
-                if size != canvas {
-                    scale_items(&mut items, canvas, size);
+                let (layout, origin) = layout_of(pass, canvas);
+                if size != canvas || layout != canvas {
+                    scale_items(&mut items, (layout, origin), size);
                 }
                 let shared = render_models(
                     compositor,
@@ -8310,22 +8342,22 @@ fn run_chains(
                     let reflection = match (pass.reflection, camera) {
                         // The ground mirrored the scene in this plane this frame
                         // (ADR-0312): the same picture, at whatever size it drew it.
-                        (Some((floor, _)), Some(_))
+                        (Some(mirror), Some(_))
                             if chains.ground_mirrors.get(&pass.scene)
-                                == Some(&(cache.frame(), floor)) =>
+                                == Some(&(cache.frame(), mirror.floor)) =>
                         {
                             Some((
                                 GpuKey::Reflection(pass.scene.clone()),
                                 GpuKey::ReflectionDepth(pass.scene.clone()),
-                                floor,
+                                mirror.floor,
                             ))
                         }
-                        (Some((floor, divisor)), Some(camera)) => draw_reflection(
+                        (Some(mirror), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
                             (shot, at),
                             pass,
-                            ((floor, divisor, true), camera),
+                            (mirror, camera),
                             &lights,
                             (live, captures),
                         )
@@ -10049,15 +10081,15 @@ fn pass_models<'s>(
     models
 }
 
-/// Draws `pass`'s scene through `camera` mirrored in the floor `y = floor` (ADR-0151
+/// Draws `pass`'s scene through `camera` mirrored in the floor `mirror.floor` (ADR-0151
 /// decision 4) into its [`GpuKey::Reflection`], with that picture's view depth in its
 /// [`GpuKey::ReflectionDepth`]: its cards with their cameras mirrored, and each model it
 /// shows drawn again through the mirrored camera into its [`GpuKey::ReflectedModel`],
 /// lit as it is but unshadowed, in place of its layer. An item without a camera isn't in
-/// the scene's space and isn't mirrored. A mirror read `blurred` (a filter's, faded and
-/// blurred) has its models drawn single-sampled; a sharp one (a glossy ground's) with the
-/// frame's anti-aliasing. Returns the two keys and the floor, or `None` for a camera that
-/// can't be mirrored or seen.
+/// the scene's space and isn't mirrored. A filter's mirror (one with a `reach`) has its
+/// models drawn single-sampled and only where the floor is, widened by the reach; a
+/// glossy ground's whole, with the frame's anti-aliasing. Returns the two keys and the
+/// floor, or `None` for a camera that can't be mirrored or seen.
 ///
 /// # Errors
 /// What the compositor reports for making or drawing into the layers.
@@ -10066,10 +10098,15 @@ fn draw_reflection(
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
     (shot, at): (&Shot, MediaTime),
     pass: &Pass,
-    ((floor, divisor, blurred), camera): ((f32, u32, bool), SceneCamera),
+    (mirror, camera): (FloorMirror, SceneCamera),
     lights: &[jstream_render::SceneLight],
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
+    let FloorMirror {
+        floor,
+        divisor,
+        reach,
+    } = mirror;
     let Some(mirrored) = mirrored_camera(camera, floor, shot.canvas) else {
         return Ok(None);
     };
@@ -10078,17 +10115,22 @@ fn draw_reflection(
     let Ok(view) = camera.view(shot.canvas) else {
         return Ok(None);
     };
-    if !floor_in_view(&view, floor, (shot.canvas.width, shot.canvas.height)) {
+    let size = (shot.canvas.width, shot.canvas.height);
+    let Some(seen) = floor_region(&view, floor, size, FLOOR_MARGIN + reach.unwrap_or(0.0)) else {
         return Ok(None);
-    }
-    // A mirror read faded and blurred has its models drawn single-sampled and not
-    // smoothed after, as a probe's faces are (ADR-0310), and the frame's are again after.
-    // A sharp one keeps the frame's.
+    };
+    // A filter's mirror is read faded and blurred: its models are drawn single-sampled
+    // and not smoothed after, as a probe's faces are (ADR-0310), and only where the
+    // filter reads them; the frame's settings are put back after. A ground's is read
+    // sharp and keeps them.
     let samples = compositor.model_antialiasing();
     let post = compositor.model_post_antialiasing();
-    if blurred {
+    let clip = compositor.set_model_clip(None);
+    if reach.is_some() {
         compositor.set_model_antialiasing(1);
         compositor.set_model_post_antialiasing(jstream_render::PostAntialiasing::Off);
+        let cx = f64::from(view.principal()[0]);
+        compositor.set_model_clip(Some(mirror_clip(seen, cx, divisor)));
     }
     let drawn = draw_reflection_models(
         compositor,
@@ -10101,35 +10143,86 @@ fn draw_reflection(
     );
     compositor.set_model_antialiasing(samples);
     compositor.set_model_post_antialiasing(post);
+    compositor.set_model_clip(clip);
     drawn
 }
 
-/// Whether the camera `view` sees any of the floor plane `y = floor` across a canvas of
-/// `size`: whether a ray through a corner of it, a few pixels out, heads towards the
-/// plane. The rays that reach a plane are a half-space of directions, so if none of the
-/// corners' does, no ray between them does either. The margin keeps a pixel within the
-/// floor filter's footprint of the plane (two pixels at its distance) counted.
-fn floor_in_view(view: &jstream_protocol::CameraView, floor: f32, size: (u32, u32)) -> bool {
-    const MARGIN: f64 = 4.0;
+/// How far past the canvas, in pixels, a floor counts as seen: a pixel within the floor
+/// filter's footprint of the plane (two pixels at its distance) is then counted.
+const FLOOR_MARGIN: f32 = 4.0;
+
+/// The part of a canvas of `size` the camera `view` sees the floor plane `y = floor`
+/// in, widened by `margin` pixels each way: the box `[x0, y0, x1, y1]`, in canvas pixels,
+/// around the pixels whose ray heads towards the plane, or `None` when none does. Those
+/// rays are a half-plane of the canvas, bounded by the horizon line, so the box is that
+/// of the canvas (widened) cut by it.
+fn floor_region(
+    view: &jstream_protocol::CameraView,
+    floor: f32,
+    size: (u32, u32),
+    margin: f32,
+) -> Option<[f64; 4]> {
+    let margin = f64::from(margin);
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    let corners = [
+        (-margin, -margin),
+        (w + margin, -margin),
+        (w + margin, h + margin),
+        (-margin, h + margin),
+    ];
     let to_floor = f64::from(floor) - view.position()[1];
     if to_floor == 0.0 {
-        return true;
+        return Some([-margin, -margin, w + margin, h + margin]);
     }
     let [right, down, forward] = view.axes();
     let focal = f64::from(view.focal_px());
     let [cx, cy] = view.principal().map(f64::from);
-    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    // How far a ray through (x, y) heads towards the plane: above 0 where it reaches it.
+    let towards = |(x, y): (f64, f64)| {
+        (right[1] * (x - cx) / focal + down[1] * (y - cy) / focal + forward[1]) * to_floor
+    };
+    let mut inside: Vec<(f64, f64)> = Vec::with_capacity(5);
+    for (i, &p) in corners.iter().enumerate() {
+        let q = corners[(i + 1) % corners.len()];
+        let (tp, tq) = (towards(p), towards(q));
+        if tp > 0.0 {
+            inside.push(p);
+        }
+        if (tp > 0.0) != (tq > 0.0) && tp != tq {
+            let t = tp / (tp - tq);
+            inside.push((p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t));
+        }
+    }
+    if !corners.iter().any(|&p| towards(p) > 0.0) {
+        return None;
+    }
+    let fold = |pick: fn(f64, f64) -> f64, of: fn(&(f64, f64)) -> f64, start: f64| {
+        inside.iter().map(of).fold(start, pick)
+    };
+    Some([
+        fold(f64::min, |p| p.0, f64::INFINITY),
+        fold(f64::min, |p| p.1, f64::INFINITY),
+        fold(f64::max, |p| p.0, f64::NEG_INFINITY),
+        fold(f64::max, |p| p.1, f64::NEG_INFINITY),
+    ])
+}
+
+/// The texels of a mirror drawn `divisor` times smaller than the canvas that the floor
+/// filter reads for the pixels of the canvas box `seen`, `[x0, y0, x1, y1]`, for
+/// [`Compositor::set_model_clip`]: the filter reads a pixel's mirror at `2 cx - x` on its
+/// own row (`floor.wgsl`), so the box is turned about the principal point's `cx`. The
+/// compositor cuts it to the mirror.
+fn mirror_clip(seen: [f64; 4], cx: f64, divisor: u32) -> [u32; 4] {
+    let seen = [2.0 * cx - seen[2], seen[1], 2.0 * cx - seen[0], seen[3]];
+    let d = f64::from(divisor.max(1));
+    // In range for a u32 once clamped; the compositor cuts it to the target.
+    let texel = |v: f64, round: fn(f64) -> f64| round(v / d).clamp(0.0, f64::from(u32::MAX)) as u32;
     [
-        (-MARGIN, -MARGIN),
-        (w + MARGIN, -MARGIN),
-        (-MARGIN, h + MARGIN),
-        (w + MARGIN, h + MARGIN),
+        texel(seen[0], f64::floor),
+        texel(seen[1], f64::floor),
+        texel(seen[2], f64::ceil),
+        texel(seen[3], f64::ceil),
     ]
-    .iter()
-    .any(|&(x, y)| {
-        let ray_y = right[1] * (x - cx) / focal + down[1] * (y - cy) / focal + forward[1];
-        ray_y * to_floor > 0.0
-    })
 }
 
 /// [`draw_reflection`] past its checks, with the models' anti-aliasing set for the
@@ -11162,7 +11255,14 @@ fn draw_ground_of(
             (&mut *cache, &*chains),
             (shot, at),
             pass,
-            ((plane.height_px, 1, false), camera),
+            (
+                FloorMirror {
+                    floor: plane.height_px,
+                    divisor: 1,
+                    reach: None,
+                },
+                camera,
+            ),
             &lights,
             (live, captures),
         )
@@ -11625,10 +11725,10 @@ fn claim_drawn_layer(
     canvas: FrameSize,
 ) -> Result<(), RenderError> {
     if let Some(size) = pinned(pass) {
-        // Drawn with the pixels its scene asks for, placed at the canvas's size
-        // (ADR-0298).
+        // Drawn with the pixels its scene asks for, placed at its own size or the
+        // canvas's (ADR-0298, ADR-0306).
         cache.layer(compositor, &pass.key, size.width(), size.height())?;
-        cache.set_extent(&pass.key, canvas);
+        cache.set_extent(&pass.key, layout_of(pass, canvas).0);
     } else if drawn_small(shot, pass) {
         let planned = layer_need(shot, Some(&*cache), &pass.key, MAX_NESTING);
         cache.layer_drawn(compositor, &pass.key, canvas, planned)?;
@@ -11643,9 +11743,10 @@ fn claim_drawn_layer(
 /// the canvas's own pixels ([`Placement::Layer`]), whatever reads it. A video chain or a
 /// model reads its texels as it reads any source's frame. A 3D scene's, and one that
 /// draws a view depth, a reflection, a surface buffer or shadow maps, keeps the canvas's
-/// pixels, as [`drawn_small`] says.
+/// pixels, as [`drawn_small`] says. A scene with a size of its own and no resolution is
+/// drawn with its size's pixels (ADR-0306).
 fn pinned(pass: &Pass) -> Option<FrameSize> {
-    let size = pass.resolution?;
+    let size = pass.resolution.or(pass.size)?;
     (matches!(pass.key, GpuKey::Layer(_, depth) if depth > 0)
         && pass.camera.is_none()
         && pass.view_depth.is_none()
@@ -11657,6 +11758,23 @@ fn pinned(pass: &Pass) -> Option<FrameSize> {
             .iter()
             .any(|layer| matches!(layer.placement, Placement::Layer(_))))
     .then_some(size)
+}
+
+/// The canvas nested pass `pass`'s items are laid out on, its part that the pass's
+/// layer stands for, and that part's top-left in canvas pixels: the box of its scene's
+/// own size centred on the canvas when [`pinned`] lets it have one (ADR-0306), else the
+/// whole canvas from its origin.
+fn layout_of(pass: &Pass, canvas: FrameSize) -> (FrameSize, [f32; 2]) {
+    match pass.size.filter(|_| pinned(pass).is_some()) {
+        Some(size) => (
+            size,
+            [
+                (canvas.width() as f32 - size.width() as f32) / 2.0,
+                (canvas.height() as f32 - size.height() as f32) / 2.0,
+            ],
+        ),
+        None => (canvas, [0.0, 0.0]),
+    }
 }
 
 /// Whether nested pass `pass` may draw into a layer with fewer pixels than the canvas
@@ -11911,7 +12029,7 @@ fn layer_need(
         let parent = if levels > 0 && (drawn_small(shot, pass) || pinned(pass).is_some()) {
             let held = cache
                 .and_then(|cache| cache.get(&pass.key))
-                .map(|layer| layer.width() as f32 / shot.canvas.width.max(1) as f32);
+                .map(|layer| layer.width() as f32 / layer.extent().0.max(1) as f32);
             held.unwrap_or_else(|| layer_need(shot, cache, &pass.key, levels - 1))
         } else {
             0.0
@@ -11923,29 +12041,55 @@ fn layer_need(
     most
 }
 
-/// Places `items`, laid out on a canvas of `canvas`, on one of `drawn` instead: a
-/// nested scene drawn into a layer with fewer pixels (ADR-0249). Each axis is scaled by
+/// Places `items`, laid out on the canvas, on a layer of `drawn` pixels that stands
+/// for the part `layout` of it whose top-left is at `origin`: a nested scene drawn into
+/// a layer with fewer pixels (ADR-0249), with pixels of its own (ADR-0298), or of a size
+/// of its own (ADR-0306). Positions are moved by `origin`, then each axis is scaled by
 /// its own ratio; lengths along neither (an item's depth and perspective) by their
 /// mean. A layer rounds its size up, so the two ratios differ by less than a texel's
 /// worth, and a rotated item is drawn as at their mean.
-fn scale_items(items: &mut [Item<'_>], canvas: FrameSize, drawn: FrameSize) {
-    let sx = drawn.width() as f32 / canvas.width() as f32;
-    let sy = drawn.height() as f32 / canvas.height() as f32;
+fn scale_items(items: &mut [Item<'_>], (layout, origin): (FrameSize, [f32; 2]), drawn: FrameSize) {
+    let sx = drawn.width() as f32 / layout.width() as f32;
+    let sy = drawn.height() as f32 / layout.height() as f32;
     let mean = (sx + sy) / 2.0;
     for item in items {
         item.placement = match item.placement {
             Placement::Legacy(transform) => Placement::Legacy(LegacyTransform {
-                position: [transform.position[0] * sx, transform.position[1] * sy],
+                position: [
+                    (transform.position[0] - origin[0]) * sx,
+                    (transform.position[1] - origin[1]) * sy,
+                ],
                 scale: [transform.scale[0] * sx, transform.scale[1] * sy],
                 rotation_deg: transform.rotation_deg,
             }),
-            Placement::Geometry(geometry) => {
-                Placement::Geometry(scaled_geometry(geometry, [sx, sy], mean))
-            }
+            Placement::Geometry(geometry) => Placement::Geometry(scaled_geometry(
+                moved_geometry(geometry, origin),
+                [sx, sy],
+                mean,
+            )),
             // `drawn_small` leaves out a pass that places one.
             Placement::Layer(geometry) => Placement::Layer(geometry),
         };
     }
+}
+
+/// `geometry` with its centre moved by minus `origin`, or as it was where a moved value
+/// would not be finite.
+fn moved_geometry(
+    geometry: jstream_protocol::ItemGeometry,
+    origin: [f32; 2],
+) -> jstream_protocol::ItemGeometry {
+    if origin == [0.0, 0.0] {
+        return geometry;
+    }
+    let mut moved = geometry;
+    if let Some(center) = jstream_protocol::Vec2::new(
+        geometry.center.x.get() - origin[0],
+        geometry.center.y.get() - origin[1],
+    ) {
+        moved.center = center;
+    }
+    moved
 }
 
 /// `geometry` with its centre and size scaled by `[sx, sy]` and its depth and
@@ -13602,7 +13746,7 @@ pub(crate) mod tests {
     /// floor. A camera above the floor sees it looking level or down, not looking up
     /// steeply; one below it sees it only looking up.
     #[test]
-    fn the_floor_is_in_view_only_where_a_ray_reaches_it() {
+    fn the_floor_is_seen_only_where_a_ray_reaches_it() {
         let canvas = Canvas {
             width: 64,
             height: 36,
@@ -13626,26 +13770,50 @@ pub(crate) mod tests {
             .expect("a view")
         };
         let size = (canvas.width, canvas.height);
+        let seen = |y: f32, at_y: f32| super::floor_region(&looking(y, at_y), 40.0, size, 0.0);
         // The scene's y is down: the floor at 40 is below a camera at 20.
-        assert!(
-            super::floor_in_view(&looking(20.0, 20.0), 40.0, size),
-            "level"
+        let level = seen(20.0, 20.0).expect("level: the floor below the horizon");
+        assert_eq!(
+            [level[0], level[2]],
+            [0.0, 64.0],
+            "level: the floor spans the canvas"
         );
         assert!(
-            super::floor_in_view(&looking(20.0, 60.0), 40.0, size),
-            "down"
+            (level[1] - 18.0).abs() < 1e-6 && (level[3] - 36.0).abs() < 1e-9,
+            "level: the floor below the horizon, the centre line, {level:?}"
         );
-        assert!(
-            !super::floor_in_view(&looking(20.0, -400.0), 40.0, size),
-            "steeply up"
+        assert_eq!(
+            seen(20.0, 60.0).map(|r| r[1] < level[1]),
+            Some(true),
+            "down: more of the floor"
         );
-        assert!(
-            super::floor_in_view(&looking(60.0, -400.0), 40.0, size),
-            "from below, up"
+        assert_eq!(seen(20.0, -400.0), None, "steeply up");
+        assert_eq!(
+            seen(60.0, -400.0),
+            Some([0.0, 0.0, 64.0, 36.0]),
+            "from below, steeply up: all of it"
         );
+        let below = seen(60.0, 60.0).expect("from below, level: the floor above");
         assert!(
-            !super::floor_in_view(&looking(60.0, 600.0), 40.0, size),
-            "from below, steeply down"
+            below[1] == 0.0 && (below[3] - 18.0).abs() < 1e-6,
+            "from below, level: above the centre line, {below:?}"
+        );
+        assert_eq!(seen(60.0, 600.0), None, "from below, steeply down");
+        // Widened by a margin and drawn smaller, the box is cut in texels of the mirror.
+        let wide = super::floor_region(&looking(20.0, 20.0), 40.0, size, 4.0).expect("level");
+        assert_eq!([wide[0], wide[2], wide[3]], [-4.0, 68.0, 40.0], "widened");
+        let clip = super::mirror_clip(wide, 32.0, 2);
+        assert_eq!([clip[0], clip[2], clip[3]], [0, 34, 20], "halved");
+        assert!(
+            f64::from(clip[1]) <= (wide[1] / 2.0).floor(),
+            "halved {clip:?}"
+        );
+        // The filter reads a pixel's mirror at `2 cx - x`: a box left of the centre is
+        // read right of it.
+        assert_eq!(
+            super::mirror_clip([0.0, 10.0, 20.5, 36.0], 32.0, 2),
+            [21, 5, 32, 18],
+            "turned about cx"
         );
     }
 
@@ -16558,6 +16726,100 @@ pub(crate) mod tests {
                 assert_eq!(
                     (image.width(), image.height(), image.extent()),
                     (64, 128, (1920, 1080))
+                );
+            }
+        }
+    }
+
+    /// A nested scene with a size of its own (ADR-0306) is the box of that size centred
+    /// on the canvas: its layer stands for that box, with its pixels unless a resolution
+    /// says otherwise, and what lies outside the box isn't shown. Without one, the same
+    /// scene shows its whole canvas.
+    #[test]
+    fn a_nested_scene_with_a_size_shows_its_box() {
+        use jstream_graph::Graph;
+        use serde_json::json;
+        let geometry = |cx: f32, cy: f32, w: f32, h: f32| json!({"center": [cx, cy], "size": [w, h], "fit_mode": "stretch"});
+        let planned = |options: serde_json::Value| {
+            let mut edits = vec![
+                json!({"type": "scene.create", "scene_id": "program", "name": "Program"}),
+                json!({"type": "scene.create", "scene_id": "monitor", "name": "Monitor"}),
+                json!({"type": "source.create", "source_id": "green", "name": "Green",
+                       "kind": {"type": "builtin", "kind": "image"}}),
+                json!({"type": "source.create", "source_id": "red", "name": "Red",
+                       "kind": {"type": "builtin", "kind": "image"}}),
+                json!({"type": "item.add", "scene_id": "monitor", "item_id": "green",
+                       "source_id": "green", "geometry": geometry(960.0, 540.0, 1920.0, 1080.0)}),
+                // Red over the canvas's left quarter, outside a centred box half as wide.
+                json!({"type": "item.add", "scene_id": "monitor", "item_id": "red",
+                       "source_id": "red", "geometry": geometry(240.0, 540.0, 480.0, 1080.0)}),
+                json!({"type": "source.create", "source_id": "mon", "name": "Monitor",
+                       "kind": {"type": "scene", "scene_id": "monitor"}}),
+                json!({"type": "item.add", "scene_id": "program", "item_id": "mon",
+                       "source_id": "mon", "geometry": geometry(960.0, 540.0, 240.0, 270.0)}),
+            ];
+            if let serde_json::Value::Object(options) = options {
+                let mut edit = options;
+                edit.insert("type".into(), json!("scene.set_options"));
+                edit.insert("scene_id".into(), json!("monitor"));
+                edits.push(serde_json::Value::Object(edit));
+            }
+            let edits = edits
+                .into_iter()
+                .map(|edit| serde_json::from_value::<Edit>(edit).expect("an edit"))
+                .collect::<Vec<_>>();
+            let mut graph = Graph::new().with_kinds(crate::kinds::builtin());
+            graph.apply(&edits, None).expect("edits");
+            let frames = BTreeMap::from([
+                (
+                    SourceId::new("green"),
+                    Frame::new(1, 1, &GREEN, 1).expect("a pixel"),
+                ),
+                (
+                    SourceId::new("red"),
+                    Frame::new(1, 1, &RED, 1).expect("a pixel"),
+                ),
+            ]);
+            super::plan(&graph, &frames)
+        };
+        let whole = planned(json!(null));
+        let sized = planned(json!({"size": {"width": 960, "height": 1080}}));
+        let scaled = planned(json!({"size": {"width": 960, "height": 1080},
+                                    "resolution": {"width": 64, "height": 128}}));
+        let key = layer("monitor", 1);
+        let pass = sized
+            .passes
+            .iter()
+            .find(|pass| pass.key == key)
+            .expect("nested");
+        assert_eq!(
+            super::layout_of(pass, FrameSize::new(1920, 1080).expect("a size")),
+            (FrameSize::new(960, 1080).expect("a size"), [480.0, 0.0])
+        );
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let canvas = FrameSize::new(1920, 1080).expect("invariant: non-zero");
+        for (shot, left, texels) in [
+            (&whole, RED, None),
+            (&sized, GREEN, Some((960, 1080))),
+            (&scaled, GREEN, Some((64, 128))),
+        ] {
+            let mut cache = ResourceCache::new();
+            cache.draw_uploads_small(true);
+            for _ in 0..2 {
+                let out = frame_at(&mut compositor, &mut cache, shot, None, canvas);
+                assert_eq!(
+                    out.pixel(960 - 110, 540),
+                    Some(left),
+                    "the monitor's left edge"
+                );
+                assert_eq!(out.pixel(960 + 60, 540), Some(GREEN), "the monitor's right");
+            }
+            if let Some(texels) = texels {
+                let image = cache.get(&key).expect("a layer");
+                assert_eq!(
+                    ((image.width(), image.height()), image.extent()),
+                    (texels, (960, 1080))
                 );
             }
         }
