@@ -1,6 +1,6 @@
 //! `cargo xtask`: repository automation.
 //!
-//! Docs: docs/ARCHITECTURE.md#repo-layout, docs/process/docs.md, docs/ARCHITECTURE.md#packaging, docs/adr/0095-browser-helper-on-linux.md, apps/jstream-daemon/README.md#receiver-e2e, xtask/perf/README.md#runner, xtask/perf/README.md#scenes, xtask/perf/README.md#thresholds, xtask/perf/README.md#models
+//! Docs: docs/ARCHITECTURE.md#repo-layout, docs/process/docs.md, docs/ARCHITECTURE.md#packaging, docs/DECISIONS.md#D-014, apps/jstream-daemon/README.md#receiver-e2e, xtask/perf/README.md#runner, xtask/perf/README.md#scenes, xtask/perf/README.md#thresholds, xtask/perf/README.md#models
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -102,15 +102,15 @@ fn main() -> ExitCode {
             for (name, what) in [
                 (
                     "browser-linux",
-                    "the Linux browser helper's folder (ADR-0095): [--out <dir>] [--debug]",
+                    "the Linux browser helper's folder (D-014): [--out <dir>] [--debug]",
                 ),
                 (
                     "dist",
-                    "the portable Windows zip (ADR-0020): [--ui-dir <dir>] [--out <dir>]",
+                    "the portable Windows zip (D-005): [--ui-dir <dir>] [--out <dir>]",
                 ),
                 (
                     "dist-linux",
-                    "the Linux desktop app's .deb (ADR-0141): [--ui-dir <dir>] [--out <dir>]",
+                    "the Linux desktop app's .deb (D-007): [--ui-dir <dir>] [--out <dir>]",
                 ),
                 (
                     "docs check",
