@@ -1,4 +1,4 @@
-//! History calls: per-client undo and redo (ADR-0032, docs/adr/0032-live-edits-and-undo.md).
+//! History calls: per-client undo and redo.
 //!
 //! `history.undo` and `history.redo` are a fourth kind of call, `history`, beside
 //! `batch`, `action` and `query`. They carry no command: each asks the engine to apply a

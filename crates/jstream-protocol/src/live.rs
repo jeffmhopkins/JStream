@@ -1,4 +1,4 @@
-//! Live values (ADR-0032): what a gesture carries on the wire besides its actions.
+//! Live values: what a gesture carries on the wire besides its actions.
 //!
 //! A gesture overrides parameters of the collection at runtime with `live.set` and ends
 //! with a committing batch (`ends_gesture`), a `live.cancel`, or its client's session
@@ -54,13 +54,12 @@ pub struct GestureInfo {
 /// Whether `live.set` accepts `edit` as a value: an item's placement
 /// (`item.set_transform`, `item.set_geometry`) and its crop (`item.set_crop`), which the
 /// real-time threads take from a parameter channel, and since 0.67 a source's settings
-/// (`source.set_settings`, ADR-0091), of which the engine accepts only the parameters
-/// its kind marks `live`, and since 0.70 a scene's camera (`scene.set_camera`,
-/// ADR-0094). Since 0.184 (ADR-0213) also a filter's settings (`filter.set_settings`),
-/// again only the parameters its kind marks `live`, an item's opacity
-/// (`item.set_opacity`), and the gains: a source's fader (`source.set_audio`), a bus's
-/// (`bus.set_fader`) and a send's (`send.set`), of which [`live_problem`] says which
-/// fields a value may carry.
+/// (`source.set_settings`), of which the engine accepts only the parameters
+/// its kind marks `live`, and since 0.70 a scene's camera (`scene.set_camera`). Since 0.184 also a
+/// filter's settings (`filter.set_settings`), again only the parameters its kind marks `live`, an
+/// item's opacity (`item.set_opacity`), and the gains: a source's fader (`source.set_audio`), a
+/// bus's (`bus.set_fader`) and a send's (`send.set`), of which [`live_problem`] says which fields a
+/// value may carry.
 pub fn is_live_adjustable(edit: &Edit) -> bool {
     matches!(
         edit,
@@ -78,7 +77,7 @@ pub fn is_live_adjustable(edit: &Edit) -> bool {
 }
 
 /// Why `live.set` refuses `edit`'s fields though its type is live-adjustable, as the
-/// field and the reason, or `None` when it takes them (ADR-0213): a `source.set_audio`
+/// field and the reason, or `None` when it takes them: a `source.set_audio`
 /// or `bus.set_fader` value sets the gain only, so it must carry `gain_db` and nothing
 /// else (turning audio on, when it is heard and muting are edits, sent in a batch).
 pub fn live_problem(edit: &Edit) -> Option<(&'static str, &'static str)> {

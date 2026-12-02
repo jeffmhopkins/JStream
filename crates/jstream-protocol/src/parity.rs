@@ -6,8 +6,6 @@
 //! these cases in their tests. They sit in the same layer and can't depend on each other
 //! (R-ARCH-002), so this fixture is the one place both read the expected answers from:
 //! if either implementation drifts from it, its own test fails.
-//!
-//! Docs: crates/jstream-protocol/README.md#purpose
 
 use crate::ItemTransition;
 use crate::{
@@ -159,23 +157,21 @@ pub fn kinds() -> Vec<KindDescriptor> {
 /// The batch that builds the fixture collection from an empty one: a 1280×720 canvas,
 /// scenes `b` then `a` (created `a` first, then reordered), source `cam` placed twice in
 /// `a` (the second placement moved, cropped, hidden, set to opacity 0.25 and reordered to
-/// the bottom) and once in `b` with a geometry and opacity 0.5, scene `b` nested in `a` through the scene source `b_src`, the
-/// RTMP outputs `yt` and `tw` (`tw`'s target changed after it was created), the
-/// virtual camera `vcam`, the
-/// recording output `rec`, the encoder profiles `hq` (updated after it was created,
-/// used by `rec`) and `low` (used by `yt`, `tw` keeping the engine's default), and the
-/// audio: the `mic` source and its copy `mic_copy`, the bus `vod` beside the master
-/// (`drums` was created with a send and deleted again), sends and faders changed after
-/// they were made, and `b_src`'s audio turned off. Then the
-/// references and clones of ADR-0023: `cam` is duplicated as `cam_copy` and `i1` is
-/// switched to place the copy, keeping its ID and position; `aux` is created with a
-/// `duplicated_from` naming a source that doesn't exist, which reads as absent. Then the
-/// video mixes: `side` shows scene `b` and is shown by `yt`, and `prog` (updated after
-/// it was created) shows the program and is shown by `rec`; `tw` shows none. Last, the
-/// hotkeys of ADR-0024 §5: `F1` switches to scene `a`, and `Ctrl+Digit1`, bound first to
-/// `output.stop` and rebound by a clear and a set, starts output `yt`. Then the
-/// controller bindings of ADR-0122: note 36 on channel 10 switches to scene `a`, and CC
-/// 64 from any input, bound first to `output.stop` and rebound, starts output `yt`.
+/// the bottom) and once in `b` with a geometry and opacity 0.5, scene `b` nested in `a` through the
+/// scene source `b_src`, the RTMP outputs `yt` and `tw` (`tw`'s target changed after it was
+/// created), the virtual camera `vcam`, the recording output `rec`, the encoder profiles `hq`
+/// (updated after it was created, used by `rec`) and `low` (used by `yt`, `tw` keeping the engine's
+/// default), and the audio: the `mic` source and its copy `mic_copy`, the bus `vod` beside the
+/// master (`drums` was created with a send and deleted again), sends and faders changed after they
+/// were made, and `b_src`'s audio turned off. Then the references and clones: `cam` is duplicated
+/// as `cam_copy` and `i1` is switched to place the copy, keeping its ID and position; `aux` is
+/// created with a `duplicated_from` naming a source that doesn't exist, which reads as absent. Then
+/// the video mixes: `side` shows scene `b` and is shown by `yt`, and `prog` (updated after it was
+/// created) shows the program and is shown by `rec`; `tw` shows none. Last, the hotkeys: `F1`
+/// switches to scene `a`, and `Ctrl+Digit1`, bound first to `output.stop` and rebound by a clear
+/// and a set, starts output `yt`. Then the controller bindings: note 36 on channel 10 switches to
+/// scene `a`, and CC 64 from any input, bound first to `output.stop` and rebound, starts output
+/// `yt`.
 ///
 /// Sources, outputs, encoder profiles and video mixes are created in the opposite order
 /// of their IDs, so reads that order them by ID can't pass by echoing creation order.
@@ -287,7 +283,7 @@ pub fn collection() -> Batch {
                     url: TWITCH_URL.into(),
                 },
             },
-            // Created at another file and moved to its own (`output.set_path`, #1072).
+            // Created at another file and moved to its own (`output.set_path`).
             Edit::OutputCreate {
                 output_id: OutputId::new("rec"),
                 kind: record("/home/me/Videos/take1.mp4"),
@@ -534,7 +530,7 @@ pub fn collection() -> Batch {
                 trigger: sustain(),
                 action: start_yt(),
             },
-            // A show of the two scenes (ADR-0210), set twice: the second replaces it.
+            // A show of the two scenes, set twice: the second replaces it.
             Edit::ShowSet {
                 show: crate::ShowInfo::new("evening"),
             },
@@ -576,7 +572,7 @@ pub fn reads() -> Vec<(Query, Result<QueryResult, ProtocolError>)> {
                 ],
             }),
         ),
-        // A label the collection doesn't have (ADR-0133).
+        // A label the collection doesn't have.
         (
             Query::LabelMembers {
                 label_id: crate::LabelId::new("ghost"),
@@ -761,7 +757,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
             },
             ProtocolError::EmptyBatch,
         ),
-        // A show's bookmarks are in time order, none sharing a time (ADR-0210).
+        // A show's bookmarks are in time order, none sharing a time.
         (
             Batch::single(Edit::ShowSet {
                 show: crate::ShowInfo {
@@ -1107,7 +1103,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
             }),
             invalid("edits.0.kind.path", "must not end in a DOS device name"),
         ),
-        // A folder output's folder (ADR-0262) may end in a separator, but is otherwise
+        // A folder output's folder may end in a separator, but is otherwise
         // checked as a file's path is.
         (
             Batch::single(Edit::OutputCreate {
@@ -1346,7 +1342,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
                 id: "ghost".into(),
             },
         ),
-        // Filters (ADR-0026): the owner must exist, IDs are unique within it, a scene
+        // Filters: the owner must exist, IDs are unique within it, a scene
         // source has no audio chain, and indexes are bounded by the chain.
         (
             Batch::single(filter_add("ghost", "g", FilterChain::Audio, None)),
@@ -1410,7 +1406,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
             },
             invalid("edits.6.chain", "a chain holds at most 8 filters"),
         ),
-        // The master stage and outputs (ADR-0080): since 0.60 every output has a video
+        // The master stage and outputs: since 0.60 every output has a video
         // chain, on an output that exists.
         (
             Batch::single(gain_on(
@@ -1426,7 +1422,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
                 id: "ghost".into(),
             },
         ),
-        // A scene's filters and an item's effects (0.43, ADR-0065): a video chain only,
+        // A scene's filters and an item's effects (0.43): a video chain only,
         // on a scene or item that exists.
         (
             Batch::single(gain_on(
@@ -1456,7 +1452,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
                 "item `i1` has no audio chain: its effects are video only",
             ),
         ),
-        // A keyframe's override of an item's effects needs a keyframe scene (ADR-0088).
+        // A keyframe's override of an item's effects needs a keyframe scene.
         (
             Batch::single(Edit::FilterRemove {
                 owner: FilterOwner::Keyframe {
@@ -1847,7 +1843,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
                 &format!("must be at most {MAX_MONITOR_DEVICE_LEN} bytes"),
             ),
         ),
-        // Hotkeys (ADR-0024 §5): one spelling per chord, one binding per chord, and only
+        // Hotkeys: one spelling per chord, one binding per chord, and only
         // actions that name objects that exist and keep no secret.
         (
             Batch::single(Edit::HotkeySet {
@@ -1860,7 +1856,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
             ),
         ),
         (
-            // A chord runs several actions (ADR-0208), but not the same one twice.
+            // A chord runs several actions, but not the same one twice.
             Batch::single(Edit::HotkeySet {
                 chord: Chord::new("F1"),
                 action: switch_to_a(),
@@ -1908,7 +1904,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
                  collection (R-SEC-001)",
             ),
         ),
-        // A binding's labels (ADR-0133): the binding must exist, then each label.
+        // A binding's labels: the binding must exist, then each label.
         (
             Batch::single(Edit::HotkeySetLabels {
                 chord: Chord::new("F2"),
@@ -1939,7 +1935,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
                 id: "F2".into(),
             },
         ),
-        // Controller bindings (ADR-0122): valid triggers, one equal action per trigger, and
+        // Controller bindings: valid triggers, one equal action per trigger, and
         // the hotkeys' rules for the action.
         (
             Batch::single(Edit::BindingSet {
@@ -2300,7 +2296,7 @@ pub fn bindings() -> Vec<Binding> {
 }
 
 /// The collection's show: scene `a` then `b`, with a pausing bookmark between them and
-/// an overlay of `b` over the start (ADR-0210).
+/// an overlay of `b` over the start.
 pub fn show() -> crate::ShowInfo {
     let clip = |id: &str, scene: &str| crate::ProgramClip {
         clip_id: id.into(),
@@ -2645,8 +2641,8 @@ fn nested_b() -> SourceInfo {
     }
 }
 
-/// A finite number, checked at compile time (it is only used in constants), so the fixture never panics at run
-/// time.
+/// A finite number, checked at compile time (it is only used in constants), so the fixture never
+/// panics at run time.
 const fn finite(value: f32) -> Finite32 {
     match Finite32::new(value) {
         Some(finite) => finite,

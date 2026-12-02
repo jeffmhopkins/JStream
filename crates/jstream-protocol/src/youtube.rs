@@ -1,9 +1,9 @@
-//! YouTube (ADR-0058): the account's sign-in state, broadcasts and streams as the engine
+//! YouTube: the account's sign-in state, broadcasts and streams as the engine
 //! reports them, the health and audience of a live stream, the engine's estimate of the
 //! day's API quota, and the results the YouTube actions return.
 //!
 //! JStream signs in to one Google account at a time, once, with the full `youtube`
-//! scope (ADR-0041 §4, kept by ADR-0058). No token ever travels in the protocol (R-SEC-001): a sign-in
+//! scope. No token ever travels in the protocol (R-SEC-001): a sign-in
 //! returns the consent URL, and the redirect it leads to completes the sign-in inside
 //! the engine. A stream's key never travels either: starting a YouTube-bound output reads
 //! it from the API and hands it straight to the RTMPS connection.
@@ -236,11 +236,10 @@ pub struct StreamInfo {
     pub health: StreamHealth,
 }
 
-/// A running `youtube` output's audience, as YouTube last reported it (ADR-0041 §3,
-/// 0.38): what the `youtube.stats` event sends and the `youtube.stats` query lists.
-/// The engine reads it at a low fixed rate, about once a minute, while the output runs.
-/// A count YouTube doesn't report (the owner hides it, or the broadcast has no viewers
-/// now or has ended) is omitted.
+/// A running `youtube` output's audience, as YouTube last reported it (0.38): what the
+/// `youtube.stats` event sends and the `youtube.stats` query lists. The engine reads it at a low
+/// fixed rate, about once a minute, while the output runs. A count YouTube doesn't report (the
+/// owner hides it, or the broadcast has no viewers now or has ended) is omitted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AudienceStatsInfo {
     /// The output.
@@ -259,7 +258,7 @@ pub struct AudienceStatsInfo {
 }
 
 /// How the engine polls audience stats, by how much of the day's estimated YouTube
-/// quota is left (ADR-0041 §5). Serialized as a snake_case string.
+/// quota is left. Serialized as a snake_case string.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -276,7 +275,7 @@ pub enum StatsPolling {
     Other,
 }
 
-/// The engine's estimate of the day's YouTube API quota (ADR-0041 §5). It adds up what
+/// The engine's estimate of the day's YouTube API quota. It adds up what
 /// each call the engine makes costs by YouTube's published unit costs. YouTube's own
 /// count, which other apps on the same Google project share, can differ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

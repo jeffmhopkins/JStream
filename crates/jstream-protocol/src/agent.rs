@@ -1,5 +1,4 @@
-//! Asking the person before a new agent connects (0.108,
-//! [ADR-0131](../../../docs/adr/0131-ask-before-a-new-agent-connects.md)).
+//! Asking the person before a new agent connects (0.108).
 //!
 //! In the desktop app with MCP on, a connection that presents the control token from the
 //! token file, and names in its `hello` a client the person hasn't approved, is held:
@@ -7,7 +6,7 @@
 //! (`agent.approval_requested`) and of its end (`agent.approval_resolved`), and any of
 //! them may answer it (`agent.approve`). The approved list is read with `agent.approved`
 //! and a row removed with `agent.forget`. All of this is a notice with a veto, not a
-//! control: a client can pass by naming itself after an approved one (ADR-0131 §1).
+//! control: a client can pass by naming itself after an approved one.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
