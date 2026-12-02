@@ -144,7 +144,7 @@
 //! isn't drawn a second time for the scene's filters; a shadow map and a floor reflection,
 //! which see it through another camera, draw it posed as its layer is (`depth_models`).
 //! `Chains::drew_depth` keeps it with the camera's view and the scene's lights, as
-//! `scene_lights` gives them (: the lights copied only when they change), and `run_one`
+//! `scene_lights` gives them (the lights copied only when they change), and `run_one`
 //! hands it to the chain's depth-aware filters for that run only; anywhere else (a 2D
 //! scene, a source, item or output chain) they get none and pass their input through. A
 //! scene without such a filter draws and allocates no depth. A layer remade at another size

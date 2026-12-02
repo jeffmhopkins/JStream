@@ -66,7 +66,7 @@
 //!
 //! **Audio sources.** `audio_sources::AudioSources` holds, under the collection lock, the
 //! `jstream_sources::AudioTarget` of every audio-only source, and each running source's own
-//! audio, or none while the source's audio is off (: off, the engine doesn't open its
+//! audio, or none while the source's audio is off (off, the engine doesn't open its
 //! stream); `sync` runs beside the live sources' and wakes the program stage's thread when
 //! that set changes. When the program stage starts, its `AudioInputs` opens one mixer input
 //! per audio source that is on through `MixerControl` (D1's live API). A source's input

@@ -128,16 +128,16 @@
 //!   held rendering change once the program scene is primed with it; see *Program scene*),
 //!   `audio.reset_loudness` (see *Audio routing*), which succeeds whether or not the mixer
 //!   runs, `live.set` and `live.cancel` (see *Live values* below), and `values.set` (see
-//!   Shared values), `channel.set_value`, `channel.nudge` and `channel.switch` (: no `rev`
+//!   Shared values), `channel.set_value`, `channel.nudge` and `channel.switch` (no `rev`
 //!   and no undo step; checked with `Action::channel_problem`, `not_found` for a channel
-//!   the collection lacks, then handed to the channel driver), `scene.zoom_camera` (: no
+//!   the collection lacks, then handed to the channel driver), `scene.zoom_camera` (no
 //!   `rev` and no undo step; it adds its steps to the family's zoom count and publishes the
 //!   live values, and is `not_found`, `invalid_argument` or `action_failed` as the mock
-//!   answers), `scene.drive_camera` and `scene.aim_camera` (: no `rev` and no undo step;
+//!   answers), `scene.drive_camera` and `scene.aim_camera` (no `rev` and no undo step;
 //!   they move the family's live aim from now, checked as the mock checks them),
 //!   `timeline.play`, `timeline.seek`, `timeline.stop`, `source.restart` and `source.seek`
 //!   (see Timelines), `scene.set_keyframe` (see Keyframe tracks), `source.mute` and
-//!   `bus.mute` (: they apply the `source.set_audio` or `bus.set_fader` mute they stand
+//!   `bus.mute` (they apply the `source.set_audio` or `bus.set_fader` mute they stand
 //!   for, as `item.show` below does, with a `rev` and no undo step; an unchanged mute emits
 //!   nothing, and a missing target is `not_found`), and `item.show`, `item.hide` and
 //!   `item.toggle`. Those apply the `item.set_visible` they stand for (`toggle` reads the

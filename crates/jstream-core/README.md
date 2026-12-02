@@ -100,9 +100,13 @@ Rustdoc names another module's topic in *italics*, as in the parentheses above.
 - **Only hosts depend on it.** No client crate depends on `jstream-core`, and it depends only
   on lower layers ([R-ARCH-002](../../docs/RULES.md#R-ARCH-002),
   [R-ARCH-003](../../docs/RULES.md#R-ARCH-003); `cargo xtask lint-deps`).
-- **Edits and actions are distinct.** Only a batch, an undo or a redo changes the collection
-  and its `rev`; actions, queries and live values never do
-  ([R-ARCH-006](../../docs/RULES.md#R-ARCH-006), [D-060](../../docs/DECISIONS.md#D-060)).
+- **Edits and actions are distinct.** A batch, an undo or a redo changes the collection and
+  its `rev`, as an undo step. Actions don't, except the few that stand for an edit
+  (`item.show`, `item.hide`, `item.toggle`, `source.mute`, `bus.mute`): those apply it with a
+  `rev` and `state.changed` but no undo step, as does a change the engine makes itself
+  (Pitfalls). Queries and live values never change it
+  ([R-ARCH-006](../../docs/RULES.md#R-ARCH-006), [D-060](../../docs/DECISIONS.md#D-060);
+  `mute_actions_set_the_mute_with_a_rev_and_no_undo_step`).
 - **A stale write is refused.** A batch with a stale `expected_rev` fails with
   `rev_conflict`, and an idempotent retry gets its first result
   ([R-API-004](../../docs/RULES.md#R-API-004); `stale_expected_rev_is_rejected` in
