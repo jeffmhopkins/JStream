@@ -3,9 +3,9 @@
 <a id="supported"></a>
 ## Supported versions
 
-JStream has no release yet. Until the first release, only the `main` branch is
-supported, and fixes land there. This section will say which releases get security
-fixes once there are releases.
+Security fixes go into the **latest beta** only. A fix ships in the next beta, or in a
+hotfix release of the latest one when it can't wait. Older betas and alphas get none, so
+update to the latest build on the [releases page](https://github.com/jeffmhopkins/JStream/releases).
 
 <a id="reporting"></a>
 ## Reporting a vulnerability
@@ -17,43 +17,42 @@ reporting: [open a draft security advisory](https://github.com/jeffmhopkins/JStr
 Please include:
 
 - what an attacker can do, and what they need first (network access, a local account,
-  a malicious plugin or source);
-- the steps to reproduce it, and the commit or version you tested;
-- any logs, with stream keys, OAuth tokens and the control token removed.
+  a malicious plugin, page or file);
+- the steps to reproduce it, and the version (Help › About) or commit you tested;
+- any logs, with stream keys and tokens removed.
 
 JStream has one maintainer, so handling is best effort. The aim is to acknowledge a
 report within a week, agree a fix and a disclosure date with the reporter, and publish
-a GitHub security advisory once the fix is on `main`. Reporters are credited in the
+a GitHub security advisory once the fix is released. Reporters are credited in the
 advisory unless they ask not to be.
 
 <a id="scope"></a>
 ## What JStream promises
 
-A report is in scope when it breaks one of these. The rules they cite are the authority.
+A report is in scope when it breaks one of these. The [security model](docs/SECURITY-MODEL.md)
+has the detail, and the rules it cites are the authority.
 
-- **Secrets:** stream keys and OAuth tokens stay in the OS credential store (on Linux
-  without a reachable Secret Service, a `0600` file in the config folder, per
-  [ADR-0071](docs/adr/0071-linux-secret-store.md)) and are redacted everywhere else
-  ([R-SEC-001](docs/RULES.md#R-SEC-001)).
+- **Secrets:** stream keys and tokens stay in the OS credential store (on Linux without a
+  reachable Secret Service, a `0600` file in the config folder) and are redacted
+  everywhere else ([R-SEC-001](docs/RULES.md#R-SEC-001)).
 - **The control API:** every connection needs the control token or a paired device's
-  token (the pairing exchange aside, which needs an open one-time code, and the fixed
-  pairing page on a TLS listener; a browser may hold a device token as a cookie, never the
-  control token), a device token is accepted only over loopback or TLS, and the listener
-  binds to localhost by default and checks `Host`, and `Origin` when one is present
-  ([R-SEC-002](docs/RULES.md#R-SEC-002)).
+  token, apart from the pairing exchange itself; a device token is accepted only over
+  loopback or TLS; and the listener binds to localhost by default and checks `Host`, and
+  `Origin` when one is present ([R-SEC-002](docs/RULES.md#R-SEC-002)).
+- **Agents:** JStream asks before a new agent connects.
 - **WASM plugins** get no filesystem or network access unless the manifest declares it
   and the user grants it ([R-SEC-003](docs/RULES.md#R-SEC-003)).
 - **No telemetry:** nothing leaves the machine without an explicit user action
   ([R-SEC-004](docs/RULES.md#R-SEC-004)).
-- **Untrusted input:** media streams, files, network peers and chat text must not crash
-  the engine, corrupt memory or run code.
+- **Untrusted input:** media streams, files, project files, network peers and chat text
+  must not crash the engine, corrupt memory or run code.
 
 Out of scope:
 
 - **Anyone who already has the user's account.** The control token gives full control
   by design, so whoever can read it can do anything JStream can.
 - **CLAP plugins.** They are native code the user chose to install. JStream isolates
-  their crashes, not their behaviour (R-SEC-003).
+  their crashes, not their behaviour.
 - **Browser sources** running pages the user chose. The bounds JStream itself sets on
   them are in scope.
 
