@@ -6,7 +6,7 @@
 [![Agent control: MCP](https://img.shields.io/badge/agent%20control-MCP-8a2be2)](#agents)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#license)
 
-> Composite live in 2D or 3D, native motion graphics, and sequence scenes on a timeline.
+> Composite live in 2D or 3D, native motion graphics, sequenceable scenes on a timeline.
 > Streams to YouTube or any RTMP target, and provides a virtual camera and MCP access.
 
 > [!NOTE]
