@@ -222,7 +222,7 @@ stamp = { hash = "b3:24d871a723779e92", by = "agent:claude", note = "Re-read aft
 stamp = { hash = "b3:eb23ae8b9161e1e2", by = "agent:gltf-gaps", note = "Uniform and buffer bytes are now bytemuck casts of the same f32 arrays (model frame, materials, palette, sky, probe, mips, downscale, NV12 params) instead of per-value to_le_bytes copies; same bytes on every little-endian target. Re-read: nothing in this section names how uniform bytes are built, layouts and sizes are unchanged." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/README.md"]
-stamp = { hash = "b3:eddb334b12180797", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds." }
+stamp = { hash = "b3:ffcce6f9c3e01f29", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: shared pipelines per context and priming on the snapshot thread still hold; warm_3d now also makes the cull variants" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/benches/composite.rs"]
 stamp = { hash = "b3:180ad23d23def296", by = "agent:grok", note = "Two or more sharing models draw into the scene depth; one model and a filtered model keep a layer and its view depth. | kept from the merged side: Model texture text now says each slot's source goes on the parts it names by material, node or mesh (ADR-0250)" }
@@ -603,7 +603,7 @@ stamp = { hash = "b3:ab64d73995fe9a8c", by = "agent:claude-shadow-cost", note = 
 stamp = { hash = "b3:58063cb9b57f7415", by = "agent:claude", note = "Re-read after merging main into #1895: the compact_textures sentence (uploads and chains in 8-bit sRGB, sky nebulae packed, panorama chains whole, ADR-0270) still matches compositor.rs, mips.rs, image.rs and sky.rs; macOS and Windows devices also request RG11B10UFLOAT_RENDERABLE." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/lib.rs"]
-stamp = { hash = "b3:ca6da67ee1b3aed5", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds." }
+stamp = { hash = "b3:7bf29742bf56d693", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: shared pipelines per context and priming on the snapshot thread still hold; warm_3d now also makes the cull variants" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/mip.wgsl"]
 stamp = { hash = "b3:7bf5544ab08890dd", by = "agent:claude", note = "Re-read after merging main into #1895: the compact_textures sentence (uploads and chains in 8-bit sRGB, sky nebulae packed, panorama chains whole, ADR-0270) still matches compositor.rs, mips.rs, image.rs and sky.rs; macOS and Windows devices also request RG11B10UFLOAT_RENDERABLE." }
@@ -645,7 +645,7 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: re
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Re-read after the FXAA addition: the render README's model-layer paragraph now describes the post-process pass; this section's shared-pass multisampling sentence still holds, and post AA is described in the render README and ADR-0265" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:75d0a916ef2b67eb", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds." }
+stamp = { hash = "b3:b6c4d23ca763dc38", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: shared pipelines per context and priming on the snapshot thread still hold; warm_3d now also makes the cull variants" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:e95caca2f8978bcf", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds." }
@@ -675,7 +675,7 @@ stamp = { hash = "b3:c1bea80efe69e4d7", by = "agent:claude-1990", note = "Re-rea
 stamp = { hash = "b3:7ebad98effca3818", by = "agent:claude-warp-glitch-thread", note = "High-level GPU pipeline (capture, import, FP16 composite, convert, models with metallic-roughness under scene lights) still holds; the shading and bloom details changed here live in the render crate README." }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:b0fe0590f12cd6dc", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds." }
+stamp = { hash = "b3:94a439018b200040", by = "agent:claude-opus", note = "Shadow map summary now says a caster is hashed by its alpha and its item's opacity (ADR-0315); the floor_reflection and glossy-ground text names no depth rule and still holds. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: shared pipelines per context and priming on the snapshot thread still hold; warm_3d now also makes the cull variants" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "Re-read against jstream-render's change (probe and blur pipelines shared on the device, a thread's pipeline wait counter): the GPU pipeline steps don't describe pipeline sharing, so they hold." }
@@ -684,7 +684,7 @@ stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:5be0ab069f7d2918", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/pipelines.rs"]
-stamp = { hash = "b3:a999fdf678a5233a", by = "agent:claude", note = "Re-read against jstream-render's change (probe and blur pipelines shared on the device, a thread's pipeline wait counter): the GPU pipeline steps don't describe pipeline sharing, so they hold." }
+stamp = { hash = "b3:666e08b439d2d245", by = "agent:smoke-fixes", note = "shared pipelines per context and priming on the snapshot thread still hold; warm_3d now also makes the cull variants" }
 
 ["ARCH#gpu-pipeline"."file:crates/jstream-render/src/place.rs"]
 stamp = { hash = "b3:2dcdd1188cbc3356", by = "agent:claude", note = "Re-read: model layers are still placed flat as Placement::Layer; the window is a render detail the section doesn't state" }
@@ -2199,7 +2199,7 @@ stamp = { hash = "b3:d5260eb52940c9ee", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:44c17519f371b5fa", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:3f1548169fa5583a", by = "agent:live-filter-check", note = "pipeline.rs draw closure now calls want_chains for each frame's shot before drawing; media contents unchanged" }
+stamp = { hash = "b3:da7ffc652309aeb8", by = "agent:smoke-fixes", note = "pipeline.rs only adds pipeline names to the stall log line; nothing here describes it" }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:wave-owner", note = "New section: these bullets moved verbatim from Purpose, unchanged; covers lists exactly the files they name (tests: src/tests.rs, src/tests/**, tests/**; media also takes codec_downloads.rs, which Purpose covered and no bullet names). Every file under src/ and tests/ stays covered by a section." }
@@ -2619,7 +2619,7 @@ stamp = { hash = "b3:e03de2e5266f97f9", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:656c7872f247f450", by = "agent:claude", note = "Added 'Why an output failed': fail_output keeps the cause in Outputs and sends it on the failed output.state_changed; output.status repeats it while failed (0.217, ADR-0296); checked against engine.rs and outputs.rs" }
 
 ["CRATE-jstream-core#outputs"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:3f1548169fa5583a", by = "agent:live-filter-check", note = "pipeline.rs only adds want_chains before the claims; output scheduling and passes unchanged" }
+stamp = { hash = "b3:da7ffc652309aeb8", by = "agent:smoke-fixes", note = "pipeline.rs only adds pipeline names to the stall log line; output text unaffected" }
 
 ["CRATE-jstream-core#outputs"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to outputs.rs, youtube.rs, runtime/pipeline.rs, runtime/publish.rs, runtime/sink.rs, runtime/vcam.rs, the modules its text names; #purpose still covers all of src/** and tests/**; depends_on README.md#outputs, matching what it relies on" }
@@ -2703,7 +2703,7 @@ stamp = { hash = "b3:d5260eb52940c9ee", by = "agent:claude", note = "Re-read the
 stamp = { hash = "b3:44c17519f371b5fa", by = "agent:claude", note = "Re-read after renumbering this branch's ADRs to avoid #1820's 0243/0244: economy is ADR-0245, the kept model layer ADR-0246, the 3D-extras guard ADR-0247; every link and ID in the section now names the new numbers, text otherwise unchanged" }
 
 ["CRATE-jstream-core#runtime"."file:crates/jstream-core/src/runtime/pipeline.rs"]
-stamp = { hash = "b3:3f1548169fa5583a", by = "agent:live-filter-check", note = "render thread draw closure names every frame shot's chains first (want_chains); tick order, passes and skipping of monitored scenes unchanged" }
+stamp = { hash = "b3:da7ffc652309aeb8", by = "agent:smoke-fixes", note = "pipeline.rs only adds pipeline names to the program-frame stall log; the drawing loop is as described" }
 
 ["CRATE-jstream-core#runtime"."file:crates/jstream-core/src/runtime/publish.rs"]
 stamp = { hash = "b3:8fda6faa58701c2b", by = "agent:a5c0c5084d9af49ea", note = "#562: output.status gains cleartext (protocol 0.37), by jstream-protocol's OutputKind::sends_key_in_cleartext / rtmp_url_sends_key_in_cleartext (plain rtmp:// to a non-loopback host). connect_rtmp's paragraph now names jstream_protocol::rtmp_url_sends_key_in_cleartext, the rule output.status reports as cleartext, and still logs the host only, never the path; matches publish.rs. | merge: merged wave/m1-4 at 7d24529. Changed input: publish.rs: #753 (main, reached wave/m1-3 in its sync #761) says LivePublish::send_tag drops tags while the link is down, and that a link reported Reconnecting while up but not yet stable still sends. It is a doc comment on behaviour Design describes (the 30 s window after a quick re-drop); the Runtime text says nothing it contradicts; holds." }
@@ -2736,7 +2736,7 @@ stamp = { hash = "b3:dd9dbcda681737d4", by = "agent:claude", note = "Re-stamped 
 stamp = { hash = "b3:51909fec2e320851", by = "agent:claude", note = "Re-stamped after the train merges dropped this PR's stamp. Re-read the audio clip paragraph and test list against show_audio.rs, shows.rs and tests/shows.rs: opacity-0 show-audio items for when_shown or media sources, seeks, the floor, live values under gestures and bindings, hand takeover, the release on stop, a clip on a second track keeping its source up, and no faders moved in rehearsal. | kept from the merged side: Re-read: tests/shows.rs changed only by folder: None in a TimelineInfo literal; holds. | Merged the alpha.13 train at c616f3f (preview.show and request_keyframe at 0.188, ADR-0217 direct encoders, the fly camera and mapping panels): its text here is kept as the train stamped it, it touches no scene-folder code (scenes.rs, organise.rs, the mock), and the only combined text is the versions paragraph, 0.190 above the train's 0.188." }
 
 ["CRATE-jstream-core#snapshots"."body"]
-stamp = { hash = "b3:b356a6745ccfedb0", by = "agent:claude-opus", note = "Rewrote the draw_models_depth sentence for DepthKind/DepthAlpha: shadow maps take casters at any opacity hashed by it (Caster::Model carries opacity), the mirror depth keeps every fragment that shows (ADR-0315); the scene view depth's half-opacity and half-alpha text still holds. | merge: #2042 adds nested 3D scenes drawn at their own size (pass, view depth, mirror on its own pixels); it changes no shadow-map or mirror-depth alpha rule, so ADR-0315's text here still holds | kept from the merged side: Re-read against ADR-0316: added the nested 3D scene paragraph (Shot::seen, see_nested, OwnPixels, seen_size/seen_canvas, model boxes, Lens in moved_camera, unlensed) and narrowed the ADR-0298 sentence so 3D scenes point to it; the rest of the section is unchanged by the diff." }
+stamp = { hash = "b3:80ca89c0028c8c7d", by = "agent:claude-opus", note = "Rewrote the draw_models_depth sentence for DepthKind/DepthAlpha: shadow maps take casters at any opacity hashed by it (Caster::Model carries opacity), the mirror depth keeps every fragment that shows (ADR-0315); the scene view depth's half-opacity and half-alpha text still holds. | merge: #2042 adds nested 3D scenes drawn at their own size (pass, view depth, mirror on its own pixels); it changes no shadow-map or mirror-depth alpha rule, so ADR-0315's text here still holds | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: Re-read against ADR-0316: added the nested 3D scene paragraph (Shot::seen, see_nested, OwnPixels, seen_size/seen_canvas, model boxes, Lens in moved_camera, unlensed) and narrowed the ADR-0298 sentence so 3D scenes point to it; the rest of the section is unchanged by the diff. | kept from the merged side: stall log now names its first 8 pipelines via take_pipeline_stalls_on_this_thread; priming text unchanged and still true | merge: #2042 added the nested 3D scene's own-size text; the priming and stall-log text still hold" }
 
 ["CRATE-jstream-core#snapshots"."dep:crates/jstream-protocol/README.md#filters"]
 stamp = { hash = "b3:e29de3cf1d63fcb3", by = "agent:claude-settings", note = "This branch: one set of blend modes and a project blending space (ADR-0126, protocol 0.101, schema 12). r2 N1: the _srgb modes' range now reads 0.75 to 0.100, the last version before 0.101, in the BlendMode doc and the protocol README (schema snapshot regenerated)." }
@@ -2886,7 +2886,7 @@ stamp = { hash = "b3:8f0201c656807e00", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:d5bb4b0b98d3e3b9", by = "agent:claude", note = "Re-read for #1939: the daemon's failure and reason text (sinks, publish, key store) is unchanged; outputs now also report the reason in events, which this section doesn't contradict" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#snapshots"]
-stamp = { hash = "b3:b356a6745ccfedb0", by = "agent:claude-opus", note = "Re-read: relies on the snapshots section for frame composition only; it says nothing of shadow-map or mirror depth rules, which is all ADR-0315 changed there. | merge: #2042 adds nested 3D scenes drawn at their own size (pass, view depth, mirror on its own pixels); it changes no shadow-map or mirror-depth alpha rule, so ADR-0315's text here still holds | kept from the merged side: Re-read against the core Snapshots edit (ADR-0316 nested 3D scenes); the daemon's design is unaffected." }
+stamp = { hash = "b3:80ca89c0028c8c7d", by = "agent:claude-opus", note = "Re-read: relies on the snapshots section for frame composition only; it says nothing of shadow-map or mirror depth rules, which is all ADR-0315 changed there. | merge: #2042 adds nested 3D scenes drawn at their own size (pass, view depth, mirror on its own pixels); it changes no shadow-map or mirror-depth alpha rule, so ADR-0315's text here still holds | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: Re-read against the core Snapshots edit (ADR-0316 nested 3D scenes); the daemon's design is unaffected. | kept from the merged side: depends on core snapshots: only the stall log's wording grew; daemon design unaffected | merge: core snapshots gained only #2042's nested 3D size text; daemon design unaffected" }
 
 ["CRATE-jstream-daemon#design"."dep:crates/jstream-core/README.md#wasm-plugins"]
 stamp = { hash = "b3:fb916fb4301acdcb", by = "agent:claude", note = "Re-read in full after the train merge. Its stale inputs were core's audit-log and logging sections (mute sentences, MIDI binding debug log), which change nothing it says; its option list names --jtunnel-midi and --ptz-camera, both parsed in args.rs." }
@@ -5577,7 +5577,7 @@ stamp = { hash = "b3:83fd3bbd406c7796", by = "agent:narrow-hot-sections", note =
 stamp = { hash = "b3:99c05876cff4107b", by = "agent:narrow-hot-sections", note = "Split out of #design (fresh on main): text moved unchanged as its own section (heading promoted from ###). Its text and files are those it was verified against there; covers narrowed to youtube.rs, the modules its text names; #purpose still covers all of src/**; self-links to #design now name this anchor" }
 
 ["CRATE-jstream-render#design"."body"]
-stamp = { hash = "b3:7eacfc0aae75e9af", by = "agent:alpha18-train", note = "Re-read against two changes: the model renderer now makes each sample count's back-culled pipeline set eagerly and the front/none sets on first use (RolePipelines::get), and the SSR golden test in chain.rs allows 6 levels for its faded-block pixels too. CRATE-jstream-render#design's cull paragraph now says so; the other sections describe neither and still hold." }
+stamp = { hash = "b3:02f47ead7c90f255", by = "agent:smoke-fixes", note = "Cull text: front and none sets are made by warm_3d or else on first use; RolePipelines::get and the back set at open still hold" }
 
 ["CRATE-jstream-render#design"."dep:docs/RULES.md#R-RT-002"]
 stamp = { hash = "b3:24c0e2f735f7e770" }
@@ -5958,7 +5958,7 @@ stamp = { hash = "b3:ab64d73995fe9a8c", by = "agent:claude-shadow-cost", note = 
 stamp = { hash = "b3:58063cb9b57f7415", by = "agent:claude", note = "Re-read compact uploads, compact chains (MipFormat, sampler-free level groups, panorama chains full), the sky bake resource row and device features after merging main into #1895; checked against mips.rs, ingest.rs (now on gpu.work_encoder), compositor.rs and gpu.rs." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/lib.rs"]
-stamp = { hash = "b3:ca6da67ee1b3aed5", by = "agent:claude-opus", note = "Re-read the model draw and resource notes: fs_depth keeps both faces and depth draws still use the frame uniform slots; DepthAlpha only changes which fragments fs_depth keeps, which purpose describes." }
+stamp = { hash = "b3:7bf29742bf56d693", by = "agent:claude-opus", note = "Re-read the model draw and resource notes: fs_depth keeps both faces and depth draws still use the frame uniform slots; DepthAlpha only changes which fragments fs_depth keeps, which purpose describes. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: Cull text: front and none sets are made by warm_3d or else on first use; RolePipelines::get and the back set at open still hold" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/mip.wgsl"]
 stamp = { hash = "b3:7bf5544ab08890dd", by = "agent:claude", note = "Re-read compact uploads, compact chains (MipFormat, sampler-free level groups, panorama chains full), the sky bake resource row and device features after merging main into #1895; checked against mips.rs, ingest.rs (now on gpu.work_encoder), compositor.rs and gpu.rs." }
@@ -6000,7 +6000,7 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: th
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Edited: resource table gains the FXAA pipeline, sampler and scratch target row" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:75d0a916ef2b67eb", by = "agent:claude-opus", note = "Re-read the model draw and resource notes: fs_depth keeps both faces and depth draws still use the frame uniform slots; DepthAlpha only changes which fragments fs_depth keeps, which purpose describes." }
+stamp = { hash = "b3:b6c4d23ca763dc38", by = "agent:claude-opus", note = "Re-read the model draw and resource notes: fs_depth keeps both faces and depth draws still use the frame uniform slots; DepthAlpha only changes which fragments fs_depth keeps, which purpose describes. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: Cull text: front and none sets are made by warm_3d or else on first use; RolePipelines::get and the back set at open still hold" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:e95caca2f8978bcf", by = "agent:claude-opus", note = "Re-read the model draw and resource notes: fs_depth keeps both faces and depth draws still use the frame uniform slots; DepthAlpha only changes which fragments fs_depth keeps, which purpose describes." }
@@ -6030,7 +6030,7 @@ stamp = { hash = "b3:c1bea80efe69e4d7", by = "agent:claude-1990", note = "Re-rea
 stamp = { hash = "b3:7ebad98effca3818", by = "agent:claude-warp-glitch-thread", note = "Model shading paragraph now states the clamped Schlick term, filtered_roughness (geometric specular AA, 0.25/0.18), and the MAX_RADIANCE 8192 / non-finite guard; the temporal AA paragraph states that non-finite current or history texels read as nothing." }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:b0fe0590f12cd6dc", by = "agent:claude-opus", note = "Re-read the model draw and resource notes: fs_depth keeps both faces and depth draws still use the frame uniform slots; DepthAlpha only changes which fragments fs_depth keeps, which purpose describes." }
+stamp = { hash = "b3:94a439018b200040", by = "agent:claude-opus", note = "Re-read the model draw and resource notes: fs_depth keeps both faces and depth draws still use the frame uniform slots; DepthAlpha only changes which fragments fs_depth keeps, which purpose describes. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: Cull text: front and none sets are made by warm_3d or else on first use; RolePipelines::get and the back set at open still hold" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "Re-read against the probe/blur pipelines moving into pipelines.rs's Built and the per-thread wait counter; the design text (tables, resources) holds: the panorama blur row still says its pipeline is the compositor's to make, made on first use or by warm_3d." }
@@ -6039,7 +6039,7 @@ stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:5be0ab069f7d2918", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/pipelines.rs"]
-stamp = { hash = "b3:a999fdf678a5233a", by = "agent:claude", note = "Re-read against the probe/blur pipelines moving into pipelines.rs's Built and the per-thread wait counter; the design text (tables, resources) holds: the panorama blur row still says its pipeline is the compositor's to make, made on first use or by warm_3d." }
+stamp = { hash = "b3:666e08b439d2d245", by = "agent:smoke-fixes", note = "Cull text: front and none sets are made by warm_3d or else on first use; RolePipelines::get and the back set at open still hold" }
 
 ["CRATE-jstream-render#design"."file:crates/jstream-render/src/place.rs"]
 stamp = { hash = "b3:2dcdd1188cbc3356", by = "agent:claude", note = "Placement::Layer now notes Image::window; Models paragraph names windowed and seen_box; MSAA and depth target rows say four sizes kept" }
@@ -6429,7 +6429,7 @@ stamp = { hash = "b3:87038cba28cc5845", by = "agent:claude", note = "ADR-0304: d
 stamp = { hash = "b3:5ef676bebc254917", by = "agent:issues-thread", note = "Added Pixel units (ADR-0211, #1680): px and px/s settings of built-in kinds scaled by the input's texels per extent pixel in VideoFilter::fit before the pass draws, per axis or by the geometric mean, ints rounded, caps kept; border frame_slice, depth kinds and pack effects unscaled; reach in texels, video_filter_outset in extent pixels, pad in texels. Bounded filters now say reach is in input texels." }
 
 ["CRATE-jstream-render#purpose"."body"]
-stamp = { hash = "b3:30bf3c1ea9522ed7", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds." }
+stamp = { hash = "b3:b66ab29beccf4b17", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: warm_3d now makes a model layer's pipelines for every Cull at both sample counts, side by side; the new test is listed; the shared-pipelines text still holds" }
 
 ["CRATE-jstream-render#purpose"."dep:crates/jstream-platform/README.md#gpu-frames"]
 stamp = { hash = "b3:a96b4c4771b730e7", by = "agent:claude", note = "Re-read against the edited gpu-frames section and tests.rs (bounded-blocks test now 16 MiB): purpose names neither, still holds." }
@@ -6828,7 +6828,7 @@ stamp = { hash = "b3:ab64d73995fe9a8c", by = "agent:claude-shadow-cost", note = 
 stamp = { hash = "b3:58063cb9b57f7415", by = "agent:claude", note = "Re-read the uploads and sky bake entries after merging main (#1886, #1917, #1925) into #1895: compact uploads as Rgba8UnormSrgb and the packed Rg11b10Ufloat nebula bake still match image.rs, ingest.rs and sky.rs; main's work-encoder change only alters how ingest and chain rebuilds get their encoder." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/lib.rs"]
-stamp = { hash = "b3:ca6da67ee1b3aed5", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds." }
+stamp = { hash = "b3:7bf29742bf56d693", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: warm_3d now makes a model layer's pipelines for every Cull at both sample counts, side by side; the new test is listed; the shared-pipelines text still holds" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/mip.wgsl"]
 stamp = { hash = "b3:7bf5544ab08890dd", by = "agent:claude", note = "Re-read the uploads and sky bake entries after merging main (#1886, #1917, #1925) into #1895: compact uploads as Rgba8UnormSrgb and the packed Rg11b10Ufloat nebula bake still match image.rs, ingest.rs and sky.rs; main's work-encoder change only alters how ingest and chain rebuilds get their encoder." }
@@ -6870,7 +6870,7 @@ stamp = { hash = "b3:66238b4b774c7662", by = "agent:claude", note = "re-read: th
 stamp = { hash = "b3:1b6175881b7292d4", by = "agent:aa-thread", note = "Edited: the model-layer paragraph describes set_model_post_antialiasing, the scratch target and where the FXAA pass runs" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/mod.rs"]
-stamp = { hash = "b3:75d0a916ef2b67eb", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds." }
+stamp = { hash = "b3:b6c4d23ca763dc38", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: warm_3d now makes a model layer's pipelines for every Cull at both sample counts, side by side; the new test is listed; the shared-pipelines text still holds" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/model.wgsl"]
 stamp = { hash = "b3:e95caca2f8978bcf", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds." }
@@ -6900,7 +6900,7 @@ stamp = { hash = "b3:c1bea80efe69e4d7", by = "agent:claude-1990", note = "Re-rea
 stamp = { hash = "b3:7ebad98effca3818", by = "agent:claude-warp-glitch-thread", note = "Purpose unchanged: the crate still renders and composites; this change fixes NaN in model shading and bloom and adds specular AA." }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/model/tests.rs"]
-stamp = { hash = "b3:b0fe0590f12cd6dc", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds." }
+stamp = { hash = "b3:94a439018b200040", by = "agent:claude-opus", note = "Replaced ModelDepth's hashed flag with DepthAlpha (Half, Hashed with the item's opacity, Seen at 1/255 alpha) in the draw_models_depth paragraph, naming the new tests; fs_depth's half-alpha text for draw_model_depth still holds. | merge: #2041 makes the 3D prime warm every cull's model pipelines side by side and names a stall's pipelines; it doesn't touch fs_depth, DepthAlpha, shadow maps or the mirror's depth, so ADR-0315's text here still holds | kept from the merged side: warm_3d now makes a model layer's pipelines for every Cull at both sample counts, side by side; the new test is listed; the shared-pipelines text still holds" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/panorama_blur.rs"]
 stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "The probe resampling and panorama blur pipelines now go through Built (device-shared) and warm_3d makes both; added pipeline_waits_on_this_thread/PipelineWaits; moved them off the per-compositor list; the rest holds." }
@@ -6909,7 +6909,7 @@ stamp = { hash = "b3:13aa950129705fd9", by = "agent:claude", note = "The probe r
 stamp = { hash = "b3:5be0ab069f7d2918", by = "agent:claude", note = "Replayed on #1812: re-read for the panorama blur (sky and probe reflections read once from blurred levels made per chain build, panorama_blur.rs); the section's text holds with the GPU parts and view-depth changes beside it" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/pipelines.rs"]
-stamp = { hash = "b3:a999fdf678a5233a", by = "agent:claude", note = "The probe resampling and panorama blur pipelines now go through Built (device-shared) and warm_3d makes both; added pipeline_waits_on_this_thread/PipelineWaits; moved them off the per-compositor list; the rest holds." }
+stamp = { hash = "b3:666e08b439d2d245", by = "agent:smoke-fixes", note = "warm_3d now makes a model layer's pipelines for every Cull at both sample counts, side by side; the new test is listed; the shared-pipelines text still holds" }
 
 ["CRATE-jstream-render#purpose"."file:crates/jstream-render/src/place.rs"]
 stamp = { hash = "b3:2dcdd1188cbc3356", by = "agent:claude", note = "Image::window, Window, GpuModel::seen_box and cache set_window/draws_small are inside the purpose's scope; nothing it states changed" }

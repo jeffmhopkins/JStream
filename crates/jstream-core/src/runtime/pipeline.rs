@@ -4747,6 +4747,8 @@ fn render_loop(job: RenderJob) {
         } else if drawn > 0 {
             let started = Instant::now();
             let waits_before = jstream_render::pipeline_waits_on_this_thread();
+            // Only this frame's are named below.
+            drop(jstream_render::take_pipeline_stalls_on_this_thread());
             let tick = panic::catch_unwind(AssertUnwindSafe(|| {
                 reader.adopt();
                 let (snapshot, live) = reader.held();
@@ -4792,13 +4794,21 @@ fn render_loop(job: RenderJob) {
                     // The totals it replaces go to the collector (R-RT-003).
                     meter.submitted(jstream_render::submits_on_this_thread());
                     let waits = jstream_render::pipeline_waits_on_this_thread().since(waits_before);
+                    let stalls = jstream_render::take_pipeline_stalls_on_this_thread();
                     if waits.made + waits.waited > 0 {
-                        // A pipeline no prime made ahead: what the frame stalled on.
+                        // A pipeline no prime made ahead: what the frame stalled on, the
+                        // first few by name.
+                        let pipelines = stalls
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", ");
                         tracing::info!(
                             made = waits.made,
                             waited = waits.waited,
                             wait_ms = waits.time.as_millis() as u64,
                             frame_ms = started.elapsed().as_millis() as u64,
+                            pipelines,
                             "a program frame stalled on pipeline compiles"
                         );
                     }
