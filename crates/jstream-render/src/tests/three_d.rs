@@ -344,7 +344,7 @@ pub(super) fn check(name: &str, measured: (f32, f32, usize), max_mean: f32, max_
 }
 
 /// A: an item turned 50° with perspective. Interpolating the texture coordinate with `w`
-/// keeps the checkerboard straight; drawn affinely, the mean is about 55.
+/// keeps the checkerboard straight; drawn affinely, it bends.
 #[test]
 fn golden_3d_a_turned_item_is_perspective_correct() {
     let Some(mut opened) = open() else {
@@ -396,7 +396,7 @@ fn golden_3d_b_an_item_reaching_behind_the_viewer_draws_its_front() {
 }
 
 /// D: a small rotated and turned item. Analytic coverage antialiases its edges; aliased,
-/// the mean on edge pixels is about 36, and 13 with 4× MSAA.
+/// its edge pixels miss the reference by far more than the limit.
 #[test]
 fn golden_3d_d_edges_are_antialiased() {
     let Some(mut opened) = open() else {
@@ -452,8 +452,8 @@ fn golden_3d_d_a_cropped_item_shows_nothing_past_its_crop() {
 /// C: a floor tilted 75°, minified about twice across and eight times along its depth.
 /// Mips with anisotropic filtering keep the texel grid from aliasing. On lavapipe the
 /// mean is about 6 with them, 18 with trilinear mips alone and 29 with one level, so the
-/// limit fails without anisotropy. The pattern's one-texel rings are much finer than a
-/// 32-texel checkerboard, which measures about 1.16, 3.22 and 4.80.
+/// limit fails without anisotropy. The pattern's one-texel rings make any aliasing
+/// plain.
 #[test]
 fn golden_3d_c_a_minified_floor_samples_mips_anisotropically() {
     let Some(mut opened) = open() else {
