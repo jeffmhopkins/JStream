@@ -1,10 +1,8 @@
-//! The Arrange panel (`PanelId::Transform`): aligns, distributes and arranges the selected items
-//! (spec-panels.md §4, spec-workspace.md 9.11). Each button works on the items' unrotated
+//! The Arrange panel (`PanelId::Transform`): aligns, distributes and arranges the selected items.
+//! Each button works on the items' unrotated
 //! boxes, as the prototype does, and sends every changed item's new box as one batch of
 //! `item.set_geometry` edits (Clear crop: `item.set_crop`, and the uncropped box while the source's size is known), so each press is one
 //! undo step.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#transform
 
 use crate::app::SessionContext;
 use crate::canvas::model::Layout;

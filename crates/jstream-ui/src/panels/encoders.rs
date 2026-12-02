@@ -14,8 +14,6 @@
 //! presets that include vertical 1080 × 1920 and 720 × 1280, and its rate as a divisor
 //! of the base rate. Both are checked with the protocol's own `problem` before they are
 //! sent, so the form names the field the engine would refuse.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::icons::Icon;
 use crate::panels::codec_downloads::{CodecDownloads, Downloads, Offer, offer_reason};
@@ -460,7 +458,7 @@ pub fn is_listed(
 }
 
 /// Whether the picked encoder or mix has its form open, whose Delete, Cancel and Save
-/// are then the dialog's footer in place of Close (C17).
+/// are then the dialog's footer in place of Close.
 pub fn form_open(
     pick: Option<&LibraryPick>,
     encoders: &[EncoderProfileInfo],
@@ -784,7 +782,7 @@ fn EncoderForm(
                 <h3 class="profile-title">{heading}</h3>
                 <p class="profile-summary">{move || draft.with(|d| encoder_summary(&d.profile()))}</p>
             </div>
-            // One notice at the top (C17): the downloads the saved profiles need, then
+            // One notice at the top: the downloads the saved profiles need, then
             // this draft's, unless that is one of them.
             <Downloads state=codecs encoders=encoders />
             {move || {

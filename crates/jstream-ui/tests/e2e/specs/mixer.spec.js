@@ -1,4 +1,4 @@
-// The Mixer, after the prototype's: the master card with its loudness and true peak, the
+// The Mixer: the master card with its loudness and true peak, the
 // channels folded under it, each with its dB field, and the buses folded below. The seed
 // has two audio inputs, Mic · ES-9 Line at −3 dB and Desktop audio at −8.5 dB. The mock
 // engine sends no levels, so the levels test sends `meters.tick` itself (`meterTicks`).
@@ -300,7 +300,7 @@ test('vertical meters fill upwards from the engine levels', async ({ page, daemo
   expect(await mic.first().evaluate((el) => el.style.width)).toBe('');
 });
 
-// #1739 (ADR-0213): a drag on a send's gain follows on the mix: its values go out as a
+// #1739: a drag on a send's gain follows on the mix: its values go out as a
 // gesture's `live.set` before the release, which commits the gesture in one batch with
 // `ends_gesture`, so one Undo takes the whole drag back.
 test("dragging a send's gain shows it live before the release, and undoes in one step", async ({ page, daemon }) => {

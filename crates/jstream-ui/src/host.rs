@@ -9,16 +9,16 @@
 //! asset paths are relative to, whether "Allow devices on my network" was on at start and its listener
 //! opened, `browse`, which
 //! opens a native file dialog, and `allowNetwork`, which saves that setting and opens or
-//! closes the listener at once (ADR-0234); `announce` and `setAnnounce` are "Let
-//! devices find JStream on my network" (ADR-0233), which applies at once too; `jtunnel` and
+//! closes the listener at once; `announce` and `setAnnounce` are "Let
+//! devices find JStream on my network", which applies at once too; `jtunnel` and
 //! `ptz` are the JTunnel and PTZ controller settings as the app read them, and
-//! `setJtunnel` and `setPtz` save them; `ptzCameras` is the machine's PTZ camera list
-//! (ADR-0209 decision 1), which `setPtzCameras` saves and the app applies at once.
+//! `setJtunnel` and `setPtz` save them; `ptzCameras` is the machine's PTZ camera list,
+//! which `setPtzCameras` saves and the app applies at once.
 //! `saveScreenshot` saves a screenshot in Downloads and
 //! answers its path, and `openSaved` and `showSaved` open such a file or show it in its
-//! folder (ADR-0163 §3). `setZoom` zooms the app's webview, for the UI scale
+//! folder. `setZoom` zooms the app's webview, for the UI scale
 //! (`ui_scale.rs`). `answerClose` answers the app's [`CLOSE_EVENT`], sent when the
-//! person closes the window with unsaved changes (ADR-0299). In a browser the global is
+//! person closes the window with unsaved changes. In a browser the global is
 //! absent and the UI shows the connect form.
 //!
 //! A projector window the app opens for `window.open` (`projector.rs`) may not run that
@@ -31,8 +31,6 @@
 //! natively, so the webview's own drop carries no paths). [`on_file_drop`] hands any
 //! panel each step as a [`FileDrop`], and [`FileDrop::lands_on`] says whether it is
 //! over a given element.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use leptos::prelude::window;
 use leptos::wasm_bindgen::JsValue;
@@ -150,7 +148,7 @@ pub fn desktop_vcam() -> Option<String> {
 }
 
 /// The desktop app's "Allow devices on my network" setting as it was when the app
-/// started (ADR-0104), if the page runs in an app that has it.
+/// started, if the page runs in an app that has it.
 pub fn desktop_network() -> Option<bool> {
     let global = global()?;
     Reflect::get(&global, &JsValue::from_str("allowNetwork"))
@@ -162,7 +160,7 @@ pub fn desktop_network() -> Option<bool> {
 }
 
 /// The desktop app's "Let devices find JStream on my network" setting as it was when
-/// the app started (ADR-0233), if the page runs in an app that has it.
+/// the app started, if the page runs in an app that has it.
 pub fn desktop_announce() -> Option<bool> {
     let global = global()?;
     Reflect::get(&global, &JsValue::from_str("setAnnounce"))
@@ -195,7 +193,7 @@ pub fn desktop_network_open() -> bool {
 }
 
 /// The desktop app's "Receive from JTunnel senders" setting as it was when the app
-/// started (ADR-0123 decisions 1 and 3), if the page runs in an app that has it.
+/// started, if the page runs in an app that has it.
 pub fn desktop_jtunnel() -> Option<JtunnelSetting> {
     let global = global()?;
     Reflect::get(&global, &JsValue::from_str("setJtunnel"))
@@ -228,10 +226,10 @@ pub struct JtunnelSender {
     pub name: String,
     /// The address and port it sends from, as `192.168.1.5:9000`.
     pub address: String,
-    /// "Use this sender's state" (ADR-0171 decision 1): on unless the person turns it
+    /// "Use this sender's state": on unless the person turns it
     /// off, and on when the JSON leaves it out.
     pub state: bool,
-    /// "Use this sender's MIDI" (ADR-0123 decision 3): off unless the person turns it
+    /// "Use this sender's MIDI": off unless the person turns it
     /// on, and off when the JSON leaves it out. On, its MIDI runs action bindings.
     pub midi: bool,
 }
@@ -357,8 +355,8 @@ async fn save_setting_js(name: &str, json: &str) -> Option<String> {
     }
 }
 
-/// The desktop app's "Accept a PTZ controller" setting as it was when the app started
-/// (ADR-0153 §3), if the page runs in an app that has it.
+/// The desktop app's "Accept a PTZ controller" setting as it was when the app started,
+/// if the page runs in an app that has it.
 pub fn desktop_ptz() -> Option<PtzSetting> {
     let global = global()?;
     Reflect::get(&global, &JsValue::from_str("setPtz"))
@@ -466,8 +464,8 @@ pub async fn set_ptz(setting: &PtzSetting) -> Option<String> {
     }
 }
 
-/// The desktop app's "Control PTZ cameras" setting as it was when the app started
-/// (ADR-0209 decision 1), if the page runs in an app that has it.
+/// The desktop app's "Control PTZ cameras" setting as it was when the app started,
+/// if the page runs in an app that has it.
 pub fn desktop_ptz_cameras() -> Option<PtzCameraSetting> {
     let global = global()?;
     Reflect::get(&global, &JsValue::from_str("setPtzCameras"))
@@ -561,7 +559,7 @@ pub async fn set_ptz_cameras(setting: &PtzCameraSetting) -> Option<String> {
     }
 }
 
-/// Asks the desktop app to save "Let devices find JStream on my network" (ADR-0233),
+/// Asks the desktop app to save "Let devices find JStream on my network",
 /// which it applies at once. Resolves to whether it was saved.
 pub async fn set_announce(announce: bool) -> bool {
     #[cfg(target_arch = "wasm32")]
@@ -576,7 +574,7 @@ pub async fn set_announce(announce: bool) -> bool {
 }
 
 /// Asks the desktop app to save "Allow devices on my network" and open or close its
-/// network listener at once (ADR-0234). Resolves to `None` when it did, or why not: it
+/// network listener at once. Resolves to `None` when it did, or why not: it
 /// wasn't saved, or the listener couldn't open (another program has its port).
 pub async fn allow_network(allow: bool) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
@@ -638,8 +636,8 @@ pub fn set_desktop_zoom(factor: f64) -> bool {
     function.call1(&global, &JsValue::from_f64(factor)).is_ok()
 }
 
-/// Whether the desktop app saves screenshots itself (the global's `saveScreenshot`,
-/// ADR-0163 §3), in Downloads, and says where. A browser saves one as a download.
+/// Whether the desktop app saves screenshots itself (the global's `saveScreenshot`),
+/// in Downloads, and says where. A browser saves one as a download.
 pub fn saves_screenshots() -> bool {
     global()
         .and_then(|global| Reflect::get(&global, &JsValue::from_str("saveScreenshot")).ok())
@@ -884,7 +882,7 @@ pub fn on_file_drop(
 }
 
 /// The event the desktop app dispatches on `window` when the person closes its main
-/// window while the open project has unsaved changes (ADR-0299). Its bootstrap script
+/// window while the open project has unsaved changes. Its bootstrap script
 /// names it too. The window stays open until the page answers with [`answer_close`].
 pub const CLOSE_EVENT: &str = "jstream-desktop-close";
 

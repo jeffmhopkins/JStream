@@ -1,4 +1,4 @@
-//! The Stream stats panel (ST-01, spec-panels.md 6): one output's live stats from
+//! The Stream stats panel: one output's live stats from
 //! `stats.tick`'s `outputs` (protocol 0.57). The status line has the LIVE or READY pill,
 //! the output and its uptime; under it the bitrate and the dropped frames, the health the
 //! engine works out, a two-minute bitrate chart kept here with a hover readout of one
@@ -8,8 +8,6 @@
 //! first running output, then the first stream. What only YouTube knows (watching,
 //! likes, chat, YouTube's own health) needs a sign-in this build doesn't have, so those
 //! tiles aren't shown.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#live-panels
 
 use crate::app::SessionContext;
 use crate::icons::Icon;

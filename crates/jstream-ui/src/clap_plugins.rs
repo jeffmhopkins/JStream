@@ -1,4 +1,4 @@
-//! The Settings dialog's Audio page's Audio plugins section (ADR-0035, protocol 0.106): where the engine
+//! The Settings dialog's Audio page's Audio plugins section (protocol 0.106): where the engine
 //! looks for CLAP audio effects, the ones its last scan found, the files it couldn't
 //! scan and why, and Rescan, which scans again without a restart.
 //!
@@ -8,8 +8,6 @@
 //! - **An engine that hosts no CLAP plugins** says so in one line, the engine's reason
 //!   as a sentence in an info callout.
 //! - **Names and paths** are the plugin's and the machine's text, shown as data.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#beyond
 
 use crate::app::SessionContext;
 use crate::icons::Icon;

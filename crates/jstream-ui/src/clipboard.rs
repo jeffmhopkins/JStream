@@ -1,4 +1,4 @@
-//! Copy and paste (KB-05, decision register D43). The clipboard is the page's own, not
+//! Copy and paste. The clipboard is the page's own, not
 //! the system's: Ctrl+C on the canvas or a Sources row, or the item menu's Copy, copies
 //! the selected items, and on a scene row (or its menu's Copy) copies the scene. Ctrl+V,
 //! or Paste in the item menu and the empty canvas's and the Sources panel's menus, places the copied items' sources again in the shown
@@ -17,8 +17,6 @@
 //! as it is). Copy transform takes the primary item's whole placement (box, fit,
 //! rotation, 3D and flips) and crop; Paste transform gives them to each selected item
 //! (in a keyframe, as its override).
-//!
-//! Docs: docs/UI-FEATURES.md#keyboard
 
 use crate::app::SessionContext;
 use crate::store::{Collection, Studio};
@@ -527,15 +525,15 @@ pub fn duplicate_scene_edits(
         &scene.filters.video,
         fresh,
     ));
-    // The camera's motion (ADR-0113). Its follow camera is a filter on the item it
-    // follows (ADR-0120), which the copy of that item takes with its effects.
+    // The camera's motion. Its follow camera is a filter on the item it
+    // follows, which the copy of that item takes with its effects.
     if !scene.camera_motion.is_empty() {
         edits.push(Edit::SceneSetCameraMotion {
             scene_id: new_id.clone(),
             motion: scene.camera_motion.clone(),
         });
     }
-    // The scene's PTZ shots (ADR-0146), which name cameras, not its items.
+    // The scene's PTZ shots, which name cameras, not its items.
     if !scene.ptz_shots.is_empty() {
         edits.push(Edit::SceneSetPtzShots {
             scene_id: new_id.clone(),
@@ -551,7 +549,7 @@ pub fn duplicate_scene_edits(
         fresh,
         &mut placed,
     ));
-    // The group its camera rides with (ADR-0164 §5), as the copy of that item.
+    // The group its camera rides with, as the copy of that item.
     if let Some(anchor) = &scene.camera_anchor
         && let Some((_, copy)) = placed.iter().find(|(from, _)| from == anchor)
     {
@@ -988,8 +986,8 @@ mod tests {
         assert!(duplicate_scene_edits(&c, &"kf".into(), "k2".into(), &mut counter()).is_empty());
     }
 
-    /// ADR-0113: a duplicate keeps the camera's motion and its PTZ shots (ADR-0146), and
-    /// its follow camera, a filter on the item it follows (ADR-0120), goes with the copy
+    /// A duplicate keeps the camera's motion and its PTZ shots, and
+    /// its follow camera, a filter on the item it follows, goes with the copy
     /// of that item.
     #[test]
     fn duplicating_a_scene_keeps_its_camera_moves_on_its_own_items() {
@@ -1012,7 +1010,7 @@ mod tests {
             pose: Default::default(),
         }];
         let edits = duplicate_scene_edits(&c, &"main".into(), "copy".into(), &mut counter());
-        // ADR-0146: and its PTZ shots.
+        // And its PTZ shots.
         assert!(edits.iter().any(|e| matches!(
             e,
             Edit::SceneSetPtzShots { scene_id, shots } if scene_id.as_str() == "copy" && shots.len() == 1

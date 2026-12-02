@@ -1,6 +1,4 @@
-//! "Accept a PTZ controller" ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
-//! §5, [ADR-0153](../../../docs/adr/0153-ptz-controller-idle-stop-counters-and-setting.md)
-//! §3), on the Settings dialog's Devices page (`settings.rs`), in the desktop app only.
+//! "Accept a PTZ controller", on the Settings dialog's Devices page (`settings.rs`), in the desktop app only.
 //!
 //! - **The switch** opens the VISCA controller endpoints on this machine. Off until the
 //!   person turns it on.
@@ -16,8 +14,6 @@
 //!   would and the page shows why it refused one, undoing the change. It applies when
 //!   the app next starts, and the page says so while the saved setting differs from the
 //!   one the app started with.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::host::{PtzEndpoint, PtzSetting};
 use crate::store::Studio;

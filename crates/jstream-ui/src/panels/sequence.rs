@@ -1,4 +1,4 @@
-//! The Sequence panel (ADR-0184, UI-FEATURES SQ-01): the open sequence of the selected
+//! The Sequence panel: the open sequence of the selected
 //! scene, a timeline with lanes. Its top bar picks the sequence (or makes one), plays or
 //! stops it, loops it, sets its length and adds a lane by searching the channels. Its
 //! trigger bar lists what starts and stops it as sentences, with "+ Trigger" to add one.
@@ -12,8 +12,6 @@
 //! where the channel is now. The play head follows `timeline.changed`, and a click on
 //! the ruler seeks there. The zoom bar along the foot (`seq_zoom`) zooms and scrolls the
 //! lanes, as the Show panel's does.
-//!
-//! Docs: docs/adr/0184-sequences-lanes-and-triggers.md, docs/UI-FEATURES.md#automation
 
 use crate::app::SessionContext;
 use crate::dialog::Info;
@@ -269,7 +267,7 @@ pub fn same_watch(a: &TimelineTrigger, b: &TimelineTrigger) -> bool {
 }
 
 /// Adds `trigger` to `t`'s starts, or takes out the one that watches the same thing:
-/// a menu line's check (A14).
+/// a menu line's check.
 pub fn toggle_start(t: &mut TimelineInfo, trigger: &TimelineTrigger) {
     if let Some(n) = t.starts.iter().position(|s| same_watch(s, trigger)) {
         t.starts.remove(n);
@@ -278,7 +276,7 @@ pub fn toggle_start(t: &mut TimelineInfo, trigger: &TimelineTrigger) {
     }
 }
 
-/// The "Play a sequence" submenu of a scene's or a keyframe's menu (A14, SQ-03): for
+/// The "Play a sequence" submenu of a scene's or a keyframe's menu: for
 /// each of `watches` (a heading and the trigger it adds), every sequence of the
 /// collection, checked while that trigger starts it; a click adds or removes the
 /// trigger. Last, a new sequence in `family` that the first watch starts, opened in the
@@ -802,7 +800,7 @@ pub fn Sequence() -> impl IntoView {
         apply(scene, t, vec![Edit::ChannelSet { channel }]);
     };
 
-    // A setting from Add lane's Settings or Switches group (A13): the channel it
+    // A setting from Add lane's Settings or Switches group: the channel it
     // follows, or a new one it follows from now on, and a lane on that channel (a
     // switch lane for an on/off setting), in one batch.
     let add_offer = move |offer: Offer| {
@@ -1022,7 +1020,7 @@ fn RenameField(
     }
 }
 
-/// Add lane's search (A13, SQ-01): one box over three groups, "Channels", "Settings
+/// Add lane's search: one box over three groups, "Channels", "Settings
 /// (makes a channel)" and "Switches", with "+ New channel" at its foot. The settings are
 /// read from the scene's sources' kind descriptors, which it asks for as it opens.
 #[component]
@@ -1639,7 +1637,7 @@ fn Lanes(
             let row = StoredValue::new(row);
             let gone = move || row.with_value(|r| hidden(r));
             let indent = indent(depth);
-            // A switch lane (A13): bars where it is on, and points that sit at 0 or 1.
+            // A switch lane: bars where it is on, and points that sit at 0 or 1.
             let switch = is_switch(&lane);
             let lane = StoredValue::new(lane);
             let ch = StoredValue::new(channel);
@@ -2088,7 +2086,7 @@ fn Lanes(
                 .map(|p| (p.at_ms, p.value.get()))
         })?;
         let (point_ms, point_value) = point;
-        // A typed time (s) or value (%), kept between the point's neighbours (A11).
+        // A typed time (s) or value (%), kept between the point's neighbours.
         let set_point = move |at_ms: Option<u32>, value: Option<f32>| {
             menu.set(None);
             change(&|t| {

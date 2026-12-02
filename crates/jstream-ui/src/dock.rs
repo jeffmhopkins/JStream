@@ -9,8 +9,6 @@
 //! dropped beyond its outermost band starts another, and a band its last panel leaves
 //! is removed, the ones beyond moving in. An edge with none keeps one empty band, which
 //! a drag shows as a place to drop.
-//!
-//! Docs: docs/UI-FEATURES.md#docking
 
 use serde_json::{Value, json};
 
@@ -280,13 +278,13 @@ pub enum PanelId {
     Stats,
     /// What agents changed.
     Agent,
-    /// The channels and the open channel's card (ADR-0183).
+    /// The channels and the open channel's card.
     Channels,
-    /// The open sequence: its lanes and triggers (ADR-0184).
+    /// The open sequence: its lanes and triggers.
     Sequence,
     /// Everything that is mapped: sources, channels and targets in one table.
     Mappings,
-    /// Live control of the machine's PTZ cameras (ADR-0146, ADR-0209).
+    /// Live control of the machine's PTZ cameras.
     Ptz,
     /// A show: its timeline (Edit) or its show-time controls (Run).
     Show,
@@ -640,7 +638,7 @@ pub struct Dock {
 
 /// The Sequence panel's sizes in pixels: the width of the lane names' column and the
 /// height of a lane's row. Kept with the dock, so they last and are shared as the zones'
-/// sizes are (ADR-0084), but not part of a layout: a layout picked keeps them.
+/// sizes are, but not part of a layout: a layout picked keeps them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SequenceSizes {
     /// The names' column.
@@ -1036,8 +1034,7 @@ impl Dock {
         self.to_value().to_string()
     }
 
-    /// The dock as a JSON value, for the browser's storage and the engine's UI settings
-    /// (ADR-0084).
+    /// The dock as a JSON value, for the browser's storage and the engine's UI settings.
     pub fn to_value(&self) -> Value {
         json!({
             "version": 1,

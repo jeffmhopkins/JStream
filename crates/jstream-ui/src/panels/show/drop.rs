@@ -16,8 +16,6 @@
 //!
 //! Everything here is a pure function of the collection and the drop, so it is tested
 //! natively; [`dropped_paths`] reads a browser drop's file paths.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use super::model::{ClipKind, ClipView, TrackKind};
 use super::time;

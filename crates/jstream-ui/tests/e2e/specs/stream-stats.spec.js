@@ -1,4 +1,4 @@
-// The Stream stats panel (ST-01): one output's pill, uptime, bitrate, dropped frames,
+// The Stream stats panel: one output's pill, uptime, bitrate, dropped frames,
 // health and bitrate chart with its hover readout, from `stats.tick`'s `outputs` (protocol 0.57). The mock
 // engine runs no pipeline, so the test sends the ticks (`statsTicks`).
 import { test, expect, connect, showPanel, statsTicks, addOutput, outputRow } from '../fixtures.js';

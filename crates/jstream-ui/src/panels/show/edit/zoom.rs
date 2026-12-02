@@ -3,8 +3,6 @@
 //! the part in view. A handle at either end of the thumb zooms, its middle scrolls, a
 //! press on the bar outside it brings the view there and a double-click fits the show.
 //! From the keyboard, the arrows scroll and + and − zoom.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use super::super::ShowPanel;
 use super::super::model::ShowView;

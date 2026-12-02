@@ -1,10 +1,8 @@
-//! What the Scenes and Sources panels share (spec-panels.md 1 and 2): the search
+//! What the Scenes and Sources panels share: the search
 //! box and the favourites and labels filter over their rows, the rows' favourite star,
 //! the tool bar under the rows, and reordering rows by dragging them, before or after
 //! another row or into a container row such as a folder. The filters' matching and a drop's new position are plain
 //! functions, tested natively.
-//!
-//! Docs: docs/UI-FEATURES.md#scenes, docs/UI-FEATURES.md#objects
 
 use crate::dock::PanelId;
 use crate::icons::Icon;
@@ -15,7 +13,7 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use std::rc::Rc;
 
-/// A row's left padding for its depth in the tree: 18 px a level (spec-panels.md S10).
+/// A row's left padding for its depth in the tree: 18 px a level.
 pub fn indent(depth: usize) -> String {
     format!("{}px", 6 + depth * 18)
 }
@@ -27,7 +25,7 @@ pub struct Filter {
     pub search: RwSignal<String>,
     /// Whether only favourites show.
     pub favourites: RwSignal<bool>,
-    /// The labels checked: a row shows if it carries any of them (S4).
+    /// The labels checked: a row shows if it carries any of them.
     pub labels: RwSignal<Vec<LabelId>>,
 }
 
@@ -48,12 +46,12 @@ impl Filter {
             && self.search.with(|search| matches(search, name))
     }
 
-    /// Whether any filter is on, so rows may be hidden and dragging is off (S5).
+    /// Whether any filter is on, so rows may be hidden and dragging is off.
     pub fn active(&self) -> bool {
         self.count() > 0
     }
 
-    /// The count on the filter button (S3): one for favourites only, one per label and
+    /// The count on the filter button: one for favourites only, one per label and
     /// one for a search.
     fn count(&self) -> usize {
         usize::from(self.favourites.get())
@@ -90,8 +88,8 @@ pub fn matches(search: &str, name: &str) -> bool {
 
 /// The search box and the filter button over a panel's rows (S2 to S4). With
 /// `labels`, the filter lists the collection's labels and offers "Edit labels…", which
-/// opens the label manager in that panel. Scenes and sources both carry labels
-/// (ADR-0078), so both trees pass it.
+/// opens the label manager in that panel. Scenes and sources both carry labels,
+/// so both trees pass it.
 #[component]
 pub fn SearchBar(
     /// What the rows are, for the placeholder: "scenes" or "sources".
@@ -274,7 +272,7 @@ impl Tool {
     }
 }
 
-/// The bar of icon buttons under a panel's rows (UI-FEATURES SC-11, OB-10): add,
+/// The bar of icon buttons under a panel's rows: add,
 /// remove, properties, filters, and one step up or down, as OBS lays them out under its
 /// Scenes and Sources lists. A gap follows the second and the fourth button. It stays at
 /// the bottom of the panel, and in view while the rows scroll.
@@ -326,7 +324,7 @@ pub fn ToolBar(
     }
 }
 
-/// A row's favourite star (S21): gold and always shown when on, otherwise shown on
+/// A row's favourite star: gold and always shown when on, otherwise shown on
 /// hover.
 #[component]
 pub fn Star(
@@ -365,7 +363,7 @@ pub enum Side {
 }
 
 /// The side of a row a pointer `y` pixels into a row `height` pixels high drops on
-/// (S19): a row that holds nothing splits at half its height, before or after; a
+///: a row that holds nothing splits at half its height, before or after; a
 /// `container` row takes before over its top quarter, after over its bottom quarter,
 /// and into between.
 pub fn side(y: f64, height: f64, container: bool) -> Side {
@@ -415,7 +413,7 @@ struct Press {
     dragging: bool,
 }
 
-/// Reordering a list's rows by dragging them (S19), with pointer events rather than
+/// Reordering a list's rows by dragging them, with pointer events rather than
 /// HTML drag and drop, as the dock's tabs do. Each row carries its ID in `data-tree-id`,
 /// and a row that holds others also `data-tree-container`; the list's pointer handlers
 /// come from `on_down`, `on_move` and `on_up`.

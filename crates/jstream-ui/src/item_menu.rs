@@ -1,17 +1,15 @@
 //! The right-click menu of the selected items, shared by the canvas and the Sources
-//! panel (spec-workspace.md 5.2.8 to 5.2.12): Properties, the Audio and Visible checks,
+//! panel: Properties, the Audio and Visible checks,
 //! Copy and Paste, layer order, a Transform submenu (Center, Fit and Stretch to canvas,
 //! Reset rotation), a Blending submenu (the mode, and its amount as the item's
 //! opacity), Clear crop, Crop (crop mode), the two duplicates
 //! and Remove from scene, and for a placement of a shared or copied source the switch
-//! between a reference and a clone (decision register D3, ADR-0023). Each choice sends
+//! between a reference and a clone. Each choice sends
 //! one batch, so one undo step. In a keyframe scene only geometry, crop, visibility and
-//! opacity change (ADR-0049), so what would change the parent's items (layer order,
+//! opacity change, so what would change the parent's items (layer order,
 //! the blend mode, the duplicates, Paste, Remove, the reference or clone switch, Group
 //! selection, New group, Ungroup, Add source) is disabled, and the placement choices
 //! write the keyframe's overrides.
-//!
-//! Docs: docs/UI-FEATURES.md#menus
 
 use crate::app::SessionContext;
 use crate::canvas::snap::Bounds;
@@ -157,7 +155,7 @@ pub fn unrotated(geometry: &ItemGeometry) -> ItemGeometry {
 }
 
 /// Whether an item's placement is a reference to a shared source or a clone of one, which
-/// the menu switches between (spec-workspace.md 9.3, D3).
+/// the menu switches between.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sharing {
     /// The source was copied from another, which still exists, so the item can go back
@@ -237,7 +235,7 @@ pub fn to_reference(
     edits
 }
 
-/// "Group N", with the first N no scene is named (spec-workspace.md 9.5).
+/// "Group N", with the first N no scene is named.
 pub fn group_name(collection: &Collection) -> String {
     (1..)
         .map(|n| format!("Group {n}"))
@@ -256,7 +254,7 @@ pub struct GroupIds {
     pub item: ItemId,
 }
 
-/// The batch that groups `items` of `scene_id` (D4, spec-workspace.md 9.5): a new group
+/// The batch that groups `items` of `scene_id`: a new group
 /// scene, a source showing it placed over the whole canvas where the topmost of them was
 /// (on top with none), and each of them moved into it, keeping its ID, box and order. The
 /// group shares the canvas, so the children keep their places on screen.
@@ -349,7 +347,7 @@ impl Kept {
     }
 }
 
-/// How a group's placement maps a box in the group to one in its parent (ADR-0024 §1):
+/// How a group's placement maps a box in the group to one in its parent:
 /// scaled about the canvas centre by `scale`, turned by `turn_deg` and centred on
 /// `center`.
 #[derive(Clone, Copy, Debug)]
@@ -468,7 +466,7 @@ fn within(g: ItemGeometry, canvas: (f32, f32)) -> bool {
 }
 
 /// The batch that ungroups the nested scene `item_id` places: its items move into the
-/// item's scene where it was, in their order, each keeping where it draws (ADR-0024 §1),
+/// item's scene where it was, in their order, each keeping where it draws,
 /// and hidden if the group was, and the item goes. A group scene that nothing else places goes too, with its unplaced
 /// `scene` sources. `None` when the item doesn't place a scene; [`Kept`] when another
 /// item places it too, or its placement can't be carried onto its items.
@@ -575,7 +573,7 @@ pub fn ungroup_edits(collection: &Collection, item_id: &ItemId) -> Option<Result
 }
 
 /// Whether the tree of scene `root` holds scene `scene`: it is `root`, or a group placed
-/// in the tree, at any depth (ADR-0024 §2, as the graph's `State::tree_items` walks it).
+/// in the tree, at any depth (as the graph's `State::tree_items` walks it).
 fn tree_holds(collection: &Collection, root: &SceneId, scene: &SceneId) -> bool {
     let mut seen: Vec<&SceneId> = Vec::new();
     let mut todo = vec![root];
@@ -604,8 +602,8 @@ fn tree_holds(collection: &Collection, root: &SceneId, scene: &SceneId) -> bool 
 /// so each of its `children` draws there where the keyframe drew it through the group:
 /// the box its own value of the group carries the child's value onto, and hidden when
 /// it showed the group or the child hidden. Each is written only where the keyframe
-/// would otherwise draw the child differently, following the parent's new values
-/// (ADR-0049 §1). `carry` is the parent's own carry of the group. [`Kept::Look`] when
+/// would otherwise draw the child differently, following the parent's new values.
+/// `carry` is the parent's own carry of the group. [`Kept::Look`] when
 /// the keyframe's value of the group, or of a child, can't be carried.
 fn keyframe_edits(
     (group, children, carry): (&ItemInfo, &[ItemInfo], Option<Carry>),
@@ -676,7 +674,7 @@ struct Facts {
     cropped: bool,
     /// Whether the primary item is shown, and how it blends.
     visible: bool,
-    /// Whether the primary item's box is locked (ADR-0096).
+    /// Whether the primary item's box is locked.
     locked: bool,
     blend: BlendMode,
     /// The primary item's opacity, which sets how strongly its blend shows.
@@ -829,7 +827,7 @@ impl Context {
     }
 
     /// Selects the item alone and opens its source's Properties dialog: a reference's
-    /// is its source's, and a nested scene's is the scene's (DL-03).
+    /// is its source's, and a nested scene's is the scene's.
     pub fn properties(self, item_id: ItemId) {
         self.open_properties(item_id, false);
     }
@@ -1064,10 +1062,10 @@ fn labels_entry(cx: Context, source_id: &SourceId) -> Entry {
     Entry::submenu("Labels", lines)
 }
 
-/// The reference ↔ clone choice for the one selected item (spec-workspace.md 5.2.10), as
+/// The reference ↔ clone choice for the one selected item, as
 /// a "Reference or clone" submenu showing the current one: a head, then "Reference to
 /// original" and "Independent clone", the current one checked. Each switch is confirmed
-/// by the prototype's toast (spec-workspace.md 6.7.2).
+/// by the prototype's toast.
 fn sharing_entries(cx: Context, facts: &Facts) -> Vec<Entry> {
     let item = facts.items[0].clone();
     let source = facts.source_id.clone();
@@ -1123,7 +1121,7 @@ fn sharing_entries(cx: Context, facts: &Facts) -> Vec<Entry> {
 }
 
 /// Copy (the `items` of `scene_id`) and Paste (into the shown scene), as Ctrl+C and
-/// Ctrl+V do (KB-05). Paste is off while the clipboard holds no items, or the shown
+/// Ctrl+V do. Paste is off while the clipboard holds no items, or the shown
 /// scene is a keyframe, which can't add any.
 fn clip_entries(cx: Context, scene_id: &SceneId, items: &[ItemId]) -> Vec<Entry> {
     let pasting = Pasting::from_page();
@@ -1298,7 +1296,7 @@ pub fn entries(cx: Context, scene_id: &SceneId, items: &[ItemId], scope: Scope) 
         )),
     };
     let labels = labels_entry(cx, &facts.source_id);
-    // A page loads again, a media file plays from its start (A16); other kinds have
+    // A page loads again, a media file plays from its start; other kinds have
     // nothing to restart, so they get no line.
     let restart = restart_label(&facts.kind).filter(|_| !many).map(|label| {
         let action = Action::SourceRestart {
@@ -1319,7 +1317,7 @@ pub fn entries(cx: Context, scene_id: &SceneId, items: &[ItemId], scope: Scope) 
         })
         .checked(on)
     });
-    // Mute, as the mixer's Mute button sets it (ADR-0207).
+    // Mute, as the mixer's Mute button sets it.
     let mute = facts.muted.map(|on| {
         let source_id = facts.source_id.clone();
         Entry::item("Mute", move || {
@@ -1357,7 +1355,7 @@ pub fn entries(cx: Context, scene_id: &SceneId, items: &[ItemId], scope: Scope) 
         })
         .checked(on)
     };
-    // OBS's Lock: the item's box takes no canvas drag (ADR-0096). It belongs to the
+    // OBS's Lock: the item's box takes no canvas drag. It belongs to the
     // item, so a keyframe sets it on the parent's item; the primary item's state names
     // the check, and each selected item takes the other.
     let lock = {
@@ -1378,7 +1376,7 @@ pub fn entries(cx: Context, scene_id: &SceneId, items: &[ItemId], scope: Scope) 
     let filter_clip = filter_clip_entries(cx, &facts);
     let transform_clip = transform_clip_entries(cx, scene_id, &facts);
 
-    // A nested scene (5.2.8).
+    // A nested scene.
     if let (false, SourceKind::Scene { scene_id: nested }) = (many, &facts.kind) {
         let into = nested.clone();
         let open = nested.clone();
@@ -1417,7 +1415,7 @@ pub fn entries(cx: Context, scene_id: &SceneId, items: &[ItemId], scope: Scope) 
         list.extend([Entry::Sep, remove]);
         return list;
     }
-    // A source with no picture (5.2.9).
+    // A source with no picture.
     if !many && !facts.picture {
         let mut list = vec![properties, filters];
         list.extend(restart);
@@ -1430,7 +1428,7 @@ pub fn entries(cx: Context, scene_id: &SceneId, items: &[ItemId], scope: Scope) 
         return list;
     }
 
-    // One or more visual items (5.2.10, 5.2.11), in the groups of docs/UI-DESIGN.md#menus:
+    // One or more visual items, in the groups of docs/UI-DESIGN.md#menus:
     // open it, its state, the clipboard, its arrangement, other views, removal.
     let mut list = Vec::new();
     if many {
@@ -1947,7 +1945,7 @@ mod tests {
                 "delete scene grp",
             ]
         );
-        // Placed elsewhere too, ungrouping one placement would empty the other (N1).
+        // Placed elsewhere too, ungrouping one placement would empty the other.
         let twice = grouped(
             vec![placing("g1", "grp_src"), placing("g2", "grp_src")],
             vec![placing("x", "logo")],
@@ -2194,7 +2192,7 @@ mod tests {
         // B3: a stretch of a fitted item would change its content's shape.
         assert_eq!(ungroup(stretch, vec![child()]), Err(Kept::Look));
         // A moved group refuses for the group item's crop, blend, filters and mirror,
-        // and for an item turned in 3D or partly off the group's canvas (N9).
+        // and for an item turned in 3D or partly off the group's canvas.
         let half = || boxed("g1", "grp_src", 480.0, 270.0, 960.0, 540.0, 0.0);
         let mut cropped = half();
         cropped.crop.left = 10;

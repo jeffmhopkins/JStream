@@ -1,16 +1,14 @@
-//! Screenshots, as OBS takes them (ADR-0096): the item menu's Screenshot (source) and
+//! Screenshots, as OBS takes them: the item menu's Screenshot (source) and
 //! the scene menus' Screenshot (scene) save one lossless picture as a PNG file.
 //!
 //! A screenshot opens a preview stream asking for `png` only, at the canvas's size
 //! within the largest a preview may be, on a channel from the canvas's taps
 //! ([`Taps`](crate::canvas::taps::Taps)). Its first picture is saved and the stream is
 //! closed. In the desktop app the app saves it in Downloads itself, and the toast says
-//! where, with Open and Show in folder (ADR-0163 §3, #1559); in a browser it is saved
+//! where, with Open and Show in folder (#1559); in a browser it is saved
 //! through a download link. Captures show in it, as in any preview. If
 //! the engine refuses the stream (too many streams, a scene or source gone), a toast
 //! gives its reason. Native builds (tests, clippy) get a stand-in that only says so.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::app::SessionContext;
 use crate::menu::Entry;

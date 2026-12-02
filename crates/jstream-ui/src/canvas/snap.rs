@@ -3,8 +3,6 @@
 //! snapped to is drawn as a guide.
 //!
 //! A rotated box snaps by its axis-aligned bounds, which is what the eye lines up.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas
 
 use jstream_control::protocol::{Canvas, ItemGeometry};
 

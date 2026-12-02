@@ -1,13 +1,11 @@
 //! What is arriving now, for mapping it: each JTunnel sender's live data with its Mods
-//! (ADR-0171, ADR-0181) and each MIDI input's latest control (ADR-0178). The Map
+//! and each MIDI input's latest control. The Map
 //! control dialog lists these with their values, and Learn takes whichever moves first.
 //!
 //! [`read`] asks the engine once (`data.list`, each sender's `params` with `data.get`,
 //! and `midi.last_controls`); [`live_sources`] reads about seven times a second for as
 //! long as the calling component lives. Nothing here is stored: a mapping is the reader
 //! ([`MotionKind`]) [`Moved::reader`] or [`mod_reader`] builds.
-//!
-//! Docs: docs/UI-FEATURES.md#automation, docs/adr/0171-live-data-from-a-daw-drives-scenes.md
 
 use crate::app::SessionContext;
 use crate::session::Session;
@@ -23,7 +21,7 @@ use std::time::Duration;
 /// How often an open dialog reads what is arriving.
 const POLL: Duration = Duration::from_millis(150);
 
-/// The key a JTunnel sender streams its modulation params under (ADR-0181).
+/// The key a JTunnel sender streams its modulation params under.
 pub const MODS_KEY: &str = "params";
 /// How many Mods a sender has.
 pub const MOD_COUNT: usize = 32;
@@ -236,7 +234,7 @@ impl Moved {
                 from: Finite32::ZERO,
                 to: Finite32::ONE,
             },
-            // Mods come only from JTunnel, and one sender is live: no name (ADR-0221).
+            // Mods come only from JTunnel, and one sender is live: no name.
             Moved::Mod { slot, .. } => mod_reader(None, *slot),
         }
     }
@@ -311,7 +309,7 @@ pub fn moved(baseline: &LiveSources, now: &LiveSources) -> Option<Moved> {
 /// How many reads Learn spends finding what is moving already, before it listens.
 pub const SETTLE_READS: u8 = 2;
 
-/// Learn, listening (UI-FEATURES VC-03). Its first [`SETTLE_READS`] reads find what is
+/// Learn, listening. Its first [`SETTLE_READS`] reads find what is
 /// moving already, such as a DAW's automation while it plays, and those sources are
 /// left out; what moves after that is a candidate.
 #[derive(Clone, Debug, PartialEq)]
@@ -364,7 +362,7 @@ impl Listening {
 }
 
 /// A message's leaves as `(field, value)` rows, in order, for picking a field: numbers,
-/// switches and texts by their dotted path (ADR-0171 decision 2), at most `limit` of
+/// switches and texts by their dotted path, at most `limit` of
 /// them and no deeper than 8. A text is cut to 40 characters with its control
 /// characters removed, since a sender's message is untrusted.
 pub fn fields_of(message: &serde_json::Value, limit: usize) -> Vec<(String, String)> {
@@ -661,7 +659,7 @@ mod tests {
             slot: 4,
         }
         .reader();
-        // A Mod is bound with no sender: it reads the live one (ADR-0221).
+        // A Mod is bound with no sender: it reads the live one.
         assert_eq!(mod_of(&knob), Some((None, 4)));
     }
 

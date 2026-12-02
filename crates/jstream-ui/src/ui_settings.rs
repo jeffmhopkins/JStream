@@ -1,10 +1,8 @@
 //! The UI settings the engine's server keeps for every client (`ui_settings.get` and
-//! `ui_settings.set`, ADR-0084), so the workspace follows the person from the desktop app
+//! `ui_settings.set`), so the workspace follows the person from the desktop app
 //! to a browser. The UI owns each value's shape; the server only stores it. A session
 //! with no server in front answers `unsupported`, and the UI then keeps its settings in
 //! the browser alone.
-//!
-//! Docs: docs/UI-FEATURES.md#docking, crates/jstream-ui/README.md#design
 
 use jstream_control::{Control, ControlError};
 use jstream_protocol::{Action, Call, CallResult, ProtocolError, Query, QueryResult};
@@ -14,7 +12,7 @@ use serde_json::Value;
 pub const DOCK_KEY: &str = "workspace.dock";
 
 /// The key the desktop app reads to hear hotkeys while another application has the
-/// focus (ADR-0112 §6). The desktop app's `hotkeys.rs` names the same key.
+/// focus. The desktop app's `hotkeys.rs` names the same key.
 pub const GLOBAL_HOTKEYS_KEY: &str = "hotkeys.global";
 
 /// The key under which the Show panel keeps the show it has open, the selected show a
