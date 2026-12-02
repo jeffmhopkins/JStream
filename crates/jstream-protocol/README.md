@@ -1977,15 +1977,18 @@ while the `screen_space_reflections` switch, off by default, is on (decision 4),
 since 0.219 `resolution` (`PixelSize`, default none), the pixels the scene is drawn
 with wherever it is nested, each side from 16 to 4096 (`SCENE_RESOLUTION_SIDES`): its
 items are still laid out on the canvas and it is still placed at the canvas's size, its
-filters work in those pixels, and a 3D scene and the program scene keep the canvas's
+filters work in those pixels, and the program scene keeps the canvas's
 ([ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and
 since 0.223 `size` (`PixelSize`, default none, each side 16 to 4096), the scene's own
 size in canvas pixels: the box of that size centred on the canvas is the picture it is
 wherever it is nested, placed and fitted as any source of that size, drawn with that
 many pixels unless `resolution` says otherwise, while its items are still laid out on
-the canvas and the program scene, a scene shown by itself and a 3D scene still show the
+the canvas and the program scene and a scene shown by itself still show the
 whole canvas
-([ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)).
+([ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)). A
+nested 3D scene takes both too: its camera sees the same box, on that many pixels in the
+box's shape, unless it is also the program, a mix's scene or the show scene that frame
+([ADR-0316](../../docs/adr/0316-a-nested-3d-scene-is-drawn-at-its-own-size.md)).
 `scene.set_options` replaces them all the
 same way, a keyframe scene has its own except a background, which it shows from its
 parent and is refused, and `keep_warm`, `reflections`, `resolution` and `size`, which its
