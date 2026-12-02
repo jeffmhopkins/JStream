@@ -14,7 +14,7 @@ unsafe_allowed = false
 [dependencies]
 anyhow.workspace = true
 blake3.workspace = true
-# `dist`: deflate and CRC-32 for the portable zip (ADR-0020).
+# `dist`: deflate and CRC-32 for the portable zip (D-005).
 flate2.workspace = true
 globset.workspace = true
 pulldown-cmark.workspace = true

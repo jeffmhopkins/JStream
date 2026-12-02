@@ -99,13 +99,13 @@ check_linux() {
         x86_64) note "$OS_NAME on x86_64" ;;
         aarch64)
             note "$OS_NAME on aarch64"
-            warn "aarch64 is best effort (ADR-0060): JStream builds, but isn't tested there"
+            warn "aarch64 is best effort (D-003): JStream builds, but isn't tested there"
             ;;
         *) die "JStream builds for x86_64 and aarch64, not $ARCH" ;;
     esac
     FAMILY=$(package_family)
 
-    # ADR-0060 §2: the tested tier is GNOME or KDE Plasma on Wayland, on Ubuntu LTS or Fedora.
+    # D-003: the tested tier is GNOME or KDE Plasma on Wayland, on Ubuntu LTS or Fedora.
     local session=${XDG_SESSION_TYPE:-} desktop=${XDG_CURRENT_DESKTOP:-} tested=1
     if [ -z "$session" ]; then
         if [ -n "${WAYLAND_DISPLAY:-}" ]; then session=wayland
@@ -141,7 +141,7 @@ check_not_running() {
 }
 
 # The packages to install, per family: what building needs, what the engine loads at run
-# time (it opens libpipewire, libva, libasound and Vulkan with dlopen, ADR-0060 §8), and
+# time (it opens libpipewire, libva, libasound and Vulkan with dlopen, D-003), and
 # what CEF's libcef.so links (the same list as ci.yml's browser-linux job).
 apt_packages() {
     echo build-essential pkg-config git curl ca-certificates cmake ninja-build
@@ -427,7 +427,7 @@ build() {
     (cd "$SRC/crates/jstream-ui" && trunk build --release --locked --offline --dist "$UI_DIST")
     if [ -n "$BROWSER" ]; then
         (cd "$SRC" && cargo build --release --locked -p jstream-daemon --features cef)
-        # The helper and CEF's runtime (ADR-0095); its build downloads CEF's pinned release.
+        # The helper and CEF's runtime (D-014); its build downloads CEF's pinned release.
         rm -rf "$BUILD_DIR/browser-out"
         (cd "$SRC" && cargo xtask browser-linux --out "$BUILD_DIR/browser-out")
     else
@@ -439,7 +439,7 @@ build() {
 }
 
 # The app folder, staged beside the real one and swapped in: the daemon, the UI, the
-# launcher, the browser helper with CEF, and the licence files with ADR-0062's AAC notice.
+# launcher, the browser helper with CEF, and the licence files with the AAC notice D-023 requires.
 stage_app() {
     step "Staging JStream $(version_of)"
     STAGE="$APP_DIR.new"
@@ -479,7 +479,7 @@ EOF
 
 # Chromium sandboxes CEF's subprocesses with unprivileged user namespaces where the kernel
 # allows them, and needs its setuid-root chrome-sandbox where it doesn't, such as Ubuntu
-# 24.04 and later, whose AppArmor restricts them (ADR-0095).
+# 24.04 and later, whose AppArmor restricts them (D-014).
 needs_setuid_sandbox() {
     local value
     value=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)

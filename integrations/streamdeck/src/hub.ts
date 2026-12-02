@@ -33,7 +33,7 @@ export const studio = new Studio(client);
 let settings: GlobalSettings = {};
 
 /**
- * The ask to pair (ADR-0235) waiting for the person's answer in JStream, if any. Pairing
+ * The ask to pair (D-031) waiting for the person's answer in JStream, if any. Pairing
  * with a code meanwhile aborts it, which ends the ask in JStream too.
  */
 let asking: AbortController | undefined;
@@ -125,8 +125,8 @@ export async function onInspectorMessage(payload: JsonValue): Promise<boolean> {
 			} else {
 				asking?.abort();
 			}
-			// "ask" pairs once the person presses Allow in JStream (ADR-0235), trusting the
-			// certificate the probe saw; "pair" trades the code the person typed (ADR-0044).
+			// "ask" pairs once the person presses Allow in JStream (D-031), trusting the
+			// certificate the probe saw; "pair" trades the code the person typed (D-031).
 			try {
 				const fingerprint = normalizeFingerprint(String(request.fingerprint));
 				if (!fingerprint) {

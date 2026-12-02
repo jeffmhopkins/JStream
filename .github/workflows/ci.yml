@@ -4,16 +4,16 @@
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
-# Dependabot proposes updates (ADR-0056). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
+# Dependabot proposes updates (D-133). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
 
 name: ci
 
 # Linux only. The Windows legs of `clippy` and `test`, `ui-e2e` and `macos` are in
-# after-review.yml, which runs on main and, on a PR, once review passes (ADR-0054).
+# after-review.yml, which runs on main and, on a PR, once review passes (D-132).
 # A PR into any branch but main (a `wave/*` branch, a train branch, or the PR below it in a
 # stack) runs the quick jobs (fmt, Linux clippy, docs, lint-deps, gate-test, pr-title) and
-# the Linux tests (ADR-0070); it skips doc, deny, wasm and the end-to-end and desktop jobs,
-# which the branch's own PR into main runs with everything else (ADR-0055, ADR-0231).
+# the Linux tests (D-132); it skips doc, deny, wasm and the end-to-end and desktop jobs,
+# which the branch's own PR into main runs with everything else (D-132).
 on:
   pull_request:
     # ready_for_review: draft PRs skip every job below, so CI runs when a draft is marked ready.
@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]   # the Windows leg is in after-review.yml (ADR-0054)
+        os: [ubuntu-latest]   # the Windows leg is in after-review.yml (D-132)
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,11 +54,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The macOS platform crate, type-checked for Apple Silicon from Linux, so a macOS-only
-      # compile error shows before review (ADR-0063 §14). Its bindings need no Apple SDK.
+      # compile error shows before review (D-004). Its bindings need no Apple SDK.
       - run: rustup target add aarch64-apple-darwin
       - run: cargo clippy -p jstream-platform-macos --all-targets --locked --target aarch64-apple-darwin -- -D warnings
-      # The browser source's CEF backend and helper on Linux (ADR-0095), and the daemon's
-      # and the desktop app's wiring of them (ADR-0158), type-checked against
+      # The browser source's CEF backend and helper on Linux (D-014), and the daemon's
+      # and the desktop app's wiring of them (D-009), type-checked against
       # cef-dll-sys's bundled bindings without downloading CEF (`dox`); the browser-linux
       # job below builds them for real. The daemon's `heap-stats` (its perf runs' heap
       # counters, which only the perf3d workflow builds) is linted here too.
@@ -69,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]   # the Windows leg is in after-review.yml (ADR-0054)
+        os: [ubuntu-latest]   # the Windows leg is in after-review.yml (D-132)
     runs-on: ${{ matrix.os }}
     # Line tables keep backtraces' file and line but drop the full debug info, which had
     # grown the workspace's test build past the hosted runner's disk. Set on the job, so
@@ -103,7 +103,7 @@ jobs:
   # Streams to a real RTMP server and decodes what it got (apps/jstream-daemon/README.md#receiver-e2e):
   # lavapipe for the GPU compositor, Cisco's OpenH264 for H.264, ffmpeg as the server and
   # ffprobe to check the file. It first downloads OpenH264 from Cisco and checks both of the
-  # pin's SHA-256 values (ADR-0061), then streams on the copy the harness downloads. Not
+  # pin's SHA-256 values (D-020), then streams on the copy the harness downloads. Not
   # required: it reports, and a failure is looked into, but it doesn't block a merge.
   e2e-stream:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.base_ref == 'main')
@@ -122,7 +122,7 @@ jobs:
       - name: Stream to a local receiver
         run: cargo xtask e2e-stream --openh264-download
 
-  # The Linux virtual camera (ADR-0156): loads v4l2loopback on the runner, as a user
+  # The Linux virtual camera (D-007): loads v4l2loopback on the runner, as a user
   # would, starts `LoopbackVcam`, and reads its frames back with FFmpeg as a webcam,
   # checking their colours. The module is built by DKMS against the runner's kernel, so
   # the job is not required: it reports, and a failure is looked into.
@@ -163,7 +163,7 @@ jobs:
         run: |
           cargo test -p jstream-platform-linux --features hw-tests --locked --lib -- --ignored --nocapture v4l2::loopback::
 
-  # The browser helper on Linux (ADR-0095): builds it with the pinned CEF, which its build
+  # The browser helper on Linux (D-014): builds it with the pinned CEF, which its build
   # downloads, lays it out as it ships (`cargo xtask browser-linux`), and opens a page
   # through it end to end: sandboxed, headless and without a GPU, its frames reaching the
   # engine as CPU frames. Ubuntu's AppArmor stops the unprivileged user namespaces
@@ -201,13 +201,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The desktop app's window on Linux (ADR-0141): Tauri on WebKitGTK 4.1, behind
+  # The desktop app's window on Linux (D-007): Tauri on WebKitGTK 4.1, behind
   # jstream-desktop's `webkitgtk` feature, so the other Linux jobs build without GTK. It
   # lints and tests the app with the feature, builds the UI, then opens the window on Xvfb
   # and checks that WebKitGTK loads the UI, connects it to the in-process engine and that
   # the X11 global hotkeys start (`tests/webkitgtk.rs`). The screenshot is kept as an
   # artifact. A PR into a branch other than main skips it; that branch's PR into main runs
-  # it (ADR-0231). Not required: it reports, and a failure is looked into. The trunk and
+  # it (D-132). Not required: it reports, and a failure is looked into. The trunk and
   # wasm-bindgen pins are the `wasm` job's: change them together.
   desktop-linux:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.base_ref == 'main')
@@ -287,7 +287,7 @@ jobs:
           command: check
           arguments: --all-features
 
-  # The web UI for wasm32 (ADR-0045): clippy over the browser WebSocket client and the UI,
+  # The web UI for wasm32 (D-051): clippy over the browser WebSocket client and the UI,
   # then a trunk build. trunk and the wasm-bindgen CLI are downloaded at pinned versions
   # and checked against pinned SHA-256 sums; the wasm-bindgen CLI must match Cargo.lock.
   # `ui-e2e` and `dist-ui` in after-review.yml pin the same versions: change them together.
@@ -389,7 +389,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo xtask lint-deps
 
-  # The merge gate's decision logic (ADR-0019), tested against the deployed workflow file.
+  # The merge gate's decision logic (D-131), tested against the deployed workflow file.
   gate-test:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest

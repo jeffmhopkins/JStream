@@ -1,10 +1,10 @@
-//! `cargo xtask browser-linux`: lays out the browser helper for Linux (ADR-0095), the
+//! `cargo xtask browser-linux`: lays out the browser helper for Linux (D-014), the
 //! `browser` folder a Linux host finds beside its executable. It builds the helper
 //! executable with CEF (which downloads CEF's pinned distribution) and copies it, CEF's
 //! runtime files and `locales`, and `CEF-VERSION.txt` into `<out>/browser`. Build the
 //! host with its `cef` feature and put that folder beside it, as the Windows zip does.
 //!
-//! Docs: docs/ARCHITECTURE.md#packaging, docs/adr/0095-browser-helper-on-linux.md
+//! Docs: docs/ARCHITECTURE.md#packaging, docs/DECISIONS.md#D-014
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -118,7 +118,7 @@ fn ships_from_cef(name: &str) -> bool {
 
 /// Lays the helper out in `to`: CEF's runtime files from `cef` and its `locales`, the
 /// helper executable `helper`, and `CEF-VERSION.txt`. `chrome-sandbox` keeps its mode,
-/// but is only setuid where someone makes it so (ADR-0095).
+/// but is only setuid where someone makes it so (D-014).
 fn stage(cef: &Path, helper: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to).with_context(|| format!("creating {}", to.display()))?;
     for entry in fs::read_dir(cef).with_context(|| format!("reading {}", cef.display()))? {
