@@ -9223,19 +9223,15 @@ fn render_models<'a>(
     } else {
         Vec::new()
     };
-    let mut drives = Vec::with_capacity(poses.len());
-    let mut pictures = Vec::with_capacity(poses.len());
-    let mut probes = Vec::with_capacity(poses.len());
+    let mut drives: Vec<frame::Drives<'_>> = frame::lend(chains.scratch.drives.take());
+    let mut pictures: Vec<frame::Pictures<'_>> = frame::lend(chains.scratch.pictures.take());
+    let mut probes: Vec<Option<jstream_render::ProbeLookup<'_>>> =
+        frame::lend(chains.scratch.probes.take());
     for pose in &poses {
-        let (drive, driving) = match shot.boxes.get(pose.owner) {
-            Some(boxed) => crate::sourced::materials(
-                shot.source_drives(&boxed.item),
-                |m, own| shot.source_value(&boxed.item, m, at, own),
-                |m| shot.tint(&boxed.item, m),
-            ),
-            None => ([jstream_render::MaterialDrive::default(); 32], 0),
-        };
-        drives.push((drive, driving));
+        drives.push(match shot.boxes.get(pose.owner) {
+            Some(boxed) => model_drives((shot, chains), &boxed.item, at),
+            None => Default::default(),
+        });
         pictures.push(model_maps(shot, cache, pose.source, pose.shown));
         let probe = (pose.shown.lighting == Lighting::Scene && pose.shown.reflections)
             .then(|| {
@@ -9250,49 +9246,51 @@ fn render_models<'a>(
             .flatten();
         probes.push(probe);
     }
-    let uploaded: Vec<_> = poses.iter().map(|pose| chains.model(pose.source)).collect();
+    let mut uploaded: Vec<Option<&jstream_render::GpuModel>> =
+        frame::lend(chains.scratch.uploaded.take());
+    uploaded.extend(poses.iter().map(|pose| chains.model(pose.source)));
     for (placed, model) in poses.iter().zip(&uploaded) {
         if let Some(model) = model {
             pose((compositor, &*chains), model, placed.shown);
         }
     }
-    let (drawn_poses, shared): (Vec<usize>, Vec<jstream_render::SharedModel<'_>>) = poses
-        .iter()
-        .enumerate()
-        .filter_map(|(i, pose)| {
-            let model = *uploaded.get(i)?;
-            Some((
-                i,
-                jstream_render::SharedModel {
-                    reflects: pose.shown.lighting == Lighting::Scene && pose.shown.reflections,
-                    draw: jstream_render::ModelDraw {
-                        model: model?,
-                        geometry: pose.geometry,
-                        camera: Some(camera),
-                        lighting: pose.shown.lighting,
-                        lights: (pose.shown.lighting == Lighting::Scene)
-                            .then_some(lights.as_slice()),
-                        shadows: if pose.shown.receives_shadows {
-                            &maps
-                        } else {
-                            &[]
-                        },
-                        environment: environment
-                            .as_ref()
-                            .filter(|_| pose.shown.lighting == Lighting::Scene)
-                            .copied(),
-                        floor: None,
-                        materials: &drives[i].0[..drives[i].1],
-                        textures: &pictures[i].0,
-                        reflection: pictures[i].1,
-                        probe: probes[i],
+    let mut drawn: (Vec<usize>, Vec<jstream_render::SharedModel<'_>>) = (
+        frame::lend(chains.scratch.drawn.take()),
+        frame::lend(chains.scratch.shared.take()),
+    );
+    drawn.extend(poses.iter().enumerate().filter_map(|(i, pose)| {
+        let model = *uploaded.get(i)?;
+        Some((
+            i,
+            jstream_render::SharedModel {
+                reflects: pose.shown.lighting == Lighting::Scene && pose.shown.reflections,
+                draw: jstream_render::ModelDraw {
+                    model: model?,
+                    geometry: pose.geometry,
+                    camera: Some(camera),
+                    lighting: pose.shown.lighting,
+                    lights: (pose.shown.lighting == Lighting::Scene).then_some(lights.as_slice()),
+                    shadows: if pose.shown.receives_shadows {
+                        &maps
+                    } else {
+                        &[]
                     },
-                    opacity: pose.opacity,
-                    blend: pose.blend,
+                    environment: environment
+                        .as_ref()
+                        .filter(|_| pose.shown.lighting == Lighting::Scene)
+                        .copied(),
+                    floor: None,
+                    materials: &drives[i].0[..drives[i].1],
+                    textures: &pictures[i].0,
+                    reflection: pictures[i].1,
+                    probe: probes[i],
                 },
-            ))
-        })
-        .unzip();
+                opacity: pose.opacity,
+                blend: pose.blend,
+            },
+        ))
+    }));
+    let (drawn_poses, shared) = drawn;
     #[cfg(test)]
     chains
         .scene_model_draws
@@ -9393,6 +9391,13 @@ fn render_models<'a>(
         return Err(err);
     }
     restore(compositor);
+    // Nothing borrows from them now: the next draw reuses their room.
+    chains.scratch.shared.set(frame::lend(shared));
+    chains.scratch.drawn.set(drawn_poses);
+    chains.scratch.uploaded.set(frame::lend(uploaded));
+    chains.scratch.probes.set(frame::lend(probes));
+    chains.scratch.pictures.set(frame::lend(pictures));
+    chains.scratch.drives.set(frame::lend(drives));
     if surface.is_some() {
         chains
             .shared_surface
@@ -9738,11 +9743,7 @@ fn draw_model(
         None
     };
     // Its materials as its item's modifiers drive them (ADR-0171 decision 4).
-    let (drives, driving) = crate::sourced::materials(
-        shot.source_drives(&boxed.item),
-        |m, own| shot.source_value(&boxed.item, m, at, own),
-        |m| shot.tint(&boxed.item, m),
-    );
+    let (drives, driving) = model_drives((shot, &*chains), &boxed.item, at);
     let (textures, reflection) = model_maps(shot, &*cache, source, shown);
     // What the scene's probes saw, inside one (ADR-0170 decision 3), unless it opts out.
     let probe = (lit && shown.reflections)
@@ -9828,6 +9829,31 @@ fn draw_model(
             Ok(())
         }
     }
+}
+
+/// How `item`'s modifiers drive its model's materials at `at` (ADR-0171 decision 4),
+/// worked out once a composition: every draw of the model reads the same.
+fn model_drives<'s>(
+    (shot, chains): (&'s Shot, &Chains),
+    item: &ItemId,
+    at: MediaTime,
+) -> frame::Drives<'s> {
+    let of = shot.source_drives(item);
+    if of.is_empty() {
+        return Default::default();
+    }
+    // The item's drives are its own, where the shot keeps them.
+    let key = (of.as_ptr() as usize, at);
+    if let Some(kept) = chains.frame.borrow_mut().drives(key, of) {
+        return kept;
+    }
+    let drives = crate::sourced::materials(
+        of,
+        |m, own| shot.source_value(item, m, at, own),
+        |m| shot.tint(item, m),
+    );
+    chains.frame.borrow_mut().keep_drives(key, of, &drives);
+    drives
 }
 
 /// What model `source`, as `shown`, shows on its surfaces and reflects this frame
@@ -10492,11 +10518,7 @@ fn draw_reflection_models(
             continue;
         }
         pose((compositor, chains), shown.model, shown.shown);
-        let (drives, driving) = crate::sourced::materials(
-            shot.source_drives(shown.item),
-            |m, own| shot.source_value(shown.item, m, at, own),
-            |m| shot.tint(shown.item, m),
-        );
+        let (drives, driving) = model_drives((shot, chains), shown.item, at);
         let reflected = GpuKey::ReflectedModel(shown.scene.clone(), shown.item.clone());
         cache.layer(compositor, &reflected, width, height)?;
         let (textures, reflection) = model_maps(shot, &*cache, shown.source, shown.shown);
@@ -10633,44 +10655,38 @@ fn draw_mirrored_shared(
         return Ok(());
     };
     let environment = scene_environment((shot, cache, chains), &pass.scene, at, live).0;
-    let mut drives = Vec::with_capacity(shown.len());
-    let mut pictures = Vec::with_capacity(shown.len());
+    let mut drives: Vec<frame::Drives<'_>> = frame::lend(chains.scratch.drives.take());
+    let mut pictures: Vec<frame::Pictures<'_>> = frame::lend(chains.scratch.pictures.take());
     for model in shown {
         pose((compositor, chains), model.model, model.shown);
-        drives.push(crate::sourced::materials(
-            shot.source_drives(model.item),
-            |m, own| shot.source_value(model.item, m, at, own),
-            |m| shot.tint(model.item, m),
-        ));
+        drives.push(model_drives((shot, chains), model.item, at));
         pictures.push(model_maps(shot, cache, model.source, model.shown));
     }
-    let shared: Vec<jstream_render::SharedModel<'_>> = shown
-        .iter()
-        .enumerate()
-        .map(|(i, model)| {
-            let lit = model.shown.lighting == Lighting::Scene;
-            jstream_render::SharedModel {
-                draw: jstream_render::ModelDraw {
-                    model: model.model,
-                    geometry: model.geometry,
-                    camera: Some(mirrored),
-                    lighting: model.shown.lighting,
-                    lights: lit.then_some(lights),
-                    shadows: &[],
-                    environment,
-                    // Only what stands above the floor is reflected in it.
-                    floor: Some(floor),
-                    materials: &drives[i].0[..drives[i].1],
-                    textures: &pictures[i].0,
-                    reflection: pictures[i].1,
-                    probe: None,
-                },
-                opacity: model.opacity,
-                blend: model.blend,
-                reflects: false,
-            }
-        })
-        .collect();
+    let mut shared: Vec<jstream_render::SharedModel<'_>> =
+        frame::lend(chains.scratch.shared.take());
+    shared.extend(shown.iter().enumerate().map(|(i, model)| {
+        let lit = model.shown.lighting == Lighting::Scene;
+        jstream_render::SharedModel {
+            draw: jstream_render::ModelDraw {
+                model: model.model,
+                geometry: model.geometry,
+                camera: Some(mirrored),
+                lighting: model.shown.lighting,
+                lights: lit.then_some(lights),
+                shadows: &[],
+                environment,
+                // Only what stands above the floor is reflected in it.
+                floor: Some(floor),
+                materials: &drives[i].0[..drives[i].1],
+                textures: &pictures[i].0,
+                reflection: pictures[i].1,
+                probe: None,
+            },
+            opacity: model.opacity,
+            blend: model.blend,
+            reflects: false,
+        }
+    }));
     #[cfg(test)]
     chains
         .mirrored_model_draws
@@ -10685,6 +10701,9 @@ fn draw_mirrored_shared(
     if encoded {
         compositor.set_blending(Blending::Srgb);
     }
+    chains.scratch.shared.set(frame::lend(shared));
+    chains.scratch.pictures.set(frame::lend(pictures));
+    chains.scratch.drives.set(frame::lend(drives));
     drawn?;
     // The models can cover any texel, so a filter reads the whole picture.
     target.mark_everywhere();
@@ -13023,15 +13042,7 @@ fn draw_surface_models(
             .flatten();
         // Its live texture and its materials' drives, as its layer was drawn with.
         let (textures, reflection) = model_maps(shot, cache, drawn.source, shown);
-        let owner = ChainOwner::Item(scene.clone(), item.clone());
-        let (drives, driving) = match shot.boxes.get(&owner) {
-            Some(boxed) => crate::sourced::materials(
-                shot.source_drives(&boxed.item),
-                |m, own| shot.source_value(&boxed.item, m, at, own),
-                |m| shot.tint(&boxed.item, m),
-            ),
-            None => Default::default(),
-        };
+        let (drives, driving) = model_drives((shot, chains), item, at);
         #[cfg(test)]
         chains
             .scene_model_draws
