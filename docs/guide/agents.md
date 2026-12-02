@@ -27,7 +27,8 @@ agents the same way, on the port you give it.
 There are two ways in. `jstream-cli mcp` is a small proxy the agent's app starts, which
 reads the token file itself; it ships in the Windows zip and the Linux `.deb`. Or the
 agent's app connects straight to `http://127.0.0.1:4455/mcp` with the token as a bearer
-token (`Authorization: Bearer <token>`), which is the way on macOS.
+token (`Authorization: Bearer <token>`), which is the way on macOS and with the Linux
+AppImage.
 
 **Claude Desktop:** **Settings › Developer › Edit Config**, and add to
 `claude_desktop_config.json`, with your own folders:
@@ -50,8 +51,9 @@ token (`Authorization: Bearer <token>`), which is the way on macOS.
 claude mcp add jstream -e JSTREAM_TOKEN_FILE=%APPDATA%\JStream\token -- "C:\Users\you\Documents\JStream\jstream-cli.exe" --url ws://127.0.0.1:4455 mcp
 ```
 
-On Linux the same with `JSTREAM_TOKEN_FILE=$HOME/.local/share/jstream/token` and
-`jstream-cli`. On macOS, add the HTTP endpoint:
+On Linux with the `.deb`, the same with `JSTREAM_TOKEN_FILE=$HOME/.local/share/jstream/token`
+and `jstream-cli`. On macOS, and with the AppImage, which has no `jstream-cli`, add the HTTP
+endpoint (on Linux the token is `~/.local/share/jstream/token`):
 
 ```sh
 claude mcp add --transport http jstream http://127.0.0.1:4455/mcp \
