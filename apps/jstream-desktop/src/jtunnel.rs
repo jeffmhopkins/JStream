@@ -1,14 +1,14 @@
-//! "Receive from JTunnel senders" ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
-//! decisions 1 and 3): the desktop app's switch for the JTunnel receiver, and the
+//! "Receive from JTunnel senders" ([D-034](../../../docs/DECISIONS.md#D-034)):
+//! the desktop app's switch for the JTunnel receiver, and the
 //! machine's accepted senders, as the daemon's `--jtunnel-accept` gives them.
 //!
 //! - **The setting** is `jtunnel.json` in the data folder, `{"on": true, "accepted":
 //!   [{"name": "Bitwig", "address": "192.168.1.5:9000", "state": true, "midi": false}],
-//!   "live": "Bitwig"}`, user-only. `state` is "Use this sender's state" (ADR-0171
-//!   decision 1), on when left out, as it is for a newly accepted sender. `midi` is "Use
-//!   this sender's MIDI" (ADR-0123 decision 3): off when left out, and only on does the
-//!   sender's MIDI run action bindings (ADR-0207). `live` names the one sender received
-//!   from (ADR-0221). Only the person
+//!   "live": "Bitwig"}`, user-only. `state` is "Use this sender's state",
+//!   on when left out, as it is for a newly accepted sender. `midi` is "Use
+//!   this sender's MIDI": off when left out, and only on does the
+//!   sender's MIDI run action bindings. `live` names the one sender received
+//!   from. Only the person
 //!   changes it, from the app's own window: the page calls `set_jtunnel` through
 //!   `setJtunnel` on `__JSTREAM_DESKTOP__` (`bootstrap.rs`), a Tauri command that no
 //!   engine client (an agent, a plugin or a paired device) can reach. Per machine, never
@@ -24,7 +24,7 @@
 //!   the arrivals. With none accepted it still runs, so it can find senders on the LAN
 //!   (`jtunnel.senders`) for the person to accept. Off, no JTunnel socket is open.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use jstream_core::{AcceptedSender, Engine, JtunnelSetup};
 use serde::{Deserialize, Serialize};
@@ -46,11 +46,11 @@ pub struct Entry {
     pub name: String,
     /// The address and port it sends from, as `192.168.1.5:9000`.
     pub address: String,
-    /// "Use this sender's state" (ADR-0171 decision 1): on unless the person turns it
+    /// "Use this sender's state": on unless the person turns it
     /// off, and on in a file from before it.
     #[serde(default = "state_on")]
     pub state: bool,
-    /// "Use this sender's MIDI" (ADR-0123 decision 3): off unless the person turns it
+    /// "Use this sender's MIDI": off unless the person turns it
     /// on, and off in a file from before it. On, its MIDI runs action bindings.
     #[serde(default)]
     pub midi: bool,
@@ -260,7 +260,7 @@ mod tests {
         }
     }
 
-    /// ADR-0123 §1: off until the person turns it on, and on with no sender opens nothing.
+    /// Off until the person turns it on, and on with no sender opens nothing.
     #[test]
     fn the_setting_is_off_until_the_person_turns_it_on() {
         let dir = folder("round-trip");
@@ -282,7 +282,7 @@ mod tests {
         );
         assert!(
             !setup.accepted[0].uses_midi(),
-            "its MIDI runs no bindings until the person says so (ADR-0123 §3)"
+            "its MIDI runs no bindings until the person says so"
         );
         // "Use this sender's MIDI" turned on is saved and reaches the engine.
         let midi = Setting {
@@ -302,7 +302,7 @@ mod tests {
                 .accepted[0]
                 .uses_midi()
         );
-        // "Use this sender's state" (ADR-0171 decision 1) turned off is saved and reaches
+        // "Use this sender's state" turned off is saved and reaches
         // the engine; a file from before it has none, and reads as on.
         let state = Setting {
             on: true,

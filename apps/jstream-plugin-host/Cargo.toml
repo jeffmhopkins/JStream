@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 6
-summary = "`jstream-plugin-host`, the out-of-process CLAP host (ADR-0035): links plugin-clap (the only crate that may) and plugin-proto, and the Windows platform crate for its shared block"
+summary = "`jstream-plugin-host`, the out-of-process CLAP host: links plugin-clap (the only crate that may) and plugin-proto, and the Windows platform crate for its shared block"
 unsafe_allowed = false
 
 [lints]

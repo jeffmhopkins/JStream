@@ -184,7 +184,7 @@ Options:
                        every run)
   --output <id>        add a stopped placeholder output (repeatable)
   --ptz-camera <name@address:port[/transport][#n]>
-                       drive this PTZ camera over VISCA (ADR-0146): its name,
+                       drive this PTZ camera over VISCA: its name,
                        which scenes and `ptz.*` actions use, and its LAN
                        address and port (repeatable). The transport is
                        visca_ip (Sony-style UDP, the default; port 52381),
@@ -192,8 +192,8 @@ Options:
                        bridge); #n is its VISCA address, 1 to 7 (default 1).
                        Off without it: no socket is open
   --ptz-controller <address:port[/transport][#n]=target>
-                       let a PTZ controller drive a scene camera over VISCA
-                       (ADR-0152): listen on this one LAN address and port
+                       let a PTZ controller drive a scene camera over VISCA:
+                       listen on this one LAN address and port
                        (never every interface) and drive the target, which is
                        program, preview or scene:<scene id> (repeatable). The
                        transport and #n are as for --ptz-camera; #n is the
@@ -209,7 +209,7 @@ Options:
   --effects-dir <dir>  the folder of WGSL effect packs to load, one pack folder
                        each, and reload when they change (default: `effects` in
                        the platform data directory)
-  --lan                also listen for devices on the network (ADR-0104): a
+  --lan                also listen for devices on the network: a
                        second listener, TLS only, with a self-signed
                        certificate made on first use and kept beside the token
                        file (<token-file>.tls). It admits paired devices only,
@@ -227,24 +227,24 @@ Options:
                        fingerprint, and a native client that pinned the old
                        one has to pair again
   --lan-quiet          with --lan: don't announce the network listener on
-                       mDNS (ADR-0233). By default it is announced as
+                       mDNS. By default it is announced as
                        _jstream._tcp.local, so a device finds it without its
                        address; pairing still needs the code and fingerprint
   --jtunnel-accept <name@address:port>
-                       receive from this JTunnel sender (ADR-0123): a DAW
+                       receive from this JTunnel sender: a DAW
                        plugin's tunnel name and the LAN address and port it
                        sends from (repeatable). Off without it: no socket is
                        open. A `network_audio` source naming the sender then
                        records its audio; one with no sender named records
-                       the first given (ADR-0221)
+                       the first given
   --jtunnel-no-state <name>
                        ignore the DAW state the accepted JTunnel sender <name>
-                       sends (ADR-0171): its transport, tracks and clips, which
+                       sends: its transport, tracks and clips, which
                        data.list and data.get read otherwise (repeatable)
   --jtunnel-midi <name>
                        let the MIDI the accepted JTunnel sender <name> sends
-                       run the collection's MIDI action bindings (ADR-0123 §3,
-                       ADR-0207); without it its MIDI is only drawn
+                       run the collection's MIDI action bindings;
+                       without it its MIDI is only drawn
                        (repeatable)
   --ui-dir <dir>       serve the web UI's built files from this directory at
                        http://127.0.0.1:<port>/ (the browser asks for the token

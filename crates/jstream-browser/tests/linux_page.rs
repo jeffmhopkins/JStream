@@ -1,4 +1,4 @@
-//! The Linux browser helper end to end (ADR-0095): CEF really starts in the sandboxed
+//! The Linux browser helper end to end: CEF really starts in the sandboxed
 //! helper, paints a page in software, and its frames reach the engine as CPU frames.
 //! Ignored by default, as it needs the helper laid out by `cargo xtask browser-linux`,
 //! named by `JSTREAM_BROWSER_HELPER`, and a user other than root for Chromium's sandbox:
@@ -11,7 +11,7 @@
 //!
 //! CI runs it on every Linux build of the helper.
 //!
-//! On macOS (ADR-0157) the same tests open pages through the helper in a bundled
+//! On macOS the same tests open pages through the helper in a bundled
 //! `JStream.app`, which must hold CEF's framework and helper apps as
 //! `scripts/mac/bundle-app.sh` lays them out; CI's `macos-app` job runs the two that load
 //! a page (`a_page_`) against the app it bundles:

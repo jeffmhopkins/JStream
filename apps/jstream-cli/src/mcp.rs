@@ -6,7 +6,7 @@
 //! written to it, by `jstream_mcp::serve_stdio`. Errors before serving are reported on
 //! stderr by `run`, like any other command's.
 //!
-//! Docs: apps/jstream-cli/README.md#usage, apps/jstream-cli/README.md#design, docs/ARCHITECTURE.md#mcp, docs/adr/0006-mcp-full-access.md
+//! Docs: apps/jstream-cli/README.md#purpose, apps/jstream-cli/README.md#map, docs/ARCHITECTURE.md#mcp, docs/DECISIONS.md#D-001
 
 use crate::args::Connection;
 use crate::exit::CliError;

@@ -1,4 +1,4 @@
-//! Which requests a page may make: ADR-0021 allows a browser source no file access
+//! Which requests a page may make: a browser source has no file access
 //! outside its own local file's folder. Every request a page makes (navigations,
 //! subresources, fetches) goes through [`RequestPolicy::check`] before it starts; the CEF
 //! backend cancels the ones it refuses.
@@ -197,7 +197,7 @@ pub(crate) const REDIRECT: &str = " (redirect)";
 pub(crate) const UNKNOWN_REFUSAL: &str = "unknown";
 
 /// One refused request of a page, described without its URL, which may be a local path
-/// that the engine and its logs must never name (ADR-0048): what kind of request it was,
+/// that the engine and its logs must never name: what kind of request it was,
 /// its URL's scheme, and the policy's reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusedRequest {
@@ -690,7 +690,7 @@ impl Origin {
 }
 
 /// Whether `a` and `b` are `http` or `https` URLs of the same origin: scheme, host and
-/// port, a default port named or not (the page API's rule for a web page, ADR-0102).
+/// port, a default port named or not (the page API's rule for a web page).
 #[cfg(any(
     test,
     all(
@@ -914,7 +914,7 @@ mod tests {
     use crate::page::file_url;
 
     /// A refused request's description keeps its URL's scheme and never its path, host
-    /// or query (ADR-0048).
+    /// or query.
     #[test]
     fn a_refused_request_is_described_without_its_url() {
         let refused = RefusedRequest::new(

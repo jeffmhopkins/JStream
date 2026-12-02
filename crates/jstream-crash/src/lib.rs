@@ -1,6 +1,6 @@
 //! Local crash reports for the JStream apps (R-SEC-004: crash data is written locally
 //! and never uploaded), shared by `jstream-daemon` and `jstream-desktop`
-//! (ADR-0067: docs/adr/0067-shared-crash-reports.md).
+//! (docs/DECISIONS.md#D-037).
 //!
 //! [`install`] sets a panic hook that writes `crash-<UTC time>-<pid>-<n>.txt` into a
 //! folder: the program's name and version, the protocol version, the OS and
@@ -15,10 +15,10 @@
 //!
 //! Native crashes (access violations, aborts) are not panics. On Windows the apps
 //! also install `jstream_platform_windows::install_native_dump`, which writes a
-//! local minidump beside these reports (ADR-0258). This crate stays free of
+//! local minidump beside these reports. This crate stays free of
 //! `unsafe`, so the dump writer lives in `jstream-platform-windows`.
 //!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-crash/README.md#purpose, docs/adr/0067-shared-crash-reports.md
+//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-crash/README.md#purpose, docs/DECISIONS.md#D-037
 
 #![forbid(unsafe_code)]
 

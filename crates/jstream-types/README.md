@@ -3,11 +3,26 @@
 <a id="purpose"></a>
 ## Purpose
 
-Layer-0 value types shared by every JStream crate. No dependencies on other JStream crates,
-and no `unsafe`.
+Value types shared by every JStream crate. It is layer 0: it depends on no other JStream
+crate, and it never gains I/O, state or `unsafe`. Today it holds `Rational`, an exact,
+reduced rational number for frame rates and time bases (such as `30000/1001`).
 
-Contents so far:
-- `Rational`: an exact, reduced rational number for frame rates and time bases
-  (e.g. `30000/1001`).
+<a id="map"></a>
+## Map
 
-Still to come in M0: IDs, math (Vec/Mat/Transform3D), color, units.
+| File | What it holds |
+|---|---|
+| `src/lib.rs` | The crate root and its re-exports |
+| `src/rational.rs` | `Rational`: construction in lowest terms, its parts, `as_f64` and `Display` |
+
+<a id="invariants"></a>
+## Invariants
+
+- No dependency on another JStream crate ([R-ARCH-002](../../docs/RULES.md#R-ARCH-002)).
+- `#![forbid(unsafe_code)]` ([R-UNSAFE-001](../../docs/RULES.md#R-UNSAFE-001)).
+- A `Rational` is always reduced, with a positive denominator; its unit tests hold that.
+
+<a id="testing"></a>
+## Testing
+
+`cargo test -p jstream-types`. Unit tests only; nothing needs hardware.

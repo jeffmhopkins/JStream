@@ -1,12 +1,12 @@
 //! The command line: a small hand-rolled parser, like `jstream-cli`'s
-//! (apps/jstream-daemon/README.md#design says why there is no parser crate).
+//! (apps/jstream-daemon/README.md#map says why there is no parser crate).
 //!
 //! The parser is pure: the `JSTREAM_TOKEN_FILE` fallback is read by `main`, not here.
 
 use jstream_protocol::OutputId;
 use std::net::IpAddr;
 
-/// The network listener's default port (ADR-0104 §1): fixed, so a paired device finds
+/// The network listener's default port: fixed, so a paired device finds
 /// the host again, and next to the desktop app's `--mcp` port (4455).
 pub const LAN_PORT: u16 = 4456;
 
@@ -30,7 +30,7 @@ Options:
                        every run)
   --output <id>        add a stopped placeholder output (repeatable)
   --ptz-camera <name@address:port[/transport][#n]>
-                       drive this PTZ camera over VISCA (ADR-0146): its name,
+                       drive this PTZ camera over VISCA: its name,
                        which scenes and `ptz.*` actions use, and its LAN
                        address and port (repeatable). The transport is
                        visca_ip (Sony-style UDP, the default; port 52381),
@@ -38,8 +38,8 @@ Options:
                        bridge); #n is its VISCA address, 1 to 7 (default 1).
                        Off without it: no socket is open
   --ptz-controller <address:port[/transport][#n]=target>
-                       let a PTZ controller drive a scene camera over VISCA
-                       (ADR-0152): listen on this one LAN address and port
+                       let a PTZ controller drive a scene camera over VISCA:
+                       listen on this one LAN address and port
                        (never every interface) and drive the target, which is
                        program, preview or scene:<scene id> (repeatable). The
                        transport and #n are as for --ptz-camera; #n is the
@@ -55,7 +55,7 @@ Options:
   --effects-dir <dir>  the folder of WGSL effect packs to load, one pack folder
                        each, and reload when they change (default: `effects` in
                        the platform data directory)
-  --lan                also listen for devices on the network (ADR-0104): a
+  --lan                also listen for devices on the network: a
                        second listener, TLS only, with a self-signed
                        certificate made on first use and kept beside the token
                        file (<token-file>.tls). It admits paired devices only,
@@ -73,24 +73,24 @@ Options:
                        fingerprint, and a native client that pinned the old
                        one has to pair again
   --lan-quiet          with --lan: don't announce the network listener on
-                       mDNS (ADR-0233). By default it is announced as
+                       mDNS. By default it is announced as
                        _jstream._tcp.local, so a device finds it without its
                        address; pairing still needs the code and fingerprint
   --jtunnel-accept <name@address:port>
-                       receive from this JTunnel sender (ADR-0123): a DAW
+                       receive from this JTunnel sender: a DAW
                        plugin's tunnel name and the LAN address and port it
                        sends from (repeatable). Off without it: no socket is
                        open. A `network_audio` source naming the sender then
                        records its audio; one with no sender named records
-                       the first given (ADR-0221)
+                       the first given
   --jtunnel-no-state <name>
                        ignore the DAW state the accepted JTunnel sender <name>
-                       sends (ADR-0171): its transport, tracks and clips, which
+                       sends: its transport, tracks and clips, which
                        data.list and data.get read otherwise (repeatable)
   --jtunnel-midi <name>
                        let the MIDI the accepted JTunnel sender <name> sends
-                       run the collection's MIDI action bindings (ADR-0123 §3,
-                       ADR-0207); without it its MIDI is only drawn
+                       run the collection's MIDI action bindings;
+                       without it its MIDI is only drawn
                        (repeatable)
   --ui-dir <dir>       serve the web UI's built files from this directory at
                        http://127.0.0.1:<port>/ (the browser asks for the token
@@ -157,11 +157,11 @@ pub struct Options {
     pub effects_dir: Option<String>,
     /// `--lan` and its options: the network listener, off without it.
     pub lan: Option<Lan>,
-    /// `--ptz-camera`: the PTZ cameras to drive, in the order given (ADR-0146). None
+    /// `--ptz-camera`: the PTZ cameras to drive, in the order given. None
     /// leaves PTZ control off.
     pub ptz: Vec<jstream_core::PtzCamera>,
-    /// `--ptz-controller`: the PTZ controller endpoints to open, in the order given
-    /// (ADR-0152). None leaves controller input off.
+    /// `--ptz-controller`: the PTZ controller endpoints to open, in the order given.
+    /// None leaves controller input off.
     pub ptz_controllers: Vec<jstream_core::PtzController>,
     /// `--ptz-controller-allow`: the controller addresses the endpoints answer.
     pub ptz_controller_allow: Vec<std::net::IpAddr>,
@@ -170,7 +170,7 @@ pub struct Options {
     pub jtunnel: Vec<jstream_core::AcceptedSender>,
 }
 
-/// The network listener's options (`--lan`, ADR-0104).
+/// The network listener's options (`--lan`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lan {
     /// `--lan-port`, [`LAN_PORT`] by default.
@@ -179,7 +179,7 @@ pub struct Lan {
     pub bind: Option<IpAddr>,
     /// `--lan-renew`: make a new key and certificate first.
     pub renew: bool,
-    /// Announce the listener on mDNS (ADR-0233); `--lan-quiet` turns it off.
+    /// Announce the listener on mDNS; `--lan-quiet` turns it off.
     pub announce: bool,
 }
 
@@ -380,7 +380,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         return Ok(Invocation::UnregisterVcam);
     }
     options.port = port.unwrap_or(0);
-    // "Use this sender's state" (ADR-0171 decision 1) is on for an accepted sender;
+    // "Use this sender's state" is on for an accepted sender;
     // this turns it off, only for a sender accepted here.
     for name in jtunnel_no_state {
         let Some(sender) = options.jtunnel.iter_mut().find(|s| s.name() == name) else {
@@ -390,7 +390,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         };
         *sender = sender.clone().with_state(false);
     }
-    // "Use this sender's MIDI" (ADR-0123 §3) is off for an accepted sender; this turns
+    // "Use this sender's MIDI" is off for an accepted sender; this turns
     // it on, only for a sender accepted here.
     for name in jtunnel_midi {
         let Some(sender) = options.jtunnel.iter_mut().find(|s| s.name() == name) else {
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(serve("").port, 0);
     }
 
-    /// ADR-0123 §1: JTunnel is off unless a sender is accepted, each a LAN address.
+    /// JTunnel is off unless a sender is accepted, each a LAN address.
     #[test]
     fn jtunnel_is_off_until_a_sender_is_accepted() {
         assert!(serve("").jtunnel.is_empty());
@@ -467,7 +467,7 @@ mod tests {
                 .contains("both send from")
         );
         assert!(error("--jtunnel-accept A@[::1]:9000").contains("IPv4 only"));
-        // ADR-0171 decision 1: state is on unless named, and only for an accepted sender.
+        // State is on unless named, and only for an accepted sender.
         let options = serve(
             "--jtunnel-no-state Live --jtunnel-accept Bitwig@192.168.1.5:9000 --jtunnel-accept Live@10.0.0.2:9000",
         );
@@ -481,7 +481,7 @@ mod tests {
             error("--jtunnel-accept A@10.0.0.1:1 --jtunnel-no-state A --jtunnel-no-state A")
                 .contains("twice")
         );
-        // ADR-0123 §3: a sender's MIDI runs bindings only when named, and only for an
+        // A sender's MIDI runs bindings only when named, and only for an
         // accepted sender.
         let options = serve(
             "--jtunnel-accept Bitwig@192.168.1.5:9000 --jtunnel-accept Live@10.0.0.2:9000 --jtunnel-midi Live",
@@ -498,7 +498,7 @@ mod tests {
         );
     }
 
-    /// ADR-0104 §1: network access is off unless `--lan` turns it on, on a fixed port.
+    /// Network access is off unless `--lan` turns it on, on a fixed port.
     #[test]
     fn the_network_listener_is_opt_in() {
         assert_eq!(serve("").lan, None);
@@ -566,7 +566,7 @@ mod tests {
         );
     }
 
-    /// ADR-0152, ADR-0123 §5: controller input is off unless `--ptz-controller` lists an
+    /// Controller input is off unless `--ptz-controller` lists an
     /// endpoint, which needs an allowlist, and each is checked as the engine checks it.
     #[test]
     fn ptz_controllers_are_opt_in_and_allowlisted() {
@@ -603,7 +603,7 @@ mod tests {
         assert!(error("--ptz-controller-allow nope").contains("not an IP address"));
     }
 
-    /// ADR-0146 §1: PTZ control is off unless `--ptz-camera` lists a camera, and each
+    /// PTZ control is off unless `--ptz-camera` lists a camera, and each
     /// one is checked as the engine checks it.
     #[test]
     fn ptz_cameras_are_opt_in_and_checked() {

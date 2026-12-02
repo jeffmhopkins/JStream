@@ -1,19 +1,19 @@
-//! Paired devices and the pairing code (ADR-0044).
+//! Paired devices and the pairing code.
 //!
 //! - **The pairing code.** `pairing.start` draws one: 40 random bits written as 8
 //!   characters of Crockford's base32 alphabet, shown `XXXX-XXXX`. One is open at a time,
 //!   and a new one replaces it. It is open for [`CODE_LIFETIME`], is used once, and is
 //!   void after [`MAX_WRONG_ATTEMPTS`] wrong attempts. Only its BLAKE3 digest is kept, and
 //!   a presented code is compared digest to digest, as the control token is.
-//! - **Attempts from the network** (ADR-0104) count toward the same five: a code
+//! - **Attempts from the network** count toward the same five: a code
 //!   is void after [`MAX_WRONG_ATTEMPTS`] wrong attempts from either listener together,
-//!   as ADR-0044 sets. So a peer on the network can void the host's open code, and the
-//!   host starts pairing again; it can't get more guesses at a code than ADR-0044 allows.
+//!   as pairing sets. So a peer on the network can void the host's open code, and the
+//!   host starts pairing again; it can't get more guesses at a code than that.
 //! - **Device tokens.** A right code gets a new 256-bit token, written as 64 hex digits
 //!   like the control token. The server keeps only its BLAKE3 digest, with the device's
 //!   ID, its name, when it paired and when its token was last presented. A token unused
 //!   for [`LAPSE`] lapses and its device is dropped.
-//! - **The browser cookie** (ADR-0047). A device token held as the
+//! - **The browser cookie**. A device token held as the
 //!   `__Host-jstream_device` cookie is admitted through [`Devices::admit_cookie`], which
 //!   also says when to re-set the cookie with a fresh `Max-Age`: on a use that renews
 //!   the lapse, at most once every [`COOKIE_RENEW_EVERY`]. When it was last set is kept
@@ -243,7 +243,7 @@ impl Devices {
     }
 
     /// Pairs a device named `name` (already checked) that the person allowed when it
-    /// asked (ADR-0235), with no code, and returns its ID and its new token. An open
+    /// asked, with no code, and returns its ID and its new token. An open
     /// code stays open.
     pub(crate) fn add(&self, name: &str, now: Now) -> Result<(DeviceId, String), PairError> {
         let mut state = lock(&self.state);
@@ -744,7 +744,7 @@ mod tests {
         assert_eq!(devices.list(t.unix + LAPSE + 10)[0].last_used_at, used);
     }
 
-    /// ADR-0047: a cookie use re-sets the cookie only when it renews the lapse and the
+    /// A cookie use re-sets the cookie only when it renews the lapse and the
     /// cookie is a day old, so at most once a day; a header use never does.
     #[test]
     fn the_cookie_is_renewed_at_most_once_a_day() {

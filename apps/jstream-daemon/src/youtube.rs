@@ -1,5 +1,5 @@
 //! YouTube setup: a developer's Google OAuth client that overrides JStream's built-in
-//! one (ADR-0058), read at runtime and never committed (R-SEC-001), and handing it to
+//! one, read at runtime and never committed (R-SEC-001), and handing it to
 //! the engine with `Engine::with_youtube`.
 //!
 //! The client comes from `--youtube-client <file>`, the JSON Google Cloud gives for a
@@ -8,7 +8,7 @@
 //! uses the built-in client (`serve.rs`). The secret is held as a `Secret`, so it never
 //! prints, and no error here quotes the file's contents.
 //!
-//! Docs: apps/jstream-daemon/README.md#design
+//! Docs: apps/jstream-daemon/README.md#map
 
 use jstream_platform::Secret;
 use std::path::Path;

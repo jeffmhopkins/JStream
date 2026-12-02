@@ -9,7 +9,7 @@
 //! in tests. Tokens, codes and stream keys only ever travel as
 //! `jstream_platform::Secret`s.
 //!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-youtube/README.md#purpose, docs/adr/0058-youtube-sign-in-with-a-jstream-client.md
+//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-youtube/README.md#purpose, docs/DECISIONS.md#D-012
 
 #![forbid(unsafe_code)]
 

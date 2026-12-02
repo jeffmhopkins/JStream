@@ -591,7 +591,7 @@ impl Link {
             } => {
                 if let Some(state) = self.page(page) {
                     // The helper names no URL, which may be a local path: the count, and
-                    // the request's kind, scheme and reason (ADR-0048). A kind or reason
+                    // the request's kind, scheme and reason. A kind or reason
                     // that isn't a known text becomes `unknown` here, as the helper is not
                     // trusted to send only those.
                     let refused = refused.bounded();
@@ -620,7 +620,7 @@ impl Link {
                     let mut failure = lock(&state.load_failure);
                     match load_outcome(error, status) {
                         LoadOutcome::Failed(why) => {
-                            // No URL: the page's setting names it (ADR-0048).
+                            // No URL: the page's setting names it.
                             if failure.as_deref() != Some(why.as_str()) {
                                 tracing::warn!(error, status, reason = %why, "a browser page didn't load");
                             }

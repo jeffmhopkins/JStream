@@ -49,7 +49,7 @@
     401: "No pairing code is open. Start pairing on the host, then try again.",
     415: "This browser sent the code in a form the server refused."
   };
-  // Where to go once paired: only a camera page on this origin (ADR-0283), else "/".
+  // Where to go once paired: only a camera page on this origin, else "/".
   var next = "/";
   var asked = new URLSearchParams(window.location.search).get("next");
   if (asked && /^\/camera\/[A-Za-z0-9_-]{1,128}$/.test(asked)) {

@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 0
-summary = "The Google Cast sender side, without I/O (ADR-0282): Cast v2 `CastMessage` protobuf framing, the sender session that connects, launches the Default Media Receiver, loads a live HLS stream and keeps the channel alive, the mDNS / DNS-SD query and answers that find `_googlecast._tcp` devices, and the live HLS playlist over fMP4 segments; no sockets, no threads"
+summary = "The Google Cast sender side, without I/O: Cast v2 `CastMessage` protobuf framing, the sender session that connects, launches the Default Media Receiver, loads a live HLS stream and keeps the channel alive, the mDNS / DNS-SD query and answers that find `_googlecast._tcp` devices, and the live HLS playlist over fMP4 segments; no sockets, no threads"
 unsafe_allowed = false
 
 [lints]

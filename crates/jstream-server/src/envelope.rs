@@ -1,6 +1,6 @@
 //! Reading only the envelope of a message the server won't handle: its `type` and `id`,
 //! so an error about it (`malformed`, `too_large`, or MCP's JSON-RPC errors) can answer
-//! the client's ID (ADR-0074).
+//! the client's ID.
 //!
 //! Nothing else in the message is built: every other member, and an `id` or `type` of
 //! the wrong shape, is skipped with `IgnoredAny`. An `id` over [`MAX_ECHOED_ID`] bytes is
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(rpc.and_then(|e| e.id), Some(Id::Number(7.into())));
     }
 
-    /// ADR-0074 review B1: an echoed `id` is bounded, so a refused message can't leave a
+    /// An echoed `id` is bounded, so a refused message can't leave a
     /// large answer behind.
     #[test]
     fn an_id_over_the_cap_is_not_kept() {

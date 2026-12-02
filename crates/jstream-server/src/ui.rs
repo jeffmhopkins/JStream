@@ -8,7 +8,7 @@
 //!   then sends those credentials with every request to this origin, the UI's WebSocket
 //!   upgrade included, so the UI itself never handles the token. On a TLS listener the
 //!   refusal's body is a short page linking to the pairing page ([`PAIR_PAGE_PATH`]),
-//!   where a browser pairs into the device cookie instead (ADR-0047); a request the
+//!   where a browser pairs into the device cookie instead; a request the
 //!   cookie admitted, when its use renews the device's lapse, gets the cookie re-set.
 //! - **Paths.** The path is percent-decoded and split into segments. A segment that is
 //!   empty, `.` or `..`, or holds `\`, `:` or NUL is refused (404), and the file found is

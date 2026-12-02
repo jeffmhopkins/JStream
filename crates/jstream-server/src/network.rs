@@ -1,4 +1,4 @@
-//! The network listener (ADR-0104): a second listener, for devices on the network, that
+//! The network listener: a second listener, for devices on the network, that
 //! speaks TLS only and admits device tokens only. The host turns it on
 //! ([`ServerConfig::network`](crate::ServerConfig::network)); the loopback listener is
 //! unchanged beside it.
@@ -35,7 +35,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
 
-/// The network listener's settings (ADR-0104 §1): where it listens, and the key and
+/// The network listener's settings: where it listens, and the key and
 /// certificate it serves.
 #[derive(Clone, Debug)]
 pub struct NetworkConfig {
@@ -46,12 +46,12 @@ pub struct NetworkConfig {
     /// names are also the `Host` names the listener accepts.
     pub identity: Arc<Identity>,
     /// Whether to announce the listener on the local network over mDNS, as
-    /// `_jstream._tcp.local`, so devices find it without its address (ADR-0233). It
+    /// `_jstream._tcp.local`, so devices find it without its address. It
     /// admits no one: pairing still needs the code and the fingerprint.
     pub announce: bool,
 }
 
-/// The TLS setup for `identity` (ADR-0104 §2, #1129 N2).
+/// The TLS setup for `identity` (#1129 N2).
 ///
 /// # Errors
 /// [`ServerError::Tls`] when rustls refuses the key or certificate, including a key that
