@@ -2118,7 +2118,7 @@ stamp = { hash = "b3:7340afc60977b334", by = "agent:lane-d-wave-sync", note = "m
 stamp = { hash = "b3:786a087a115707a4", by = "agent:claude", note = "Session bullet: a session's cameras detach when it ends, and send_binary takes camera frames after hello (session.rs)." }
 
 ["CRATE-jstream-core#contents-media"."body"]
-stamp = { hash = "b3:800061eeed21516e", by = "agent:spout-thread", note = "Re-read against runtime/captures.rs: Spout targets resolve by name or to the active sender, and a premultiplied spout capture starts with CaptureOptions::premultiplied; the section covers both." }
+stamp = { hash = "b3:fa424527d170be9a", by = "agent:claude", note = "Re-read the quality-probe paragraph against #2046: it now says the probe keeps the oldest references (a decoder can hold ~38 pictures back), drops references older than a decoded picture, and that a timeout names what it got, and cites ADR-0320 beside ADR-0145; the tap, credits, timeout and measuring are unchanged. | merge: The merged wave changes (#2040 shadows/mirror, #2041 prime and stall names, #2048 material drives, #2052 Spout2) touch other inputs of this section; the quality-probe paragraph is unaffected and still holds. | kept from the merged side: Re-read against runtime/captures.rs: Spout targets resolve by name or to the active sender, and a premultiplied spout capture starts with CaptureOptions::premultiplied; the section covers both." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/activity.rs"]
 stamp = { hash = "b3:b0dde17f176fcfac", by = "agent:claude", note = "ST5's activity.rs change makes the show scene a root of the activity gains; the mixer bullet's 'heard only while the Program mix shows it' holds, since overlays are part of what the program mix draws; Audio routing has the detail." }
@@ -2181,7 +2181,7 @@ stamp = { hash = "b3:698a780a35622e03", by = "agent:ptz-flake", note = "A UDP en
 stamp = { hash = "b3:2935a83985a6b8de", by = "agent:claude", note = "follow_axes' rustdoc now says a lone pan or tilt takes the other from the last bound pose first (review N1/N4); the README already said so." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/quality.rs"]
-stamp = { hash = "b3:30e6474ead184318", by = "agent:claude", note = "Review B1/N1 on #1424: the probe no longer asks for a second keyframe (the subscription's own request starts it), and a readback made only for a GPU session's probe counts no drops (MixFrame::probe_only, take_unread). The probe paragraph now says the subscription comes first with no second request; the rest holds." }
+stamp = { hash = "b3:da93cda0fc917154", by = "agent:claude", note = "Re-read the quality-probe paragraph against #2046: it now says the probe keeps the oldest references (a decoder can hold ~38 pictures back), drops references older than a decoded picture, and that a timeout names what it got, and cites ADR-0320 beside ADR-0145; the tap, credits, timeout and measuring are unchanged." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/captures.rs"]
 stamp = { hash = "b3:1e30835824ad9dd6", by = "agent:spout-thread", note = "Re-read against runtime/captures.rs: Spout targets resolve by name or to the active sender, and a premultiplied spout capture starts with CaptureOptions::premultiplied; the section covers both." }
