@@ -24,7 +24,8 @@ struct Params {
     position: vec4<f32>,
     // xy: the principal point; z: the floor's height; w: strength.
     view: vec4<f32>,
-    // x: fade; y: blur radius.
+    // x: fade; y: blur radius; zw: the mirror's texels per picture pixel, each way
+    // (ADR-0310: a blurred one is drawn at half the canvas).
     look: vec4<f32>,
 }
 
@@ -42,8 +43,15 @@ fn inverse_w(t: texture_2d<f32>, px: vec2<i32>) -> f32 {
     return textureLoad(t, px, 0).r;
 }
 
-// The mirrored picture at `px`, premultiplied linear, transparent outside it.
-fn mirrored(px: vec2<i32>) -> vec4<f32> {
+// The mirror's texel under picture position `at` (in pixels, not their centres).
+fn mirror_texel(at: vec2<f32>) -> vec2<i32> {
+    return vec2<i32>(floor(at * p.look.zw));
+}
+
+// The mirrored picture under picture position `at`, premultiplied linear, transparent
+// outside it.
+fn mirrored(at: vec2<f32>) -> vec4<f32> {
+    let px = mirror_texel(at);
     let size = vec2<i32>(textureDimensions(mirrored_tex));
     if any(px < vec2<i32>(0)) || any(px >= size) {
         return vec4<f32>(0.0);
@@ -70,11 +78,12 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
         return c;
     }
     let at = vec2<i32>(i32(floor(2.0 * p.view.x - in.pos.x)), px.y);
-    let there = inverse_w(mirrored_depth, at);
+    let there = inverse_w(mirrored_depth, mirror_texel(vec2<f32>(at)));
     if there <= 0.0 {
         return c;
     }
-    let virtual_y = p.position.y + ray.y * (focal / there);
+    // The mirror's 1 / w is f / D with its own focal length, smaller with its height.
+    let virtual_y = p.position.y + ray.y * (focal * p.look.w / there);
     let height = virtual_y - floor_y;
     // The floor's own mirror image is on the plane: only what is clearly above it.
     if height <= footprint {
@@ -93,11 +102,11 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
             let radius = sqrt((f32(k) + 0.5) / 12.0) * blur;
             let angle = f32(k) * 2.3999632 + spin;
             let tap = vec2<f32>(at) + vec2<f32>(cos(angle), sin(angle)) * radius;
-            r += mirrored(vec2<i32>(floor(tap)));
+            r += mirrored(tap);
         }
         r = r / 12.0;
     } else {
-        r = mirrored(at);
+        r = mirrored(vec2<f32>(at));
     }
     let k = p.view.w * fade;
     return c * (1.0 - r.a * k) + r * k;
