@@ -1,7 +1,7 @@
 [package]
 name = "jstream-platform-linux"
 version = "0.0.0"
-description = "Linux platform backends: the CLOCK_MONOTONIC media clock, ScreenCast portal and PipeWire capture with DMA-BUF import into Vulkan, V4L2 webcams and capture cards, PipeWire and ALSA audio, VA-API codecs, the v4l2loopback virtual camera, and the backend set that chooses between them (ADR-0060, ADR-0156)."
+description = "Linux platform backends: the CLOCK_MONOTONIC media clock, ScreenCast portal and PipeWire capture with DMA-BUF import into Vulkan, V4L2 webcams and capture cards, PipeWire and ALSA audio, VA-API and OpenH264 codecs, media files, the Secret Service, the v4l2loopback virtual camera, and the backend set that chooses between them."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

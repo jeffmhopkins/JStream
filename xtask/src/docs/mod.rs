@@ -2,6 +2,7 @@
 //! (docs/process/docs.md).
 
 mod check;
+mod crate_map;
 mod crates;
 pub(crate) mod generate;
 mod govern;
@@ -73,13 +74,17 @@ fn load(root: &Path) -> Result<Loaded> {
 }
 
 /// Rewrites every `@generated` block from its source, as `docs generate` does: the
-/// decision records' status banners and index, and the reference pages. Returns what was
-/// written and the problems that stopped a block.
+/// decision records' status banners and index, the reference pages and the crate map.
+/// Returns what was written and the problems that stopped a block.
 pub(crate) fn write_generated(root: &Path) -> Result<generate::Generated> {
     let l = load(root)?;
     let mut g = generate::generate(&l.docs);
     let (pages, problems) = reference::generate(root, &l.files, &l.docs);
     g.files.extend(pages);
+    g.problems.extend(problems);
+    let (map, problems) = crate_map::generate(root, &l.files, &l.docs);
+    g.files
+        .extend(map.map(|(path, line, text)| (path, Some(line), text)));
     g.problems.extend(problems);
     for (path, _, text) in &g.files {
         if let Some(dir) = root.join(path).parent() {
@@ -119,6 +124,7 @@ pub(crate) fn check_repo(root: &Path) -> Result<Vec<Diag>> {
     diags.extend(check::check(&repo));
     diags.extend(generate::check(&l.docs));
     diags.extend(reference::check(root, &l.files, &l.docs));
+    diags.extend(crate_map::check(root, &l.files, &l.docs));
     diags.sort();
     diags.dedup();
     Ok(diags)
@@ -374,8 +380,7 @@ mod tests {
     /// Files `check_repo` reads; empty is fine for these tests.
     const REGISTRIES: [(&str, &str); 2] = [("docs/facts.toml", ""), ("docs/RULES.md", "")];
 
-    /// A `test:` entry must name a test, or a module of tests, that exists; a crate on the
-    /// crate map that doesn't exist yet makes it pending.
+    /// A `test:` entry must name a test, or a module of tests, that exists.
     #[test]
     fn test_entries_must_name_a_test() {
         let rule = |id: &str, test: &str| {
@@ -388,17 +393,16 @@ mod tests {
             rule("R-X-001", "jstream_a::tests::works"),
             rule("R-X-002", "jstream_a::tests"),
             rule("R-X-003", "jstream_a::works"),
+            // A crate that doesn't exist fails, whatever a doc names.
             rule("R-X-004", "jstream_planned::anything"),
             rule("R-X-005", "jstream_typo::works"),
             // An existing crate is named by its package, not its directory.
             rule("R-X-006", "jstream_b_dir::works"),
             rule("R-X-007", "jstream_b_pkg::works"),
         );
-        let arch = "<!-- @doc\nid = \"ARCH\"\nstatus = \"active\"\n-->\n<a id=\"crate-map\"></a>\n## Crates\n<!-- @section\ncovers = [\"crates/**\"]\n-->\n`jstream-a` and `jstream-planned`.\n";
         let mut files = REGISTRIES.to_vec();
         files.extend([
             ("docs/R.md", rules.as_str()),
-            ("docs/ARCHITECTURE.md", arch),
             (
                 "crates/jstream-a/Cargo.toml",
                 "[package]\nname = \"jstream-a\"\n",
@@ -418,17 +422,21 @@ mod tests {
         ]);
         let f = Fixture::new("test-entries", &files);
         let bad = f.diags("`enforced_by` entry `test:");
-        assert_eq!(bad.len(), 3, "{bad:?}");
-        assert!(
-            bad[2].contains("R-X-006") && bad[2].contains("`jstream_b_dir`"),
-            "{bad:?}"
-        );
+        assert_eq!(bad.len(), 4, "{bad:?}");
         assert!(
             bad[0].contains("R-X-003") && bad[0].contains("names no test"),
             "{bad:?}"
         );
         assert!(
-            bad[1].contains("R-X-005") && bad[1].contains("`jstream_typo`"),
+            bad[1].contains("R-X-004") && bad[1].contains("`jstream_planned`"),
+            "{bad:?}"
+        );
+        assert!(
+            bad[2].contains("R-X-005") && bad[2].contains("`jstream_typo`"),
+            "{bad:?}"
+        );
+        assert!(
+            bad[3].contains("R-X-006") && bad[3].contains("`jstream_b_dir`"),
             "{bad:?}"
         );
     }
@@ -516,14 +524,12 @@ mod tests {
 
     #[test]
     fn applies_to_typos_warn() {
-        let arch = "<a id=\"crate-map\"></a>\n## Crate map\n| `jstream-planned` | later |\n| 6 | `apps/*` | `jstream-app` (links `jstream-planned`) |\n";
-        let rules = "<a id=\"R-A-001\"></a>\n### R-A-001: Globs\n<!-- @rule\nstatus = \"active\"\napplies_to = [\"crates/jstream-x/**\", \"crates/jstream-planned/**\", \"crates/jstrem-typo/**\", \"crates/*/src/**\", \"apps/jstream-app/**\", \"apps/jstream-x/**\", \"crates/jstream-app/**\"]\n-->\nText.\n";
+        let rules = "<a id=\"R-A-001\"></a>\n### R-A-001: Globs\n<!-- @rule\nstatus = \"active\"\napplies_to = [\"crates/jstream-x/**\", \"crates/jstrem-typo/**\", \"crates/*/src/**\", \"apps/jstream-x/**\"]\n-->\nText.\n";
         let f = Fixture::new(
             "warnings",
             &[
                 ("docs/facts.toml", ""),
                 ("docs/RULES.md", rules),
-                ("docs/ARCHITECTURE.md", arch),
                 ("crates/jstream-x/Cargo.toml", ""),
                 ("crates/jstream-x/src/lib.rs", "//! X.\n"),
             ],
@@ -536,16 +542,12 @@ mod tests {
             .collect();
         let typo = |name: &str| {
             format!(
-                "docs/RULES.md: rule `R-A-001`: `applies_to` names crate `{name}`, which neither exists nor appears in the crate map of docs/ARCHITECTURE.md (typo?)"
+                "docs/RULES.md: rule `R-A-001`: `applies_to` names crate `{name}`, which does not exist (typo?)"
             )
         };
         assert_eq!(
             warnings,
-            [
-                typo("apps/jstream-x"),
-                typo("crates/jstream-app"),
-                typo("crates/jstrem-typo")
-            ]
+            [typo("apps/jstream-x"), typo("crates/jstrem-typo")]
         );
     }
 

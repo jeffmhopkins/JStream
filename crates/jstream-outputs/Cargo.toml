@@ -1,7 +1,7 @@
 [package]
 name = "jstream-outputs"
 version = "0.0.0"
-description = "Stream outputs: the RTMP publish client and the recording file sink."
+description = "Stream outputs: the RTMP publish client, the recording file sink and the cast output's sockets."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

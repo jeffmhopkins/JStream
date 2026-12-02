@@ -58,7 +58,7 @@ fn snapshot(text: &str) -> Result<Value, String> {
 
 /// Rustdoc's link syntax reduced to its text: `[text](dest)` becomes `text`, and an
 /// intra-doc link written `` [`Name`] `` becomes `` `Name` ``. Other brackets stay.
-fn unlink(text: &str) -> String {
+pub(crate) fn unlink(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(open) = rest.find('[') {
@@ -261,22 +261,35 @@ fn cli_page(sources: &[(&str, String)]) -> Result<Page, String> {
 /// yet), and its new text.
 type Changed = (String, Option<usize>, String);
 
-/// One crate's row: `(layer, name, directory, description, has a README)`.
-type CrateRow = (i64, String, String, String, bool);
+/// One crate's row, from its `Cargo.toml`. Rows sort by layer, then name.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CrateRow {
+    pub(crate) layer: i64,
+    pub(crate) name: String,
+    /// The crate's directory, from the repository root.
+    pub(crate) dir: String,
+    /// `[package] description`.
+    pub(crate) description: String,
+    /// `[package.metadata.jstream] unsafe_allowed`.
+    pub(crate) unsafe_allowed: bool,
+    /// Whether `<dir>/README.md` is tracked.
+    pub(crate) readme: bool,
+}
 
 fn crates_page(rows: &mut [CrateRow]) -> Page {
     rows.sort();
     let mut body = String::from("| Layer | Crate | What it is |\n|---|---|---|\n");
-    for (layer, name, dir, description, readme) in rows.iter() {
-        let crate_cell = if *readme {
-            format!("[`{name}`](../../{dir}/README.md)")
+    for r in rows.iter() {
+        let crate_cell = if r.readme {
+            format!("[`{}`](../../{}/README.md)", r.name, r.dir)
         } else {
-            format!("`{name}`")
+            format!("`{}`", r.name)
         };
         let _ = writeln!(
             body,
-            "| {layer} | {crate_cell} | {} |",
-            escape(&unlink(description))
+            "| {} | {crate_cell} | {} |",
+            r.layer,
+            escape(&unlink(&r.description))
         );
     }
     Page {
@@ -291,8 +304,8 @@ fn crates_page(rows: &mut [CrateRow]) -> Page {
 }
 
 /// The crate rows, from every tracked `Cargo.toml` that declares
-/// `[package.metadata.jstream]`.
-fn crate_rows(root: &Path, files: &[String]) -> Result<Vec<CrateRow>, String> {
+/// `[package.metadata.jstream]`, unsorted.
+pub(crate) fn crate_rows(root: &Path, files: &[String]) -> Result<Vec<CrateRow>, String> {
     let tracked: std::collections::BTreeSet<&str> = files.iter().map(String::as_str).collect();
     let mut rows = Vec::new();
     for manifest in files.iter().filter(|f| f.ends_with("/Cargo.toml")) {
@@ -318,13 +331,18 @@ fn crate_rows(root: &Path, files: &[String]) -> Result<Vec<CrateRow>, String> {
             .get("layer")
             .and_then(toml::Value::as_integer)
             .unwrap_or_default();
-        rows.push((
+        let unsafe_allowed = meta
+            .get("unsafe_allowed")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or_default();
+        rows.push(CrateRow {
             layer,
-            get("name").to_owned(),
+            name: get("name").to_owned(),
             dir,
-            get("description").to_owned(),
+            description: get("description").to_owned(),
+            unsafe_allowed,
             readme,
-        ));
+        });
     }
     Ok(rows)
 }
@@ -498,10 +516,15 @@ mod tests {
 
     #[test]
     fn crates_are_sorted_by_layer_then_name() {
-        let mut rows = vec![
-            (2, "b".into(), "crates/b".into(), "B.".into(), true),
-            (0, "z".into(), "crates/z".into(), "Z [`T`].".into(), false),
-        ];
+        let row = |layer, name: &str, description: &str, readme| CrateRow {
+            layer,
+            name: name.into(),
+            dir: format!("crates/{name}"),
+            description: description.into(),
+            unsafe_allowed: false,
+            readme,
+        };
+        let mut rows = vec![row(2, "b", "B.", true), row(0, "z", "Z [`T`].", false)];
         let page = crates_page(&mut rows).text();
         assert!(
             page.contains("| 0 | `z` | Z `T`. |\n| 2 | [`b`](../../crates/b/README.md) | B. |\n"),

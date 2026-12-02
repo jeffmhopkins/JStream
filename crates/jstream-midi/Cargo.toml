@@ -1,7 +1,7 @@
 [package]
 name = "jstream-midi"
 version = "0.0.0"
-description = "JStream's MIDI model (ADR-0122): parsing MIDI 1.0 messages, and the tempo and transport a MIDI clock gives."
+description = "JStream's MIDI model: parsing MIDI 1.0 messages, and the tempo and transport a MIDI clock gives."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

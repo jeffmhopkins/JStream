@@ -1,7 +1,7 @@
 [package]
 name = "jstream-jtunnel"
 version = "0.0.0"
-description = "The JTunnel wire format and discovery records (ADR-0122), for receiving a DAW's audio and MIDI over the network."
+description = "The JTunnel wire format and discovery records, for receiving a DAW's audio, MIDI and live data over the network."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

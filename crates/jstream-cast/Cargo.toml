@@ -1,7 +1,7 @@
 [package]
 name = "jstream-cast"
 version = "0.0.0"
-description = "Google Cast sender pieces for the cast output (ADR-0281, ADR-0282): the Cast v2 message framing, the sender session, the mDNS records that find devices, and the live HLS playlist."
+description = "Google Cast sender pieces for the cast output: the Cast v2 message framing, the sender session, the mDNS records that find devices, and the live HLS playlist."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

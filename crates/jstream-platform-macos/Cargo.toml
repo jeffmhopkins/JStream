@@ -1,7 +1,7 @@
 [package]
 name = "jstream-platform-macos"
 version = "0.0.0"
-description = "macOS platform backends: the mach_absolute_time media clock, ScreenCaptureKit capture, Core Audio, VideoToolbox/AudioToolbox codecs and the Keychain secret store (ADR-0063). Built in parts."
+description = "macOS platform backends: the mach_absolute_time media clock, ScreenCaptureKit capture, Core Audio and process taps, AVFoundation webcams and media files, VideoToolbox/AudioToolbox codecs, Metal GPU interop and the Keychain secret store."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

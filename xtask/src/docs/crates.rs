@@ -2,8 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use super::parse::Doc;
-
 /// Every crate in the repository: `(directory, root file)`, from tracked `Cargo.toml`s
 /// below the workspace root.
 pub(crate) fn crates(paths: &[String]) -> Vec<(&str, &str)> {
@@ -29,34 +27,10 @@ pub(crate) fn owner<'c>(file: &str, dirs: &[&'c str]) -> Option<&'c str> {
         .max_by_key(|d| d.len())
 }
 
-/// Crate directories known to the repository, as `crates/<name>` or `apps/<name>`: every
-/// existing crate directory, plus every `jstream-…` name in the crate map of
-/// `docs/ARCHITECTURE.md` (planned crates). Names on the crate map's `apps/*` row are
-/// apps; all others are under `crates/`. Used to flag likely typos in `applies_to` globs,
-/// which may otherwise name crates that don't exist yet.
-pub(crate) fn known_crates(docs: &[Doc], paths: &[String]) -> BTreeSet<String> {
-    let mut names: BTreeSet<String> = crates(paths).iter().map(|(d, _)| (*d).to_owned()).collect();
-    if let Some(doc) = docs.iter().find(|d| d.path == "docs/ARCHITECTURE.md")
-        && let Some(body) = doc.section_text("crate-map")
-    {
-        for line in body.lines() {
-            let dir = if line.contains("`apps/*`") {
-                "apps"
-            } else {
-                "crates"
-            };
-            for tok in line.split('`').skip(1).step_by(2) {
-                if tok.starts_with("jstream-")
-                    && tok
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-                {
-                    names.insert(format!("{dir}/{tok}"));
-                }
-            }
-        }
-    }
-    names
+/// Crate directories in the repository, as `crates/<name>` or `apps/<name>`. Used to flag
+/// likely typos in `applies_to` globs, which would otherwise govern nothing.
+pub(crate) fn known_crates(paths: &[String]) -> BTreeSet<String> {
+    crates(paths).iter().map(|(d, _)| (*d).to_owned()).collect()
 }
 
 /// The literal crate directory a glob targets (`crates/<name>` or `apps/<name>`), if the
