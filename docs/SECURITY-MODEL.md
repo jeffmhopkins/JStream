@@ -101,8 +101,7 @@ on LAN addresses. Anything but VISCA from those addresses is dropped; a controll
 <a id="pairing"></a>
 ## Pairing and remote browsers
 
-**Threats:** guessing a pairing code, a leaked device token, a cookie used cross-site, a device that should no longer
-have access.
+**Threats:** guessing a code, a leaked device token, a cookie used cross-site, a device that should lose access.
 
 **Controls** (`crates/jstream-server`): one open code at a time, 40 bits, two minutes, void after five wrong attempts
 across all listeners, kept only as a digest. Device tokens are 256 bits, kept as digests, revocable, and dropped after
