@@ -1,0 +1,155 @@
+name: "Test pass: Linux"
+description: Try the core flows of a beta or candidate build on Linux and report each one.
+labels: ["test-pass", "os:linux", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Try each flow below and pick how it went. A flow that failed also gets its own bug report: link it in the notes.
+        What each flow means and where the logs are is in the [testing guide](https://github.com/jeffmhopkins/JStream/blob/main/docs/TESTING.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version and build
+      description: From Help, About JStream.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS version
+      description: The distribution and desktop too (for example "Fedora 41, KDE Plasma on Wayland").
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+    validations:
+      required: true
+  - type: dropdown
+    id: install-kind
+    attributes:
+      label: How you installed it
+      options:
+        - .deb
+        - AppImage
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install and first run
+      description: "Install the .deb or run the AppImage and start JStream. Screen capture goes through the desktop's screen-sharing prompt."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
+    id: screen
+    attributes:
+      label: Screen and window capture
+      description: "Add a screen or window capture source and see it on the canvas."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
+    id: webcam
+    attributes:
+      label: Webcam
+      description: "Add a camera source."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
+    id: audio
+    attributes:
+      label: Microphone and desktop audio
+      description: "Add a microphone and desktop audio, and watch the meters move."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
+    id: live
+    attributes:
+      label: Going live
+      description: "Stream to a service or a test server with a stream key."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
+    id: recording
+    attributes:
+      label: Recording
+      description: "Record a minute and play the file back."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser source
+      description: "Add a web page as a source."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
+    id: media
+    attributes:
+      label: Media file
+      description: "Add a video or audio file as a source and play it."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
+    id: stop
+    attributes:
+      label: Graceful stop
+      description: "Stop streaming and recording, then quit. The recording plays to the end and nothing is left running."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: For each flow that failed or you could not try, say what happened or why, and link its bug report. Anything else worth knowing goes here too.
+  - type: textarea
+    id: devices
+    attributes:
+      label: Hardware used
+      description: Cameras, microphones, capture cards and displays you tested with.
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report contains no stream keys, passwords or tokens.
+          required: true
