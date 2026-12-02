@@ -1,12 +1,10 @@
-//! Hotkey bindings: a key chord bound to a protocol action, kept in the collection
-//! ([ADR-0024 §5](../../../docs/adr/0024-scene-structure.md), with the deleted-target rule
-//! of [ADR-0040 §3](../../../docs/adr/0040-scene-structure-overrides-shared-groups-and-hotkey-targets.md)).
+//! Hotkey bindings: a key chord bound to a protocol action, kept in the collection.
 //!
 //! The engine stores bindings and checks them; it never listens for keys. Who does (the
 //! desktop host for OS-global shortcuts, the web UI for in-page ones, nobody in the
 //! headless daemon) is a client decision. Every binding runs a protocol action, so a
-//! hotkey can do nothing an agent can't (R-ARCH-001). A chord may end in the wheel
-//! (ADR-0112 §3), bound only to an action that takes steps.
+//! hotkey can do nothing an agent can't (R-ARCH-001). A chord may end in the wheel,
+//! bound only to an action that takes steps.
 
 use crate::command::Action;
 use crate::id::LabelId;
@@ -23,10 +21,10 @@ use std::fmt;
 /// - The key is a W3C UI Events `KeyboardEvent.code` value from [`Chord::KEYS`]: the
 ///   physical key, whatever the keyboard layout, as browsers and the desktop host's
 ///   global-shortcut API both report it. Modifier keys themselves are not keys here.
-/// - Or the key is the mouse wheel, [`Chord::WHEEL`]: `WheelUp` or `WheelDown` (since
-///   0.104, ADR-0112 §3), such as `Ctrl+WheelUp`. A wheel chord runs once for each notch,
-///   or each 120 units of high-resolution wheel delta, so it can only be bound to an
-///   action that takes one step ([`Action::takes_steps`]).
+/// - Or the key is the mouse wheel, [`Chord::WHEEL`]: `WheelUp` or `WheelDown` (since 0.104), such
+///   as `Ctrl+WheelUp`. A wheel chord runs once for each notch, or each 120 units of
+///   high-resolution wheel delta, so it can only be bound to an action that takes one step
+///   ([`Action::takes_steps`]).
 ///
 /// On the wire it is a plain string. The protocol layer doesn't check it: the engine
 /// rejects one that isn't valid with `invalid_argument`, giving [`Chord::problem`]'s
@@ -41,9 +39,8 @@ impl Chord {
     /// The modifiers, in the order a chord must list them.
     pub const MODIFIERS: [&'static str; 4] = ["Ctrl", "Alt", "Shift", "Meta"];
 
-    /// The wheel's two directions, which a chord may end in instead of a key (0.104,
-    /// ADR-0112 §3): `WheelUp` turns the wheel away from the person, `WheelDown`
-    /// towards them.
+    /// The wheel's two directions, which a chord may end in instead of a key (0.104): `WheelUp`
+    /// turns the wheel away from the person, `WheelDown` towards them.
     pub const WHEEL: [&'static str; 2] = ["WheelUp", "WheelDown"];
 
     /// The keys a chord may end in: W3C UI Events `KeyboardEvent.code` values for the
@@ -244,7 +241,7 @@ pub struct HotkeyBinding {
     /// run it. [`HotkeyBinding::action`] parses it.
     #[schemars(with = "Action")]
     pub action: serde_json::Value,
-    /// The labels it carries (ADR-0133, since 0.100), ordered by ID, as
+    /// The labels it carries (since 0.100), ordered by ID, as
     /// `hotkey.set_labels` sets them. Omitted for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<LabelId>,

@@ -1,4 +1,4 @@
-//! The drawn polygon and the inverse map against ADR-0022's point formula, and the cases
+//! The drawn polygon and the inverse map against the placement's point formula, and the cases
 //! that matter for 3D drawing: a turned item's perspective-correct texture
 //! coordinates, a box reaching behind the viewer, and an item seen edge-on.
 
@@ -201,7 +201,7 @@ fn fill_is_clipped_to_the_box() {
 }
 
 /// Scenario B: tilted toward the viewer and pushed forward, the top edge is
-/// behind the viewer. ADR-0022's four corners can't draw it; the clipped polygon draws
+/// behind the viewer. The legacy four corners can't draw it; the clipped polygon draws
 /// the near part, and the cut runs along the near plane.
 #[test]
 fn a_box_reaching_behind_the_viewer_is_clipped_not_dropped() {
@@ -348,7 +348,7 @@ fn a_drawn_vertex_of_a_local_point_matches_the_polygon() {
 
 /// Edge-on is the plane's facing, not an area: in f32 a quarter turn leaves a sliver whose
 /// area grows with the item, so a canvas-sized item turned or tilted exactly 90° would
-/// otherwise draw a polygon thousands of pixels tall (#611 review, B1).
+/// otherwise draw a polygon thousands of pixels tall.
 #[test]
 fn a_large_item_edge_on_draws_nothing_and_unplaces_nothing() {
     let sized = |width: f32, height: f32, tilt: f32, turn: f32, p: Option<f32>| {
@@ -409,7 +409,7 @@ fn reaching_behind(center: f32, width: f32) -> ItemGeometry {
     geometry
 }
 
-/// An edit stores only a geometry the compositor can draw (#629 round 1 B1): ordinary
+/// An edit stores only a geometry the compositor can draw: ordinary
 /// 3D, and an item behind the viewer that draws nothing, pass; a huge item clipped at
 /// the near plane, or one centred near f32's limit, does not, though its four corners
 /// project to finite points.
@@ -502,7 +502,7 @@ fn a_3d_item_with_an_input_past_the_bound_is_refused() {
     flat.check_drawable().expect("neutral 3D isn't bounded");
 }
 
-/// ADR-0151 decision 10: a card whose back is hidden draws nothing seen from behind,
+/// A card whose back is hidden draws nothing seen from behind,
 /// with or without a camera, and draws as before from the front; its back shows by
 /// default.
 #[test]

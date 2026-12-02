@@ -1,6 +1,4 @@
-//! Transitions: presets, the per-item settings, and the easing curves
-//! ([ADR-0029](../../../docs/adr/0029-transitions.md),
-//! [ADR-0037](../../../docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md)).
+//! Transitions: presets, the per-item settings, and the easing curves.
 //!
 //! A preset is collection state: `{ preset_id, name, kind, duration_ms, easing,
 //! settings }`, where `kind` is a transition kind with a descriptor (`kind.list` reports
@@ -40,24 +38,21 @@ pub const MAX_DELAY_MS: u32 = 60_000;
 /// The largest `stagger_ms` setting of `fade` and `move`.
 pub const MAX_STAGGER_MS: i64 = 10_000;
 /// The farthest a `cubic_bezier` easing's `y1` or `y2` may be from `[0, 1]`: they lie in
-/// `[-MAX_BEZIER_OVERSHOOT, 1 + MAX_BEZIER_OVERSHOOT]` (ADR-0129).
+/// `[-MAX_BEZIER_OVERSHOOT, 1 + MAX_BEZIER_OVERSHOOT]`.
 pub const MAX_BEZIER_OVERSHOOT: f32 = 2.0;
 
-/// The most keyframes a Move may pass through on its way (`scene.switch`'s `via`,
-/// [ADR-0166](../../../docs/adr/0166-moves-curve-through-keyframes-turn-as-one-and-may-orbit.md)
-/// decision 2).
+/// The most keyframes a Move may pass through on its way (`scene.switch`'s `via`).
 pub const MAX_VIA: usize = 8;
 
-/// The `move` kind's `camera_path` setting that circles the camera around its target
-/// (ADR-0166 decision 3); the default, `line`, moves it straight.
+/// The `move` kind's `camera_path` setting that circles the camera around its target;
+/// the default, `line`, moves it straight.
 pub const CAMERA_ORBIT: &str = "orbit";
 
 /// The ID of the preset every new collection starts with, which is its default.
 pub const INITIAL_PRESET: &str = "cut";
 
 /// How a value moves from its start to its end over a transition
-/// ([ADR-0029](../../../docs/adr/0029-transitions.md) §5; `ease_in`, `hold` and
-/// `cubic_bezier` since 0.99, [ADR-0129](../../../docs/adr/0129-keyframe-timing-and-more-easings.md)).
+/// (`ease_in`, `hold` and `cubic_bezier` since 0.99).
 /// The named curves are strings (`"ease_out"`); a `cubic_bezier` is an object
 /// (`{"cubic_bezier": {"x1": 0.2, "y1": 0, "x2": 0, "y2": 1}}`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -297,14 +292,14 @@ impl TransitionEffect {
     }
 }
 
-/// An item's transition settings ([ADR-0029](../../../docs/adr/0029-transitions.md) §6).
+/// An item's transition settings.
 /// They belong to the placement, keyed by item ID. Items are added with the default:
 /// no delay, and the preset's easing and effects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct ItemTransition {
     /// Milliseconds before the item starts moving. An item of the scene being switched
     /// to also waits the preset's `stagger_ms` × its stacking index; a leaving item
-    /// waits only its own delay (ADR-0052). At most 60000.
+    /// waits only its own delay. At most 60000.
     #[serde(default)]
     pub delay_ms: u32,
     /// Its easing, or the preset's.
@@ -340,11 +335,10 @@ impl ItemTransition {
     }
 }
 
-/// A keyframe scene's timing for one item in transitions into it (ADR-0129, since
-/// 0.99): each field set replaces the item's own (`delay_ms`, `easing`) or the preset's
-/// (`duration_ms`) when a switch, a placed keyframe or a hotkey moves program to that
-/// keyframe. An omitted field follows the item and the preset. A transition into any
-/// other member of the family doesn't use it.
+/// A keyframe scene's timing for one item in transitions into it (since 0.99): each field set
+/// replaces the item's own (`delay_ms`, `easing`) or the preset's (`duration_ms`) when a switch, a
+/// placed keyframe or a hotkey moves program to that keyframe. An omitted field follows the item
+/// and the preset. A transition into any other member of the family doesn't use it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct KeyframeTiming {
     /// Milliseconds before the item starts moving, in place of its own `delay_ms`; the
@@ -442,7 +436,7 @@ impl Default for TransitionsInfo {
 /// The preset every new collection starts with: `cut`, named Cut, lasting no time.
 /// A switch that uses it shows the new scene on the next frame ([`TransitionStarted`]
 /// reports `duration_ms` 0). A `cut` ignores `duration_ms`; 0 is what the preset stores
-/// so a client that reads it doesn't play a fade (#1209).
+/// so a client that reads it doesn't play a fade.
 pub fn initial_preset() -> TransitionPresetInfo {
     TransitionPresetInfo {
         preset_id: TransitionPresetId::new(INITIAL_PRESET),
@@ -465,11 +459,10 @@ pub struct TransitionStarted {
     pub duration_ms: u32,
 }
 
-/// The built-in transition kinds, ordered by ID: `cut`, `fade`, `move` and `stinger`
-/// ([ADR-0037](../../../docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md)
-/// §1). `fade` and `move` take `unmatched` and `stagger_ms`, and `move` its
-/// `camera_path` (ADR-0166 decision 3); `stinger` takes the
-/// `scene` it plays, its `cut_ms` and `stagger_ms`; `cut` takes nothing.
+/// The built-in transition kinds, ordered by ID: `cut`, `fade`, `move` and `stinger`.
+/// `fade` and `move` take `unmatched` and `stagger_ms`, and `move` its `camera_path`;
+/// `stinger` takes the `scene` it plays, its `cut_ms` and `stagger_ms`; `cut` takes
+/// nothing.
 pub fn builtin_kinds() -> Vec<KindDescriptor> {
     let kind = |id: &str, name: &str, params: Vec<ParamDescriptor>| KindDescriptor {
         kind_id: id.into(),
@@ -599,7 +592,7 @@ pub fn builtin_kinds() -> Vec<KindDescriptor> {
         label: "Camera path".into(),
         description: Some(
             "How a 3D scene's camera moves: straight from one position to the next, or \
-             around what it looks at, keeping its distance on a curve (ADR-0166)."
+             around what it looks at, keeping its distance on a curve."
                 .into(),
         ),
         group: None,
@@ -623,7 +616,7 @@ mod tests {
     use crate::Finite32;
     use serde_json::json;
 
-    /// #1209: the preset a new collection starts with is an instant cut.
+    /// The preset a new collection starts with is an instant cut.
     #[test]
     fn the_initial_preset_is_an_instant_cut() {
         let preset = super::initial_preset();
@@ -635,7 +628,7 @@ mod tests {
     }
 
     /// The curves at fixed points, to six decimals: what every UI that previews a
-    /// transition must draw (ADR-0029 §5).
+    /// transition must draw.
     #[test]
     fn easing_golden_values() {
         let cases: [(Easing, [f32; 5]); 7] = [
@@ -685,7 +678,7 @@ mod tests {
     }
 
     /// A curve's points out of range are refused by field, on an easing, an item and a
-    /// keyframe's timing (ADR-0129), and the back-out curve overshoots and settles.
+    /// keyframe's timing, and the back-out curve overshoots and settles.
     #[test]
     fn a_curve_is_checked_and_may_overshoot() {
         let f = Finite32::const_new;

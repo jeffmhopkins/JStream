@@ -1,4 +1,4 @@
-//! Channels ([ADR-0183](../../../docs/adr/0183-virtual-control-channels.md), since 0.169):
+//! Channels (since 0.169):
 //! named live values, 0 to 1, that the collection defines, controls and actions set, and
 //! anything a modifier or value binding drives can follow.
 //!
@@ -42,8 +42,8 @@ pub fn check_channel_id(id: &str) -> Result<(), &'static str> {
     }
 }
 
-/// How a channel makes one value of its inputs and the value actions set (ADR-0183
-/// decision 4). Only inputs that have moved since the engine started following them take
+/// How a channel makes one value of its inputs and the value actions set.
+/// Only inputs that have moved since the engine started following them take
 /// part, and the actions' value once an action has set it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -70,7 +70,7 @@ pub enum ChannelCombine {
 }
 
 /// A channel: a named value, 0 to 1, with the inputs that set it and how it processes
-/// them (ADR-0183 decision 1).
+/// them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ChannelInfo {
     /// Its ID, unique among the collection's channels: 1 to 64 bytes of ASCII letters,
@@ -88,11 +88,10 @@ pub struct ChannelInfo {
     /// sets it, 0 to 1. Default 0.
     #[serde(default)]
     pub default: Finite32,
-    /// What sets it: at most 8 readers, each a `midi`, `data`, `channel` or (since 0.186,
-    /// ADR-0206) `audio` modifier's kind and parameters, whose `from` and `to` map the
-    /// reading onto the channel's 0 to 1. An `audio` reader's attack and release follow
-    /// its level, as on an item.
-    /// A `channel` input can't lead back to this channel. Default none.
+    /// What sets it: at most 8 readers, each a `midi`, `data`, `channel` or (since 0.186) `audio`
+    /// modifier's kind and parameters, whose `from` and `to` map the reading onto the channel's 0
+    /// to 1. An `audio` reader's attack and release follow its level, as on an item. A `channel`
+    /// input can't lead back to this channel. Default none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<MotionKind>,
     /// How its inputs and actions make one value. Default `latest`.
@@ -241,12 +240,12 @@ pub enum ChannelSwitch {
     Off,
     /// Switches it on if it is off, and off if it is on.
     Toggle,
-    /// Switches it on while a key or note is held, and off on release (ADR-0207, since
+    /// Switches it on while a key or note is held, and off on release (since
     /// 0.187; [`Action::on_release`](crate::Action::on_release)). Sent as a call, with
     /// nothing held, it switches it on.
     HoldOn,
-    /// Switches it off while a key or note is held, and on on release (ADR-0207, since
-    /// 0.187). Sent as a call, it switches it off.
+    /// Switches it off while a key or note is held, and on on release (since 0.187). Sent as a
+    /// call, it switches it off.
     HoldOff,
 }
 
@@ -280,7 +279,7 @@ pub enum ChannelDriver {
     /// cue.
     Action,
     /// A lane of a playing (or played) sequence: a timeline's lane on this channel
-    /// (ADR-0184, since 0.170).
+    /// (since 0.170).
     Sequence {
         /// The timeline whose lane drives it.
         timeline_id: crate::TimelineId,

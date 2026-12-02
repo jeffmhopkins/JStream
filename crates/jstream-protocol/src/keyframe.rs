@@ -1,16 +1,14 @@
-//! Keyframe scenes on the wire ([ADR-0024](../../../docs/adr/0024-scene-structure.md) §2,
-//! [ADR-0049](../../../docs/adr/0049-keyframe-scene-model-and-evaluation.md)).
+//! Keyframe scenes on the wire.
 //!
 //! A keyframe scene (a **variant**) is created by `scene.create_variant` and names its
 //! parent in `SceneInfo.variant_of`. It has no items of its own: it shows its parent's
 //! items, and stores per item the fields it overrides ([`ItemOverride`]). A field it
 //! doesn't override follows the parent's current value. An override names an item in
 //! the parent's **tree**: one of the parent's own, or a child of a group (a scene with
-//! the role `group`) the parent places, at any depth (since 0.55, #846). The placement edits write
+//! the role `group`) the parent places, at any depth (since 0.55). The placement edits write
 //! an override when their `scene_id` names a variant whose tree holds the item, and
 //! `item.clear_override` removes one field ([`OverrideField`]). Since 0.63 a variant also
-//! overrides an item's effects, whole, with `item.set_effects`
-//! ([ADR-0088](../../../docs/adr/0088-keyframe-scenes-override-item-effects.md)).
+//! overrides an item's effects, whole, with `item.set_effects`.
 
 use crate::command::{Crop, ItemTransform};
 use crate::filter::FilterInfo;
@@ -38,12 +36,11 @@ pub enum OverrideField {
     Visible,
     /// Its opacity (`item.set_opacity`).
     Opacity,
-    /// Its effects, the whole list (`item.set_effects`, since 0.63, ADR-0088).
+    /// Its effects, the whole list (`item.set_effects`, since 0.63).
     Effects,
-    /// Its motion modifiers, the whole list (`item.set_motion`, since 0.81, ADR-0099).
+    /// Its motion modifiers, the whole list (`item.set_motion`, since 0.81).
     Motion,
-    /// Its timing in transitions into the keyframe (`item.set_timing`, since 0.99,
-    /// ADR-0129).
+    /// Its timing in transitions into the keyframe (`item.set_timing`, since 0.99).
     Timing,
 }
 
@@ -71,24 +68,24 @@ pub struct ItemOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<Finite32>,
     /// The overridden effects, first first, which the keyframe draws in place of the
-    /// item's own (since 0.63, ADR-0088). An empty list is an override too: no effects
+    /// item's own (since 0.63). An empty list is an override too: no effects
     /// there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<Vec<FilterInfo>>,
     /// The overridden motion modifiers, which the keyframe moves the item with in place
-    /// of the item's own (since 0.81, ADR-0099). An empty list is an override too: no
+    /// of the item's own (since 0.81). An empty list is an override too: no
     /// motion there. A Move between two members of a family blends both sides'.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<Vec<MotionModifier>>,
     /// The item's timing in transitions into this keyframe: its delay, easing and
-    /// duration there (since 0.99, ADR-0129). Never an empty timing: clearing every
+    /// duration there (since 0.99). Never an empty timing: clearing every
     /// field removes the override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<KeyframeTiming>,
 }
 
-/// Overrides a batch dropped because their item left the keyframe scene's tree
-/// (ADR-0040 §1): `item.remove` of the item, `item.move` of it out of the tree, or an
+/// Overrides a batch dropped because their item left the keyframe scene's tree:
+/// `item.remove` of the item, `item.move` of it out of the tree, or an
 /// edit that takes the group holding it out (`scene.set_role` of the group, or removing
 /// or retargeting the last item that places it). Undoing the batch restores them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -101,7 +98,7 @@ pub struct DroppedOverride {
 }
 
 /// A scene drawn through one of its keyframe scenes wherever another scene places it
-/// (keyframe tracks, ADR-0116, since 0.88), as `studio.get` reports it.
+/// (keyframe tracks, since 0.88), as `studio.get` reports it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PlacedKeyframe {
     /// The placed scene.

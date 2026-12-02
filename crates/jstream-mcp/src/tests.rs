@@ -193,7 +193,7 @@ fn handshake_list_and_call_round_trip() {
     assert_eq!(init["protocolVersion"], "2025-11-25");
     assert_eq!(init["capabilities"], json!({"tools": {}}));
     assert_eq!(init["serverInfo"]["name"], "jstream-mcp");
-    // #1189: the crate stays at 0.0.0; serverInfo carries the app's release version.
+    // The crate stays at 0.0.0; serverInfo carries the app's release version.
     assert_eq!(init["serverInfo"]["version"], env!("JSTREAM_VERSION"));
     assert_ne!(init["serverInfo"]["version"], "0.0.0");
     assert!(
@@ -338,7 +338,7 @@ fn handshake_list_and_call_round_trip() {
 }
 
 /// An engine that accepts the connection but never answers `hello` doesn't hold
-/// `initialize` until the server's handshake timeout closes it (#140 N2): `initialize`
+/// `initialize` until the server's handshake timeout closes it: `initialize`
 /// answers once the open-early wait runs out, and the next tool call sends `hello` again.
 #[test]
 fn initialize_answers_when_hello_never_does() {
@@ -362,7 +362,7 @@ fn initialize_answers_when_hello_never_does() {
 }
 
 /// A tool call's own `hello` (the retry after `initialize`'s timed out) is bounded the
-/// same way (#273): the call fails with `disconnected`, saying it was not sent, instead
+/// same way: the call fails with `disconnected`, saying it was not sent, instead
 /// of hanging until the engine's handshake timeout, and the next call tries again.
 #[test]
 fn tool_call_fails_when_its_hello_never_answers() {
@@ -551,7 +551,7 @@ fn instructions_carry_the_design_guidance() {
     }
 }
 
-/// #346 (ADR-0059): both eras' instructions say where third-party text appears and that
+/// Both eras' instructions say where third-party text appears and that
 /// it is data, and point at the annotations; every listed tool carries them.
 #[test]
 fn instructions_mark_remote_text_and_tools_carry_annotations() {
@@ -594,7 +594,7 @@ fn instructions_mark_remote_text_and_tools_carry_annotations() {
             "{}",
             tool["name"]
         );
-        // ADR-0098 §3: the instructions name every tool that is `destructiveHint`.
+        // The instructions name every tool that is `destructiveHint`.
         if tool["annotations"]["destructiveHint"] == true {
             let name = format!("`{}`", tool["name"].as_str().expect("named"));
             assert!(
@@ -605,7 +605,7 @@ fn instructions_mark_remote_text_and_tools_carry_annotations() {
     }
 }
 
-/// YouTube is for people, through the UI (ADR-0058 §3): no `youtube` tool is listed,
+/// YouTube is for people, through the UI: no `youtube` tool is listed,
 /// and a `youtube.*` op is unknown to every tool, so it never reaches the engine.
 #[test]
 fn no_youtube_tool_and_no_youtube_op() {
@@ -898,8 +898,8 @@ fn events_are_bounded_and_report_what_was_dropped() {
 }
 
 /// `stats.tick` comes once a second per running pipeline. If it were buffered, a few
-/// minutes of ticks would evict the `state.changed` an agent needs (ADR-0036); if it
-/// were dropped, agents would never see the drop counts (ADR-0006). Only the newest is
+/// minutes of ticks would evict the `state.changed` an agent needs; if it
+/// were dropped, agents would never see the drop counts. Only the newest is
 /// kept, as `stats`.
 #[test]
 fn stats_ticks_are_not_buffered_and_evict_nothing() {
@@ -1219,7 +1219,7 @@ fn video_snapshot_result_leads_with_an_image_block() {
 }
 
 /// A frame sheet, from `video.frames` or `scene.switch_and_watch`, leads with its image
-/// too, and its JSON keeps the frames' times (#1061).
+/// too, and its JSON keeps the frames' times.
 #[test]
 fn a_frame_sheet_leads_with_an_image_block() {
     let calls = [

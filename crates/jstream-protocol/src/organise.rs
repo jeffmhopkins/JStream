@@ -1,5 +1,4 @@
-//! Folders, labels and the organisation metadata of scenes and sources
-//! ([ADR-0024](../../../docs/adr/0024-scene-structure.md) §3 and §4).
+//! Folders, labels and the organisation metadata of scenes and sources.
 //!
 //! All of it is collection state: edited by undoable edits, seen by every client and
 //! agent, and saved with the collection. None of it changes rendering, switching or
@@ -30,13 +29,13 @@ pub struct FolderInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<FolderId>,
     /// The scene whose keyframe scenes and sequences it organises, under that scene
-    /// in the scene list (ADR-0222, since 0.190). Omitted for a folder of the scene
+    /// in the scene list (since 0.190). Omitted for a folder of the scene
     /// list itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene_id: Option<SceneId>,
 }
 
-/// Everything that carries one label (ADR-0133): its action group, as `label.members`
+/// Everything that carries one label: its action group, as `label.members`
 /// reports it. Each list is omitted when empty.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LabelMembers {
@@ -156,7 +155,7 @@ impl SceneMeta {
 
 /// A source's organisation metadata: what `source.set_meta` sets, and what
 /// `source.list` and `state.get` report beside the source's other fields. It belongs to
-/// the source (ADR-0023), so every item placing the source shares it, and
+/// the source, so every item placing the source shares it, and
 /// `source.duplicate` copies it to the copy.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -178,7 +177,7 @@ impl SourceMeta {
 }
 
 /// Checks an `icon` name's length: 1 to [`MAX_ICON_LEN`] bytes. The name is opaque to
-/// the engine (ADR-0024 §4), so nothing else about it is checked.
+/// the engine, so nothing else about it is checked.
 pub fn check_icon(icon: &str) -> Result<(), String> {
     if icon.is_empty() || icon.len() > MAX_ICON_LEN {
         return Err(format!("must be 1 to {MAX_ICON_LEN} bytes"));
