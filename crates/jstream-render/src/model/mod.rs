@@ -5017,10 +5017,38 @@ impl ModelRuntime {
 
     /// Makes the layer's pipelines, and the in-pass sky's, at the sample count set and at
     /// one sample, which a GPU short of time draws with (ADR-0245), ahead of the first
-    /// draw that needs them.
+    /// draw that needs them. Every [`Cull`]'s set is made here, not only the back-culled
+    /// one the layer opens with: a double-sided material or a mirrored model (one the
+    /// floor mirror draws) takes the others, and its first draw would otherwise compile
+    /// them on the drawing thread. The sets not made yet are made side by side, one
+    /// thread each, so warming takes about as long as one set does where the GPU's driver
+    /// compiles on as many threads.
     pub(crate) fn warm(&mut self, gpu: &Gpu) {
-        self.pipelines_at(gpu, 1);
-        self.pipelines_at(gpu, self.samples);
+        let counts = [1, self.samples];
+        for samples in counts {
+            if !self.layer.iter().any(|(n, _)| *n == samples) {
+                self.layer
+                    .push((samples, [const { OnceLock::new() }; Cull::COUNT]));
+            }
+        }
+        let (shader, layout) = (&self.shader, &self.layout);
+        std::thread::scope(|scope| {
+            for (samples, sets) in &self.layer {
+                if !counts.contains(samples) {
+                    continue;
+                }
+                for cull in Cull::ALL {
+                    let set = &sets[cull.index()];
+                    if set.get().is_none() {
+                        scope.spawn(move || {
+                            set.get_or_init(|| {
+                                layer_pipelines_culled(gpu, (shader, layout), *samples, cull)
+                            });
+                        });
+                    }
+                }
+            }
+        });
         // The in-pass sky's (#1989), so its first frame doesn't wait on a compile.
         self.sky_fill.pipeline(gpu, (1, false));
         self.sky_fill.pipeline(gpu, (self.samples, false));

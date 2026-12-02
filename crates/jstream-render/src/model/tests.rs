@@ -5320,6 +5320,71 @@ fn warming_3d_makes_the_model_layers_pipelines_at_its_samples() {
     }
 }
 
+/// `warm_3d` makes a model layer's pipelines for every [`super::Cull`] too, so the first
+/// draw of a double-sided material or of a mirrored model, which takes the front-culled
+/// or unculled ones, compiles nothing on the drawing thread. On the alpha.18 smoke run
+/// the program stage made them when the scene's models first drew, after the prime.
+#[test]
+fn warming_3d_makes_the_mirrored_and_double_sided_pipelines() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let samples = compositor.set_model_antialiasing(4);
+    let cube = compositor
+        .upload_model(&coloured_cube())
+        .expect("the cube uploads");
+    let two_sided = Shape::Plane
+        .model(Material {
+            double_sided: true,
+            ..Material::default()
+        })
+        .expect("the plane builds");
+    let plane = compositor
+        .upload_model(&two_sided)
+        .expect("the plane uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let depth = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+    compositor.warm_3d();
+    let made = compositor.pipelines_made();
+    let mut mirrored = boxed(80.0, 50.0, 50.0);
+    mirrored.flip_h = true;
+    for (model, geometry, what) in [
+        (&cube, mirrored, "a mirrored cube"),
+        (&plane, boxed(80.0, 50.0, 50.0), "a double-sided plane"),
+        (&plane, mirrored, "a mirrored double-sided plane"),
+    ] {
+        let draw = ModelDraw {
+            model,
+            geometry,
+            camera: Some(SceneCamera::framing(canvas())),
+            lighting: Lighting::Studio,
+            lights: None,
+            shadows: &[],
+            environment: None,
+            floor: None,
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        };
+        for samples in [samples, 1] {
+            compositor.set_model_antialiasing(samples);
+            compositor
+                .draw_model_and_depth(&draw, &layer, None, &depth)
+                .expect("the model draws");
+            compositor
+                .draw_model(&draw, &layer)
+                .expect("the model draws");
+            assert_eq!(
+                compositor.pipelines_made(),
+                made,
+                "{what} drawn at {samples}x, nothing more made"
+            );
+        }
+    }
+}
+
 /// The scene depth is kept for the last two sizes a shared pass drew (a canvas and a
 /// probe's faces): the size drawn again is stamped whichever slot it was in, and the
 /// spare goes once no pass has drawn it for `IDLE_TICKS` ticks, as the scene depth
