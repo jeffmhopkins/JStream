@@ -11434,12 +11434,12 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "MaterialTexture": {
-      "description": "One texture of one material of a 3D model, in a [`SourceSize`] (since 0.222,\nADR-0300): its base colour's, or since 0.223 its normal map's or emissive map's\n(ADR-0309).",
+      "description": "One texture of one material of a 3D model, in a [`SourceSize`] (since 0.222,\nADR-0300): its base colour's, or since 0.224 its normal map's or emissive map's\n(ADR-0309).",
       "properties": {
         "map": {
           "$ref": "#/$defs/TextureMap",
           "default": "base_color",
-          "description": "Which of the material's maps the texture is (since 0.223, ADR-0309). A server\nbefore 0.223 lists only base colours, without it, so it reads as `base_color`."
+          "description": "Which of the material's maps the texture is (since 0.224, ADR-0309). A server\nbefore 0.224 lists only base colours, without it, so it reads as `base_color`."
         },
         "material": {
           "description": "The material's name in the model's file: what a texture slot's `on` names.",
@@ -19900,7 +19900,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "TextureMap": {
-      "description": "One of a 3D model material's maps that a texture slot can take the place of, and\n`source.sizes` lists a texture of (since 0.223, ADR-0309).",
+      "description": "One of a 3D model material's maps that a texture slot can take the place of, and\n`source.sizes` lists a texture of (since 0.224, ADR-0309).",
       "oneOf": [
         {
           "const": "base_color",
@@ -22157,5 +22157,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.223"
+  "title": "JStream protocol 0.224"
 }

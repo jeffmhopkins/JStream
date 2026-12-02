@@ -534,7 +534,7 @@ fn a_page_that_does_not_load_reports_why_until_it_loads() {
 }
 
 /// Protocol 0.222 (ADR-0300 decision 2): a model lists its named materials that have a
-/// base-colour texture, with the texture's size, and leaves out the rest; since 0.223
+/// base-colour texture, with the texture's size, and leaves out the rest; since 0.224
 /// (ADR-0309) their emissive and normal maps too, after the base colour's.
 #[test]
 fn a_model_lists_its_named_materials_textures() {

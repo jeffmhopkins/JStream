@@ -1435,14 +1435,14 @@ pub struct ModelObject {
 }
 
 /// One texture of one material of a 3D model, in a [`SourceSize`] (since 0.222,
-/// ADR-0300): its base colour's, or since 0.223 its normal map's or emissive map's
+/// ADR-0300): its base colour's, or since 0.224 its normal map's or emissive map's
 /// (ADR-0309).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MaterialTexture {
     /// The material's name in the model's file: what a texture slot's `on` names.
     pub material: String,
-    /// Which of the material's maps the texture is (since 0.223, ADR-0309). A server
-    /// before 0.223 lists only base colours, without it, so it reads as `base_color`.
+    /// Which of the material's maps the texture is (since 0.224, ADR-0309). A server
+    /// before 0.224 lists only base colours, without it, so it reads as `base_color`.
     #[serde(default)]
     pub map: TextureMap,
     /// The texture's size, as the model loaded it.
@@ -1450,7 +1450,7 @@ pub struct MaterialTexture {
 }
 
 /// One of a 3D model material's maps that a texture slot can take the place of, and
-/// `source.sizes` lists a texture of (since 0.223, ADR-0309).
+/// `source.sizes` lists a texture of (since 0.224, ADR-0309).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TextureMap {

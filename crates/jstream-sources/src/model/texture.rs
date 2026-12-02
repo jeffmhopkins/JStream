@@ -91,7 +91,7 @@ impl SourceKind for ModelTextureKind {
                 reason: "must be a string".into(),
             })?
             .to_owned();
-        // Settings saved before 0.223 have no map: the base colour's.
+        // Settings saved before 0.224 have no map: the base colour's.
         let map =
             match settings.get("map") {
                 None => TextureMap::BaseColor,

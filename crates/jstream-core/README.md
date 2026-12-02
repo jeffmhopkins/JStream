@@ -3726,7 +3726,7 @@ mesh's, box, which `source.sizes` sends as fractions of the model's whole box, s
 size and depth beside them scale them, and its named materials' base-colour textures
 with their sizes, which `source.sizes` sends as `textures` (`model_textures`, protocol
 0.222, ADR-0300), with their emissive and normal maps after each base colour's, each
-saying which map it is (protocol 0.223, ADR-0309). The same pass brings the video filters' files
+saying which map it is (protocol 0.224, ADR-0309). The same pass brings the video filters' files
 up to date (`sync_filter_assets`, protocol 0.205): one `filter.assets_changed` when any
 started or finished loading, failed or is no longer read, and a failed file's load,
 which changes no plan, runs it alone. A

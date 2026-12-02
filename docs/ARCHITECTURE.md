@@ -1147,7 +1147,7 @@ The wire format, versioning, error codes and compatibility policy are designed i
   file's length once known (`duration_ms`, 0.177), its named objects (0.198) and its
   named materials' textures (0.222,
   [ADR-0300](adr/0300-a-models-textures-are-layers-of-their-own.md)), their emissive and
-  normal maps too, each saying which map it is (0.223,
+  normal maps too, each saying which map it is (0.224,
   [ADR-0309](adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md));
   `activity.list` (protocol 0.51) → the engine's last 100 audit entries, each with a
   sentence saying what it did ([ADR-0083](adr/0083-activity-log-over-the-protocol.md));
