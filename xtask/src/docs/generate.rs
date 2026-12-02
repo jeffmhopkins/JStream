@@ -1,4 +1,4 @@
-//! Generated content derived from ADR metadata (docs/DOCS.md#generated, ADR-0038): the
+//! Generated content derived from decision-record metadata (docs/process/docs.md#generated): the
 //! `adr-status` banner under every ADR's title, and the ADR index `docs/adr/README.md`.
 //! `docs generate` writes both; `docs check` regenerates them in memory and reports drift.
 
@@ -163,8 +163,8 @@ pub(crate) fn with_block(doc: &Doc, name: &str, body: &str) -> Result<(String, u
     Ok((join(&out, &doc.text), start + 1))
 }
 
-/// `text` without its well-formed `adr-status` blocks: what R-DOC-009 compares in an
-/// accepted ADR (ADR-0038). Used by the governance check.
+/// `text` without its well-formed `adr-status` blocks.
+#[cfg(test)]
 pub(crate) fn strip_status(text: &str) -> String {
     let mut lines: Vec<&str> = text.lines().collect();
     strip_lines(&mut lines, STATUS_BLOCK, true);
@@ -200,7 +200,7 @@ fn index(adrs: &[&Doc], by_path: &BTreeMap<&str, &Doc>) -> String {
          # Architecture decision records\n\n\
          Every decision recorded in `docs/adr/`, with its status. This file is generated from each\n\
          ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand\n\
-         ([DOCS › Generated content](../DOCS.md#generated)). New ADRs start from\n\
+         ([docs process](../process/docs.md#generated)). New ADRs start from\n\
          [`TEMPLATE.md`](TEMPLATE.md).\n\n",
     );
     out.push_str(&begin(INDEX_BLOCK));
@@ -299,7 +299,7 @@ pub(crate) fn check(docs: &[Doc]) -> Vec<Diag> {
         out.push(Diag {
             path,
             line: line.unwrap_or(1),
-            msg: format!("{msg}: run `cargo xtask docs generate` (R-DOC-006, ADR-0038)"),
+            msg: format!("{msg}: run `cargo xtask docs generate` (R-DOC-006)"),
             warning: false,
         });
     }
@@ -323,7 +323,10 @@ mod tests {
     #[test]
     fn relative_links() {
         assert_eq!(relative("docs/adr/a.md", "docs/adr/b.md"), "b.md");
-        assert_eq!(relative("docs/adr/README.md", "docs/DOCS.md"), "../DOCS.md");
+        assert_eq!(
+            relative("docs/adr/README.md", "docs/RULES.md"),
+            "../RULES.md"
+        );
         assert_eq!(relative("docs/adr/a.md", "x/b.md"), "../../x/b.md");
     }
 
@@ -391,7 +394,7 @@ mod tests {
         let g3 = generate(std::slice::from_ref(&accepted));
         let (_, _, updated) = &g3.files[0];
         assert_eq!(*updated, once.replace("proposed", "accepted"));
-        // What R-DOC-009 compares is the ADR as it was before it had a banner.
+        // Without its banner, the record is as it was before it had one.
         let bare = adr("docs/adr/0001-a.md", "ADR-0001", "accepted", "", BODY).text;
         assert_eq!(strip_status(updated), bare);
         assert_eq!(strip_status(&accepted.text), bare);
@@ -429,8 +432,8 @@ mod tests {
             msgs,
             vec![
                 "docs/adr/0001-a.md:1: cannot generate the `adr-status` banner: `superseded_by` `docs/adr/0009-gone.md` is not a tracked ADR (a repo path such as `docs/adr/NNNN-….md`)",
-                "docs/adr/0002-b.md:8: the generated `adr-status` banner is missing or out of date: run `cargo xtask docs generate` (R-DOC-006, ADR-0038)",
-                "docs/adr/README.md:1: the ADR index is missing (or not tracked by git): run `cargo xtask docs generate` (R-DOC-006, ADR-0038)",
+                "docs/adr/0002-b.md:8: the generated `adr-status` banner is missing or out of date: run `cargo xtask docs generate` (R-DOC-006)",
+                "docs/adr/README.md:1: the ADR index is missing (or not tracked by git): run `cargo xtask docs generate` (R-DOC-006)",
             ]
         );
     }

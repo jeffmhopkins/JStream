@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-anim"
-title = "jstream-anim"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-anim
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-anim/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-anim", "docs/adr/0049-keyframe-scene-model-and-evaluation.md#decision", "docs/adr/0099-native-motion-modifiers-and-timelines.md#decision", "docs/adr/0100-audio-reactive-motion-modifiers.md#decision", "docs/adr/0168-midi-controllers-drive-motion.md#decision"]
--->
 
 Layer-0 model of keyframe scenes and native motion
 ([ADR-0049](../../docs/adr/0049-keyframe-scene-model-and-evaluation.md), on

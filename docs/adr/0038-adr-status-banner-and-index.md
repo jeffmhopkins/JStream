@@ -2,14 +2,15 @@
 id = "ADR-0038"
 title = "Generated ADR status banners and index"
 kind = "adr"
-status = "accepted"
+status = "superseded"
+superseded_by = "docs/adr/0321-short-current-state-docs-and-the-beta-process.md"
 tier = "maintainer"
 -->
 
 # ADR-0038: Generated ADR status banners and index
 
 <!-- @generated begin adr-status -->
-> **Status:** accepted
+> **Superseded** by [ADR-0321: Short current-state docs, a decisions page, and the beta process](0321-short-current-state-docs-and-the-beta-process.md). This decision no longer applies.
 <!-- @generated end adr-status -->
 
 <a id="context"></a>

@@ -1,6 +1,6 @@
 //! `cargo xtask`: repository automation.
 //!
-//! Docs: docs/ARCHITECTURE.md#repo-layout, docs/DOCS.md#bootstrap, docs/DOCS.md#governance, docs/DOCS.md#dependency-lint, docs/ARCHITECTURE.md#packaging, docs/adr/0095-browser-helper-on-linux.md, apps/jstream-daemon/README.md#receiver-e2e, xtask/perf/README.md#runner, xtask/perf/README.md#scenes, xtask/perf/README.md#thresholds, xtask/perf/README.md#models
+//! Docs: docs/ARCHITECTURE.md#repo-layout, docs/process/docs.md, docs/ARCHITECTURE.md#packaging, docs/adr/0095-browser-helper-on-linux.md, apps/jstream-daemon/README.md#receiver-e2e, xtask/perf/README.md#runner, xtask/perf/README.md#scenes, xtask/perf/README.md#thresholds, xtask/perf/README.md#models
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -112,24 +112,21 @@ fn main() -> ExitCode {
                     "dist-linux",
                     "the Linux desktop app's .deb (ADR-0141): [--ui-dir <dir>] [--out <dir>]",
                 ),
-                ("docs check", "check the documentation graph (docs/DOCS.md)"),
+                (
+                    "docs check",
+                    "check the docs (docs/process/docs.md): [--all] lists every warning",
+                ),
                 (
                     "docs generate",
-                    "write generated content: ADR status banners and docs/adr/README.md",
+                    "write the generated blocks: record status banners, the record index, the UI summary",
                 ),
                 (
-                    "docs verify",
-                    "record a re-read section: <DOC#anchor> --by <who> --note <text>",
+                    "docs for",
+                    "the rules that govern a file: <repo-relative path>",
                 ),
                 (
-                    "docs review",
-                    "record a doc-level TTL review: <DOC> --by <who> --note <text>",
-                ),
-                ("docs log", "history from git: <DOC[#anchor]> [--rev <rev>]"),
-                ("docs for", "what governs a file: <repo-relative path>"),
-                (
-                    "docs merge-main",
-                    "merge origin/main [--from wave/<name>]; stamp-only conflicts take its side, then list stale sections",
+                    "docs strip",
+                    "remove retired @doc and @section blocks, as a merge may bring them back",
                 ),
                 (
                     "e2e-stream",

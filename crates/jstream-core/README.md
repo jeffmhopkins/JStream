@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-core"
-title = "jstream-core"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-core
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-core/src/lib.rs"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-core"]
--->
 
 The engine ([ADR-0001](../../docs/adr/0001-library-first-engine.md)): `Engine` owns the
 collection's scene graph and executes every protocol call against it, and
@@ -49,9 +37,6 @@ of the clients can reach it.
 
 <a id="contents-engine"></a>
 ## Contents: the engine, sessions and history
-<!-- @section
-covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/events.rs", "crates/jstream-core/src/gesture.rs", "crates/jstream-core/src/history.rs", "crates/jstream-core/src/kinds.rs", "crates/jstream-core/src/session.rs"]
--->
 
 - **Engine** (`engine.rs`): `Engine`, a cloneable handle to one engine, built with
   `Engine::new()`, `with_output(id)`, `with_backends`, `with_publish`,
@@ -128,9 +113,6 @@ covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/events.r
 
 <a id="contents-records"></a>
 ## Contents: sign-in, logs and the collection file
-<!-- @section
-covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/audit.rs", "crates/jstream-core/src/collection.rs", "crates/jstream-core/src/youtube.rs"]
--->
 
 - **YouTube** (`youtube.rs`, [ADR-0058](../../docs/adr/0058-youtube-sign-in-with-a-jstream-client.md)):
   `with_youtube(YoutubeSetup)` gives the engine a Google OAuth client, the HTTPS
@@ -176,9 +158,6 @@ covers = ["crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/au
 
 <a id="contents-plugins"></a>
 ## Contents: audio filters and plugins
-<!-- @section
-covers = ["crates/jstream-core/src/filters.rs", "crates/jstream-core/src/plugins/**"]
--->
 
 Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
 --document-private-items --open`).
@@ -208,9 +187,6 @@ Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
 
 <a id="contents-sources"></a>
 ## Contents: live sources and snapshots
-<!-- @section
-covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/jtunnel/**", "crates/jstream-core/src/frames.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/clock.rs", "crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/groups.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/transition.rs"]
--->
 
 - **The media clock** (`clock.rs`): `HeldClock` wraps the injected media clock so that
   `clock.hold`, `clock.step` and `clock.release` can hold it and step it by hand
@@ -486,9 +462,6 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
 
 <a id="contents-motion"></a>
 ## Contents: motion, scenes and timelines
-<!-- @section
-covers = ["crates/jstream-core/src/action_bindings.rs", "crates/jstream-core/src/action_bindings/tests.rs", "crates/jstream-core/src/aim.rs", "crates/jstream-core/src/channels.rs", "crates/jstream-core/src/driven.rs", "crates/jstream-core/src/engine.rs", "crates/jstream-core/src/follow.rs", "crates/jstream-core/src/motion.rs", "crates/jstream-core/src/reactive.rs", "crates/jstream-core/src/sourced.rs", "crates/jstream-core/src/studio.rs", "crates/jstream-core/src/timelines.rs", "crates/jstream-core/src/transition.rs", "crates/jstream-core/src/value_bindings.rs"]
--->
 
 Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
 --document-private-items --open`).
@@ -699,9 +672,6 @@ Each module's rustdoc has its behaviour in full (`cargo doc -p jstream-core
 
 <a id="contents-media"></a>
 ## Contents: the pipeline, outputs and stats
-<!-- @section
-covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.rs", "crates/jstream-core/src/cast.rs", "crates/jstream-core/src/camera_controls.rs", "crates/jstream-core/src/codec_downloads.rs", "crates/jstream-core/src/drops.rs", "crates/jstream-core/src/lan.rs", "crates/jstream-core/src/load.rs", "crates/jstream-core/src/output_stats.rs", "crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/preview/**", "crates/jstream-core/src/profile/**", "crates/jstream-core/src/ptz/controller.rs", "crates/jstream-core/src/ptz/mod.rs", "crates/jstream-core/src/quality.rs", "crates/jstream-core/src/runtime/**"]
--->
 
 - **Preview** (`preview/`): `preview.subscribe`, `preview.unsubscribe`, `preview.show`
   (another scene on an open stream), `preview.set_view` (a 3D scene's stream through an
@@ -953,9 +923,6 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
 
 <a id="contents-tests"></a>
 ## Contents: tests
-<!-- @section
-covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/controller/tests.rs", "crates/jstream-core/src/ptz/tests.rs", "crates/jstream-core/src/tests.rs", "crates/jstream-core/src/tests/**", "crates/jstream-core/tests/**"]
--->
 
 - **Tests** (`tests.rs`, `src/tests/history.rs`, `src/tests/live_values.rs`,
   `src/tests/audio.rs`, `src/tests/audio_routing.rs`, `src/tests/sources.rs`,
@@ -1410,10 +1377,6 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["crates/jstream-core/src/lib.rs", "crates/jstream-core/src/engine.rs", "crates/jstream-core/src/session.rs"]
-depends_on = ["docs/ARCHITECTURE.md#protocol", "docs/adr/0013-command-model.md", "crates/jstream-protocol/README.md#design", "crates/jstream-protocol/README.md#calls", "crates/jstream-control/README.md#design"]
--->
 
 ### Engine and sessions
 
@@ -1467,9 +1430,6 @@ WebSocket API does, minus serialization:
 
 <a id="dependencies"></a>
 ## Dependencies
-<!-- @section
-covers = ["crates/jstream-core/Cargo.toml", "crates/jstream-core/src/private_file.rs"]
--->
 
 `jstream-protocol` (the messages), `jstream-control` (the `Control` trait),
 `jstream-graph` (the collection and every edit rule), `jstream-media` (frames, the
@@ -1527,10 +1487,6 @@ crate.
 
 <a id="calls"></a>
 ## Calls
-<!-- @section
-covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/session.rs", "crates/jstream-core/src/history.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["docs/adr/0013-command-model.md", "docs/RULES.md#R-API-004", "crates/jstream-protocol/README.md#batches"]
--->
 
 Batches and the collection queries run under the collection lock, so those calls
 are serialized across sessions and their events are queued in the order the changes
@@ -1727,10 +1683,6 @@ here.
 
 <a id="undo"></a>
 ## Undo and redo
-<!-- @section
-covers = ["crates/jstream-core/src/history.rs"]
-depends_on = ["crates/jstream-protocol/README.md#undo"]
--->
 
 Per client ([ADR-0013](../../docs/adr/0013-command-model.md),
 [ADR-0032](../../docs/adr/0032-live-edits-and-undo.md)), in `history.rs`, under the
@@ -1796,10 +1748,6 @@ collection lock:
 
 <a id="live-values"></a>
 ## Live values
-<!-- @section
-covers = ["crates/jstream-core/src/gesture.rs"]
-depends_on = ["crates/jstream-protocol/README.md#live-values"]
--->
 
 Live values ([ADR-0032](../../docs/adr/0032-live-edits-and-undo.md)) live in
 `gesture.rs`'s table, under the collection lock, and reach the render thread through
@@ -1892,10 +1840,6 @@ the render parameter channel, never through the collection:
 
 <a id="program-scene"></a>
 ## Program scene
-<!-- @section
-covers = ["crates/jstream-core/src/studio.rs", "crates/jstream-core/src/transition.rs"]
-depends_on = ["crates/jstream-protocol/README.md#transitions"]
--->
 
 The program scene is runtime state in `studio.rs`, under the collection lock beside the
 outputs' state, not in the graph
@@ -2129,10 +2073,6 @@ switch a Fade (`transition::shared_camera`).
 
 <a id="timelines"></a>
 ## Timelines
-<!-- @section
-covers = ["crates/jstream-core/src/timelines.rs", "crates/jstream-core/src/tests/timelines.rs", "crates/jstream-core/src/sequences.rs", "crates/jstream-core/src/tests/sequences.rs"]
-depends_on = ["crates/jstream-protocol/README.md#timelines", "docs/adr/0115-timelines-on-the-wire.md"]
--->
 
 The engine plays timelines ([ADR-0115](../../docs/adr/0115-timelines-on-the-wire.md))
 as studio state beside the program scene (`timelines.rs`): `Timelines` keeps, for each
@@ -2234,10 +2174,6 @@ preset changed in one batch that one undo takes back.
 
 <a id="shows"></a>
 ## Shows
-<!-- @section
-covers = ["crates/jstream-core/src/engine/shows.rs", "crates/jstream-core/src/tests/shows.rs"]
-depends_on = ["crates/jstream-anim/README.md#purpose"]
--->
 
 The engine runs one show at a time (ADR-0210) as studio state beside the program scene
 (`engine/shows.rs`): `show.play` builds `jstream-anim`'s show `Plan` from the
@@ -2340,9 +2276,6 @@ timeline played while the ticker waits for a later cue fires on time.
 
 <a id="privacy"></a>
 ## No privacy screen
-<!-- @section
-covers = ["crates/jstream-core/src/engine.rs"]
--->
 
 JStream has no privacy screen
 ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md) §4). The
@@ -2367,10 +2300,6 @@ setting is off, and the phone's browser shows that it records.
 
 <a id="keyframe-tracks"></a>
 ## Keyframe tracks
-<!-- @section
-covers = ["crates/jstream-core/src/tests/keyframe_tracks.rs"]
-depends_on = ["crates/jstream-protocol/README.md#keyframe-tracks", "docs/adr/0116-keyframe-tracks.md", "docs/adr/0118-placed-keyframes-on-the-graph.md"]
--->
 
 The engine keeps the keyframe each placed scene is switched to
 ([ADR-0116](../../docs/adr/0116-keyframe-tracks.md),
@@ -2400,10 +2329,6 @@ The engine keeps the keyframe each placed scene is switched to
 
 <a id="snapshots"></a>
 ## Snapshots
-<!-- @section
-covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/snapshot/frame.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
-depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md"]
--->
 
 `video.snapshot` returns the program mix as a PNG
 ([jstream-protocol › Design](../jstream-protocol/README.md#design)): the program
@@ -4101,10 +4026,6 @@ control-plane work, not the render thread.
 
 <a id="frame-sheets"></a>
 ## Frame sheets
-<!-- @section
-covers = ["crates/jstream-core/src/frames.rs"]
-depends_on = ["crates/jstream-protocol/README.md#queries"]
--->
 
 `video.frames` and `scene.switch_and_watch` (#1061,
 [jstream-protocol › Queries](../jstream-protocol/README.md#queries)) answer with a frame
@@ -4146,9 +4067,6 @@ sheet shows it as the output does.
 
 <a id="shared-values"></a>
 ## Shared values
-<!-- @section
-covers = ["crates/jstream-core/src/values.rs"]
--->
 
 The engine holds the shared values (`values.rs`, `SharedValues`,
 [ADR-0102](../../docs/adr/0102-page-api-for-browser-sources.md) decision 7) in its state
@@ -4165,10 +4083,6 @@ clock's beat itself each frame (ADR-0148, see [Snapshots](#snapshots)). `values.
 
 <a id="preview-streams"></a>
 ## Preview streams
-<!-- @section
-covers = ["crates/jstream-core/src/preview/**"]
-depends_on = ["crates/jstream-protocol/README.md#binary-streams"]
--->
 
 `preview.subscribe` ([jstream-protocol › Design](../jstream-protocol/README.md#design))
 sends the program mix, as `video.snapshot` draws it, to the session that asked. The
@@ -4540,10 +4454,6 @@ JPEG and PNG streams are not metered.
 
 <a id="device-cameras"></a>
 ## Device cameras
-<!-- @section
-covers = ["crates/jstream-core/src/cameras.rs"]
-depends_on = ["crates/jstream-protocol/README.md#binary-streams"]
--->
 
 A `remote_camera` source shows a phone's or tablet's camera
 ([ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
@@ -4593,10 +4503,6 @@ device has sent to: its newest picture, its sound and which session feeds it.
 
 <a id="events"></a>
 ## Events
-<!-- @section
-covers = ["crates/jstream-core/src/events.rs"]
-depends_on = ["crates/jstream-protocol/README.md#events"]
--->
 
 Each `events()` call opens an independent subscription with an unbounded queue, so no
 event is dropped ([jstream-control open question 1](../jstream-control/README.md#design)
@@ -4619,9 +4525,6 @@ event. A change to its items is a change of the collection like any other, so it
 
 <a id="drop-counts"></a>
 ## Drop counts (`stats.tick`)
-<!-- @section
-covers = ["crates/jstream-core/src/drops.rs"]
--->
 
 [R-RT-004](../../docs/RULES.md#R-RT-004) says overload drops are counted and reported in
 `stats.tick`. The stages already count. The engine does not count a second time.
@@ -4687,9 +4590,6 @@ it is read, so it does not simulate mailbox skips.
 
 <a id="engine-load"></a>
 ## Engine load (`stats.tick`'s `load`)
-<!-- @section
-covers = ["crates/jstream-core/src/load.rs"]
--->
 
 Each tick also carries the engine's load (protocol 0.48; `load.rs`): the milliseconds
 since the engine started, the program frames drawn so far, the process's CPU time and
@@ -4714,9 +4614,6 @@ the desktop app start it; tests and an embedding host call `emit_stats_tick` as 
 
 <a id="output-stats"></a>
 ## Output stats (`stats.tick`'s `outputs`)
-<!-- @section
-covers = ["crates/jstream-core/src/output_stats.rs"]
--->
 
 Each tick also lists every running output's live stats (protocol 0.57;
 `output_stats.rs`). The output thread counts each packet the muxer takes while the
@@ -4752,10 +4649,6 @@ next tick leaves the output out. A virtual camera output has no meter yet.
 
 <a id="audio-routing"></a>
 ## Audio routing (`meters.tick`)
-<!-- @section
-covers = ["crates/jstream-core/src/audio.rs", "crates/jstream-core/src/activity.rs", "crates/jstream-core/src/filters.rs"]
-depends_on = ["crates/jstream-protocol/README.md#audio"]
--->
 
 [ADR-0028](../../docs/adr/0028-audio-model-v2.md)'s mixer lives in the program stage,
 so the collection's audio reaches it only while an output runs. When the program
@@ -4879,10 +4772,6 @@ sees every peak.
 
 <a id="outputs"></a>
 ## Outputs
-<!-- @section
-covers = ["crates/jstream-core/src/outputs.rs", "crates/jstream-core/src/cast.rs", "crates/jstream-core/src/youtube.rs", "crates/jstream-core/src/runtime/pipeline.rs", "crates/jstream-core/src/runtime/publish.rs", "crates/jstream-core/src/runtime/sink.rs", "crates/jstream-core/src/runtime/vcam.rs"]
-depends_on = ["crates/jstream-protocol/README.md#outputs"]
--->
 
 An output's configuration is collection state (`output.create`, `output.set_target`,
 `output.set_path`, `output.delete`, kept by `jstream-graph`); a running output keeps the
@@ -5410,10 +5299,6 @@ and that `rtmps://` and loopback log none.
 
 <a id="wasm-plugins"></a>
 ## WASM plugins
-<!-- @section
-covers = ["crates/jstream-core/src/plugins/**"]
-depends_on = ["crates/jstream-protocol/README.md#plugins"]
--->
 
 The engine runs WASM automation plugins on `jstream-plugin-wasm`'s host, in process
 (ADR-0075), under ADR-0069's limits and grants. With a plugin folder, it saves them
@@ -5527,9 +5412,6 @@ The engine runs WASM automation plugins on `jstream-plugin-wasm`'s host, in proc
 
 <a id="locking"></a>
 ## Locking
-<!-- @section
-covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/session.rs"]
--->
 
 `std::sync::Mutex` locks, always taken in one order: a session's identity lock (held
 by `hello` while it registers the client), then the start lock (held by
@@ -5715,9 +5597,6 @@ call and never while taking another.
 
 <a id="logging"></a>
 ## Logging
-<!-- @section
-covers = ["crates/jstream-core/src/engine.rs", "crates/jstream-core/src/session.rs"]
--->
 
 Spans and events go through `tracing` ([R-RS-005](../../docs/RULES.md#R-RS-005)); the
 crate installs no subscriber, the host app does. Each session has an `info` span
@@ -5756,9 +5635,6 @@ picture that doesn't decode is a `debug`. Frames are never logged.
 
 <a id="audit-log"></a>
 ## Audit log
-<!-- @section
-covers = ["crates/jstream-core/src/audit.rs", "crates/jstream-core/src/activity_log.rs", "crates/jstream-core/src/private_file.rs"]
--->
 
 Every agent action goes to the audit log
 ([ADR-0006](../../docs/adr/0006-mcp-full-access.md),
@@ -5854,9 +5730,6 @@ are UTC, RFC 3339 to the millisecond, formatted without a date crate.
 
 <a id="collection-file"></a>
 ## Collection file
-<!-- @section
-covers = ["crates/jstream-core/src/collection.rs", "crates/jstream-core/src/private_file.rs"]
--->
 
 `Engine::with_collection_file(path)` loads the collection from `path`
 (`jstream-graph`'s `Graph::with_collection_json`, checked against the engine's kinds)
@@ -5961,8 +5834,6 @@ and then removed; a store failure leaves that key where it was and is logged.
 
 <a id="not-yet"></a>
 ## Not yet
-<!-- @section
--->
 
 - **Live audio values** (faders and sends) and kind parameters marked `live`
   (see *Live values*).
@@ -5988,10 +5859,6 @@ and then removed; a store failure leaves that key where it was and is logged.
 
 <a id="runtime"></a>
 ## Runtime
-<!-- @section
-covers = ["crates/jstream-core/src/runtime/**", "crates/jstream-core/src/resolution.rs"]
-depends_on = ["docs/ARCHITECTURE.md#threading", "docs/RULES.md#R-RT-006"]
--->
 
 The output pipeline (`src/runtime/`) is the part of
 [ARCH › Threads, clock and sync](../../docs/ARCHITECTURE.md#threading) that is built.

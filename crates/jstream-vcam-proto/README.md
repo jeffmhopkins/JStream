@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-vcam-proto"
-title = "jstream-vcam-proto"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-vcam-proto
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-vcam-proto/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-vcam-proto"]
--->
 
 Layer-0 contract between the engine, which produces the virtual camera's frames, and the
 `jstream-vcam-windows` media source DLL, which Frame Server loads and which serves them.

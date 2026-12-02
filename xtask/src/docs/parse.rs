@@ -1,7 +1,11 @@
-//! Parses one tracked Markdown doc into its metadata, anchors, sections, rules, links and
-//! fact markers. Structure (anchors, headings, metadata blocks) is scanned line by line, as
-//! the format in docs/DOCS.md is strict; links come from a CommonMark parser so that text
-//! inside code spans and fenced blocks is never mistaken for a reference.
+//! Parses one Markdown doc into its anchors, sections, rules, links and fact markers
+//! (docs/process/docs.md). Structure is scanned line by line; links come from a CommonMark
+//! parser so that text inside code spans and fenced blocks is never mistaken for a
+//! reference.
+//!
+//! Decision records under `docs/adr/` still open with an `@doc` metadata block, which
+//! their generated status banner and index read. No other doc carries metadata; the
+//! `@rule` block under each rule in `docs/RULES.md` is the one exception.
 
 use pulldown_cmark::{Event, Parser, Tag};
 
@@ -15,16 +19,15 @@ pub(crate) struct Diag {
     pub(crate) warning: bool,
 }
 
-/// A `##` section with its anchor and `@section` metadata.
+/// A `##` section.
 #[derive(Debug)]
 pub(crate) struct Section {
+    /// The id of the `<a id>` line above the heading, or else the heading's slug.
     pub(crate) anchor: String,
+    /// 1-based line of the heading.
     pub(crate) line: usize,
-    pub(crate) meta: Option<toml::Table>,
-    /// 0-based line indices of the `<!-- @section` and closing `-->` lines.
-    pub(crate) block: Option<(usize, usize)>,
-    /// 0-based line range of the section body: after its heading or metadata block, up to
-    /// (not including) the next section's anchor line, or the end of the file.
+    /// 0-based line range of the section body: after its heading, up to (not including)
+    /// the next section's heading or anchor line, or the end of the file.
     pub(crate) body: (usize, usize),
 }
 
@@ -34,11 +37,6 @@ pub(crate) struct Rule {
     pub(crate) id: String,
     pub(crate) line: usize,
     pub(crate) meta: Option<toml::Table>,
-    /// 0-based line indices of the `<!-- @rule` and closing `-->` lines.
-    pub(crate) block: Option<(usize, usize)>,
-    /// 0-based line range of the rule text: after its heading or metadata block, up to (not
-    /// including) the next rule's or section's anchor line, or the end of the file.
-    pub(crate) body: (usize, usize),
 }
 
 /// A Markdown link destination, outside code.
@@ -60,19 +58,22 @@ pub(crate) struct FactRef {
 #[derive(Debug)]
 pub(crate) struct Doc {
     pub(crate) path: String,
+    /// The `@doc` block of a decision record; `None` for every other doc.
     pub(crate) meta: Option<toml::Table>,
+    /// Explicit `<a id="…"></a>` anchors, with their 1-based line.
     pub(crate) anchors: Vec<(String, usize)>,
+    /// The slug of every heading, as GitHub renders it.
+    pub(crate) slugs: Vec<String>,
     pub(crate) sections: Vec<Section>,
     pub(crate) rules: Vec<Rule>,
     pub(crate) links: Vec<Link>,
     pub(crate) facts: Vec<FactRef>,
-    pub(crate) bare_urls: Vec<(String, usize)>,
-    /// The doc's full text, for hashing and rewriting.
+    /// The doc's full text.
     pub(crate) text: String,
-    /// 0-based line index where content starts (just after the `@doc` block).
+    /// 0-based line index where content starts (just after an `@doc` block).
     pub(crate) content_start: usize,
-    /// 0-based line indices of the `<!-- @doc` and closing `-->` lines.
-    pub(crate) doc_block: Option<(usize, usize)>,
+    /// 1-based line of an `@doc` block's opening line, when the file has one.
+    pub(crate) doc_block: Option<usize>,
 }
 
 impl Doc {
@@ -86,37 +87,42 @@ impl Doc {
         self.meta.as_ref()?.get(key)?.as_str()
     }
 
-    /// Whether `anchor` is defined in this doc.
+    /// Whether a link to `#anchor` resolves in this doc: an explicit anchor or a
+    /// heading's slug.
     pub(crate) fn has_anchor(&self, anchor: &str) -> bool {
-        self.anchors.iter().any(|(a, _)| a == anchor)
+        self.anchors.iter().any(|(a, _)| a == anchor) || self.slugs.iter().any(|s| s == anchor)
     }
 
-    /// One flag per line of `text`: whether the line is part of a well-formed metadata
-    /// block (ADR-0039). That is a block the parser recognised as `@doc`, `@section` or
-    /// `@rule` metadata, whose opening line is exactly the marker (nothing after it) and
-    /// whose body parsed as TOML. Anything else, look-alikes included, is content.
-    pub(crate) fn metadata_lines(&self) -> Vec<bool> {
+    /// The text of the section `anchor`, without its heading.
+    pub(crate) fn section_text(&self, anchor: &str) -> Option<String> {
+        let s = self.sections.iter().find(|s| s.anchor == anchor)?;
         let lines: Vec<&str> = self.text.lines().collect();
-        let mut mask = vec![false; lines.len()];
-        let doc = (self.doc_block, self.meta.is_some(), "<!-- @doc");
-        let sections = self
-            .sections
-            .iter()
-            .map(|s| (s.block, s.meta.is_some(), "<!-- @section"));
-        let rules = self
-            .rules
-            .iter()
-            .map(|r| (r.block, r.meta.is_some(), "<!-- @rule"));
-        for (block, parsed, marker) in std::iter::once(doc).chain(sections).chain(rules) {
-            let Some((start, end)) = block else { continue };
-            if parsed && lines.get(start).is_some_and(|l| l.trim_end() == marker) {
-                for m in &mut mask[start..=end.min(lines.len() - 1)] {
-                    *m = true;
-                }
-            }
-        }
-        mask
+        let (start, end) = (s.body.0.min(lines.len()), s.body.1.min(lines.len()));
+        Some(lines[start..end].join("\n"))
     }
+}
+
+/// The anchor GitHub gives a heading: lower case, punctuation dropped, spaces as hyphens.
+/// `seen` holds the slugs already used in the doc; a repeat gets `-1`, `-2` and so on.
+fn slug(heading: &str, seen: &mut Vec<String>) -> String {
+    let base: String = heading
+        .trim()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            '-' | '_' => Some(c),
+            c if c.is_alphanumeric() => Some(c.to_lowercase().next().unwrap_or(c)),
+            _ => None,
+        })
+        .collect();
+    let mut out = base.clone();
+    let mut n = 0;
+    while seen.contains(&out) {
+        n += 1;
+        out = format!("{base}-{n}");
+    }
+    seen.push(out.clone());
+    out
 }
 
 /// Parses `text` (the contents of `path`). Problems found while parsing go to `diags`.
@@ -125,11 +131,11 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
         path: path.to_owned(),
         meta: None,
         anchors: Vec::new(),
+        slugs: Vec::new(),
         sections: Vec::new(),
         rules: Vec::new(),
         links: Vec::new(),
         facts: Vec::new(),
-        bare_urls: Vec::new(),
         text: text.to_owned(),
         content_start: 0,
         doc_block: None,
@@ -146,24 +152,17 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
     let lines: Vec<&str> = text.lines().collect();
     let mut i = 0;
 
-    // The @doc block must be the very first bytes of the file (DOCS#identity).
     if text.starts_with("<!-- @doc") {
+        d.doc_block = Some(1);
         match read_block(&lines, 0) {
             Some((body, end)) => {
                 d.meta = parse_toml(&body, 1, &mut err);
-                d.doc_block = Some((0, end));
                 i = end + 1;
                 d.content_start = i;
             }
             None => err(1, "unterminated `<!-- @doc` block (missing `-->`)".into()),
         }
-    } else {
-        err(
-            1,
-            "file must start with `<!-- @doc` (no BOM, blank lines or text before it)".into(),
-        );
     }
-    let is_adr = d.is_adr();
 
     let mut fence: Option<&str> = None;
     while i < lines.len() {
@@ -185,53 +184,36 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
         if let Some(anchor) = anchor_of(line) {
             d.anchors.push((anchor.to_owned(), n));
         }
+        if line.starts_with("<!-- @section") {
+            err(
+                n,
+                "`@section` blocks are retired: run `cargo xtask docs strip`".into(),
+            );
+        }
+        let hashes = line.bytes().take_while(|&b| b == b'#').count();
+        let heading = (1..=6)
+            .contains(&hashes)
+            .then(|| line[hashes..].strip_prefix(' '))
+            .flatten();
+        let own_slug = heading.map(|h| slug(h, &mut d.slugs));
         if let Some(title) = line.strip_prefix("## ") {
-            let anchor = i.checked_sub(1).and_then(|p| anchor_of(lines[p]));
-            let Some(anchor) = anchor else {
-                if title.trim() != "Revision history" {
-                    err(
-                        n,
-                        format!(
-                            "`## {}` has no `<a id=\"…\"></a>` anchor on the line before it",
-                            title.trim()
-                        ),
-                    );
-                } else {
-                    err(n, "revision history tables are not allowed; history comes from git (R-DOC-005)".into());
-                }
-                i += 1;
-                continue;
-            };
-            let mut meta = None;
-            let mut block = None;
-            let heading = i;
-            if !is_adr {
-                if lines
-                    .get(i + 1)
-                    .is_some_and(|l| l.starts_with("<!-- @section"))
-                {
-                    match read_block(&lines, i + 1) {
-                        Some((body, end)) => {
-                            meta = parse_toml(&body, n + 1, &mut err);
-                            block = Some((i + 1, end));
-                            i = end;
-                        }
-                        None => err(n + 1, "unterminated `<!-- @section` block".into()),
-                    }
-                } else {
-                    err(
-                        n,
-                        format!("section `{anchor}` must be followed by a `<!-- @section` block"),
-                    );
-                }
+            if title.trim() == "Revision history" {
+                err(
+                    n,
+                    "revision history tables are not allowed; history comes from git (R-DOC-005)"
+                        .into(),
+                );
             }
-            let body_start = block.map_or(heading + 1, |(_, end)| end + 1);
+            let anchor = i
+                .checked_sub(1)
+                .and_then(|p| anchor_of(lines[p]))
+                .map(str::to_owned)
+                .or(own_slug)
+                .unwrap_or_default();
             d.sections.push(Section {
-                anchor: anchor.to_owned(),
+                anchor,
                 line: n,
-                meta,
-                block,
-                body: (body_start, lines.len()),
+                body: (i + 1, lines.len()),
             });
         } else if let Some(rest) = line.strip_prefix("### R-") {
             let id = format!("R-{}", rest.split(':').next().unwrap_or_default().trim());
@@ -242,7 +224,6 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
                 );
             }
             let mut meta = None;
-            let mut block = None;
             if lines
                 .get(i + 1)
                 .is_some_and(|l| l.starts_with("<!-- @rule"))
@@ -250,7 +231,6 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
                 match read_block(&lines, i + 1) {
                     Some((body, end)) => {
                         meta = parse_toml(&body, n + 1, &mut err);
-                        block = Some((i + 1, end));
                         i = end;
                     }
                     None => err(n + 1, "unterminated `<!-- @rule` block".into()),
@@ -261,14 +241,7 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
                     format!("rule `{id}` must be followed by a `<!-- @rule` block"),
                 );
             }
-            let body_start = block.map_or(i + 1, |(_, end)| end + 1);
-            d.rules.push(Rule {
-                id,
-                line: n,
-                meta,
-                block,
-                body: (body_start, lines.len()),
-            });
+            d.rules.push(Rule { id, line: n, meta });
         }
         i += 1;
     }
@@ -276,24 +249,15 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
         err(lines.len(), "unterminated code fence".into());
     }
 
-    // Each body ends where the next section's anchor line begins.
+    // Each body ends where the next section begins: at its anchor line when it has one.
     for k in 1..d.sections.len() {
-        let next_anchor = d.sections[k].line.saturating_sub(2);
+        let heading = d.sections[k].line - 1;
+        let start = match heading.checked_sub(1) {
+            Some(p) if anchor_of(lines[p]).is_some() => p,
+            _ => heading,
+        };
         let prev = &mut d.sections[k - 1];
-        prev.body.1 = next_anchor.max(prev.body.0);
-    }
-
-    // A rule's text ends where the next rule's or section's anchor line begins (#100).
-    let anchors: Vec<usize> = d
-        .sections
-        .iter()
-        .map(|s| s.line)
-        .chain(d.rules.iter().map(|r| r.line))
-        .map(|line| line.saturating_sub(2))
-        .collect();
-    for r in &mut d.rules {
-        let next = anchors.iter().copied().filter(|&a| a >= r.body.0).min();
-        r.body.1 = next.unwrap_or(r.body.1).max(r.body.0);
+        prev.body.1 = start.max(prev.body.0);
     }
 
     scan_inline(text, &mut d);
@@ -331,7 +295,7 @@ fn parse_toml(body: &str, line: usize, err: &mut impl FnMut(usize, String)) -> O
     }
 }
 
-/// Collects links, fact markers and bare URLs, skipping code.
+/// Collects links and fact markers, skipping code.
 fn scan_inline(text: &str, d: &mut Doc) {
     let line_of = |off: usize| text[..off].bytes().filter(|&b| b == b'\n').count() + 1;
     for (ev, range) in Parser::new(text).into_offset_iter() {
@@ -356,13 +320,6 @@ fn scan_inline(text: &str, d: &mut Doc) {
                     });
                 }
             }
-            Event::Text(t) => {
-                for word in t.split_whitespace() {
-                    if word.starts_with("http://") || word.starts_with("https://") {
-                        d.bare_urls.push((word.to_owned(), line_of(range.start)));
-                    }
-                }
-            }
             _ => {}
         }
     }
@@ -378,55 +335,69 @@ mod tests {
         (d, diags)
     }
 
-    const HEAD: &str = "<!-- @doc\nid = \"T\"\ntitle = \"T\"\nkind = \"normative\"\nstatus = \"active\"\nreview_every = \"90d\"\n-->\n";
-
     #[test]
-    fn parses_doc_section_rule_and_links() {
-        let text = format!(
-            "{HEAD}\n# T\n\n<a id=\"s\"></a>\n## Sec\n<!-- @section\ncovers = [\"a/**\"]\n-->\n\nSee [x](other.md#y) and `[no](code.md)`.\n\n<a id=\"R-X-001\"></a>\n### R-X-001: Thing\n<!-- @rule\nstatus = \"active\"\n-->\nbuild 22000<!--fact:min-windows-build-->\n"
-        );
-        let (d, diags) = p(&text);
+    fn parses_sections_rules_links_and_facts() {
+        let text = "# T\n\n<a id=\"s\"></a>\n## Sec\n\nSee [x](other.md#y) and `[no](code.md)`.\n\n## Plain One\ntext\n\n<a id=\"R-X-001\"></a>\n### R-X-001: Thing\n<!-- @rule\nstatus = \"active\"\n-->\nbuild 22000<!--fact:min-windows-build-->\n";
+        let (d, diags) = p(text);
         assert!(diags.is_empty(), "{diags:?}");
-        assert_eq!(d.meta_str("id"), Some("T"));
-        assert_eq!(d.sections.len(), 1);
+        assert!(d.meta.is_none());
+        assert_eq!(d.sections.len(), 2);
         assert_eq!(d.sections[0].anchor, "s");
-        assert!(d.sections[0].meta.as_ref().unwrap().contains_key("covers"));
+        assert_eq!(d.sections[1].anchor, "plain-one");
+        assert_eq!(
+            d.section_text("s").unwrap().trim(),
+            "See [x](other.md#y) and `[no](code.md)`."
+        );
         assert_eq!(d.rules[0].id, "R-X-001");
-        assert_eq!(d.links.len(), 1, "link inside code must be ignored");
+        assert!(d.rules[0].meta.as_ref().unwrap().contains_key("status"));
+        assert_eq!(d.links.len(), 1, "a link inside code must be ignored");
         assert_eq!(d.links[0].dest, "other.md#y");
         assert_eq!(d.facts[0].id, "min-windows-build");
         assert!(d.facts[0].before.ends_with("22000"));
     }
 
     #[test]
-    fn requires_doc_block_first() {
-        let (_, diags) = p(&format!("\n{HEAD}"));
-        assert!(diags.iter().any(|d| d.msg.contains("must start with")));
+    fn a_decision_record_keeps_its_doc_block() {
+        let (d, diags) = p("<!-- @doc\nid = \"ADR-0001\"\nkind = \"adr\"\n-->\n\n# T\n");
+        assert!(diags.is_empty(), "{diags:?}");
+        assert!(d.is_adr());
+        assert_eq!(d.content_start, 4);
+        assert_eq!(d.doc_block, Some(1));
     }
 
     #[test]
-    fn heading_without_anchor_or_section_block() {
-        let (_, diags) = p(&format!(
-            "{HEAD}\n## Lonely\n\n<a id=\"x\"></a>\n## Bare\ntext\n"
-        ));
-        assert!(diags.iter().any(|d| d.msg.contains("no `<a id")));
-        assert!(
-            diags
-                .iter()
-                .any(|d| d.msg.contains("`<!-- @section` block"))
-        );
+    fn anchors_resolve_by_id_and_by_heading_slug() {
+        let (d, _) =
+            p("# Top `code` & more\n\n<a id=\"x\"></a>\n## What's new?\n\n### Same\n\n### Same\n");
+        for a in ["x", "top-code--more", "whats-new", "same", "same-1"] {
+            assert!(d.has_anchor(a), "{a}: {:?}", d.slugs);
+        }
+        assert!(!d.has_anchor("same-2"));
+    }
+
+    #[test]
+    fn a_section_block_is_refused() {
+        let (_, diags) = p("## Sec\n<!-- @section\ncovers = []\n-->\n");
+        assert!(diags.iter().any(|d| d.msg.contains("retired")));
+    }
+
+    #[test]
+    fn a_rule_needs_its_anchor_and_block() {
+        let (_, diags) = p("### R-X-001: Thing\ntext\n");
+        assert!(diags.iter().any(|d| d.msg.contains("must be preceded")));
+        assert!(diags.iter().any(|d| d.msg.contains("`<!-- @rule` block")));
     }
 
     #[test]
     fn headings_inside_fences_are_ignored() {
-        let (d, diags) = p(&format!("{HEAD}\n```markdown\n## Not a section\n```\n"));
+        let (d, diags) = p("```markdown\n## Not a section\n```\n");
         assert!(diags.is_empty(), "{diags:?}");
         assert!(d.sections.is_empty());
     }
 
     #[test]
     fn revision_history_is_rejected() {
-        let (_, diags) = p(&format!("{HEAD}\n## Revision history\n"));
+        let (_, diags) = p("## Revision history\n");
         assert!(diags.iter().any(|d| d.msg.contains("R-DOC-005")));
     }
 
@@ -434,13 +405,5 @@ mod tests {
     fn bad_toml_is_reported() {
         let (_, diags) = p("<!-- @doc\nid = \n-->\n");
         assert!(diags.iter().any(|d| d.msg.contains("not valid TOML")));
-    }
-
-    #[test]
-    fn bare_urls_are_found_outside_code() {
-        let (d, _) = p(&format!(
-            "{HEAD}\nsee https://example.com now, not `https://code.example`\n"
-        ));
-        assert_eq!(d.bare_urls.len(), 1);
     }
 }

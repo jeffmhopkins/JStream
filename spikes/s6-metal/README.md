@@ -1,11 +1,3 @@
-<!-- @doc
-id = "SPIKE-S6"
-title = "Spike S6: IOSurface and Metal interop"
-kind = "guide"
-status = "draft"
-review_every = "180d"
--->
-
 # Spike S6: IOSurface and Metal interop
 
 Throwaway code for the spike that
@@ -30,8 +22,6 @@ them in [ARCH › GPU pipeline](../../docs/ARCHITECTURE.md#gpu-pipeline) and ADR
 
 <a id="pipeline"></a>
 ## What it does
-<!-- @section
--->
 
 Everything runs on the Mac's Metal GPU through wgpu. There are two wgpu devices on the
 same adapter:
@@ -86,8 +76,6 @@ commits every frame. It adds no command buffer over `event`.
 
 <a id="run"></a>
 ## How to run it (macOS)
-<!-- @section
--->
 
 You need:
 - macOS 14 or later, on Apple Silicon. On an Intel Mac, note it in the paste-back (see Known risks).
@@ -122,8 +110,6 @@ encoder, running, draining. Keep stderr if it fails.
 
 <a id="paste-back"></a>
 ## What to paste back
-<!-- @section
--->
 
 Paste these into the issue:
 
@@ -151,8 +137,6 @@ How to read the numbers:
 
 <a id="decision"></a>
 ## What decides
-<!-- @section
--->
 
 A mode **passes** when, in both runs at the load where `none` shows early reads:
 - `stale_import`, `stale_export`, `garbled` and `sync_timeouts` are all 0;
@@ -179,8 +163,6 @@ If both event modes pass, `event` wins: it costs less.
 
 <a id="risks"></a>
 ## Known risks and uncertainties
-<!-- @section
--->
 
 This code was only type-checked and linted from Linux (`cargo clippy --target
 aarch64-apple-darwin`). It has never been linked or run, so expect a first-run fix or two.

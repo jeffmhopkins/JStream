@@ -1,11 +1,3 @@
-<!-- @doc
-id = "UI-DESIGN"
-title = "UI design language"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # UI design language
 
 One look for the web UI's menus, dialogs and secondary panels, so that each new screen
@@ -18,9 +10,6 @@ Where JStream works differently, or has a better answer, these rules win.
 
 <a id="colour"></a>
 ## Colour roles
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
 The palette is the prototype's: near-black surfaces and one blue accent. Each colour has
 one job, and a screen uses only these tokens from `style.css`.
@@ -64,9 +53,6 @@ through is solid, so the difference isn't colour alone.
 
 <a id="buttons"></a>
 ## Buttons
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
 - **Primary** (`button.primary`): solid accent, white text. At most one per view, and
   the rightmost button of a dialog's footer.
@@ -93,9 +79,6 @@ covers = ["crates/jstream-ui/style.css"]
 
 <a id="menus"></a>
 ## Menus
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/menu.rs"]
--->
 
 The header's menus and the right-click menus are one family:
 
@@ -132,9 +115,6 @@ The header's menus and the right-click menus are one family:
 
 <a id="type"></a>
 ## Type
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
 - IBM Plex Sans throughout ([ADR-0077](adr/0077-bundle-ibm-plex-fonts.md)): 15 px
   semibold for dialog and page titles, 13 px for body text and controls, 12 px for
@@ -148,9 +128,6 @@ covers = ["crates/jstream-ui/style.css"]
 
 <a id="controls"></a>
 ## Controls and lists
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
 - Selects, checkboxes and radios are drawn by `style.css`, never by the platform:
   a select with its own chevron, a 14 px checkbox with a 4 px radius that fills with
@@ -164,9 +141,6 @@ covers = ["crates/jstream-ui/style.css"]
 
 <a id="tabs"></a>
 ## Tabs
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
 Two levels, and never two rows of underlined tabs one under the other:
 
@@ -185,9 +159,6 @@ Two levels, and never two rows of underlined tabs one under the other:
 
 <a id="dialogs"></a>
 ## Dialogs
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/dialog.rs"]
--->
 
 - Three widths: small (`--dialog-s`, 440 px) for a question or a short form, medium
   (`--dialog-m`, 600 px) for a one-column form, and large (`--dialog-l`, 860 px) for two
@@ -223,9 +194,6 @@ covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/dialog.rs"]
 
 <a id="forms"></a>
 ## Forms
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/panels/properties.rs"]
--->
 
 The property grid, as OBS's Properties lay a source's settings out:
 
@@ -274,9 +242,6 @@ The property grid, as OBS's Properties lay a source's settings out:
 
 <a id="copy"></a>
 ## Copy
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/dialog.rs"]
--->
 
 - A setting has at most one helper line: 12 px `--dim`, under its control, saying what
   the person needs to decide. The rest goes behind an (i) beside the label or control

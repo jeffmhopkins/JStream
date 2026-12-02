@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-platform-linux"
-title = "jstream-platform-linux"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-platform-linux
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-platform-linux/src/**", "crates/jstream-platform-linux/Cargo.toml"]
-depends_on = ["docs/adr/0072-linux-media-file-decoding.md", "docs/ARCHITECTURE.md#crate-map/jstream-platform-linux", "docs/ARCHITECTURE.md#threading", "docs/adr/0060-linux-platform-support.md", "docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0062-aac-lc-encoder-patent-check.md", "docs/adr/0014-media-clock.md", "docs/RULES.md#unsafe", "crates/jstream-platform/README.md#purpose", "crates/jstream-aac/README.md#purpose", "docs/adr/0071-linux-secret-store.md", "docs/adr/0141-desktop-app-on-linux.md", "docs/adr/0156-linux-virtual-camera-through-v4l2loopback.md", "docs/adr/0159-opus-decodes-in-pure-rust-on-linux.md"]
--->
 
 The Linux implementations of the [`jstream-platform`](../jstream-platform/README.md#purpose)
 traits, as [ADR-0060](../../docs/adr/0060-linux-platform-support.md) lays them out. Layer 2,

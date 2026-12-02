@@ -1,11 +1,3 @@
-<!-- @doc
-id = "INTEGRATION-streamdeck"
-title = "Stream Deck plugin"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # Stream Deck plugin
 
 A plugin for Elgato's Stream Deck app that controls JStream over the network. Its keys run
@@ -18,9 +10,6 @@ JStream's public protocol ([jstream-protocol](../../crates/jstream-protocol/READ
 
 <a id="install"></a>
 ## Install and pair
-<!-- @section
-covers = ["integrations/streamdeck/io.github.jeffmhopkins.jstream.sdPlugin/manifest.json", "integrations/streamdeck/io.github.jeffmhopkins.jstream.sdPlugin/ui/**"]
--->
 
 The plugin needs the Stream Deck app 7.1 or newer, on Windows 10 or later or macOS 12 or later.
 Stream Deck and JStream can run on different computers on the same network.
@@ -71,9 +60,6 @@ the address always works, for example where the network drops multicast.
 
 <a id="keys"></a>
 ## Keys
-<!-- @section
-covers = ["integrations/streamdeck/src/actions/**", "integrations/streamdeck/src/lists.ts", "integrations/streamdeck/src/render.ts"]
--->
 
 Each key is picked from live lists in its settings. A two-state key can **Toggle**, or
 only turn its target on or off. A key whose target is gone shows a grey **?** badge, and
@@ -98,10 +84,6 @@ Stream Deck's name. Every other key sends an action, which adds nothing to undo.
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["integrations/streamdeck/src/*.ts", "integrations/streamdeck/src/jstream/**"]
-depends_on = ["docs/adr/0104-network-listener-over-tls.md", "docs/adr/0044-pairing-remote-browsers.md"]
--->
 
 - **One connection.** The plugin keeps one WebSocket connection to JStream for every key
   (`hub.ts`, `jstream/client.ts`). It says `hello` as `Stream Deck (<computer name>)` at
@@ -144,9 +126,6 @@ depends_on = ["docs/adr/0104-network-listener-over-tls.md", "docs/adr/0044-pairi
 
 <a id="build"></a>
 ## Build and test
-<!-- @section
-covers = ["integrations/streamdeck/package.json", "integrations/streamdeck/test/**", "integrations/streamdeck/scripts/**"]
--->
 
 The plugin is TypeScript on the Stream Deck SDK (`@elgato/streamdeck` 3), bundled by
 rollup. It needs Node.js 24 to match the runtime the Stream Deck app gives it; Node.js 22

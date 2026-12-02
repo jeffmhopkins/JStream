@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-midi"
-title = "jstream-midi"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-midi
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-midi/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-midi"]
--->
 
 Layer-0 MIDI model for controller input
 ([ADR-0122](../../docs/adr/0122-controller-input-midi-and-one-binding-system.md)).

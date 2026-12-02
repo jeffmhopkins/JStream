@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-cast"
-title = "jstream-cast"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-cast
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-cast/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-cast", "docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md", "docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md"]
--->
 
 Layer-0 crate for the cast output, which plays the live program on a Google Cast device
 (a Chromecast, or a TV with Cast built in) on the local network

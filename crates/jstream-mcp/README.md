@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-mcp"
-title = "jstream-mcp"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-mcp
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-mcp/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-mcp"]
--->
 
 The MCP server: it gives AI agents full control of JStream through the Model Context
 Protocol ([ADR-0006](../../docs/adr/0006-mcp-full-access.md)), except YouTube's account
@@ -64,10 +52,6 @@ each request body to `Server::handle` ([Design](#design)).
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["crates/jstream-mcp/src/**", "crates/jstream-mcp/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#mcp", "docs/adr/0006-mcp-full-access.md", "docs/adr/0013-command-model.md", "docs/adr/0036-mcp-events-polling-tool.md"]
--->
 
 ### Tools
 
@@ -623,8 +607,6 @@ official Rust SDK (`rmcp`):
 
 <a id="open-questions"></a>
 ## Open questions
-<!-- @section
--->
 
 1. **Progressive discovery.** Partly done: the command unions nested in an op are
    stubs, and `describe_api` takes a definition or op `name` ([Design](#design)). Each

@@ -1,11 +1,3 @@
-<!-- @doc
-id = "DESIGN-UI-SPEC-PANELS"
-title = "UI prototype spec: panels"
-kind = "reference"
-status = "active"
-review_every = "90d"
--->
-
 # UI prototype spec: panels
 
 What [`Panel.dc.html`](Panel.dc.html), the panel contents of the [UI prototype](README.md) (direction D), does, written as requirements. One component draws every panel; its `kind` prop picks which (L724, L1810). The workspace around the panels (title bars, docking, context menus, dialogs, the transition engine and the shared state the panels read through props) is in [the workspace spec](spec-workspace.md). [UI features](../../docs/UI-FEATURES.md) tracks which of these the real UI has.
@@ -14,8 +6,6 @@ Line references (`L123`) point into `Panel.dc.html` as committed. *Simulated* ma
 
 <a id="global-look-and-shared-building-blocks"></a>
 ## 0. Global look and shared building blocks
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -38,8 +28,6 @@ Line references (`L123`) point into `Panel.dc.html` as committed. *Simulated* ma
 
 <a id="scenes-panel"></a>
 ## 1. Scenes panel (`kind: scenes`)
-<!-- @section
--->
 It shares the tree implementation with Scene objects (L38-177, L1381-1547).
 
 | # | Feature | Requirement | Lines |
@@ -68,8 +56,6 @@ It shares the tree implementation with Scene objects (L38-177, L1381-1547).
 
 <a id="scene-objects-panel"></a>
 ## 2. Scene objects panel (`kind: objects`)
-<!-- @section
--->
 Same tree machinery as Scenes, with these differences.
 
 | # | Feature | Requirement | Lines |
@@ -85,8 +71,6 @@ Same tree machinery as Scenes, with these differences.
 
 <a id="inspector"></a>
 ## 3. Inspector (`kind: inspector`)
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -109,8 +93,6 @@ Same tree machinery as Scenes, with these differences.
 
 <a id="transform-arrange-panel"></a>
 ## 4. Transform / Arrange panel (`kind: transform`)
-<!-- @section
--->
 The content is supplied by the host prop `tx`. Fallback summary: "Shown in the workspace with live selection."
 
 | # | Feature | Requirement | Lines |
@@ -123,8 +105,6 @@ The content is supplied by the host prop `tx`. Fallback summary: "Shown in the w
 
 <a id="filters-panel"></a>
 ## 5. Filters panel (`kind: filters`)
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -145,8 +125,6 @@ The content is supplied by the host prop `tx`. Fallback summary: "Shown in the w
 
 <a id="stream-stats-panel-simulated"></a>
 ## 6. Stream stats panel (`kind: ytstats`) — **simulated**
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -160,8 +138,6 @@ The content is supplied by the host prop `tx`. Fallback summary: "Shown in the w
 
 <a id="chat-panel-simulated-static"></a>
 ## 7. Chat panel (`kind: chat`) — **simulated / static**
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -175,8 +151,6 @@ The content is supplied by the host prop `tx`. Fallback summary: "Shown in the w
 
 <a id="mixer-panel"></a>
 ## 8. Mixer panel (`kind: mixer`)
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -190,8 +164,6 @@ The content is supplied by the host prop `tx`. Fallback summary: "Shown in the w
 
 <a id="outputs-panel"></a>
 ## 9. Outputs panel (`kind: outputs`)
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -201,8 +173,6 @@ The content is supplied by the host prop `tx`. Fallback summary: "Shown in the w
 
 <a id="transitions-panel"></a>
 ## 10. Transitions panel (`kind: transitions`)
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -218,8 +188,6 @@ The content is supplied by the host prop `tx`. Fallback summary: "Shown in the w
 
 <a id="agent-panel-static"></a>
 ## 11. Agent panel (`kind: agent`) — **static**
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|

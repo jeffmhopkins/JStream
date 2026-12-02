@@ -1,11 +1,3 @@
-<!-- @doc
-id = "CRATE-jstream-ui-e2e"
-title = "jstream-ui end-to-end tests"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-ui end-to-end tests
 
 The web UI tested in a real browser: [Playwright](https://playwright.dev/) drives a trunk
@@ -17,9 +9,6 @@ input on the canvas.
 
 <a id="harness"></a>
 ## Harness
-<!-- @section
-covers = ["crates/jstream-ui/tests/e2e/mock-daemon/**", "crates/jstream-ui/tests/e2e/*.js", "crates/jstream-ui/tests/e2e/package.json"]
--->
 
 - **The mock daemon** (`mock-daemon/`, the test-only crate `jstream-ui-e2e`) puts
   `jstream-control`'s `MockEngine` behind `jstream-server` on `127.0.0.1` with an
@@ -86,9 +75,6 @@ covers = ["crates/jstream-ui/tests/e2e/mock-daemon/**", "crates/jstream-ui/tests
 
 <a id="tests"></a>
 ## What the tests cover
-<!-- @section
-covers = ["crates/jstream-ui/tests/e2e/specs/**"]
--->
 
 - **Agents** (`agents.spec.js`, the mock daemon with `--agent-token`): an agent's hello,
   sent over its own WebSocket with the agent token, waits while the page shows "Agent
@@ -793,9 +779,6 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
 
 <a id="running"></a>
 ## Running them
-<!-- @section
-covers = ["crates/jstream-ui/tests/e2e/playwright.config.js", "crates/jstream-ui/tests/e2e/package.json"]
--->
 
 ```sh
 cd crates/jstream-ui && trunk build     # the page under test, into dist/

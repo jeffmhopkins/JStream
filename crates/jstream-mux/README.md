@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-mux"
-title = "jstream-mux"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-mux
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-mux/src/**", "crates/jstream-mux/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-mux", "docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0058-youtube-sign-in-with-a-jstream-client.md", "crates/jstream-media/README.md#purpose"]
--->
 
 Layer-2 pure-Rust container muxers ([ADR-0140](../../docs/adr/0140-source-types-and-decoding-scope-v3.md):
 muxers are written in Rust, no FFmpeg). It writes H.264 and AAC into **FLV**, the

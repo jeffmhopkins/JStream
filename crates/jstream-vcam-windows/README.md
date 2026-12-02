@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-vcam-windows"
-title = "jstream-vcam-windows"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-vcam-windows
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-vcam-windows/src/**", "crates/jstream-vcam-windows/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-vcam-windows", "docs/ARCHITECTURE.md#packaging", "docs/adr/0066-portable-windows-distribution-v2.md", "docs/RULES.md#unsafe", "crates/jstream-vcam-proto/README.md#purpose"]
--->
 
 The virtual camera's media source: a COM DLL (`jstream_vcam_windows.dll`) that the
 Windows camera Frame Server loads, which serves the frames the engine publishes through
@@ -93,10 +81,6 @@ and the example on Windows.
 
 <a id="hardware-check"></a>
 ## Hardware check
-<!-- @section
-covers = ["crates/jstream-vcam-windows/examples/**"]
-depends_on = ["docs/ARCHITECTURE.md#packaging"]
--->
 
 `examples/vcam_smoke` stands in for the engine side: it publishes the ring, the fence and
 the control block as the contract describes, in this session's namespace with the

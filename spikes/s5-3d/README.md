@@ -1,11 +1,3 @@
-<!-- @doc
-id = "SPIKE-S5"
-title = "Spike S5: 3D transforms"
-kind = "guide"
-status = "draft"
-review_every = "180d"
--->
-
 # Spike S5: 3D transforms
 
 Throwaway code for item 3D1 (full 3D transforms, [ROADMAP M3](../../ROADMAP.md#m3)). It
@@ -22,8 +14,6 @@ Results don't go in this file. The run behind ADR-0050 is recorded in that ADR.
 
 <a id="questions"></a>
 ## What it measures
-<!-- @section
--->
 
 Every scenario is drawn twice: by the GPU path under test, and by a CPU reference that
 averages an N×N grid of point samples per pixel (N = 8 or 16), each mapped back into the
@@ -46,8 +36,6 @@ channel, in sRGB 8-bit steps.
 
 <a id="running"></a>
 ## Running it
-<!-- @section
--->
 
 ```text
 cd spikes/s5-3d

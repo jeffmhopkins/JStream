@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-browser"
-title = "jstream-browser"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-browser
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-browser/src/**", "crates/jstream-browser/examples/**", "crates/jstream-browser/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-browser", "docs/ARCHITECTURE.md#browser-source"]
--->
 
 The engine side of browser sources ([ADR-0021](../../docs/adr/0021-browser-source.md)):
 web pages rendered off screen by CEF in a sandboxed helper process, each page's frames
@@ -102,9 +90,6 @@ job runs its two page-load tests (`a_page_`) against the app it bundles.
 
 <a id="open-items"></a>
 ## Open items
-<!-- @section
-depends_on = ["docs/adr/0021-browser-source.md", "docs/adr/0046-browser-crate-and-helper.md", "docs/adr/0048-sandboxed-browser-helper.md", "docs/adr/0095-browser-helper-on-linux.md", "docs/adr/0157-browser-sources-on-macos.md"]
--->
 
 What ADR-0021 asks for that this crate doesn't do yet.
 

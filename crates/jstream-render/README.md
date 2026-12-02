@@ -1,11 +1,3 @@
-<!-- @doc
-id = "CRATE-jstream-render"
-title = "jstream-render"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-render
 
 The one-scene GPU compositor. It owns a wgpu device, or uses the platform's, and draws
@@ -13,10 +5,6 @@ a single canvas.
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-render/src/**", "crates/jstream-render/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-render", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0073-sources-drawn-at-their-shown-size.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md", "crates/jstream-platform/README.md#gpu-frames"]
--->
 
 One scene, composited on the GPU with wgpu
 ([ADR-0004](../../docs/adr/0004-wgpu-with-native-interop.md)). This is the M1a
@@ -561,10 +549,6 @@ steps stay in
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["crates/jstream-render/src/**"]
-depends_on = ["docs/RULES.md#R-RT-002", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
--->
 
 `render` does not wait on the control plane and does no file or network I/O
 ([R-RT-002](../../docs/RULES.md#R-RT-002)). This crate has no render thread: calling
@@ -1741,10 +1725,6 @@ Logging goes through `tracing` (adapter name at open). No `println!`.
 
 <a id="filters"></a>
 ## Filters
-<!-- @section
-covers = ["crates/jstream-render/src/filter/**"]
-depends_on = ["docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0026-source-filter-chains.md"]
--->
 
 The built-in video filter kinds ([ADR-0025](../../docs/adr/0025-typed-settings-kind-descriptors.md)
 descriptors for [ADR-0026](../../docs/adr/0026-source-filter-chains.md)'s video chain),
@@ -2484,10 +2464,6 @@ imported frame as both and counts one stage.
 
 <a id="testing"></a>
 ## Testing
-<!-- @section
-covers = ["crates/jstream-render/src/tests.rs"]
-depends_on = ["docs/RULES.md#R-TEST-003", "docs/RULES.md#R-TEST-004", "docs/RULES.md#testing"]
--->
 
 CI has no GPU ([R-TEST-004](../../docs/RULES.md#R-TEST-004)). The
 [testing table](../../docs/RULES.md#testing) already names the two software adapters:
@@ -2823,8 +2799,6 @@ a hardware GPU.
 
 <a id="open-questions"></a>
 ## Open questions
-<!-- @section
--->
 
 - **3D.** The compositor draws ADR-0050 decisions 1, 2, 4, 5 and 6. Open: whether
   rotated 2D items should get edge coverage too, which changes their goldens.

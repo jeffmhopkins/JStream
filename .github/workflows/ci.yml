@@ -265,8 +265,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Also on PRs into wave/cleanup: that wave moves doc detail into rustdoc, which only this job builds.
   doc:
-    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.base_ref == 'main')
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.base_ref == 'main' || github.base_ref == 'wave/cleanup'))
     runs-on: ubuntu-latest
     env:
       RUSTDOCFLAGS: -D warnings
@@ -368,7 +369,7 @@ jobs:
             exit 1
           fi
 
-  # The documentation graph (docs/DOCS.md); R-DOC-* rules the tool implements so far.
+  # Rule metadata, facts, generated blocks, links, budgets and history markers (docs/process/docs.md).
   docs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest

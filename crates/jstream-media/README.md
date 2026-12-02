@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-media"
-title = "jstream-media"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-media
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-media/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-media", "docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0014-media-clock.md"]
--->
 
 Layer-0 media value types: plain data and the invariants that keep it consistent. No I/O,
 no GPU handles, no platform code, no `unsafe`, and no dependencies on other JStream

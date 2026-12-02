@@ -1,11 +1,3 @@
-<!-- @doc
-id = "ARCH"
-title = "Architecture"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # Architecture
 
 This document is the map. The reasons behind each choice are in the ADRs under
@@ -14,10 +6,6 @@ This document is the map. The reasons behind each choice are in the ADRs under
 
 <a id="shape"></a>
 ## Shape of the system
-<!-- @section
-covers = ["apps/*/Cargo.toml#jstream-meta", "apps/*/src/main.rs"]
-depends_on = ["docs/adr/0001-library-first-engine.md", "docs/adr/0045-leptos-web-ui.md"]
--->
 
 ```
    clients — depend only on jstream-control + jstream-protocol (R-ARCH-003)
@@ -58,9 +46,6 @@ depends_on = ["docs/adr/0001-library-first-engine.md", "docs/adr/0045-leptos-web
 
 <a id="principles"></a>
 ## Core principles
-<!-- @section
-depends_on = ["docs/adr/0001-library-first-engine.md", "docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0013-command-model.md"]
--->
 
 1. **One API.** Every capability is part of `jstream-protocol` ([R-ARCH-001](RULES.md#R-ARCH-001)).
 2. **Library first, thin hosts.** Interfaces (server, MCP, CLI, UI) never link the engine.
@@ -78,9 +63,6 @@ depends_on = ["docs/adr/0001-library-first-engine.md", "docs/adr/0140-source-typ
 
 <a id="repo-layout"></a>
 ## Repository layout
-<!-- @section
-covers = ["xtask/src/main.rs"]
--->
 
 ```
 JStream/
@@ -100,11 +82,10 @@ JStream/
 ├── scripts/                # hardware-pass and release-pass scripts, Linux and macOS install scripts
 ├── xtask/                  # docs, lint-deps, governance, dist (the portable zip), dist-linux (the Linux .deb and AppImage), browser-linux (the Linux browser helper's folder), e2e-stream, perf (the perf suite and its scenes), perf3d (the 3D benchmark), gen-schema, golden
 ├── docs/
-│   ├── ARCHITECTURE.md  RULES.md  DOCS.md  GETTING-STARTED.md  UI-FEATURES.md  UI-DESIGN.md
-│   ├── external.toml       # external resources we rely on (URL + what we rely on)
+│   ├── ARCHITECTURE.md  RULES.md  GETTING-STARTED.md  UI-FEATURES.md  UI-DESIGN.md
 │   ├── facts.toml          # pinned facts, one source each
-│   ├── progress.toml       # roadmap items and their PRs; feeds the generated progress table
-│   ├── verified.toml       # verification ledger; written only by `cargo xtask docs verify`
+│   ├── progress.toml       # roadmap items, their PRs and what each still needs
+│   ├── process/            # how the docs work
 │   ├── adr/                # NNNN-title.md (+ TEMPLATE.md, generated README.md index)
 │   ├── runbooks/           # release, hardware-pass, waves and per-platform testing steps
 │   └── security/           # threat model
@@ -114,14 +95,10 @@ JStream/
 
 <a id="crate-map"></a>
 ## Crate map
-<!-- @section
-covers = ["crates/*/Cargo.toml#jstream-meta", "apps/*/Cargo.toml#jstream-meta"]
-depends_on = ["docs/RULES.md#R-ARCH-002", "docs/RULES.md#R-ARCH-003"]
--->
 
 A crate may depend only on crates in **strictly lower** layers ([R-ARCH-002](RULES.md#R-ARCH-002)).
 The table is maintained by hand; `cargo xtask docs generate` does not write it yet
-([DOCS › Generated content](DOCS.md#generated)), and `cargo xtask lint-deps` checks the
+([generated content](process/docs.md#generated)), and `cargo xtask lint-deps` checks the
 layers themselves from `[package.metadata.jstream]`. `xtask` is repository tooling and sits outside the layers.
 
 The client stack follows from the rule: `jstream-control` builds on `jstream-protocol`, so
@@ -173,10 +150,6 @@ isolation or a dependency boundary requires it, and record the split in an ADR
 
 <a id="data-model"></a>
 ## Data model
-<!-- @section
-covers = ["crates/jstream-graph/src/model/**"]
-depends_on = ["docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0023-placements-references-and-clones.md", "docs/adr/0024-scene-structure.md", "docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0026-source-filter-chains.md", "docs/adr/0080-program-master-and-output-chains-v2.md", "docs/adr/0028-audio-model-v2.md", "docs/adr/0030-studio-state-and-scene-switching.md", "docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md", "docs/adr/0040-scene-structure-overrides-shared-groups-and-hotkey-targets.md", "docs/adr/0064-nested-scene-folders.md"]
--->
 
 ```
 Collection (JSON on disk, schema_version, rev: u64, canvas: { width, height }, base_fps: 30 | 60, blending: srgb | linear)
@@ -535,9 +508,6 @@ Collection (JSON on disk, schema_version, rev: u64, canvas: { width, height }, b
 
 <a id="threading"></a>
 ## Threads, clock and sync
-<!-- @section
-depends_on = ["docs/adr/0014-media-clock.md", "docs/adr/0080-program-master-and-output-chains-v2.md", "docs/adr/0028-audio-model-v2.md", "docs/adr/0032-live-edits-and-undo.md", "docs/adr/0035-clap-plugins-out-of-process.md"]
--->
 
 **Clock** ([ADR-0014](adr/0014-media-clock.md)): one monotonic **media clock** derived from
 the OS high-resolution counter (QPC on Windows). Every device timestamp (WGC, MF,
@@ -694,10 +664,6 @@ fence doesn't allocate, lock or wait, so [R-RT-001](RULES.md#R-RT-001) and
 
 <a id="protocol"></a>
 ## Control protocol
-<!-- @section
-covers = ["crates/jstream-protocol/src/**", "crates/jstream-protocol/schema/**", "crates/jstream-control/src/**", "crates/jstream-server/src/**"]
-depends_on = ["docs/adr/0013-command-model.md", "docs/adr/0006-mcp-full-access.md", "crates/jstream-protocol/README.md#design", "crates/jstream-protocol/README.md#compatibility", "crates/jstream-protocol/README.md#errors"]
--->
 
 The wire format, versioning, error codes and compatibility policy are designed in
 [jstream-protocol › Design](../crates/jstream-protocol/README.md#design). In short:
@@ -1290,10 +1256,6 @@ The wire format, versioning, error codes and compatibility policy are designed i
 
 <a id="mcp"></a>
 ## MCP
-<!-- @section
-covers = ["crates/jstream-mcp/**"]
-depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "docs/adr/0036-mcp-events-polling-tool.md"]
--->
 
 - **Tools are grouped by noun**, not one per command: one tool per protocol noun
   (`activity`, `audio`, `binding`, `bus`, `canvas`, `capture`, `cast`, `channel`, `clock`, `collection`, `data`, `delete`, `device`, `encoder`, `filter`, `folder`, `font`, `history`, `hotkey`, `item`, `jtunnel`, `kind`, `label`, `live`, `midi`, `output`, `overlay`, `pack`, `pairing`, `preview`, `profile`, `ptz`, `quality`, `scene`, `send`, `show`, `source`, `state`, `studio`, `timeline`, `transition`, `ui_settings`, `values`, `video` and `video_mix` so far), plus `batch` and later `script`. Each takes an `op` argument whose
@@ -1430,10 +1392,6 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 
 <a id="gpu-pipeline"></a>
 ## GPU pipeline
-<!-- @section
-covers = ["crates/jstream-render/**", "crates/jstream-platform-windows/src/gpu/**", "crates/jstream-platform-macos/src/gpu/**"]
-depends_on = ["docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md"]
--->
 
 The Windows path is validated by **spike S1 in M0** before M1 builds on it:
 
@@ -1897,9 +1855,6 @@ before. Built: the audio chains in protocol 0.29, the video chains in 0.60.
 
 <a id="browser-source"></a>
 ## Browser source
-<!-- @section
-depends_on = ["docs/adr/0021-browser-source.md", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0095-browser-helper-on-linux.md", "docs/adr/0102-page-api-for-browser-sources.md", "docs/adr/0157-browser-sources-on-macos.md"]
--->
 
 A browser source is a CEF off-screen browser
 ([ADR-0021](adr/0021-browser-source.md)), built in `jstream-browser`
@@ -1994,10 +1949,6 @@ the sandboxed helper, whose frames take a second copy.
 
 <a id="persistence"></a>
 ## Persistence, config and secrets
-<!-- @section
-covers = ["crates/jstream-graph/src/persist/**"]
-depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/0025-typed-settings-kind-descriptors.md"]
--->
 
 - **Collections:** JSON with a `schema_version` field and forward migrations in
   `jstream-graph`, which checks a loaded collection as it checks edits. A field added
@@ -2153,10 +2104,6 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
 
 <a id="packaging"></a>
 ## Packaging
-<!-- @section
-covers = ["xtask/src/dist.rs", "xtask/src/dist_linux.rs", "xtask/src/appimage.rs", "xtask/src/browser_linux.rs", ".cargo/config.toml"]
-depends_on = ["docs/adr/0066-portable-windows-distribution-v2.md", "docs/adr/0095-browser-helper-on-linux.md", "docs/adr/0141-desktop-app-on-linux.md", "docs/adr/0157-browser-sources-on-macos.md"]
--->
 
 Windows ships as a **portable zip**: unzip and run `jstream.exe`, with no installer and no
 admin ([ADR-0066](adr/0066-portable-windows-distribution-v2.md)). The folder also holds

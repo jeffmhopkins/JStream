@@ -2,13 +2,14 @@
 id = "ADR-0016"
 title = "Documentation as a hash-checked graph (v2: metadata in comments)"
 kind = "adr"
-status = "accepted"
+status = "superseded"
+superseded_by = "docs/adr/0321-short-current-state-docs-and-the-beta-process.md"
 -->
 
 # ADR-0016: Documentation as a hash-checked graph (v2: metadata in comments)
 
 <!-- @generated begin adr-status -->
-> **Status:** accepted
+> **Superseded** by [ADR-0321: Short current-state docs, a decisions page, and the beta process](0321-short-current-state-docs-and-the-beta-process.md). This decision no longer applies.
 <!-- @generated end adr-status -->
 
 Supersedes [ADR-0011](0011-docs-as-checked-graph.md).

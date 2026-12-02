@@ -1,19 +1,15 @@
-# Roadmap progress: the source of the generated `progress` block in PROGRESS.md
-# (docs/DOCS.md#generated). Edit this file, then run `cargo xtask docs generate`;
-# `docs check` fails while PROGRESS.md differs from it.
+# Roadmap progress: every roadmap item, the release it ships in and what it still needs.
 #
 # A PR that delivers or advances an item updates its entry here: its number in `prs`,
-# and `status` once it is true on main. The weekly sweep runs `cargo xtask docs progress`
-# and lists entries that the merged history contradicts.
+# and `status` once it is true on main. `docs check` only checks that the file parses.
 #
 # status: done (merged) | hardware (merged; a run on hardware is still pending, named by
 #         `note`) | review (a PR is open) | planned
 # platform: where a `hardware` item's run is: windows (the default), macos or linux.
-# needs:  the steps an unfinished item still needs before it is `done`, in order, for the
-#         "What's left" table in PROGRESS.md: build (code to write or finish through review),
+# needs:  the steps an unfinished item still needs before it is `done`, in order: build (code to write or finish through review),
 #         wave (merged into a wave that hasn't landed), hardware (a run on its `platform`),
 #         maintainer (a decision or an action only the maintainer can take). Set it on
-#         every `planned` and `review` item (`docs progress` lists the ones without); a
+#         every `planned` and `review` item; a
 #         `hardware` item without it needs its run. Drop it when the item is `done`.
 #         ROADMAP.md#endgame has the order they land in.
 # release: the `[[release]]` an item first ships in. A shipped release (one with a `tag`)
@@ -22,8 +18,7 @@
 # gate:   true when the release waits for the item; set only with `release`.
 #
 # A `[[target]]` is an outcome a release still to come aims for, beside the roadmap items it
-# carries; most come from a Windows run's findings and are tracked by issues. PROGRESS.md
-# shows the next release's targets, its items and its progress, and no shipped release.
+# carries; most come from a Windows run's findings and are tracked by issues.
 # release:   the release it aims for, one without a `tag`.
 # priority:  the maintainer's order, 1 first; leave it out for the rest.
 # status:    as for items; anything but `planned` names its PRs in `prs`.

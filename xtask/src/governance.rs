@@ -1,23 +1,22 @@
-//! `cargo xtask governance --base <rev> [--event <path>]` (docs/DOCS.md#governance).
+//! `cargo xtask governance --base <rev> [--event <path>]` (docs/process/docs.md#governance).
 //!
 //! Lists the governance changes between the merge base of `<rev>` and `HEAD` (that is,
-//! `git diff <rev>...HEAD`). Given a `pull_request` event payload (`--event`, or
-//! `GITHUB_EVENT_PATH` in Actions), it fails unless the PR carries the `governance-approved`
-//! label and a non-empty "Governance change" section (R-GOV-001), or is a Dependabot PR that
-//! only changes pinned `uses:` references (ADR-0056). Without a payload it only lists.
-//!
-//! Docs: docs/DOCS.md#governance, docs/adr/0056-ci-supply-chain-policy-v2.md, docs/adr/0019-review-gate-v2.md
+//! `git diff <rev>...HEAD`): edits to lint, dependency and CI configuration, to the
+//! checkers, to the reviewer's brief, to a rule's metadata, and new lint suppressions.
+//! Given a `pull_request` event payload (`--event`, or `GITHUB_EVENT_PATH` in Actions), it
+//! fails unless the PR carries the `governance-approved` label and a non-empty "Governance
+//! change" section (R-GOV-001), or is a Dependabot PR that only changes pinned `uses:`
+//! references. Without a payload it only lists.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::docs::generate::strip_status;
 use crate::docs::is_tracked;
-use crate::docs::parse::{Doc, parse};
+use crate::docs::parse::{Rule, parse};
 
 /// The label that approves governance changes.
 const LABEL: &str = "governance-approved";
@@ -32,7 +31,6 @@ const PROTECTED_FILES: &[&str] = &[
     "clippy.toml",
     "rustfmt.toml",
     "rust-toolchain.toml",
-    "docs/DOCS.md",
     "REVIEW.md",
     "xtask/src/main.rs",
     "xtask/src/governance.rs",
@@ -41,8 +39,8 @@ const PROTECTED_FILES: &[&str] = &[
 /// Directories whose every edit is a governance change.
 const PROTECTED_DIRS: &[&str] = &[".github/", "xtask/src/docs/"];
 
-/// Metadata keys whose edits are governance changes, in `@doc`, `@section` and `@rule` blocks.
-const KEYS: &[&str] = &["covers", "applies_to", "enforced_by", "status"];
+/// The keys of a rule's `@rule` block whose edits are governance changes.
+const KEYS: &[&str] = &["applies_to", "enforced_by", "status"];
 
 /// One changed file: its contents at the merge base and at `HEAD` (`None`: absent).
 #[derive(Debug)]
@@ -52,22 +50,11 @@ struct FileChange {
     head: Option<String>,
 }
 
-/// What a governance change requires beyond the label and justification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    /// Nothing more.
-    Plain,
-    /// A change to an accepted ADR's metadata container, allowed only under a repo-wide
-    /// format ADR (R-DOC-009): the justification must cite an accepted ADR.
-    Container,
-}
-
 /// One governance change, as printed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Change {
     path: String,
     what: String,
-    kind: Kind,
 }
 
 /// The pull request, from the event payload.
@@ -89,7 +76,6 @@ fn push(out: &mut Vec<Change>, path: &str, what: String) {
     out.push(Change {
         path: path.to_owned(),
         what,
-        kind: Kind::Plain,
     });
 }
 
@@ -110,7 +96,7 @@ fn classify(files: &[FileChange]) -> Vec<Change> {
             lints(f, &mut out);
         }
         if is_tracked(p) {
-            doc_meta(f, &mut out);
+            rule_meta(f, &mut out);
         }
         if p.ends_with(".rs")
             && let Some(head) = &f.head
@@ -177,110 +163,16 @@ fn key_edits(base: Option<&toml::Table>, head: Option<&toml::Table>) -> Vec<Stri
         .collect()
 }
 
-/// Whether `doc` is an accepted ADR.
-fn accepted_adr(doc: &Doc) -> bool {
-    doc.is_adr() && doc.meta_str("status") == Some("accepted")
-}
-
-/// Governance-relevant metadata changes in a tracked doc: `KEYS` edits in any block,
-/// deleted docs, sections and rules, and any edit to an accepted ADR.
-fn doc_meta(f: &FileChange, out: &mut Vec<Change>) {
+/// Governance-relevant changes to the rules in a doc: a deleted rule, an edit to one of
+/// `KEYS`, and a retired rule made active again (a retired ID is never reused).
+fn rule_meta(f: &FileChange, out: &mut Vec<Change>) {
     let Some(base_text) = &f.base else {
-        return; // a new doc edits no existing metadata
+        return; // a new doc edits no existing rule
     };
     let p = f.path.as_str();
     let base = parse(p, base_text, &mut Vec::new());
-    let Some(head_text) = &f.head else {
-        push(out, p, "deletes a tracked doc (retire it instead)".into());
-        if accepted_adr(&base) {
-            push(out, p, "deletes an accepted ADR".into());
-        }
-        return;
-    };
-    let head = parse(p, head_text, &mut Vec::new());
-    // A block that no longer parses (`docs check` fails on it) is left to `docs check`, and,
-    // for accepted ADRs, to the container check below.
-    if base.meta.is_some() && head.meta.is_some() {
-        for e in key_edits(base.meta.as_ref(), head.meta.as_ref()) {
-            push(out, p, format!("`@doc` {e}"));
-        }
-    }
-    for s in &base.sections {
-        match head.sections.iter().find(|h| h.anchor == s.anchor) {
-            None => push(
-                out,
-                p,
-                format!("section `#{}` deleted or retired", s.anchor),
-            ),
-            Some(h) => {
-                for e in key_edits(s.meta.as_ref(), h.meta.as_ref()) {
-                    push(out, p, format!("section `#{}` {e}", s.anchor));
-                }
-            }
-        }
-    }
-    for r in &base.rules {
-        match head.rules.iter().find(|h| h.id == r.id) {
-            None => push(out, p, format!("rule `{}` deleted", r.id)),
-            Some(h) => {
-                for e in key_edits(r.meta.as_ref(), h.meta.as_ref()) {
-                    push(out, p, format!("rule `{}` {e}", r.id));
-                }
-            }
-        }
-    }
-    identity(p, &base, &head, out);
-    if accepted_adr(&base) && base_text != head_text {
-        adr_edits(p, base_text, head_text, out);
-    }
-}
-
-/// The ids a doc's `retired_sections` tombstones name.
-fn tombstones(doc: &Doc) -> BTreeSet<&str> {
-    doc.meta
-        .as_ref()
-        .and_then(|m| m.get("retired_sections"))
-        .and_then(toml::Value::as_table)
-        .map(|t| t.keys().map(String::as_str).collect())
-        .unwrap_or_default()
-}
-
-/// R-DOC-010 beyond section and rule deletions (#1297): a removed plain `<a id>` anchor,
-/// a removed tombstone, a new anchor that reuses a tombstoned id, and a retired rule made
-/// active again.
-fn identity(p: &str, base: &Doc, head: &Doc, out: &mut Vec<Change>) {
-    // Sections and rules carry their own messages above.
-    let named: BTreeSet<&str> = base
-        .sections
-        .iter()
-        .map(|s| s.anchor.as_str())
-        .chain(base.rules.iter().map(|r| r.id.as_str()))
-        .collect();
-    let mut gone = BTreeSet::new();
-    for (a, _) in &base.anchors {
-        if !named.contains(a.as_str()) && !head.has_anchor(a) && gone.insert(a.as_str()) {
-            push(out, p, format!("anchor `#{a}` removed"));
-        }
-    }
-    let (was, now) = (tombstones(base), tombstones(head));
-    for t in was.difference(&now) {
-        push(
-            out,
-            p,
-            format!("tombstone `{t}` removed from `retired_sections`"),
-        );
-    }
-    let mut reused = BTreeSet::new();
-    for (a, _) in &head.anchors {
-        if was.contains(a.as_str()) && !base.has_anchor(a) && reused.insert(a.as_str()) {
-            push(
-                out,
-                p,
-                format!("anchor `#{a}` reuses a retired section's id"),
-            );
-        }
-    }
-    let status = |r: &crate::docs::parse::Rule| {
+    let head = parse(p, f.head.as_deref().unwrap_or_default(), &mut Vec::new());
+    let status = |r: &Rule| {
         r.meta
             .as_ref()
             .and_then(|m| m.get("status"))
@@ -288,104 +180,16 @@ fn identity(p: &str, base: &Doc, head: &Doc, out: &mut Vec<Change>) {
             .map(str::to_owned)
     };
     for r in &base.rules {
-        if status(r).as_deref() == Some("retired")
-            && let Some(h) = head.rules.iter().find(|h| h.id == r.id)
-            && status(h).as_deref() != Some("retired")
-        {
+        let Some(h) = head.rules.iter().find(|h| h.id == r.id) else {
+            push(out, p, format!("rule `{}` deleted", r.id));
+            continue;
+        };
+        for e in key_edits(r.meta.as_ref(), h.meta.as_ref()) {
+            push(out, p, format!("rule `{}` {e}", r.id));
+        }
+        if status(r).as_deref() == Some("retired") && status(h).as_deref() != Some("retired") {
             push(out, p, format!("rule `{}` reuses a retired id", r.id));
         }
-    }
-}
-
-/// Splits a doc into its metadata container (an HTML comment, or `+++`/`---` front matter,
-/// at the very start) and the content after it.
-fn split_container(text: &str) -> (&str, &str) {
-    let mut lines = text.split_inclusive('\n');
-    let Some(first) = lines.next() else {
-        return ("", text);
-    };
-    let close: Box<dyn Fn(&str) -> bool> = if first.starts_with("<!--") {
-        if first.trim_end().ends_with("-->") && first.trim() != "<!--" {
-            return text.split_at(first.len());
-        }
-        Box::new(|l: &str| l.trim_end().ends_with("-->"))
-    } else if matches!(first.trim_end(), "+++" | "---") {
-        let delim = first.trim_end().to_owned();
-        Box::new(move |l: &str| l.trim_end() == delim)
-    } else {
-        return ("", text);
-    };
-    let mut end = first.len();
-    for l in lines {
-        end += l.len();
-        if close(l) {
-            return text.split_at(end);
-        }
-    }
-    (text, "")
-}
-
-/// The TOML inside a container (between its first and last line), if it parses.
-fn container_toml(container: &str) -> Option<toml::Table> {
-    let lines: Vec<&str> = container.lines().collect();
-    let inner = lines.get(1..lines.len().checked_sub(1)?)?;
-    inner.join("\n").parse().ok()
-}
-
-/// The first and last line of a container: its delimiters.
-fn delimiters(container: &str) -> (Option<&str>, Option<&str>) {
-    (container.lines().next(), container.lines().last())
-}
-
-/// Classifies an edit to an accepted ADR (R-DOC-009). `status` edits are reported by
-/// `key_edits`; everything else is reported here.
-///
-/// A change confined to the generated `adr-status` banner is not reported: the `docs` check
-/// pins the banner to the generator's output, a function of metadata whose own edits are
-/// reported (ADR-0038). Only banners of the generator's shape are set aside, so text hidden
-/// in a block of any other shape still counts as content.
-fn adr_edits(p: &str, base: &str, head: &str, out: &mut Vec<Change>) {
-    let (bc, bb) = split_container(base);
-    let (hc, hb) = split_container(head);
-    let (bb, hb) = (strip_status(bb), strip_status(hb));
-    let before = out.len();
-    if bb != hb {
-        push(
-            out,
-            p,
-            "edits an accepted ADR's content (R-DOC-009 allows only `status` and `superseded_by`)"
-                .into(),
-        );
-    }
-    let mut status_only = false;
-    if bc != hc {
-        let (bt, ht) = (container_toml(bc), container_toml(hc));
-        if bt.is_none() || ht.is_none() || delimiters(bc) != delimiters(hc) {
-            out.push(Change {
-                path: p.to_owned(),
-                what: "changes an accepted ADR's metadata container (R-DOC-009 exception: \
-                       the justification must cite the accepted repo-wide format ADR)"
-                    .into(),
-                kind: Kind::Container,
-            });
-        }
-        if let (Some(b), Some(h)) = (&bt, &ht) {
-            let keys: BTreeSet<&String> = b.keys().chain(h.keys()).collect();
-            for k in keys {
-                if k != "status" && b.get(k) != h.get(k) {
-                    push(out, p, format!("edits an accepted ADR's `{k}`"));
-                }
-            }
-            status_only = b.get("status") != h.get("status");
-        }
-    }
-    // Text outside both the content and the banner changed: formatting in the block.
-    if out.len() == before && !status_only && bc != hc {
-        push(
-            out,
-            p,
-            "edits an accepted ADR (formatting inside its metadata block)".into(),
-        );
     }
 }
 
@@ -530,7 +334,7 @@ fn pin(line: &str) -> Option<(&str, bool)> {
 }
 
 /// Whether every change is a modified workflow file whose only differing lines re-pin the
-/// same action to a full commit SHA (ADR-0056's pre-approval).
+/// same action to a full commit SHA: the one change that is approved in advance.
 fn pin_only(files: &[FileChange]) -> bool {
     !files.is_empty()
         && files.iter().all(|f| {
@@ -582,28 +386,14 @@ fn section(body: &str, title: &str) -> String {
     text.trim().to_owned()
 }
 
-/// `ADR-NNNN` ids mentioned in `text`.
-fn adr_ids(text: &str) -> BTreeSet<String> {
-    text.match_indices("ADR-")
-        .filter_map(|(i, _)| {
-            let digits = text.get(i + 4..i + 8)?;
-            let after = text[i + 8..].chars().next();
-            (digits.bytes().all(|b| b.is_ascii_digit())
-                && !after.is_some_and(|c| c.is_ascii_digit()))
-            .then(|| format!("ADR-{digits}"))
-        })
-        .collect()
-}
-
-/// The verdict for a pull request. `accepted` holds the ids of the accepted ADRs at `HEAD`
-/// (only consulted for metadata-container changes).
-fn decide(changes: &[Change], pr: &Pr, pin_only: bool, accepted: &BTreeSet<String>) -> Verdict {
+/// The verdict for a pull request.
+fn decide(changes: &[Change], pr: &Pr, pin_only: bool) -> Verdict {
     if changes.is_empty() {
         return Verdict::Pass("no governance changes".into());
     }
     if pr.author == DEPENDABOT && pin_only {
         return Verdict::Pass(
-            "pre-approved: Dependabot PR that only re-pins `uses:` references (ADR-0056)".into(),
+            "pre-approved: Dependabot PR that only re-pins `uses:` references".into(),
         );
     }
     let mut problems = Vec::new();
@@ -614,14 +404,6 @@ fn decide(changes: &[Change], pr: &Pr, pin_only: bool, accepted: &BTreeSet<Strin
     if justification.is_empty() {
         problems.push(format!(
             "the PR description has no non-empty \"## {SECTION}\" section (HTML comments don't count)"
-        ));
-    }
-    if changes.iter().any(|c| c.kind == Kind::Container)
-        && adr_ids(&justification).is_disjoint(accepted)
-    {
-        problems.push(format!(
-            "an accepted ADR's metadata container changed: the \"## {SECTION}\" section must \
-             cite the accepted repo-wide format ADR as `ADR-NNNN` (R-DOC-009)"
         ));
     }
     if problems.is_empty() {
@@ -719,35 +501,6 @@ fn changed_files(root: &Path, mb: &str) -> Result<Vec<FileChange>> {
     Ok(files)
 }
 
-/// Ids of the accepted ADRs at `HEAD`.
-fn accepted_adrs(root: &Path) -> Result<BTreeSet<String>> {
-    let out = git(
-        root,
-        &[
-            "ls-tree",
-            "-r",
-            "-z",
-            "--name-only",
-            "HEAD",
-            "--",
-            "docs/adr",
-        ],
-    )?;
-    let mut ids = BTreeSet::new();
-    for p in String::from_utf8(out)?
-        .split('\0')
-        .filter(|p| is_tracked(p))
-    {
-        let doc = parse(p, &show_file(root, "HEAD", p)?, &mut Vec::new());
-        if accepted_adr(&doc)
-            && let Some(id) = doc.meta_str("id")
-        {
-            ids.insert(id.to_owned());
-        }
-    }
-    Ok(ids)
-}
-
 /// Renders the list of governance changes.
 fn render(mb: &str, changes: &[Change]) -> String {
     let short = mb.get(..12).unwrap_or(mb);
@@ -755,7 +508,7 @@ fn render(mb: &str, changes: &[Change]) -> String {
         return format!("governance: no governance changes since {short}\n");
     }
     let mut out = format!(
-        "governance: {} governance change(s) since {short} (docs/DOCS.md#governance):\n",
+        "governance: {} governance change(s) since {short} (docs/process/docs.md#governance):\n",
         changes.len()
     );
     for c in changes {
@@ -800,12 +553,7 @@ pub(crate) fn run(args: &[String], root: &Path) -> Result<bool> {
         eprintln!("governance: no pull-request payload, so nothing is enforced (listing only)");
         return Ok(true);
     };
-    let accepted = if changes.iter().any(|c| c.kind == Kind::Container) {
-        accepted_adrs(root)?
-    } else {
-        BTreeSet::new()
-    };
-    match decide(&changes, &pr, pin_only(&files), &accepted) {
+    match decide(&changes, &pr, pin_only(&files)) {
         Verdict::Pass(why) => {
             eprintln!("governance: ok ({why})");
             Ok(true)
@@ -815,7 +563,7 @@ pub(crate) fn run(args: &[String], root: &Path) -> Result<bool> {
                 eprintln!("governance: {p}");
             }
             eprintln!(
-                "governance: failed; see docs/DOCS.md#governance and docs/RULES.md#R-GOV-001"
+                "governance: failed; see docs/process/docs.md#governance and docs/RULES.md#R-GOV-001"
             );
             Ok(false)
         }
@@ -913,9 +661,7 @@ mod tests {
 
     const JUSTIFIED: &str = "## What\nx\n\n## Governance change\nTightens the gate because…\n";
 
-    const RULES: &str = "<!-- @doc\nid = \"RULES\"\nkind = \"normative\"\nstatus = \"active\"\n-->\n<a id=\"s\"></a>\n## S\n<!-- @section\ncovers = [\"src/**\"]\n-->\nText.\n\n<a id=\"R-X-001\"></a>\n### R-X-001: Thing\n<!-- @rule\nstatus = \"active\"\nenforced_by = [\"review\"]\napplies_to = [\"src/**\"]\n-->\nRule.\n";
-
-    const ADR: &str = "<!-- @doc\nid = \"ADR-0001\"\ntitle = \"One\"\nkind = \"adr\"\nstatus = \"accepted\"\n-->\n\n# ADR-0001: One\n\n<a id=\"decision\"></a>\n## Decision\nWe do X.\n";
+    const RULES: &str = "<a id=\"s\"></a>\n## S\nText.\n\n<a id=\"R-X-001\"></a>\n### R-X-001: Thing\n<!-- @rule\nstatus = \"active\"\nenforced_by = [\"review\"]\napplies_to = [\"src/**\"]\n-->\nRule.\n";
 
     #[test]
     fn lint_config_changes_are_flagged() {
@@ -1012,197 +758,61 @@ mod tests {
     }
 
     #[test]
-    fn metadata_key_edits_are_flagged() {
-        let f = Fixture::new("covers", &[("docs/RULES.md", RULES)]);
+    fn rule_metadata_edits_are_flagged() {
+        let f = Fixture::new("rule-keys", &[("docs/RULES.md", RULES)]);
         let edited = RULES
-            .replace("covers = [\"src/**\"]", "covers = [\"src/a/**\"]")
+            .replace("applies_to = [\"src/**\"]", "applies_to = [\"src/a/**\"]")
             .replace(
                 "status = \"active\"\nenforced_by",
                 "status = \"retired\"\nenforced_by",
             )
-            .replace("Text.", "Text, reworded.");
+            .replace("Text.", "Text, reworded.")
+            .replace("Rule.", "Rule, reworded.");
         let (changes, _) = f.change(&[("docs/RULES.md", &edited)]);
         assert_eq!(
             whats(&changes),
             vec![
-                "docs/RULES.md: section `#s` `covers`: [\"src/**\"] → [\"src/a/**\"]",
+                "docs/RULES.md: rule `R-X-001` `applies_to`: [\"src/**\"] → [\"src/a/**\"]",
                 "docs/RULES.md: rule `R-X-001` `status`: \"active\" → \"retired\"",
             ]
         );
     }
 
+    /// A deleted rule is a governance change, in an edited doc and in a deleted one. Text
+    /// and sections are not.
     #[test]
-    fn deleted_sections_rules_and_docs_are_flagged() {
+    fn deleted_rules_are_flagged() {
         let f = Fixture::new("delete", &[("docs/RULES.md", RULES), ("docs/X.md", RULES)]);
         let cut = RULES
             .find("\n<a id=\"R-X-001\"")
             .expect("invariant: the rule is there");
         f.git(&["rm", "-q", "docs/X.md"]);
-        let (changes, _) = f.change(&[("docs/RULES.md", &RULES[..cut])]);
+        let (changes, _) = f.change(&[("docs/RULES.md", &RULES[..cut].replace("## S", "## T"))]);
         assert_eq!(
             whats(&changes),
             vec![
                 "docs/RULES.md: rule `R-X-001` deleted",
-                "docs/X.md: deletes a tracked doc (retire it instead)",
+                "docs/X.md: rule `R-X-001` deleted",
             ]
         );
     }
 
-    /// #1297: a removed plain anchor, a removed tombstone, a tombstoned id used again and a
-    /// retired rule made active again are all identity changes (R-DOC-010).
+    /// A retired rule's ID is never used again.
     #[test]
-    fn removed_and_reused_ids_are_flagged() {
-        let base = RULES
-            .replace(
-                "status = \"active\"\n-->\n<a id=\"s\">",
-                "status = \"active\"\nretired_sections = { old = [], gone = [] }\n-->\n<a id=\"s\">",
-            )
-            .replace("Text.\n", "<a id=\"plain\"></a>\nText.\n")
-            .replace(
-                "status = \"active\"\nenforced_by",
-                "status = \"retired\"\nenforced_by",
-            );
-        let f = Fixture::new("identity", &[("docs/RULES.md", &base)]);
-        let head = base
-            .replace("<a id=\"plain\"></a>\n", "<a id=\"old\"></a>\n")
-            .replace(", gone = []", "")
-            .replace(
-                "status = \"retired\"\nenforced_by",
-                "status = \"active\"\nenforced_by",
-            );
-        let (changes, _) = f.change(&[("docs/RULES.md", &head)]);
+    fn a_retired_rule_made_active_is_flagged() {
+        let base = RULES.replace(
+            "status = \"active\"\nenforced_by",
+            "status = \"retired\"\nenforced_by",
+        );
+        let f = Fixture::new("retired-reuse", &[("docs/RULES.md", &base)]);
+        let (changes, _) = f.change(&[("docs/RULES.md", RULES)]);
         assert_eq!(
             whats(&changes),
             vec![
                 "docs/RULES.md: rule `R-X-001` `status`: \"retired\" → \"active\"",
-                "docs/RULES.md: anchor `#plain` removed",
-                "docs/RULES.md: tombstone `gone` removed from `retired_sections`",
-                "docs/RULES.md: anchor `#old` reuses a retired section's id",
                 "docs/RULES.md: rule `R-X-001` reuses a retired id",
             ]
         );
-    }
-
-    /// Adding, keeping or moving a plain anchor within a doc is not an identity change.
-    #[test]
-    fn kept_and_added_anchors_are_not_flagged() {
-        let base = RULES.replace("Text.\n", "<a id=\"plain\"></a>\nText.\n");
-        let f = Fixture::new("anchors-kept", &[("docs/RULES.md", &base)]);
-        let head = base
-            .replace("<a id=\"plain\"></a>\nText.\n", "Text.\n")
-            .replace(
-                "Rule.\n",
-                "Rule.\n<a id=\"plain\"></a>\n<a id=\"fresh\"></a>\nMore.\n",
-            );
-        let (changes, _) = f.change(&[("docs/RULES.md", &head)]);
-        assert!(whats(&changes).is_empty(), "{:?}", whats(&changes));
-    }
-
-    #[test]
-    fn accepted_adr_body_edit_is_flagged() {
-        let f = Fixture::new("adr", &[("docs/adr/0001-one.md", ADR)]);
-        let (changes, _) = f.change(&[("docs/adr/0001-one.md", &ADR.replace("X.", "Y."))]);
-        assert_eq!(
-            whats(&changes),
-            vec![
-                "docs/adr/0001-one.md: edits an accepted ADR's content (R-DOC-009 allows only `status` and `superseded_by`)"
-            ]
-        );
-        assert!(changes.iter().all(|c| c.kind == Kind::Plain));
-    }
-
-    #[test]
-    fn accepted_adr_status_and_metadata_edits() {
-        let f = Fixture::new("adr-status", &[("docs/adr/0001-one.md", ADR)]);
-        let edited = ADR
-            .replace(
-                "\"accepted\"",
-                "\"superseded\"\nsuperseded_by = \"ADR-0002\"",
-            )
-            .replace("\"One\"", "\"Uno\"");
-        let (changes, _) = f.change(&[("docs/adr/0001-one.md", &edited)]);
-        assert_eq!(
-            whats(&changes),
-            vec![
-                "docs/adr/0001-one.md: `@doc` `status`: \"accepted\" → \"superseded\"",
-                "docs/adr/0001-one.md: edits an accepted ADR's `superseded_by`",
-                "docs/adr/0001-one.md: edits an accepted ADR's `title`",
-            ]
-        );
-    }
-
-    /// ADR-0038: a change confined to the generated `adr-status` banner (adding it, or
-    /// regenerating it on a status change) is not an edit to the ADR's content; a block of
-    /// another shape, or content next to it, still is.
-    #[test]
-    fn accepted_adr_status_banner_is_not_content() {
-        let f = Fixture::new("banner", &[("docs/adr/0001-one.md", ADR)]);
-        let banner = |line: &str| {
-            ADR.replace(
-                "# ADR-0001: One\n",
-                &format!(
-                    "# ADR-0001: One\n\n<!-- @generated begin adr-status -->\n{line}\n<!-- @generated end adr-status -->\n"
-                ),
-            )
-        };
-        let accepted = banner("> **Status:** accepted");
-        let (changes, _) = f.change(&[("docs/adr/0001-one.md", &accepted)]);
-        assert_eq!(whats(&changes), Vec::<String>::new());
-        // Superseding regenerates the banner; only the metadata edits are reported.
-        let superseded = banner(
-            "> **Superseded** by [ADR-0002: Two](0002-two.md). This decision no longer applies.",
-        )
-        .replace(
-            "\"accepted\"",
-            "\"superseded\"\nsuperseded_by = \"docs/adr/0002-two.md\"",
-        );
-        let (changes, _) = f.change(&[("docs/adr/0001-one.md", &superseded)]);
-        assert_eq!(
-            whats(&changes),
-            vec![
-                "docs/adr/0001-one.md: `@doc` `status`: \"accepted\" → \"superseded\"",
-                "docs/adr/0001-one.md: edits an accepted ADR's `superseded_by`",
-            ]
-        );
-        let content = "docs/adr/0001-one.md: edits an accepted ADR's content (R-DOC-009 allows only `status` and `superseded_by`)";
-        for edited in [
-            // Extra text inside the block.
-            banner("> **Status:** accepted\nWe also do Y."),
-            // A banner plus a content edit.
-            banner("> **Status:** accepted").replace("X.", "Y."),
-        ] {
-            f.git(&["checkout", "-q", "-B", "other", "base"]);
-            let (changes, _) = f.change(&[("docs/adr/0001-one.md", &edited)]);
-            assert_eq!(whats(&changes), vec![content]);
-        }
-    }
-
-    /// R-DOC-009's container exception: a delimiter change with byte-identical content is
-    /// a `Container` change, which passes only when the justification cites an accepted ADR.
-    #[test]
-    fn container_change_must_cite_an_accepted_format_adr() {
-        let f = Fixture::new("container", &[("docs/adr/0001-one.md", ADR)]);
-        let front = ADR
-            .replacen("<!-- @doc", "+++", 1)
-            .replacen("-->", "+++", 1);
-        let (changes, _) = f.change(&[("docs/adr/0001-one.md", &front)]);
-        assert_eq!(changes.len(), 1, "{changes:?}");
-        assert_eq!(changes[0].kind, Kind::Container);
-        let accepted: BTreeSet<String> = ["ADR-0016".to_owned()].into();
-        let uncited = pr(&[LABEL], JUSTIFIED, "someone");
-        assert!(
-            matches!(decide(&changes, &uncited, false, &accepted), Verdict::Fail(p) if p.len() == 1)
-        );
-        let wrong = pr(&[LABEL], &format!("{JUSTIFIED}Per ADR-0099.\n"), "someone");
-        assert!(matches!(
-            decide(&changes, &wrong, false, &accepted),
-            Verdict::Fail(_)
-        ));
-        let cited = pr(&[LABEL], &format!("{JUSTIFIED}Per ADR-0016.\n"), "someone");
-        assert!(matches!(
-            decide(&changes, &cited, false, &accepted),
-            Verdict::Pass(_)
-        ));
     }
 
     /// Attribute text in these tests is written with `\x23` for `#`, so the governance
@@ -1271,7 +881,7 @@ mod tests {
         ]);
         assert_eq!(whats(&changes), Vec::<String>::new());
         assert_eq!(
-            decide(&changes, &Pr::default(), false, &BTreeSet::new()),
+            decide(&changes, &Pr::default(), false),
             Verdict::Pass("no governance changes".into())
         );
     }
@@ -1280,8 +890,7 @@ mod tests {
     fn missing_label_or_section_fails_and_both_pass() {
         let f = Fixture::new("label", &[("deny.toml", "a = 1\n")]);
         let (changes, _) = f.change(&[("deny.toml", "a = 2\n")]);
-        let none = BTreeSet::new();
-        let fail = |p: &Pr| match decide(&changes, p, false, &none) {
+        let fail = |p: &Pr| match decide(&changes, p, false) {
             Verdict::Fail(problems) => problems.len(),
             Verdict::Pass(_) => 0,
         };
@@ -1309,14 +918,13 @@ mod tests {
         );
         let (changes, files) = f.change(&[(".github/workflows/ci.yml", &bumped)]);
         assert!(pin_only(&files));
-        let none = BTreeSet::new();
         assert!(matches!(
-            decide(&changes, &pr(&[], "", DEPENDABOT), true, &none),
-            Verdict::Pass(why) if why.contains("ADR-0056")
+            decide(&changes, &pr(&[], "", DEPENDABOT), true),
+            Verdict::Pass(why) if why.contains("pre-approved")
         ));
         // The same diff from anyone else needs the label.
         assert!(matches!(
-            decide(&changes, &pr(&[], "", "someone"), true, &none),
+            decide(&changes, &pr(&[], "", "someone"), true),
             Verdict::Fail(_)
         ));
     }
@@ -1360,12 +968,7 @@ mod tests {
             assert!(!pin_only(&files), "case {k}");
             assert!(
                 matches!(
-                    decide(
-                        &changes,
-                        &pr(&[], "", DEPENDABOT),
-                        pin_only(&files),
-                        &BTreeSet::new()
-                    ),
+                    decide(&changes, &pr(&[], "", DEPENDABOT), pin_only(&files)),
                     Verdict::Fail(_)
                 ),
                 "case {k}"
@@ -1413,11 +1016,5 @@ mod tests {
                 .is_none()
         );
         assert!(pr_from_event("not json").is_err());
-    }
-
-    #[test]
-    fn adr_ids_are_exact() {
-        let ids = adr_ids("ADR-0016, ADR-12345, (ADR-0018) ADR-01");
-        assert_eq!(ids, ["ADR-0016".to_owned(), "ADR-0018".to_owned()].into());
     }
 }

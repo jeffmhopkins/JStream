@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-ui"
-title = "jstream-ui"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-ui
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-ui/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-ui"]
--->
 
 The web UI: one Rust app, compiled to WASM, for both the desktop app and the browser
 ([ADR-0045](../../docs/adr/0045-leptos-web-ui.md)). It is built with Leptos and rendered
@@ -600,10 +588,6 @@ Contents ([Design](#design) explains the choices):
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["crates/jstream-ui/src/**", "crates/jstream-ui/style.css"]
-depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.md#design"]
--->
 
 - **Connecting.** The connect form asks for the engine URL and the control token. The
   URL defaults to the page's own host with the API path (`ws://` for an `http:` page,
@@ -2221,10 +2205,6 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
 
 <a id="canvas"></a>
 ## Canvas
-<!-- @section
-covers = ["crates/jstream-ui/src/canvas/**"]
-depends_on = ["docs/adr/0022-item-transform-and-canvas.md", "docs/adr/0032-live-edits-and-undo.md"]
--->
 
 The canvas edits the boxes of [ADR-0022](../../docs/adr/0022-item-transform-and-canvas.md)
 in canvas pixels. `transform.rs` maps the page to the canvas, hit-tests boxes and
@@ -2545,10 +2525,6 @@ each time its scene changes.
 
 <a id="views"></a>
 ## Views report back
-<!-- @section
-covers = ["crates/jstream-ui/src/views.rs", "crates/jstream-ui/src/canvas/screen.rs"]
-depends_on = ["docs/adr/0132-bench-gates-views-and-quality-probe.md"]
--->
 
 The canvas and each projector picture are *views* of preview streams, and each tells the
 engine what it did with its pictures, so `profile.get`'s `views` and `jstream bench` see
@@ -2577,10 +2553,6 @@ is not a view of the show.
 
 <a id="build"></a>
 ## Build
-<!-- @section
-covers = ["crates/jstream-ui/index.html", "crates/jstream-ui/Trunk.toml", "crates/jstream-ui/Cargo.toml", "crates/jstream-ui/src/main.rs"]
-depends_on = ["docs/adr/0045-leptos-web-ui.md"]
--->
 
 The UI is built with [trunk](https://github.com/trunk-rs/trunk) for
 `wasm32-unknown-unknown` (a target `rust-toolchain.toml` already installs):

@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-outputs"
-title = "jstream-outputs"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-outputs
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-outputs/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-outputs", "docs/ARCHITECTURE.md#threading", "docs/adr/0058-youtube-sign-in-with-a-jstream-client.md", "docs/adr/0140-source-types-and-decoding-scope-v3.md"]
--->
 
 Layer-4 stream outputs ([ARCH › Crate map](../../docs/ARCHITECTURE.md#crate-map)). The
 first piece is an **RTMP and RTMPS publish client** in the `rtmp` module, written in Rust
@@ -251,10 +239,6 @@ that every fragment is synced.
 
 <a id="cast"></a>
 ## Cast output
-<!-- @section
-covers = ["crates/jstream-outputs/src/cast/**"]
-depends_on = ["docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md", "docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md", "crates/jstream-cast/README.md#purpose"]
--->
 
 The `cast` module is the I/O for the cast output
 ([ADR-0282](../../docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md)), within
@@ -294,8 +278,6 @@ threads with blocking sockets, as the RTMP client does.
 
 <a id="open-questions"></a>
 ## Open questions
-<!-- @section
--->
 
 - **Root certificates:** the OS store through `rustls-native-certs` works without a
   license change, but on Windows it can miss a root that Windows has not fetched yet.

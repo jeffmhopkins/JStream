@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-platform-windows"
-title = "jstream-platform-windows"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-platform-windows
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-platform-windows/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-platform-windows", "docs/ARCHITECTURE.md#threading", "docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0014-media-clock.md", "docs/adr/0066-portable-windows-distribution-v2.md", "docs/RULES.md#unsafe", "docs/RULES.md#real-time", "crates/jstream-platform/README.md#purpose"]
--->
 
 The Windows implementations of the [`jstream-platform`](../jstream-platform/README.md#purpose)
 traits, ported from spikes S1 to S3. Layer 2, and one of the crates allowed `unsafe`
@@ -84,8 +72,6 @@ needs an NVIDIA RTX 40, AMD RX 7000, Intel Arc or newer).
 
 <a id="open-questions"></a>
 ## Open questions
-<!-- @section
--->
 
 - **How the encoders reach the GPU context** (answered): as capture does, through a
   default trait method, `Codecs::on_context`, which `MfCodecs` answers with a backend

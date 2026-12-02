@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-plugin-host"
-title = "jstream-plugin-host"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-plugin-host
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["apps/jstream-plugin-host/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/apps/*", "docs/ARCHITECTURE.md#threading", "docs/adr/0035-clap-plugins-out-of-process.md#decision", "docs/RULES.md#R-RT-001", "crates/jstream-plugin-proto/README.md#purpose", "crates/jstream-plugin-clap/README.md#purpose"]
--->
 
 The out-of-process CLAP plugin host
 ([ADR-0035](../../docs/adr/0035-clap-plugins-out-of-process.md)). The engine starts one

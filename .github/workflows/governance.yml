@@ -1,4 +1,4 @@
-# governance: the R-GOV-001 check (docs/DOCS.md#governance), run by `cargo xtask governance`.
+# governance: the R-GOV-001 check (docs/process/docs.md#governance), run by `cargo xtask governance`.
 # It reads the PR's labels, description and author from the event payload (GITHUB_EVENT_PATH).
 # It lives in its own workflow so that adding the label or editing the description re-runs
 # only this check, not the whole CI matrix (whose concurrency group would cancel it).

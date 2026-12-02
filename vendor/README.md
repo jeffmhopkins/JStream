@@ -1,11 +1,3 @@
-<!-- @doc
-id = "VENDOR"
-title = "Vendored crates"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # Vendored crates
 
 Third-party crates JStream builds from a patched copy, through `[patch.crates-io]` in the
@@ -15,10 +7,6 @@ folder and re-applying the change, or removing the patch once upstream has it.
 
 <a id="wgpu-core"></a>
 ## `wgpu-core` 30.0.1
-<!-- @section
-covers = []
-depends_on = ["docs/adr/0280-a-vendored-wgpu-core-lets-go-of-idle-command-encoders.md"]
--->
 
 Only `src/command/allocator.rs` and one line of `Cargo.toml`'s `[lints.rust]` (allowing
 `unfulfilled_lint_expectations`, which an `#[expect(unused)]` of upstream's raises on JStream's

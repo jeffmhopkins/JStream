@@ -1,11 +1,3 @@
-<!-- @doc
-id = "UI-FEATURES"
-title = "UI features and implementation status"
-kind = "reference"
-status = "active"
-review_every = "30d"
--->
-
 # UI features and implementation status
 
 The [UI prototype](../design/ui-prototype/README.md) (direction D, the dockable workspace)
@@ -28,8 +20,6 @@ real UI shows the engine's real state instead.
 
 <a id="how-to-update"></a>
 ## Keeping this page current
-<!-- @section
--->
 
 - Each area's section covers the UI files that implement it, so a PR that changes them
   makes the section stale in `cargo xtask docs check`. Re-read the rows against the
@@ -49,8 +39,6 @@ real UI shows the engine's real state instead.
 
 <a id="summary"></a>
 ## Summary
-<!-- @section
--->
 
 <!-- @generated begin ui-summary -->
 | Area | Rows | ✅ | 🟡 | ⬜ | 🔒 | ⏸ |
@@ -83,9 +71,6 @@ must keep. [Delivery plan](#plan) gives the order the ⬜ rows land in.
 
 <a id="theme"></a>
 ## Theme and shared controls
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/index.html", "crates/jstream-ui/src/panels/number.rs", "crates/jstream-ui/src/icons.rs"]
--->
 
 Spec: [workspace › theme](../design/ui-prototype/spec-workspace.md#theme-fonts-and-global-styling),
 [panels › global look](../design/ui-prototype/spec-panels.md#global-look-and-shared-building-blocks).
@@ -104,9 +89,6 @@ Spec: [workspace › theme](../design/ui-prototype/spec-workspace.md#theme-fonts
 
 <a id="header"></a>
 ## Header bar
-<!-- @section
-covers = ["crates/jstream-ui/src/app.rs", "crates/jstream-ui/src/header.rs", "crates/jstream-ui/src/about.rs", "crates/jstream-ui/src/panels/outputs.rs", "crates/jstream-ui/src/updates.rs", "crates/jstream-ui/src/video_settings.rs", "crates/jstream-ui/src/settings.rs", "crates/jstream-ui/src/project.rs", "crates/jstream-ui/src/ui_scale.rs"]
--->
 
 Spec: [workspace › header bar](../design/ui-prototype/spec-workspace.md#header-bar).
 
@@ -128,9 +110,6 @@ Spec: [workspace › header bar](../design/ui-prototype/spec-workspace.md#header
 
 <a id="docking"></a>
 ## Docking and layouts
-<!-- @section
-covers = ["crates/jstream-ui/src/app.rs", "crates/jstream-ui/src/dock.rs", "crates/jstream-ui/src/workspace.rs"]
--->
 
 Spec: [workspace › dock zones and docking](../design/ui-prototype/spec-workspace.md#dock-zones-and-docking).
 The dock is built (`dock.rs`, `workspace.rs`) with the prototype's eleven panels: Scenes,
@@ -160,9 +139,6 @@ and Stream stats shows the half of its row that needs no YouTube sign-in
 
 <a id="canvas"></a>
 ## Canvas
-<!-- @section
-covers = ["crates/jstream-ui/src/canvas/**", "crates/jstream-ui/src/store.rs"]
--->
 
 Spec: [workspace › canvas structure](../design/ui-prototype/spec-workspace.md#canvas-structure-and-rendering),
 [canvas interactions](../design/ui-prototype/spec-workspace.md#canvas-interactions).
@@ -191,9 +167,6 @@ Spec: [workspace › canvas structure](../design/ui-prototype/spec-workspace.md#
 
 <a id="menus"></a>
 ## Context menus
-<!-- @section
-covers = ["crates/jstream-ui/src/menu.rs", "crates/jstream-ui/src/item_menu.rs", "crates/jstream-ui/src/chrome.rs"]
--->
 
 Spec: [workspace › context menus](../design/ui-prototype/spec-workspace.md#context-menus-and-submenus).
 One right-click menu at a time (`menu.rs`). The canvas, the Scenes and Sources
@@ -214,9 +187,6 @@ on the canvas and in Sources but for its last lines.
 
 <a id="dialogs"></a>
 ## Dialogs and windows
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/confirm.rs", "crates/jstream-ui/src/dialog.rs", "crates/jstream-ui/src/panels/add_source.rs", "crates/jstream-ui/src/panels/source_properties.rs", "crates/jstream-ui/src/panels/scene_properties.rs"]
--->
 
 Spec: [workspace › dialogs and floating windows](../design/ui-prototype/spec-workspace.md#dialogs-and-floating-windows).
 
@@ -233,9 +203,6 @@ Spec: [workspace › dialogs and floating windows](../design/ui-prototype/spec-w
 
 <a id="scenes"></a>
 ## Scenes panel
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/scenes.rs", "crates/jstream-ui/src/panels/tree.rs"]
--->
 
 Spec: [panels › scenes](../design/ui-prototype/spec-panels.md#scenes-panel).
 
@@ -257,9 +224,6 @@ Spec: [panels › scenes](../design/ui-prototype/spec-panels.md#scenes-panel).
 
 <a id="objects"></a>
 ## Sources panel
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/sources.rs", "crates/jstream-ui/src/store.rs", "crates/jstream-ui/src/panels/tree.rs", "crates/jstream-ui/src/panels/labels.rs"]
--->
 
 Spec: [panels › scene objects](../design/ui-prototype/spec-panels.md#scene-objects-panel).
 The prototype calls it Scene objects; the UI calls it Sources, the name OBS users look
@@ -286,9 +250,6 @@ direction to keep the prototype's design while staying familiar to OBS users.
 
 <a id="inspector"></a>
 ## Inspector
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/inspector.rs", "crates/jstream-ui/src/panels/properties.rs"]
--->
 
 Spec: [panels › inspector](../design/ui-prototype/spec-panels.md#inspector). The
 Inspector shows only the selected item's placement and behaviour, in tabs (IN-11). The
@@ -340,9 +301,6 @@ or unmapped. A mapped button shows its control (`CC 7`, `Mod 20`) or its channel
 
 <a id="transform"></a>
 ## Arrange panel
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/transform.rs"]
--->
 
 Spec: [panels › transform](../design/ui-prototype/spec-panels.md#transform-arrange-panel),
 [workspace › transform actions](../design/ui-prototype/spec-workspace.md#sources-duplicates-and-groups) (9.11).
@@ -362,9 +320,6 @@ All of it is client-side geometry, sent as `item.set_geometry` edits (Clear crop
 
 <a id="filters"></a>
 ## Filters
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/filters.rs", "crates/jstream-ui/src/panels/filter_presets.rs", "crates/jstream-ui/src/panels/custom_shader.rs"]
--->
 
 Spec: [panels › filters](../design/ui-prototype/spec-panels.md#filters-panel). The protocol
 has source filter chains (`filter.add`, `remove`, `set_enabled`, `set_settings`,
@@ -396,9 +351,6 @@ any chain, audio filters included.
 
 <a id="mixer"></a>
 ## Mixer
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/mixer.rs"]
--->
 
 Spec: [panels › mixer](../design/ui-prototype/spec-panels.md#mixer-panel). The real mixer
 does more than the prototype (buses, sends, routing); that stays ([Beyond](#beyond)).
@@ -429,9 +381,6 @@ mute's. The vertical strips keep only the mute button.
 
 <a id="outputs"></a>
 ## Outputs
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/outputs.rs"]
--->
 
 Spec: [panels › outputs](../design/ui-prototype/spec-panels.md#outputs-panel). The real
 panel manages outputs (create, keys, start and stop, encoders and video mixes), which the
@@ -506,9 +455,6 @@ new one is picked), or its refusal under the form with the draft kept. A new pro
 
 <a id="transitions"></a>
 ## Transitions
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/studio.rs"]
--->
 
 Spec: [panels › transitions](../design/ui-prototype/spec-panels.md#transitions-panel),
 [workspace › transitions](../design/ui-prototype/spec-workspace.md#scenes-keyframes-transitions).
@@ -527,8 +473,6 @@ the canvas, between preview and program ([TR-06](#transitions)).
 
 <a id="live-panels"></a>
 ## Stream stats, live chat and agent activity
-<!-- @section
--->
 
 Spec: [panels › stream stats](../design/ui-prototype/spec-panels.md#stream-stats-panel-simulated),
 [live chat](../design/ui-prototype/spec-panels.md#chat-panel-simulated-static),
@@ -543,9 +487,6 @@ Spec: [panels › stream stats](../design/ui-prototype/spec-panels.md#stream-sta
 
 <a id="automation"></a>
 ## Channels and sequences
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/channels.rs", "crates/jstream-ui/src/panels/sequence.rs", "crates/jstream-ui/src/panels/channel_path.rs", "crates/jstream-ui/src/panels/seq_layout.rs"]
--->
 
 Not in the prototype: [ADR-0183](adr/0183-virtual-control-channels.md) (channels) and
 [ADR-0184](adr/0184-sequences-lanes-and-triggers.md) (sequences), following the plan's
@@ -566,9 +507,6 @@ mockups.
 
 <a id="mappings"></a>
 ## Mappings
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/mappings.rs", "crates/jstream-ui/src/mapping_index.rs", "crates/jstream-ui/src/automation.rs", "crates/jstream-ui/src/panels/automation.rs", "crates/jstream-ui/src/saved_fields.rs"]
--->
 
 Not in the prototype: one place for everything that is mapped, after the mapping design
 for alpha.12 (sources, channels and targets, with mapping mode).
@@ -582,9 +520,6 @@ for alpha.12 (sources, channels and targets, with mapping mode).
 
 <a id="ptz"></a>
 ## PTZ cameras
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/ptz.rs", "crates/jstream-ui/src/ptz_cameras.rs"]
--->
 
 Not in the prototype: [ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md) (PTZ heads,
 their actions and scene shots) and
@@ -601,9 +536,6 @@ the panel, and value bindings that aim a head).
 
 <a id="show"></a>
 ## Show panel
-<!-- @section
-covers = ["crates/jstream-ui/src/panels/show/**"]
--->
 
 Not in the prototype: [ADR-0210](adr/0210-shows-a-run-order-with-bookmarks.md). A show is
 a saved run order: scenes on a program track end to end, with overlays, keyframes,
@@ -643,9 +575,6 @@ side of them is built and its logic tested natively.
 
 <a id="keyboard"></a>
 ## Keyboard
-<!-- @section
-covers = ["crates/jstream-ui/src/canvas/mod.rs", "crates/jstream-ui/src/canvas/transform.rs", "crates/jstream-ui/src/hotkeys.rs"]
--->
 
 Spec: [workspace › keyboard shortcuts](../design/ui-prototype/spec-workspace.md#keyboard-shortcuts).
 The prototype shows Ctrl+D, Ctrl+Shift+D, Del, F2 and Ctrl+V as menu hints without
@@ -664,9 +593,6 @@ handlers; the real UI makes them work.
 
 <a id="beyond"></a>
 ## Beyond the prototype
-<!-- @section
-covers = ["crates/jstream-ui/src/session.rs", "crates/jstream-ui/src/host.rs", "crates/jstream-ui/src/pairing.rs", "crates/jstream-ui/src/agents.rs", "crates/jstream-ui/src/plugins.rs", "crates/jstream-ui/src/panels/codec_downloads.rs"]
--->
 
 The real UI does these and the prototype doesn't show them. Matching the prototype must
 not remove them; they move into the prototype's look.
@@ -859,8 +785,6 @@ not remove them; they move into the prototype's look.
 
 <a id="plan"></a>
 ## Delivery plan
-<!-- @section
--->
 
 The ⬜ rows land in this order, a few PRs at a time, each into the earliest open wave ([runbook](runbooks/waves.md#which-wave)). A batch
 starts when the one before it has passed review.

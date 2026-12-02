@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-plugin-clap"
-title = "jstream-plugin-clap"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-plugin-clap
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-plugin-clap/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-plugin-clap", "docs/adr/0035-clap-plugins-out-of-process.md#decision", "docs/RULES.md#unsafe"]
--->
 
 A safe wrapper over the CLAP audio plugin ABI
 ([ADR-0035](../../docs/adr/0035-clap-plugins-out-of-process.md) §5). Layer 2, with

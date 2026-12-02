@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-browser-helper"
-title = "jstream-browser-helper"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-browser-helper
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["apps/jstream-browser-helper/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/apps/*", "crates/jstream-browser/README.md#purpose", "docs/adr/0048-sandboxed-browser-helper.md", "docs/adr/0095-browser-helper-on-linux.md", "docs/adr/0157-browser-sources-on-macos.md"]
--->
 
 The sandboxed browser helper
 ([ADR-0048](../../docs/adr/0048-sandboxed-browser-helper.md)): on Windows a DLL, not an
