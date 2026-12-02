@@ -2538,6 +2538,9 @@ fn plan_inner(
                 ..Shot::default()
             };
             planner.wake = end;
+            // What the transition's plan worked out of the cameras' moves went into the
+            // shot it left: this one records them again (#2054).
+            planner.moves.clear();
             planner.glide = Some((running.to.clone(), Arc::new(glide)));
             planner.appearing = Some((running.to.clone(), fades));
         } else if end.is_some_and(|end| now < end) {
@@ -2628,6 +2631,8 @@ fn plan_inner(
             // without its effects' chain being planned (#960).
             shot.boxes.clear();
             planner.wake = None;
+            // A follow camera's moves placed its chain and wake, cleared with the rest.
+            planner.moves.clear();
         }
     }
     if shot.transition.is_none()

@@ -591,6 +591,143 @@ fn a_camera_only_glide_moves_only_the_scene_it_goes_to() {
     );
 }
 
+/// #2054: a camera-only glide plans the scene it goes to again from nothing, and that
+/// plan records the family's camera controller bindings again, though the transition's
+/// plan already worked out the camera's moves: a MIDI camera modifier keeps following its
+/// controller through the glide.
+#[test]
+fn a_camera_only_glide_keeps_its_cameras_controller() {
+    use jstream_media::Timebase;
+    use jstream_platform::fake::FakeClock;
+    use jstream_protocol::{
+        Action, Call, CameraMotionModifier, CameraProperty, Easing, MixInput, MixResolution,
+        MotionClock, MotionKind, Settings, Size, TransitionPresetId, VideoMix, VideoMixId,
+    };
+    let _gpu = super::one_gpu_test_at_a_time();
+    let clock = FakeClock::new(Timebase::MICROS);
+    let engine = Engine::new();
+    engine.set_source_clock(std::sync::Arc::new(clock.clone()));
+    let (engine, control) = rig_with(true, engine);
+    let mut stepped = SceneCamera::framing(Canvas::DEFAULT);
+    stepped.position.z = finite(stepped.position.z.get() + 300.0);
+    let zoom = CameraMotionModifier {
+        mode: jstream_protocol::MappingMode::Add,
+        modifier_id: "zoom".into(),
+        property: CameraProperty::Fov,
+        kind: MotionKind::Midi {
+            control: jstream_protocol::MotionMidiControl::Cc,
+            controller: Some(25),
+            channel: Some(16),
+            input: Some("Bitwig".into()),
+            smoothing_ms: 0,
+            curve: jstream_protocol::MotionCurve::Linear,
+            from: finite(0.0),
+            to: finite(-30.0),
+        },
+        clock: MotionClock::Engine,
+        enabled: true,
+        amount: None,
+    };
+    batch(
+        &control,
+        edits(vec![
+            Edit::SourceCreate {
+                source_id: SourceId::new("cube"),
+                name: "Cube".into(),
+                kind: SourceKind::Builtin {
+                    kind: "model".into(),
+                },
+                settings: jstream_protocol::Settings(
+                    [("shape".to_owned(), serde_json::json!("cube"))]
+                        .into_iter()
+                        .collect(),
+                ),
+                duplicated_from: None,
+            },
+            Edit::ItemAdd {
+                scene_id: SceneId::new("main"),
+                item_id: ItemId::new("cube"),
+                source_id: SourceId::new("cube"),
+                transform: None,
+                geometry: Some(
+                    ItemGeometry::try_new(
+                        Vec2::new(300.0, 300.0).expect("finite"),
+                        Size::try_new(200.0, 200.0).expect("size"),
+                    )
+                    .expect("geometry"),
+                ),
+                opacity: None,
+                blend: None,
+            },
+            Edit::SceneSetCameraMotion {
+                scene_id: SceneId::new("main"),
+                motion: vec![zoom],
+            },
+            Edit::SceneCreateVariant {
+                scene_id: SceneId::new("k"),
+                variant_of: SceneId::new("main"),
+                name: "K".into(),
+            },
+            Edit::FilterAdd {
+                owner: jstream_protocol::FilterOwner::Scene {
+                    scene_id: SceneId::new("main"),
+                },
+                chain: jstream_protocol::FilterChain::Video,
+                filter_id: jstream_protocol::FilterId::new("look"),
+                kind: "sharpen".into(),
+                settings: Settings::default(),
+                enabled: None,
+                index: None,
+            },
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("k"),
+                camera: Some(stepped),
+            },
+            Edit::TransitionCreate {
+                preset_id: TransitionPresetId::new("move"),
+                name: "Move".into(),
+                kind: "move".into(),
+                duration_ms: 400,
+                easing: Easing::Linear,
+                settings: Settings::default(),
+            },
+            Edit::VideoMixCreate {
+                mix_id: VideoMixId::new("km"),
+                name: "km".into(),
+                mix: VideoMix {
+                    input: MixInput::Scene {
+                        scene_id: SceneId::new("k"),
+                    },
+                    resolution: MixResolution {
+                        width: 64,
+                        height: 36,
+                    },
+                    fps_divisor: 1,
+                },
+            },
+        ]),
+    )
+    .expect("a cube, a camera on a fader, a keyframe, its mix and a move");
+    let action = Action::SceneSwitch {
+        scene_id: SceneId::new("k"),
+        preset_id: Some(TransitionPresetId::new("move")),
+        via: Vec::new(),
+    };
+    super::block_on(control.call(Call::Action { action })).expect("switch");
+    clock.advance(200_000);
+    engine.replan();
+    let loaded = engine.render_hub().load();
+    let shot = loaded.shot();
+    let (main, k) = (SceneId::new("main"), SceneId::new("k"));
+    assert!(!shot.transitioning(), "a camera-only glide");
+    assert!(shot.gliding_camera(&k, 200.0).is_some(), "it glides");
+    assert_eq!(
+        shot.audio().camera_level(&main, "zoom"),
+        Some(0.0),
+        "the family's fader is still followed mid-glide"
+    );
+}
+
 /// An item with an effect shown with a Fade on a keyframe scene of a 3D scene is drawn
 /// through the keyframe's camera while it appears: the red card, 400 px square, fades in
 /// at its place, and the wall around it stays as it is. The scene has a chain, which
