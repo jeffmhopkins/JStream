@@ -8355,7 +8355,7 @@ stamp = { hash = "b3:13100767fecdc32c", by = "agent:claude", note = "Re-read aga
 stamp = { hash = "b3:7b4736b2ebacfe64", by = "agent:flaky-tests", note = "Only crop.spec.js changed (a field read is now polled); the harness (mock daemon, fixtures, setup, browser) is unchanged." }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/custom-shader.spec.js"]
-stamp = { hash = "b3:7625cb6d8bc39d6c", by = "agent:issues-thread", note = "Re-read against #1734: the mock daemon, fixtures and per-test daemon are unchanged; the specs only switch spinbutton locators to the shared number field and add drag tests." }
+stamp = { hash = "b3:571c697bdc80fa26", by = "agent:alpha18-train", note = "Re-read the harness section: the spec change only adds a startFromTemplate helper inside custom-shader.spec.js; the mock daemon, fixtures and fake-pack socket are unchanged." }
 
 ["CRATE-jstream-ui-e2e#harness"."file:crates/jstream-ui/tests/e2e/specs/docking.spec.js"]
 stamp = { hash = "b3:1c96739c408f83cb", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: chrome.spec.js reads computed colours with the usual fixtures; the harness is unchanged." }
@@ -8490,7 +8490,7 @@ stamp = { hash = "b3:27ab7a66446cf07e", by = "agent:dependabot-lander", note = "
 stamp = { hash = "b3:063a37f95f399bff" }
 
 ["CRATE-jstream-ui-e2e#tests"."body"]
-stamp = { hash = "b3:188537aa054a9b68", by = "agent:claude", note = "Edited Projects to describe the new unsaved-changes test (marker, Cancel/Don't save, Ctrl+S save, New without asking), checked against projects.spec.js. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason); renumbered protocol 0.218 to 0.220 and ADR-0298 to ADR-0299 per the alpha.18 registry. Re-read the Projects entry. | merge: Merged #2002 (3D rendering profile edits from two clients merge), adding its own e2e entry; the Projects entry still matches projects.spec.js. Re-read. | kept from the merged side: added the two-client test to the 3D rendering profiles bullet" }
+stamp = { hash = "b3:35c88255288d2269", by = "agent:alpha18-train", note = "Re-read the Custom shader entry against the spec: a fresh template now opens on the shader library and the spec clicks Start from the template (also after Edit shader… reopens the unchanged template); the entry says so." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/agents.spec.js"]
 stamp = { hash = "b3:27dbee02345b7ad6", by = "agent:ui-design", note = "Updated the Agents and Video settings entries to the new names (Ask before connecting, Scale existing scenes to fit); the Outputs and Menus entries describe behaviour, which is unchanged, not the title or subtitle text." }
@@ -8526,7 +8526,7 @@ stamp = { hash = "b3:13100767fecdc32c", by = "agent:claude", note = "Updated the
 stamp = { hash = "b3:7b4736b2ebacfe64", by = "agent:flaky-tests", note = "crop.spec.js's handle-drag test now polls the Right field instead of reading it once; it covers the same behaviour, so the Crop bullet still holds." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/custom-shader.spec.js"]
-stamp = { hash = "b3:7625cb6d8bc39d6c", by = "agent:issues-thread", note = "Re-read against #1734: added the Inspector live drag (live.set, live.changed, one ends_gesture batch, one Undo), the Properties dialog live setting drag, the filter setting drag sent once on release, and changed Video settings' typed 0 to being kept to 1." }
+stamp = { hash = "b3:571c697bdc80fa26", by = "agent:alpha18-train", note = "Re-read the Custom shader entry against the spec: a fresh template now opens on the shader library and the spec clicks Start from the template (also after Edit shader… reopens the unchanged template); the entry says so." }
 
 ["CRATE-jstream-ui-e2e#tests"."file:crates/jstream-ui/tests/e2e/specs/docking.spec.js"]
 stamp = { hash = "b3:1c96739c408f83cb", by = "agent:claude", note = "Merged the train (#1701 mapping sources, PTZ aim) into this branch, and the open header button now joins its dropdown: the chrome.spec.js entry now says each open button is its menu's colour; the train's entries hold." }

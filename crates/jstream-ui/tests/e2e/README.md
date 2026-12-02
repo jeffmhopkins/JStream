@@ -449,7 +449,9 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
 - **Custom shader** (`custom-shader.spec.js`): with `kind.list`, `kind.describe`,
   `pack.list`, `pack.read` and `pack.write` answered by the page's socket from the packs
   the test writes (the mock engine loads no packs), Add filter › Custom shader writes
-  the template as `custom-1` and opens the editor on it; the coloured copy holds exactly
+  the template as `custom-1` and opens the editor on it, on the shader library while
+  the text is still the template (ADR-0302), which Start from the template closes on
+  the code, as it does again when Edit shader… reopens an unchanged template; the coloured copy holds exactly
   the text, with the annotations, an attribute, a keyword, a call and a type coloured,
   under a transparent textarea in the same box; Tab indents at the caret and the change
   compiles ("Compiled."); a line the fake engine refuses is marked in the gutter and
