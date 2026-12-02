@@ -1640,7 +1640,9 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   refuses it; its `// @iChannel<n> <name>` lines (`Declared::channels`, `previous`,
   `audio`, `daw` or a `scene` setting) are the pass's inputs in channel order, an unnamed
   channel an empty name. `open` reads `shader.glsl` as it reads `shader.wgsl`, and
-  `error_line` finds a line in either.
+  `error_line` finds a line in either. A source's `// @mouse` line (`Declared::mouse`)
+  and `// @key <code> "Label"` lines (`Declared::keys`) become its `mouse` and `keys`
+  (ADR-0297), and `// @iChannel<n> keyboard` reads the declared keys.
   The shader library (ADR-0302, `shader_library.rs`) is the editor's Library…: built-in
   shaders, one file each under `shaders/library/<category>/<id>.wgsl` and one row of
   `ENTRIES`, whose category says filter or source, shown by `LibraryPanel` in place of
