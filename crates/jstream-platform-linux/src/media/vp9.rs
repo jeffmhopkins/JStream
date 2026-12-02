@@ -1,5 +1,5 @@
 //! VP9's frame headers (the VP9 bitstream specification, v0.6), for decoding through
-//! VA-API (ADR-0072 (b)): a superframe split into its frames, each frame's uncompressed
+//! VA-API: a superframe split into its frames, each frame's uncompressed
 //! header read, and the state that carries from frame to frame (the reference slots'
 //! sizes, the loop filter's deltas and the segmentation features).
 //!

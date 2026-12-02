@@ -1,4 +1,4 @@
-//! Secrets on Linux (ADR-0071, R-SEC-001): stream keys and OAuth refresh tokens go to
+//! Secrets on Linux (R-SEC-001): stream keys and OAuth refresh tokens go to
 //! the desktop's keyring through the Secret Service, and only where none is reachable to
 //! a file only the user can read.
 //!
@@ -20,7 +20,8 @@
 //! The item names, the file's format and the Secret Service's messages are platform
 //! independent and tested everywhere; the store exists only on Linux.
 //!
-//! Docs: docs/adr/0071-linux-secret-store.md, docs/ARCHITECTURE.md#persistence
+//! Not built yet: the protocol field that tells the UI the fallback file is in use, and a
+//! `jstream.toml` setting that turns the fallback off.
 
 use std::collections::BTreeMap;
 
@@ -42,7 +43,7 @@ pub(crate) const FILE_NAME: &str = "secrets";
 
 /// The first lines of the fallback file, so whoever opens it knows what it is.
 const FILE_HEADER: &str = "\
-# JStream secrets (ADR-0071). NOT ENCRYPTED: JStream keeps stream keys and OAuth tokens
+# JStream secrets. NOT ENCRYPTED: JStream keeps stream keys and OAuth tokens
 # here only while no Secret Service (GNOME Keyring, KWallet) is reachable, and moves
 # them into the keyring, deleting this file, once one is. Never share this file.
 ";
@@ -134,8 +135,8 @@ pub(crate) fn check_secret(secret: &Secret) -> Result<(), PlatformError> {
     Ok(())
 }
 
-/// The warning the host shows and logs while the fallback file holds a secret
-/// (ADR-0071 §4). It names the file and never a secret.
+/// The warning the host shows and logs while the fallback file holds a secret.
+/// It names the file and never a secret.
 pub(crate) fn fallback_warning(path: &std::path::Path) -> String {
     format!(
         "no Secret Service (GNOME Keyring, KWallet) is reachable on the session bus, so \
@@ -297,8 +298,7 @@ pub(crate) mod service {
         )
     }
 
-    /// `OpenSession("plain", "")`: secrets cross the user's own session bus unencrypted
-    /// (ADR-0071 §1).
+    /// `OpenSession("plain", "")`: secrets cross the user's own session bus unencrypted.
     pub(crate) fn open_session() -> Message {
         call(
             PATH,
@@ -413,7 +413,7 @@ pub(crate) mod service {
     }
 
     /// Whether an error reply means no Secret Service is reachable: nothing owns or
-    /// provides the name, or the bus failed to start what does (ADR-0071 §2). Any other
+    /// provides the name, or the bus failed to start what does. Any other
     /// error is the keyring failing, never a reason to use the file.
     pub(crate) fn unreachable(error_name: &str) -> bool {
         error_name == "org.freedesktop.DBus.Error.ServiceUnknown"

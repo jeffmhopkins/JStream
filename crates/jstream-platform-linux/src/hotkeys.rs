@@ -1,13 +1,12 @@
 //! Global hotkeys on X11: the desktop app hears the collection's bound chords while
-//! another application has the focus
-//! ([ADR-0112](../../../docs/adr/0112-assignable-camera-zoom-bindings.md) §5 and §6).
+//! another application has the focus.
 //!
 //! Each chord is a passive grab on the root window (`xcb_grab_key`), X11's single-chord
 //! API, so the process never sees any other key. One listener thread owns its own X
 //! connection, grabs what it is asked to, and hands each press to a callback. A chord
 //! another client has grabbed already can't be grabbed: [`set`] returns it, and it is
 //! heard only while JStream has the focus. libxcb is loaded at run time, as the crate's
-//! other system libraries are (ADR-0060 §8).
+//! other system libraries are.
 //!
 //! A grab names exact modifiers, so each chord is grabbed four times: alone, with Caps
 //! Lock, with Num Lock and with both, which X counts as modifiers too. Num Lock, Alt and
@@ -22,7 +21,7 @@
 //! page names on any layout. The table and the chord parsing are pure and tested on every
 //! platform.
 //!
-//! A wheel chord (`Ctrl+WheelUp`, ADR-0112 §3) is a passive grab of button 4 (up) or 5
+//! A wheel chord (`Ctrl+WheelUp`) is a passive grab of button 4 (up) or 5
 //! (down) with its modifiers (`xcb_grab_button`), which X reports as a press per notch.
 //! A grabbed notch goes to this listener and not to the window under the pointer, so
 //! the host grabs one only while it should be consumed (§5); the rest of the time the
@@ -31,8 +30,6 @@
 //! Wayland has no grab: on a Wayland session the host doesn't start this listener.
 //!
 //! [`set`]: GlobalHotkeys::set
-//!
-//! Docs: crates/jstream-platform-linux/README.md#purpose
 
 /// The modifiers and key of one chord, as an X11 grab takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

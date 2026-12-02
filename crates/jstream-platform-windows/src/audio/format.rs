@@ -24,8 +24,8 @@ pub(crate) struct Plan {
     pub(crate) format: AudioFormat,
     /// `false`: open with the mix format itself. `true`: ask WASAPI to convert
     /// (`AUTOCONVERTPCM`) to `f32` with [`Plan::format`]'s layout, at the same rate, so
-    /// WASAPI converts sample types or downmixes but never resamples (ADR-0014 leaves
-    /// resampling to the engine).
+    /// WASAPI converts sample types or downmixes but never resamples (that is the
+    /// engine's job).
     pub(crate) convert: bool,
 }
 
@@ -56,7 +56,7 @@ pub(crate) fn channel_mask(layout: ChannelLayout) -> u32 {
 /// Chooses how to open a stream. A device whose mix format is already `f32` in a layout
 /// `jstream-media` knows is opened as is. Any other sample type is converted to `f32`,
 /// and any other channel count (a 4-channel mic array, 7.1 speakers) is downmixed to
-/// stereo by WASAPI: the proposed default in the `jstream-platform` README.
+/// stereo by WASAPI, as `jstream_platform`'s conventions ask.
 ///
 /// A 6-channel mix is opened as is only when its speakers are `jstream-media`'s 5.1
 /// (surround pair at the back, `0x3F`) or unspecified (no mask, or a zero one). Any other

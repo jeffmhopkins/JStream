@@ -1,4 +1,4 @@
-//! The VideoToolbox H.264 and HEVC encoder (ADR-0063 §6): a `VTCompressionSession` fed
+//! The VideoToolbox H.264 and HEVC encoder: a `VTCompressionSession` fed
 //! CPU frames, whose output becomes Annex B packets on the media clock.
 //!
 //! The session is opened with [`vt_encoder_settings`]: hardware by default, Apple's
@@ -28,7 +28,7 @@
 //! the CPU for the GPU to finish render's write (at most [`GPU_WAIT_MS`]), submits the
 //! target's own pixel buffer with no copy, and keeps the frame, boxed as the frame's
 //! `sourceFrameRefcon`, until the output callback for it runs, so render can't write the
-//! target again while VideoToolbox reads it (ADR-0063 §8).
+//! target again while VideoToolbox reads it.
 
 use std::collections::VecDeque;
 use std::ffi::{c_int, c_void};

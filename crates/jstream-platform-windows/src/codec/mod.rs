@@ -5,13 +5,13 @@
 //! a GPU context (`Codecs::on_context`). On the CPU path with hardware `Prefer`, a
 //! hardware encoder that refuses its first frame falls back to software (`fallback`). HEVC and AV1 run where the GPU (or an installed
 //! software MFT) offers them. The H.264 decoder (`decoder`) decodes the engine's own
-//! streams, such as the quality probe's packets (ADR-0140); other codecs' decoders
+//! streams, such as the quality probe's packets; other codecs' decoders
 //! report `Unsupported`.
 //!
 //! # Behaviour
 //!
-//! **`MfCodecs`** (`Codecs`), Media Foundation codecs
-//! (ADR-0140): the **AAC encoder** and
+//! **`MfCodecs`** (`Codecs`), Media Foundation codecs:
+//! the **AAC encoder** and
 //! the **video encoders** (H.264, HEVC and AV1), from CPU frames or from encode targets on
 //! the GPU. AAC:
 //! - **Encoder:** the first AAC encoder MFT Media Foundation ranks for 16-bit PCM in. On
@@ -107,11 +107,11 @@
 //! - **H.264 decoder:** the first synchronous, in-process H.264 decoder MFT Media
 //!   Foundation ranks (Microsoft's software decoder), NV12 out in system memory, cropped
 //!   to the display aperture and handed out as I420 or NV12 CPU frames with each
-//!   packet's exact `pts` (`codec/decoder.rs`). It is for the engine's own streams
-//!   (ADR-0140); media files decode through `MfMediaDecoders`. `Require` is
+//!   packet's exact `pts` (`codec/decoder.rs`). It is for the engine's own streams;
+//!   media files decode through `MfMediaDecoders`. `Require` is
 //!   `Unsupported`, and so is a machine with no H.264 decoder MFT (an N edition without
 //!   the Media Feature Pack).
-//! - **Direct vendor encoders** (ADR-0217, `codec/direct/`): on the GPU path the
+//! - **Direct vendor encoders** (`codec/direct/`): on the GPU path the
 //!   adapter's vendor encoder can be tried before the MFTs, NVENC on NVIDIA and AMF on AMD,
 //!   through the runtime DLL the display driver installs. It reads the encode targets
 //!   the same way (a GPU copy into a texture of its own, eight at most, `Busy` when it
@@ -166,7 +166,7 @@ mod backend {
     use super::video::{Format, MfVideoEncoder};
     use crate::gpu::EncodeGpu;
 
-    /// Codecs through Media Foundation, the OS codecs ADR-0140 chooses.
+    /// Codecs through Media Foundation, the OS's own codecs.
     ///
     /// It holds no COM objects, so it is `Send + Sync`. Each session starts Media
     /// Foundation for itself and can be driven from any thread. Open sessions from a
@@ -316,7 +316,7 @@ mod backend {
 
         /// Media Foundation's H.264 decoder in low-latency mode
         /// ([`MfH264Decoder::open_live`]): a phone's camera must show within a frame or
-        /// two, not after the decoder's default reorder queue (ADR-0283).
+        /// two, not after the decoder's default reorder queue.
         fn received_video_decoder(
             &self,
             config: &VideoDecoderConfig,
@@ -573,7 +573,7 @@ mod device_tests {
         out
     }
 
-    /// ADR-0140: the H.264 decoder gives back every picture of a stream the software
+    /// The H.264 decoder gives back every picture of a stream the software
     /// encoder made, at the stream's size (cropped from the decoder's 1280x736 buffer
     /// where it pads), in presentation order with each packet's `pts`.
     #[test]
@@ -790,7 +790,7 @@ mod device_tests {
     }
 
     /// As [`keeps_up_with_1080p30_from_encode_targets`], through the GPU vendor's own
-    /// encoder: run both with `--nocapture` to compare their reports (ADR-0217).
+    /// encoder: run both with `--nocapture` to compare their reports.
     #[test]
     #[ignore = "needs an NVIDIA or AMD GPU with NV12 textures and a hardware H.264 encoder"]
     fn keeps_up_with_1080p30_directly() {
@@ -818,7 +818,7 @@ mod device_tests {
 
     #[allow(
         clippy::print_stderr,
-        reason = "the report is the measurement ADR-0217 asks for; --nocapture shows it"
+        reason = "the report is the measurement the direct-encoder comparison needs; --nocapture shows it"
     )]
     fn live_1080p30(gpu_path: bool, policy: Policy) {
         use std::collections::VecDeque;

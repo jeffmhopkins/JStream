@@ -1,10 +1,9 @@
-//! ALSA audio input and output, the fallback where no PipeWire daemon runs (ADR-0060 §4,
-//! §8).
+//! ALSA audio input and output, the fallback where no PipeWire daemon runs.
 //!
 //! [`AlsaAudio`] is an `AudioIo` backend on libasound, loaded at run time. It lists the
 //! PCMs ALSA's configuration names, and records from or plays to one of them, each
 //! stream on its own thread. ALSA has no loopback, so desktop and application audio
-//! report `Unsupported`, as ADR-0060 §4 says; they come with PipeWire.
+//! report `Unsupported`; they come with PipeWire.
 //!
 //! **Format.** A stream takes the device's own channel count and rate: it asks for
 //! stereo at 48 kHz, takes the nearest the device offers, and turns ALSA's own
@@ -600,7 +599,7 @@ mod backend {
         }
     }
 
-    /// Audio input and output through ALSA (ADR-0060 §4): the fallback where no
+    /// Audio input and output through ALSA: the fallback where no
     /// PipeWire daemon runs. It records from and plays to ALSA's PCMs; desktop and
     /// application audio are `Unsupported`. Each stream runs on a thread of its own.
     #[derive(Debug)]

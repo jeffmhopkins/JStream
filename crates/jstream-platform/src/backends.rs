@@ -24,7 +24,7 @@ pub struct Backends {
     /// Encoders and decoders.
     pub codecs: Arc<dyn Codecs>,
     /// GPU interop: the engine's device on the media adapter and the shared textures
-    /// (README › GPU frames).
+    /// (crate docs › GPU frames).
     pub gpu: Arc<dyn GpuInterop>,
     /// Media files: the demuxers and decoders a media-file source plays through.
     pub media: Arc<dyn MediaDecoders>,

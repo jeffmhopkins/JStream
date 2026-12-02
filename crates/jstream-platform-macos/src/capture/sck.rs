@@ -67,7 +67,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 /// ScreenCaptureKit to write (its default is 3, at most 8).
 const GPU_QUEUE_DEPTH: isize = 6;
 
-/// Display and window capture through ScreenCaptureKit (ADR-0063 §3).
+/// Display and window capture through ScreenCaptureKit.
 ///
 /// It delivers `VideoSurface::Cpu` NV12 frames in BT.709 limited range, converted from
 /// ScreenCaptureKit's sRGB BGRA; on a GPU context
@@ -91,7 +91,7 @@ pub struct ScreenCaptureKitCapture {
 }
 
 impl ScreenCaptureKitCapture {
-    /// The backend, on a release at or above ADR-0063's floor. Asks for nothing yet.
+    /// The backend, on a release at or above [`MacosVersion::FLOOR`](crate::MacosVersion::FLOOR). Asks for nothing yet.
     ///
     /// # Errors
     /// [`PlatformError::Unsupported`] below macOS 14.0.

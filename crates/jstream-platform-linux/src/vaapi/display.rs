@@ -1,4 +1,4 @@
-//! libva's functions, loaded at run time (ADR-0060 §8), and a VA display on one DRM
+//! libva's functions, loaded at run time, and a VA display on one DRM
 //! render node.
 //!
 //! Each function type below is its C declaration in libva 2.20.0's `va/va.h` or

@@ -114,7 +114,7 @@ fn plays_ogg_opus() {
     plays_at("tone.opus", ChannelLayout::Mono, 48_000);
 }
 
-// AAC-LC (ADR-0160): an ADTS stream through symphonia's reader. ADTS declares no
+// AAC-LC: an ADTS stream through symphonia's reader. ADTS declares no
 // encoder delay, so its first 1 024 frames are the encoder's priming, within `plays`'s
 // allowance.
 #[test]

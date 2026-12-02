@@ -1,4 +1,4 @@
-//! Screen and window capture through ScreenCaptureKit (ADR-0063 §3).
+//! Screen and window capture through ScreenCaptureKit.
 //!
 //! [`ScreenCaptureKitCapture`] lists displays and windows from `SCShareableContent`, with
 //! stable IDs (`display:<CGDirectDisplayID>` and `window:<CGWindowID>`), so agents and

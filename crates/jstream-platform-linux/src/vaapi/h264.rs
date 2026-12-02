@@ -1,5 +1,5 @@
 //! What a VA-API H.264 session is configured with, and the parameter buffers and packed
-//! headers it submits for each picture (ADR-0060 §6).
+//! headers it submits for each picture.
 //!
 //! The stream is I and P frames only, one reference frame and one slice per picture, so
 //! packets come out in presentation order with `dts == pts`. Every keyframe is an IDR

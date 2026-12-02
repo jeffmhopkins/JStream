@@ -1,4 +1,4 @@
-//! Desktop and application audio through Core Audio process taps (ADR-0063 §4), from
+//! Desktop and application audio through Core Audio process taps, from
 //! macOS 14.2.
 //!
 //! A tap ([`CATapDescription`], `AudioHardwareCreateProcessTap`) is a stereo mixdown of
