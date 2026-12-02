@@ -183,6 +183,13 @@ impl Av1CodecConfig {
         self.info.level_idx
     }
 
+    /// `max_frame_width_minus_1 + 1` and `max_frame_height_minus_1 + 1`: the size the
+    /// frames are coded at when they don't override it, which an encoder that pads (AMD's
+    /// AMF codes a 1080-line canvas as 1082, #2045) makes larger than the picture.
+    pub fn max_frame_size(&self) -> (u32, u32) {
+        (self.info.max_frame_width, self.info.max_frame_height)
+    }
+
     /// The serialized `AV1CodecConfigurationRecord`: four bytes of fields, no initial
     /// presentation delay, and the sequence header OBU.
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -216,6 +223,8 @@ struct SequenceInfo {
     subsampling_x: bool,
     subsampling_y: bool,
     chroma_sample_position: u8,
+    max_frame_width: u32,
+    max_frame_height: u32,
 }
 
 impl SequenceInfo {
@@ -275,9 +284,10 @@ impl SequenceInfo {
             (level_idx, tier) = first?;
         }
 
-        let width_bits = r.bits(4)? as usize + 1;
-        let height_bits = r.bits(4)? as usize + 1;
-        r.skip(width_bits + height_bits)?; // max_frame_width/height_minus_1
+        let width_bits = r.bits(4)? + 1;
+        let height_bits = r.bits(4)? + 1;
+        let max_frame_width = r.bits(width_bits)? + 1;
+        let max_frame_height = r.bits(height_bits)? + 1;
         if !reduced_still_picture_header && r.flag()? {
             // frame_id_numbers_present_flag: delta and additional frame ID lengths
             r.skip(4 + 3)?;
@@ -346,6 +356,8 @@ impl SequenceInfo {
             subsampling_x,
             subsampling_y,
             chroma_sample_position: chroma_sample_position as u8,
+            max_frame_width,
+            max_frame_height,
         }))
     }
 }
@@ -367,6 +379,31 @@ pub(crate) mod tests {
         tu.extend_from_slice(&SEQUENCE_HEADER_444);
         tu.extend_from_slice(&[0x30, 0xAA, 0xBB]);
         tu
+    }
+
+    /// A keyframe temporal unit whose sequence header codes 1920x1082 frames, as AMD's
+    /// AMF does for a 1920x1080 picture (#2045): Main profile, still picture with the
+    /// reduced header, level 4.0, 11-bit sizes, 8-bit 4:2:0 without a colour description.
+    pub(crate) fn padded_1080_tu() -> Vec<u8> {
+        let payload = header_bits(
+            "000 1 1 01000 \
+             1010 1010 11101111111 10000111001 \
+             000 000 \
+             0 0 0 0 00",
+        );
+        let mut tu = vec![0x12, 0x00, 0x0A, payload.len() as u8];
+        tu.extend_from_slice(&payload);
+        tu.extend_from_slice(&[0x30, 0xAA, 0xBB]);
+        tu
+    }
+
+    #[test]
+    fn the_largest_frame_is_read_from_the_sequence_header() {
+        let cfg = Av1CodecConfig::from_obus(&keyframe_tu()).unwrap();
+        assert_eq!(cfg.max_frame_size(), (64, 64));
+        let cfg = Av1CodecConfig::from_obus(&padded_1080_tu()).unwrap();
+        assert_eq!(cfg.max_frame_size(), (1920, 1082));
+        assert_eq!((cfg.profile(), cfg.level_idx()), (0, 8));
     }
 
     #[test]

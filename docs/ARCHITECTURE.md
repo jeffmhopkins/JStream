@@ -1593,9 +1593,10 @@ under a studio rig fixed to the camera, or unlit, or in a 3D scene by the scene'
 lights ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md): point,
 spot, directional and ambient, up to 8 shading lights, placed in the camera's frame in
 `f64`; a spot or directional light may cast shadows, up to 2 a scene, each through a
-2048² map of the scene's view depth drawn from the light, a blended caster kept by a hash
-of its alpha so it casts a partial shadow
-([ADR-0303](adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)), again only when the light or
+2048² map of the scene's view depth drawn from the light, a caster kept by a hash
+of its alpha and its item's opacity so glass and a faded model cast a partial shadow
+([ADR-0303](adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md),
+[ADR-0315](adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md)), again only when the light or
 what casts into it has changed, and sampled with a soft disc of filtered taps, [ADR-0151](adr/0151-the-rest-of-richer-3d-scenes.md), every tap read, [ADR-0294](adr/0294-a-shadow-reads-every-filtered-tap-of-its-disc.md), a lone shadowed sun taking a second, sharper map near the camera, [ADR-0295](adr/0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md), a card that only
 adds light casting none, [ADR-0179](adr/0179-cards-that-only-add-light-cast-no-shadow.md); and the first
 environment light's sky, a gradient or a source's picture as a panorama, in place of the

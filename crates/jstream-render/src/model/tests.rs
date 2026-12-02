@@ -7139,7 +7139,7 @@ fn many_models_depth_draws_in_one_submit_as_one_at_a_time() {
         .map(|&draw| crate::ModelDepth {
             draw,
             blended_only: false,
-            hashed: false,
+            alpha: crate::DepthAlpha::Half,
         })
         .collect();
     let before = crate::submits_on_this_thread();
@@ -7352,23 +7352,12 @@ fn a_cutout_edge_is_covered_in_part_when_multisampled() {
     );
 }
 
-/// ADR-0303 decision 4: a shadow map keeps a blended caster's fragments by a hash of
-/// their alpha, so about that fraction of its texels hold it, where a view depth keeps
-/// none under half alpha.
-#[test]
-fn a_shadow_map_keeps_a_faint_caster_in_part() {
-    let Some(mut opened) = open() else {
-        return;
-    };
-    let compositor = &mut opened.compositor;
-    let model = Shape::Plane
-        .model(Material {
-            base_color: [1.0, 1.0, 1.0, 0.3],
-            unlit: true,
-            alpha_mode: AlphaMode::Blend,
-            ..Material::default()
-        })
-        .expect("the plane builds");
+/// The share of a depth layer's texels inside the plane `boxed(80.0, 50.0, 60.0)` covers
+/// that `material` drawn into it keeps as `alpha` says: through
+/// [`crate::Compositor::draw_model_depth`] for [`crate::DepthAlpha::Half`], otherwise
+/// through [`crate::Compositor::draw_models_depth`].
+fn depth_kept(compositor: &mut Compositor, material: Material, alpha: crate::DepthAlpha) -> f64 {
+    let model = Shape::Plane.model(material).expect("the plane builds");
     let uploaded = compositor.upload_model(&model).expect("the model uploads");
     let draw = ModelDraw {
         model: &uploaded,
@@ -7384,53 +7373,152 @@ fn a_shadow_map_keeps_a_faint_caster_in_part() {
         reflection: None,
         probe: None,
     };
-    let mut held = |shadow: bool| {
-        let depth = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
-        let empty = Scene {
-            canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
-            background: Color::TRANSPARENT,
-            items: &[],
-        };
-        compositor
-            .render_view_depth(&empty, &depth)
-            .expect("the depth is emptied");
-        if shadow {
-            compositor.draw_models_depth(
-                &[crate::ModelDepth {
-                    draw,
-                    blended_only: false,
-                    hashed: true,
-                }],
-                &depth,
-            )
-        } else {
-            compositor.draw_model_depth(&draw, &depth)
-        }
-        .expect("the depth draws");
-        let items = [crate::tests::item(
+    let depth = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+    let empty = Scene {
+        canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
+        background: Color::TRANSPARENT,
+        items: &[],
+    };
+    compositor
+        .render_view_depth(&empty, &depth)
+        .expect("the depth is emptied");
+    if alpha == crate::DepthAlpha::Half {
+        compositor.draw_model_depth(&draw, &depth)
+    } else {
+        compositor.draw_models_depth(
+            &[crate::ModelDepth {
+                draw,
+                blended_only: false,
+                alpha,
+            }],
             &depth,
-            Placement::IDENTITY,
-            Crop::NONE,
-            1.0,
-        )];
-        let seen = render(compositor, &items);
-        let mut held = 0;
-        for y in 35..65 {
-            for x in 65..95 {
-                if rgb(&seen, x, y)[0] > 0 {
-                    held += 1;
-                }
+        )
+    }
+    .expect("the depth draws");
+    let items = [crate::tests::item(
+        &depth,
+        Placement::IDENTITY,
+        Crop::NONE,
+        1.0,
+    )];
+    let seen = render(compositor, &items);
+    let mut held = 0;
+    for y in 35..65 {
+        for x in 65..95 {
+            if rgb(&seen, x, y)[0] > 0 {
+                held += 1;
             }
         }
-        f64::from(held) / 900.0
+    }
+    f64::from(held) / 900.0
+}
+
+/// ADR-0303 decision 4: a shadow map keeps a blended caster's fragments by a hash of
+/// their alpha, so about that fraction of its texels hold it, where a view depth keeps
+/// none under half alpha.
+#[test]
+fn a_shadow_map_keeps_a_faint_caster_in_part() {
+    let Some(mut opened) = open() else {
+        return;
     };
-    let view = held(false);
+    let compositor = &mut opened.compositor;
+    let glass = Material {
+        base_color: [1.0, 1.0, 1.0, 0.3],
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        ..Material::default()
+    };
+    let view = depth_kept(compositor, glass.clone(), crate::DepthAlpha::Half);
     assert!(view < 0.01, "a view depth keeps none of it: {view}");
-    let shadow = held(true);
+    let shadow = depth_kept(
+        compositor,
+        glass,
+        crate::DepthAlpha::Hashed { opacity: 1.0 },
+    );
     assert!(
         (0.15..0.45).contains(&shadow),
         "a shadow map keeps about 30% of it: {shadow}"
     );
+}
+
+/// ADR-0315 decision 1: a shadow map hashes an opaque caster by its item's opacity, so a
+/// model faded to 30% casts about 30% of a shadow, and a glass one faded to half casts
+/// about half what it would.
+#[test]
+fn a_shadow_map_keeps_a_faded_caster_in_part() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let opaque = Material {
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        unlit: true,
+        ..Material::default()
+    };
+    let whole = depth_kept(
+        compositor,
+        opaque.clone(),
+        crate::DepthAlpha::Hashed { opacity: 1.0 },
+    );
+    assert!(whole > 0.99, "an unfaded caster casts all of it: {whole}");
+    let faded = depth_kept(
+        compositor,
+        opaque.clone(),
+        crate::DepthAlpha::Hashed { opacity: 0.3 },
+    );
+    assert!(
+        (0.15..0.45).contains(&faded),
+        "a caster faded to 30% casts about 30% of it: {faded}"
+    );
+    // Above 1 (brighter) it is held to 1: a whole shadow, not more.
+    let bright = depth_kept(
+        compositor,
+        opaque,
+        crate::DepthAlpha::Hashed { opacity: 2.0 },
+    );
+    assert!(
+        bright > 0.99,
+        "a brightened caster casts all of it: {bright}"
+    );
+    let glass = Material {
+        base_color: [1.0, 1.0, 1.0, 0.6],
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        ..Material::default()
+    };
+    let faded_glass = depth_kept(
+        compositor,
+        glass,
+        crate::DepthAlpha::Hashed { opacity: 0.5 },
+    );
+    assert!(
+        (0.15..0.45).contains(&faded_glass),
+        "60% glass faded to half casts about 30% of it: {faded_glass}"
+    );
+}
+
+/// ADR-0315 decision 2: a floor mirror's view depth keeps every blended fragment that
+/// shows, however faint, so the floor filter has a depth for faint glass; a fully clear
+/// one leaves it to what is behind.
+#[test]
+fn a_mirror_depth_keeps_faint_glass() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let glass = |a: f32| Material {
+        base_color: [1.0, 1.0, 1.0, a],
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        ..Material::default()
+    };
+    let faint = depth_kept(compositor, glass(0.1), crate::DepthAlpha::Seen);
+    assert!(
+        faint > 0.99,
+        "a mirror's depth keeps all of 10% glass: {faint}"
+    );
+    let clear = depth_kept(compositor, glass(0.0), crate::DepthAlpha::Seen);
+    assert!(clear < 0.01, "and none of clear glass: {clear}");
 }
 
 /// ADR-0303 decision 5: the cards after a shared pass are drawn between its transparent
