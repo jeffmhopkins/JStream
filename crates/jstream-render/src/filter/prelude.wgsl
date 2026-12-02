@@ -24,7 +24,7 @@ struct Frame {
     alpha: f32,
     // The same for the aux image.
     aux_alpha: f32,
-    // The song's position (ADR-0304), from a DAW's clock over JTunnel or a MIDI clock:
+    // The song's position, from a DAW's clock over JTunnel or a MIDI clock:
     // quarter notes since its start, wrapped to 3360; where it is in its beat and in
     // its bar, 0 to 1; whole bars since its start; its tempo in quarter notes per
     // minute (0 while none is known); and 1 while it plays, 0 while stopped. All 0

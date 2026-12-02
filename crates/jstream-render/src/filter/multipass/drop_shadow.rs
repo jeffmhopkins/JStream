@@ -1,6 +1,6 @@
 //! `drop_shadow`: the input's alpha shape, blurred, tinted and moved, drawn under it.
 //! It draws within the input's frame: a source or scene chain's output is its input's
-//! size, so the part of the shadow past the frame is cut (ADR-0065 §5). On an item, its
+//! size, so the part of the shadow past the frame is cut. On an item, its
 //! `max_outset_px` (the largest offset plus the largest blur) gives the effects layer
 //! room past the box, so the shadow of an opaque picture shows there.
 
@@ -71,7 +71,7 @@ impl Under {
         let pad = Insets::even(self.radius);
         let shape_size = pad.grow(input.width(), input.height());
         // The blurred shape spans a frame grown around the output's, so a bound moves
-        // into it for that pass (#1070).
+        // into it for that pass.
         let outer = ctx.bound;
         ctx.bound = outer.map(|bound| bound.placed((pad.left, pad.top), shape_size));
         let blurred = gauss::blur(
@@ -84,7 +84,7 @@ impl Under {
         );
         ctx.bound = outer;
         let blurred = blurred?;
-        // The output is the input's frame (ADR-0065 §5), so the blurred shape's frame sits
+        // The output is the input's frame, so the blurred shape's frame sits
         // `pad` up and left of it, moved by the offset.
         let params = Uniforms::new()
             .vec4(premultiplied(self.color))
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(under.offset, (-3.0, 5.0));
         assert!((under.color[0] - 1.0).abs() < 1e-6);
         assert!((under.color[3] - 128.0 / 255.0).abs() < 1e-6);
-        // ADR-0065 §5: on a source or scene chain the output is the input's size,
+        // On a source or scene chain the output is the input's size,
         // whatever the offset and blur.
         let f = filter(
             "drop_shadow",
@@ -220,8 +220,8 @@ mod tests {
         near(&out, 3, 9, CLEAR, 0);
     }
 
-    /// ADR-0065 §5: an opaque frame keeps its size, and the shadow past its edge is cut,
-    /// so nothing of it shows (#369).
+    /// An opaque frame keeps its size, and the shadow past its edge is cut,
+    /// so nothing of it shows.
     #[test]
     fn a_shadow_past_the_frame_is_cut() {
         let Some(mut opened) = open() else {

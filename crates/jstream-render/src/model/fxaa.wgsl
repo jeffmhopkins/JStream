@@ -1,5 +1,5 @@
 // Fast approximate anti-aliasing (FXAA, after Timothy Lottes' FXAA 3.11 "quality" path)
-// over a 3D scene's models once they are drawn (ADR-0265). The picture is premultiplied
+// over a 3D scene's models once they are drawn. The picture is premultiplied
 // linear light, perhaps transparent where nothing was drawn, so the contrast it finds
 // edges by is a luma of both: half the colour's luma, half its alpha. A dark model over
 // nothing, and a bright one over a sky, are both edges. A texel on an edge is replaced by

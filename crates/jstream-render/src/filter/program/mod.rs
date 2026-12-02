@@ -1,4 +1,4 @@
-//! Shader sources (ADR-0093): a program of fullscreen passes that makes a picture of its
+//! Shader sources: a program of fullscreen passes that makes a picture of its
 //! own, drawn through the filter harness so the chain runtime keeps it, updates it in
 //! place and retires it like any filter. Its input (the source's stand-in frame) is not
 //! read: the program's last pass is the picture, at the size the program reports.
@@ -48,7 +48,7 @@ pub const FIRST_INPUT_BINDING: u32 = 4;
 
 /// The most GPU memory one program's layers may take: its passes' layers (two for a
 /// pass read back as feedback) at its size, as `Rgba16Float`. A program over it draws
-/// nothing (ADR-0093): eight full-size passes at 4096 by 4096 would take gigabytes.
+/// nothing: eight full-size passes at 4096 by 4096 would take gigabytes.
 pub const MAX_PROGRAM_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Bytes of the `System` uniform in the program prelude.
@@ -72,7 +72,7 @@ pub enum ProgramInput {
     /// and row 1 the waveform as `0.5 + 0.5 * sample`, each in every channel with alpha
     /// 1, from [`super::VideoFilter::set_audio`]; silence until the first.
     Audio,
-    /// The DAW data image (ADR-0304): [`DAW_WIDTH`] by 3 texels from
+    /// The DAW data image: [`DAW_WIDTH`] by 3 texels from
     /// [`super::VideoFilter::set_daw`], as [`ProgramDaw`] lays them out; all 0 until the
     /// first.
     Daw,
@@ -88,7 +88,7 @@ pub const DAW_MODS: usize = 32;
 /// The DAW data image's bytes: 3 rows of [`DAW_WIDTH`] `f16` RGBA texels.
 const DAW_BYTES: usize = DAW_WIDTH * 3 * 8;
 
-/// What a DAW or MIDI controller is doing for a frame (ADR-0304), each value 0 to 1, as
+/// What a DAW or MIDI controller is doing for a frame, each value 0 to 1, as
 /// the DAW data image ([`ProgramInput::Daw`]) holds it:
 /// - row 0: the [`DAW_MODS`] modulation values from texel 0, then pitch bend (0.5 at
 ///   rest) at 32 and channel pressure at 33, each in every colour channel;
@@ -210,7 +210,7 @@ impl Default for ProgramAudio {
     }
 }
 
-/// A shader-source program defined outside this crate (a pack, ADR-0093).
+/// A shader-source program defined outside this crate (a pack).
 pub trait ExternalProgram: Send + Sync {
     /// The pipeline cache key's stem: unique per kind. Pass `n` is cached as
     /// `<label>#<n>`, and rebuilt when its WGSL changes.

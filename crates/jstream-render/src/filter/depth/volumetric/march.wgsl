@@ -1,4 +1,4 @@
-// Volumetric fog (ADR-0151 decision 6), drawn with the shader-source prelude for its
+// Volumetric fog, drawn with the shader-source prelude for its
 // four textures (and `noise.wgsl`'s noise lattice, a fifth): the picture, the scene's view depth (the input's size: red holds
 // 1 / w = f / D, 0 where nothing was drawn) and two shadow maps. Work is in the viewing frame
 // a scene-lit model uses (x right, y down, z toward the viewer, the viewer at z = f): the
@@ -130,7 +130,7 @@ fn shadows_light(s: u32, light: u32) -> bool {
 // the sizes are read once before the march, and the MAX_SHADOWS (2) maps are tried one
 // by one.
 fn reaches(light: u32, q: vec3<f32>, sizes: vec4<i32>) -> f32 {
-    // A light with two maps reads the first, its sharper near map (ADR-0295), where it
+    // A light with two maps reads the first, its sharper near map, where it
     // holds `q`, and the second elsewhere.
     if shadows_light(0u, light) && shadows_light(1u, light) && !on_map(0u, q, sizes.xy) {
         return seen_by_map(1u, q, sizes.zw);

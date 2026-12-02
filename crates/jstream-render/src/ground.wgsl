@@ -1,4 +1,4 @@
-// A 3D scene's ground (ADR-0308): a level plane under the scene, infinitely wide, drawn
+// A 3D scene's ground: a level plane under the scene, infinitely wide, drawn
 // through the scene's camera into a layer the scene places over its sky and under every
 // item. Each pixel's ray from the camera meets the plane `y = height` of the scene's
 // space (y is down), and the surface there is one of a few procedural materials worked
@@ -744,7 +744,7 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(color * alpha, alpha);
 }
 
-// ---- The ground's view depth (ADR-0313) -----------------------------------------------
+// ---- The ground's view depth -----------------------------------------------
 
 // The ground's `1 / w` (f / D, D its distance along the view) where it is at least half
 // opaque, max-blended into a scene's view depth as a card's and a model's are; 0, which

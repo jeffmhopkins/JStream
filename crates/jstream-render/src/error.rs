@@ -10,7 +10,7 @@ use jstream_platform::PlatformError;
 pub enum RenderError {
     /// The process has no wgpu adapter. Tests skip on this; CI treats it as a failure
     /// because the workflow installs a software rasterizer. On Linux the message ends
-    /// with [`NO_ADAPTER_HINT`] (#1073).
+    /// with [`NO_ADAPTER_HINT`].
     #[error("no wgpu adapter: {detail}{}", no_adapter_hint())]
     NoAdapter {
         /// What the backends reported.
@@ -92,7 +92,7 @@ pub enum RenderError {
     },
 }
 
-/// What a Linux machine with no GPU needs to composite (#1073): the engine's software
+/// What a Linux machine with no GPU needs to composite: the engine's software
 /// device is a Vulkan software driver, Mesa's lavapipe, which a fresh install may lack.
 pub const NO_ADAPTER_HINT: &str = "No Vulkan driver could be loaded. On a machine without a \
      GPU, install Mesa's software Vulkan driver (lavapipe), from the mesa-vulkan-drivers package \

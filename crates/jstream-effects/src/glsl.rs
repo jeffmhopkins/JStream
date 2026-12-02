@@ -1,4 +1,4 @@
-//! Shadertoy GLSL passes (ADR-0301): a shader source's pass written as a Shadertoy
+//! Shadertoy GLSL passes: a shader source's pass written as a Shadertoy
 //! shader, `void mainImage(out vec4 fragColor, in vec2 fragCoord)`, translated to the
 //! WGSL pass every other pass is.
 //!
@@ -29,13 +29,22 @@
 //!   images and passes have no mip levels, so bias, level and gradients are ignored.
 //!   An image repeats, as a Shadertoy texture does; a pass, a scene and the audio clamp
 //!   to the edge, as a Shadertoy buffer does.
-//! - **Not there:** `iMouse` is 0, `iDate` is 0 but for its seconds (`w`), which are the
-//!   media clock's (`sys.clock`), `iTimeDelta` is 1/60 and `iFrameRate` 60, and cube
-//!   maps, 3D textures and keyboard input have no channel. Buffers hold 16-bit floats,
-//!   not Shadertoy's 32-bit ones.
+//! - **Cube maps, mouse and keys.** A source's `cubes` (six square faces each, +X, −X,
+//!   +Y, −Y, +Z, −Z, laid out by `cube_atlas` three across and two down and counted with
+//!   its `images`) are read on a channel with a direction: vec3 overloads of `texture`,
+//!   `textureLod` and `textureGrad`, through `jstream_cube_uv`. `mouse = true` adds the
+//!   mouse settings that become `iMouse` (0 without them). Each `keys` entry is a switch
+//!   setting `key_<code>`, read on the `keyboard` channel, which has no texture:
+//!   `jstream_key` returns the switch for rows 0 and 2 and 0 for row 1.
+//! - **Not there:** `iDate` is 0 but for its seconds (`w`), which are the media clock's
+//!   (`sys.clock`), `iTimeDelta` is 1/60 and `iFrameRate` 60, and 3D textures have no
+//!   channel. Buffers hold 16-bit floats, not Shadertoy's 32-bit ones.
 //!
 //! Every function, global and constant of the GLSL is renamed with a `glsl_` prefix in
 //! the WGSL, so a Shadertoy shader's own `noise` or `hash` never meets the prelude's.
+//! A GLSL `common` file goes into the GLSL passes only, and a WGSL one into the WGSL
+//! passes only. An error in the GLSL names the `.glsl` file (the pass's or the
+//! `common`'s) and its line; one in the translation says so.
 
 use naga::front::glsl::{Frontend, Options};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
@@ -121,9 +130,9 @@ pub(crate) enum ChannelKind {
     Scene,
     /// The audio image: its values, clamped, rows as Shadertoy's sound texture.
     Audio,
-    /// A cube map (ADR-0297): its atlas of six faces, read with a direction.
+    /// A cube map: its atlas of six faces, read with a direction.
     Cube,
-    /// Shadertoy's keyboard (ADR-0297), read from the `key_<code>` settings: no texture.
+    /// Shadertoy's keyboard, read from the `key_<code>` settings: no texture.
     Keyboard,
 }
 
@@ -171,9 +180,9 @@ pub(crate) struct GlslPass<'a> {
     pub last: bool,
     /// The parameters with a uniform form, by ID, as `p` holds them.
     pub params: &'a [(String, FieldType)],
-    /// Whether the source has the mouse settings `iMouse` reads (ADR-0297).
+    /// Whether the source has the mouse settings `iMouse` reads.
     pub mouse: bool,
-    /// The key codes the source reads, each a `key_<code>` setting (ADR-0297).
+    /// The key codes the source reads, each a `key_<code>` setting.
     pub keys: &'a [u32],
 }
 

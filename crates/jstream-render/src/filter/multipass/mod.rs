@@ -1,7 +1,5 @@
-//! The multi-pass filters (roadmap V2): blur, pixelate, drop shadow, outline, glow,
+//! The multi-pass filters: blur, pixelate, drop shadow, outline, glow,
 //! bloom and video delay.
-//!
-//! Docs: crates/jstream-render/README.md#filters
 //!
 //! Shared pieces: [`gauss`] is the bounded separable blur that blur, drop shadow and
 //! bloom use; [`jfa`] is the jump flood that outline and glow measure distances with;
@@ -169,7 +167,7 @@ mod outset_tests {
     }
 
     /// Each kind's outset follows its settings, and never passes the `max_outset_px`
-    /// it declares (ADR-0136), at its defaults, at its largest settings and
+    /// it declares, at its defaults, at its largest settings and
     /// at values out of range.
     #[test]
     fn an_outset_follows_the_settings_within_the_declared_most() {

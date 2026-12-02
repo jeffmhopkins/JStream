@@ -1,4 +1,4 @@
-//! WGSL effect packs (ADR-0025 › Effect packs, ADR-0035): third-party video filters as
+//! WGSL effect packs: third-party video filters as
 //! data. A pack is a folder with an `effect.toml` manifest and the WGSL files it names.
 //! Each effect becomes a `video_filter` kind with the ID `<pack>/<effect>`, whose
 //! parameters are declared in the manifest in descriptor form and reach the shader as
@@ -8,13 +8,11 @@
 //!   with naga against the host's prelude and the effect contract ([`shader`]).
 //! - [`Effect`] holds the kind's descriptor, the WGSL the host compiles, the uniform
 //!   [`Layout`], and turns settings into uniform bytes and migrates old settings.
-//! - [`ShaderSource`] is a pack's `[[source]]` table (ADR-0093): a `source` kind whose
+//! - [`ShaderSource`] is a pack's `[[source]]` table: a `source` kind whose
 //!   picture is a program of passes, drawn through render's `ExternalProgram`.
 //! - [`PackWatcher`] hot-reloads a folder of packs by polling, and reports kind changes.
 //!
 //! This crate opens no GPU device. Drawing an effect is the render filter harness's job.
-//!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-effects/README.md#purpose, docs/adr/0025-typed-settings-kind-descriptors.md
 
 #![forbid(unsafe_code)]
 

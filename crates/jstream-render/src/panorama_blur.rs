@@ -1,4 +1,4 @@
-//! Blurred reflections of a panorama (ADR-0170 decision 3), made once per build of its
+//! Blurred reflections of a panorama, made once per build of its
 //! mip chain: level `m` holds the 9-tap ring blur a rough surface would otherwise run
 //! on every fragment, at the spread whose taps read level `m` (`panorama_blur.wgsl`).
 //! A model binds these levels in place of the chain, and its shader reads one
@@ -333,7 +333,7 @@ mod tests {
         sum / rows
     }
 
-    /// ADR-0170 decision 3: a panorama's blurred levels keep level 0 as the chain has it,
+    /// A panorama's blurred levels keep level 0 as the chain has it,
     /// so a mirror stays sharp; a picture of one colour stays that colour at every level,
     /// poles and seam included, so the blur neither darkens nor leaks; and a picture of
     /// single bright texels spreads each into a dimmer patch at a coarser level while the
