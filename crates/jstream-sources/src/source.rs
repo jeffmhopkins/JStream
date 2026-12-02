@@ -96,8 +96,8 @@ pub trait Source: Send {
         self.restart(at);
     }
 
-    /// Whether any mix draws the source now: the program, a video mix or a preview
-    ///. The engine says so when it changes. A kind that costs something to keep
+    /// Whether any mix draws the source now: the program, a video mix or a preview.
+    /// The engine says so when it changes. A kind that costs something to keep
     /// drawing (a `browser` page) can rest while it isn't drawn; the default does
     /// nothing. A source starts drawn.
     fn set_drawn(&mut self, drawn: bool) {
