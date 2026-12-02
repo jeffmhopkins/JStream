@@ -2557,6 +2557,12 @@ and full precision
 The compositor leaves the layer as it is when it still holds the sky asked for (the same
 values, a camera looking the same way), so a scene whose camera and sky hold still pays
 for its sky once, not once a frame.
+When the sky's layers are all that lies under a sharing scene's models (no other
+camera-less item, a transparent background, no depth of field) and they are the scene
+layer's size, `render_models` doesn't composite them: the shared pass draws them itself
+after its opaque models' depth, where none covers a sample
+(`Compositor::draw_shared_models_under_sky`, #1989), which saves compositing the sky
+into the layer and copying it into a multisampled pass's samples.
 `Chains::skies` keeps one `SkyState` per scene family (`sky_family`, the parent of a
 keyframe scene, so every view of a scene shows one sky, warp and arrival,
 [ADR-0238](../../docs/adr/0238-a-scenes-views-share-one-sky.md)), and

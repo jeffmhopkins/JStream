@@ -6502,6 +6502,105 @@ fn a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view() {
     );
 }
 
+/// #1989: a shared pass drawn onto its sky (`draw_shared_models_under_sky`) draws the
+/// same picture as the sky composited into its layer first and the models drawn over it,
+/// at one sample and at four, with a faded model blended over the sky; and the pass
+/// adds one render pass for the sky to its phases'.
+#[test]
+fn a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    // A sky that changes across the layer, so a texel read from the wrong place shows.
+    let gradient: Vec<u8> = (0..HEIGHT)
+        .flat_map(|y| {
+            (0..WIDTH)
+                .flat_map(move |x| [(x * 255 / WIDTH) as u8, 40, (y * 255 / HEIGHT) as u8, 255])
+        })
+        .collect();
+    let picture = compositor
+        .upload_rgba8(WIDTH, HEIGHT, &gradient)
+        .expect("the sky uploads");
+    let sky = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_into(
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &[crate::tests::item(
+                    &picture,
+                    Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                    Crop::NONE,
+                    1.0,
+                )],
+            },
+            &sky,
+        )
+        .expect("the sky layer draws");
+    let mut shared = turned_pair(&cube, camera);
+    shared[1].opacity = 0.5;
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        render(
+            compositor,
+            &[crate::tests::item(
+                layer,
+                Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                Crop::NONE,
+                1.0,
+            )],
+        )
+    };
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let before = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .render_into(
+                &Scene {
+                    canvas,
+                    background: Color::TRANSPARENT,
+                    items: &[crate::tests::item(
+                        &sky,
+                        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                        Crop::NONE,
+                        1.0,
+                    )],
+                },
+                &before,
+            )
+            .expect("the sky composites");
+        compositor
+            .draw_shared_models_over(&before, &shared)
+            .expect("the models draw");
+        let expected = shown(compositor, &before);
+        let within = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        let passes = super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
+        compositor
+            .draw_shared_models_under_sky(&within, &shared, None, &[&sky])
+            .expect("the models draw onto their sky");
+        assert_eq!(
+            super::SHARED_RENDER_PASSES.with(std::cell::Cell::get) - passes,
+            4,
+            "prepass, shading, sky and transparent at {samples} samples"
+        );
+        let got = shown(compositor, &within);
+        for y in (0..HEIGHT).step_by(3) {
+            for x in (0..WIDTH).step_by(3) {
+                let (a, b) = (rgb(&got, x, y), rgb(&expected, x, y));
+                assert!(
+                    a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 3),
+                    "({x}, {y}) at {samples} samples: {a:?}, composited first {b:?}"
+                );
+            }
+        }
+    }
+}
+
 /// A turning metal cylinder lit by a sun, its metallic-roughness map rough but for smooth
 /// lines a texel wide and its normal map bumped by rivets two texels wide, at about a
 /// texel a pixel. `smooth` is the lines' roughness.

@@ -1544,6 +1544,10 @@ sample moved by a sub-pixel offset each frame instead, its prepass writes each m
 screen motion, and a pass blends the picture into the frames before along it, a still
 texel keeping most of its history so it doesn't shimmer
 ([ADR-0284](adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)).
+When a scene's sky is all that lies under its shared models, the pass draws the sky
+itself, after its opaque depth and only where no model covers a sample, rather than
+compositing it first and copying it into the samples (#1989); a temporal pass still
+composites it first.
 Under the camera's depth of field the pass draws its models apart from the sky, and one
 depth-of-field blur over all of them is placed under the cards
 ([ADR-0287](adr/0287-depth-of-field-blurs-a-scenes-shared-models-once.md)). A card is tested against the same depth, so one that sorts in front of a model but

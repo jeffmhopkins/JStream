@@ -1736,7 +1736,7 @@ impl Compositor {
                 self.models.clear_surface(&self.gpu, &self.owner, targets)?;
             }
         } else {
-            self.paint_shared_models(&colour, models, false, surface)?;
+            self.paint_shared_models(&colour, models, false, (surface, &[]))?;
         }
         // Their view depth, as a scene's is drawn: cleared, the scene depth folded in,
         // then what that depth doesn't hold.
@@ -1825,7 +1825,74 @@ impl Compositor {
                 None => Ok(()),
             };
         }
-        let drawn = self.paint_shared_models(target, models, keep_color, surface);
+        let drawn = self.paint_shared_models(target, models, keep_color, (surface, &[]));
+        errors.close(drawn)
+    }
+
+    /// [`Self::draw_shared_models_over`] onto its scene's sky backdrop, `sky`'s layers,
+    /// bottom first, each `target`'s size, which `target` doesn't hold yet (#1989): the
+    /// pass draws them itself, after its opaque models' depth and before its transparent
+    /// primitives, wherever no opaque model covers a sample. Neither is composited
+    /// into `target`, nor copied into a multisampled pass's samples, first. With
+    /// `surface`, as [`Self::draw_shared_models_over_with_surface`]. A pass drawn for a
+    /// temporal anti-aliasing pass (ADR-0266), which runs over its sky, places the sky
+    /// in `target` first and draws over it, as before.
+    ///
+    /// # Errors
+    /// As for [`Self::draw_shared_models_over_with_surface`], and when a `sky` layer
+    /// isn't a layer this compositor made of `target`'s size.
+    pub fn draw_shared_models_under_sky(
+        &mut self,
+        target: &Image,
+        models: &[SharedModel<'_>],
+        surface: Option<[&Image; 3]>,
+        sky: &[&Image],
+    ) -> Result<(), RenderError> {
+        if sky.iter().any(|layer| {
+            !layer.owner().is(&self.owner)
+                || (layer.width(), layer.height()) != (target.width(), target.height())
+        }) {
+            return Err(RenderError::Invalid {
+                what: "layer",
+                detail: "a sky layer is not a layer this compositor made of the target's size"
+                    .into(),
+            });
+        }
+        if models.is_empty() || self.models.post_antialiasing().is_temporal() {
+            let items: Vec<crate::Item<'_>> = sky
+                .iter()
+                .map(|layer| crate::Item {
+                    image: layer,
+                    placement: Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                    crop: crate::Crop::NONE,
+                    opacity: 1.0,
+                    blend: BlendMode::Normal,
+                    visible: true,
+                    camera: None,
+                    depth_run: 0,
+                    depth: None,
+                    occludes: false,
+                })
+                .collect();
+            let canvas =
+                jstream_media::FrameSize::new(target.width(), target.height()).map_err(|_| {
+                    RenderError::Invalid {
+                        what: "layer",
+                        detail: "an empty target".into(),
+                    }
+                })?;
+            self.render_into(
+                &Scene {
+                    canvas,
+                    background: crate::Color::TRANSPARENT,
+                    items: &items,
+                },
+                target,
+            )?;
+            return self.paint_shared(target, models, true, surface);
+        }
+        let errors = self.errors();
+        let drawn = self.paint_shared_models(target, models, false, (surface, sky));
         errors.close(drawn)
     }
 
@@ -1835,8 +1902,12 @@ impl Compositor {
         target: &Image,
         models: &[SharedModel<'_>],
         keep_color: bool,
-        surface: Option<[&Image; 3]>,
+        (surface, sky): (Option<[&Image; 3]>, &[&Image]),
     ) -> Result<(), RenderError> {
+        let sky_views: Vec<wgpu::TextureView> = sky
+            .iter()
+            .filter_map(|layer| layer.target().cloned())
+            .collect();
         let surface_views = match surface {
             Some(layers) => {
                 let views =
@@ -1934,6 +2005,7 @@ impl Compositor {
             temporal: temporal
                 .as_ref()
                 .map(|(velocity, jitter, tick)| (*jitter, velocity, *tick)),
+            sky: &sky_views,
         };
         // Each model is made ready once for all its steps (#1865).
         let mut prepared = Vec::with_capacity(seen.len());
@@ -2011,6 +2083,10 @@ impl Compositor {
                     .map(|&index| crate::model::SharedStep::Shade(index)),
             )
             .collect();
+        // The sky the pass draws itself, where no opaque model covers a sample (#1989).
+        if !sky_views.is_empty() {
+            steps.push(crate::model::SharedStep::Sky);
+        }
         // Then every transparent primitive, across models, far to near, in runs of one
         // model's.
         let mut order: Vec<(f64, usize, usize)> = prepared
