@@ -6,6 +6,18 @@
 # exists (ADR-0066), Linux as ADR-0141 leaves it, and macOS for good (ROADMAP.md#macos-unsigned). A pushed tag starts it, or the maintainer runs it on main from the Actions
 # tab (workflow_dispatch): then the tag is `v` and main's version, and `publish` creates it
 # on that commit before the release. Nothing else starts it.
+#
+# Candidate mode (`candidate` ticked on a dispatch) builds the same packages for testers
+# from the head of a wave's open PR into main, and publishes them as a pre-release under a
+# tag that is not a version: `candidate-` and the version's pre-release part (the whole
+# version when it has none), then the next free number, as in `candidate-beta.2-1`. The
+# in-app update check skips tags it cannot read as a version, so nobody is offered a
+# candidate; the build carries the version it will ship as, and its commit is in the About
+# dialog. A version-style tag (`v0.1.0-beta.2-rc.1`) must never be used for this: the update
+# check and the `.deb` version both sort it above the final `v0.1.0-beta.2`. A candidate is
+# only cut when main is merged into the branch, that PR is out of draft, and its head has
+# passed the full CI: every pull-request workflow, review-gate, and the after-review run
+# (Windows, macOS, the end-to-end jobs) that review-gate dispatches once review passes.
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
@@ -17,6 +29,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: Build a release candidate from this branch's open PR into main, instead of a release of main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,9 +50,15 @@ jobs:
   # The web UI for release, as after-review.yml's `dist-ui` builds it, with the same pinned
   # tools (keep the versions and hashes in step with it). First it checks that the tag is
   # on main and matches the workspace version, so a mistyped tag stops before anything is
-  # built.
+  # built; or, for a candidate, that the commit is a PR head that passed the full CI, and
+  # names the candidate's tag.
   ui:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read         # a candidate's check of the PR's workflow runs
+      pull-requests: read   # a candidate's check that the commit heads an open PR into main
+      statuses: read        # a candidate's check that review-gate passed on the commit
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
@@ -52,6 +75,7 @@ jobs:
           fetch-depth: 0   # all of main's history, for the check that the tag is on it
       - run: rustup toolchain install
       - name: Check that the tagged commit is on main
+        if: ${{ !inputs.candidate }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::run the release on main, not $GITHUB_REF_NAME (docs/runbooks/release.md)"
@@ -61,18 +85,90 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is not on main: tag a commit of main (docs/runbooks/release.md)"
             exit 1
           fi
+      # A candidate is built from the head of a wave's PR into main, never from main itself,
+      # and only once that head, with main merged in, has passed the full CI: every
+      # pull-request workflow, review-gate and after-review. The release that follows can then
+      # have the same tree.
+      - name: Check that the candidate's commit heads a PR into main that passed the full CI
+        if: ${{ inputs.candidate }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" != branch ] || [ "$BRANCH" = main ]; then
+            echo "::error::run a candidate on the branch of a PR into main, not $BRANCH (main is only ever released)"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor origin/main HEAD; then
+            echo "::error::$BRANCH doesn't contain main: merge main into it, let the full CI pass, then cut the candidate"
+            exit 1
+          fi
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" \
+            | jq -r --arg sha "$GITHUB_SHA" --arg branch "$BRANCH" --arg repo "$GITHUB_REPOSITORY" \
+              '[.[] | select(.head.sha == $sha and .head.ref == $branch and .head.repo.full_name == $repo and (.draft | not))] | .[0].number // empty')
+          if [ -z "$pr" ]; then
+            echo "::error::no open, ready PR into main has $GITHUB_SHA ($BRANCH) as its head"
+            exit 1
+          fi
+          # The newest run of each workflow the PR started on this commit; all must have passed.
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=pull_request&per_page=100" \
+            | jq -c --argjson pr "$pr" \
+              '[.workflow_runs[] | select(any(.pull_requests[]; .number == $pr))]
+               | group_by(.workflow_id) | map(max_by(.run_number))
+               | map({name, status, conclusion})')
+          echo "PR #$pr, its workflow runs on $GITHUB_SHA: $runs"
+          if ! jq -e 'any(.[]; .name == "ci")' <<< "$runs" > /dev/null; then
+            echo "::error::PR #$pr has no ci run on $GITHUB_SHA"
+            exit 1
+          fi
+          if ! jq -e 'all(.[]; .status == "completed" and (.conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral"))' <<< "$runs" > /dev/null; then
+            echo "::error::a workflow on PR #$pr's head is unfinished or didn't pass: wait for the full CI to go green"
+            exit 1
+          fi
+          # The rest of the full CI (Windows, macOS, the end-to-end jobs) is after-review.yml,
+          # which review-gate dispatches only once the review passes: both must be green here.
+          gate=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" \
+            | jq -r '[.statuses[] | select(.context == "review-gate")] | .[0].state // "missing"')
+          if [ "$gate" != success ]; then
+            echo "::error::review-gate on $GITHUB_SHA is $gate: the review has to pass first"
+            exit 1
+          fi
+          after=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/after-review.yml/runs?head_sha=$GITHUB_SHA&per_page=100" \
+            | jq -c '.workflow_runs | max_by(.run_number) // {} | {status, conclusion}')
+          echo "after-review on $GITHUB_SHA: $after"
+          if ! jq -e '.status == "completed" and .conclusion == "success"' <<< "$after" > /dev/null; then
+            echo "::error::after-review on $GITHUB_SHA hasn't passed (Windows, macOS and the end-to-end jobs): wait for it to go green"
+            exit 1
+          fi
       # A dispatched run has no tag yet: it takes `v` and the version, and stops if that
-      # tag already exists, since a tag is never moved.
+      # tag already exists, since a tag is never moved. A candidate takes the next free
+      # `candidate-<pre-release part>-<n>`.
       - name: Check the tag against the shipped apps' version
         id: version
         env:
           TAG: ${{ github.ref_name }}
+          CANDIDATE: ${{ inputs.candidate && 'true' || 'false' }}
         run: |
           set -euo pipefail
           versions=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[] | select(.name | IN("jstream-desktop", "jstream-daemon", "jstream-cli", "jstream-vcam-windows", "jstream-browser-helper")) | .version' | sort -u)
           if [ "$(echo "$versions" | wc -l)" -ne 1 ]; then
             echo "::error::the shipped apps have different versions: $versions"
             exit 1
+          fi
+          if [ "$CANDIDATE" = true ]; then
+            pre="${versions#*-}"
+            [ "$pre" != "$versions" ] || pre="$versions"
+            prefix="candidate-$pre-"
+            last=0
+            while read -r _ ref; do
+              n="${ref#refs/tags/"$prefix"}"
+              if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt "$last" ]; then last="$n"; fi
+            done < <(git ls-remote --tags --refs origin "refs/tags/${prefix}*")
+            TAG="$prefix$((last + 1))"
+            echo "version=$versions" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             TAG="v$versions"
@@ -497,9 +593,15 @@ jobs:
       - name: Gather the release notes
         env:
           VERSION: ${{ needs.ui.outputs.version }}
+          TAG: ${{ needs.ui.outputs.tag }}
+          CANDIDATE: ${{ inputs.candidate && 'true' || 'false' }}
         run: |
           set -euo pipefail
           {
+            if [ "$CANDIDATE" = true ]; then
+              echo "**A release candidate for testing, not a release.** \`${TAG}\` is built from \`${GITHUB_SHA}\` and calls itself JStream ${VERSION}, the version it will ship as; the About dialog names its commit. The update check never offers it."
+              echo
+            fi
             echo "JStream ${VERSION}, the desktop app for Windows, macOS and Linux, and its Stream Deck plugin."
             echo
             cat release/notes-*.md
@@ -509,10 +611,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.ui.outputs.tag }}
           VERSION: ${{ needs.ui.outputs.version }}
+          CANDIDATE: ${{ inputs.candidate && 'true' || 'false' }}
         run: |
           set -euo pipefail
           prerelease=()
+          title="JStream $VERSION"
           if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          # A candidate is always a pre-release, and never GitHub's "latest".
+          if [ "$CANDIDATE" = true ]; then
+            prerelease=(--prerelease --latest=false)
+            title="JStream $VERSION, candidate ${TAG##*-}"
+          fi
           # A dispatched run creates its tag on the commit it built. Creating the ref fails
           # (422) if the tag appeared since `ui` checked, so the release never lands on a tag
           # of another commit; then both paths need the tag to exist.
@@ -521,12 +630,13 @@ jobs:
           fi
           # GitHub's generated list starts from the latest full release, and every release
           # so far is a pre-release, so on its own it lists every PR since the first. Start
-          # it from the newest release published before this one instead.
+          # it from the newest release published before this one instead, skipping
+          # candidates, whose tags are not versions.
           since=()
-          previous=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 \
-            --json tagName --jq '.[0].tagName // empty')
+          previous=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 100 \
+            --json tagName --jq '[.[] | select(.tagName | startswith("v"))] | .[0].tagName // empty')
           if [ -n "$previous" ]; then since=(--notes-start-tag "$previous"); fi
           gh release create "$TAG" release/*.zip release/*.dmg release/*.deb release/*.AppImage \
             release/*.streamDeckPlugin release/*.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag "${prerelease[@]}" \
-            --title "JStream $VERSION" --notes-file notes.md --generate-notes "${since[@]}"
+            --title "$title" --notes-file notes.md --generate-notes "${since[@]}"
