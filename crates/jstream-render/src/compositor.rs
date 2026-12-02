@@ -1384,7 +1384,7 @@ impl Compositor {
             .map(|m| {
                 let of = DepthOf {
                     blended_only: m.blended_only,
-                    hashed: m.hashed,
+                    alpha: m.alpha,
                 };
                 (&m.draw, of)
             })

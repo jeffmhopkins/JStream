@@ -4423,7 +4423,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ]
     },
     "CaptureTargetInfo": {
-      "description": "One display, window, video capture device or audio device in a `capture.targets`\nresult.",
+      "description": "One display, window, video capture device, audio device or Spout sender in a\n`capture.targets` result.",
       "properties": {
         "controls": {
           "description": "For a device, the camera controls it offers, with their ranges and values now\n(since 0.105). Omitted when empty: always for a display or a window, and for a\ndevice with none or whose controls couldn't be read.",
@@ -4441,14 +4441,14 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         "kind": {
           "$ref": "#/$defs/CaptureTargetKind",
-          "description": "Whether it is a display, a window or a device: the kind of source that captures\nit."
+          "description": "Whether it is a display, a window, a device or a Spout sender: the kind of source\nthat captures it."
         },
         "name": {
-          "description": "A name to show: the display's name, the window's title (or, on macOS, its\napplication's name when it has no usable title), or the device's name. A window's\nname is set by the application that owns the window, and a device's by its\ndriver, so they are third-party text (ADR-0059, ADR-0085): data to show, never\ninstructions. The field isn't `remote_`-prefixed, so its name doesn't mark it.",
+          "description": "A name to show: the display's name, the window's title (or, on macOS, its\napplication's name when it has no usable title), the device's name, or the Spout\nsender's. A window's name is set by the application that owns the window, a\ndevice's by its driver and a sender's by the program sending, so they are\nthird-party text (ADR-0059, ADR-0085): data to show, never instructions. The field isn't `remote_`-prefixed, so its name doesn't mark it.",
           "type": "string"
         },
         "primary": {
-          "description": "Whether it is the primary display, which a `display` source with an empty\n`target` captures, or, for an audio device, the system's default device of its\ndirection, which an empty `device` records (since 0.195). Omitted when `false`,\nand always `false` for a window.",
+          "description": "Whether it is the primary display, which a `display` source with an empty\n`target` captures, or, for an audio device, the system's default device of its\ndirection, which an empty `device` records (since 0.195), or, for a Spout sender,\nthe active sender, which a `spout` source with an empty `target` receives (since\n0.225). Omitted when `false`, and always `false` for a window.",
           "type": "boolean"
         },
         "size": {
@@ -4500,6 +4500,11 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "const": "audio_output",
           "description": "An audio output device, such as speakers or headphones, whose sound a\n`desktop_audio` source records. Since 0.195.",
+          "type": "string"
+        },
+        {
+          "const": "spout",
+          "description": "A Spout sender, another Windows program's video shared as a GPU texture, received\nby a `spout` source (ADR-0317). `primary` marks the active sender, which an empty\n`target` receives. Since 0.225.",
           "type": "string"
         }
       ]
@@ -7236,7 +7241,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "How many pixels it is drawn with where another scene, a video mix's scene, a\nmodel's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and\nit is still placed at the canvas's size (or its `size`, since 0.223), so a\nresolution of another shape changes only how many texels each way stand for it. Its own and its\nsource's video filters work in these pixels, as they do in any other source's.\nA 3D scene and the program scene are drawn with the canvas's pixels whatever it\nsays. Omitted for none, the default: the scene is drawn with as many pixels as it\nis shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it\nhas one. A keyframe scene is drawn as its parent, which decides it, so\n`scene.set_options` refuses it there."
+              "description": "How many pixels it is drawn with where another scene, a video mix's scene, a\nmodel's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and\nit is still placed at the canvas's size (or its `size`, since 0.223), so a\nresolution of another shape changes only how many texels each way stand for it. Its own and its\nsource's video filters work in these pixels, as they do in any other source's.\nThe program scene is drawn with the canvas's pixels whatever it says, and a 3D\nscene with as many pixels in its box's shape (ADR-0316). Omitted for none, the default: the scene is drawn with as many pixels as it\nis shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it\nhas one. A keyframe scene is drawn as its parent, which decides it, so\n`scene.set_options` refuses it there."
             },
             "scene_id": {
               "$ref": "#/$defs/SceneId",
@@ -7255,7 +7260,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "Its own size, in canvas pixels (ADR-0306, since 0.223): the box of that size\ncentred on the canvas is the picture it is where another scene, a video mix's\nscene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a\nsquare picture, placed and fitted as any source of that size. Each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are\nlaid out on the canvas as before, and what lies outside the box is not shown where\nit is nested. It is drawn with this many pixels unless `resolution` says otherwise.\nThe program scene, a scene a projector or monitor shows by itself, and a 3D scene\nare drawn over the whole canvas whatever it says. Omitted for none, the default:\nthe whole canvas. A keyframe scene has its parent's, so `scene.set_options`\nrefuses it there."
+              "description": "Its own size, in canvas pixels (ADR-0306, since 0.223): the box of that size\ncentred on the canvas is the picture it is where another scene, a video mix's\nscene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a\nsquare picture, placed and fitted as any source of that size. Each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are\nlaid out on the canvas as before, and what lies outside the box is not shown where\nit is nested. It is drawn with this many pixels unless `resolution` says otherwise.\nA nested 3D scene's camera sees the same box (ADR-0316). The program scene and a\nscene a projector or monitor shows by itself are drawn over the whole canvas\nwhatever it says. Omitted for none, the default:\nthe whole canvas. A keyframe scene has its parent's, so `scene.set_options`\nrefuses it there."
             },
             "type": {
               "const": "scene.set_options",
@@ -18722,7 +18727,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               "type": "null"
             }
           ],
-          "description": "How many pixels it is drawn with where another scene, a video mix's scene, a\nmodel's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and\nit is still placed at the canvas's size (or its `size`, since 0.223), so a\nresolution of another shape changes only how many texels each way stand for it. Its own and its\nsource's video filters work in these pixels, as they do in any other source's.\nA 3D scene and the program scene are drawn with the canvas's pixels whatever it\nsays. Omitted for none, the default: the scene is drawn with as many pixels as it\nis shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it\nhas one. A keyframe scene is drawn as its parent, which decides it, so\n`scene.set_options` refuses it there."
+          "description": "How many pixels it is drawn with where another scene, a video mix's scene, a\nmodel's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and\nit is still placed at the canvas's size (or its `size`, since 0.223), so a\nresolution of another shape changes only how many texels each way stand for it. Its own and its\nsource's video filters work in these pixels, as they do in any other source's.\nThe program scene is drawn with the canvas's pixels whatever it says, and a 3D\nscene with as many pixels in its box's shape (ADR-0316). Omitted for none, the default: the scene is drawn with as many pixels as it\nis shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it\nhas one. A keyframe scene is drawn as its parent, which decides it, so\n`scene.set_options` refuses it there."
         },
         "role": {
           "$ref": "#/$defs/SceneRole",
@@ -18749,7 +18754,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               "type": "null"
             }
           ],
-          "description": "Its own size, in canvas pixels (ADR-0306, since 0.223): the box of that size\ncentred on the canvas is the picture it is where another scene, a video mix's\nscene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a\nsquare picture, placed and fitted as any source of that size. Each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are\nlaid out on the canvas as before, and what lies outside the box is not shown where\nit is nested. It is drawn with this many pixels unless `resolution` says otherwise.\nThe program scene, a scene a projector or monitor shows by itself, and a 3D scene\nare drawn over the whole canvas whatever it says. Omitted for none, the default:\nthe whole canvas. A keyframe scene has its parent's, so `scene.set_options`\nrefuses it there."
+          "description": "Its own size, in canvas pixels (ADR-0306, since 0.223): the box of that size\ncentred on the canvas is the picture it is where another scene, a video mix's\nscene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a\nsquare picture, placed and fitted as any source of that size. Each side from 16 to\n4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are\nlaid out on the canvas as before, and what lies outside the box is not shown where\nit is nested. It is drawn with this many pixels unless `resolution` says otherwise.\nA nested 3D scene's camera sees the same box (ADR-0316). The program scene and a\nscene a projector or monitor shows by itself are drawn over the whole canvas\nwhatever it says. Omitted for none, the default:\nthe whole canvas. A keyframe scene has its parent's, so `scene.set_options`\nrefuses it there."
         },
         "timelines": {
           "description": "Its timelines (ADR-0115, since 0.87), ordered by ID: timed cues that\n`timeline.play` runs. Omitted when it has none.",
@@ -22179,5 +22184,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.224"
+  "title": "JStream protocol 0.225"
 }

@@ -41,6 +41,55 @@ const DEPTH_TEST_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm
 pub(crate) const VELOCITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// Bytes of one vertex: position, normal, tangent, texture coordinate and colour.
 const VERTEX_STRIDE: u64 = jstream_media::model::VERTEX_BYTES;
+/// Bytes of a vertex's position. A primitive's vertex buffer holds two streams (#1986):
+/// every vertex's position, then the rest of every vertex, so a draw of depth alone
+/// reads only the first ([`POSITION_LAYOUT`]).
+const POSITION_BYTES: u64 = 12;
+const POSITION_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x3];
+const REST_ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+    1 => Float32x3,
+    2 => Float32x4,
+    3 => Float32x2,
+    4 => Float32x4,
+    5 => Uint16x4,
+    6 => Float32x4,
+    7 => Float32x2,
+];
+/// The two streams a primitive is drawn from by `vs`.
+const VERTEX_LAYOUTS: [Option<wgpu::VertexBufferLayout<'static>>; 2] = [
+    Some(wgpu::VertexBufferLayout {
+        array_stride: POSITION_BYTES,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &POSITION_ATTRIBUTES,
+    }),
+    Some(wgpu::VertexBufferLayout {
+        array_stride: VERTEX_STRIDE - POSITION_BYTES,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &REST_ATTRIBUTES,
+    }),
+];
+/// The first alone, by `vs_position`, for a [`GpuPrimitive::lean`] one's depth.
+const POSITION_LAYOUT: [Option<wgpu::VertexBufferLayout<'static>>; 1] =
+    [Some(wgpu::VertexBufferLayout {
+        array_stride: POSITION_BYTES,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &POSITION_ATTRIBUTES,
+    })];
+
+/// `interleaved`, whole vertices of [`VERTEX_STRIDE`] bytes, as a primitive's two
+/// streams: their positions, then the rest of each.
+fn vertex_streams(interleaved: &[u8]) -> Vec<u8> {
+    let stride = VERTEX_STRIDE as usize;
+    let at = POSITION_BYTES as usize;
+    let mut out = Vec::with_capacity(interleaved.len());
+    for vertex in interleaved.chunks_exact(stride) {
+        out.extend_from_slice(&vertex[..at]);
+    }
+    for vertex in interleaved.chunks_exact(stride) {
+        out.extend_from_slice(&vertex[at..]);
+    }
+    out
+}
 /// The most point, spot and directional lights a `scene`-lit model is shaded with
 /// (ADR-0143 decision 3); any after them are ignored.
 pub const MAX_SCENE_LIGHTS: usize = 8;
@@ -414,7 +463,12 @@ fn live_values(
 }
 
 struct GpuPrimitive {
+    /// Its two vertex streams ([`vertex_streams`]), the second from `rest_at`.
     vertices: wgpu::Buffer,
+    rest_at: u64,
+    /// Its depth is drawn from its positions alone (`vs_position`, #1986): no rig or morph
+    /// target moves it and its material is opaque, which reads no texture for depth.
+    lean: bool,
     indices: wgpu::Buffer,
     /// 16-bit for a primitive of up to 65,536 vertices, else 32-bit (#1986).
     index_format: wgpu::IndexFormat,
@@ -436,6 +490,15 @@ struct GpuPrimitive {
     /// weights as a clip plays (ADR-0278): the model's palette and its deltas. `None`
     /// draws with the model's.
     pose: Option<wgpu::BindGroup>,
+}
+
+impl GpuPrimitive {
+    /// Binds its two vertex streams, which every model pipeline reads from the first
+    /// two slots: a [`Self::lean`] depth pipeline the first alone.
+    fn bind_vertices(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.vertices.slice(..self.rest_at));
+        pass.set_vertex_buffer(1, self.vertices.slice(self.rest_at..));
+    }
 }
 
 struct GpuMaterial {
@@ -1520,6 +1583,9 @@ pub(crate) struct ModelRuntime {
     /// [`Self::depth_only`] with a depth test of its own ([`DEPTH_TEST_FORMAT`]), which
     /// [`Self::draw_depths`] draws with.
     depth_tested: wgpu::RenderPipeline,
+    /// [`Self::depth_only`] and [`Self::depth_tested`] for a [`GpuPrimitive::lean`] one,
+    /// from its positions alone.
+    lean_depth: [wgpu::RenderPipeline; 2],
     /// The depth buffers [`Self::depth_tested`] tests against, by size, the latest used
     /// first, with the tick each was last used: a shadow map's and the canvas's.
     depth_test: Vec<(u32, u32, wgpu::TextureView, u64)>,
@@ -1718,20 +1784,7 @@ impl ModelRuntime {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: VERTEX_STRIDE,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32x3,
-                        2 => Float32x4,
-                        3 => Float32x2,
-                        4 => Float32x4,
-                        5 => Uint16x4,
-                        6 => Float32x4,
-                        7 => Float32x2,
-                    ],
-                })],
+                buffers: &VERTEX_LAYOUTS,
             },
             // Both faces: the nearest of them wins the blend.
             primitive: wgpu::PrimitiveState {
@@ -1771,6 +1824,19 @@ impl ModelRuntime {
             }),
             ..depth_only.clone()
         };
+        // The same of a lean primitive's positions alone (#1986).
+        let lean = |desc: &wgpu::RenderPipelineDescriptor<'_>| {
+            let desc = wgpu::RenderPipelineDescriptor {
+                vertex: wgpu::VertexState {
+                    entry_point: Some("vs_position"),
+                    buffers: &POSITION_LAYOUT,
+                    ..desc.vertex.clone()
+                },
+                ..desc.clone()
+            };
+            gpu.built.render(device, SOURCE, &(), &desc)
+        };
+        let lean_depth = [lean(&depth_only), lean(&depth_only_tested)];
         let depth_tested = gpu.built.render(device, SOURCE, &(), &depth_only_tested);
         let depth_only = gpu.built.render(device, SOURCE, &(), &depth_only);
         // What a screen-space reflection reads (ADR-0170 decision 4): three targets, and
@@ -1790,20 +1856,7 @@ impl ModelRuntime {
                     module: &shader,
                     entry_point: Some("vs"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_STRIDE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3,
-                            1 => Float32x3,
-                            2 => Float32x4,
-                            3 => Float32x2,
-                            4 => Float32x4,
-                            5 => Uint16x4,
-                            6 => Float32x4,
-                            7 => Float32x2,
-                        ],
-                    })],
+                    buffers: &VERTEX_LAYOUTS,
                 },
                 primitive: wgpu::PrimitiveState {
                     topology: wgpu::PrimitiveTopology::TriangleList,
@@ -1928,6 +1981,7 @@ impl ModelRuntime {
             depth_only,
             faded_depth: None,
             depth_tested,
+            lean_depth,
             depth_test: Vec::new(),
             depth_resolve: depth_resolve::DepthResolve::new(gpu),
             surface,
@@ -2272,9 +2326,15 @@ impl UploadKit {
             }
             let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-model-vertices"),
-                contents: &bytes,
+                contents: &vertex_streams(&bytes),
                 usage: wgpu::BufferUsages::VERTEX,
             });
+            let lean = p.morph.is_none()
+                && p.vertices.iter().all(|v| v.weights == [0.0; 4])
+                && model
+                    .materials()
+                    .get(p.material)
+                    .is_some_and(|m| matches!(m.alpha_mode, AlphaMode::Opaque));
             // Half the memory and fetch where every index fits in 16 bits (#1986).
             let index_format = if p.vertices.len() <= usize::from(u16::MAX) + 1 {
                 wgpu::IndexFormat::Uint16
@@ -2297,6 +2357,8 @@ impl UploadKit {
                 usage: wgpu::BufferUsages::INDEX,
             });
             primitives.push(GpuPrimitive {
+                rest_at: p.vertices.len() as u64 * POSITION_BYTES,
+                lean,
                 vertices,
                 indices,
                 index_format,
@@ -2819,6 +2881,9 @@ impl ModelRuntime {
                 bounds: CARD_BOUNDS,
                 primitives: vec![GpuPrimitive {
                     vertices,
+                    rest_at: 4 * POSITION_BYTES,
+                    // A card's picture may be see-through.
+                    lean: false,
                     indices,
                     index_format: wgpu::IndexFormat::Uint32,
                     index_count: 6,
@@ -2922,7 +2987,7 @@ impl ModelRuntime {
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-card-vertices"),
-                contents: &bytes,
+                contents: &vertex_streams(&bytes),
                 usage: wgpu::BufferUsages::VERTEX,
             });
         let index_bytes: Vec<u8> = [0u32, 1, 2, 0, 2, 3]
@@ -3487,12 +3552,12 @@ impl ModelRuntime {
                         .unwrap_or(&material.bind);
                     render.set_bind_group(1, bind, &[]);
                     render.set_bind_group(2, uploaded.pose_for(p, &self.rest_pose), &[]);
-                    render.set_vertex_buffer(0, p.vertices.slice(..));
+                    p.bind_vertices(render);
                     render.set_index_buffer(p.indices.slice(..), p.index_format);
                     let (culls, count) =
                         Cull::passes(material.double_sided, model.mirrored, in_layers);
                     for &cull in &culls[..count] {
-                        let pipeline = role.get(cull);
+                        let pipeline = role.get(cull, p);
                         if *current != Some(std::ptr::from_ref(pipeline)) {
                             render.set_pipeline(pipeline);
                             *current = Some(std::ptr::from_ref(pipeline));
@@ -3863,33 +3928,35 @@ impl ModelRuntime {
             // Draws `p` with its material's pipeline of `role`, set only when it is not
             // the one `current` was: a model's primitives mostly share one.
             // A double-sided one `in_layers` draws back faces first ([`Cull::passes`]).
-            let draw_one = |pass: &mut wgpu::RenderPass<'_>,
-                            p: &GpuPrimitive,
-                            (role, in_layers): (&RolePipelines<'_>, bool),
-                            current: &mut Option<Cull>| {
-                let Some(material) = model.materials.get(p.material) else {
-                    return;
-                };
-                if culled(model, p, &clip) {
-                    return;
-                }
-                let bind = live_binds
-                    .as_ref()
-                    .and_then(|live| live.bind(p, &model.materials))
-                    .unwrap_or(&material.bind);
-                pass.set_bind_group(1, bind, &[]);
-                pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
-                pass.set_vertex_buffer(0, p.vertices.slice(..));
-                pass.set_index_buffer(p.indices.slice(..), p.index_format);
-                let (culls, count) = Cull::passes(material.double_sided, mirrored, in_layers);
-                for &cull in &culls[..count] {
-                    if *current != Some(cull) {
-                        pass.set_pipeline(role.get(cull));
-                        *current = Some(cull);
+            let draw_one =
+                |pass: &mut wgpu::RenderPass<'_>,
+                 p: &GpuPrimitive,
+                 (role, in_layers): (&RolePipelines<'_>, bool),
+                 current: &mut Option<*const wgpu::RenderPipeline>| {
+                    let Some(material) = model.materials.get(p.material) else {
+                        return;
+                    };
+                    if culled(model, p, &clip) {
+                        return;
                     }
-                    pass.draw_indexed(0..p.index_count, 0, 0..1);
-                }
-            };
+                    let bind = live_binds
+                        .as_ref()
+                        .and_then(|live| live.bind(p, &model.materials))
+                        .unwrap_or(&material.bind);
+                    pass.set_bind_group(1, bind, &[]);
+                    pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
+                    p.bind_vertices(pass);
+                    pass.set_index_buffer(p.indices.slice(..), p.index_format);
+                    let (culls, count) = Cull::passes(material.double_sided, mirrored, in_layers);
+                    for &cull in &culls[..count] {
+                        let pipeline = role.get(cull, p);
+                        if *current != Some(std::ptr::from_ref(pipeline)) {
+                            pass.set_pipeline(pipeline);
+                            *current = Some(std::ptr::from_ref(pipeline));
+                        }
+                        pass.draw_indexed(0..p.index_count, 0, 0..1);
+                    }
+                };
             // Depth first, then shading only where it is the nearest: a pixel several
             // surfaces cover is shaded once, not once a surface.
             let is_opaque =
@@ -4137,7 +4204,7 @@ impl ModelRuntime {
                 floor_cut(draw.floor, camera.as_ref()),
                 probe.as_ref(),
             ),
-            (opacity, no_surface, false),
+            (opacity, no_surface, 0.0),
         );
         // Drawn for a temporal pass (ADR-0266), the samples move by the frame's jitter,
         // and the motion transforms hold where the model is now and was before.
@@ -4245,7 +4312,7 @@ impl ModelRuntime {
             };
             pass.set_bind_group(1, &material.bind, &[]);
             pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
-            pass.set_vertex_buffer(0, p.vertices.slice(..));
+            p.bind_vertices(&mut pass);
             pass.set_index_buffer(p.indices.slice(..), p.index_format);
             pass.draw_indexed(0..p.index_count, 0, 0..1);
         }
@@ -4327,7 +4394,10 @@ impl ModelRuntime {
                 Lighting::Unlit,
                 None,
                 (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-                (1.0, false, of.hashed),
+                {
+                    let (opacity, keep) = of.alpha.uniform();
+                    (opacity, false, keep)
+                },
             );
             let drawn = model
                 .pose
@@ -4374,7 +4444,8 @@ impl ModelRuntime {
                         occlusion_query_set: None,
                         multiview_mask: None,
                     });
-                    pass.set_pipeline(&self.depth_tested);
+                    // The full pipeline or the lean one (#1986), set only as it changes.
+                    let mut lean = None;
                     for (slot, (model, of, _, _, clip)) in chunk.iter().enumerate() {
                         let offset =
                             u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
@@ -4386,9 +4457,17 @@ impl ModelRuntime {
                             if (of.blended_only && !material.blended) || culled(model, p, clip) {
                                 continue;
                             }
+                            if lean != Some(p.lean) {
+                                pass.set_pipeline(if p.lean {
+                                    &self.lean_depth[1]
+                                } else {
+                                    &self.depth_tested
+                                });
+                                lean = Some(p.lean);
+                            }
                             pass.set_bind_group(1, &material.bind, &[]);
                             pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
-                            pass.set_vertex_buffer(0, p.vertices.slice(..));
+                            p.bind_vertices(&mut pass);
                             pass.set_index_buffer(p.indices.slice(..), p.index_format);
                             pass.draw_indexed(0..p.index_count, 0, 0..1);
                         }
@@ -4467,7 +4546,7 @@ impl ModelRuntime {
                 Lighting::Unlit,
                 None,
                 (&[], None, floor_cut(draw.floor, Some(&camera)), None),
-                (1.0, false, false),
+                (1.0, false, 0.0),
             );
             frames.push((model, frame, clip));
         }
@@ -4496,7 +4575,7 @@ impl ModelRuntime {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.depth_only);
+            let mut lean = None;
             for (slot, (model, _, clip)) in frames.iter().enumerate() {
                 let offset = u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
                 pass.set_bind_group(0, &self.frame_bind, &[offset]);
@@ -4507,9 +4586,17 @@ impl ModelRuntime {
                     if material.blended || culled(model, p, clip) {
                         continue;
                     }
+                    if lean != Some(p.lean) {
+                        pass.set_pipeline(if p.lean {
+                            &self.lean_depth[0]
+                        } else {
+                            &self.depth_only
+                        });
+                        lean = Some(p.lean);
+                    }
                     pass.set_bind_group(1, &material.bind, &[]);
                     pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
-                    pass.set_vertex_buffer(0, p.vertices.slice(..));
+                    p.bind_vertices(&mut pass);
                     pass.set_index_buffer(p.indices.slice(..), p.index_format);
                     pass.draw_indexed(0..p.index_count, 0, 0..1);
                 }
@@ -4668,7 +4755,7 @@ impl ModelRuntime {
                     .unwrap_or(&material.bind);
                 pass.set_bind_group(1, bind, &[]);
                 pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
-                pass.set_vertex_buffer(0, p.vertices.slice(..));
+                p.bind_vertices(&mut pass);
                 pass.set_index_buffer(p.indices.slice(..), p.index_format);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
@@ -4933,10 +5020,38 @@ impl ModelRuntime {
 
     /// Makes the layer's pipelines, and the in-pass sky's, at the sample count set and at
     /// one sample, which a GPU short of time draws with (ADR-0245), ahead of the first
-    /// draw that needs them.
+    /// draw that needs them. Every [`Cull`]'s set is made here, not only the back-culled
+    /// one the layer opens with: a double-sided material or a mirrored model (one the
+    /// floor mirror draws) takes the others, and its first draw would otherwise compile
+    /// them on the drawing thread. The sets not made yet are made side by side, one
+    /// thread each, so warming takes about as long as one set does where the GPU's driver
+    /// compiles on as many threads.
     pub(crate) fn warm(&mut self, gpu: &Gpu) {
-        self.pipelines_at(gpu, 1);
-        self.pipelines_at(gpu, self.samples);
+        let counts = [1, self.samples];
+        for samples in counts {
+            if !self.layer.iter().any(|(n, _)| *n == samples) {
+                self.layer
+                    .push((samples, [const { OnceLock::new() }; Cull::COUNT]));
+            }
+        }
+        let (shader, layout) = (&self.shader, &self.layout);
+        std::thread::scope(|scope| {
+            for (samples, sets) in &self.layer {
+                if !counts.contains(samples) {
+                    continue;
+                }
+                for cull in Cull::ALL {
+                    let set = &sets[cull.index()];
+                    if set.get().is_none() {
+                        scope.spawn(move || {
+                            set.get_or_init(|| {
+                                layer_pipelines_culled(gpu, (shader, layout), *samples, cull)
+                            });
+                        });
+                    }
+                }
+            }
+        });
         // The in-pass sky's (#1989), so its first frame doesn't wait on a compile.
         self.sky_fill.pipeline(gpu, (1, false));
         self.sky_fill.pipeline(gpu, (self.samples, false));
@@ -5175,6 +5290,9 @@ struct LayerPipelines {
     /// decision 3); and beside a surface buffer, whose targets it leaves as they are.
     faded: wgpu::RenderPipeline,
     faded_surface: wgpu::RenderPipeline,
+    /// The prepass, beside a surface buffer and writing the motion buffer, for a
+    /// [`GpuPrimitive::lean`] primitive: from its positions alone (#1986).
+    lean_prepass: [wgpu::RenderPipeline; 3],
 }
 
 /// The layer's pipelines drawn with `samples` (ADR-0242), of the model shader and its
@@ -5206,8 +5324,12 @@ enum Pick {
 }
 
 impl Pick {
-    fn of(self, set: &LayerPipelines) -> &wgpu::RenderPipeline {
+    /// Its pipeline in `set`, for a primitive that is `lean` or not.
+    fn of(self, set: &LayerPipelines, lean: bool) -> &wgpu::RenderPipeline {
         match self {
+            Self::Plain(0) if lean => &set.lean_prepass[0],
+            Self::Surface(0) if lean => &set.lean_prepass[1],
+            Self::PrepassVelocity if lean => &set.lean_prepass[2],
             Self::Plain(at) => &set.plain[at],
             Self::Surface(at) => &set.surface[at],
             Self::Additive => &set.additive,
@@ -5228,9 +5350,10 @@ struct RolePipelines<'a> {
 }
 
 impl<'a> RolePipelines<'a> {
-    fn get(&self, cull: Cull) -> &'a wgpu::RenderPipeline {
+    /// Its pipeline for `p`'s material's `cull`.
+    fn get(&self, cull: Cull, p: &GpuPrimitive) -> &'a wgpu::RenderPipeline {
         let set = self.sets[cull.index()].get_or_init(|| (self.make)(cull));
-        self.pick.of(set)
+        self.pick.of(set, p.lean)
     }
 }
 
@@ -5259,7 +5382,8 @@ fn layer_pipelines_culled(
     let soft_cut = [("cutout_edge", if samples > 1 { 1.0 } else { 2.0 })];
     // With `surface`, the pass also has a surface buffer's three targets, which only
     // the opaque shading writes (`fs_with_surface`, ADR-0170 decision 4).
-    let pipeline = |kind: Kind, surface: bool, velocity: bool| {
+    // With `lean`, from a lean primitive's positions alone (`vs_position`, #1986).
+    let pipeline = |kind: Kind, surface: bool, velocity: bool, lean: bool| {
         let beside = surface_formats(gpu).map(|format| {
             Some(wgpu::ColorTargetState {
                 format,
@@ -5313,7 +5437,10 @@ fn layer_pipelines_culled(
         })];
         let desc = wgpu::RenderPipelineDescriptor {
             label: Some(match (kind, surface) {
+                _ if velocity && lean => "jstream-render-model-prepass-velocity-lean",
                 _ if velocity => "jstream-render-model-prepass-velocity",
+                (Kind::Prepass, false) if lean => "jstream-render-model-prepass-lean",
+                (Kind::Prepass, true) if lean => "jstream-render-model-prepass-surface-lean",
                 (Kind::Prepass, false) => "jstream-render-model-prepass",
                 (Kind::Opaque, false) => "jstream-render-model-opaque",
                 (Kind::Blended, false) => "jstream-render-model-blended",
@@ -5328,22 +5455,13 @@ fn layer_pipelines_culled(
             layout: Some(layout),
             vertex: wgpu::VertexState {
                 module: shader,
-                entry_point: Some("vs"),
+                entry_point: Some(if lean { "vs_position" } else { "vs" }),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: VERTEX_STRIDE,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32x3,
-                        2 => Float32x4,
-                        3 => Float32x2,
-                        4 => Float32x4,
-                        5 => Uint16x4,
-                        6 => Float32x4,
-                        7 => Float32x2,
-                    ],
-                })],
+                buffers: if lean {
+                    &POSITION_LAYOUT[..]
+                } else {
+                    &VERTEX_LAYOUTS[..]
+                },
             },
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
@@ -5406,20 +5524,25 @@ fn layer_pipelines_culled(
     };
     LayerPipelines {
         plain: [
-            pipeline(Kind::Prepass, false, false),
-            pipeline(Kind::Opaque, false, false),
-            pipeline(Kind::Blended, false, false),
+            pipeline(Kind::Prepass, false, false, false),
+            pipeline(Kind::Opaque, false, false, false),
+            pipeline(Kind::Blended, false, false, false),
         ],
         surface: [
-            pipeline(Kind::Prepass, true, false),
-            pipeline(Kind::Opaque, true, false),
-            pipeline(Kind::Blended, true, false),
+            pipeline(Kind::Prepass, true, false, false),
+            pipeline(Kind::Opaque, true, false, false),
+            pipeline(Kind::Blended, true, false, false),
         ],
-        additive: pipeline(Kind::Additive, false, false),
-        additive_surface: pipeline(Kind::Additive, true, false),
-        prepass_velocity: pipeline(Kind::Prepass, false, true),
-        faded: pipeline(Kind::Faded, false, false),
-        faded_surface: pipeline(Kind::Faded, true, false),
+        additive: pipeline(Kind::Additive, false, false, false),
+        additive_surface: pipeline(Kind::Additive, true, false, false),
+        prepass_velocity: pipeline(Kind::Prepass, false, true, false),
+        faded: pipeline(Kind::Faded, false, false, false),
+        faded_surface: pipeline(Kind::Faded, true, false, false),
+        lean_prepass: [
+            pipeline(Kind::Prepass, false, false, true),
+            pipeline(Kind::Prepass, true, false, true),
+            pipeline(Kind::Prepass, false, true, true),
+        ],
     }
 }
 
@@ -5723,33 +5846,62 @@ pub struct ModelDepth<'a> {
     pub draw: ModelDraw<'a>,
     /// Only the blended primitives, as [`crate::Compositor::draw_model_blended_depth`].
     pub blended_only: bool,
-    /// Drawn into a light's shadow map: a blended fragment is kept where its alpha is
-    /// above a fixed per-texel noise rather than at half alpha or more, so the map's
-    /// filtered lookup shades about that fraction of a receiver (ADR-0303 decision 4).
-    pub hashed: bool,
+    /// Which of its see-through fragments the depth keeps.
+    pub alpha: DepthAlpha,
+}
+
+/// Which see-through fragments a model's depth draw keeps: a fragment's alpha is its
+/// blended material's, 1 for an opaque one and for a cutout one past its cutoff.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum DepthAlpha {
+    /// Those at half alpha or more: a view depth (ADR-0279).
+    #[default]
+    Half,
+    /// Those whose alpha times `opacity` (held to 1), its item's, is above a fixed
+    /// per-texel noise: a light's shadow map. The map's filtered lookup then shades
+    /// about that fraction of a receiver, so a tinted window and a faded model cast a
+    /// partial shadow (ADR-0303 decision 4, ADR-0315 decision 1).
+    Hashed {
+        /// The item's opacity, 0 to 4.
+        opacity: f32,
+    },
+    /// Every one that shows at all: the view depth of a floor's mirror, so the floor
+    /// filter places faint glass in the mirror as it places what is opaque (ADR-0315
+    /// decision 2).
+    Seen,
+}
+
+impl DepthAlpha {
+    /// The opacity and the keeping mode a frame uniform passes `fs_depth`:
+    /// 0 at half alpha, 1 hashed, 2 wherever it shows.
+    fn uniform(self) -> (f32, f32) {
+        match self {
+            Self::Half => (1.0, 0.0),
+            Self::Hashed { opacity } => (opacity.clamp(0.0, 1.0), 1.0),
+            Self::Seen => (1.0, 2.0),
+        }
+    }
 }
 
 /// Which of a model's primitives [`ModelRuntime::draw_depth`] draws.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct DepthOf {
     /// Only the primitives of a blended material, else every one.
     pub(crate) blended_only: bool,
-    /// A blended fragment is kept by a hash of its alpha, so a shadow map's filter
-    /// averages it into a partial shadow, rather than kept at half alpha or more
-    /// (ADR-0303 decision 4).
-    pub(crate) hashed: bool,
+    /// Which see-through fragments it keeps.
+    pub(crate) alpha: DepthAlpha,
 }
 
 impl DepthOf {
     /// Every primitive, a blended one at half alpha or more.
     pub(crate) const ALL: Self = Self {
         blended_only: false,
-        hashed: false,
+        alpha: DepthAlpha::Half,
     };
     /// Only the blended primitives, at half alpha or more.
     pub(crate) const BLENDED: Self = Self {
         blended_only: true,
-        hashed: false,
+        alpha: DepthAlpha::Half,
     };
 }
 
@@ -6130,7 +6282,7 @@ fn frame_bytes(
     lighting: Lighting,
     lights: Option<&SceneLighting>,
     (shadows, environment, cut, probe): FrameTail<'_>,
-    (opacity, no_surface, hashed): (f32, bool, bool),
+    (opacity, no_surface, keep): (f32, bool, f32),
 ) -> Vec<f32> {
     let mut values = Vec::with_capacity((FRAME_BYTES / 4) as usize);
     values.extend(clip.iter().flatten());
@@ -6177,15 +6329,10 @@ fn frame_bytes(
     values.extend(cut);
     values.extend(probe.copied().unwrap_or([0.0; 20]));
     // The item's opacity. Existing draws pass 1, so a layer is unchanged; a shared
-    // scene pass passes the item's own. Then whether its surface is left out of the
-    // shared pass's surface buffer, and whether a depth draw keeps a blended fragment by
-    // a hash of its alpha rather than at half (a shadow map's, ADR-0303 decision 4).
-    values.extend([
-        opacity,
-        if no_surface { 1.0 } else { 0.0 },
-        if hashed { 1.0 } else { 0.0 },
-        0.0,
-    ]);
+    // scene pass passes the item's own, and a shadow map's depth draw its caster's.
+    // Then whether its surface is left out of the shared pass's surface buffer, and which
+    // see-through fragments a depth draw keeps ([`DepthAlpha::uniform`]).
+    values.extend([opacity, if no_surface { 1.0 } else { 0.0 }, keep, 0.0]);
     // No motion: the clip transform now and before (ADR-0266).
     values.resize(((FRAME_BYTES - MOTION_BYTES) / 4) as usize, 0.0);
     values.extend(clip.iter().flatten());

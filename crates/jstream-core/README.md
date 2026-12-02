@@ -245,8 +245,11 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   draws nothing. `kind.describe` with a `source_id` adds what that source's running
   instance knows of its own settings to its kind's descriptor (`LiveSources::describe`,
   a `model`'s animation names, ADR-0151 decision 7); one that isn't running adds
-  nothing. A `display` or `window` source shows what the output pipeline
-  captures for its `target` on the render thread, and a `webcam` source what it
+  nothing. A `display`, `window` or `spout` source shows what the output pipeline
+  captures for its `target` on the render thread (a `spout` source's empty `target`
+  receives the active Spout sender, else the first listed, and its frame is imported
+  with the alpha its `alpha` setting names, where every other capture's is opaque,
+  ADR-0317), and a `webcam` source what it
   captures from its `device` (see *Live sources* and *Snapshots* in
   [Design](#design)).
   Audio-only kinds make no frames and have no live source. The `waveform` and
@@ -715,7 +718,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   *Preview streams* in [Design](#design)).
 - **Runtime** (`runtime/`): the `output.start` pipeline. Every running output shares
   one program stage: the render thread reads the platform capture mailbox of each
-  display, window, webcam and phone camera the program mix, a video mix or a warm scene
+  display, window, Spout sender, webcam and phone camera the program mix, a video mix or a warm scene
   shows, and of each webcam a source keeps open (`keep_open`) (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
   thread),
   composites each video
@@ -929,7 +932,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   to the window's result as the receiver reads it then, counts since it started (see
   *JTunnel receiver* in [Contents](#contents-sources)).
   The quality probe (protocol 0.110, `quality.rs`,
-  [ADR-0145](../../docs/adr/0145-the-quality-probe-reads-back-the-compositor.md)):
+  [ADR-0145](../../docs/adr/0145-the-quality-probe-reads-back-the-compositor.md),
+  [ADR-0320](../../docs/adr/0320-the-quality-probe-keeps-its-oldest-references.md)):
   every output's `Encoders` holds a `ProbeTap`, which its render-thread tap shares.
   `quality.probe` checks the call and finds the running output's session under the
   locks, subscribes to the session's packets (from the keyframe the subscription asks
@@ -940,8 +944,12 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   waits or frees a copy; a session on the GPU path is read back for it only then. The
   probe thread decodes the packets with the platform's decoder (NV12, software
   preferred), meets each picture with its reference by `pts` in microseconds, whichever
-  arrives first (16 of each wait at most), and measures PSNR and SSIM as NV12; it
-  disarms the tap before it drops the channel. It answers within ten seconds, or fails.
+  arrives first (16 of each wait at most: the oldest references, since Media
+  Foundation's H.264 decoder holds about 38 pictures back, and the newest pictures; a
+  reference older than a picture already decoded goes, #2046), and measures PSNR and
+  SSIM as NV12; it disarms the tap before it drops the channel. It answers within ten
+  seconds, or fails with what it got (packets, decoded pictures, references, and the
+  times still unmatched).
 
 <a id="contents-tests"></a>
 ## Contents: tests
@@ -955,7 +963,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`,
   `src/tests/remote_camera.rs`, `src/tests/warm_scenes.rs`,
   `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/ground.rs`,
-  `src/tests/clock.rs`,
+  `src/tests/nested_3d.rs`, `src/tests/clock.rs`,
   `src/tests/value_bindings.rs`, `src/tests/channels.rs`, `src/tests/mute.rs`,
   `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`, `tests/mcp.rs`,
   `tests/scenarios.rs`):
@@ -1006,7 +1014,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `src/tests/groups3d.rs`), a ground drawn below the horizon and under a scene's items,
   none for an environment light without one, a studio floor mirroring a card standing on
   it, and a depth fog fogging the far ground (`src/tests/ground.rs`, whose ignored
-  `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), the render
+  `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), a nested
+  3D scene with a size showing only its box, with its ground and a model's own layer
+  where the box has them (`src/tests/nested_3d.rs`), the render
   thread's output size (the primary display's capture filling the canvas with no
   scene, the program fitted from the canvas, a `display` source showing its capture,
   the same for a GPU capture of another size), a mix of another aspect ratio
@@ -1016,8 +1026,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   their own size (NV12 converted on the GPU with its matrix and range), and nested-scene layers reused
   frame after frame then freed after the fence, render-snapshot generations, the
   reader slot and the collector in `runtime/render.rs`, the render thread adopting a
-  published snapshot (CPU stand-in), an output starting a capture for each display and
-  window on program, one per source even when two show the same target, asking for the
+  published snapshot (CPU stand-in), an output starting a capture for each display,
+  window and Spout sender on program (an empty `spout` target receiving the active
+  sender), one per source even when two show the same target, asking for the
   pointer as each source's `show_cursor` says, stopping it when its source leaves
   and starting it again after a failed start or a lost target, and opening each webcam
   on program from the fake video devices, shared between sources, kept open after it
@@ -1665,7 +1676,8 @@ audit entry and errors.
   held, since listing windows and devices calls the OS, and the camera controls it can
   set (`VideoDevices::controls`, since 0.105), then the audio backend's input devices,
   then its output devices (`AudioIo::devices`, since 0.195), each marked `primary` when
-  it is the system's default of its direction. A device whose formats or controls can't
+  it is the system's default of its direction, then the capture backend's Spout senders
+  (since 0.225, ADR-0317), the active one marked `primary`. A device whose formats or controls can't
   be read is listed without them. With no backends it answers `action_failed`, and so it
   does when the OS refuses all three lists; when one fails, it answers with the others
   and logs a warning.
@@ -2439,8 +2451,10 @@ a scene that fails to draw is logged at `debug`. A rendering change reaches the 
 stage only after the program scene was primed with it (see *Program scene*), so its
 next frame finds that scene's new pipelines made; the other scenes are primed after. A program frame that waited for a pipeline
 is logged at `info` ("a program frame stalled on pipeline compiles", with how many it
-made and waited for, the time that took and the frame's), from
-`jstream_render::pipeline_waits_on_this_thread`, which is how a stall the priming
+made and waited for, the time that took and the frame's, and the first 8 by label, each
+made or waited for and how long it took), from
+`jstream_render::pipeline_waits_on_this_thread` and
+`jstream_render::take_pipeline_stalls_on_this_thread`, which is how a stall the priming
 missed shows. A batch, undo or redo that makes a scene or gives one new items or
 effects (`scene.create`, `scene.create_variant`, `item.add`, `item.set_effects`)
 primes that scene once the call's lock is released (`State::take_primes`), unless it
@@ -2500,8 +2514,9 @@ onto the layer (`snapshot::drawn_small`, `layer_need`, `scale_items`;
 [ADR-0249](../../docs/adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)).
 A nested 2D scene with a `resolution` of its own has a layer of exactly that size wherever
 it is drawn below the program, read as texels or not, placed at the canvas's size with
-its items scaled onto it the same way, unless it is 3D, draws a view depth, reflection,
-surface buffer or shadow maps, or places a layer drawn in the canvas's pixels; it is
+its items scaled onto it the same way, unless it draws a view depth, reflection,
+surface buffer or shadow maps, or places a layer drawn in the canvas's pixels (a 3D
+scene's are below); it is
 never drawn straight into the scene that places it nor passed through as its one
 picture (`Shot::resolutions`, `snapshot::pinned`;
 [ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)). One with a
@@ -2510,6 +2525,17 @@ says otherwise, and its layer stands for the box of that size centred on the can
 `layout_of` gives the box and its top-left, which `scale_items` moves the items by
 before scaling them (`Shot::sizes`;
 [ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)).
+A nested 3D scene with either option, drawn this frame only nested (not the program, a
+mix's scene, the show scene or a running transition's end), is seen on pixels of its own
+(`Shot::seen`, `see_nested`, `OwnPixels`): its resolution or size, reshaped to its box's
+shape with as many pixels when the resolution has another, which its pass (its composite
+too, for its chain), view depth, sky, ground, floor mirror, surface buffer and its
+models' own layers have (`Shot::seen_size`, `Shot::seen_canvas`; `see_nested` gives its
+model items' boxes those pixels). Its items stay where they are in its space and are not
+scaled; its camera is framed on its box by `Lens` in `moved_camera` (the field of view's
+half-angle tangent times the box's height over the canvas's, the blur in its pixels),
+and `unlensed` reports the scene's own camera
+([ADR-0316](../../docs/adr/0316-a-nested-3d-scene-is-drawn-at-its-own-size.md)).
 Such a scene that only shows one capture, or one picture over no background, covering
 its canvas this frame (to a hundredth of a pixel, unturned or turned a half turn) has
 no layer at all: its key holds that picture's image, placed at the canvas's size
@@ -2685,7 +2711,10 @@ render, snapshot and preview threads through a `jstream-render` `ResourceCache` 
 by `GpuKey`: a source's upload (or the import of a `browser` page's texture, see
 *Live sources*), each capture's (an upload of a CPU frame, or an import of the
 platform's texture, `ResourceCache::import_opaque`; a capture is opaque on both paths,
-its alpha read as 255, #451), a nested scene's layer at its depth, and
+its alpha read as 255, #451, but for a `spout` source whose `alpha` is `straight` or
+`premultiplied`, whose texture is imported with that alpha, ADR-0317; a premultiplied
+one's capture starts with `CaptureOptions::premultiplied`, so its texture is the `Unorm`
+format `import_premultiplied` takes), a nested scene's layer at its depth, and
 the mix's scene at the canvas size. An unchanged frame is not uploaded again, and each
 nested scene is redrawn into the layer it had (`render_into`), so a steady frame
 allocates no texture. A source's frame that no video chain reads and no model stands on
@@ -2742,7 +2771,8 @@ A 3D scene's camera may move on its own
 ([ADR-0113](../../docs/adr/0113-camera-motion-and-follow-pointer.md)), and a 2D scene
 with a `follow_pointer` effect draws through the framing camera so it can
 ([ADR-0120](../../docs/adr/0120-follow-pointer-is-a-filter.md)): its pass, and a
-transition's ends, carry the family's `CameraMoves`, which `compose` applies to the
+transition's ends, carry the family's `CameraMoves` (worked out once a plan for each
+scene, and shared by every model and lit card drawn through its camera, #2054), which `compose` applies to the
 camera as it draws (a follow camera's springs in that compositor's `Chains`, stepped
 once per frame time, then the camera's motion, whose `midi` and `data` modifiers read
 the shot's bindings, ADR-0176), with the zoom steps from the live
@@ -3028,7 +3058,7 @@ with no blended material is skipped, and one with some has only those drawn
 more, so fog and the other filters see such a fragment
 ([ADR-0279](../../docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md)). A faded or additive model wrote no scene depth, so `draw_model_depth` still draws
 it whole at half opacity or more
-(`a_shared_models_view_depth_is_not_drawn_again`). The models a view depth, a shadow map or the mirror's depth draws are gathered and drawn in one `draw_models_depth` call, one pass and one submit for all of them (#1983); drawn for a light's shadow map, each is marked `hashed`, which keeps a blended caster's fragments by a hash of their alpha so it casts a partial shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md) decision 4); a rigged model already gathered that another item shows in another pose has what was gathered drawn first, since a batch draws after every pose is written. Whether a scene shares is asked by
+(`a_shared_models_view_depth_is_not_drawn_again`). The models a view depth, a shadow map or the mirror's depth draws are gathered and drawn in one `draw_models_depth` call, one pass and one submit for all of them (#1983); each carries a `DepthAlpha` by which depth it is (`DepthKind`): the scene's own keeps a blended fragment at half alpha or more (`Half`); a light's shadow map takes every casting model at any opacity and marks it `Hashed` with its item's opacity, which keeps a fragment by a hash of its alpha times that opacity, so glass and a faded model cast a partial shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md) decision 4, [ADR-0315](../../docs/adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md) decision 1, `a_faded_model_casts_a_partial_shadow`), and a caster's opacity is part of what the kept maps were drawn of (`Caster::Model`); the mirror's depth takes every model at any opacity and marks it `Seen`, which keeps every fragment that shows, so the floor finds faint glass and a faded model in the mirror ([ADR-0315](../../docs/adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md) decision 2, `a_floor_mirrors_glass_and_a_faded_model`); a rigged model already gathered that another item shows in another pose has what was gathered drawn first, since a batch draws after every pose is written. Whether a scene shares is asked by
 every model's draw, every layer's pose and the view depth, so the shot works out once
 which models of each scene's pass can share (`SceneModels`, kept on the shot the first
 time a frame asks, `a_shots_shared_models_are_planned_once_and_leave_the_governor_be`),
@@ -3193,7 +3223,13 @@ a layer's pose before its camera and the frame's drawn depth (`layer_pose`, by l
 time, canvas size, and its image's extent for a 3D group's child only), a scene's lights
 before a camera sees them (`scene_lights`; a billboard light still turns to face each
 view), an environment light's sky without its picture (`environment_at`), and which
-rigged models were posed on the GPU (`pose`). The scene pass, its models, its view depth,
+rigged models were posed on the GPU (`pose`), and how a driven item's modifiers change
+its model's materials (`model_drives`, by the item's drives and the time; an item with
+none skips the lookup). A model's live textures aren't kept: a later chain of the same
+composition may draw their pictures again. The vectors each draw of a scene's models
+gathers its drives, textures, probes and shared models into are kept on `Chains`
+(`frame::Scratch`), emptied rather than let go, so a frame doesn't allocate them again.
+The scene pass, its models, its view depth,
 its shadow maps, its floor mirror, its surface buffer and its probe faces read them in
 place of working them out again; each is worked out the first time it is asked for, so
 what draws first still draws first (`a_floor_mirrors_shared_models_in_one_pass` checks
@@ -6320,7 +6356,8 @@ path keeps the size it had until a frame says otherwise. A follow camera
 capture where the pointer is (`Captures::pointer`, the stream's `CaptureStream::pointer`,
 a few OS calls that return at once on Windows and macOS, `None` elsewhere) as it draws;
 nothing keeps or sends it. The primary display is looked up when its
-capture starts. A webcam or capture card is opened on the backends' `VideoDevices`
+capture starts, and so is the active Spout sender for a `spout` source with an empty
+`target` (else the first one listed; none running is a failed start, retried). A webcam or capture card is opened on the backends' `VideoDevices`
 (shared with the preview thread's captures, `SharedVideoDevices`, which passes a
 camera control's read and set straight to the backend; see *Preview streams*
 in Design), in the format `device_format` picks from those it lists: on the backend's

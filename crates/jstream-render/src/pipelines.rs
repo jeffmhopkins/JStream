@@ -13,7 +13,7 @@
 //! treats two bind group layouts with the same entries as one, so a pipeline made with
 //! one compositor's layouts draws with another's bind groups.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::fmt::{Debug, Write as _};
 use std::hash::{BuildHasher, RandomState};
@@ -24,6 +24,39 @@ use std::time::{Duration, Instant};
 thread_local! {
     /// What [`waits_on_this_thread`] reads.
     static WAITS: Cell<PipelineWaits> = const { Cell::new(PipelineWaits::NONE) };
+    /// What [`take_stalls_on_this_thread`] takes.
+    static STALLS: RefCell<Vec<PipelineStall>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The most stalls [`take_stalls_on_this_thread`] keeps between two takes: the first
+/// ones, which name what a frame waited for.
+const MOST_STALLS: usize = 8;
+
+/// One pipeline the calling thread made or waited for ([`take_stalls_on_this_thread`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PipelineStall {
+    /// The pipeline's label, or "unlabelled".
+    pub label: String,
+    /// Whether this thread made it, rather than waited while another thread did.
+    pub made: bool,
+    /// How long it took this thread.
+    pub time: Duration,
+}
+
+impl std::fmt::Display for PipelineStall {
+    /// `label (made, 12 ms)` or `label (waited, 12 ms)`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let how = if self.made { "made" } else { "waited" };
+        write!(f, "{} ({how}, {} ms)", self.label, self.time.as_millis())
+    }
+}
+
+/// The first few pipelines (at most 8) the calling thread made or waited for since it
+/// last took them, as [`waits_on_this_thread`] counts them, leaving none. A drawing
+/// thread takes them before a frame and after it, so a frame that stalled on a compile
+/// can name what it stalled on.
+pub fn take_stalls_on_this_thread() -> Vec<PipelineStall> {
+    STALLS.with_borrow_mut(std::mem::take)
 }
 
 /// What the calling thread spent on pipelines no compositor had ready
@@ -105,6 +138,13 @@ impl Key {
         Self(key)
     }
 
+    /// The label of the pipeline the key was made of, if it has one: the key starts with
+    /// it, printed as `Some("label")`.
+    fn label(&self) -> Option<&str> {
+        let rest = self.0.strip_prefix("Some(\"")?;
+        rest.find("\")").map(|end| &rest[..end])
+    }
+
     /// `source`'s hash, by a hasher seeded once for the process.
     fn hash(source: &str) -> u64 {
         static SEED: OnceLock<RandomState> = OnceLock::new();
@@ -152,7 +192,7 @@ impl Built {
                 }
                 order.push_back(key.clone());
             }
-            Arc::clone(made.entry(key).or_default())
+            Arc::clone(made.entry(key.clone()).or_default())
         };
         if let Some(made) = slot.get() {
             return made.clone();
@@ -167,14 +207,24 @@ impl Built {
                 make()
             })
             .clone();
+        let took = started.elapsed();
         let mut waits = WAITS.get();
         if made_here {
             waits.made += 1;
         } else {
             waits.waited += 1;
         }
-        waits.time += started.elapsed();
+        waits.time += took;
         WAITS.set(waits);
+        STALLS.with_borrow_mut(|stalls| {
+            if stalls.len() < MOST_STALLS {
+                stalls.push(PipelineStall {
+                    label: key.label().unwrap_or("unlabelled").to_owned(),
+                    made: made_here,
+                    time: took,
+                });
+            }
+        });
         made
     }
 
@@ -223,6 +273,22 @@ mod tests {
 
     fn key(name: &str) -> Key {
         Key(name.to_owned())
+    }
+
+    /// A pipeline the thread made is named by its label among the thread's stalls, once:
+    /// a pipeline found already made is no stall, and a take leaves none.
+    #[test]
+    fn a_pipeline_made_is_named_among_the_threads_stalls() {
+        let built = Built::default();
+        drop(super::take_stalls_on_this_thread());
+        let _ = built.get(key("Some(\"jstream-a\") rest"), || Err("a".into()));
+        let _ = built.get(key("None rest"), || Err("b".into()));
+        let _ = built.get(key("Some(\"jstream-a\") rest"), || panic!("made twice"));
+        let stalls = super::take_stalls_on_this_thread();
+        let named: Vec<_> = stalls.iter().map(|s| (s.label.as_str(), s.made)).collect();
+        assert_eq!(named, [("jstream-a", true), ("unlabelled", true)]);
+        assert!(stalls[0].to_string().starts_with("jstream-a (made, "));
+        assert!(super::take_stalls_on_this_thread().is_empty(), "taken");
     }
 
     /// A refusal is kept as a pipeline is: the second ask doesn't make it again.

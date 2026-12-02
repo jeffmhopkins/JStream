@@ -54,6 +54,7 @@
 )]
 
 pub(crate) mod ffi;
+mod render_size;
 
 #[cfg(windows)]
 pub(crate) use session::AmfEncoder;
@@ -353,6 +354,7 @@ mod session {
         AMFBuffer, AMFComponent, AMFContext, AMFData, AMFFactory, AMFRate, AMFSize, AMFSurface,
         AMFVariantStruct, AMFVariantValue, AmfResult, IID_AMF_BUFFER,
     };
+    use super::render_size::RenderSize;
     use super::{Codec, SEQ_PROPERTY, TARGET_VERSION, Value, codec, properties, sequence};
     use crate::codec::direct::{Ring, Slots};
     use crate::codec::video::{Settings, check, hns};
@@ -490,6 +492,17 @@ mod session {
             // copies the plain-data variant.
             unsafe { ((*(*this).vtbl).set_property)(this, name.as_ptr(), value) }
         }
+
+        /// An integer (or boolean) property, or `None` when it is missing.
+        fn int(&self, name: &[u16]) -> Option<i64> {
+            let this = self.ptr();
+            let mut value = AMFVariantStruct::empty();
+            // SAFETY: a live component; `name` is null-terminated and `value` a valid
+            // out-pointer. Only integer and boolean values are read, which own nothing,
+            // so no `AMFVariantClear` is needed.
+            let result = unsafe { ((*(*this).vtbl).get_property)(this, name.as_ptr(), &mut value) };
+            (result == AMF_OK).then(|| value.as_i64()).flatten()
+        }
     }
 
     impl Drop for Component {
@@ -593,6 +606,8 @@ mod session {
         pending: Vec<Packet>,
         finished: bool,
         eof: bool,
+        /// For AV1, the picture's size written into frame headers coded larger (#2058).
+        render_size: Option<RenderSize>,
     }
 
     // SAFETY: the session is owned and driven by one thread at a time (`&mut self` for
@@ -691,6 +706,15 @@ mod session {
                         ),
                     });
                 }
+                if result != AMF_OK {
+                    tracing::info!(
+                        codec = codec.name,
+                        property = %text(property.name),
+                        value = ?property.value,
+                        result = ffi::result_name(result),
+                        "AMF refused an optional property; the encoder keeps its default"
+                    );
+                }
             }
             let c = component.ptr();
             // SAFETY: a live, configured component. NV12 at the configured size, which is
@@ -705,6 +729,14 @@ mod session {
             };
             if result != AMF_OK {
                 return Err(refused("AMFComponent::Init", result));
+            }
+            if settings.format == crate::codec::video::Format::Av1 {
+                tracing::info!(
+                    width = w,
+                    height = h,
+                    alignment_mode = ?component.int(wide!("Av1AlignmentMode")),
+                    "AMF AV1 session initialised"
+                );
             }
             let ring = Ring::new(gpu, config.size, SLOTS)?;
             Ok(Self {
@@ -726,6 +758,8 @@ mod session {
                 pending: Vec::new(),
                 finished: false,
                 eof: false,
+                render_size: (settings.format == crate::codec::video::Format::Av1)
+                    .then(|| RenderSize::new(w, h)),
             })
         }
 
@@ -807,6 +841,10 @@ mod session {
             if bytes.is_empty() {
                 return Ok(());
             }
+            let bytes = match self.render_size.as_mut().and_then(|r| r.apply(&bytes)) {
+                Some(rewritten) => rewritten,
+                None => bytes,
+            };
             // SAFETY: live data.
             let pts_hns = unsafe { ((*(*this).vtbl).get_pts)(this) };
             let keyframe = data.int(self.codec.output_type.0) == Some(self.codec.output_type.1);

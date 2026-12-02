@@ -3740,6 +3740,11 @@ impl Engine {
             CaptureTargetKind::Window => 1,
             _ => 2,
         };
+        // Spout senders go last, after the audio devices (since protocol 0.225).
+        let (senders, rest): (Vec<_>, Vec<_>) = targets
+            .into_iter()
+            .partition(|info| info.kind == CaptureTargetKind::Spout);
+        targets = rest;
         targets.sort_by_key(|info| rank(info.kind));
         match listed {
             Ok(listed) => targets.extend(
@@ -3753,6 +3758,7 @@ impl Engine {
             Ok(heard) => targets.extend(audio_target_infos(heard)),
             Err(err) => tracing::warn!(error = %err, "capture.targets lists no audio devices"),
         }
+        targets.extend(senders);
         Ok(CallResult::Query {
             result: QueryResult::CaptureTargets { targets },
         })
@@ -10146,6 +10152,7 @@ fn capture_target_info(info: CaptureTargetInfo) -> Option<jstream_protocol::Capt
     let (kind, target) = match info.target {
         CaptureTarget::Display(id) => (CaptureTargetKind::Display, id),
         CaptureTarget::Window(id) => (CaptureTargetKind::Window, id),
+        CaptureTarget::Spout(id) => (CaptureTargetKind::Spout, id),
         _ => return None,
     };
     Some(jstream_protocol::CaptureTargetInfo {

@@ -1,4 +1,4 @@
-//! The `display`, `window` and `webcam` sources: what the platform captures.
+//! The `display`, `window`, `webcam` and `spout` sources: what the platform captures.
 //!
 //! Their frames don't come from [`Source::frame`]. The platform's capture backend (for
 //! `webcam`, its video-device backend) delivers them, on its own thread, to the engine's
@@ -15,7 +15,8 @@ use crate::source::{changed_non_live, setting};
 use crate::{Context, Source, SourceError, SourceKind};
 use jstream_media::{MediaTime, VideoFrame};
 use jstream_protocol::{
-    CaptureFormatPart, CaptureTargetKind, KindDescriptor, ParamType, Settings, parse_resolution,
+    CaptureFormatPart, CaptureTargetKind, EnumOption, KindDescriptor, ParamType, Settings,
+    parse_resolution,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -59,6 +60,40 @@ pub enum CaptureSpec {
     /// A device's camera fed over its protocol connection, for a `remote_camera`
     /// source (ADR-0283): the engine's feed for the source it is captured for.
     Remote,
+    /// A Spout sender, another Windows program's video shared as a GPU texture
+    /// (ADR-0317): the one whose capture-backend target ID is given, or the active sender
+    /// when `None`, its alpha read as the [`SpoutAlpha`] says.
+    Spout(Option<String>, SpoutAlpha),
+}
+
+/// How a `spout` source reads its sender's alpha (ADR-0317).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SpoutAlpha {
+    /// Ignored: every pixel is opaque, as other captures are.
+    #[default]
+    Opaque,
+    /// Straight alpha: the colour as it is, with its alpha beside it.
+    Straight,
+    /// Premultiplied alpha: the colour already multiplied by its alpha, as TouchDesigner
+    /// and other compositors send it.
+    Premultiplied,
+}
+
+impl SpoutAlpha {
+    /// The `alpha` setting's value for it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Opaque => "opaque",
+            Self::Straight => "straight",
+            Self::Premultiplied => "premultiplied",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        [Self::Opaque, Self::Straight, Self::Premultiplied]
+            .into_iter()
+            .find(|a| a.as_str() == value)
+    }
 }
 
 /// What a `webcam` source asks of the format its device opens in: each part `None`
@@ -102,9 +137,10 @@ enum Flavor {
     Display,
     Window,
     Device,
+    Spout,
 }
 
-/// The `display`, `window` or `webcam` kind.
+/// The `display`, `window`, `webcam` or `spout` kind.
 pub(crate) struct CaptureKind {
     descriptor: KindDescriptor,
     flavor: Flavor,
@@ -128,11 +164,18 @@ impl CaptureKind {
         Self::new(WEBCAM, "Webcam", Flavor::Device)
     }
 
+    /// The `spout` kind (ADR-0317): a Spout sender on Windows. An empty `target`
+    /// receives the active sender.
+    pub(crate) fn spout() -> Self {
+        Self::new("spout", "Spout input", Flavor::Spout)
+    }
+
     fn new(id: &str, name: &str, flavor: Flavor) -> Self {
         let (param_id, label) = match flavor {
             Flavor::Display => ("target", "Display"),
             Flavor::Window => ("target", "Window"),
             Flavor::Device => ("device", "Device"),
+            Flavor::Spout => ("target", "Sender"),
         };
         // A display or window names a `capture.targets` entry, so a UI can list them.
         let ty = match flavor {
@@ -149,6 +192,10 @@ impl CaptureKind {
                 kind: CaptureTargetKind::Device,
                 max_len: MAX_TARGET,
             },
+            Flavor::Spout => ParamType::CaptureTarget {
+                kind: CaptureTargetKind::Spout,
+                max_len: MAX_TARGET,
+            },
         };
         let mut target = param(param_id, label, ty, json!(""));
         target.description = Some(match flavor {
@@ -161,15 +208,23 @@ impl CaptureKind {
             Flavor::Device => "The ID of the webcam or capture card, as `capture.targets` \
                                lists it. Empty captures the first device listed."
                 .into(),
+            Flavor::Spout => "The ID of the Spout sender to receive, as `capture.targets` \
+                              lists it (`spout:` and the sender's name). Empty receives the \
+                              active sender. Spout runs on Windows only."
+                .into(),
         });
         let mut params = vec![target];
+        if flavor == Flavor::Spout {
+            params.push(alpha_param());
+        }
         if flavor == Flavor::Device {
             params.push(keep_open_param());
             params.extend(format_params(param_id));
             params.push(controls_param(param_id));
         }
-        // A webcam has no pointer to show; a display or window capture may leave it out.
-        if flavor != Flavor::Device {
+        // A webcam or Spout sender has no pointer to show; a display or window capture
+        // may leave it out.
+        if matches!(flavor, Flavor::Display | Flavor::Window) {
             let mut show_cursor = param("show_cursor", "Show cursor", ParamType::Bool, json!(true));
             show_cursor.description = Some("Whether the pointer shows in the capture.".into());
             params.push(show_cursor);
@@ -192,6 +247,7 @@ impl CaptureKind {
             Flavor::Display => CaptureSpec::Display(target),
             Flavor::Window => CaptureSpec::Window(target),
             Flavor::Device => CaptureSpec::Device(target, format_want(settings, program_fps)?),
+            Flavor::Spout => CaptureSpec::Spout(target, spout_alpha(settings)?),
         })
     }
 
@@ -205,6 +261,46 @@ impl CaptureKind {
         })?;
         Ok((!target.is_empty()).then(|| target.to_owned()))
     }
+}
+
+/// A `spout` source's `alpha`: how the sender's alpha is read.
+fn alpha_param() -> jstream_protocol::ParamDescriptor {
+    let option = |a: SpoutAlpha, label: &str| EnumOption {
+        value: a.as_str().into(),
+        label: label.into(),
+    };
+    let mut p = param(
+        "alpha",
+        "Alpha",
+        ParamType::Enum {
+            options: vec![
+                option(SpoutAlpha::Opaque, "Ignore (opaque)"),
+                option(SpoutAlpha::Straight, "Straight"),
+                option(SpoutAlpha::Premultiplied, "Premultiplied"),
+            ],
+        },
+        json!(SpoutAlpha::Opaque.as_str()),
+    );
+    p.description = Some(
+        "How the sender's alpha is read. `opaque` ignores it, so the picture shows as the \
+         sender draws it on its own screen. `straight` keeps it, for a sender that sends \
+         its colours as they are; `premultiplied` keeps it for one that sends them already \
+         multiplied by their alpha, as TouchDesigner does. Picking the wrong one of the \
+         two darkens or brightens soft edges."
+            .into(),
+    );
+    p
+}
+
+/// A `spout` source's `alpha` setting.
+fn spout_alpha(settings: &Settings) -> Result<SpoutAlpha, SourceError> {
+    setting(settings, "alpha")?
+        .as_str()
+        .and_then(SpoutAlpha::parse)
+        .ok_or_else(|| SourceError::Setting {
+            param: "alpha".into(),
+            reason: "must be `opaque`, `straight` or `premultiplied`".into(),
+        })
 }
 
 /// The `webcam` setting that keeps its device open from the moment the project opens.
@@ -395,7 +491,7 @@ impl SourceKind for CaptureKind {
 
     fn create(&self, settings: &Settings, ctx: &Context) -> Result<Box<dyn Source>, SourceError> {
         let show_cursor = match self.flavor {
-            Flavor::Device => true,
+            Flavor::Device | Flavor::Spout => true,
             Flavor::Display | Flavor::Window => setting(settings, "show_cursor")?
                 .as_bool()
                 .ok_or_else(|| SourceError::Setting {
@@ -413,7 +509,7 @@ impl SourceKind for CaptureKind {
     }
 }
 
-/// A running `display`, `window` or `webcam` source.
+/// A running `display`, `window`, `webcam` or `spout` source.
 struct CaptureSource {
     kind_id: String,
     descriptor: KindDescriptor,
