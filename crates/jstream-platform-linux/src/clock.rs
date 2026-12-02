@@ -1,4 +1,4 @@
-//! The `CLOCK_MONOTONIC` media clock (docs/adr/0014-media-clock.md, ADR-0060 §5).
+//! The `CLOCK_MONOTONIC` media clock (docs/adr/0014-media-clock.md).
 //!
 //! Every timestamp this crate produces is in 100 ns ticks on the `CLOCK_MONOTONIC` time
 //! line, the unit the Windows backend uses and the `jstream-platform` README proposes for

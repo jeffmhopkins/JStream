@@ -1,4 +1,4 @@
-//! Recording and playing a Core Audio device (ADR-0063 §4): an IOProc on the HAL device,
+//! Recording and playing a Core Audio device: an IOProc on the HAL device,
 //! and a watcher thread per stream.
 //!
 //! The IOProc runs on the device's real-time IO thread, which Core Audio owns. On an

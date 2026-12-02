@@ -16,7 +16,7 @@
 //! Pause and the media and volume keys have no virtual key a hotkey can take: `set`
 //! returns them. The table and the chord parsing are pure and tested on every platform.
 //!
-//! **A wheel chord** (`Ctrl+WheelUp`, ADR-0112 §3) has no hotkey API: a Quartz event tap
+//! **A wheel chord** (`Ctrl+WheelUp`) has no hotkey API: a Quartz event tap
 //! (`CGEventTapCreate`, scroll-wheel events only) hears it, on its own thread's run loop,
 //! installed only while a wheel chord is set and removed when none is. The desktop host
 //! sets a wheel chord only while a follow camera is live (§5), so the tap is there only

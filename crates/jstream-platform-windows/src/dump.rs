@@ -1,4 +1,4 @@
-//! A local minidump for a native crash (ADR-0258). An access violation is a
+//! A local minidump for a native crash. An access violation is a
 //! Windows exception, not a Rust panic, so [`jstream_crash`]'s hook never runs.
 //! [`install`] registers the process's unhandled-exception filter. The filter
 //! writes `crash-<pid>-<n>.dmp` beside the panic reports and then returns
@@ -10,7 +10,7 @@
 //! or call back into JStream.
 //!
 //! The dump gets the crash report's protected DACL for SYSTEM and the user
-//! (ADR-0261). Building it looks up the user's SID, which the filter must not
+//!. Building it looks up the user's SID, which the filter must not
 //! do, so [`install`] builds it once and keeps it for the process; the filter
 //! only passes it to `CreateFileW`. If it can't be built, install says so and
 //! dumps keep the process's default DACL, as before.
@@ -67,7 +67,7 @@ unsafe impl Send for Prefix {}
 unsafe impl Sync for Prefix {}
 
 /// The folder the filter writes into. Set once; the OS callback has no other
-/// place to keep it (ADR-0258).
+/// place to keep it.
 static PREFIX: OnceLock<Prefix> = OnceLock::new();
 
 /// Distinguishes two dumps from one process. The filter only adds to it.
@@ -314,7 +314,7 @@ mod tests {
 
     /// A dump of this process is a minidump: the file starts with `MDMP`. Its DACL
     /// is protected and lets in only SYSTEM and this user, as a crash report's
-    /// (ADR-0261).
+    ///.
     #[test]
     fn a_dump_of_this_process_is_a_minidump_only_its_user_may_open() {
         let dir = std::env::temp_dir().join(format!("jstream-dump-{}", std::process::id()));

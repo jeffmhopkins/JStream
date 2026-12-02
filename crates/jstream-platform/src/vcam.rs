@@ -17,7 +17,7 @@ pub struct VcamFormat {
 }
 
 /// The engine side of the virtual camera: creates the OS camera for the session and
-/// publishes frames from a video mix to it (ADR-0020).
+/// publishes frames from a video mix to it.
 ///
 /// On Windows the camera itself is a separate COM media source DLL that Frame Server
 /// loads; frames cross processes through a shared texture, a shared fence and a

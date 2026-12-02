@@ -1,4 +1,4 @@
-//! Codecs on macOS: VideoToolbox for video, AudioToolbox for AAC (ADR-0063 §6, §7).
+//! Codecs on macOS: VideoToolbox for video, AudioToolbox for AAC.
 //!
 //! The platform-independent part turns the engine's encoder and decoder configurations
 //! into the settings a `VTCompressionSession`, a `VTDecompressionSession` and an AAC
@@ -254,7 +254,7 @@ pub struct AacSettings {
     pub bit_rate: u32,
 }
 
-/// The AudioToolbox settings for `config` (ADR-0063 §7): AAC-LC, mono or stereo, at
+/// The AudioToolbox settings for `config`: AAC-LC, mono or stereo, at
 /// 44.1 or 48 kHz.
 ///
 /// # Errors
@@ -315,7 +315,7 @@ mod backend {
     use crate::videotoolbox::{VtEncoder, list_encoders};
     use crate::vtdecoder::{VtDecoder, hardware_decode_supported};
 
-    /// Codecs through VideoToolbox and AudioToolbox (ADR-0063 §6, §7). It lists and opens
+    /// Codecs through VideoToolbox and AudioToolbox. It lists and opens
     /// VideoToolbox's H.264 and HEVC encoders, which take CPU frames, or on a `MetalGpu`
     /// context ([`Codecs::on_context`]) its IOSurface encode targets, opens its
     /// H.264 and HEVC decoders, which deliver CPU frames, and lists and opens

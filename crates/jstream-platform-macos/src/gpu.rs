@@ -1,4 +1,4 @@
-//! GPU frames on macOS (ADR-0063 §8, `jstream-platform` README › GPU frames): the
+//! GPU frames on macOS (`jstream-platform` README › GPU frames): the
 //! engine's wgpu device on Metal, IOSurface-backed pixel buffers wrapped as Metal
 //! textures with no copy, and the `MTLSharedEvent` that tells the platform when the GPU
 //! is done with one.

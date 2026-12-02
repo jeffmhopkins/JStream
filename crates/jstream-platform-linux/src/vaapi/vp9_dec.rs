@@ -1,4 +1,4 @@
-//! The VA-API parameters of one VP9 frame to decode (ADR-0072 (b)), from its
+//! The VA-API parameters of one VP9 frame to decode, from its
 //! uncompressed header ([`Header`]): the picture's parameter buffer, and one slice that
 //! is the whole frame, with each segment's filter levels and dequantizers. The same
 //! fields FFmpeg's VA-API hwaccel fills, so every driver reads them as it is used to.

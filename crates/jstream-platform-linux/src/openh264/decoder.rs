@@ -1,4 +1,4 @@
-//! [`OpenH264Decoder`]: Cisco's OpenH264 binary as a software `VideoDecoder` (ADR-0140).
+//! [`OpenH264Decoder`]: Cisco's OpenH264 binary as a software `VideoDecoder`.
 //!
 //! It decodes the H.264 streams the engine encodes itself, such as the quality probe's
 //! packets, never a media file (ADR-0072 decides those). OpenH264 decodes synchronously:

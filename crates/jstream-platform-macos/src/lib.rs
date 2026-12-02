@@ -26,7 +26,7 @@
 //! system call is wrapped here behind safe APIs.
 //!
 //! Apple's frameworks are called through the objc2 crates and Mach time through `mach2`
-//! (ADR-0063 §12), so the crate type-checks on any host for an Apple target. The backends
+//!, so the crate type-checks on any host for an Apple target. The backends
 //! exist only on macOS. On other platforms the crate builds its platform-independent
 //! helpers, which are tested everywhere.
 //!

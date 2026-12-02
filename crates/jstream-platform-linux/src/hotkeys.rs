@@ -7,7 +7,7 @@
 //! connection, grabs what it is asked to, and hands each press to a callback. A chord
 //! another client has grabbed already can't be grabbed: [`set`] returns it, and it is
 //! heard only while JStream has the focus. libxcb is loaded at run time, as the crate's
-//! other system libraries are (ADR-0060 §8).
+//! other system libraries are.
 //!
 //! A grab names exact modifiers, so each chord is grabbed four times: alone, with Caps
 //! Lock, with Num Lock and with both, which X counts as modifiers too. Num Lock, Alt and
@@ -22,7 +22,7 @@
 //! page names on any layout. The table and the chord parsing are pure and tested on every
 //! platform.
 //!
-//! A wheel chord (`Ctrl+WheelUp`, ADR-0112 §3) is a passive grab of button 4 (up) or 5
+//! A wheel chord (`Ctrl+WheelUp`) is a passive grab of button 4 (up) or 5
 //! (down) with its modifiers (`xcb_grab_button`), which X reports as a press per notch.
 //! A grabbed notch goes to this listener and not to the window under the pointer, so
 //! the host grabs one only while it should be consumed (§5); the rest of the time the

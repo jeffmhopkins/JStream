@@ -1,4 +1,4 @@
-//! The AudioToolbox AAC-LC encoder (ADR-0063 §7): an `AudioConverter` from interleaved
+//! The AudioToolbox AAC-LC encoder: an `AudioConverter` from interleaved
 //! `f32` PCM to AAC-LC, whose packets are raw access units on the media clock.
 //!
 //! The converter is opened with [`aac_settings`]: AAC-LC at the input's rate and channel

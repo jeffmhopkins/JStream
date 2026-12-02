@@ -1,5 +1,5 @@
-//! Audio decoding (ADR-0072 (c)): PCM, FLAC, Vorbis and MP3 through symphonia, Opus
-//! through `rusty-opus` ([`super::opus`], ADR-0159), and AAC-LC through symphonia within
+//! Audio decoding: PCM, FLAC, Vorbis and MP3 through symphonia, Opus
+//! through `rusty-opus` ([`super::opus`]), and AAC-LC through symphonia within
 //! ADR-0160's limits: never SBR or parametric stereo ([`super::aac`] refuses a stream
 //! that signals them).
 //!
@@ -214,7 +214,7 @@ fn timebase(tb: TimeBase) -> Result<Timebase, PlatformError> {
 enum Decoder {
     /// symphonia's, for PCM, FLAC, Vorbis and MP3.
     Symphonia(Box<dyn AudioDecoder>),
-    /// Opus, through `rusty-opus` (ADR-0159).
+    /// Opus, through `rusty-opus`.
     Opus(Box<OpusStream>),
 }
 

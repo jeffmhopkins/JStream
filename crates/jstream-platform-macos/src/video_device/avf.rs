@@ -57,7 +57,7 @@ const WATCH: Duration = Duration::from_millis(500);
 /// The kind of device the errors name, as on every platform.
 const KIND: &str = "video capture device";
 
-/// Webcams through AVFoundation (ADR-0063 §10): built-in, Continuity and external (USB)
+/// Webcams through AVFoundation: built-in, Continuity and external (USB)
 /// cameras.
 ///
 /// IDs are the cameras' `uniqueID`s, which stay the same across reboots. Every format is
@@ -585,7 +585,7 @@ impl AvfStream {
         let key =
             unsafe { &*std::ptr::from_ref(kCVPixelBufferPixelFormatTypeKey).cast::<NSString>() };
         // Only the pixel format: AVFoundation's capture buffers are IOSurface-backed as
-        // they come (ADR-0063 §10), which the GPU path needs.
+        // they come, which the GPU path needs.
         let pixel_format = NSNumber::new_u32(delivery.pixel_format_type());
         let value: &AnyObject = pixel_format.as_ref();
         let settings = NSDictionary::<NSString, AnyObject>::from_slices(&[key], &[value]);

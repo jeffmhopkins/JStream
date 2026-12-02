@@ -11,16 +11,16 @@
 //! frames behind `VaapiCodecs`, Cisco's OpenH264 binary as the software H.264 encoder
 //! and the decoder of the engine's own H.264 streams, downloaded only on the user's
 //! request and checked against its pin (`OpenH264Store`, `OpenH264Encoder`,
-//! `OpenH264Decoder`, ADR-0140), and AAC encoding on JStream's own AAC-LC encoder
+//! `OpenH264Decoder`), and AAC encoding on JStream's own AAC-LC encoder
 //! (`RustAacEncoder`, feature `aac-encoder`), which `VaapiCodecs` opens,
-//! the stream-key and OAuth-token store (`LinuxSecrets`, ADR-0071): the Secret
+//! the stream-key and OAuth-token store (`LinuxSecrets`): the Secret
 //! Service, else a `0600` file, the process's CPU time (`LinuxProcessCpu`) and its threads' (`LinuxThreadCpu`), and
 //! `LinuxMediaDecoders`, the media-file backend ADR-0072 lays out (so far symphonia's
-//! readers and decoders for WAV, FLAC, Ogg Vorbis, MP3 and AAC-LC (ADR-0160) files, Opus in Ogg, Matroska
-//! and WebM through `rusty-opus` (ADR-0159), and H.264 video in MP4, MOV and Matroska
+//! readers and decoders for WAV, FLAC, Ogg Vorbis, MP3 and AAC-LC files, Opus in Ogg, Matroska
+//! and WebM through `rusty-opus`, and H.264 video in MP4, MOV and Matroska
 //! files, VP8 and VP9 in WebM and AV1 in MP4, Matroska and WebM decoded through
 //! VA-API), and
-//! `GlobalHotkeys`, the desktop app's global hotkeys as X11 key grabs (ADR-0112), and its
+//! `GlobalHotkeys`, the desktop app's global hotkeys as X11 key grabs, and its
 //! Browse dialogs through the FileChooser portal (`portal_pick_path`). `LinuxBackends` builds them together, choosing PipeWire or ALSA as ADR-0060 §4 says
 //! and pairing webcams with that backend's microphones (`PairedAudio`). Layer 2, and
 //! one of the crates allowed `unsafe` (R-UNSAFE-001): every system call is wrapped here

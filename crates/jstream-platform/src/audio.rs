@@ -115,7 +115,7 @@ pub trait AudioIo: Send + Sync {
     ///
     /// The backend picks the device's own format (its shared-mode mix format) and
     /// converts samples to interleaved `f32`; it never resamples. That is the engine's
-    /// job (ADR-0014).
+    /// job.
     ///
     /// # Errors
     /// [`PlatformError::NotFound`] when the device is gone,

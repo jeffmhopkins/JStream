@@ -184,7 +184,7 @@ pub trait Codecs: Send + Sync {
     /// GPU-vendor decoder only. The default is [`video_decoder`](Codecs::video_decoder),
     /// which is that decoder on Windows (Media Foundation) and macOS (VideoToolbox). A
     /// platform whose `video_decoder` is limited to the engine's own streams (Linux's
-    /// OpenH264, ADR-0140) overrides it.
+    /// OpenH264) overrides it.
     ///
     /// # Errors
     /// As for [`video_decoder`](Codecs::video_decoder).

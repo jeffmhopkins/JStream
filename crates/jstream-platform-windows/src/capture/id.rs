@@ -11,7 +11,7 @@
 //!   title, each 16 hex digits, or `-` when Windows wouldn't say. The UWP host's program
 //!   is `-` too, since it hosts every UWP app and so doesn't tell them apart: a field
 //!   that is `-` means "find this window by its title". Hashes rather than the
-//!   text itself, so the ID carries no text from outside JStream (ADR-0085). An ID
+//!   text itself, so the ID carries no text from outside JStream. An ID
 //!   without a key (`hwnd:0x1a2b`, as IDs were before keys) names only its handle.
 //!
 //! [`find_window`] picks the window an ID names among the windows open now.

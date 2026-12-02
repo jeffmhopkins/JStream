@@ -13,7 +13,7 @@
 //! keyboard layout's virtual key at registration; the rest have fixed virtual keys. Both
 //! tables and the chord parsing are pure and tested on every platform.
 //!
-//! A wheel chord (`Ctrl+WheelUp`, ADR-0112 §3) has no `RegisterHotKey`: it is heard by a
+//! A wheel chord (`Ctrl+WheelUp`) has no `RegisterHotKey`: it is heard by a
 //! low-level mouse hook (`WH_MOUSE_LL`), which the listener thread installs only while a
 //! wheel chord is set, and removes when none is. The desktop host sets a wheel chord only
 //! while a follow camera is live (§5), so the hook is there only then. A turn whose

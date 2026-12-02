@@ -1,5 +1,5 @@
 //! [`VaapiAv1Decoder`]: AV1 decoding on the GPU through VA-API's VLD entry point, for
-//! media files (ADR-0072 (b)). `media::av1` reads each sample's OBUs and frame headers
+//! media files. `media::av1` reads each sample's OBUs and frame headers
 //! and keeps what carries between frames; this module keeps which surface is in each
 //! of the eight reference slots, hands the GPU the parameters (`av1_dec`) and the
 //! tiles, and reads the shown frames back through the shared [`Core`].

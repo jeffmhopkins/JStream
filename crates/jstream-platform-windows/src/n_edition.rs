@@ -9,7 +9,7 @@
 //! # Behaviour
 //!
 //! **`check_media_foundation`**, the Media Foundation check
-//! (ADR-0140): Windows N and
+//!: Windows N and
 //! KN editions ship without Media Foundation until the user installs the Media Feature
 //! Pack, and Windows Server until it adds the Server Media Foundation feature. The check
 //! loads `mfplat.dll` from System32 only and looks for `MFStartup`. If that fails, it

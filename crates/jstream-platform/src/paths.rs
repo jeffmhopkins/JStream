@@ -1,11 +1,11 @@
-//! Where JStream keeps its state (ADR-0020):
+//! Where JStream keeps its state:
 //! the platform's per-user data folder (`%APPDATA%\JStream` on Windows), or a `data`
 //! folder beside the exe when a `portable` marker file sits next to it, so the whole app
 //! can live on a USB stick. Every host (the desktop app, the daemon) finds it here, so
 //! they agree on one folder.
 //!
 //! It also finds the person's own folders the desktop app saves into, which Explorer and
-//! Finder show (ADR-0163): Documents, for the default project, and Downloads, for
+//! Finder show: Documents, for the default project, and Downloads, for
 //! screenshots. On macOS and Linux they come from here; on Windows a known-folder call
 //! in `jstream-platform-windows` finds them, since OneDrive can move Documents.
 //!
@@ -22,26 +22,26 @@ pub const PORTABLE_MARKER: &str = "portable";
 pub const PORTABLE_DATA_DIR: &str = "data";
 
 /// The folder in the data folder that holds the WGSL effect packs the engine loads
-/// and hot-reloads (ADR-0035), one pack folder each. The desktop app and the daemon both
+/// and hot-reloads, one pack folder each. The desktop app and the daemon both
 /// watch it.
 pub const EFFECTS_DIR: &str = "effects";
 
-/// The file in the data folder that keeps the UI settings (ADR-0084), such as the web
+/// The file in the data folder that keeps the UI settings, such as the web
 /// UI's dock. The desktop app and the daemon both keep them there, so both show the
 /// same workspace.
 pub const UI_SETTINGS_FILE: &str = "ui-settings.json";
 
 /// The file in the data folder that keeps how many scenes the studio keeps warm
-/// (`studio.set_warm`, ADR-0117 §7). The desktop app and the daemon both keep it there,
+/// (`studio.set_warm`). The desktop app and the daemon both keep it there,
 /// so both keep the same number.
 pub const WARM_SCENES_FILE: &str = "warm-scenes.json";
 
 /// The file in the data folder that keeps the 3D rendering switches
-/// (`studio.set_rendering`, ADR-0170 decision 1). The desktop app and the daemon both
+/// (`studio.set_rendering`). The desktop app and the daemon both
 /// keep it there, so both draw the same effects.
 pub const RENDERING_FILE: &str = "rendering.json";
 
-/// The folder in the data folder that keeps each project's unsaved changes (ADR-0299),
+/// The folder in the data folder that keeps each project's unsaved changes,
 /// so a crash or a quit without saving loses nothing: the next open of that project
 /// restores them. The desktop app and the daemon both keep it there.
 pub const RECOVERY_DIR: &str = "recovery";
@@ -51,14 +51,14 @@ pub const RECOVERY_DIR: &str = "recovery";
 pub const RECENT_COLLECTIONS_FILE: &str = "recent-collections.json";
 
 /// The folder the desktop app keeps its default project in, inside the person's
-/// Documents folder (ADR-0163 §1): `Documents\JStream` on Windows, `~/Documents/JStream`
+/// Documents folder: `Documents\JStream` on Windows, `~/Documents/JStream`
 /// on macOS and Linux.
 pub const PROJECTS_DIR: &str = "JStream";
 
-/// The desktop app's default project file in [`PROJECTS_DIR`] (ADR-0163 §1).
+/// The desktop app's default project file in [`PROJECTS_DIR`].
 pub const DEFAULT_PROJECT: &str = "My project.json";
 
-/// One of the person's own folders, which the desktop app saves into (ADR-0163).
+/// One of the person's own folders, which the desktop app saves into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserFolder {
     /// Documents: the default project's folder is in it.
@@ -66,11 +66,11 @@ pub enum UserFolder {
     /// Downloads: screenshots are saved there, where a browser's download goes.
     Downloads,
     /// Videos (`Movies` on macOS): the engine's own recordings folder is in it
-    /// (ADR-0262).
+    ///.
     Videos,
 }
 
-/// The engine's own recordings folder, inside the person's Videos folder (ADR-0262):
+/// The engine's own recordings folder, inside the person's Videos folder:
 /// `Videos\JStream` on Windows, `~/Movies/JStream` on macOS, `~/Videos/JStream` (or
 /// `XDG_VIDEOS_DIR`'s) on Linux. A folder recording output with an empty folder records
 /// there.
@@ -78,12 +78,12 @@ pub const RECORDINGS_DIR: &str = "JStream";
 
 /// The file in the data folder that keeps the encoding of the last recording the engine
 /// made, which a recording output with no encoder profile of its own records with
-/// (ADR-0262).
+///.
 pub const LAST_RECORDING_FILE: &str = "last-recording.json";
 
 /// Whether the exe in `exe_dir` is portable: a [`PORTABLE_MARKER`] file sits beside it.
 /// A portable JStream keeps its default project in its data folder too, so the whole
-/// app stays on its USB stick (ADR-0163 §1).
+/// app stays on its USB stick.
 pub fn is_portable(exe_dir: Option<&Path>) -> bool {
     exe_dir.is_some_and(|dir| dir.join(PORTABLE_MARKER).is_file())
 }

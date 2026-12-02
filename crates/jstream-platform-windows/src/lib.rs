@@ -9,7 +9,7 @@
 //! both ends) with the plugin host's MMCSS registration (`ProAudioThread`),
 //! `check_media_foundation`, which reports a Windows N edition without Media Foundation,
 //! and user-only files for a host's secrets (`create_private_file`,
-//! `check_private_file`), and the process's CPU time (`WindowsProcessCpu`) and its threads' (`WindowsThreadCpu`), and how busy it keeps the GPU from the vendor-neutral `GPU Engine` counters (`WindowsProcessGpu`), and the MMCSS tasks of the real-time threads (`WindowsThreadPriority`), and the desktop app's global hotkeys (`GlobalHotkeys`, ADR-0112), and Media Foundation's H.264 decoder for the engine's own streams (ADR-0140); HEVC and AV1 packet decoders follow. Layer 2, and one of the few crates allowed
+//! `check_private_file`), and the process's CPU time (`WindowsProcessCpu`) and its threads' (`WindowsThreadCpu`), and how busy it keeps the GPU from the vendor-neutral `GPU Engine` counters (`WindowsProcessGpu`), and the MMCSS tasks of the real-time threads (`WindowsThreadPriority`), and the desktop app's global hotkeys (`GlobalHotkeys`), and Media Foundation's H.264 decoder for the engine's own streams; HEVC and AV1 packet decoders follow. Layer 2, and one of the few crates allowed
 //! `unsafe` (R-UNSAFE-001): every OS call is wrapped here behind safe APIs.
 //!
 //! The backends exist only on Windows. On other platforms the crate builds empty except

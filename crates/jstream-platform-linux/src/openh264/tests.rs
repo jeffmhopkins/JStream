@@ -1,7 +1,7 @@
 //! The store against a fake download: no test touches the network (R-TEST-004). The one
 //! that does, `downloads_the_pinned_release_from_cisco`, needs the `openh264-download`
 //! feature and `--ignored`. `cargo test` runs neither; CI's `e2e-stream` job runs it. It
-//! also round-trips a stream through Cisco's encoder and decoder (ADR-0140).
+//! also round-trips a stream through Cisco's encoder and decoder.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -447,7 +447,7 @@ fn the_decoder_needs_the_downloaded_library() {
 }
 
 /// Encodes `count` frames of a moving pattern on `store`'s library and decodes them
-/// again into `format`, checking each picture's size, time and likeness (ADR-0140).
+/// again into `format`, checking each picture's size, time and likeness.
 #[cfg(feature = "openh264-download")]
 fn round_trip(store: &OpenH264Store, format: PixelFormat) {
     use jstream_platform::VideoSurface;

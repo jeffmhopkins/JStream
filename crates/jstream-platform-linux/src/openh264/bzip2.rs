@@ -1,9 +1,9 @@
 //! A bzip2 decompressor in safe Rust, for the one file JStream unpacks: Cisco's
-//! `libopenh264-*.so.bz2` (ADR-0140).
+//! `libopenh264-*.so.bz2`.
 //!
 //! The `bzip2` crate's pure-Rust backend (`libbz2-rs-sys`) is licensed `bzip2-1.0.6`,
 //! which `deny.toml` allows only at build time, for CEF's download. Linking it into the
-//! engine would widen a licence exception, which is the maintainer's call (ADR-0043); a
+//! engine would widen a licence exception, which is the maintainer's call; a
 //! decoder is a few hundred lines. Only decompression is here. The input is checked
 //! against the pinned SHA-256 before it reaches this decoder, but the decoder still
 //! treats it as untrusted: every length is bounded, the output is capped, and each

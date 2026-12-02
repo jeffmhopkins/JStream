@@ -1,4 +1,4 @@
-//! Secrets in the macOS Keychain (ADR-0063 §9, R-SEC-001): stream keys and OAuth refresh
+//! Secrets in the macOS Keychain (R-SEC-001): stream keys and OAuth refresh
 //! tokens stay in the user's login keychain, never in collection files, settings or logs.
 //!
 //! `MacosKeychain` stores, reads and deletes generic-password items through the Security
@@ -190,7 +190,7 @@ mod store {
 
     use super::{KeychainItem, Outcome, check_secret, keychain_error, outcome};
 
-    /// The current user's generic-password items in their login keychain (ADR-0063 §9).
+    /// The current user's generic-password items in their login keychain.
     ///
     /// The login keychain, not the data-protection keychain, which needs a signed app with
     /// a keychain access-group entitlement. macOS encrypts the items with the user's

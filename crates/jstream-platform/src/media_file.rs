@@ -61,7 +61,7 @@ pub struct MediaVideoInfo {
 pub struct MediaAudioInfo {
     /// The format of every decoded block: the stream's own sample rate and a channel
     /// layout the platform mixed it down to where it had to, always interleaved `f32`.
-    /// The backend never resamples; that is the engine's job (ADR-0014).
+    /// The backend never resamples; that is the engine's job.
     pub format: AudioFormat,
 }
 

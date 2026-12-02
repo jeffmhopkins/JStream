@@ -1,4 +1,4 @@
-//! Media files on Linux (ADR-0072): the [`MediaDecoders`] backend, [`LinuxMediaDecoders`].
+//! Media files on Linux: the [`MediaDecoders`] backend, [`LinuxMediaDecoders`].
 //!
 //! Linux has no OS media stack, so the crate demuxes and decodes on its own, in the
 //! order ADR-0072 sets: pure-Rust demuxers and decoders first, VA-API for video, and
@@ -7,12 +7,12 @@
 //! What plays so far:
 //! - **Audio files** through symphonia's readers and decoders ([`audio`]): WAV, FLAC,
 //!   Ogg, MP3 and ADTS AAC, with PCM, FLAC, Vorbis, MP3 and AAC-LC audio, and Opus
-//!   through `rusty-opus` ([`opus`], ADR-0159).
+//!   through `rusty-opus` ([`opus`]).
 //! - **Movie files** (MP4, MOV, Matroska and WebM) through the crate's own demuxers,
 //!   their H.264, VP8, VP9 and AV1 (profile 0) video through VA-API ([`h264`], [`vp8`],
 //!   [`vp9`], [`av1`]) and their audio as above (Linux only).
 //!
-//! AAC is AAC-LC only (ADR-0160): [`aac`] refuses, by name, a stream that needs more,
+//! AAC is AAC-LC only: [`aac`] refuses, by name, a stream that needs more,
 //! such as HE-AAC that it declares. A container this backend can't read, or a codec it
 //! can't decode, is [`PlatformError::Unsupported`], naming it.
 //!
@@ -106,7 +106,7 @@ use audio::AudioFile;
 /// What `NotFound` names.
 const KIND: &str = "media file";
 
-/// Local media files on Linux: the [`MediaDecoders`] backend (ADR-0072).
+/// Local media files on Linux: the [`MediaDecoders`] backend.
 ///
 /// Creating it loads nothing; each open file reads and decodes on the caller's thread.
 #[derive(Clone, Copy, Debug, Default)]

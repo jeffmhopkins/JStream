@@ -600,7 +600,7 @@ mod backend {
         }
     }
 
-    /// Audio input and output through ALSA (ADR-0060 §4): the fallback where no
+    /// Audio input and output through ALSA: the fallback where no
     /// PipeWire daemon runs. It records from and plays to ALSA's PCMs; desktop and
     /// application audio are `Unsupported`. Each stream runs on a thread of its own.
     #[derive(Debug)]

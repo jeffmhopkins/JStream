@@ -1,5 +1,5 @@
 //! Screen and window capture through the xdg-desktop-portal ScreenCast interface
-//! (ADR-0060 §3).
+//!.
 //!
 //! The desktop's own picker chooses what is captured, so [`PortalCapture`] lists one
 //! target per kind rather than every display and window. Starting one runs the portal's
@@ -166,7 +166,7 @@ mod backend {
     use crate::{PipeWire, Session, SessionKind, gpu};
 
     /// The portal's restore tokens, one per grant: in memory, and in files in a folder
-    /// when one is given, so a grant survives restarts (ADR-0060 §3).
+    /// when one is given, so a grant survives restarts.
     #[derive(Debug, Default)]
     struct RestoreTokens {
         dir: Option<PathBuf>,
@@ -350,7 +350,7 @@ mod backend {
         Some(text)
     }
 
-    /// Display and window capture through the ScreenCast portal (ADR-0060 §3).
+    /// Display and window capture through the ScreenCast portal.
     ///
     /// `start` blocks while the desktop's picker is open, up to five minutes; with a
     /// restore token from an earlier grant the portal skips the picker. Frames are CPU

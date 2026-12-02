@@ -28,7 +28,7 @@ impl MacosVersion {
 
     /// The oldest release Apple still ships security updates for: the first entry of the
     /// `macos-security-updated` fact in `docs/facts.toml` (15, 26, 27 today). Below it, an
-    /// Apple Silicon Mac is best effort (ADR-0063 §2). Update it with the fact.
+    /// Apple Silicon Mac is best effort. Update it with the fact.
     pub const OLDEST_PATCHED: Self = Self::new(15, 0, 0);
 
     /// A version from its parts.
@@ -138,7 +138,7 @@ pub fn check_floor(version: MacosVersion) -> Result<(), PlatformError> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Feature {
-    /// Core Audio process taps, for desktop and application audio (ADR-0063 §4).
+    /// Core Audio process taps, for desktop and application audio.
     ProcessTaps,
 }
 

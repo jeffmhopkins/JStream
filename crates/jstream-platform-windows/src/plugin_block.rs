@@ -1,4 +1,4 @@
-//! The shared block of one CLAP filter instance (`jstream-plugin-proto`, ADR-0035), as an
+//! The shared block of one CLAP filter instance (`jstream-plugin-proto`), as an
 //! unnamed Windows file mapping: the engine creates it and duplicates its handle into the
 //! plugin host it starts, which maps it from that handle. With no name, no other process
 //! can open it, and the handle isn't inheritable, so no other child of the engine gets it
@@ -7,7 +7,7 @@
 //! # Behaviour
 //!
 //! **`PluginBlock`** and **`ProAudioThread`**, for CLAP filters hosted out of process
-//! (ADR-0035).
+//!.
 //! - `PluginBlock` is one filter instance's
 //!   `jstream-plugin-proto` `Shared` block
 //!   as an unnamed file mapping (#351). `create` (the engine) makes a new, zeroed one
@@ -194,7 +194,7 @@ impl Drop for PluginBlock {
     }
 }
 
-/// This thread registered with MMCSS as "Pro Audio" (ARCH › Threads, ADR-0014) until
+/// This thread registered with MMCSS as "Pro Audio" (ARCH › Threads) until
 /// dropped. Best effort: a thread MMCSS refuses still runs. Not `Send`: it must be
 /// dropped on the thread that registered.
 pub struct ProAudioThread {

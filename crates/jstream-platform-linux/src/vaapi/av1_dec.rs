@@ -1,4 +1,4 @@
-//! The VA-API parameters of one AV1 frame to decode (ADR-0072 (b)), from its sequence
+//! The VA-API parameters of one AV1 frame to decode, from its sequence
 //! and frame headers ([`SequenceHeader`], [`FrameHeader`]): the picture's parameters,
 //! and one slice per tile. The same fields FFmpeg's VA-API hwaccel fills, so every
 //! driver reads them as it is used to.

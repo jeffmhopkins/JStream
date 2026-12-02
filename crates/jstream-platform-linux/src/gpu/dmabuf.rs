@@ -1,4 +1,4 @@
-//! DMA-BUF import into the context's Vulkan device (ADR-0060 §3): which DRM format
+//! DMA-BUF import into the context's Vulkan device: which DRM format
 //! modifiers the device can import, which formats it imports in the `LINEAR` layout V4L2
 //! buffers have, and wrapping one PipeWire or V4L2 buffer's DMA-BUF plane as a
 //! `wgpu::Texture`.

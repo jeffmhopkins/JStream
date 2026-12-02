@@ -1,4 +1,4 @@
-//! The engine side of the virtual camera (`VcamSink`, ADR-0020): it publishes frames into
+//! The engine side of the virtual camera (`VcamSink`): it publishes frames into
 //! the `jstream-vcam-proto` contract that the `jstream-vcam-windows` media source reads
 //! inside Frame Server, and creates the camera with `MFCreateVirtualCamera`.
 //!
@@ -9,7 +9,7 @@
 //! # Behaviour
 //!
 //! **`WindowsVcam`** (`VcamSink`), the virtual camera's engine side
-//! (ADR-0066). It is the producer of
+//!. It is the producer of
 //! the `jstream-vcam-proto` contract that the
 //! `jstream-vcam-windows` media source reads
 //! inside Frame Server:

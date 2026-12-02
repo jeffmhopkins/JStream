@@ -1,4 +1,4 @@
-//! Audio through Core Audio (ADR-0063 §4).
+//! Audio through Core Audio.
 //!
 //! Devices, inputs and outputs go through the Core Audio HAL: `CoreAudioIo` lists every
 //! device under its persistent UID, once per direction it has channels in, and records an
@@ -32,7 +32,7 @@ use jstream_platform::{AudioInputTarget, PlatformError};
 use crate::{Feature, MacosVersion};
 
 /// The release feature `target` needs beyond the floor, if any: process taps for desktop
-/// and application audio (ADR-0063 §4), nothing for a microphone or line input.
+/// and application audio, nothing for a microphone or line input.
 pub fn feature_for_input(target: &AudioInputTarget) -> Option<Feature> {
     match target {
         AudioInputTarget::DefaultOutputLoopback
@@ -109,7 +109,7 @@ mod backend {
         })
     }
 
-    /// Audio I/O through Core Audio (ADR-0063 §4): it lists devices, records inputs and
+    /// Audio I/O through Core Audio: it lists devices, records inputs and
     /// plays on outputs through the HAL. Desktop and application audio need process taps:
     /// they are refused before 14.2, and from 14.2 on are recorded through a tap (`tap`).
     ///

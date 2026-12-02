@@ -18,7 +18,7 @@ pub enum CaptureTarget {
     /// One top-level window.
     Window(DeviceId),
     /// A Spout sender: another program's video, shared as a D3D11 texture (Windows
-    /// only, ADR-0317). Its ID names the sender, which can close and come back under the
+    /// only). Its ID names the sender, which can close and come back under the
     /// same name.
     Spout(DeviceId),
 }
@@ -35,7 +35,7 @@ pub struct CaptureOptions {
     /// them for the consumer to draw.
     pub cursor: CursorCapture,
     /// Whether the consumer reads the frames as sRGB code values already multiplied by
-    /// their alpha (a Spout sender that sends premultiplied colour, ADR-0317). Then a
+    /// their alpha (a Spout sender that sends premultiplied colour). Then a
     /// backend that delivers GPU frames gives them a `Unorm` format rather than
     /// `UnormSrgb`, so sampling returns the code values as they are. Only the Spout
     /// receiver reads it; every other capture's alpha is ignored.
@@ -106,7 +106,7 @@ pub trait Capture: Send + Sync {
     /// Starts capturing `target` as `options` say: for one source, so a backend that
     /// keeps a grant per source keeps each source's apart (the ScreenCast portal's
     /// restore token, which reopens the screen or window that source was given without
-    /// asking again, ADR-0060 §3). The default ignores the options and calls
+    /// asking again). The default ignores the options and calls
     /// [`start`](Capture::start); `start` is `start_with` with the default options.
     ///
     /// # Errors

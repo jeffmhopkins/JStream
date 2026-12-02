@@ -1,7 +1,7 @@
 //! Frames that stay on the GPU (README › GPU frames): the device the platform opens for
 //! the engine, shared textures, and the fence staging around a submit.
 //!
-//! The types use `wgpu` (ADR-0004). Platform crates implement them with wgpu-hal, whose
+//! The types use `wgpu`. Platform crates implement them with wgpu-hal, whose
 //! `unsafe` calls they are allowed to make (R-UNSAFE-001); the engine and `jstream-render`
 //! only call the safe methods here.
 
@@ -14,7 +14,7 @@ use jstream_media::{FrameSize, VideoFrameInfo};
 use crate::PlatformError;
 
 /// The allocator hint every wgpu device the engine opens takes: the render device and
-/// each platform's (README › GPU frames, ADR-0272, ADR-0277).
+/// each platform's (README › GPU frames).
 ///
 /// The allocator suballocates from blocks of 8 to 16 MiB (half that for memory the CPU
 /// can see; wgpu derives it), so a target larger than a block gets memory of its own,
@@ -44,7 +44,7 @@ pub struct AdapterId {
 ///
 /// Clones are the same context: they share the device, the [`ContextKey`], the
 /// [`SubmitLock`] and the platform's state, so the engine opens one and lends it to every
-/// compositor and to the browser engine (ADR-0117 §5).
+/// compositor and to the browser engine.
 ///
 /// Fields drop in declaration order: the platform's own state (which may hold raw
 /// objects taken from the device) goes first, before the queue, device and adapter, as

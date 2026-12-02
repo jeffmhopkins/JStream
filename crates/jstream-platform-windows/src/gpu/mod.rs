@@ -30,7 +30,7 @@
 //!   adapter, and two fences shared between D3D11 and D3D12: the context's fence and the
 //!   release fence. The `AdapterId` carries the adapter's LUID and PCI vendor ID. The
 //!   first open also asks Windows for the process's highest GPU scheduling class and
-//!   the `high` CPU priority class (`gpu_priority.rs`, ADR-0195).
+//!   the `high` CPU priority class (`gpu_priority.rs`).
 //! - **`encode_target`** allocates an NV12 texture with a shared NT handle on the D3D11
 //!   side, opens it on D3D12, and wraps it as a `wgpu::Texture` through wgpu-hal (in the
 //!   `COMMON` state, which wgpu calls `PRESENT`).
@@ -218,7 +218,7 @@ impl GpuInterop for WindowsGpu {
     /// display (so capture needs no copy across adapters), else the first hardware
     /// adapter. It must support NV12 textures.
     fn open_device(&self) -> Result<GpuContext, PlatformError> {
-        // The engine's work comes first on this machine's GPU and CPU (ADR-0195).
+        // The engine's work comes first on this machine's GPU and CPU.
         crate::gpu_priority::raise_once();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::DX12,
@@ -246,14 +246,14 @@ impl GpuInterop for WindowsGpu {
                 })?;
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
-            // The engine's one allocator hint, as every device it opens takes (ADR-0272).
+            // The engine's one allocator hint, as every device it opens takes.
             memory_hints: jstream_platform::memory_hints(),
             // Timestamp queries where the adapter has them, so the compositor can time
             // effect-pack passes on this device (#349) and stamp a frame's spans without
             // a pass (`spans.rs` in jstream-render), the adapter's own format features,
-            // so it draws models with every sample count it can (ADR-0242), BC textures,
-            // so a model's compressed textures go up as they are (ADR-0269), and drawing
-            // into `Rg11b10Ufloat`, so a sky's bake is packed (ADR-0270).
+            // so it draws models with every sample count it can, BC textures,
+            // so a model's compressed textures go up as they are, and drawing
+            // into `Rg11b10Ufloat`, so a sky's bake is packed.
             required_features: wgpu::Features::TEXTURE_FORMAT_NV12
                 | (adapter.features()
                     & (wgpu::Features::TIMESTAMP_QUERY

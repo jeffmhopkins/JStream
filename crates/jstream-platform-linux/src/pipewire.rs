@@ -1,4 +1,4 @@
-//! PipeWire, loaded at run time (ADR-0060 §4, §8).
+//! PipeWire, loaded at run time.
 //!
 //! [`PipeWire`] loads libpipewire and checks its version against ADR-0060's floor. The
 //! video stream the ScreenCast portal hands over is [`stream`]. [`PipeWireAudio`] is the
@@ -117,7 +117,7 @@ mod backend {
         }
     }
 
-    /// Audio I/O through PipeWire (ADR-0060 §4), on the user's PipeWire daemon.
+    /// Audio I/O through PipeWire, on the user's PipeWire daemon.
     ///
     /// Each call reads the registry on a new connection, and each stream has its own
     /// connection and thread. A stream asks for interleaved `f32` at the graph's clock

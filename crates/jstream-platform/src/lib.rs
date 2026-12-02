@@ -4,7 +4,7 @@
 //! only on `jstream-media`, `jstream-plugin-proto` (the CLAP plugin hosts' contract),
 //! `thiserror`, `wgpu` (for the GPU-frame types) and `crossbeam-utils` (for the
 //! mailbox). The [`paths`] module finds the data folder every host keeps its state in
-//! (ADR-0066). Three safe, platform-independent helpers are shared by the platform
+//!. Three safe, platform-independent helpers are shared by the platform
 //! crates: [`mailbox`], the capture callbacks' latest-frame slot, [`nv12`], the CPU
 //! RGB-to-NV12 converter, and [`yuv`], the capture devices' raw-frame copies and YUY2
 //! conversion. [`draw_cursor`] draws a pointer that a capture sent beside its
@@ -78,6 +78,6 @@ pub use video_device::{
 /// The media types the traits are written in, re-exported so backends and the engine can
 /// name them through one dependency.
 pub use jstream_media as media;
-/// The GPU types the GPU-frame traits are written in (ADR-0004), re-exported for the same
+/// The GPU types the GPU-frame traits are written in, re-exported for the same
 /// reason, so every crate uses this crate's exact pin.
 pub use wgpu;

@@ -1,4 +1,4 @@
-//! The engine process's scheduling priority on the GPU and the CPU (ADR-0195, which
+//! The engine process's scheduling priority on the GPU and the CPU (which
 //! amends ADR-0117 §9).
 //!
 //! A machine that runs the engine is there to run it: the program's frames come before

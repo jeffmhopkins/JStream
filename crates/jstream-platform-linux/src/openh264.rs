@@ -86,7 +86,7 @@ pub struct OpenH264Pin {
 }
 
 /// The pinned release: OpenH264 2.6.0 for 64-bit x86 Linux. A newer release reaches
-/// users through a JStream update that moves this pin (ADR-0140).
+/// users through a JStream update that moves this pin.
 ///
 /// The two SHA-256 values were recorded by downloading the file from Cisco and hashing
 /// it, which the `openh264-download` test does (feature `openh264-download`; CI's
@@ -130,7 +130,7 @@ pub struct OpenH264Store {
 }
 
 impl OpenH264Store {
-    /// The store in the data folder (`<data>/codecs/openh264`, ADR-0020), for the pinned
+    /// The store in the data folder (`<data>/codecs/openh264`), for the pinned
     /// release. `None` when the data folder can't be found.
     pub fn in_data_dir() -> Option<Self> {
         jstream_platform::paths::data_dir().map(|d| Self::new(d.join("codecs").join("openh264")))
@@ -243,7 +243,7 @@ impl OpenH264Store {
     }
 
     /// Opens a decoder for `config` on the stored library, for a stream the engine
-    /// encoded itself (ADR-0140).
+    /// encoded itself.
     ///
     /// # Errors
     /// As for [`video_encoder`](Self::video_encoder), and as for opening the decoder.
