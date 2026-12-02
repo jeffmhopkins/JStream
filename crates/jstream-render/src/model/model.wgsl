@@ -301,6 +301,22 @@ fn vs(
     return out;
 }
 
+// `vs` for a primitive that only its depth is drawn of and that neither a rig nor morph
+// targets move, with an opaque material (#1986): it reads its position alone, from the
+// first of the primitive's two vertex streams. Everything it places is placed as `vs`
+// places it, so the shading pass's equal test keeps what its prepass left; what no depth
+// pipeline reads it leaves at zero.
+@vertex
+fn vs_position(@location(0) position: vec3<f32>) -> VsOut {
+    var out: VsOut;
+    out.clip = frame.clip * vec4<f32>(position, 1.0);
+    out.now = frame.motion_now * vec4<f32>(position, 1.0);
+    out.prev = frame.motion_prev * vec4<f32>(position, 1.0);
+    out.seen = (frame.view * vec4<f32>(position, 1.0)).xyz;
+    out.color = vec4<f32>(1.0);
+    return out;
+}
+
 const PI: f32 = 3.14159265;
 
 // Geometric specular anti-aliasing (Tokuyoshi and Kaplanyan, "Improved Geometric

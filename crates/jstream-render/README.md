@@ -1319,7 +1319,14 @@ temporal pass's jitter; #1986): the same test `off_target` makes of the whole mo
 of each primitive. A rigged or morphed primitive is always drawn, since its pose can take
 it past its box (`a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view`).
 A primitive of up to 65,536 vertices is uploaded with 16-bit indices, any other with
-32-bit ones (`GpuPrimitive::index_format`).
+32-bit ones (`GpuPrimitive::index_format`). Its vertex buffer holds two streams
+(`vertex_streams`): every vertex's 12-byte position, then the other 84 bytes of each,
+bound to the first two vertex slots. A primitive whose depth needs only its position
+(`GpuPrimitive::lean`: an opaque material, no vertex a rig weighs and no morph targets)
+draws its prepass, its view depth, its shadow maps and its depth behind other models
+from the first stream alone (`vs_position`, the same placement `vs` makes, so the
+shading pass's equal test keeps what the prepass left;
+`a_lean_primitive_draws_as_a_full_one`): an eighth of the vertex fetch.
 A model that keeps a layer of its own still has this depth to itself. In a 3D scene with
 other models it is drawn behind them
 ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)):

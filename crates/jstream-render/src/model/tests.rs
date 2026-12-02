@@ -7487,3 +7487,89 @@ fn a_faded_items_depth_copy_is_counted_and_let_go_once_idle() {
         "the depth copy is let go once idle"
     );
 }
+
+/// #1986: a primitive's vertex buffer holds its positions, then the rest of each vertex.
+#[test]
+fn a_primitives_vertices_are_two_streams() {
+    let stride = super::VERTEX_STRIDE as usize;
+    let interleaved: Vec<u8> = (0..2 * stride).map(|b| b as u8).collect();
+    let streams = super::vertex_streams(&interleaved);
+    assert_eq!(streams.len(), interleaved.len());
+    assert_eq!(&streams[..12], &interleaved[..12]);
+    assert_eq!(&streams[12..24], &interleaved[stride..stride + 12]);
+    assert_eq!(&streams[24..24 + stride - 12], &interleaved[12..stride]);
+    assert_eq!(&streams[24 + stride - 12..], &interleaved[stride + 12..]);
+}
+
+/// #1986: an opaque primitive no rig or morph target moves draws its depth from its
+/// positions alone, and the shared pass shows it as it shows one that can't: the cube
+/// as a cutout that cuts nothing, drawn through the full pipelines, at one sample and
+/// at four.
+#[test]
+fn a_lean_primitive_draws_as_a_full_one() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let opaque = coloured_cube();
+    let cutout = |alpha_mode: AlphaMode| {
+        let materials: Vec<Material> = opaque
+            .materials()
+            .iter()
+            .map(|m| Material {
+                alpha_mode,
+                ..m.clone()
+            })
+            .collect();
+        Model::new(opaque.primitives().to_vec(), materials, vec![]).expect("the cube builds")
+    };
+    let lean = compositor.upload_model(&opaque).expect("uploads");
+    let full = compositor
+        .upload_model(&cutout(AlphaMode::Mask { cutoff: 0.0 }))
+        .expect("uploads");
+    let lean_of = |model: &crate::GpuModel| model.inner.primitives[0].lean;
+    assert!(lean_of(&lean), "an opaque cube is lean");
+    assert!(!lean_of(&full), "a cutout reads its texture for depth");
+    let blended = compositor
+        .upload_model(&cutout(AlphaMode::Blend))
+        .expect("uploads");
+    assert!(
+        !lean_of(&blended),
+        "a blended one isn't drawn in the prepass"
+    );
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let draw = |compositor: &mut Compositor, model: &crate::GpuModel| {
+            let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+            compositor
+                .draw_shared_models_over(&layer, &turned_pair(model, camera))
+                .expect("the models draw");
+            render(
+                compositor,
+                &[crate::tests::item(
+                    &layer,
+                    Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                    Crop::NONE,
+                    1.0,
+                )],
+            )
+        };
+        let (got, want) = (draw(compositor, &lean), draw(compositor, &full));
+        assert!(
+            count(&got, FRONT) > 100,
+            "the cubes show at {samples} samples"
+        );
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                assert_eq!(
+                    rgb(&got, x, y),
+                    rgb(&want, x, y),
+                    "({x}, {y}) at {samples} samples"
+                );
+            }
+        }
+    }
+}
