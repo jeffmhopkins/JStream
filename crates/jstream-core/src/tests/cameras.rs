@@ -128,6 +128,79 @@ fn camera_motion_redraws_every_frame() {
     assert!(!hub.load().shot().changes_with_time(), "a disabled sway");
 }
 
+/// #2054: what moves a scene's camera is worked out once a plan, however many of its
+/// models are drawn through it: each shares the one the first was given.
+#[test]
+fn a_scenes_models_share_its_camera_moves() {
+    let engine = Engine::new().with_cpu_compositor();
+    let hub = engine.render_hub();
+    let control = connected(&engine);
+    let mut setup = scenes();
+    setup.push(Edit::SourceCreate {
+        source_id: SourceId::new("cube"),
+        name: "Cube".into(),
+        kind: SourceKind::Builtin {
+            kind: "model".into(),
+        },
+        settings: jstream_protocol::Settings(
+            [("shape".to_owned(), serde_json::json!("cube"))]
+                .into_iter()
+                .collect(),
+        ),
+        duplicated_from: None,
+    });
+    for (item, x) in [("left", 600.0), ("right", 1300.0)] {
+        setup.push(Edit::ItemAdd {
+            scene_id: SceneId::new("a"),
+            item_id: ItemId::new(item),
+            source_id: SourceId::new("cube"),
+            transform: None,
+            geometry: Some(
+                ItemGeometry::try_new(
+                    Vec2::new(x, 540.0).expect("finite"),
+                    Size::try_new(300.0, 300.0).expect("size"),
+                )
+                .expect("geometry"),
+            ),
+            opacity: None,
+            blend: None,
+        });
+    }
+    setup.push(Edit::SceneSetCameraMotion {
+        scene_id: SceneId::new("a"),
+        motion: vec![CameraMotionModifier {
+            mode: jstream_protocol::MappingMode::Add,
+            modifier_id: "sway".into(),
+            property: CameraProperty::Roll,
+            kind: MotionKind::Drift {
+                rate_per_s: Finite32::ONE,
+                wrap: None,
+            },
+            clock: MotionClock::Engine,
+            enabled: true,
+            amount: None,
+        }],
+    });
+    batch(&control, edits(setup)).expect("scenes");
+    block_on(control.call(Call::Action {
+        action: Action::SceneSwitch {
+            scene_id: SceneId::new("a"),
+            preset_id: None,
+            via: Vec::new(),
+        },
+    }))
+    .expect("on program");
+    assert!(engine.settle_sources(), "the sources were built in time");
+    let snapshot = hub.load();
+    let shot = snapshot.shot();
+    let scene = SceneId::new("a");
+    let moves = |item: &str| {
+        shot.item_camera_moves(&scene, &ItemId::new(item))
+            .unwrap_or_else(|| panic!("{item} is drawn through the swaying camera"))
+    };
+    assert!(std::sync::Arc::ptr_eq(moves("left"), moves("right")));
+}
+
 /// ADR-0176: a camera's `midi` modifier is followed by the shot's follower, by scene
 /// family, from a named JTunnel sender on one channel.
 #[test]

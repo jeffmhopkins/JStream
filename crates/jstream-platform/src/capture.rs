@@ -1,4 +1,4 @@
-//! Video capture: displays and windows.
+//! Video capture: displays, windows and, on Windows, Spout senders.
 
 use std::sync::Arc;
 
@@ -17,6 +17,10 @@ pub enum CaptureTarget {
     Display(DeviceId),
     /// One top-level window.
     Window(DeviceId),
+    /// A Spout sender: another program's video, shared as a D3D11 texture (Windows
+    /// only, ADR-0317). Its ID names the sender, which can close and come back under the
+    /// same name.
+    Spout(DeviceId),
 }
 
 /// How [`Capture::start_with`] starts a capture, beyond its target. The default is what
@@ -30,6 +34,12 @@ pub struct CaptureOptions {
     /// How the pointer is captured: drawn into the frames (the default), or sent beside
     /// them for the consumer to draw.
     pub cursor: CursorCapture,
+    /// Whether the consumer reads the frames as sRGB code values already multiplied by
+    /// their alpha (a Spout sender that sends premultiplied colour, ADR-0317). Then a
+    /// backend that delivers GPU frames gives them a `Unorm` format rather than
+    /// `UnormSrgb`, so sampling returns the code values as they are. Only the Spout
+    /// receiver reads it; every other capture's alpha is ignored.
+    pub premultiplied: bool,
 }
 
 impl CaptureOptions {
@@ -47,6 +57,14 @@ impl CaptureOptions {
         self.cursor = cursor;
         self
     }
+
+    /// These options with the frames read as premultiplied, as
+    /// [`premultiplied`](Self::premultiplied) says.
+    #[must_use]
+    pub fn with_premultiplied(mut self, premultiplied: bool) -> Self {
+        self.premultiplied = premultiplied;
+        self
+    }
 }
 
 /// A capture target as [`Capture::targets`] lists it.
@@ -54,12 +72,14 @@ impl CaptureOptions {
 pub struct CaptureTargetInfo {
     /// The target, to pass to [`Capture::start`].
     pub target: CaptureTarget,
-    /// A human-readable name: the display's name, or the window's title (on macOS, its
-    /// application's name when it has no usable title).
+    /// A human-readable name: the display's name, the window's title (on macOS, its
+    /// application's name when it has no usable title), or the Spout sender's name.
     pub name: String,
     /// The current size, when the backend knows it without starting a capture.
     pub size: Option<FrameSize>,
-    /// Whether this is the primary display. Always `false` for windows.
+    /// Whether this is the primary display, or the active Spout sender (the one Spout
+    /// marks as the sender a receiver takes when it names none). Always `false` for
+    /// windows.
     pub primary: bool,
 }
 
@@ -68,7 +88,7 @@ pub struct CaptureTargetInfo {
 /// Shared (`Arc<dyn Capture>`) and called from the control thread, so it is
 /// `Send + Sync`.
 pub trait Capture: Send + Sync {
-    /// The displays and windows that can be captured now.
+    /// The displays, windows and Spout senders that can be captured now.
     ///
     /// # Errors
     /// [`PlatformError::Os`] when the OS refuses to enumerate them.

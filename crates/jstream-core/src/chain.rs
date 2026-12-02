@@ -1077,6 +1077,9 @@ pub(crate) struct Chains {
     /// What the shot being composed looks like now, worked out once a composition
     /// (#1982): its passes' cameras, its scenes' lights and its layers' poses.
     pub(crate) frame: std::cell::RefCell<crate::snapshot::frame::SceneFrame>,
+    /// The vectors each draw of a scene's models fills and empties again, kept to reuse
+    /// their room (#1982).
+    pub(crate) scratch: crate::snapshot::frame::Scratch,
     /// The owners whose chain failed to draw this frame, which draw nothing.
     failed: BTreeSet<ChainOwner>,
     /// The model items whose surface was drawn with their layer since the chains last
@@ -6768,6 +6771,147 @@ mod tests {
         }
     }
 
+    /// ADR-0315 decision 2: a floor mirrors what is faint as well as what is solid. A red
+    /// glass cube at 30% alpha, and a red solid cube faded to 30%, standing on a grey
+    /// floor each tint the floor under them red. The mirror's view depth kept only what
+    /// was at least half opaque, so the filter found no depth under either and left the
+    /// floor grey.
+    #[test]
+    fn a_floor_mirrors_glass_and_a_faded_model() {
+        use jstream_sources::SourceKind as _;
+        let canvas = jstream_protocol::Canvas {
+            width: CANVAS.0,
+            height: CANVAS.1,
+        };
+        let geometry = |x: f32, y: f32, w: f32, h: f32| {
+            let mut g = jstream_protocol::ItemGeometry::try_new(
+                jstream_protocol::Vec2::new(x, y).expect("finite"),
+                jstream_protocol::Size::try_new(w, h).expect("positive"),
+            )
+            .expect("valid");
+            g.fit_mode = jstream_protocol::FitMode::Stretch;
+            g
+        };
+        let mut floor = geometry(32.0, 30.0, 400.0, 400.0);
+        floor.tilt_deg = jstream_protocol::Finite32::new(90.0).expect("finite");
+        let kind = jstream_sources::ModelKind::new();
+        let blank = Frame::new(1, 1, &[0, 0, 0, 255], 4).expect("1x1");
+        let block = |color: &str, transparency: &str| {
+            let mut settings: jstream_protocol::Settings = kind
+                .descriptor()
+                .params
+                .iter()
+                .map(|p| (p.id.clone(), p.default.clone()))
+                .collect();
+            settings.insert(String::from("shape"), serde_json::json!("cube"));
+            settings.insert(String::from("color"), serde_json::json!(color));
+            settings.insert(String::from("lighting"), serde_json::json!("unlit"));
+            settings.insert(
+                String::from("transparency"),
+                serde_json::json!(transparency),
+            );
+            let model = kind
+                .create(&settings, &jstream_sources::Context::default())
+                .expect("a model");
+            blank.clone().with_model(model.model())
+        };
+        let grey =
+            Frame::new(16, 9, &[64, 64, 64, 255].repeat(16 * 9), 2).expect("invariant: 16x9 RGBA8");
+        // The floor's pixel under the cube, with and without the mirror.
+        let under = |cube: &Frame, opacity: f32, mirrored: bool| {
+            let mut graph = placed(&[("cam", (32.0, 30.0), (400.0, 400.0), 0.0)]);
+            let mut edits = vec![
+                Edit::ItemSetGeometry {
+                    scene_id: None,
+                    item_id: ItemId::new("cam"),
+                    geometry: floor,
+                },
+                Edit::ItemSetGeometry {
+                    scene_id: None,
+                    item_id: ItemId::new("logo"),
+                    geometry: geometry(32.0, 24.0, 12.0, 12.0),
+                },
+                Edit::ItemSetOpacity {
+                    scene_id: None,
+                    item_id: ItemId::new("logo"),
+                    opacity: jstream_protocol::Finite32::new(opacity).expect("finite"),
+                },
+                Edit::SceneSetCamera {
+                    scene_id: SceneId::new("main"),
+                    camera: Some(jstream_protocol::SceneCamera::framing(canvas)),
+                },
+            ];
+            if mirrored {
+                edits.push(Edit::FilterAdd {
+                    owner: FilterOwner::Scene {
+                        scene_id: SceneId::new("main"),
+                    },
+                    chain: FilterChain::Video,
+                    filter_id: FilterId::new("mirror"),
+                    kind: "floor_reflection".into(),
+                    settings: [
+                        ("floor_y_px", serde_json::json!(30.0)),
+                        ("strength", serde_json::json!(1.0)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    enabled: Some(true),
+                    index: None,
+                });
+            }
+            apply(&mut graph, edits);
+            let shot = snapshot::plan_with(
+                &graph,
+                Some(&SceneId::new("main")),
+                None,
+                &mut |id| {
+                    Some(Look::frame(
+                        if id.as_str() == "logo" {
+                            cube.clone()
+                        } else {
+                            grey.clone()
+                        },
+                        None,
+                    ))
+                },
+                &FilterAssets::default(),
+            )
+            .shot;
+            let _gpu = crate::tests::one_gpu_test_at_a_time();
+            let mut compositor = gpu()?;
+            let mut cache = ResourceCache::new();
+            let mut chains = Chains::default();
+            Some(
+                draw_points(
+                    &mut compositor,
+                    (&mut cache, &mut chains),
+                    (&shot, &LiveParams::default()),
+                    &[(32, 35)],
+                )[0],
+            )
+        };
+        let redder = |p: [u8; 4]| i32::from(p[0]) - i32::from(p[1]);
+        let glass = block("#ff20204d", "blend");
+        let solid = block("#ff2020", "opaque");
+        for (what, cube, opacity) in [
+            ("30% glass", &glass, 1.0),
+            ("a cube faded to 30%", &solid, 0.3),
+        ] {
+            let Some(bare) = under(cube, opacity, false) else {
+                return;
+            };
+            assert!(
+                redder(bare).abs() < 8,
+                "{what}: the floor alone is grey: {bare:?}"
+            );
+            let shown = under(cube, opacity, true).expect("an adapter");
+            assert!(
+                redder(shown) > redder(bare) + 25,
+                "{what} is mirrored in the floor under it: {shown:?}, without {bare:?}"
+            );
+        }
+    }
+
     /// ADR-0170 decision 4, end to end: a mirror-smooth metal block, a model lit by its
     /// scene, its top a floor under a red card standing on it, through the framing
     /// camera. With the
@@ -7890,6 +8034,78 @@ mod tests {
                 "the cube shadows one side of the wall (cube on top: {on_top}, effects: {effects}): {first:?}"
             );
         }
+    }
+
+    /// ADR-0315 decision 1: a model faded by its item's opacity casts that much of a
+    /// shadow, as glass does (ADR-0303 decision 4). The cube of
+    /// [`the_first_frame_shadows_with_every_model`] shadows one side of the wall in
+    /// full; faded to 70% it casts less than that, and faded to 30% still some, where it
+    /// cast a full shadow at half opaque or more and none under. The same caches draw
+    /// every frame, so a fade alone draws the maps again.
+    #[test]
+    fn a_faded_model_casts_a_partial_shadow() {
+        use jstream_sources::SourceKind as _;
+        let sides = [(22, 18), (42, 18)];
+        let kind = jstream_sources::ModelKind::new();
+        let mut settings: jstream_protocol::Settings = kind
+            .descriptor()
+            .params
+            .iter()
+            .map(|p| (p.id.clone(), p.default.clone()))
+            .collect();
+        settings.insert(String::from("shape"), serde_json::json!("cube"));
+        settings.insert(String::from("lighting"), serde_json::json!("scene"));
+        let cube = kind
+            .create(&settings, &jstream_sources::Context::default())
+            .expect("a model")
+            .model();
+        let block = Frame::new(1, 1, &[255; 4], 4)
+            .expect("invariant: 1x1 RGBA8")
+            .with_model(cube);
+        let luma = |pixel: [u8; 4]| pixel[..3].iter().map(|&c| i64::from(c)).sum::<i64>();
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let mut shadow = |opacity: f32| {
+            let mut graph = shadow_wall(0.0);
+            apply(
+                &mut graph,
+                vec![Edit::ItemSetOpacity {
+                    scene_id: None,
+                    item_id: ItemId::new("card"),
+                    opacity: jstream_protocol::Finite32::new(opacity).expect("finite"),
+                }],
+            );
+            let shot = shadow_wall_shot(
+                &graph,
+                shadow_wall_model(true),
+                shadow_wall_light(true),
+                &block,
+            );
+            let lit = draw_points(
+                &mut compositor,
+                (&mut cache, &mut chains),
+                (&shot, &LiveParams::default()),
+                &sides,
+            );
+            (luma(lit[0]) - luma(lit[1])).abs()
+        };
+        let whole = shadow(1.0);
+        assert!(
+            whole > 100,
+            "the cube shadows one side of the wall: {whole}"
+        );
+        let most = shadow(0.7);
+        assert!(
+            most < whole * 9 / 10 && most > whole / 3,
+            "faded to 70% it casts part of a shadow: {most} of {whole}"
+        );
+        let some = shadow(0.3);
+        assert!(
+            some < most && some > whole / 10,
+            "faded to 30% it casts less, but some: {some} of {whole}"
+        );
     }
 
     /// A scene primed on the snapshot thread leaves the program stage nothing to compile

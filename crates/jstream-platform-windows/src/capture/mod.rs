@@ -109,6 +109,25 @@
 //!   - **Driver lifetime:** every slot and fence holds the context's platform state, so
 //!     the wgpu device clone outlives their raw objects; the capture keeps the device
 //!     alive, not the `GpuContext`.
+//! - **Spout senders** (`capture/spout/`, ADR-0317): `targets` lists the running Spout
+//!   senders after the windows, each `CaptureTarget::Spout` with the ID `spout:` and its
+//!   name, its texture's size, and `primary` for the active sender. Only the GPU path
+//!   receives them; the CPU path's `start` refuses one as `Unsupported`. A stream's
+//!   thread (`jstream-spout`) polls the sender's shared memory, every 2 ms when it counts
+//!   its frames (then only a new frame is copied) and every 8 ms when it doesn't. It
+//!   opens the sender's texture on the context's D3D11 device from its legacy share
+//!   handle, again whenever the handle changes (a sender that resizes makes a new
+//!   texture), and copies it under the sender's access mutex (or the texture's keyed
+//!   mutex) into a ring slot of its layout: 8-bit BGRA as a `Bgra8UnormSrgb` frame, RGBA
+//!   as `Rgba8UnormSrgb`, both `PixelFormat` sRGB with their alpha. Another format is
+//!   `Unsupported`, and a handle that won't open for a second is the error it gave (a
+//!   sender on another GPU). `pts` is `QpcClock::now` at the copy. A sender that has
+//!   no texture yet delivers nothing; one whose shared memory goes is `DeviceLost`, and
+//!   the engine starts it again (by name) every two seconds until it is back. A name
+//!   not running at the start is `NotFound`. Dropping the stream stops and joins the
+//!   thread, at most one lock wait (67 ms) later. Nothing it opens is held open between
+//!   polls but its texture and the sender's mutex and semaphore, so a closed sender's
+//!   shared memory goes away.
 //! - **Not yet:** the CPU readback is not yet counted in stats or measured against a
 //!   budget, as ARCH step 6 asks.
 
@@ -119,6 +138,8 @@ mod id;
 mod pointer;
 #[cfg(any(windows, test))]
 pub(crate) mod ring;
+#[cfg(any(windows, test))]
+mod spout;
 #[cfg(windows)]
 mod targets;
 #[cfg(windows)]

@@ -1,4 +1,4 @@
-//! `quality.probe` (ADR-0132 §3, as ADR-0145 refines it): PSNR and SSIM between the
+//! `quality.probe` (ADR-0132 §3, as ADR-0145 and ADR-0320 refine it): PSNR and SSIM between the
 //! frames an output's encoder session is given and the pictures the platform's decoder
 //! makes of the packets it sends.
 //!
@@ -18,8 +18,10 @@
 //! platform's decoder (NV12 out, software preferred), matches each picture with its
 //! reference by `pts` (in microseconds), and measures the pair as NV12 in BT.709 limited
 //! range at the encoded size, the reference converted as the CPU encoders convert it
-//! ([`jstream_platform::nv12`]). Pictures and references that find no partner within
-//! [`WINDOW`] of each other are let go of, oldest first.
+//! ([`jstream_platform::nv12`]). At most [`WINDOW`] of each wait for a partner: the
+//! oldest references, since a decoder may hold a second or more of pictures back
+//! (#2046), and the newest pictures. A reference older than a picture already decoded
+//! has missed it and goes.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -223,22 +225,28 @@ fn probe(job: &ProbeJob, armed: &Armed) -> Result<QualityProbeInfo, ProtocolErro
     let mut references = Vec::new();
     let mut pictures = Vec::new();
     let mut measured: Vec<FrameQuality> = Vec::new();
+    let mut seen = Seen::default();
     while measured.len() < want {
         if Instant::now() >= deadline {
             return Err(failed(format!(
-                "only {} of {want} frames came back from the decoder within {}s",
+                "only {} of {want} frames came back from the decoder within {}s ({})",
                 measured.len(),
-                PROBE_TIMEOUT.as_secs()
+                PROBE_TIMEOUT.as_secs(),
+                seen.describe(&matcher)
             )));
         }
         armed.take(&mut references);
         for reference in references.drain(..) {
+            seen.references += 1;
             if let Some(pair) = matcher.reference(reference)? {
                 measured.push(pair);
             }
         }
         match job.packets.recv_timeout(POLL) {
-            Ok(Some(packet)) => feed(decoder.as_mut(), &packet, &mut pictures)?,
+            Ok(Some(packet)) => {
+                seen.packets += 1;
+                feed(decoder.as_mut(), &packet, &mut pictures)?;
+            }
             Ok(None) => {}
             Err(StreamEnd::Finished | StreamEnd::Closed) => {
                 return Err(failed("the output stopped before the probe ended"));
@@ -249,6 +257,7 @@ fn probe(job: &ProbeJob, armed: &Armed) -> Result<QualityProbeInfo, ProtocolErro
         }
         decoder.poll(&mut pictures).map_err(decode_failed)?;
         for picture in pictures.drain(..) {
+            seen.pictures += 1;
             if let Some(pair) = matcher.picture(picture)? {
                 measured.push(pair);
             }
@@ -271,6 +280,39 @@ fn probe(job: &ProbeJob, armed: &Armed) -> Result<QualityProbeInfo, ProtocolErro
         ssim_y: mean(|f| f.ssim_y.get()),
         frames: measured,
     })
+}
+
+/// What a probe got, for the reason it gives when it times out: which of the packets,
+/// the decoded pictures and the references never came, or, when all did, the times
+/// they waited at without meeting (#2046).
+#[derive(Default)]
+struct Seen {
+    packets: u64,
+    pictures: u64,
+    references: u64,
+}
+
+impl Seen {
+    fn describe(&self, matcher: &Matcher) -> String {
+        let times = |frames: &BTreeMap<i64, VideoFrame>| {
+            let mut keys: Vec<String> = frames.keys().rev().take(3).map(i64::to_string).collect();
+            keys.reverse();
+            if keys.is_empty() {
+                "none".to_owned()
+            } else {
+                format!("{} us", keys.join(", "))
+            }
+        };
+        format!(
+            "{} packets, {} decoded pictures, {} reference frames; unmatched pictures at {}, \
+             references at {}",
+            self.packets,
+            self.pictures,
+            self.references,
+            times(&matcher.pictures),
+            times(&matcher.references)
+        )
+    }
 }
 
 /// Hands `packet` to the decoder, taking its pictures out first while it is busy.
@@ -305,24 +347,44 @@ fn micros(pts: MediaTime) -> Option<i64> {
 }
 
 /// The references and pictures still waiting for their partners, by `pts` in
-/// microseconds, each at most [`WINDOW`].
+/// microseconds, each at most [`WINDOW`]: the oldest references, and the newest
+/// pictures.
 #[derive(Default)]
 struct Matcher {
     references: BTreeMap<i64, VideoFrame>,
     pictures: BTreeMap<i64, VideoFrame>,
+    /// The time of the newest picture decoded.
+    decoded: Option<i64>,
 }
 
 impl Matcher {
     /// Takes a reference: its measurement when its picture has come, else it waits.
+    /// The oldest references are the ones kept: a decoder that holds pictures back (Media
+    /// Foundation's H.264 decoder outside low-latency mode holds about 38) is always
+    /// that far behind the references, so keeping the newest would let each go before
+    /// its picture came (#2046). A reference older than a picture already decoded has
+    /// missed its picture, and goes.
     fn reference(&mut self, reference: Reference) -> Result<Option<FrameQuality>, ProtocolError> {
         let Some(at) = micros(reference.pts) else {
             return Ok(None);
         };
-        let frame = to_nv12(&reference)?;
         if let Some(picture) = self.pictures.remove(&at) {
+            let frame = to_nv12(&reference)?;
             return measure(at, &frame, &picture).map(Some);
         }
-        keep(&mut self.references, at, frame);
+        let missed = self.decoded.is_some_and(|decoded| at < decoded);
+        let full = self.references.len() >= WINDOW
+            && self
+                .references
+                .last_key_value()
+                .is_some_and(|(last, _)| at > *last);
+        if missed || full {
+            return Ok(None);
+        }
+        self.references.insert(at, to_nv12(&reference)?);
+        while self.references.len() > WINDOW {
+            self.references.pop_last();
+        }
         Ok(None)
     }
 
@@ -337,7 +399,11 @@ impl Matcher {
         let Some(at) = micros(picture.info().pts) else {
             return Ok(None);
         };
-        if let Some(reference) = self.references.remove(&at) {
+        self.decoded = Some(self.decoded.map_or(at, |decoded| decoded.max(at)));
+        let reference = self.references.remove(&at);
+        // The references before it have missed their pictures: room for newer ones.
+        self.references = self.references.split_off(&at);
+        if let Some(reference) = reference {
             return measure(at, &reference, &picture).map(Some);
         }
         keep(&mut self.pictures, at, picture);
@@ -345,7 +411,7 @@ impl Matcher {
     }
 }
 
-/// Keeps `frame` at `at`, letting go of the oldest beyond [`WINDOW`].
+/// Keeps picture `frame` at `at`, letting go of the oldest beyond [`WINDOW`].
 fn keep(frames: &mut BTreeMap<i64, VideoFrame>, at: i64, frame: VideoFrame) {
     frames.insert(at, frame);
     while frames.len() > WINDOW {
@@ -521,6 +587,37 @@ mod tests {
         }
     }
 
+    /// #2046: a probe that times out says what it got, so a machine whose probe gets
+    /// no frame back shows which side never came, or the times that never met.
+    #[test]
+    fn a_timeout_says_what_came_and_what_waited() {
+        let mut matcher = Matcher::default();
+        let seen = Seen::default();
+        assert_eq!(
+            seen.describe(&matcher),
+            "0 packets, 0 decoded pictures, 0 reference frames; unmatched pictures at none, \
+             references at none"
+        );
+        for at in [16_667, 33_333, 50_000, 66_667] {
+            assert!(
+                matcher
+                    .reference(reference(16, 16, at, |_, _| 0))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        let seen = Seen {
+            packets: 9,
+            pictures: 0,
+            references: 4,
+        };
+        assert_eq!(
+            seen.describe(&matcher),
+            "9 packets, 0 decoded pictures, 4 reference frames; unmatched pictures at none, \
+             references at 33333, 50000, 66667 us"
+        );
+    }
+
     #[test]
     fn identical_pictures_measure_the_ceiling() {
         let r = reference(32, 16, 0, |x, y| ((x * 7 + y * 3) % 256) as u8);
@@ -602,14 +699,60 @@ mod tests {
     }
 
     #[test]
-    fn unmatched_frames_are_let_go_oldest_first() {
+    fn the_oldest_references_wait_and_the_missed_ones_go() {
         let mut matcher = Matcher::default();
         for n in 0..(WINDOW as i64 + 4) {
             let r = reference(4, 4, n * 1000, |_, _| 0);
             assert!(matcher.reference(r).unwrap().is_none());
         }
         assert_eq!(matcher.references.len(), WINDOW);
-        assert_eq!(matcher.references.keys().next(), Some(&4000));
+        assert_eq!(matcher.references.keys().next(), Some(&0));
+        // A picture at 5 ms: the references before it missed theirs.
+        let mut p = to_nv12(&reference(4, 4, 0, |_, _| 0)).unwrap();
+        p.set_pts(MediaTime::new(5_000, Timebase::MICROS));
+        assert!(matcher.picture(VideoSurface::Cpu(p)).unwrap().is_some());
+        assert_eq!(matcher.references.keys().next(), Some(&6000));
+        // And a reference older than it is no longer kept.
+        assert!(
+            matcher
+                .reference(reference(4, 4, 2_000, |_, _| 0))
+                .unwrap()
+                .is_none()
+        );
+        assert!(!matcher.references.contains_key(&2000));
+    }
+
+    /// #2046: a decoder that holds 38 pictures back. Each picture comes out 38 frames
+    /// after its reference, and the stream (from its keyframe at frame 20) keeps going.
+    /// Keeping the newest references, the probe met none in the Radeon 780M run; keeping
+    /// the oldest, it measures.
+    #[test]
+    fn a_decoder_far_behind_still_meets_its_references() {
+        const LAG: i64 = 38;
+        const KEY: i64 = 20;
+        let frame = |n: i64| n * 16_667;
+        let mut matcher = Matcher::default();
+        let mut measured = 0;
+        for n in 0..200 {
+            if let Some(_q) = matcher
+                .reference(reference(4, 4, frame(n), |_, _| 9))
+                .unwrap()
+            {
+                measured += 1;
+            }
+            let shown = n - LAG;
+            if shown >= KEY {
+                let mut p = to_nv12(&reference(4, 4, 0, |_, _| 9)).unwrap();
+                p.set_pts(MediaTime::new(frame(shown), Timebase::MICROS));
+                if matcher.picture(VideoSurface::Cpu(p)).unwrap().is_some() {
+                    measured += 1;
+                }
+            }
+            if measured >= 3 {
+                break;
+            }
+        }
+        assert!(measured >= 3, "measured {measured}");
     }
 
     #[test]

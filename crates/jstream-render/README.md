@@ -257,8 +257,8 @@ and calls this crate.
   the back faces of one-sided surfaces, which that pass culls
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
   `draw_models_depth(models, target)` adds many models' depth at once, each a
-  `ModelDepth` (its draw, whether only its blended primitives are drawn, and whether it
-  is `hashed`), in one
+  `ModelDepth` (its draw, whether only its blended primitives are drawn, and its
+  `DepthAlpha`: which see-through fragments it keeps), in one
   render pass of one submit, each with its own slot of the frame uniform, so a view depth
   or a shadow map of many models is one submit, not one a model (#1983); more models
   than the frame uniform's slots take a pass and a submit a slotful. The draws in that
@@ -268,11 +268,17 @@ and calls this crate.
   tie the buffer can't tell apart is resolved as before, and the result is the same as
   one model at a time (`many_models_depth_draws_in_one_submit_as_one_at_a_time`). An
   opaque material's `fs_depth` samples no texture, as its alpha is 1 whatever it holds.
-  A `hashed` model is drawn into a light's shadow map: a blended fragment is kept where its
-  alpha is above the map texel's interleaved gradient noise rather than at half alpha or
-  more, so the map's filtered lookup shades about that fraction of a receiver and a faint
-  window casts a light shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
-  decision 4, `a_shadow_map_keeps_a_faint_caster_in_part`).
+  `DepthAlpha::Half` keeps a blended fragment at half alpha or more, as a view depth does.
+  A `DepthAlpha::Hashed` model is drawn into a light's shadow map: a fragment is kept where
+  its alpha (a blended material's, else 1) times its item's opacity, held to 1, is above
+  the map texel's interleaved gradient noise, so the map's filtered lookup shades about
+  that fraction of a receiver: a faint window casts a light shadow and a faded model part
+  of its own ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+  decision 4, [ADR-0315](../../docs/adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md) decision 1,
+  `a_shadow_map_keeps_a_faint_caster_in_part`, `a_shadow_map_keeps_a_faded_caster_in_part`).
+  `DepthAlpha::Seen`, a floor mirror's view depth, keeps every fragment of at least 1/255
+  alpha, so the floor filter finds a depth under faint glass ([ADR-0315](../../docs/adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md) decision 2,
+  `a_mirror_depth_keeps_faint_glass`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
   (`model/depth_resolve.rs`): the layer's pass keeps the depth it tested, whose clip
@@ -416,9 +422,11 @@ and calls this crate.
   compile ahead of time on a thread of its own: by drawing what will be drawn on any
   compositor of the context, and with `Compositor::warm_3d` for what a 3D scene alone
   draws with (the sky's two pipelines, its bake's, the scene passes' depth pipelines and
-  a model layer's at the samples `set_model_antialiasing` set and at one, otherwise made
-  at the first draw that needs them, and the panorama blur's and probe resampling's;
+  a model layer's at the samples `set_model_antialiasing` set and at one, for every
+  `Cull`, side by side on a thread each, otherwise made at the first draw that needs
+  them, and the panorama blur's and probe resampling's;
   `warming_3d_makes_the_model_layers_pipelines_at_its_samples`,
+  `warming_3d_makes_the_mirrored_and_double_sided_pipelines`,
   `warming_3d_makes_the_probe_and_blur_pipelines_for_the_device`). This covers the blend, depth,
   model, sky, sky bake, panorama blur, probe resampling and filter pipelines; the mip,
   resolve, wipe, NV12 and ingest ones are still each compositor's own, all made with it. At most 1024 are kept, the oldest let go first (a pack's shader
@@ -1319,7 +1327,14 @@ temporal pass's jitter; #1986): the same test `off_target` makes of the whole mo
 of each primitive. A rigged or morphed primitive is always drawn, since its pose can take
 it past its box (`a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view`).
 A primitive of up to 65,536 vertices is uploaded with 16-bit indices, any other with
-32-bit ones (`GpuPrimitive::index_format`).
+32-bit ones (`GpuPrimitive::index_format`). Its vertex buffer holds two streams
+(`vertex_streams`): every vertex's 12-byte position, then the other 84 bytes of each,
+bound to the first two vertex slots. A primitive whose depth needs only its position
+(`GpuPrimitive::lean`: an opaque material, no vertex a rig weighs and no morph targets)
+draws its prepass, its view depth, its shadow maps and its depth behind other models
+from the first stream alone (`vs_position`, the same placement `vs` makes, so the
+shading pass's equal test keeps what the prepass left;
+`a_lean_primitive_draws_as_a_full_one`): an eighth of the vertex fetch.
 A model that keeps a layer of its own still has this depth to itself. In a 3D scene with
 other models it is drawn behind them
 ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)):
@@ -1341,9 +1356,10 @@ pass that shades (the layer's prepass, shading and blended draws, and the surfac
 draw). A mirrored map (`Solid::mirrored`, or a model in a texture seen from behind)
 swaps which face is the front, so each of those pipelines comes in three (`Cull`:
 back, front, none). The back-culled set, which a one-sided model drawn as placed takes,
-is made with its sample count; the front and none sets are made the first time a draw
-needs them (`RolePipelines::get`), so opening the renderer makes a third of them, as it
-did before the cull moved into pipeline state. A primitive draws with the one its material's `double_sided`
+is made with its sample count; the front and none sets are made by `warm_3d`, or else
+the first time a draw needs them (`RolePipelines::get`), so opening the renderer makes a
+third of them, as it did before the cull moved into pipeline state, and a prime on a
+thread of its own makes the rest before a double-sided or mirrored model's first draw. A primitive draws with the one its material's `double_sided`
 and the draw's mirroring pick, set only when it changes from the primitive before, so
 the draw order is as it was. `fs_depth`'s draws keep both faces. A back face of a
 double-sided material turns its normal and tangent over together, so a normal map tilts

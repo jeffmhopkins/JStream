@@ -9,12 +9,18 @@
 //! Every key is an address into the shot being composed, or into the uploads and
 //! placements it reads, so a value holds only between [`SceneFrame::clear`] and the end of
 //! that composition: a caller outside [`super::compose_metered`] clears it first.
+//!
+//! A model's live textures aren't kept: they are the pictures its chains drew, which a
+//! later chain of the same composition may draw again. What every draw of a scene's
+//! models gathers them into, with the models' drives, probes and draws, is a [`Scratch`]
+//! vector: emptied, not let go, so a frame allocates none of them again.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use jstream_media::MediaTime;
-use jstream_protocol::{ItemGeometry, SceneCamera, SceneId};
+use jstream_protocol::{ItemGeometry, MAX_MOTION_MODIFIERS, MotionSetting, SceneCamera, SceneId};
 use jstream_render::{BlendMode, Crop, Placement};
 
 /// The frame's values, by what they were worked out from.
@@ -28,6 +34,8 @@ pub(crate) struct SceneFrame {
     /// The rigged models posed on the GPU, by model address, with the address of the
     /// palette each holds now.
     posed: Vec<(usize, usize)>,
+    /// Each driven item's material drives, by the item's address and the time.
+    drives: Vec<((usize, MediaTime), KeptDrives)>,
     /// How many of each were worked out, for tests.
     #[cfg(test)]
     pub(crate) worked: Worked,
@@ -47,6 +55,7 @@ pub(crate) struct Worked {
     pub(crate) lights: u64,
     pub(crate) poses: u64,
     pub(crate) environments: u64,
+    pub(crate) drives: u64,
 }
 
 /// What a pass's moved camera is worked out from ([`super::moved_camera`]): the pass's
@@ -104,6 +113,53 @@ pub(crate) type Sky = (
     f32,
 );
 
+/// How an item's modifiers drive its model's materials this frame
+/// ([`crate::sourced::materials`]): the drives, and how many of them there are.
+pub(crate) type Drives<'a> = (
+    [jstream_render::MaterialDrive<'a>; MAX_MOTION_MODIFIERS],
+    usize,
+);
+
+/// [`Drives`] as a [`SceneFrame`] keeps them, without borrowing the shot: each drive with
+/// the index of the item's drive that names its material, and a material of `Some("")`
+/// for one that names any.
+type KeptDrives = (
+    [(usize, jstream_render::MaterialDrive<'static>); MAX_MOTION_MODIFIERS],
+    usize,
+);
+
+/// A model's live textures and the picture it reflects, as [`super::model_maps`] gives
+/// them.
+pub(crate) type Pictures<'a> = (
+    Vec<jstream_render::LiveTexture<'a>>,
+    Option<&'a jstream_render::Image>,
+);
+
+/// The vectors a draw of a scene's models fills and empties again, kept between draws so
+/// each reuses the room the last one made (#1982). What they hold borrows what one draw
+/// reads, so each is kept empty and `'static`, and [`lend`] hands it out for the draw's
+/// own lifetime: take it, [`lend`] it, fill it, and set it back through [`lend`] once
+/// nothing borrows from it. A draw that returns early drops its vector, and the next
+/// allocates one again.
+#[derive(Default)]
+pub(crate) struct Scratch {
+    pub(crate) drives: Cell<Vec<Drives<'static>>>,
+    pub(crate) pictures: Cell<Vec<Pictures<'static>>>,
+    pub(crate) probes: Cell<Vec<Option<jstream_render::ProbeLookup<'static>>>>,
+    pub(crate) uploaded: Cell<Vec<Option<&'static jstream_render::GpuModel>>>,
+    pub(crate) shared: Cell<Vec<jstream_render::SharedModel<'static>>>,
+    pub(crate) drawn: Cell<Vec<usize>>,
+}
+
+/// `kept`, emptied, as a vector of `U` with its room: `T` and `U` differ only in what
+/// they borrow, so the standard library collects into the same allocation.
+pub(crate) fn lend<T, U>(mut kept: Vec<T>) -> Vec<U> {
+    kept.clear();
+    kept.into_iter()
+        .map(|_| unreachable!("the vector was emptied"))
+        .collect()
+}
+
 /// A light a scene places, before it is seen through a camera: a billboard light turns
 /// to face each camera ([`super::scene_lights`]).
 #[derive(Clone, Copy, Debug)]
@@ -125,6 +181,7 @@ impl SceneFrame {
         self.poses.clear();
         self.posed.clear();
         self.environments.clear();
+        self.drives.clear();
     }
 
     /// Forgets which models were posed this composition, so each is posed again when
@@ -170,6 +227,60 @@ impl SceneFrame {
                 true
             }
         }
+    }
+
+    /// The drives kept for the item at `key.0` at `key.1`, whose own drives are `of`.
+    pub(crate) fn drives<'s>(
+        &mut self,
+        key: (usize, MediaTime),
+        of: &'s [(MotionSetting, jstream_anim::Modifier)],
+    ) -> Option<Drives<'s>> {
+        #[cfg(test)]
+        {
+            self.asked.drives += 1;
+        }
+        let (_, (kept, n)) = self.drives.iter().find(|(kept, _)| *kept == key)?;
+        let mut out = [jstream_render::MaterialDrive::default(); MAX_MOTION_MODIFIERS];
+        for (out, (setting, drive)) in out.iter_mut().zip(&kept[..*n]) {
+            *out = jstream_render::MaterialDrive {
+                material: drive
+                    .material
+                    .and(of.get(*setting))
+                    .and_then(|(setting, _)| setting.material.as_deref()),
+                ..*drive
+            };
+        }
+        Some((out, *n))
+    }
+
+    /// Keeps `drives`, worked out from `of`, for the item at `key.0` at `key.1`.
+    pub(crate) fn keep_drives(
+        &mut self,
+        key: (usize, MediaTime),
+        of: &[(MotionSetting, jstream_anim::Modifier)],
+        (drives, n): &Drives<'_>,
+    ) {
+        #[cfg(test)]
+        {
+            self.worked.drives += 1;
+        }
+        let mut kept = [(0, jstream_render::MaterialDrive::default()); MAX_MOTION_MODIFIERS];
+        for (kept, drive) in kept.iter_mut().zip(&drives[..*n]) {
+            // Which of the item's drives the material's name is borrowed from.
+            let named = drive.material.map(str::as_ptr);
+            let setting = of
+                .iter()
+                .position(|(setting, _)| setting.material.as_deref().map(str::as_ptr) == named)
+                .unwrap_or(0);
+            *kept = (
+                setting,
+                jstream_render::MaterialDrive {
+                    material: drive.material.map(|_| ""),
+                    ..*drive
+                },
+            );
+        }
+        self.drives.push((key, (kept, *n)));
     }
 
     /// The camera kept for `key`, if one was worked out.
@@ -237,7 +348,82 @@ impl SceneFrame {
 
 #[cfg(test)]
 mod tests {
-    use super::SceneFrame;
+    use super::{SceneFrame, lend};
+    use jstream_anim::{Clock, Kind, Modifier, Property};
+    use jstream_media::MediaTime;
+    use jstream_protocol::MotionSetting;
+
+    /// Drives kept for an item read back as they were worked out, each naming the
+    /// material the item's own drive names, and only for that item at that time.
+    #[test]
+    fn kept_drives_read_back_naming_their_materials() {
+        let of: Vec<(MotionSetting, Modifier)> = [
+            ("roughness", None, "0.25"),
+            ("color", Some("paint"), "0.5"),
+            ("metallic", Some("trim"), "-0.5"),
+        ]
+        .into_iter()
+        .map(|(param, material, id)| {
+            (
+                MotionSetting {
+                    param: param.into(),
+                    material: material.map(Into::into),
+                },
+                Modifier {
+                    id: id.into(),
+                    property: Property::X,
+                    kind: Kind::Drift {
+                        rate_per_s: 0.0,
+                        wrap: None,
+                    },
+                    clock: Clock::Engine,
+                    enabled: true,
+                    replace: false,
+                },
+            )
+        })
+        .collect();
+        let worked = crate::sourced::materials(
+            &of,
+            |m, own| own + m.id.parse::<f64>().unwrap_or(f64::NAN),
+            |_| None,
+        );
+        assert_eq!(worked.1, 3);
+        let mut frame = SceneFrame::default();
+        let timebase = jstream_media::Timebase::new(1, 1000).expect("a timebase");
+        let at = MediaTime::zero(timebase);
+        frame.keep_drives((7, at), &of, &worked);
+        let read = frame.drives((7, at), &of).expect("kept");
+        assert_eq!(read, worked);
+        assert_eq!(read.0[1].material, Some("paint"));
+        assert_eq!(read.0[2].material, Some("trim"));
+        assert!(frame.drives((8, at), &of).is_none(), "another item's");
+        assert!(
+            frame
+                .drives((7, MediaTime::new(1, timebase)), &of)
+                .is_none(),
+            "another time's"
+        );
+        frame.clear();
+        assert!(
+            frame.drives((7, at), &of).is_none(),
+            "the next composition's"
+        );
+    }
+
+    /// A lent vector keeps its room for values that borrow something else.
+    #[test]
+    fn a_lent_vector_keeps_its_room() {
+        let kept: Vec<&'static str> = Vec::with_capacity(16);
+        let room = kept.capacity();
+        let owned = String::from("borrowed");
+        let mut lent: Vec<&str> = lend(kept);
+        lent.push(&owned);
+        assert!(lent.capacity() >= room);
+        let back: Vec<&'static str> = lend(lent);
+        assert!(back.is_empty());
+        assert!(back.capacity() >= room);
+    }
 
     /// A model posed with one palette, then another, is posed again when the first
     /// comes back: the GPU holds the palette written last.

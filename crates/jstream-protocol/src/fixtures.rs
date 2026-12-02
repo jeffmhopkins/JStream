@@ -3528,6 +3528,14 @@ fn color_kind() -> KindDescriptor {
                 json!(""),
             ),
             param(
+                "sender",
+                ParamType::CaptureTarget {
+                    kind: CaptureTargetKind::Spout,
+                    max_len: 1024,
+                },
+                json!(""),
+            ),
+            param(
                 "resolution",
                 ParamType::CaptureFormat {
                     part: CaptureFormatPart::Resolution,
@@ -4426,6 +4434,18 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     name: "Speakers (Realtek Audio)".into(),
                     size: None,
                     primary: false,
+                    formats: Vec::new(),
+                    controls: Vec::new(),
+                },
+                CaptureTargetInfo {
+                    kind: CaptureTargetKind::Spout,
+                    target: "spout:TouchDesigner".into(),
+                    name: "TouchDesigner".into(),
+                    size: Some(PixelSize {
+                        width: 1920,
+                        height: 1080,
+                    }),
+                    primary: true,
                     formats: Vec::new(),
                     controls: Vec::new(),
                 },
