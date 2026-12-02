@@ -6580,6 +6580,155 @@ fn golden_model_a_thin_soft_shadow_darkens_every_pixel_its_disc_crosses() {
     }
 }
 
+/// #1986: a primitive is left out of a view only when its whole box is past one side
+/// of the clip volume, or behind the viewer; one that straddles a side, or reaches in
+/// from behind the viewer, is drawn.
+#[test]
+fn a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view() {
+    // A plain perspective: w is the depth in front of the viewer, x and y as they are.
+    let clip = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, 0.0],
+    ];
+    let boxed = |min: [f32; 3], max: [f32; 3]| jstream_protocol::SolidBounds { min, max };
+    let outside = |b| super::box_outside(b, &clip);
+    assert!(
+        !outside(boxed([-0.5, -0.5, 1.0], [0.5, 0.5, 2.0])),
+        "in view"
+    );
+    assert!(
+        outside(boxed([3.0, -0.5, 1.0], [4.0, 0.5, 2.0])),
+        "off to the right"
+    );
+    assert!(
+        outside(boxed([-4.0, -0.5, 1.0], [-3.0, 0.5, 2.0])),
+        "off to the left"
+    );
+    assert!(
+        outside(boxed([-0.5, 3.0, 1.0], [0.5, 4.0, 2.0])),
+        "off the top"
+    );
+    assert!(
+        outside(boxed([-0.5, -0.5, -2.0], [0.5, 0.5, -1.0])),
+        "behind the viewer"
+    );
+    assert!(
+        !outside(boxed([0.5, -0.5, 1.0], [3.0, 0.5, 2.0])),
+        "across the edge"
+    );
+    assert!(
+        !outside(boxed([-0.5, -0.5, -1.0], [0.5, 0.5, 1.0])),
+        "from behind into view"
+    );
+    // Past the right side at one depth and the left at another: no one side holds
+    // every corner, so it is drawn.
+    assert!(
+        !outside(boxed([-4.0, -0.5, 1.0], [4.0, 0.5, 2.0])),
+        "wider than the view"
+    );
+}
+
+/// #1989: a shared pass drawn onto its sky (`draw_shared_models_under_sky`) draws the
+/// same picture as the sky composited into its layer first and the models drawn over it,
+/// at one sample and at four, with a faded model blended over the sky; and the pass
+/// adds one render pass for the sky to its phases'.
+#[test]
+fn a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let canvas = FrameSize::new(WIDTH, HEIGHT).expect("non-zero");
+    // A sky that changes across the layer, so a texel read from the wrong place shows.
+    let gradient: Vec<u8> = (0..HEIGHT)
+        .flat_map(|y| {
+            (0..WIDTH)
+                .flat_map(move |x| [(x * 255 / WIDTH) as u8, 40, (y * 255 / HEIGHT) as u8, 255])
+        })
+        .collect();
+    let picture = compositor
+        .upload_rgba8(WIDTH, HEIGHT, &gradient)
+        .expect("the sky uploads");
+    let sky = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_into(
+            &Scene {
+                canvas,
+                background: Color::TRANSPARENT,
+                items: &[crate::tests::item(
+                    &picture,
+                    Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                    Crop::NONE,
+                    1.0,
+                )],
+            },
+            &sky,
+        )
+        .expect("the sky layer draws");
+    let mut shared = turned_pair(&cube, camera);
+    shared[1].opacity = 0.5;
+    let shown = |compositor: &mut Compositor, layer: &crate::Image| {
+        render(
+            compositor,
+            &[crate::tests::item(
+                layer,
+                Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                Crop::NONE,
+                1.0,
+            )],
+        )
+    };
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let before = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .render_into(
+                &Scene {
+                    canvas,
+                    background: Color::TRANSPARENT,
+                    items: &[crate::tests::item(
+                        &sky,
+                        Placement::Legacy(crate::LegacyTransform::IDENTITY),
+                        Crop::NONE,
+                        1.0,
+                    )],
+                },
+                &before,
+            )
+            .expect("the sky composites");
+        compositor
+            .draw_shared_models_over(&before, &shared)
+            .expect("the models draw");
+        let expected = shown(compositor, &before);
+        let within = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        let passes = super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
+        compositor
+            .draw_shared_models_under_sky(&within, &shared, None, &[&sky])
+            .expect("the models draw onto their sky");
+        assert_eq!(
+            super::SHARED_RENDER_PASSES.with(std::cell::Cell::get) - passes,
+            4,
+            "prepass, shading, sky and transparent at {samples} samples"
+        );
+        let got = shown(compositor, &within);
+        for y in (0..HEIGHT).step_by(3) {
+            for x in (0..WIDTH).step_by(3) {
+                let (a, b) = (rgb(&got, x, y), rgb(&expected, x, y));
+                assert!(
+                    a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 3),
+                    "({x}, {y}) at {samples} samples: {a:?}, composited first {b:?}"
+                );
+            }
+        }
+    }
+}
+
 /// A turning metal cylinder lit by a sun, its metallic-roughness map rough but for smooth
 /// lines a texel wide and its normal map bumped by rivets two texels wide, at about a
 /// texel a pixel. `smooth` is the lines' roughness.
