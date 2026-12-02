@@ -1,6 +1,6 @@
-//! The MIDI visualization kinds: `midi_keyboard`, `midi_piano_roll`,
-//! `midi_pads`, `midi_particles`, `midi_cc` and `midi_beat`. Each draws one input's state ([`MidiState`]) on the CPU at
-//! 30 fps, and only while something changes.
+//! The MIDI visualization kinds: `midi_keyboard`, `midi_piano_roll`, `midi_pads`,
+//! `midi_particles`, `midi_cc` and `midi_beat`. Each draws one input's state
+//! ([`MidiState`]) on the CPU at 30 fps, and only while something changes.
 //!
 //! `input` names the input (empty: every input) and `channel` the channel (1 to 16, 0
 //! for every one; `midi_beat` has none, since clock is the whole input's). A change of

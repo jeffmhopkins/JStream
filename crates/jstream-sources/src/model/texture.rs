@@ -1,7 +1,7 @@
-//! The `model_texture` source: one material's base-colour texture of a glTF
-//! file, or its emissive or normal map, as a picture of its own. Placed in a scene, it takes filters, layers and
-//! animation like any picture, and that scene in a model's texture slot puts the result
-//! back on the model's surfaces.
+//! The `model_texture` source: one material's base-colour texture of a glTF file, or its
+//! emissive or normal map, as a picture of its own. Placed in a scene, it takes filters,
+//! layers and animation like any picture, and that scene in a model's texture slot puts the
+//! result back on the model's surfaces.
 
 use std::sync::Arc;
 

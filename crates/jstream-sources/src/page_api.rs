@@ -657,11 +657,12 @@ fn levels_json(levels: &BusLevels, bands: Option<&[f32]>) -> String {
     .to_string()
 }
 
-/// A MIDI input's state at `now_ms` as the page's `midi` JSON: its `tempo`
-/// (`null` before its clock or transport, or without `tempo`, the tempo grant), held `notes` and non-zero `controllers` as
-/// `[channel, key or controller, value]` with channels 1 to 16, non-zero `bend` and
-/// `pressure` as `[channel, value]`, and the `recent` note-ons of the last two seconds as
-/// `[at, channel, key, velocity]`, oldest first. Times are seconds on the page's clock.
+/// A MIDI input's state at `now_ms` as the page's `midi` JSON: its `tempo` (`null` before
+/// its clock or transport, or without `tempo`, the tempo grant), held `notes` and non-zero
+/// `controllers` as `[channel, key or controller, value]` with channels 1 to 16, non-zero
+/// `bend` and `pressure` as `[channel, value]`, and the `recent` note-ons of the last two
+/// seconds as `[at, channel, key, velocity]`, oldest first. Times are seconds on the page's
+/// clock.
 fn midi_json(
     input: &str,
     state: &MidiState,

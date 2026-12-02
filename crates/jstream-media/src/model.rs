@@ -341,8 +341,8 @@ pub enum Lighting {
     Studio,
     /// Base colour and emission as authored.
     Unlit,
-    /// The lights of the 3D scene it is placed in, in place of the studio rig. In a 2D scene, which has no shared space for lights, it is
-    /// [`Lighting::Studio`].
+    /// The lights of the 3D scene it is placed in, in place of the studio rig. In a 2D
+    /// scene, which has no shared space for lights, it is [`Lighting::Studio`].
     Scene,
 }
 
@@ -497,15 +497,15 @@ impl ModelTexture {
         })
     }
 
-    /// Gives each fully transparent texel of every level the colour of the texel over
-    /// it one level smaller, the level smallest first, so it takes the mean colour of
-    /// the nearest texels that show. A nearly transparent texel (alpha under
-    /// [`NEARLY_TRANSPARENT`]) takes that colour mixed with its own by its alpha. For a base colour whose alpha is coverage (a
-    /// blended or masked material): a sampler filters straight colour, so a transparent
-    /// texel's colour, which a file may hold as anything, would otherwise tint the
-    /// edges it is filtered into. An opaque material shows the colour such a texel
-    /// holds, so its textures keep it. Only RGBA8 levels change: call it before
-    /// [`Self::compress`].
+    /// Gives each fully transparent texel of every level the colour of the texel over it
+    /// one level smaller, the level smallest first, so it takes the mean colour of the
+    /// nearest texels that show. A nearly transparent texel (alpha under
+    /// [`NEARLY_TRANSPARENT`]) takes that colour mixed with its own by its alpha. For a
+    /// base colour whose alpha is coverage (a blended or masked material): a sampler
+    /// filters straight colour, so a transparent texel's colour, which a file may hold as
+    /// anything, would otherwise tint the edges it is filtered into. An opaque material
+    /// shows the colour such a texel holds, so its textures keep it. Only RGBA8 levels
+    /// change: call it before [`Self::compress`].
     pub fn fill_transparent(&mut self) {
         if self.encoding != TextureEncoding::Rgba8 {
             return;

@@ -2,8 +2,9 @@
 //!
 //! Their frames don't come from [`Source::frame`]. The platform's capture backend (for
 //! `webcam`, its video-device backend) delivers them, on its own thread, to the engine's
-//! render thread, as CPU frames or as textures shared with the compositor. A capture source only says what to capture
-//! ([`Source::capture`]); the engine starts and reads the capture.
+//! render thread, as CPU frames or as textures shared with the compositor. A capture source
+//! only says what to capture ([`Source::capture`]); the engine starts and reads the
+//! capture.
 //!
 //! A `webcam` source has audio too (a video capture device comes
 //! with its paired audio stream): the input the platform pairs with its device, a webcam's

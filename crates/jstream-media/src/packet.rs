@@ -13,8 +13,8 @@ pub enum MediaKind {
     Audio,
 }
 
-/// A compressed format. The baseline is H.264 video and AAC audio, from OS encoders. HEVC and AV1 are the video codecs enhanced
-/// RTMP carries.
+/// A compressed format. The baseline is H.264 video and AAC audio, from OS encoders. HEVC
+/// and AV1 are the video codecs enhanced RTMP carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Codec {

@@ -1,14 +1,14 @@
 //! The `timer` source: a countdown, a stopwatch or the time of day, drawn as text and
 //! redrawn when the time it shows changes.
 //!
-//! A countdown or stopwatch counts on the media clock from the source's time zero, the
-//! `at` its frames are asked for at. The engine keeps that zero when it builds a timer
-//! again for a change that doesn't restart it (every setting but `mode`, `duration`
-//! and the `restart` counter, [`SourceKind::keeps_time`]) and when it draws it at another density, so
-//! editing a timer's look or resizing its item keeps the count going. The engine moves
-//! that zero to start a countdown or stopwatch again when the program shows it again,
-//! and for `source.restart` ([`Source::counts_from_zero`]). A clock shows the
-//! wall-clock time in the machine's time zone, or the one `time_zone` names.
+//! A countdown or stopwatch counts on the media clock from the source's time zero, the `at`
+//! its frames are asked for at. The engine keeps that zero when it builds a timer again for
+//! a change that doesn't restart it (every setting but `mode`, `duration` and the `restart`
+//! counter, [`SourceKind::keeps_time`]) and when it draws it at another density, so editing
+//! a timer's look or resizing its item keeps the count going. The engine moves that zero to
+//! start a countdown or stopwatch again when the program shows it again, and for
+//! `source.restart` ([`Source::counts_from_zero`]). A clock shows the wall-clock time in
+//! the machine's time zone, or the one `time_zone` names.
 //!
 //! Every frame has one size: the text is laid out in a fixed box, measured when the
 //! source is created or updated to hold the widest value the count can show (each
