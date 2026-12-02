@@ -17,7 +17,7 @@ export const PLUGIN = "io.github.jeffmhopkins.jstream";
 
 // ---- Show controls ----
 
-/** What a show key does: the transport of ADR-0210's shows. */
+/** What a show key does: the transport of a show (D-081). */
 export type ShowCommand = "restart" | "play" | "continue" | "pause" | "stop" | "back" | "skip" | "go_to" | "number";
 
 type ShowSettings = { show_id?: string; command?: ShowCommand; bookmark_id?: string; number?: string; rehearse?: string };
@@ -159,8 +159,8 @@ function inFamily(live: Live, sceneId: string | null | undefined, familyId: stri
 /**
  * Switches program to a scene, or straight to one of its keyframe scenes. A keyframe
  * scene is a scene of its own on program, and switching to it from its family plays as a
- * Move (ADR-0049); `scene.set_keyframe` only changes where another scene places it
- * (ADR-0116), so it would leave program as it was. Lit red while it's on program (that
+ * Move (D-072); `scene.set_keyframe` only changes where another scene places it
+ * (D-062), so it would leave program as it was. Lit red while it's on program (that
  * keyframe, when one is picked), green while on preview.
  */
 @action({ UUID: `${PLUGIN}.scene` })
@@ -202,7 +202,7 @@ type KeyframeSettings = { keyframe_id?: string; preset_id?: string };
  * Moves a scene to one of its keyframes (Go to keyframe). While its scene or another of
  * its keyframes is on program, it switches program to the keyframe, which plays as a
  * Move; otherwise it sets the keyframe the scene is drawn through where other scenes
- * place it (`scene.set_keyframe`, ADR-0116). Lit while program shows it, or while it is
+ * place it (`scene.set_keyframe`, D-062). Lit while program shows it, or while it is
  * the placed keyframe.
  */
 @action({ UUID: `${PLUGIN}.keyframe` })

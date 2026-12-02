@@ -14,10 +14,10 @@ export const PROTOCOL = { major: 0, minor: 169 } as const;
 /** The path of the WebSocket API on every listener. */
 export const WS_PATH = "/api/v1/ws";
 
-/** The pairing exchange's path (ADR-0044). */
+/** The pairing exchange's path (D-031). */
 export const PAIR_PATH = "/api/v1/pair";
 
-/** The network listener's default port (ADR-0104, `--lan-port`). */
+/** The network listener's default port (D-032, `--lan-port`). */
 export const DEFAULT_PORT = 4456;
 
 export type FilterInfo = { filter_id: string; kind: string; enabled: boolean };
@@ -62,7 +62,7 @@ export type ChannelInfo = { channel_id: string; name?: string | null };
 
 export type HotkeyBinding = { chord: string; action: Action; labels?: string[] };
 
-/** A show (ADR-0210): a run order with bookmarks. Since protocol 0.179 or later; absent on older servers. */
+/** A show (D-081): a run order with bookmarks. Since protocol 0.179 or later; absent on older servers. */
 export type ShowInfo = { show_id: string; name?: string | null; bookmarks?: { bookmark_id: string; name?: string | null }[] };
 
 /** The show running, as `studio.get` reports it. */

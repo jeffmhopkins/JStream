@@ -21,7 +21,7 @@
 //!   around.
 //! - `filter_1080p/<kind>:<setting>/...`: the kind at a setting that costs more than its
 //!   default (the widest blur, the highest quality).
-//! - `scene_filter_1080p/<kind>`: a depth-aware kind (ADR-0143, ADR-0151) at its defaults
+//! - `scene_filter_1080p/<kind>`: a depth-aware kind at its defaults
 //!   over a scene of 16 cards seen through a camera, with that scene's view depth already
 //!   drawn, so the row is the filter alone; `<kind>:<setting>` as above, and
 //!   `volumetric_fog:8_lights` with eight scene lights for the fog to scatter.

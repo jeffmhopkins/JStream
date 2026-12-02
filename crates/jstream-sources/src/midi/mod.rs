@@ -1,4 +1,4 @@
-//! The MIDI the visualization sources draw (ADR-0137): [`MidiState`], a lock-free record
+//! The MIDI the visualization sources draw: [`MidiState`], a lock-free record
 //! of one input's held keys, controllers and recent notes, [`MidiInputs`], the lookup
 //! that finds a source's input (one by name, or every input at once), and the source
 //! machinery the `midi_keyboard`, `midi_piano_roll`, `midi_pads`, `midi_particles` and
@@ -39,7 +39,7 @@ pub(crate) const LOG: usize = 1 << 10;
 const FPS: u64 = 30;
 /// How often a source with nothing moving checks whether its input moves again.
 const STILL_MS: u64 = 250;
-/// The longest input name, as `Trigger`'s `input` (ADR-0122).
+/// The longest input name, as `Trigger`'s `input`.
 pub const MAX_INPUT_NAME: usize = jstream_protocol::MAX_INPUT_NAME_LEN;
 /// The most inputs [`MidiInputs`] tracks by name; a push from one more feeds only
 /// the any-input state.
@@ -78,7 +78,7 @@ impl NoteEvent {
     }
 }
 
-/// One control or program change as the control log keeps it (ADR-0207), so a binding
+/// One control or program change as the control log keeps it, so a binding
 /// hears a button pressed and let go between two looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ControlEvent {
@@ -158,7 +158,7 @@ pub struct MidiState {
     /// Channel pressure by channel.
     pressure: [AtomicU8; CHANNELS],
     /// Each controller's latest value on any channel, which a `midi` motion modifier
-    /// with no channel follows (ADR-0168).
+    /// with no channel follows.
     any_controllers: Box<[AtomicU8]>,
     /// The latest pitch bend on any channel.
     any_bend: AtomicI16,
@@ -170,22 +170,22 @@ pub struct MidiState {
     /// When the last message arrived, in milliseconds, plus one; 0 before any.
     last_ms: AtomicU64,
     /// When a sender that keeps its link alive was last heard from, in milliseconds,
-    /// plus one; 0 for an input that keeps none, such as a MIDI port (ADR-0207).
+    /// plus one; 0 for an input that keeps none, such as a MIDI port.
     alive_ms: AtomicU64,
     /// Messages pushed, of every kind: what a settled source compares to see whether
     /// anything changed.
     changes: AtomicU64,
     /// The tempo the input's clock gives, which its [`MidiFeed`] publishes.
     tempo: tempo::TempoCell,
-    /// A log of the latest control and program changes (ADR-0207), as `log` is of notes.
+    /// A log of the latest control and program changes, as `log` is of notes.
     control_log: Box<[Slot]>,
     /// Control and program changes pushed: change `n` is in slot `n % LOG`.
     controls_pushed: AtomicU64,
-    /// The latest control change, for a client that learns a controller (ADR-0178):
+    /// The latest control change, for a client that learns a controller:
     /// how many there have been in its top 48 bits, then its channel (0 to 15) and
     /// controller.
     last_cc: AtomicU64,
-    /// Whether this input's MIDI may move anything (ADR-0123 §3): what
+    /// Whether this input's MIDI may move anything: what
     /// [`MidiInputs::set_bindable`] last said of it.
     bindable: AtomicBool,
 }
@@ -239,8 +239,8 @@ impl MidiState {
         }
     }
 
-    /// Whether this input's MIDI may move bindings, channels and `midi` modifiers
-    /// (ADR-0123 §3): set by [`MidiInputs::set_bindable`] for a named input, always so
+    /// Whether this input's MIDI may move bindings, channels and `midi` modifiers:
+    /// set by [`MidiInputs::set_bindable`] for a named input, always so
     /// for [`MidiInputs::bound`], never for [`MidiInputs::any`] or a state made on its
     /// own. Reads one atomic.
     pub fn bindable(&self) -> bool {
@@ -444,7 +444,7 @@ impl MidiState {
 
     /// Records that the input's sender was heard from at `at_ms` on the media clock,
     /// with or without MIDI: a JTunnel stream does this for each frame it plays, so a
-    /// held press can be let go once its sender falls silent (ADR-0207).
+    /// held press can be let go once its sender falls silent.
     pub fn alive(&self, at_ms: u64) {
         self.alive_ms
             .fetch_max(at_ms.saturating_add(1), Ordering::Relaxed);
@@ -481,7 +481,7 @@ impl MidiState {
     /// Appends to `out` the note events pushed since `from` (a count [`Self::pushed`] or
     /// an earlier call returned), oldest first, and returns the count to pass next time.
     /// Events the log has already overwritten (more than its 1024 since `from`) and any a
-    /// push is writing at that moment are skipped (ADR-0207).
+    /// push is writing at that moment are skipped.
     pub fn notes_since(&self, from: u64, out: &mut Vec<NoteEvent>) -> u64 {
         let end = self.pushed();
         read_log(
@@ -556,11 +556,11 @@ fn index(channel: u8, key: u8) -> usize {
 #[derive(Clone)]
 pub struct MidiInputs {
     any: Arc<MidiState>,
-    /// What every bindable input sent while it was bindable (ADR-0123 §3).
+    /// What every bindable input sent while it was bindable.
     bound: Arc<MidiState>,
     named: Arc<Mutex<BTreeMap<String, Arc<MidiState>>>>,
     /// The inputs whose MIDI may run action bindings: a JTunnel sender only once the
-    /// person turned on "Use this sender's MIDI" (ADR-0123 §3, ADR-0207).
+    /// person turned on "Use this sender's MIDI".
     bindable: Arc<Mutex<BTreeSet<String>>>,
     /// The media clock messages are stamped on, which the sources draw against: set
     /// once, when the host has one, and shared by every clone and every source.
@@ -615,7 +615,7 @@ impl MidiInputs {
     }
 
     /// The state every bindable input feeds while it is bindable: what a binding,
-    /// channel or `midi` modifier that names no input reads (ADR-0123 §3). An input
+    /// channel or `midi` modifier that names no input reads. An input
     /// left out never reaches it.
     pub fn bound(&self) -> Arc<MidiState> {
         Arc::clone(&self.bound)
@@ -643,10 +643,10 @@ impl MidiInputs {
         Some(state)
     }
 
-    /// Lets the inputs `names`, and no others, move anything: run action bindings
-    /// (ADR-0207), and move value bindings, channels and `midi` modifiers, which read an
+    /// Lets the inputs `names`, and no others, move anything: run action bindings,
+    /// and move value bindings, channels and `midi` modifiers, which read an
     /// input only while its state is [`bindable`](MidiState::bindable) and otherwise
-    /// [`bound`](Self::bound) (ADR-0123 §3). What every input draws is unchanged.
+    /// [`bound`](Self::bound). What every input draws is unchanged.
     pub fn set_bindable(&self, names: impl IntoIterator<Item = String>) {
         // The named lock first, as `input` takes it, so an input made meanwhile sees
         // the new set.
@@ -686,7 +686,7 @@ impl MidiInputs {
     }
 
     /// Each named input's latest note-on, with how many note events it has sent, by
-    /// name: what a client learning a note watches (ADR-0202). An input whose latest
+    /// name: what a client learning a note watches. An input whose latest
     /// notes hold no note-on is left out.
     pub fn last_notes(&self) -> Vec<(String, (u64, NoteEvent))> {
         let mut recent = Vec::with_capacity(16);

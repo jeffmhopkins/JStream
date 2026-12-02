@@ -1,11 +1,11 @@
 //! Where a ray first meets a model's surface, on the CPU: what a camera's autofocus
-//! measures a model by (ADR-0176 decision 5, as amended by ADR-0218).
+//! measures a model by.
 //!
-//! The surface is the one the model draws: a triangle of a blended material is passed
-//! over (it is seen through), a masked one counts as opaque, and a single-sided
-//! triangle counts only from its front. A model without a pose is searched through a
-//! bounding volume hierarchy built once, on a thread of its own after it is first asked,
-//! and shared by every clone of the model; a posed (rigged) model is skinned by its palette and searched
+//! The surface is the one the model draws: a triangle of a blended material is passed over
+//! (it is seen through), a masked one counts as opaque, and a single-sided triangle counts
+//! only from its front. A model without a pose is searched through a bounding volume
+//! hierarchy built once, on a thread of its own after it is first asked, and shared by
+//! every clone of the model; a posed (rigged) model is skinned by its palette and searched
 //! triangle by triangle, since its pose changes every frame.
 
 use std::sync::atomic::{AtomicBool, Ordering};

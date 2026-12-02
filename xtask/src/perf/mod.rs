@@ -1,7 +1,7 @@
-//! `cargo xtask perf`: the reusable perf suite (#1140). It builds the daemon and the CLI,
+//! `cargo xtask perf`: the reusable perf suite. It builds the daemon and the CLI,
 //! starts the daemon on a fresh collection, and for each stress scene under
 //! `xtask/perf/` builds it through MCP, shows it, waits, and reads `profile.get`
-//! ([ADR-0103](../../../docs/adr/0103-per-item-performance-profile.md)) and the daemon's
+//! ([D-059](../../../docs/DECISIONS.md#D-059)) and the daemon's
 //! memory, threads, handles and child processes. Then it removes the scene and goes on.
 //! It measures the plain base scene first and last, so a leak shows as growth between
 //! the two, prints a table, writes a JSON report and, with `--check`, judges the rows

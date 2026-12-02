@@ -1,7 +1,7 @@
 //! Block compression of a model's textures: BC1 for a texture whose every texel is
 //! opaque, BC3 for one with alpha and BC5 for a normal map, each 4 × 4 block of texels in
 //! 8 or 16 bytes where it held 64 (one eighth or one quarter of the memory), as every
-//! desktop GPU samples them natively (ADR-0269).
+//! desktop GPU samples them natively.
 //!
 //! The colour of a block is fit along the main axis its texels spread on (the covariance's
 //! largest eigenvector, by power iteration), its two ends at the texels' furthest

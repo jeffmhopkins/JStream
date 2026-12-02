@@ -167,7 +167,7 @@ fn a_glb_triangle_lands_in_the_scenes_axes_facing_the_viewer() {
     assert_eq!(model.materials()[0].metallic, 1.0);
 }
 
-/// ADR-0250: a primitive keeps its node's and its mesh's names, which a live texture
+/// A primitive keeps its node's and its mesh's names, which a live texture
 /// can name it by; a mesh two nodes draw is named by each node.
 #[test]
 fn a_primitive_keeps_its_node_and_mesh_names() {
@@ -861,7 +861,7 @@ impl Resources for Headers {
 
 /// Decodes run at once only while what they hold, twice their headers' RGBA size,
 /// stays within the memory limit: an image past it alone, or whose header can't be
-/// read, is decoded while no other is. The textures are the same either way (#1942).
+/// read, is decoded while no other is. The textures are the same either way.
 #[test]
 fn decodes_at_once_hold_no_more_than_the_memory_limit() {
     use std::sync::atomic::Ordering::SeqCst;
@@ -1294,7 +1294,7 @@ fn a_model_over_its_memory_by_textures_names_the_texture_size_setting() {
     assert!(least.contains("even at 512 px"), "{least}");
 }
 
-/// glTF 2.0 §3.7.2.2 (ADR-0275): a primitive's morph targets are blended in by the
+/// glTF 2.0 §3.7.2.2: a primitive's morph targets are blended in by the
 /// node's weights, else the mesh's.
 #[test]
 fn morph_targets_take_their_default_weights() {
@@ -1386,7 +1386,7 @@ fn blinking_triangle(with_normals: bool) -> (Value, Vec<u8>) {
     (doc, bin)
 }
 
-/// ADR-0278: a node whose weights an animation moves keeps its morph targets apart: its
+/// A node whose weights an animation moves keeps its morph targets apart: its
 /// vertices hold the shape with no weight, its rest pose takes its default weights, and
 /// its clip blends the targets in as it plays.
 #[test]
@@ -1553,7 +1553,7 @@ fn a_sparse_accessor_with_bad_indices_is_refused() {
     }
 }
 
-/// Compressed as it loads (ADR-0269), a texture counts against the memory limit as the
+/// Compressed as it loads, a texture counts against the memory limit as the
 /// blocks it is held in: a colour texture with alpha as BC3 and a normal map as BC5, each
 /// a quarter of its RGBA8, so a limit that halves them as RGBA8 keeps them whole.
 #[test]

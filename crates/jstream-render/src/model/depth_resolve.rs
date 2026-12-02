@@ -1,4 +1,4 @@
-//! A model's view depth from the depth its layer's pass tested (ADR-0143 decision 4):
+//! A model's view depth from the depth its layer's pass tested:
 //! one full-screen pass after the layer's, in its encoder, instead of drawing the
 //! model's geometry a second time ([`super::ModelRuntime::draw_depth`]).
 
@@ -11,13 +11,13 @@ const SOURCE: &str = include_str!("depth_resolve.wgsl");
 pub(super) struct DepthResolve {
     single: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     multi: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
-    /// Keeps the nearer of the scene depth and what `target` already holds (ADR-0263).
+    /// Keeps the nearer of the scene depth and what `target` already holds.
     max: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     /// A shared pass's multisampled scene depth into the single-sampled one the cards
-    /// test (`fs_scene`, ADR-0264), with the multisampled layout.
+    /// test (`fs_scene`), with the multisampled layout.
     scene: wgpu::RenderPipeline,
     /// `fs_single_behind` and `fs_multi_behind`: the view depth of a model drawn behind
-    /// other models' depth (ADR-0291), with that depth at binding 2.
+    /// other models' depth, with that depth at binding 2.
     single_behind: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     multi_behind: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     /// `fs_seed`'s layout, and its pipelines by the samples of the depth they write.
@@ -276,7 +276,7 @@ impl DepthResolve {
     }
 
     /// Records the pass that writes `behind`, the view depth of the models a model's
-    /// layer goes behind (ADR-0291), into every sample of `depth`, that layer's depth of
+    /// layer goes behind, into every sample of `depth`, that layer's depth of
     /// `samples` samples and `behind`'s size, before the model is drawn into it: only
     /// over `reach`, the texels the model can reach, when that is known; the rest is
     /// cleared.
@@ -381,7 +381,7 @@ impl DepthResolve {
     /// Records the pass that replaces every texel of `target`, a depth layer of the
     /// tested depth's size, with the view depth `depth` (sampled `samples` times) holds.
     /// With `behind`, the depth was seeded from it ([`Self::record_seed`]), and a sample
-    /// still at the seed is not the model's (ADR-0291).
+    /// still at the seed is not the model's.
     pub(super) fn record(
         &self,
         gpu: &Gpu,
@@ -479,7 +479,7 @@ impl DepthResolve {
 
     /// Records the pass that replaces every texel of `target`, a single-sampled scene
     /// depth, with the farthest sample of `depth`, the multisampled one a shared pass
-    /// tested, of the same size (ADR-0264).
+    /// tested, of the same size.
     pub(super) fn record_scene(
         &self,
         gpu: &Gpu,

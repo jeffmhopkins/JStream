@@ -9,11 +9,11 @@
 # allocations. Runs on `main`, on demand, and on a ready PR into `main` that touches what
 # draws 3D or the benchmark and carries the `bench` label, as bench.yml's jobs do: it is
 # not required and takes a runner for up to 45 minutes, so a PR asks for it. A PR into any
-# other branch skips it (ADR-0231).
+# other branch skips it (D-132).
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
-# Dependabot proposes updates (ADR-0056). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
+# Dependabot proposes updates (D-133). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
 
 name: perf3d
 

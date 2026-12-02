@@ -1,4 +1,4 @@
-// One direction of depth bloom's blur (ADR-0151 decision 8): a Gaussian of `count` taps
+// One direction of depth bloom's blur: a Gaussian of `count` taps
 // on each side along `dir`, normalised by its full weight (`norm` is 1 over it) so
 // a blocked tap takes its share away instead of moving it to others. The weights and
 // the taps' whole-texel offsets are made once on the CPU (`bloom.rs`), so no pixel pays

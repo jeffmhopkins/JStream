@@ -25,8 +25,8 @@ use std::sync::Arc;
 /// and a page that paints on the CPU have a painter that draws nothing, so a host can
 /// take their new frames from it without the source.
 pub trait Source: Send {
-    /// The frame to show at `at`, the time since the source started on the media clock
-    /// (ADR-0014, docs/adr/0014-media-clock.md). A time before the start shows the
+    /// The frame to show at `at`, the time since the source started on the media clock.
+    /// A time before the start shows the
     /// first frame.
     ///
     /// # Errors
@@ -48,7 +48,7 @@ pub trait Source: Send {
         let _ = at;
     }
 
-    /// The program may show the source next (it is on a warm scene, ADR-0117 §7), and
+    /// The program may show the source next (it is on a warm scene), and
     /// no mix draws it now: a kind that restarts when it is shown gets ready to, so
     /// [`show`](Self::show) starts nothing. A media file with `restart_on_show` goes to
     /// its start and holds its first frame there. The default does nothing.
@@ -62,15 +62,15 @@ pub trait Source: Send {
     }
 
     /// Starts the source again from its beginning at `at`, on the same clock as
-    /// [`frame`](Self::frame), whatever its `restart_on_show` (`source.restart`,
-    /// ADR-0115): a `browser` page loads again and a `media` file plays from its start.
+    /// [`frame`](Self::frame), whatever its `restart_on_show` (`source.restart`):
+    /// a `browser` page loads again and a `media` file plays from its start.
     /// The default does nothing, for a kind with nothing to restart.
     fn restart(&mut self, at: MediaTime) {
         let _ = at;
     }
 
     /// Whether the source counts from its time zero and starts again by counting from a
-    /// new one: a `timer` (ADR-0214). The engine restarts such a source itself, for a
+    /// new one: a `timer`. The engine restarts such a source itself, for a
     /// show, a `source.restart` and a `source.seek`, by moving its time zero, so a build
     /// that keeps its time ([`SourceKind::keeps_time`]) keeps the restart too. It calls
     /// neither [`restart`](Self::restart) nor [`seek`](Self::seek) for one, and calls
@@ -97,7 +97,7 @@ pub trait Source: Send {
     }
 
     /// Whether any mix draws the source now: the program, a video mix or a preview
-    /// (#1071). The engine says so when it changes. A kind that costs something to keep
+    ///. The engine says so when it changes. A kind that costs something to keep
     /// drawing (a `browser` page) can rest while it isn't drawn; the default does
     /// nothing. A source starts drawn.
     fn set_drawn(&mut self, drawn: bool) {
@@ -122,13 +122,13 @@ pub trait Source: Send {
     fn update(&mut self, settings: &Settings) -> Result<(), SourceError>;
 
     /// Asks the source to draw its frames `density` times as many pixels each way as its
-    /// own size, so an item that shows it enlarged stays sharp (ADR-0073,
-    /// docs/adr/0073-sources-drawn-at-their-shown-size.md). Returns that own size, the
+    /// own size, so an item that shows it enlarged stays sharp.
+    /// Returns that own size, the
     /// size its frames are placed at whatever their pixels, for a kind that draws at a
     /// density; `None`, the default, for a kind whose frames are their own size whatever
     /// is asked. Drawing again can take as long as an update. The `text` kind draws at
     /// densities from 1 to [`MAX_DENSITY`](crate::MAX_DENSITY), lower when
-    /// the frame would hold more than a 4K canvas's pixels (ADR-0079) or be over its
+    /// the frame would hold more than a 4K canvas's pixels or be over its
     /// limits.
     fn set_density(&mut self, density: f32) -> Option<FrameSize> {
         let _ = density;
@@ -157,7 +157,7 @@ pub trait Source: Send {
     }
 
     /// The source's one frame as a [`Still`](crate::Still), for a source that shows a single frame
-    /// it can make again (a still image, #1139): a host that holds the still's frame
+    /// it can make again (a still image): a host that holds the still's frame
     /// only while it needs the pixels lets them be freed, and [`frame`](Self::frame)
     /// then reads the file again. `None` (the default) for every other source.
     fn still(&self) -> Option<Arc<crate::Still>> {
@@ -165,7 +165,7 @@ pub trait Source: Send {
     }
 
     /// The source's frame as a texture on the engine's GPU device, for kinds whose
-    /// frames never reach the CPU (`browser`, ADR-0021): when it is `Some`, it is what
+    /// frames never reach the CPU (`browser`): when it is `Some`, it is what
     /// the source shows, and [`frame`](Self::frame) is only a transparent stand-in of
     /// the same size. `None` (the default, and a GPU source before its first frame)
     /// means [`frame`](Self::frame) is the source's picture.
@@ -174,13 +174,13 @@ pub trait Source: Send {
     }
 
     /// Adds what this source knows of its own settings to its kind's `descriptor`, for
-    /// `kind.describe` with a `source_id` (ADR-0151 decision 7): a `model`'s
+    /// `kind.describe` with a `source_id`: a `model`'s
     /// `animation` names the animations its file holds. The default adds nothing.
     fn describe(&self, descriptor: &mut KindDescriptor) {
         let _ = descriptor;
     }
 
-    /// The 3D model this source shows (ADR-0107), for the `model` kind: when it is
+    /// The 3D model this source shows, for the `model` kind: when it is
     /// `Some`, the engine draws the model where an item places the source, and
     /// [`frame`](Self::frame) is only a transparent stand-in of the model's size. `None`
     /// (the default) for every other kind, and for a model with nothing to draw.
@@ -203,16 +203,16 @@ pub trait Source: Send {
         None
     }
 
-    /// The light this source puts where an item places it (ADR-0143 decision 1), for
+    /// The light this source puts where an item places it, for
     /// the `light` kind, whose [`frame`](Self::frame) is a transparent pixel. `None`
     /// (the default) for every other kind.
     fn light(&self) -> Option<crate::ShownLight> {
         None
     }
 
-    /// The reflection probe this source puts where an item places it (ADR-0170
-    /// decision 3), for the `reflection_probe` kind, whose [`frame`](Self::frame) is a
-    /// transparent pixel. `None` (the default) for every other kind.
+    /// The reflection probe this source puts where an item places it, for the
+    /// `reflection_probe` kind, whose [`frame`](Self::frame) is a transparent pixel. `None`
+    /// (the default) for every other kind.
     fn probe(&self) -> Option<crate::ShownProbe> {
         None
     }
@@ -225,7 +225,7 @@ pub trait Source: Send {
         None
     }
 
-    /// Whether the source's page is granted the page API (ADR-0102): a `browser` source
+    /// Whether the source's page is granted the page API: a `browser` source
     /// with `page_api` on. Only such a source is handed [`page_view`](Self::page_view)
     /// and [`page_clock`](Self::page_clock). `false`, the default, for every other.
     fn page_api(&self) -> bool {
@@ -235,7 +235,7 @@ pub trait Source: Send {
     /// What the source's page may see changed, or may have: the engine calls this after
     /// every change that could matter (a switch, an edit, a shared value), and the
     /// source sends its page only what changed and its grant covers, at most once per
-    /// page frame (ADR-0102 decision 3). Returns when, on the media clock, it has an
+    /// page frame. Returns when, on the media clock, it has an
     /// update still to send, so the engine calls again by then. The default does
     /// nothing and returns `None`.
     fn page_view(&mut self, view: &crate::PageView<'_>) -> Option<MediaTime> {
@@ -243,8 +243,8 @@ pub trait Source: Send {
         None
     }
 
-    /// The engine looks at the source at `now` on the media clock (the animation clock,
-    /// ADR-0099): a granted page is sent a clock anchor when one is due, with whatever
+    /// The engine looks at the source at `now` on the media clock (the animation
+    /// clock): a granted page is sent a clock anchor when one is due, with whatever
     /// else is waiting once a page frame has passed. The default does nothing.
     fn page_clock(&mut self, now: MediaTime) {
         let _ = now;
@@ -260,34 +260,34 @@ pub struct ShownModel {
     pub model: Arc<jstream_media::model::Model>,
     /// How it is lit.
     pub lighting: jstream_media::model::Lighting,
-    /// Whether it casts its scene's shadows (ADR-0151 decision 3).
+    /// Whether it casts its scene's shadows.
     pub casts_shadows: bool,
     /// Whether a `scene`-lit model is shadowed by its scene's lights that cast them.
     pub receives_shadows: bool,
     /// Whether a `scene`-lit model reflects the rest of its scene through its reflection
-    /// probes (ADR-0170 decision 2), in a scene whose `reflections` is on.
+    /// probes, in a scene whose `reflections` is on.
     pub reflections: bool,
-    /// Its rig's palette now (ADR-0151 decision 7), one matrix a slot of
+    /// Its rig's palette now, one matrix a slot of
     /// [`Model::rig`](jstream_media::model::Model::rig): its rest pose until a clip
     /// plays. `None` for a model without a rig.
     pub pose: Option<Arc<[jstream_media::model::rig::Mat4]>>,
-    /// The sources whose pictures replace base-colour textures (ADR-0107 decision 5,
-    /// ADR-0250), after their own filters, sampled live every frame, in the order of
+    /// The sources whose pictures replace base-colour textures,
+    /// after their own filters, sampled live every frame, in the order of
     /// the source's texture slots: at most [`MAX_LIVE_TEXTURES`]. Empty keeps the
     /// model's own everywhere.
     pub textures: Vec<ShownTexture>,
-    /// The source the model reflects (ADR-0107 decision 5): its picture, read as an
+    /// The source the model reflects: its picture, read as an
     /// equirectangular panorama, replaces the studio environment (or its scene's sky)
     /// for the model's reflections and ambient light.
     pub reflection: Option<jstream_protocol::SourceId>,
 }
 
-/// The most live textures one model shows ([`ShownModel::textures`], ADR-0250).
+/// The most live textures one model shows ([`ShownModel::textures`]).
 pub const MAX_LIVE_TEXTURES: usize = 16;
 
-/// One live texture of a model (ADR-0107 decision 5, ADR-0250): a source's picture in
+/// One live texture of a model: a source's picture in
 /// place of a map of the parts it is on, their base colour's, emissive map's or normal
-/// map's (ADR-0309).
+/// map's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShownTexture {
     /// The source whose picture it is.
@@ -299,24 +299,24 @@ pub struct ShownTexture {
     /// The part of those parts' texture coordinates the whole picture covers, as
     /// `[x, y, width, height]` of the 0 to 1 square; `None` for all of them.
     pub region: Option<[f32; 4]>,
-    /// Which of those parts' maps it takes the place of (ADR-0309). A part takes a
+    /// Which of those parts' maps it takes the place of. A part takes a
     /// texture for each map, as above among that map's textures.
     pub map: jstream_protocol::TextureMap,
 }
 
 /// Draws a source's next frame, off any lock the caller of [`Source::frame`] holds.
 ///
-/// Drawing a frame can take milliseconds (a whole frame's pixels, an FFT), so a host
-/// that asks for frames under a lock calls `paint` before it takes that lock, when
-/// [`Source::next_change`] said the frame is due, and `frame` then hands the painted
-/// frame out at once. A host that skipped painting a source nothing showed may also
-/// paint it once under its lock, to catch it up before it is shown again. The `waveform` and `spectrum` painters allocate only while their
-/// pool of frames grows, or when every frame in it is still held; `chat_message`'s
-/// allocates when it redraws for a newly featured message.
+/// Drawing a frame can take milliseconds (a whole frame's pixels, an FFT), so a host that
+/// asks for frames under a lock calls `paint` before it takes that lock, when
+/// [`Source::next_change`] said the frame is due, and `frame` then hands the painted frame
+/// out at once. A host that skipped painting a source nothing showed may also paint it once
+/// under its lock, to catch it up before it is shown again. The `waveform` and `spectrum`
+/// painters allocate only while their pool of frames grows, or when every frame in it is
+/// still held; `chat_message`'s allocates when it redraws for a newly featured message.
 ///
 /// A host can also take the painted frame from the painter itself ([`frame`](Self::frame)),
 /// and ask it when to paint next ([`next_change`](Self::next_change)), without the
-/// source: so a new frame reaches the compositor without a re-plan (ADR-0117 §3).
+/// source: so a new frame reaches the compositor without a re-plan.
 pub trait Painter: Send + Sync {
     /// Draws the frame to show at `at`, on the same clock as [`Source::frame`].
     fn paint(&self, at: MediaTime);
@@ -343,8 +343,8 @@ pub trait SourceAudio: Send + Sync {
 
 /// A source kind: its descriptor (`kind.describe`) and how to create its sources.
 ///
-/// The descriptor is what the engine validates settings against (ADR-0025,
-/// docs/adr/0025-typed-settings-kind-descriptors.md), so `create` may assume every
+/// The descriptor is what the engine validates settings against, so
+/// `create` may assume every
 /// parameter is present and well typed, but still reports a bad value as an error
 /// rather than panicking.
 pub trait SourceKind: Send + Sync {
@@ -382,24 +382,24 @@ pub struct Context {
     /// The audio the `waveform` and `spectrum` sources draw: the program mix's scope
     /// and each bus's, looked up by their `audio` setting. `None` draws silence.
     pub audio: Option<Arc<AudioScopes>>,
-    /// The platform's media files (ADR-0140): what the `media` kind demuxes and decodes
+    /// The platform's media files: what the `media` kind demuxes and decodes
     /// with. `None` until the host injects the platform's backends; `media` sources
     /// then fail with [`SourceError::NoBackend`].
     pub media: Option<Arc<dyn MediaDecoders>>,
-    /// The browser engine `browser` sources open their pages in (ADR-0021). `None`
+    /// The browser engine `browser` sources open their pages in. `None`
     /// until the host injects one; `browser` sources then fail with
     /// [`SourceError::NoBackend`].
     pub browser: Option<Arc<dyn BrowserBackend>>,
     /// The featured chat message `chat_message` sources draw. Clones share it.
     pub chat: crate::ChatFeature,
-    /// The MIDI the `midi_*` kinds draw (ADR-0137): every input's state, by name.
+    /// The MIDI the `midi_*` kinds draw: every input's state, by name.
     /// `None` draws no notes.
     pub midi: Option<Arc<crate::MidiInputs>>,
-    /// The live data the `grid` kind draws (ADR-0171 decision 9): each JTunnel sender's
+    /// The live data the `grid` kind draws: each JTunnel sender's
     /// newest message per key. `None` draws every cell as absent.
     pub data: Option<crate::LiveData>,
     /// The program's base frame rate (`canvas.set_frame_rate`), which a `browser` page
-    /// with an `fps` of 0 paints at (#1405). 0 until the host sets it, read as
+    /// with an `fps` of 0 paints at. 0 until the host sets it, read as
     /// [`jstream_protocol::DEFAULT_BASE_FPS`].
     pub frame_rate: u32,
 }
@@ -433,6 +433,22 @@ impl std::fmt::Debug for Context {
 
 /// The folders behind the `collection` and `app` asset roots. `absolute` paths need
 /// none.
+///
+/// An `absolute` path is used as it is. Under a root, [`read`](Self::read) and
+/// [`open`](Self::open) check the file they open, not only the path resolved: on Unix the
+/// open file must be, by device and inode, the file its path resolves to inside the root
+/// afterwards. Stable Rust has no file IDs on Windows, so there the path is walked from the
+/// root and each folder on it is held open without delete sharing until the file is open;
+/// one that has become a link (a symlink, junction or other name-surrogate reparse point)
+/// is refused, while a OneDrive placeholder or dedup file, also a reparse point, is read.
+///
+/// The root folder and what is in it are the host's and trusted: a hard link inside the
+/// root to a file outside is read, because the link and its target are the same file.
+/// Making one needs write access inside the root, and refusing every file with more than
+/// one link would also refuse deduplicated files.
+///
+/// Errors name an asset by the root and path its setting holds, never by the host path. A
+/// missing or undecodable file is an error from `create`, never from the edit that set it.
 #[derive(Clone, Debug, Default)]
 pub struct AssetRoots {
     /// The collection file's folder; `None` while the collection is unsaved.
@@ -443,7 +459,7 @@ pub struct AssetRoots {
 
 impl AssetRoots {
     /// The host file an asset reference names. Under `collection` and `app`, the path
-    /// is resolved through symlinks and must stay inside its root (ADR-0025).
+    /// is resolved through symlinks and must stay inside its root.
     ///
     /// The answer can be out of date as soon as it returns, so it says only where the
     /// file was; [`read`](Self::read) checks the file it opens instead.
@@ -715,6 +731,15 @@ fn walk_below(base: &Path, below: &Path) -> Result<File, Opened> {
 
 /// How large a decoded asset may be. A small file can decode to a huge image (a
 /// "decompression bomb"), so the limits apply to the decoded size, not only the file.
+///
+/// An image's size is checked before anything is allocated for it, and each new buffer is
+/// checked before it is allocated. The decoded-memory cap counts the frames kept plus the
+/// working buffers held while decoding: a GIF's canvas and its "restore to previous" copy,
+/// the PNG and WebP output buffers, and the pixel buffers `image-webp` allocates itself.
+/// Not counted: the decoders' row buffers and tables; the GIF decoder's per-frame buffer,
+/// which `gif`'s own limit caps at the same figure; and `zune-jpeg`'s internal planes,
+/// which for a progressive JPEG hold the whole image's coefficients (about 6 bytes a pixel
+/// for full-resolution YCbCr) while it decodes, bounded only by `max_side`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The largest file read, in bytes.
@@ -803,7 +828,7 @@ pub(crate) fn asset(
     }
 }
 
-/// Issue #1081: a value that isn't an asset reference is refused with the reference's
+/// A value that isn't an asset reference is refused with the reference's
 /// shape, the reason the graph gives for the same value.
 #[cfg(test)]
 mod reference_tests {

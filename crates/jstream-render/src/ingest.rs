@@ -1,4 +1,4 @@
-//! CPU frames into uploaded images on the GPU (ADR-0117 §2): the bytes are copied into a
+//! CPU frames into uploaded images on the GPU: the bytes are copied into a
 //! storage buffer as they are, and a compute pass writes premultiplied linear
 //! `Rgba16Float` from them (`ingest.wgsl`). The calling thread copies bytes and records
 //! one dispatch; it no longer decodes sRGB, premultiplies or converts NV12 per pixel.
@@ -8,10 +8,19 @@
 //! 16.16 fixed point. Only the rounding to half precision is the GPU's, so a texel can
 //! differ from the CPU's by one step of `f16` (a GPU may round either way).
 //!
-//! A conversion can also write a smaller texture than the frame (#1139): each texel is
+//! A conversion can also write a smaller texture than the frame: each texel is
 //! then the mean of the frame's texels under it, averaged in premultiplied linear light,
 //! as a box filter would draw them, so an upload drawn much smaller than its frame holds
 //! only the texels it needs.
+//!
+//! A *compact* upload (made while `Compositor::set_compact_textures` is on) is
+//! `Rgba8UnormSrgb`, half the memory: the same conversion runs as a fragment shader
+//! (`fs_compact`), since an sRGB format can't be a storage texture, and the target encodes
+//! each texel. The sampler decodes it before it filters, so every pass reads the light it
+//! read before; a texel is within one code value of the CPU's encode of its light. Its 8
+//! bits hold sRGB, not linear light, so its darks keep the steps the picture's own bytes
+//! had. The source buffer is held to one storage binding: a larger frame is `TooLarge`
+//! before any buffer is made for it.
 
 use jstream_media::{ColorInfo, ColorRange, ColorSpace, PixelFormat, VideoFrame};
 
@@ -74,7 +83,7 @@ impl<'a> Planes<'a> {
 
     /// A CPU video frame read as opaque: packed RGBA8 or BGRA8, or NV12 with its matrix
     /// and range. A frame's alpha means nothing for a capture, so every texel's alpha is
-    /// 1, as the CPU path read it (#451).
+    /// 1, as the CPU path read it.
     ///
     /// # Errors
     /// [`RenderError::UnsupportedTexture`] for another layout, and
@@ -233,8 +242,8 @@ impl Yuv {
 }
 
 /// What a conversion writes into: an upload's texture, through the bind group of its
-/// storage view (`Rgba16Float`), or a compact one's render target (`Rgba8UnormSrgb`,
-/// ADR-0270), which can't be a storage texture. Made once per upload and kept on its
+/// storage view (`Rgba16Float`), or a compact one's render target (`Rgba8UnormSrgb`),
+/// which can't be a storage texture. Made once per upload and kept on its
 /// image.
 #[derive(Clone)]
 pub(crate) enum Written {
@@ -647,7 +656,7 @@ mod tests {
             .collect()
     }
 
-    /// A compact upload (ADR-0270) holds premultiplied linear light encoded as sRGB in
+    /// A compact upload holds premultiplied linear light encoded as sRGB in
     /// `Rgba8UnormSrgb`: every channel byte at every alpha within a code value of the
     /// CPU's encode of the light, a byte at alpha 255 exactly as given, and a rewrite in
     /// place, and an upload held smaller than its frame, too.
@@ -719,7 +728,7 @@ mod tests {
     }
 
     /// Every half within one step of the CPU's: a GPU may round a float to half either
-    /// way (ADR-0117 §2). Halves of non-negative values order as their bits do.
+    /// way. Halves of non-negative values order as their bits do.
     fn assert_close(got: &[u16], want: &[u16], what: &str) {
         assert_eq!(got.len(), want.len(), "{what}: length");
         for (i, (g, w)) in got.iter().zip(want).enumerate() {
@@ -734,7 +743,7 @@ mod tests {
 
     /// A conversion into a smaller texture holds the mean of the frame's texels under
     /// each of its own, premultiplied linear, as the CPU averages them, and a rewrite of
-    /// it does too (#1139).
+    /// it does too.
     #[test]
     fn a_smaller_upload_averages_the_texels_under_each() {
         let Some(opened) = open() else { return };
@@ -873,7 +882,7 @@ mod tests {
         }
     }
 
-    /// #1988: an upload written from a CPU video frame is opaque, so a new frame leaves
+    /// An upload written from a CPU video frame is opaque, so a new frame leaves
     /// its outline as it was; one written from straight RGBA is not, so new texels
     /// change it, as does a straight rewrite of a frame's upload.
     #[test]
@@ -993,7 +1002,7 @@ mod tests {
     }
 
     /// A frame too large for one storage binding is refused before any buffer is made
-    /// for it, and the next frame that fits still converts (#1236 B1).
+    /// for it, and the next frame that fits still converts.
     #[test]
     fn a_frame_past_the_binding_limit_is_refused_and_the_next_converts() {
         let Some(mut opened) = open() else { return };

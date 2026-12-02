@@ -1,4 +1,4 @@
-// A scene's sky backdrop drawn inside its shared pass (#1989), rather than composited
+// A scene's sky backdrop drawn inside its shared pass, rather than composited
 // under the scene layer and copied into every sample first: one triangle over the whole
 // target at the far plane, tested against the opaque models' depth, so it is shaded only
 // where none covers a sample. The scene depth is reversed and cleared to 0, so a

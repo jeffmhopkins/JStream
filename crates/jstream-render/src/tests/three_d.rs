@@ -168,7 +168,7 @@ pub(super) fn reference(items: &[ItemGeometry], texels: &Texels, n: u32, crop: C
     reference_seen(items, None, texels, n, crop)
 }
 
-/// [`reference`] for a 3D scene with `camera` (ADR-0094): every item seen through it,
+/// [`reference`] for a 3D scene with `camera`: every item seen through it,
 /// far to near when it sorts.
 fn reference_seen(
     items: &[ItemGeometry],
@@ -265,7 +265,7 @@ pub(super) fn draw(
     draw_seen(compositor, items, None, image, crop)
 }
 
-/// [`draw`] in a 3D scene with `camera` (ADR-0094).
+/// [`draw`] in a 3D scene with `camera`.
 fn draw_seen(
     compositor: &mut crate::Compositor,
     items: &[ItemGeometry],
@@ -366,7 +366,7 @@ fn golden_3d_a_turned_item_is_perspective_correct() {
 }
 
 /// B: tilted toward the viewer and pushed forward, so the top edge is behind the viewer
-/// and ADR-0022's four corners can't draw it. The polygon clipped by the near plane can.
+/// and the box's four corners can't draw it. The polygon clipped by the near plane can.
 #[test]
 fn golden_3d_b_an_item_reaching_behind_the_viewer_draws_its_front() {
     let Some(mut opened) = open() else {
@@ -556,7 +556,7 @@ fn a_layer_rebuilds_its_mips_only_after_it_is_drawn_into() {
 }
 
 /// An import drawn in 3D by several calls in one cache frame, as several mixes draw a
-/// capture, is rebuilt once per new frame (ADR-0050 decision 5).
+/// capture, is rebuilt once per new frame.
 #[test]
 fn an_import_rebuilds_its_mips_once_per_frame() {
     let Some(mut opened) = open() else {
@@ -647,7 +647,7 @@ fn green_inside(size: u32, crop: Crop) -> Vec<u8> {
 }
 
 /// A cropped item minified until it samples its chain's coarse levels shows nothing
-/// from past its crop (#641): the chain is built from the cropped region, so no level
+/// from past its crop: the chain is built from the cropped region, so no level
 /// averages a texel outside it into the item. Built from the whole source, the coarse
 /// levels and the anisotropic footprint pull the red border into the item's edges.
 #[test]
@@ -708,7 +708,7 @@ fn floor() -> ItemGeometry {
 }
 
 /// A layer's chain is rebuilt once per change to the layer, not once per call that
-/// draws it (#641): two items and two calls drawing an unchanged layer build it once,
+/// draws it: two items and two calls drawing an unchanged layer build it once,
 /// and drawing into the layer again rebuilds it before its next 3D draw.
 #[test]
 fn a_layer_rebuilds_its_mips_once_per_change() {
@@ -749,7 +749,7 @@ fn a_layer_rebuilds_its_mips_once_per_change() {
 }
 
 /// An import's chain is rebuilt when the cache gives it a new frame, not when the same
-/// frame is shown again (#641).
+/// frame is shown again.
 #[test]
 fn an_import_rebuilds_its_mips_only_for_a_new_frame() {
     let Some(mut opened) = open() else {
@@ -780,7 +780,7 @@ fn an_import_rebuilds_its_mips_only_for_a_new_frame() {
     );
     assert_eq!(show(compositor, &again), (1, 2), "a new frame rebuilds");
     // A new frame in the same texture under the same hold, as the Windows capture ring
-    // hands out one hold per slot (#687 round 1 B2): only its time tells it apart.
+    // hands out one hold per slot: only its time tells it apart.
     let mut info = *again.info();
     info.pts = jstream_media::MediaTime::new(info.pts.ticks() + 1, info.pts.timebase());
     let same_hold = jstream_platform::GpuFrame::new(
@@ -868,9 +868,9 @@ fn each_crop_gets_its_own_chain() {
     );
 }
 
-/// A 3D item of an image with more texels than its extent (ADR-0073) builds its chain
+/// A 3D item of an image with more texels than its extent builds its chain
 /// from its crop in texels (`Region::in_texels`), and maps its texture coordinates by
-/// the texels too (#791). The 128² image is placed as 64², cropped in those pixels, and
+/// the texels too. The 128² image is placed as 64², cropped in those pixels, and
 /// split inside the crop into a green left and a blue right, with red past the crop. A
 /// crop read as texels, the extent and texels swapped, or a remap divided by the extent
 /// each shows red, or the green half where the blue one belongs.
@@ -944,7 +944,7 @@ fn a_dense_cropped_item_samples_only_its_crop_in_texels() {
     );
 }
 
-/// "Accepted means drawable" through the frame path itself (#629 round 2 B4): a scene of
+/// "Accepted means drawable" through the frame path itself: a scene of
 /// the most extreme 3D items `check_drawable` accepts, on thin sources and an ordinary
 /// one, renders, as `jstream-core`'s render thread calls it, instead of failing the frame.
 #[test]
@@ -1012,7 +1012,7 @@ fn camera(position: (f32, f32, f32), target: (f32, f32, f32), fov: f32) -> Scene
     }
 }
 
-/// ADR-0094: flat items seen through the framing camera draw where they draw in a 2D
+/// Flat items seen through the framing camera draw where they draw in a 2D
 /// scene, so switching a scene to 3D moves nothing.
 #[test]
 fn golden_camera_framing_draws_flat_items_on_their_2d_boxes() {
@@ -1069,7 +1069,7 @@ fn golden_camera_framing_draws_flat_items_on_their_2d_boxes() {
     assert!(differ < 40, "{differ} interior pixels moved");
 }
 
-/// ADR-0094: a set seen from off its axis, a back wall and a floor, perspective-correct
+/// A set seen from off its axis, a back wall and a floor, perspective-correct
 /// against the CPU reference through the same camera.
 #[test]
 fn golden_camera_an_off_axis_set_is_perspective_correct() {
@@ -1108,7 +1108,7 @@ fn golden_camera_an_off_axis_set_is_perspective_correct() {
     check("set all", error(&got, &want, all), 6.0, 60.0);
 }
 
-/// ADR-0094 decision 4: a 3D scene draws far to near whatever the stacking order, and
+/// A 3D scene draws far to near whatever the stacking order, and
 /// with `depth_sort` off in stacking order, as are items in another `depth_run`.
 #[test]
 fn golden_camera_items_draw_far_to_near() {
@@ -1221,7 +1221,7 @@ fn edge_width(snapshot: &Snapshot, y: u32, x0: u32, x1: u32, inside: f32) -> usi
         .count()
 }
 
-/// ADR-0108 decisions 2 to 4: an item on the focus plane draws as it does without depth
+/// Depth of field: an item on the focus plane draws as it does without depth
 /// of field; one off it loses its pattern's contrast but keeps its mean colour, and its
 /// edge softens over about the blur's diameter.
 #[test]
@@ -1313,7 +1313,7 @@ fn golden_dof_blurs_by_distance_from_the_focus_plane() {
     );
 }
 
-/// ADR-0108 decision 2: of two items, the one on the focus plane stays sharp and the one
+/// Of two items, the one on the focus plane stays sharp and the one
 /// behind it blurs, in one scene.
 #[test]
 fn golden_dof_only_the_item_off_focus_blurs() {
@@ -1381,7 +1381,7 @@ fn hardest_edge(snapshot: &Snapshot, rows: std::ops::Range<u32>) -> f32 {
     hardest
 }
 
-/// ADR-0108 decision 4 (#1122 review N1): every vertex of a tilted plane is pushed out by
+/// Every vertex of a tilted plane is pushed out by
 /// its largest blur and no fragment blurs more, so the far edge falls off to the
 /// background with no hard cut. Fails with each vertex pushed by its own blur, or with the
 /// blur past the edge uncapped (both cut at about 0.18).
@@ -1431,7 +1431,7 @@ fn golden_dof_a_tilted_plane_falls_off_softly() {
     );
 }
 
-/// ADR-0108 decision 2 (#1122 review N2): the blur follows each fragment's own distance,
+/// The blur follows each fragment's own distance,
 /// so a tilted plane focused at its near end stays sharp there and blurs along itself:
 /// the far band loses its pattern's contrast, the near band keeps it.
 #[test]

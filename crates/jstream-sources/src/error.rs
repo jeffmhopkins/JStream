@@ -5,7 +5,7 @@ use jstream_protocol::AssetRoot;
 /// Why a source could not be created, updated or asked for a frame.
 ///
 /// No variant carries a host path: an asset is named by the root and path its setting
-/// holds, which the client already knows (ADR-0025, docs/adr/0025-typed-settings-kind-descriptors.md).
+/// holds, which the client already knows.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SourceError {
@@ -100,7 +100,7 @@ pub enum SourceError {
         /// Which limit it passed.
         what: String,
     },
-    /// A 3D model file the `model` source can't build (ADR-0107): not valid glTF, a
+    /// A 3D model file the `model` source can't build: not valid glTF, a
     /// required extension it can't read, or a model past a cap.
     #[error("asset `{path}` is not a model JStream can draw: {reason}")]
     Model {

@@ -1,9 +1,9 @@
 //! The `youtube_chat` source: a browser source preset showing a live video's chat
 //! through YouTube's public popout chat page, which needs no sign-in and no Google
-//! OAuth client (ADR-0051 §1, kept by ADR-0058). It shows chat and can't send, feature or
+//! OAuth client. It shows chat and can't send, feature or
 //! moderate. It can follow a channel, moving to each new stream's chat by itself, and
-//! show the chat as a log, as only its latest message, or as a wall of its emoji
-//! (ADR-0293), through a built-in script (`youtube_chat.js`) the page runs on every load.
+//! show the chat as a log, as only its latest message, or as a wall of its emoji,
+//! through a built-in script (`youtube_chat.js`) the page runs on every load.
 
 use crate::browser::open;
 use crate::describe::{kind, param, size};

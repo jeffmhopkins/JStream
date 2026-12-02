@@ -1,4 +1,4 @@
-// Pass 6: the blurred layer, at the layer's size (ADR-0193), drawn with the shader-source
+// Pass 6: the blurred layer, at the layer's size, drawn with the shader-source
 // prelude for its three textures: the model's layer, premultiplied linear; each pixel's
 // `1 / w` (red) and reach R (green); and what the gather found spreads over one pixel of
 // each block of two by two, at half the size.
@@ -27,7 +27,7 @@ struct Params {
 @group(0) @binding(6) var gathered_tex: texture_2d<f32>;
 
 // common.wgsl's, which this pass's prelude can't share: the cap in canvas pixels, and
-// `p.max_blur` the layer's own (fewer when it is drawn smaller, ADR-0197).
+// `p.max_blur` the layer's own (fewer when it is drawn smaller).
 const MAX_BLUR: f32 = 64.0;
 const TAPS: f32 = 48.0;
 
@@ -166,7 +166,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     // and there. Where the model covers the whole disc the blur reaches over, nothing
     // behind the layer is seen through it, so the blur is made as opaque as the pixel
     // itself: a short estimate would let a bright backdrop, such as a sky's stars,
-    // speckle an opaque out-of-focus surface (ADR-0287 places the layer over it).
+    // speckle an opaque out-of-focus surface (a scene's shared models are placed over it).
     // Near a silhouette, what the blur spreads over nothing keeps its fade.
     var blurred = spread + narrow;
     if blurred.a > 0.0 && blurred.a < own.a && covered(px, reach, size) {

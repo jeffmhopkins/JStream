@@ -1,4 +1,4 @@
-// A model's view depth (ADR-0143 decision 4) read from the depth its layer's pass
+// A model's view depth read from the depth its layer's pass
 // tested, in place of drawing the model again for it: with a camera the clip depth is
 // `NEAR_W / w`, so the view depth, `1 / w`, is it over `NEAR_W`. Multisampled, a texel
 // takes the mean of the samples the model covers, which on a plane is its centre's
@@ -46,7 +46,7 @@ fn fs_multi(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(sum / f32(covered) / NEAR_W, 0.0, 0.0, 1.0);
 }
 
-// The scene depth a shared pass tested multisampled (ADR-0264), resolved into the
+// The scene depth a shared pass tested multisampled, resolved into the
 // single-sampled depth the cards test: each texel the farthest of its samples, the
 // smallest `1 / w`. A card behind a model's soft edge then still draws over that edge's
 // texel, as it did before the shared pass was multisampled, rather than leaving a seam of
@@ -63,7 +63,7 @@ fn fs_scene(@builtin(position) at: vec4<f32>) -> @builtin(frag_depth) f32 {
     return far;
 }
 
-// ADR-0291: the view depth of the other models of a 3D scene that a model drawn into a
+// The view depth of the other models of a 3D scene that a model drawn into a
 // layer of its own goes behind, `1 / w`, made at the layer's size, part and pixels. 0
 // where none of them is.
 @group(0) @binding(2) var behind: texture_2d<f32>;

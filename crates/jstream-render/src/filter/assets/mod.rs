@@ -1,4 +1,4 @@
-//! The filters that read assets and other scenes (roadmap V3): apply a LUT, image mask
+//! The filters that read assets and other scenes: apply a LUT, image mask
 //! and scene mask.
 //!
 //! Each reads one external image through [`Pass::set_reference`]: a LUT table made by

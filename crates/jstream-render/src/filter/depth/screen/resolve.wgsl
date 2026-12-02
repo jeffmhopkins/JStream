@@ -1,4 +1,4 @@
-// Screen-space reflections, the resolve (ADR-0170 decision 4, ADR-0189), drawn at the
+// Screen-space reflections, the resolve, drawn at the
 // picture's size with the shader-source prelude for its six textures: the five
 // trace.wgsl reads, and what it wrote at half the size: for one pixel of each block of
 // two by two, what that pixel's reflected ray found on screen times how sure the hit
@@ -43,7 +43,7 @@ fn point_at(px: vec2<i32>, inv: f32) -> vec3<f32> {
     return vec3<f32>((vec2<f32>(px) + vec2<f32>(0.5) - p.view.yz) * d / f, f - d);
 }
 
-// The unit normal `oct_encode` (`model.wgsl`) folded into `e` (ADR-0311).
+// The unit normal `oct_encode` (`model.wgsl`) folded into `e`.
 fn oct_decode(e: vec2<f32>) -> vec3<f32> {
     var n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
     let t = max(-n.z, 0.0);

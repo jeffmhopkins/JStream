@@ -1,4 +1,4 @@
-// CPU frames into premultiplied linear `Rgba16Float` on the GPU (ADR-0117 §2), or into
+// CPU frames into premultiplied linear `Rgba16Float` on the GPU, or into
 // `Rgba8UnormSrgb`, the same light encoded as sRGB, for a compact upload (`fs_compact`).
 //
 // The bytes arrive as written, in a storage buffer: a 16-word header, then the planes.
@@ -7,7 +7,7 @@
 // floats multiplied are the CPU's, and NV12 is converted in the same 16.16 fixed point.
 // Only the final rounding to half precision, or the sRGB encode, is the GPU's.
 //
-// The texture written can be smaller than the frame (#1139): each texel is then the
+// The texture written can be smaller than the frame: each texel is then the
 // mean of the frame's texels under it, in premultiplied linear light.
 
 struct Header {

@@ -1,4 +1,4 @@
-//! What a transition draws at a moment (ADR-0029 §5): each item's placement, crop and
+//! What a transition draws at a moment: each item's placement, crop and
 //! opacity, interpolated between two scenes.
 //!
 //! The engine pairs items and plans the transition on its control thread, as a list of
@@ -9,8 +9,8 @@
 //! - A **pair** interpolates position, size, crop, opacity, rotation, tilt and turn,
 //!   depth and perspective. Angles take the shortest way round: one angle that changes
 //!   on its own, and more than one as one rotation along the shortest arc between the
-//!   two orientations (ADR-0166 decision 1). The rest are linear.
-//! - A pair with **stops on the way** (`via`, ADR-0166 decision 2) follows one smooth
+//!   two orientations. The rest are linear.
+//! - A pair with **stops on the way** (`via`) follows one smooth
 //!   curve through all of them instead: Catmull-Rom for numbers, its spherical form for
 //!   orientations, each stop at an equal share of the eased progress.
 //! - An item **without a partner** appears or disappears with its effect: `fade`
@@ -24,8 +24,6 @@
 //!   may pass their end values. Values with a hard range are clamped after easing:
 //!   opacity to `[0, 1]`, crop to `[0, source size]`, size to `≥ 0` (an empty box draws
 //!   nothing) and perspective to `> 0`.
-//!
-//! Docs: docs/adr/0029-transitions.md
 
 use crate::scene::Crop;
 use jstream_protocol::{
@@ -50,7 +48,7 @@ pub struct Endpoint {
     pub crop: Crop,
     /// Straight-alpha multiplier in `0..=1`.
     pub opacity: f32,
-    /// How it composites (ADR-0082). A pair that changes mode switches halfway.
+    /// How it composites. A pair that changes mode switches halfway.
     pub blend: BlendMode,
 }
 
@@ -113,9 +111,8 @@ impl Timing {
 /// The most stops a path has: its two ends and [`jstream_protocol::MAX_VIA`] between.
 pub const MAX_STOPS: usize = jstream_protocol::MAX_VIA + 2;
 
-/// The stops a Move passes through between its two ends, in order
-/// ([ADR-0166](../../../docs/adr/0166-moves-curve-through-keyframes-turn-as-one-and-may-orbit.md)
-/// decision 2): at most [`jstream_protocol::MAX_VIA`], held inline so a [`Track`] stays
+/// The stops a Move passes through between its two ends, in order:
+/// at most [`jstream_protocol::MAX_VIA`], held inline so a [`Track`] stays
 /// `Copy` and sampling allocates nothing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Via<T> {
@@ -166,8 +163,8 @@ impl<T: Copy> Default for Via<T> {
     }
 }
 
-/// The stops a [`Track::Pair`] passes through between its two ends, in order
-/// (ADR-0166 decision 2): none for a straight Move. Shared, so a track clones cheaply.
+/// The stops a [`Track::Pair`] passes through between its two ends, in order:
+/// none for a straight Move. Shared, so a track clones cheaply.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stops(Option<std::sync::Arc<[Endpoint]>>);
 
@@ -210,8 +207,8 @@ impl Stops {
 
 /// The uniform Catmull-Rom curve through `points` at `k` of the way, each point at an
 /// equal share of it, in the pyramidal form (Barry and Goldman), whose every step is a
-/// `mix` of two values: so a `mix` that is a slerp gives the spherical curve
-/// (ADR-0166 decision 2). The ends take the one-sided tangent (a phantom point mirrored
+/// `mix` of two values: so a `mix` that is a slerp gives the spherical curve.
+/// The ends take the one-sided tangent (a phantom point mirrored
 /// past each end), so two points give `mix` itself. `k` outside `[0, 1]` carries on
 /// along the first or last leg. `points` is not empty.
 pub(crate) fn catmull<T: Copy>(points: &[T], k: f32, mix: impl Fn(T, T, f32) -> T) -> T {
@@ -254,7 +251,7 @@ pub enum Track {
         timing: Timing,
         /// The source's size in pixels, which bounds the crop, when known.
         source: Option<[u32; 2]>,
-        /// Where it passes on the way, in order (ADR-0166 decision 2): with any, it
+        /// Where it passes on the way, in order: with any, it
         /// follows one smooth curve through every stop.
         via: Stops,
     },
@@ -418,7 +415,7 @@ impl Track {
     }
 }
 
-/// A scene camera `k` of the way from `from` to `to` (ADR-0094 decision 7): position,
+/// A scene camera `k` of the way from `from` to `to`: position,
 /// target and field of view linearly, roll the shortest way, and `depth_sort` from `to`.
 /// `k` may pass 1 under a spring; the field of view is then clamped to what a camera may
 /// have. Where the way passes a camera the collection would refuse (its position on its
@@ -429,7 +426,7 @@ pub fn lerp_camera(from: &SceneCamera, to: &SceneCamera, k: f32) -> SceneCamera 
         y: finite(lerp(a.y.get(), b.y.get(), k)),
         z: finite(lerp(a.z.get(), b.z.get(), k)),
     };
-    // Depth of field (ADR-0108 decision 6): an end with no focus is focused where the
+    // Depth of field: an end with no focus is focused where the
     // other is, with no blur, so the blur fades in or out.
     let blur = |c: &SceneCamera| {
         if c.focus_px.is_some() {
@@ -459,7 +456,7 @@ pub fn lerp_camera(from: &SceneCamera, to: &SceneCamera, k: f32) -> SceneCamera 
         depth_sort: to.depth_sort,
         focus_px,
         blur_px,
-        // The engine focuses an autofocus camera as it draws it (ADR-0176 decision 5).
+        // The engine focuses an autofocus camera as it draws it.
         autofocus: to.autofocus,
         // Its view scales the blur by the zoom and focus it is at, so a glide between
         // two fixed-aperture cameras blurs as a lens moving between them would.
@@ -472,8 +469,8 @@ pub fn lerp_camera(from: &SceneCamera, to: &SceneCamera, k: f32) -> SceneCamera 
     }
 }
 
-/// A camera `k` of the way from `from` to `to` through the stops `via` (ADR-0166
-/// decisions 2 and 3), along a straight path or, with `orbit`, circling its target. With
+/// A camera `k` of the way from `from` to `to` through the stops `via`,
+/// along a straight path or, with `orbit`, circling its target. With
 /// no stops and no orbit it is [`lerp_camera`]. Where the way passes a camera the
 /// collection would refuse, it is `to`.
 pub fn move_camera(
@@ -518,7 +515,7 @@ pub fn move_camera(
                 *slot = v.map(|x| x / len);
             }
         }
-        // The picture's up is world −y (ADR-0094 decision 3).
+        // The picture's up is world −y.
         let up = [0.0, -1.0, 0.0];
         let direction = catmull(&directions[..n], k, |a, b, t| {
             crate::turn::slerp_direction(a, b, f64::from(t), up)
@@ -553,7 +550,7 @@ pub fn move_camera(
     } else {
         catmull(&rolls[..n], k, lerp)
     };
-    // Depth of field (ADR-0108 decision 6): a stop with no focus is focused where the
+    // Depth of field: a stop with no focus is focused where the
     // nearest one with focus is, with no blur, so the blur fades in or out.
     let focused = stops.iter().any(|c| c.focus_px.is_some());
     let (focus_px, blur_px) = if focused {
@@ -591,7 +588,7 @@ pub fn move_camera(
         depth_sort: to.depth_sort,
         focus_px,
         blur_px: finite(blur_px.clamp(0.0, MAX_BLUR_PX)),
-        // The engine focuses an autofocus camera as it draws it (ADR-0176 decision 5).
+        // The engine focuses an autofocus camera as it draws it.
         autofocus: to.autofocus,
         // Its view scales the blur by the zoom and focus it is at, so a glide between
         // two fixed-aperture cameras blurs as a lens moving between them would.
@@ -608,7 +605,7 @@ pub fn move_camera(
 /// target is refused.
 const MIN_ORBIT_PX: f32 = 0.01;
 
-/// An item `k` of the way along the path through `stops` (ADR-0166 decision 2): every
+/// An item `k` of the way along the path through `stops`: every
 /// number on the Catmull-Rom curve through its stops, the orientation on the spherical
 /// one, and the parts that switch at the path's midpoint, from the first stop to the
 /// last. `stops` holds at least two.
@@ -682,7 +679,7 @@ fn path_endpoint(stops: &[Endpoint], k: f32, source: Option<[u32; 2]>) -> Endpoi
     } else if k == 1.0 {
         ends(&b)
     } else if changes.iter().filter(|c| **c).count() <= 1
-        // A billboard draws only its rotation (ADR-0151 decision 2): per axis, as in
+        // A billboard draws only its rotation: per axis, as in
         // a straight Move.
         || stops.iter().any(|s| s.geometry.billboard)
     {
@@ -739,8 +736,8 @@ fn path_endpoint(stops: &[Endpoint], k: f32, source: Option<[u32; 2]>) -> Endpoi
     }
 }
 
-/// Whether a Move may blend an effect's settings from `from` to `to`
-/// ([ADR-0127](../../../docs/adr/0127-moves-interpolate-effect-settings.md)): every
+/// Whether a Move may blend an effect's settings from `from` to `to`:
+/// every
 /// parameter either holds the same value on both sides, or holds a plain value on each
 /// (a number, a colour, a string, a boolean). A reference (a scene, a source, a bus or a
 /// file) or `null` that differs can't be blended, since each side's effect reads only
@@ -761,8 +758,8 @@ pub fn settings_blend(from: &Settings, to: &Settings) -> bool {
         })
 }
 
-/// An effect's settings `k` of the way from `from` to `to`
-/// ([ADR-0127](../../../docs/adr/0127-moves-interpolate-effect-settings.md)): each
+/// An effect's settings `k` of the way from `from` to `to`:
+/// each
 /// number linearly, rounded for a parameter in `whole` (the kind's `int` parameters, from
 /// its descriptor: a float stored as `0` and `1` still blends through `0.5`), each colour
 /// per channel, and every other value that differs switching from `from`'s to `to`'s at
@@ -891,9 +888,8 @@ fn lerp_geometry(a: &ItemGeometry, b: &ItemGeometry, k: f32) -> ItemGeometry {
     }
 }
 
-/// The angles `[rotation, turn, tilt]` `k` of the way from `a`'s to `b`'s
-/// ([ADR-0166](../../../docs/adr/0166-moves-curve-through-keyframes-turn-as-one-and-may-orbit.md)
-/// decision 1): the shortest way on the one angle that changes, or, when more than one
+/// The angles `[rotation, turn, tilt]` `k` of the way from `a`'s to `b`'s:
+/// the shortest way on the one angle that changes, or, when more than one
 /// does, one rotation along the shortest arc between the two orientations. A billboard
 /// at either end keeps the per-axis way.
 fn lerp_orientation(a: &ItemGeometry, b: &ItemGeometry, k: f32) -> [f32; 3] {
@@ -907,15 +903,15 @@ fn lerp_orientation(a: &ItemGeometry, b: &ItemGeometry, k: f32) -> [f32; 3] {
             changed += 1;
         }
     }
-    // A billboard draws only its rotation: its turn and tilt face the camera
-    // (ADR-0151 decision 2), so one rotation split over all three would roll it.
+    // A billboard draws only its rotation: its turn and tilt face the camera,
+    // so one rotation split over all three would roll it.
     if changed <= 1 || a.billboard || b.billboard {
         return per_axis;
     }
     crate::turn::slerp_angles(from, to, k, per_axis)
 }
 
-/// A card's surface between `a` and `b` (ADR-0151 decision 10): its numbers glide, an
+/// A card's surface between `a` and `b`: its numbers glide, an
 /// absent one gliding from or to the default, and its switches change at the midpoint
 /// as the geometry's do.
 fn lerp_surface(
@@ -1117,7 +1113,7 @@ mod tests {
     }
 
     /// A camera moves linearly, rolls the shortest way, and keeps its field of view in
-    /// range past the end of a spring (ADR-0094 decision 7).
+    /// range past the end of a spring.
     #[test]
     fn a_camera_moves_between_its_ends() {
         let point = |x: f32, y: f32, z: f32| Vec3::new(x, y, z).expect("finite");
@@ -1153,7 +1149,7 @@ mod tests {
         assert_eq!(super::lerp_camera(&to, &reversed, 0.5), reversed);
     }
 
-    /// ADR-0108 decision 6: focus and blur move linearly; a camera with no focus is taken
+    /// Focus and blur move linearly; a camera with no focus is taken
     /// as focused where the other is, with no blur, so the blur fades in or out.
     #[test]
     fn a_cameras_focus_moves_between_its_ends() {
@@ -1237,7 +1233,7 @@ mod tests {
         assert_eq!(lerp_angle(-170.0, 170.0, 0.5), -180.0);
     }
 
-    /// ADR-0166 decision 2: two points give the straight line, and a curve through
+    /// Two points give the straight line, and a curve through
     /// three passes through the middle one at its share with one speed either side.
     #[test]
     fn the_curve_is_a_line_through_two_points_and_smooth_through_three() {
@@ -1256,7 +1252,7 @@ mod tests {
         assert!((right - 400.0).abs() < 1.0, "{right}");
     }
 
-    /// ADR-0166 decision 2: a pair with a stop passes through it, turning on two axes
+    /// A pair with a stop passes through it, turning on two axes
     /// along the spherical curve, and ends exactly on its end.
     #[test]
     fn a_pair_with_a_stop_passes_through_it() {
@@ -1283,7 +1279,7 @@ mod tests {
         assert_eq!(end, to.geometry);
     }
 
-    /// ADR-0166 decision 3: an orbit keeps the camera's distance from its target and
+    /// An orbit keeps the camera's distance from its target and
     /// meets both ends; a straight move cuts across, nearer.
     #[test]
     fn an_orbit_keeps_its_distance_and_a_line_cuts_across() {
@@ -1360,7 +1356,7 @@ mod tests {
         );
     }
 
-    /// ADR-0166 decision 1: a pair that turns and tilts at once moves as one rotation,
+    /// A pair that turns and tilts at once moves as one rotation,
     /// so halfway it is the direct turn's halfway, not each angle's.
     #[test]
     fn a_pair_turning_on_two_axes_turns_as_one_rotation() {
@@ -1401,9 +1397,9 @@ mod tests {
         assert_eq!(half.rotation_deg.get(), 0.0);
     }
 
-    /// A billboard draws only its rotation, facing the camera with the rest
-    /// (ADR-0151 decision 2), so a Move that changes its turn and tilt keeps the
-    /// per-axis way and never rolls it (#1583 review B1).
+    /// A billboard draws only its rotation, facing the camera with the rest,
+    /// so a Move that changes its turn and tilt keeps the
+    /// per-axis way and never rolls it.
     #[test]
     fn a_billboard_keeps_the_per_axis_way_and_never_rolls() {
         let mut from = at(500.0, 500.0, 100.0, 100.0);
@@ -1527,7 +1523,7 @@ mod tests {
     }
 
     /// A Move blends numbers and colours with its progress and switches every other
-    /// differing value at the midpoint; a reference that differs can't blend (ADR-0127).
+    /// differing value at the midpoint; a reference that differs can't blend.
     #[test]
     fn effect_settings_blend_numbers_and_colours_and_switch_the_rest() {
         use super::{blend_settings, settings_blend};
@@ -1561,7 +1557,7 @@ mod tests {
             Some(&json!(3)),
             "an int parameter stays whole"
         );
-        // A float parameter stored as whole numbers still blends smoothly (#1302 B1).
+        // A float parameter stored as whole numbers still blends smoothly.
         let floats = |v: i64| settings(&[("strength", json!(v))]);
         let half = blend_settings(&floats(0), &floats(1), 0.5, &[]);
         assert_eq!(half.get("strength"), Some(&json!(0.5)));

@@ -143,7 +143,7 @@ impl Drop for Temp {
     }
 }
 
-/// ADR-0107 decision 5, ADR-0250: the texture slots and `reflection` name what the
+/// The texture slots and `reflection` name what the
 /// model shows and reflects, live, each slot with what it is on, in slot order, an
 /// empty slot left out; a texture or reflection that isn't a source reference is
 /// refused.
@@ -214,8 +214,8 @@ fn texture_and_reflection_name_sources_live() {
     }
 }
 
-/// ADR-0250: the kind offers sixteen texture slots, each a live source, what it is on,
-/// its region and (ADR-0309) the map it takes the place of, all in the group
+/// The kind offers sixteen texture slots, each a live source, what it is on,
+/// its region and the map it takes the place of, all in the group
 /// `Textures`, the first two as before.
 #[test]
 fn the_kind_offers_sixteen_texture_slots() {
@@ -424,7 +424,7 @@ fn an_animation_plays_on_the_media_clock_loops_or_holds_and_a_wrong_name_is_refu
     assert!((slid(&mut source, 500) - 2.0).abs() < 1e-5);
     assert!((slid(&mut source, 5000) - 4.0).abs() < 1e-5);
     assert_eq!(source.next_change(ms(5000)), None);
-    // Held, the same pose again is the one shown, not a copy of it (#2054).
+    // Held, the same pose again is the one shown, not a copy of it.
     let held = source.model().expect("a model").pose.expect("posed");
     source.frame(ms(6000)).expect("a frame");
     let again = source.model().expect("a model").pose.expect("posed");
@@ -545,7 +545,7 @@ fn a_model_with_parts_it_doesnt_draw_warns() {
     assert_eq!(shape.warning(), None);
 }
 
-/// ADR-0268: `object_poses` moves a named object live, its offset in the pixels the
+/// `object_poses` moves a named object live, its offset in the pixels the
 /// stand-in reports the model in.
 #[test]
 fn an_object_pose_moves_a_named_object_live_in_the_models_pixels() {

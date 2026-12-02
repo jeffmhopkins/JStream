@@ -1,6 +1,6 @@
 /**
  * TLS to JStream's network listener, trusted by the certificate's fingerprint
- * (ADR-0104 decision 5). JStream's certificate is self-signed, so no certificate
+ * (D-032). JStream's certificate is self-signed, so no certificate
  * authority vouches for it: the person compares the fingerprint the plugin was offered
  * with the one JStream shows, once, and the plugin pins it. From then on every
  * connection checks the fingerprint before a single byte of HTTP (and so the device
@@ -121,7 +121,7 @@ export function urlHost(host: string): string {
 export type PairResult = { deviceId: string; token: string };
 
 /**
- * Trades a pairing code for a device token (ADR-0044): `POST /api/v1/pair` over a
+ * Trades a pairing code for a device token (D-031): `POST /api/v1/pair` over a
  * connection pinned to the fingerprint the person confirmed.
  */
 export function pair(host: string, port: number, fingerprint: string, code: string, name: string): Promise<PairResult> {
@@ -133,7 +133,7 @@ export function pair(host: string, port: number, fingerprint: string, code: stri
 export const ASK_WAIT_MS = 130_000;
 
 /**
- * Asks JStream to pair this Stream Deck without a code (ADR-0235): `POST /api/v1/pair/ask`
+ * Asks JStream to pair this Stream Deck without a code (D-031): `POST /api/v1/pair/ask`
  * over a connection pinned to `fingerprint`, the certificate seen when probing (trust on
  * first use). JStream shows the person Allow / Deny and answers once they do.
  */

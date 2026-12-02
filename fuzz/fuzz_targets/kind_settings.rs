@@ -1,7 +1,7 @@
 //! Kind settings validation: arbitrary settings for every built-in kind.
 //!
 //! The first byte picks a kind; the rest is a JSON object of settings. The graph checks
-//! them on `source.create` (ADR-0025) and must not panic. Settings it accepts must then
+//! them on `source.create` (D-063) and must not panic. Settings it accepts must then
 //! be accepted by `source.set_settings` too, undo exactly, and create a source that
 //! reports bad values as errors rather than panicking: `Source::create` may assume the
 //! settings are well typed, and the graph's check is what guarantees it.

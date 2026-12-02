@@ -1,4 +1,4 @@
-# cargo-nextest for the Windows `test` jobs in after-review.yml (ADR-0248): the project's
+# cargo-nextest for the Windows `test` jobs in after-review.yml (D-132): the project's
 # release binary, pinned and checked against its SHA-256 here, as trunk is in ci.yml.
 # Editing this file is a governance change (R-GOV-001).
 name: cargo-nextest

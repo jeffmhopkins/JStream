@@ -1,4 +1,34 @@
 //! The `text` source: a string drawn with a TrueType or OpenType font.
+//!
+//! The font is the `font` asset (TrueType or OpenType, or a collection's first font),
+//! or the bundled face `face` names while `font` is `null`. `size` is the em size in
+//! pixels, as CSS's `font-size`. Lines break at `\n` and, with a `wrap_width` above 0,
+//! at spaces, a word wider than the wrap breaking inside itself. `letter_spacing` adds
+//! pixels after every character but a line's last. The line box is as wide as the
+//! widest line, or `wrap_width` when it wraps, and `align` places each line in it.
+//! `outline_width` grows the glyphs in `outline_color` under the fill, from an exact
+//! Euclidean distance transform, so its cost doesn't grow with its width. `background`
+//! fills the line box plus `padding`, grown to fit any ink that reaches past it. A
+//! shadow is the ink with its outline, moved and blurred by `shadow_blur` (CSS's blur
+//! radius, three box blurs each way), under the outline and fill; the frame grows to
+//! hold it and the background keeps to its box. Fill, outline and background blend on
+//! sRGB values. A character the font lacks draws its `.notdef` box; a tab draws as a
+//! space and other control characters are dropped. Every setting but `font` is live.
+//!
+//! The frame must fit [`Limits`]: its sides within `max_side`, its working memory (8
+//! bytes a pixel, 4 more with an outline, 8 more with a shadow) within
+//! `max_decoded_bytes`, and its glyphs may rasterise at most
+//! `raster::RASTER_PER_PIXEL` (8) raster pixels for each frame pixel, or
+//! `raster::MIN_RASTER` (4 Mi) in all on a smaller frame, so a font whose every
+//! glyph spans the frame can't take seconds to draw (`tests/data/huge-glyphs.ttf` is
+//! such a font). Otherwise `create` or `update` fails naming `text`.
+//!
+//! [`Source::set_density`] draws the same layout with every length multiplied by the
+//! density, so the frame has that many times the pixels each way for the same size.
+//! Densities run from 1 to [`MAX_DENSITY`], lowered to the highest whose frame holds at
+//! most a 4K canvas's pixels and is at most 8192 each way, then halved until the frame
+//! fits the limits, down to 1. An update draws at the density set last, lowered the
+//! same way.
 
 pub(crate) mod raster;
 
@@ -14,14 +44,38 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 /// The font used when the `font` setting is `null` and `face` is `regular`: a Latin
-/// subset of Roboto Regular (Apache-2.0; the crate README's "Bundled fonts" says how it
-/// was made).
+/// subset of Roboto Regular, under the Apache License 2.0
+/// (`assets/fonts/LICENSE-Roboto.txt`). `chat_message` draws with it too.
+///
+/// It was cut from `src/hinted/Roboto-Regular.ttf` in googlefonts/roboto (Roboto
+/// 2.001047, SHA-256 `56a45233d29f11b4dfb86d248e921939d115778f87325e7ae8cc108383d6664d`).
+/// Every bundled face was cut with fontTools 4.67:
+///
+/// ```sh
+/// fonttools subset Roboto-Regular.ttf \
+///   --unicodes="U+0020-007E,U+00A0-017F,U+2010-2027,U+2030-203A,U+20AC,U+2122,U+FFFD" \
+///   --no-hinting --layout-features='' --drop-tables+=GPOS,GSUB,GDEF,gasp \
+///   --name-IDs='*' --notdef-outline --output-file=Roboto-Regular-subset.ttf
+/// ```
+///
+/// Each keeps Basic Latin, Latin-1, Latin Extended-A, common punctuation, the euro and
+/// trademark signs and the replacement character, about 22 KB. Hinting and the OpenType
+/// layout tables are dropped, because the text source neither hints nor shapes. The name
+/// table, which carries the copyright and licence notice, is kept whole. Text in other
+/// scripts needs a `font` asset that covers it.
 pub(crate) static DEFAULT_FONT: &[u8] =
     include_bytes!("../../assets/fonts/Roboto-Regular-subset.ttf");
 
 /// The bundled faces the `face` setting picks between while `font` is `null`, by
 /// option value. The same Latin subset as [`DEFAULT_FONT`], of the same family
-/// (Apache-2.0; the crate README's "Bundled fonts").
+/// (Apache-2.0).
+///
+/// `bold` and `condensed_bold` were cut from `fonts/roboto/Roboto-Bold.woff2` and
+/// `fonts/roboto-condensed/Roboto-Condensed-Bold.woff2` in the `roboto-fontface` npm
+/// package 0.10.0 (Roboto 2.137; SHA-256
+/// `8e44376b735dcc9027acbcc8a0df64c3f886a23529eff27b022f344d719e90f2` and
+/// `427b7abb7c2f9fda9abd3c60553314237e300f8366c9ec3575cb033c811c1f00`), unpacked with
+/// `fonttools ttLib.woff2 decompress`, then subset as [`DEFAULT_FONT`] says.
 static FACES: [(&str, &str, &[u8]); 3] = [
     ("regular", "Regular", DEFAULT_FONT),
     (
@@ -300,7 +354,7 @@ struct TextSource {
     /// The font file, already checked by [`parse`].
     font: Cow<'static, [u8]>,
     frame: Arc<VideoFrame>,
-    /// How many pixels each way the frame draws per pixel of its extent (ADR-0073).
+    /// How many pixels each way the frame draws per pixel of its extent.
     density: f32,
     /// The frame's size at a density of 1, which it is placed at.
     extent: FrameSize,
@@ -310,7 +364,7 @@ struct TextSource {
 /// pixels each way, so a default 64 px line stretched across a 4K canvas is drawn at
 /// the size it is shown. The `text` and `timer` kinds are the ones that draw at a
 /// density, and they draw at a lower one when the frame would be larger than a 4K
-/// canvas (`raster::render`, ADR-0079).
+/// canvas (`raster::render`).
 pub const MAX_DENSITY: f32 = 32.0;
 
 impl Source for TextSource {

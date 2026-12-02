@@ -1,4 +1,4 @@
-//! The `timer` kind through the public API (#1027): every frame one size whatever the
+//! The `timer` kind through the public API: every frame one size whatever the
 //! value, values drawn by its painter and never by `frame`, the frame sized for
 //! `end_text` when it is created, and which changes keep its time zero.
 
@@ -153,7 +153,7 @@ fn an_end_text_too_large_for_the_limits_fails_at_create_and_update() {
 }
 
 /// A box whose text fits `max_side` but whose padding doesn't is blamed on a timer
-/// setting, not on the text renderer's own `text` (review N2 on #1039).
+/// setting, not on the text renderer's own `text`.
 #[test]
 fn a_frame_too_large_names_a_timer_setting() {
     let ctx = Context {

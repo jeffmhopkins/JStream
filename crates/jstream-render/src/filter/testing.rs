@@ -187,7 +187,7 @@ mod tests {
     }
 
     /// `apply_filter_into` redraws a caller's layer frame after frame, marking it changed
-    /// each time, so a 3D placement's mips of it are made again (ADR-0050 decision 5),
+    /// each time, so a 3D placement's mips of it are made again,
     /// and refuses an output of the wrong size, the input itself, or an image that isn't
     /// a layer.
     #[test]
@@ -248,7 +248,7 @@ mod tests {
             .collect()
     }
 
-    /// V0 (#369): a filter's scratch layer is kept between calls at one size and redrawn
+    /// V0: a filter's scratch layer is kept between calls at one size and redrawn
     /// each call, and an input of another size replaces it.
     #[test]
     fn a_scratch_layer_is_kept_and_redrawn_at_one_size() {
@@ -292,7 +292,7 @@ mod tests {
         assert_eq!((layer.width(), layer.height()), (3, 1));
     }
 
-    /// V0 (#369): a real multi-pass kind's two scratch layers are different, are kept for
+    /// V0: a real multi-pass kind's two scratch layers are different, are kept for
     /// the next call, and draw what the first call drew. A video delay's held frames are
     /// its own, not scratch, so a scratch layer can never overwrite one.
     #[test]
@@ -323,7 +323,7 @@ mod tests {
         assert!(kept(&delay).is_empty(), "held frames aren't scratch layers");
     }
 
-    /// #369: a draw keeps its uniform buffers between calls. New settings rewrite them in
+    /// A draw keeps its uniform buffers between calls. New settings rewrite them in
     /// place and draw the new look, and another input draws as a fresh filter does, with
     /// no new buffers. A multi-pass kind's second call makes none either.
     #[test]
