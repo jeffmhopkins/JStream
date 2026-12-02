@@ -445,7 +445,9 @@ fn waits_for_new_frames_and_the_senders_lock() {
     let ctx = gpu.open_device().expect("open the media adapter's device");
     let capture = WgcCapture::on_gpu(&ctx).expect("our context");
     let mut sender = TestSender::new("count");
-    // Spout's counter starts at 1, and the sender releases it once a frame.
+    // Spout's counter starts at 1, and the sender adds one for each frame. A receiver
+    // reads one less (it takes one to read the count), so 0 until the first frame: a
+    // sender that doesn't count, which is copied on every poll, as Spout's receivers do.
     // SAFETY: plain call.
     let semaphore = Handle(
         unsafe {
@@ -459,6 +461,9 @@ fn waits_for_new_frames_and_the_senders_lock() {
         .expect("CreateSemaphoreW"),
     );
     sender.share((64, 64), DXGI_FORMAT_B8G8R8A8_UNORM, [0.0, 0.0, 0.0, 1.0]);
+    // The sender's first frame: the count the receiver reads is 1 from here.
+    // SAFETY: plain call on a live semaphore.
+    unsafe { ReleaseSemaphore(semaphore.0, 1, None) }.expect("ReleaseSemaphore");
     let mut stream = capture.start(&sender.target()).expect("start");
     drop(next_frame(stream.as_mut()));
     std::thread::sleep(Duration::from_millis(200));

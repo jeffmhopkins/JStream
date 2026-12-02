@@ -585,7 +585,9 @@ impl Receiver {
         if unsafe { ReleaseSemaphore(semaphore.0, 1, Some(&mut count)) }.is_err() {
             return Some(None);
         }
-        // A count of 0 is a sender that never counts.
+        // A count of 0 is a sender that doesn't count, or hasn't sent its first counted
+        // frame (the semaphore starts at 1, and taking one reads one less): copied on
+        // every poll, as Spout's own receivers do.
         if count != 0 && count == *last {
             return None;
         }

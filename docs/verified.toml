@@ -4650,10 +4650,10 @@ stamp = { hash = "b3:bc308dcc158e28d4" }
 stamp = { hash = "b3:c1337cd5d42f0d2c", by = "agent:spout-thread", note = "Re-read against capture/spout (hand-written receiver, GPU ring copy, Unorm ring for premultiplied), wgc.rs dispatch and gpu/capture.rs RingFormat; the WgcCapture row says so." }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/capture/spout/receiver.rs"]
-stamp = { hash = "b3:a9d960b9874df562", by = "agent:spout-thread", note = "Re-read against capture/spout (hand-written receiver, GPU ring copy, Unorm ring for premultiplied), wgc.rs dispatch and gpu/capture.rs RingFormat; the WgcCapture row says so." }
+stamp = { hash = "b3:5b6095a8b793da86", by = "agent:spout-thread", note = "Re-read against the hw test fix: a counting sender's first frame is released before the receiver starts, and a count of 0 is copied every poll as Spout's receivers do; the WgcCapture row still holds." }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/capture/spout/receiver/hw_tests.rs"]
-stamp = { hash = "b3:e2e6b9943796cac7", by = "agent:spout-thread", note = "Re-read against capture/spout (hand-written receiver, GPU ring copy, Unorm ring for premultiplied), wgc.rs dispatch and gpu/capture.rs RingFormat; the WgcCapture row says so." }
+stamp = { hash = "b3:c3ccf76c0ea418e3", by = "agent:spout-thread", note = "Re-read against the hw test fix: a counting sender's first frame is released before the receiver starts, and a count of 0 is copied every poll as Spout's receivers do; the WgcCapture row still holds." }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/capture/targets.rs"]
 stamp = { hash = "b3:b25b76fe59fc05c2", by = "agent:claude", note = "Follow-up to #1586's review: the UWP host is keyed with its program as '-' (old hashed IDs read the same), and the program path is read into a MAX_PATH stack buffer first, a heap one only on ERROR_INSUFFICIENT_BUFFER; re-read the purpose, backend table and Tests paragraph, which still hold, with lib.rs's test list updated" }
