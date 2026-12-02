@@ -1339,8 +1339,11 @@ sample and windowed at half its pixels at four). The
 pipeline culls a one-sided material's back faces, so they are never rasterized in any
 pass that shades (the layer's prepass, shading and blended draws, and the surface
 draw). A mirrored map (`Solid::mirrored`, or a model in a texture seen from behind)
-swaps which face is the front, so each of those pipelines is made three times (`Cull`:
-back, front, none) and a primitive draws with the one its material's `double_sided`
+swaps which face is the front, so each of those pipelines comes in three (`Cull`:
+back, front, none). The back-culled set, which a one-sided model drawn as placed takes,
+is made with its sample count; the front and none sets are made the first time a draw
+needs them (`RolePipelines::get`), so opening the renderer makes a third of them, as it
+did before the cull moved into pipeline state. A primitive draws with the one its material's `double_sided`
 and the draw's mirroring pick, set only when it changes from the primitive before, so
 the draw order is as it was. `fs_depth`'s draws keep both faces. A back face of a
 double-sided material turns its normal and tangent over together, so a normal map tilts

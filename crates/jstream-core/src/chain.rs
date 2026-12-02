@@ -7262,12 +7262,16 @@ mod tests {
             ((8, 9), [159, 168, 200, 255]),
             ((6, 6), [159, 168, 200, 255]),
         ] {
+            // Within 6, as the golden above: WARP keeps the reflected light in the
+            // narrow Rg11b10Ufloat layer (ADR-0311).
             let got = dim[pixel(x, y)];
-            assert!(
-                got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 4),
-                "({x}, {y}) with the small block faded: {got:?}, was {want:?}"
-            );
+            if !got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 6) {
+                off_golden.push(format!(
+                    "({x}, {y}) with the small block faded: {got:?}, was {want:?}"
+                ));
+            }
         }
+        assert!(off_golden.is_empty(), "{}", off_golden.join("; "));
         for (at, (a, b)) in dim.iter().zip(dim_plain.iter()).enumerate() {
             let (x, y) = (at as u32 % CANVAS.0, at as u32 / CANVAS.0);
             assert!(
