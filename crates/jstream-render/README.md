@@ -1256,6 +1256,14 @@ write them differently from an earlier item of the batch (two items of one model
 different drives) submits the batch first, and so does a full batch, ending the render
 pass there and going on in a new one; any draw that isn't part of the batch submits it
 first too (`a_shared_pass_submits_its_steps_together`).
+Each draw of a model, in the shared pass, its own layer, a depth view (a shadow map, the
+view depth) or behind other models, leaves out a primitive whose box lies wholly past one
+side of the view's clip volume, or behind the viewer (`culled`, with 1 % of slack for a
+temporal pass's jitter; #1986): the same test `off_target` makes of the whole model, made
+of each primitive. A rigged or morphed primitive is always drawn, since its pose can take
+it past its box (`a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view`).
+A primitive of up to 65,536 vertices is uploaded with 16-bit indices, any other with
+32-bit ones (`GpuPrimitive::index_format`).
 A model that keeps a layer of its own still has this depth to itself. In a 3D scene with
 other models it is drawn behind them
 ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)):

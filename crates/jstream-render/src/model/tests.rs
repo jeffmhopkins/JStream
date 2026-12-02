@@ -6452,6 +6452,56 @@ fn golden_model_a_thin_soft_shadow_darkens_every_pixel_its_disc_crosses() {
     }
 }
 
+/// #1986: a primitive is left out of a view only when its whole box is past one side
+/// of the clip volume, or behind the viewer; one that straddles a side, or reaches in
+/// from behind the viewer, is drawn.
+#[test]
+fn a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view() {
+    // A plain perspective: w is the depth in front of the viewer, x and y as they are.
+    let clip = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, 0.0],
+    ];
+    let boxed = |min: [f32; 3], max: [f32; 3]| jstream_protocol::SolidBounds { min, max };
+    let outside = |b| super::box_outside(b, &clip);
+    assert!(
+        !outside(boxed([-0.5, -0.5, 1.0], [0.5, 0.5, 2.0])),
+        "in view"
+    );
+    assert!(
+        outside(boxed([3.0, -0.5, 1.0], [4.0, 0.5, 2.0])),
+        "off to the right"
+    );
+    assert!(
+        outside(boxed([-4.0, -0.5, 1.0], [-3.0, 0.5, 2.0])),
+        "off to the left"
+    );
+    assert!(
+        outside(boxed([-0.5, 3.0, 1.0], [0.5, 4.0, 2.0])),
+        "off the top"
+    );
+    assert!(
+        outside(boxed([-0.5, -0.5, -2.0], [0.5, 0.5, -1.0])),
+        "behind the viewer"
+    );
+    assert!(
+        !outside(boxed([0.5, -0.5, 1.0], [3.0, 0.5, 2.0])),
+        "across the edge"
+    );
+    assert!(
+        !outside(boxed([-0.5, -0.5, -1.0], [0.5, 0.5, 1.0])),
+        "from behind into view"
+    );
+    // Past the right side at one depth and the left at another: no one side holds
+    // every corner, so it is drawn.
+    assert!(
+        !outside(boxed([-4.0, -0.5, 1.0], [4.0, 0.5, 2.0])),
+        "wider than the view"
+    );
+}
+
 /// A turning metal cylinder lit by a sun, its metallic-roughness map rough but for smooth
 /// lines a texel wide and its normal map bumped by rivets two texels wide, at about a
 /// texel a pixel. `smooth` is the lines' roughness.

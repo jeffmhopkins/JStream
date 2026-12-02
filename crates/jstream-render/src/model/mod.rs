@@ -349,6 +349,8 @@ fn slot_of(on: &[Option<String>], material: &str, names: &[String]) -> Option<us
 struct GpuPrimitive {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    /// 16-bit for a primitive of up to 65,536 vertices, else 32-bit (#1986).
+    index_format: wgpu::IndexFormat,
     index_count: u32,
     material: usize,
     /// The middle of its vertices' bounds, which a blended primitive sorts by.
@@ -803,6 +805,48 @@ fn behind_viewer(clip: &[[f32; 4]; 4], bounds: SolidBounds) -> bool {
         let w = (0..4).map(|c| f64::from(clip[c][3]) * at[c]).sum::<f64>();
         w <= 1e-6
     })
+}
+
+/// Whether primitive `p` of `model` lies wholly outside the view `clip` takes the
+/// model to (#1986): every corner of its box past one side of the clip volume, or
+/// behind the viewer. Each side is a half-space of clip space, so a box whose corners
+/// are all past one holds no point inside the volume. A rigged or morphed primitive is
+/// never left out, since its pose can take it past its box; nor is any when `clip`
+/// isn't finite.
+fn culled(model: &Uploaded, p: &GpuPrimitive, clip: &[[f32; 4]; 4]) -> bool {
+    model.pose.is_none() && p.pose.is_none() && box_outside(p.bounds, clip)
+}
+
+/// Whether every corner of `bounds`, taken through `clip`, is past one side of the clip
+/// volume or behind the viewer ([`culled`]); false when a corner isn't finite.
+fn box_outside(bounds: SolidBounds, clip: &[[f32; 4]; 4]) -> bool {
+    // A little past each side, for a temporal pass's jitter of under a pixel.
+    const SLACK: f64 = 1.01;
+    let mut out = [true; 5];
+    for corner in 0..8 {
+        let pick = |bit: usize, axis: usize| {
+            f64::from(if corner & (1 << bit) == 0 {
+                bounds.min[axis]
+            } else {
+                bounds.max[axis]
+            })
+        };
+        let at = [pick(0, 0), pick(1, 1), pick(2, 2), 1.0];
+        let row = |r: usize| (0..4).map(|c| f64::from(clip[c][r]) * at[c]).sum::<f64>();
+        let (x, y, w) = (row(0), row(1), row(3));
+        if !(x.is_finite() && y.is_finite() && w.is_finite()) {
+            return false;
+        }
+        let reach = w.abs() * SLACK;
+        let past = [x > reach, x < -reach, y > reach, y < -reach, w <= 0.0];
+        for (side, past) in out.iter_mut().zip(past) {
+            *side &= past;
+        }
+        if !out.iter().any(|side| *side) {
+            return false;
+        }
+    }
+    out.iter().any(|side| *side)
 }
 
 /// `clip`, which takes a model to the clip space of the whole canvas of `window`, cut to
@@ -2145,7 +2189,22 @@ impl UploadKit {
                 contents: &bytes,
                 usage: wgpu::BufferUsages::VERTEX,
             });
-            let index_bytes: Vec<u8> = p.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+            // Half the memory and fetch where every index fits in 16 bits (#1986).
+            let index_format = if p.vertices.len() <= usize::from(u16::MAX) + 1 {
+                wgpu::IndexFormat::Uint16
+            } else {
+                wgpu::IndexFormat::Uint32
+            };
+            let index_bytes: Vec<u8> = match index_format {
+                wgpu::IndexFormat::Uint16 => p
+                    .indices
+                    .iter()
+                    .flat_map(|&i| u16::try_from(i).unwrap_or(u16::MAX).to_le_bytes())
+                    .collect(),
+                wgpu::IndexFormat::Uint32 => {
+                    p.indices.iter().flat_map(|i| i.to_le_bytes()).collect()
+                }
+            };
             let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-model-indices"),
                 contents: &index_bytes,
@@ -2154,6 +2213,7 @@ impl UploadKit {
             primitives.push(GpuPrimitive {
                 vertices,
                 indices,
+                index_format,
                 index_count: u32::try_from(p.indices.len()).map_err(|_| RenderError::Invalid {
                     what: "model",
                     detail: "a primitive has more indices than a draw can take".into(),
@@ -2674,6 +2734,7 @@ impl ModelRuntime {
                 primitives: vec![GpuPrimitive {
                     vertices,
                     indices,
+                    index_format: wgpu::IndexFormat::Uint32,
                     index_count: 6,
                     material: 0,
                     center: [0.0; 3],
@@ -2963,11 +3024,11 @@ impl ModelRuntime {
         let Setup {
             camera,
             solid,
+            clip,
             mirrored,
             maps,
             chains,
             frame,
-            ..
         } = self.setup(
             owner,
             draw,
@@ -3001,6 +3062,7 @@ impl ModelRuntime {
             live_binds,
             written,
             additive: shared.blend == BlendMode::Additive,
+            clip,
             mirrored,
             transparent,
         })
@@ -3236,6 +3298,9 @@ impl ModelRuntime {
                 let Some(material) = uploaded.materials.get(p.material) else {
                     return;
                 };
+                if culled(uploaded, p, &model.clip) {
+                    return;
+                }
                 let cull = Cull::of(material.double_sided, model.mirrored);
                 if *current != Some((additive, cull)) {
                     render.set_pipeline(role[cull.index()]);
@@ -3249,7 +3314,7 @@ impl ModelRuntime {
                 render.set_bind_group(1, bind, &[]);
                 render.set_bind_group(2, uploaded.pose_for(p, &self.rest_pose), &[]);
                 render.set_vertex_buffer(0, p.vertices.slice(..));
-                render.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                render.set_index_buffer(p.indices.slice(..), p.index_format);
                 render.draw_indexed(0..p.index_count, 0, 0..1);
             };
             let is_opaque = |p: &&GpuPrimitive| {
@@ -3598,6 +3663,9 @@ impl ModelRuntime {
                 let Some(material) = model.materials.get(p.material) else {
                     return;
                 };
+                if culled(model, p, &clip) {
+                    return;
+                }
                 let cull = Cull::of(material.double_sided, mirrored);
                 if *current != Some(cull) {
                     pass.set_pipeline(role[cull.index()]);
@@ -3610,7 +3678,7 @@ impl ModelRuntime {
                 pass.set_bind_group(1, bind, &[]);
                 pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
-                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(p.indices.slice(..), p.index_format);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             };
             // Depth first, then shading only where it is the nearest: a pixel several
@@ -3964,7 +4032,7 @@ impl ModelRuntime {
             pass.set_bind_group(1, &material.bind, &[]);
             pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
             pass.set_vertex_buffer(0, p.vertices.slice(..));
-            pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(p.indices.slice(..), p.index_format);
             pass.draw_indexed(0..p.index_count, 0, 0..1);
         }
     }
@@ -4008,7 +4076,7 @@ impl ModelRuntime {
             });
         };
         let canvas = canvas_of(target);
-        // Each draw's model, which primitives, frame uniform and drawn box, until the
+        // Each draw's model, which primitives, frame uniform, drawn box and clip transform (which leaves out primitives off the view, #1986), until the
         // first that fails.
         let mut frames = Vec::with_capacity(draws.len());
         let mut failed = None;
@@ -4052,7 +4120,7 @@ impl ModelRuntime {
                 .is_none()
                 .then(|| drawn_box(&clip, model.bounds, (target.width(), target.height())))
                 .flatten();
-            frames.push((model, of, frame, drawn));
+            frames.push((model, of, frame, drawn, clip));
         }
         if !frames.is_empty() {
             let tested = self.depth_test_view(gpu, target.width(), target.height());
@@ -4060,7 +4128,7 @@ impl ModelRuntime {
             let submitting = lock.lock();
             // The first slot is a lone draw's, so these take the ones after it.
             for chunk in frames.chunks(FRAME_SLOTS as usize - 1) {
-                for (slot, (_, _, frame, _)) in chunk.iter().enumerate() {
+                for (slot, (_, _, frame, _, _)) in chunk.iter().enumerate() {
                     let offset = (slot as u64 + 1) * self.frame_stride;
                     gpu.queue
                         .write_buffer(&self.frame, offset, f32_bytes(frame));
@@ -4093,7 +4161,7 @@ impl ModelRuntime {
                         multiview_mask: None,
                     });
                     pass.set_pipeline(&self.depth_tested);
-                    for (slot, (model, of, _, _)) in chunk.iter().enumerate() {
+                    for (slot, (model, of, _, _, clip)) in chunk.iter().enumerate() {
                         let offset =
                             u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
                         pass.set_bind_group(0, &self.frame_bind, &[offset]);
@@ -4101,13 +4169,15 @@ impl ModelRuntime {
                             let Some(material) = model.materials.get(p.material) else {
                                 continue;
                             };
-                            if *of == DepthOf::Blended && !material.blended {
+                            if (*of == DepthOf::Blended && !material.blended)
+                                || culled(model, p, clip)
+                            {
                                 continue;
                             }
                             pass.set_bind_group(1, &material.bind, &[]);
                             pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                             pass.set_vertex_buffer(0, p.vertices.slice(..));
-                            pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                            pass.set_index_buffer(p.indices.slice(..), p.index_format);
                             pass.draw_indexed(0..p.index_count, 0, 0..1);
                         }
                     }
@@ -4117,7 +4187,7 @@ impl ModelRuntime {
             // The target holds what it held and each unposed model's box more.
             let content = frames
                 .iter()
-                .fold(target.content(), |held, (_, _, _, drawn)| {
+                .fold(target.content(), |held, (_, _, _, drawn, _)| {
                     held.zip(*drawn).map(|(held, drawn)| union(held, drawn))
                 });
             target.mark_changed();
@@ -4187,11 +4257,11 @@ impl ModelRuntime {
                 (&[], None, floor_cut(draw.floor, Some(&camera)), None),
                 (1.0, false),
             );
-            frames.push((model, frame));
+            frames.push((model, frame, clip));
         }
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        for (slot, (_, frame)) in frames.iter().enumerate() {
+        for (slot, (_, frame, _)) in frames.iter().enumerate() {
             let offset = (slot as u64 + 1) * self.frame_stride;
             gpu.queue
                 .write_buffer(&self.frame, offset, f32_bytes(frame));
@@ -4215,20 +4285,20 @@ impl ModelRuntime {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.depth_only);
-            for (slot, (model, _)) in frames.iter().enumerate() {
+            for (slot, (model, _, clip)) in frames.iter().enumerate() {
                 let offset = u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
                 pass.set_bind_group(0, &self.frame_bind, &[offset]);
                 for p in &model.primitives {
                     let Some(material) = model.materials.get(p.material) else {
                         continue;
                     };
-                    if material.blended {
+                    if material.blended || culled(model, p, clip) {
                         continue;
                     }
                     pass.set_bind_group(1, &material.bind, &[]);
                     pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                     pass.set_vertex_buffer(0, p.vertices.slice(..));
-                    pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_index_buffer(p.indices.slice(..), p.index_format);
                     pass.draw_indexed(0..p.index_count, 0, 0..1);
                 }
             }
@@ -4387,7 +4457,7 @@ impl ModelRuntime {
                 pass.set_bind_group(1, bind, &[]);
                 pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
-                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(p.indices.slice(..), p.index_format);
                 pass.draw_indexed(0..p.index_count, 0, 0..1);
             }
         }
@@ -5132,6 +5202,8 @@ pub(crate) struct SharedPrepared<'a> {
     written: u64,
     /// Its transparent primitives draw with the additive pipeline.
     additive: bool,
+    /// Its clip transform, which leaves out the primitives it can't show (#1986).
+    clip: [[f32; 4]; 4],
     /// Drawn mirrored: its one-sided materials cull front faces ([`Cull::of`]).
     mirrored: bool,
     /// Its transparent primitives, far to near by their centres, with their depths:
