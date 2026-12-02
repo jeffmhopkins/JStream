@@ -1252,7 +1252,9 @@ passes (prepass, shading, transparent) whatever its models
 (`a_shared_pass_draws_each_phase_in_one_render_pass`), or four when it draws its scene's
 sky itself (`draw_shared_models_under_sky`): a `SharedStep::Sky` render pass between
 shading and transparent
-(`a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first`), recorded into one command buffer and
+(`a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first`; its pipeline
+names the surface layers' own formats, ADR-0311, and a packed sky reads as opaque,
+`a_shared_pass_onto_a_packed_sky_writes_its_surface_buffer`), recorded into one command buffer and
 submitted together (`ModelRuntime::begin_batch` and `end_batch`, around
 `paint_shared_models`'s call), not one submit a step: a submit is a fixed cost on the
 drawing thread, in the driver and on the GPU, and a pass of 25 models took about 50, a

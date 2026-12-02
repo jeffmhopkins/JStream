@@ -6601,6 +6601,78 @@ fn a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first() {
     }
 }
 
+/// #1989 with ADR-0311: a shared pass drawn onto a packed sky with a surface buffer
+/// draws at one sample and at four (its sky fill names the surface layers' own
+/// formats), and the surface holds the models where they are and nothing where only
+/// the sky shows.
+#[test]
+fn a_shared_pass_onto_a_packed_sky_writes_its_surface_buffer() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let sky = compositor.packed_layer(WIDTH, HEIGHT).expect("a layer");
+    let draw = crate::SkyDraw {
+        environment: crate::Environment {
+            sky: Color::rgb(0.2, 0.4, 0.9),
+            horizon: Color::rgb(0.8, 0.8, 0.9),
+            ground: Color::rgb(0.3, 0.3, 0.3),
+            intensity: 1.0,
+            turn_deg: 0.0,
+            tilt_deg: 0.0,
+            roll_deg: 0.0,
+            image: None,
+        },
+        camera,
+        stars: 0.0,
+        star_brightness: 1.0,
+        opacity: 1.0,
+        deep: crate::DeepSky::NONE,
+        warp: 0.0,
+        travel: 0.0,
+        dropping: 0.0,
+        pictures: [None; crate::MAX_SKY_PICTURES],
+    };
+    compositor.draw_sky(&draw, &sky).expect("the sky draws");
+    let lights = [ambient(1.0)];
+    let shared = turned_pair(&cube, camera).map(|mut model| {
+        model.draw.lighting = Lighting::Scene;
+        model.draw.lights = Some(&lights[..]);
+        model.reflects = true;
+        model
+    });
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let targets = std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        });
+        let surface = [&targets[0], &targets[1], &targets[2]];
+        compositor.clear_surface(surface).expect("it clears");
+        let within = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_shared_models_under_sky(&within, &shared, Some(surface), &[&sky])
+            .expect("the models draw onto their sky");
+        // The BRDF layer's alpha is the roughness: written where a model is, 0 where
+        // only the sky shows.
+        let brdf = read_layer(compositor, &targets[1]);
+        let written = |x, y| brdf.pixel(x, y).expect("inside")[3] > 0;
+        assert!(
+            written(40, 50) && written(120, 50),
+            "the models write their surface at {samples} samples"
+        );
+        assert!(
+            !written(2, 2),
+            "the sky leaves the surface empty at {samples} samples"
+        );
+    }
+}
+
 /// A turning metal cylinder lit by a sun, its metallic-roughness map rough but for smooth
 /// lines a texel wide and its normal map bumped by rivets two texels wide, at about a
 /// texel a pixel. `smooth` is the lines' roughness.
