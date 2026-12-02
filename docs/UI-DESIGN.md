@@ -2,16 +2,15 @@
 
 One look for the web UI's menus, dialogs and secondary panels, so that each new screen
 follows these rules instead of making its own. The main window's layout, the header bar,
-the canvas and the Scenes and Sources panels keep their own prototype styling, but for
-the shared menu style of their right-click menus ([spec-workspace](../design/ui-prototype/spec-workspace.md),
-[spec-panels](../design/ui-prototype/spec-panels.md)). This page governs everything
+the canvas and the Scenes and Sources panels keep their own styling, but for the shared
+menu style of their right-click menus. This page governs everything
 those panels open, and every other panel. Where OBS has an answer that fits, follow it.
 Where JStream works differently, or has a better answer, these rules win.
 
 <a id="colour"></a>
 ## Colour roles
 
-The palette is the prototype's: near-black surfaces and one blue accent. Each colour has
+The palette is near-black surfaces and one blue accent. Each colour has
 one job, and a screen uses only these tokens from `style.css`.
 
 | Role | Token | Use |

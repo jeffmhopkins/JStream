@@ -2,7 +2,7 @@
 # points to CONTRIBUTING.md. Outside code contributions are closed through the beta series;
 # issues are welcome.
 #
-# Security: runs on pull_request_target, so it uses the workflow file from the base branch
+# Security: runs on pull_request_target, so it uses the workflow file from the default branch
 # and a PR cannot change it to keep itself open. It never checks out or runs PR code, and
 # no text from the PR (title, body, branch name) reaches a shell: the comment is fixed and
 # the PR number comes in through the environment. Editing this file is a governance change

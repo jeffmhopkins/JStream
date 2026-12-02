@@ -56,7 +56,8 @@ The last three only warn while the docs are rewritten to fit them. The summary l
 them, and `cargo xtask docs check --all` lists them. The decision records under
 `docs/adr/` are left out of those three, and `docs/DECISIONS.md` may name records.
 
-The budgets are the `BUDGETS` table in `xtask/src/docs/check.rs`.
+The budgets are the `BUDGETS` table in `xtask/src/docs/check.rs`. The generated pages in
+`docs/reference/` have a cap there too, and no history check.
 
 `cargo xtask docs strip` removes `@doc` and `@section` blocks, for a merge that brings
 them back from a branch that still has them.
@@ -110,6 +111,7 @@ differs from what the generator would write.
 |---|---|---|
 | `adr-status` | each decision record | its `status` |
 | `adr-index` | `docs/adr/README.md` | every record's metadata |
+| `reference` | each page in `docs/reference/` | the protocol and MCP schema snapshots, the apps' `USAGE` help, the crates' `Cargo.toml` |
 
 <a id="governance"></a>
 ## Governance: protecting the checks
