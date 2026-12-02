@@ -48,7 +48,9 @@ The coordinator names one thread as the owner of each wave. The owner:
 
 1. Creates the wave branch from `main`, with the GitHub MCP tool `create_branch`.
 2. Keeps the wave current with `main`. A `wave/*` branch only takes PRs, so the owner
-   branches off the wave, merges `main` in, and opens a **sync PR** into the wave titled `chore(wave): merge main into
+   branches off the wave, merges `main` in, runs `cargo xtask docs strip` (it removes
+   the `@doc` and `@section` blocks that `main` may still write, which `docs check` refuses)
+   and `cargo xtask docs generate`, and opens a **sync PR** into the wave titled `chore(wave): merge main into
    wave/m1`. Turn on auto-merge with `mergeMethod: MERGE`, never squash: a squashed sync
    leaves `main` out of the wave's history, and the same conflicts come back at the next
    sync. Do this whenever another wave lands, before cutting.

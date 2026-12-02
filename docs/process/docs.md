@@ -122,10 +122,10 @@ saying what is loosened or tightened, and why ([R-GOV-001](../RULES.md#R-GOV-001
 - an edit to a rule's `applies_to`, `enforced_by` or `status`; deleting a rule; making a
   retired rule active again;
 - an edit to `deny.toml`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`,
-  `[workspace.lints]` or the root manifest's `[lints]`, `.github/**`, `REVIEW.md`,
-  `xtask/src/main.rs`, `xtask/src/governance.rs`, `xtask/src/lint_deps.rs` (which holds
-  the `unsafe` and native-code allowlists) or `xtask/src/docs/**` (which holds the doc
-  budgets);
+  `[workspace.lints]` or the root manifest's `[lints]`, `.github/**`, `REVIEW.md`, this
+  file, `xtask/src/main.rs`, `xtask/src/governance.rs`, `xtask/src/lint_deps.rs` (which
+  holds the `unsafe` and native-code allowlists) or `xtask/src/docs/**` (which holds the
+  doc budgets);
 - adding or editing a package manifest whose `[lints]` is not exactly
   `workspace = true`, including a new crate with no `[lints]` table;
 - a new `#[allow(…)]` or `#[expect(…)]` attribute, also inside `#[cfg_attr(…)]`. It must

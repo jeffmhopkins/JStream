@@ -207,5 +207,6 @@ verdict.
 
 `cargo xtask docs check` (the `docs` CI job) checks rule metadata, facts, generated blocks,
 links, size budgets and history markers ([the docs process](docs/process/docs.md#check)).
+The last three only warn for now, so a green `docs` job does not mean a PR added none.
 It cannot tell whether a doc is still true: that is Step 2 item 4. A rule's `applies_to`
 globs may legitimately match nothing yet, so check that new or edited ones aren't typos.

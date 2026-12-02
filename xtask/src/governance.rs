@@ -2,7 +2,8 @@
 //!
 //! Lists the governance changes between the merge base of `<rev>` and `HEAD` (that is,
 //! `git diff <rev>...HEAD`): edits to lint, dependency and CI configuration, to the
-//! checkers, to the reviewer's brief, to a rule's metadata, and new lint suppressions.
+//! checkers, to the reviewer's brief and the docs process page, to a rule's metadata, and
+//! new lint suppressions.
 //! Given a `pull_request` event payload (`--event`, or `GITHUB_EVENT_PATH` in Actions), it
 //! fails unless the PR carries the `governance-approved` label and a non-empty "Governance
 //! change" section (R-GOV-001), or is a Dependabot PR that only changes pinned `uses:`
@@ -31,6 +32,7 @@ const PROTECTED_FILES: &[&str] = &[
     "clippy.toml",
     "rustfmt.toml",
     "rust-toolchain.toml",
+    "docs/process/docs.md",
     "REVIEW.md",
     "xtask/src/main.rs",
     "xtask/src/governance.rs",
@@ -730,6 +732,16 @@ mod tests {
                 "c/Cargo.toml: adds a package manifest whose `[lints]` is not exactly `workspace = true`",
                 "d/Cargo.toml: adds a package manifest whose `[lints]` is not exactly `workspace = true`",
             ]
+        );
+    }
+
+    #[test]
+    fn docs_process_page_is_protected() {
+        let f = Fixture::new("main", &[("docs/process/docs.md", "# Docs\n")]);
+        let (changes, _) = f.change(&[("docs/process/docs.md", "# Docs\n\nMore.\n")]);
+        assert_eq!(
+            whats(&changes),
+            vec!["docs/process/docs.md: edits a protected file"]
         );
     }
 

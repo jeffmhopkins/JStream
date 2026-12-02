@@ -82,5 +82,6 @@ How the docs work is in [docs/process/docs.md](docs/process/docs.md). In short:
 
 `cargo fmt`, `cargo clippy`, `cargo test`, `cargo doc`, `cargo deny check`,
 `cargo xtask docs check` (`--all` lists every warning), `cargo xtask docs for <path>`,
-`cargo xtask docs generate` (rewrites `@generated` blocks), `cargo xtask lint-deps` and
+`cargo xtask docs generate` (rewrites `@generated` blocks), `cargo xtask docs strip`
+(removes `@doc` and `@section` blocks a merge brought back), `cargo xtask lint-deps` and
 `cargo xtask governance --base origin/main` (lists your governance changes).
