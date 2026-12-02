@@ -11,11 +11,17 @@
 //! calls fail with [`ControlError::Disconnected`] and every event and binary stream
 //! ends.
 //!
-//! The control token travels in the upgrade request's `Authorization` header, never in
-//! the URL, and the request carries an `Origin` the server accepts (ADR-0006). Plain
-//! `ws://` only: TLS is not supported yet.
+//! The control token travels in the upgrade request's `Authorization` header, never in the
+//! URL, and the request carries an `Origin` the server accepts. Plain `ws://` only: TLS is
+//! not supported yet.
 //!
-//! Docs: crates/jstream-control/README.md#design, docs/adr/0006-mcp-full-access.md
+//! A refused upgrade fails `connect` with a reason that names HTTP 401 for the token and
+//! 403 for `Origin` or `Host`. The client's own event buffers are unbounded, so a slow
+//! subscriber of frequent events (`stats.tick`, meters) grows them; the server bounds its
+//! side and sends `events.dropped` on overflow, which reaches every subscriber, who then
+//! re-reads with `state.get`. Neither `connect` nor a call has a timeout of its own: a
+//! caller that needs one wraps the future. Reconnecting is the caller's choice, because a
+//! new connection may get a new `client_id`.
 
 use crate::WS_PATH;
 use crate::control::{BinaryStream, BoxFuture, Control, EventStream};

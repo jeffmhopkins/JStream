@@ -1,20 +1,17 @@
-//! Keyframe scenes (ADR-0024 §2, ADR-0040 §1, ADR-0049): creating one, writing and
-//! clearing its overrides with their inverses, and dropping the overrides of an item that
-//! leaves its parent. The override set itself is `jstream-anim`'s [`Keyframe`].
+//! Keyframe scenes: creating one, writing and clearing its overrides with their inverses,
+//! and dropping the overrides of an item that leaves its parent. The override set itself is
+//! `jstream-anim`'s [`Keyframe`].
 //!
 //! A keyframe scene (a variant) has no items of its own. Its overrides name items in its
 //! parent's tree: the parent's own, or a child of a group placed in the parent, at any
-//! depth (ADR-0024 §2). An edit that takes an item out of that tree drops its overrides
-//! ([`drop_orphans`], ADR-0040 §1).
+//! depth. An edit that takes an item out of that tree drops its overrides
+//! ([`drop_orphans`]).
 //!
-//! Besides the placement fields, an override may hold the item's effects, a whole list
-//! that the keyframe draws in place of the item's own, written by `item.set_effects`
-//! (ADR-0088). Each entry is checked as `filter.add` checks an item effect, and its
-//! references are edges of the keyframe scene, so the write runs the cycle check. It may
-//! also hold the item's motion modifiers, a whole list written by `item.set_motion`
-//! (ADR-0099).
-//!
-//! Docs: docs/adr/0049-keyframe-scene-model-and-evaluation.md, docs/adr/0024-scene-structure.md, docs/adr/0088-keyframe-scenes-override-item-effects.md, docs/adr/0099-native-motion-modifiers-and-timelines.md, crates/jstream-graph/README.md#purpose
+//! Besides the placement fields, an override may hold the item's effects, a whole list that
+//! the keyframe draws in place of the item's own, written by `item.set_effects`. Each entry
+//! is checked as `filter.add` checks an item effect, and its references are edges of the
+//! keyframe scene, so the write runs the cycle check. It may also hold the item's motion
+//! modifiers, a whole list written by `item.set_motion`.
 
 use crate::apply::{
     Kinds, already_exists, check_id, check_name, complete_settings_in, invalid, not_found,
@@ -71,12 +68,11 @@ pub(crate) fn apply(
     }
 }
 
-/// Applies `item.set_effects` (ADR-0088): checks `effects` as `filter.add` checks an
-/// item effect, writes them whole into the keyframe scene's override, and runs the
-/// cycle check from the keyframe scene. `versions`, only when loading a collection
-/// file, gives each entry's saved kind version: an entry whose kind this graph doesn't
-/// describe is then kept verbatim, as a load keeps an item's own effect
-/// ([`crate::filter::add_unknown_kind`]).
+/// Applies `item.set_effects`: checks `effects` as `filter.add` checks an item effect,
+/// writes them whole into the keyframe scene's override, and runs the cycle check from the
+/// keyframe scene. `versions`, only when loading a collection file, gives each entry's
+/// saved kind version: an entry whose kind this graph doesn't describe is then kept
+/// verbatim, as a load keeps an item's own effect ([`crate::filter::add_unknown_kind`]).
 pub(crate) fn set_effects(
     state: &mut State,
     kinds: &Kinds,
@@ -135,9 +131,9 @@ pub(crate) fn set_effects(
     Ok(inverse)
 }
 
-/// Applies `item.set_timing` (ADR-0129): checks `timing` and writes it into the keyframe
-/// scene's override of the item, or clears that override when no field is set. Only a
-/// keyframe scene takes it: an item's own scene has no transitions into it to time.
+/// Applies `item.set_timing`: checks `timing` and writes it into the keyframe scene's
+/// override of the item, or clears that override when no field is set. Only a keyframe
+/// scene takes it: an item's own scene has no transitions into it to time.
 fn set_timing(
     state: &mut State,
     scene_id: &SceneId,
@@ -224,7 +220,7 @@ fn check_effects(
                     format!("kind `{}` is not a video filter kind", entry.kind),
                 ));
             }
-            // A load keeps a filter whose kind is missing, verbatim (ADR-0025).
+            // A load keeps a filter whose kind is missing, verbatim.
             None if versions.is_some() => {
                 check_references_exist(state, &entry.settings, at, &field("settings"))?;
                 let version = versions.and_then(|v| v.get(n).copied().flatten());
@@ -399,10 +395,10 @@ pub(crate) fn target(
     }
 }
 
-/// The keyframe scene, as its index, whose override of `item_id`'s effects a filter edit
-/// on the `keyframe` owner addresses (ADR-0088): `not_found` for a missing scene or
-/// item, and `invalid_argument` on `owner` for a scene that isn't a keyframe scene or
-/// whose tree doesn't hold the item.
+/// The keyframe scene, as its index, whose override of `item_id`'s effects a filter edit on
+/// the `keyframe` owner addresses: `not_found` for a missing scene or item, and
+/// `invalid_argument` on `owner` for a scene that isn't a keyframe scene or whose tree
+/// doesn't hold the item.
 pub(crate) fn effects_target(
     state: &State,
     scene_id: &SceneId,
@@ -452,7 +448,7 @@ fn check_parent_item(
 }
 
 /// Writes `value` into the override of `item_id` in the keyframe scene at `vi`, and
-/// returns the edit that undoes it (ADR-0049 §2).
+/// returns the edit that undoes it.
 pub(crate) fn write(
     state: &mut State,
     vi: usize,
@@ -468,10 +464,10 @@ pub(crate) fn write(
     Ok(vec![inverse_edit(&scene.id, item_id, inverse)])
 }
 
-/// Drops every override that names an item no longer in its keyframe scene's tree: an
-/// edit took the item, or the group holding it, out of the parent (ADR-0040 §1). An
-/// override stays while any path still reaches its item. Reports each in `dropped` and
-/// returns the edits that write them back, to follow the edit's own inverse.
+/// Drops every override that names an item no longer in its keyframe scene's tree: an edit
+/// took the item, or the group holding it, out of the parent. An override stays while any
+/// path still reaches its item. Reports each in `dropped` and returns the edits that write
+/// them back, to follow the edit's own inverse.
 pub(crate) fn drop_orphans(state: &mut State, dropped: &mut Vec<DroppedOverride>) -> Vec<Edit> {
     let orphaned: Vec<(usize, Vec<ItemId>)> = state
         .scenes

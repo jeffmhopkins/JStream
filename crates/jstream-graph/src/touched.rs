@@ -1,4 +1,4 @@
-//! What an applied batch touched, for undo conflict detection (ADR-0032).
+//! What an applied batch touched, for undo conflict detection.
 //!
 //! [`Graph::apply`](crate::Graph::apply) returns it with every batch. The engine's undo
 //! history logs it and checks a step's touched set against other clients' later ones.
@@ -19,7 +19,7 @@ enum Object {
     Output(OutputId),
     Encoder(EncoderProfileId),
     VideoMix(VideoMixId),
-    /// A filter, by its owner and its ID there (ADR-0026).
+    /// A filter, by its owner and its ID there.
     Filter(FilterOwner, FilterId),
     /// A transition preset.
     Transition(TransitionPresetId),
@@ -29,17 +29,17 @@ enum Object {
     Send(SourceId, BusId),
     /// A hotkey binding, by its chord.
     Hotkey(Chord),
-    /// A controller binding, by its trigger (ADR-0122).
+    /// A controller binding, by its trigger.
     Binding(Trigger),
-    /// A value binding, by its ID (ADR-0178).
+    /// A value binding, by its ID.
     ValueBinding(String),
-    /// A channel (ADR-0183), by ID.
+    /// A channel, by ID.
     Channel(String),
-    /// A show (ADR-0210), by ID: `show.set` writes all of it.
+    /// A show, by ID: `show.set` writes all of it.
     Show(jstream_protocol::ShowId),
     Folder(FolderId),
     Label(LabelId),
-    /// A timeline, whole: `timeline.set` writes all of it (ADR-0115).
+    /// A timeline, whole: `timeline.set` writes all of it.
     Timeline(TimelineId),
 }
 
@@ -49,25 +49,24 @@ enum Prop {
     Name,
     /// A scene's role.
     Role,
-    /// An item's placement: its legacy transform or its geometry (ADR-0022), which
-    /// replace each other.
+    /// An item's placement: its legacy transform or its geometry, which replace each other.
     Placement,
     Crop,
     Visible,
-    /// An item's alpha multiplier (ADR-0023).
+    /// An item's alpha multiplier.
     Opacity,
-    /// A keyframe scene's override of an item's effects, the whole list (ADR-0088).
+    /// A keyframe scene's override of an item's effects, the whole list.
     Effects,
     /// An item's motion modifiers, the whole list, its own or a keyframe scene's
-    /// override (ADR-0099).
+    /// override.
     Motion,
-    /// A keyframe scene's timing for an item in transitions into it (ADR-0129).
+    /// A keyframe scene's timing for an item in transitions into it.
     Timing,
     /// An item's blend mode.
     Blend,
     /// An item's stacking position.
     Index,
-    /// Which source an item places (`item.set_source`, ADR-0023).
+    /// Which source an item places (`item.set_source`).
     Source,
     /// One parameter of a source's settings.
     Setting(String),
@@ -101,19 +100,19 @@ enum Prop {
     Monitor,
     /// The folder a scene is filed in, or the parent of a folder.
     Folder,
-    /// A scene's or source's organisation metadata (ADR-0024 §4).
+    /// A scene's or source's organisation metadata.
     Meta,
-    /// A scene's options (ADR-0089).
+    /// A scene's options.
     Options,
-    /// A scene's camera (ADR-0094), its camera motion or its follow camera (ADR-0113).
+    /// A scene's camera, its camera motion or its follow camera.
     Camera,
-    /// A scene's PTZ shots (ADR-0146).
+    /// A scene's PTZ shots.
     PtzShots,
     /// A label's colour and icon.
     Look,
-    /// Whether an item's canvas box is locked (ADR-0096).
+    /// Whether an item's canvas box is locked.
     Locked,
-    /// Where an item's effects run (ADR-0106).
+    /// Where an item's effects run.
     EffectsSpace,
 }
 
@@ -131,9 +130,9 @@ pub struct Touched {
     scene_order: bool,
     /// Whether the canvas size was set.
     canvas: bool,
-    /// Whether the base frame rate was set (ADR-0119).
+    /// Whether the base frame rate was set.
     frame_rate: bool,
-    /// Whether the blending space was set (ADR-0126).
+    /// Whether the blending space was set.
     blending: bool,
     /// Whether the default transition preset was set.
     default_preset: bool,
@@ -157,9 +156,9 @@ impl Touched {
 
     fn add(&mut self, edit: &Edit) {
         // A filter edit on a keyframe's effects changes the one effects property of the
-        // item there, which `item.set_effects` and `item.clear_override` of `effects`
-        // write whole (ADR-0088 §4): it conflicts with them, and so with another
-        // client's filter edit on that keyframe's effects.
+        // item there, which `item.set_effects` and `item.clear_override` of `effects` write
+        // whole: it conflicts with them, and so with another client's filter edit on that
+        // keyframe's effects.
         if let Some(FilterOwner::Keyframe { item_id, .. }) = filter_owner(edit) {
             self.prop(Object::Item(item_id.clone()), Prop::Effects);
         }
@@ -557,7 +556,7 @@ impl Touched {
             Edit::HotkeyClear { chord, .. } => {
                 self.exists.insert(Object::Hotkey(chord.clone()));
             }
-            // A binding's labels are its metadata (ADR-0133), and use each label.
+            // A binding's labels are its metadata, and use each label.
             Edit::HotkeySetLabels { chord, labels } => {
                 self.prop(Object::Hotkey(chord.clone()), Prop::Meta);
                 for label in labels {
@@ -581,7 +580,7 @@ impl Touched {
                 self.exists.insert(Object::ValueBinding(binding_id.clone()));
             }
             // A channel is left in place when what it names goes, and left named when
-            // it goes, so it uses nothing (ADR-0183).
+            // it goes, so it uses nothing.
             Edit::ChannelSet { channel } => {
                 self.exists
                     .insert(Object::Channel(channel.channel_id.clone()));
@@ -589,8 +588,8 @@ impl Touched {
             Edit::ChannelDelete { channel_id } => {
                 self.exists.insert(Object::Channel(channel_id.clone()));
             }
-            // A show is left in place when what it names goes, so it uses nothing
-            // (ADR-0210), and it is written whole, so any two writes of it conflict.
+            // A show is left in place when what it names goes, so it uses nothing, and it
+            // is written whole, so any two writes of it conflict.
             Edit::ShowSet { show } => {
                 self.exists.insert(Object::Show(show.show_id.clone()));
             }

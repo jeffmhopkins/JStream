@@ -1,7 +1,7 @@
-//! A scene's own folders (ADR-0222): folders under a scene that hold its keyframe scenes
-//! and timelines, the owners `folder.create`, `folder.set_parent`, `scene.set_folder`
-//! and `timeline.set` check, what blocks a folder's delete and its plan, a deleted
-//! scene's folders and their undo, and the collection file.
+//! A scene's own folders: folders under a scene that hold its keyframe scenes and
+//! timelines, the owners `folder.create`, `folder.set_parent`, `scene.set_folder` and
+//! `timeline.set` check, what blocks a folder's delete and its plan, a deleted scene's
+//! folders and their undo, and the collection file.
 
 use super::{apply_err, apply_ok, blocker, blockers, fixture, invalid_reason, plan};
 use crate::Graph;
