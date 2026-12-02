@@ -577,10 +577,10 @@ function Test-Projects($d) {
     $dir = Join-Path $OutDir 'projects'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $a = Join-Path $dir 'first.json'; $b = Join-Path $dir 'second.json'; $c = Join-Path $dir 'third.json'
-    if (-not (Invoke-Cli $d @('collection', 'new', $a))) { Fail 'collection.new' (Get-CliError); return }
+    if (-not (Invoke-Cli $d @('collection', 'new', $a, '--discard-unsaved'))) { Fail 'collection.new' (Get-CliError); return }
     Invoke-Batch $d @(@{ type = 'scene.create'; scene_id = 'saved'; name = 'Saved scene' }) | Out-Null
     if (-not (Invoke-Cli $d @('collection', 'save-as', $b))) { Fail 'collection.save_as' (Get-CliError); return }
-    if (-not (Invoke-Cli $d @('collection', 'new', $c))) { Fail 'collection.new' (Get-CliError); return }
+    if (-not (Invoke-Cli $d @('collection', 'new', $c, '--discard-unsaved'))) { Fail 'collection.new' (Get-CliError); return }
     $before = Invoke-Cli $d @('scene', 'list')
     if (-not (Invoke-Cli $d @('collection', 'open', $b))) { Fail 'collection.open' (Get-CliError); return }
     $after = Invoke-Cli $d @('scene', 'list')
