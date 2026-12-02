@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-visca"
-title = "jstream-visca"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-visca
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-visca/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-visca"]
--->
 
 Layer-0 VISCA format for PTZ control
 ([ADR-0122](../../docs/adr/0122-controller-input-midi-and-one-binding-system.md)), in both

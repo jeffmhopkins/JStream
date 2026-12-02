@@ -1,11 +1,3 @@
-<!-- @doc
-id = "PERF-SUITE"
-title = "The perf suite (cargo xtask perf)"
-kind = "guide"
-status = "active"
-review_every = "90d"
--->
-
 # The perf suite
 
 `cargo xtask perf` loads the engine with stress scenes and reads where the time and the
@@ -22,9 +14,6 @@ small scenes one at a time, to say which kind of work costs what.
 
 <a id="runner"></a>
 ## The runner
-<!-- @section
-covers = ["xtask/src/perf/**"]
--->
 
 ```sh
 cargo xtask perf --openh264 ~/libopenh264-2.6.0-linux64.8.so          # every scene
@@ -78,9 +67,6 @@ it against that gates file. A failing bench fails the run as `--check` does. The
 
 <a id="scenes"></a>
 ## Scenes
-<!-- @section
-covers = ["xtask/perf/*.json"]
--->
 
 Each `*.json` file here holds one scene or an array of them, run in file-name order.
 They use built-in kinds only, so any machine can build them, and each is
@@ -106,9 +92,6 @@ scene's own chain) and churn (a busy scene made, shown and deleted 12 times).
 
 <a id="thresholds"></a>
 ## Thresholds
-<!-- @section
-covers = ["xtask/perf/thresholds.toml"]
--->
 
 `--check` judges the run against `thresholds.toml` (`--thresholds` for another file)
 and exits non-zero when a row breaks a limit or a scene didn't run, naming each:
@@ -145,9 +128,6 @@ few, while an encoder that can't keep up is late on most of its frames), and qua
 
 <a id="models"></a>
 ## The 3D benchmark
-<!-- @section
-covers = ["xtask/src/perf/models.rs", "xtask/perf/models/**", ".github/workflows/perf3d.yml"]
--->
 
 ```sh
 cargo xtask perf3d --openh264 ~/libopenh264-2.6.0-linux64.8.so        # measure

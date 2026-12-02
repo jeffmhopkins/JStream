@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-encode"
-title = "jstream-encode"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-encode
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-encode/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-encode", "docs/ARCHITECTURE.md#threading", "docs/ARCHITECTURE.md#data-model"]
--->
 
 Layer-3 encoder sessions ([ARCH › Crate map](../../docs/ARCHITECTURE.md#crate-map)). A
 session owns one platform encoder, `jstream-platform`'s `VideoEncoder` or
@@ -92,10 +80,6 @@ tests create and drop Dx12 devices at once (#1531).
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["crates/jstream-encode/src/**"]
-depends_on = ["docs/RULES.md#R-RT-002", "docs/RULES.md#R-RT-004", "docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0014-media-clock.md"]
--->
 
 ### Threads and pacing
 
@@ -277,8 +261,6 @@ it writes a target again only when it holds the frame's only clone.
 
 <a id="open-questions"></a>
 ## Open questions
-<!-- @section
--->
 
 1. **Keyframe on demand** (answered for joins): a joining subscriber asks for a
    keyframe ([Design › Late subscribers](#design)). Still open: whether a subscriber that

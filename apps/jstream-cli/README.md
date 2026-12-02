@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-cli"
-title = "jstream-cli"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-cli
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["apps/jstream-cli/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/apps/*"]
--->
 
 The command-line client: it drives an engine from a shell or a script. It is a client
 like the web UI and MCP, so it talks to the engine only through `jstream_control::Control`
@@ -47,9 +35,6 @@ CLI runs against `--mock`, which needs a build with the `mock` cargo feature
 
 <a id="usage"></a>
 ## Usage
-<!-- @section
-covers = ["apps/jstream-cli/src/args.rs", "apps/jstream-cli/src/exit.rs", "apps/jstream-cli/src/run.rs", "apps/jstream-cli/src/mcp.rs", "apps/jstream-cli/src/bench.rs"]
--->
 
 ```sh
 jstream-cli [global options] <command> [arguments]
@@ -414,10 +399,6 @@ measured the same way on every machine (#1220).
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["apps/jstream-cli/src/**", "apps/jstream-cli/Cargo.toml"]
-depends_on = ["crates/jstream-control/README.md#design"]
--->
 
 - **Argument parsing is hand-rolled.** The grammar is small, and the part that matters
   most, a sequence of fixed-arity edits (only `scene.create` takes one optional trailing

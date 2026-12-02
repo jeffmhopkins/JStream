@@ -1,11 +1,3 @@
-<!-- @doc
-id = "RUNBOOK-WAVES"
-title = "Wave branches runbook"
-kind = "guide"
-status = "active"
-review_every = "90d"
--->
-
 # Wave branches runbook
 
 How builders and wave owners use wave branches day to day. Why waves exist and what CI runs
@@ -14,9 +6,6 @@ order.
 
 <a id="which-wave"></a>
 ## Which branch a PR targets
-<!-- @section
-depends_on = ["docs/adr/0055-wave-branches.md#decision"]
--->
 
 There is one open wave per milestone group: `wave/m1` (M1a to M1d), `wave/m2` and
 `wave/m3`. After a wave lands in `main`, the next one for that group is numbered:
@@ -43,22 +32,10 @@ old base. Never close and reopen a PR to move it.
 
 <a id="current"></a>
 ## Keeping a PR current
-<!-- @section
-depends_on = ["docs/DOCS.md#verification"]
--->
 
-A PR into a wave merges its wave, not `main`:
-`cargo xtask docs merge-main --from wave/m1`. It resolves stamp conflicts and `@generated`
-block conflicts the same way and lists the sections to re-read and verify. Merge, never rebase.
-Verify each one with `docs verify --merge`, which keeps the note this PR already wrote on
-an entry and adds what the merge changed. A plain `--note` replaces that note, so the
-ledger no longer covers the PR's own change ([DOCS › notes](../DOCS.md#notes)). Every
-verify keeps the wave's own note on an entry the wave re-verified, after the new text, so
-write only this PR's text. When the section's inputs need different notes, give each its
-own with `--per-input --merge-file <notes.toml> --from wave/<name>`
-([DOCS › verification](../DOCS.md#verification)). To correct
-a note on a section that is already fresh, use `--renote` with `--from wave/<name>`; a
-stacked PR names the branch it is stacked on, `--from <base branch>`.
+A PR into a wave merges its wave, not `main`: `git merge origin/wave/m1`. Merge, never
+rebase. If the merge conflicts inside a `@generated` block, take either side and run
+`cargo xtask docs generate`.
 
 Everything else in [CLAUDE.md](../../CLAUDE.md#pr-loop) holds: auto-merge (squash) on once the
 PR leaves draft, every blocking finding answered, and `docs/progress.toml` updated with the
@@ -66,16 +43,14 @@ PR number. The PR number is the PR into the wave. It reaches `main` with the wav
 
 <a id="owner"></a>
 ## The wave owner
-<!-- @section
-depends_on = ["docs/adr/0055-wave-branches.md#decision"]
--->
 
 The coordinator names one thread as the owner of each wave. The owner:
 
 1. Creates the wave branch from `main`, with the GitHub MCP tool `create_branch`.
 2. Keeps the wave current with `main`. A `wave/*` branch only takes PRs, so the owner
-   branches off the wave, runs `cargo xtask docs merge-main`, verifies the stale
-   sections as [Keeping a PR current](#current) says, and opens a **sync PR** into the wave titled `chore(wave): merge main into
+   branches off the wave, merges `main` in, runs `cargo xtask docs strip` (it removes
+   the `@doc` and `@section` blocks that `main` may still write, which `docs check` refuses)
+   and `cargo xtask docs generate`, and opens a **sync PR** into the wave titled `chore(wave): merge main into
    wave/m1`. Turn on auto-merge with `mergeMethod: MERGE`, never squash: a squashed sync
    leaves `main` out of the wave's history, and the same conflicts come back at the next
    sync. Do this whenever another wave lands, before cutting.
@@ -85,9 +60,6 @@ The coordinator names one thread as the owner of each wave. The owner:
 
 <a id="landing"></a>
 ## Landing a wave
-<!-- @section
-depends_on = ["docs/adr/0055-wave-branches.md#decision", "REVIEW.md#gather"]
--->
 
 Waves land in milestone order: `wave/m1` before `wave/m2` before `wave/m3`. A later wave
 can be cut early only if it doesn't conflict with `main` once the earlier one lands.
@@ -116,9 +88,6 @@ maintainer, and at least one PR has merged into it. Then:
 
 <a id="protocol"></a>
 ## Protocol versions
-<!-- @section
-depends_on = ["docs/adr/0055-wave-branches.md#consequences"]
--->
 
 Every PR that bumps `PROTOCOL_VERSION` goes into the earliest open wave, so bumps reach
 `main` in the order they land. Nobody hands out numbers: git serializes them.
@@ -133,24 +102,19 @@ Every PR that bumps `PROTOCOL_VERSION` goes into the earliest open wave, so bump
 2. **The first to land keeps the number.** Two bumps that took the same number each
    rewrote that one line with a different reason, so once one lands the other conflicts
    and GitHub won't merge it. Its thread merges the wave in
-   (`cargo xtask docs merge-main --from wave/<name>`), keeps the landed bump's reason as
+   (`git merge origin/wave/<name>`), keeps the landed bump's reason as
    the next clause of the paragraph, and takes the next number everywhere its own change
    named the old one, all in one push. That push starts a review round
    ([Without churn](#churn)).
 3. **A conflicting bump comes first.** Its thread merges the wave in before anything else
    it is doing. The owner watches the wave's open bumps and tells a thread as soon as its
-   bump conflicts. `docs merge-main` resolves stamp conflicts and conflicts inside
-   `@generated` blocks such as the progress table in PROGRESS.md, so the rest of these merges
-   is usually automatic.
+   bump conflicts.
 
 If the wave is cut first, an open bump moves to the next wave and takes the number after
 the cut wave's.
 
 <a id="churn"></a>
 ## Merging main without churn
-<!-- @section
-depends_on = ["docs/runbooks/waves.md#protocol"]
--->
 
 Every push to a PR runs CI again, and every push but a merge of the base branch into a
 passed head starts a new review round, so a merge of `main` costs at least a full CI run.
@@ -163,14 +127,10 @@ nothing. The same holds for a PR into a wave.
   landed. Not after every change to `main`, and not to make a PR look fresh while
   it waits for review.
 - **One push per round.** Answer every finding, merge `main` if it is needed, take the
-  next protocol number if another bump took this one, and verify every stale section, then push once.
+  next protocol number if another bump took this one, then push once.
   Don't push again while a review round or CI is running on the head unless that round has
   failed.
-- **Batch the ledger.** Run `docs verify` for every stale section before the push, never
-  one push per section. A conflict that is only in `docs/verified.toml` or a `@generated`
-  block is one `docs merge-main` and one push.
-- **A merge keeps a passed review.** When a passed PR merges `main` (with
-  `docs merge-main` and its `docs verify --merge` restamps, in a commit of their own) and
+- **A merge keeps a passed review.** When a passed PR merges `main` and
   its own diff doesn't change, `review-gate` carries the pass to the new head and there is
   no review round ([ADR-0109](../adr/0109-review-pass-carries-across-base-merges.md)). A
   conflict resolution that changes the PR's own lines, any other commit in the push, or a

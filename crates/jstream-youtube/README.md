@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-youtube"
-title = "jstream-youtube"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-youtube
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-youtube/src/**", "crates/jstream-youtube/fixtures/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-youtube", "docs/adr/0058-youtube-sign-in-with-a-jstream-client.md", "docs/RULES.md#R-SEC-001", "docs/RULES.md#R-DEP-006", "crates/jstream-platform/README.md#purpose"]
--->
 
 Layer-2 client for Google sign-in and the
 [YouTube Live API](https://developers.google.com/youtube/v3/live/getting-started), the

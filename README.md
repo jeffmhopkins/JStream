@@ -1,12 +1,3 @@
-<!-- @doc
-id = "README"
-title = "JStream"
-kind = "normative"
-status = "active"
-review_every = "90d"
-retired_sections = { "today" = [], "humans" = ["install"], "progress" = ["status"] }
--->
-
 # JStream
 
 [![CI](https://github.com/jeffmhopkins/JStream/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
@@ -29,8 +20,6 @@ two guest frames, a lower third, a ticker and a clock, all built-in sources.</su
 
 <a id="what"></a>
 ## What JStream is
-<!-- @section
--->
 
 JStream composes scenes from your cameras, screens, media, browser pages and graphics on
 the GPU, mixes their audio, and sends the result to a stream, a recording or a virtual
@@ -59,8 +48,6 @@ around one idea: **everything is an API**.
 
 <a id="different"></a>
 ## How it differs from OBS
-<!-- @section
--->
 
 OBS is mature, battle-tested and has a huge plugin ecosystem; JStream is new and has
 none of that. What JStream does differently is in its design, and each point below is in
@@ -78,8 +65,6 @@ the code today:
 
 <a id="demos"></a>
 ## Demos
-<!-- @section
--->
 
 Examples of what JStream can do. The stills are from the app's own program output; the
 camera clip and the code behind it live in
@@ -95,9 +80,6 @@ The camera clip was rendered frame by frame by JStream's compositor, outside the
 
 <a id="platforms"></a>
 ## Platforms
-<!-- @section
-depends_on = ["docs/adr/0008-windows-support-policy.md", "docs/adr/0063-macos-platform-support.md", "docs/adr/0060-linux-platform-support.md"]
--->
 
 The first beta, `0.1.0-beta.1`, targets all three desktop platforms.
 
@@ -109,8 +91,6 @@ The first beta, `0.1.0-beta.1`, targets all three desktop platforms.
 
 <a id="install"></a>
 ## Install and first steps
-<!-- @section
--->
 
 1. **Get it.** On Windows, download the latest `jstream-v<version>-windows-x64.zip` from
    the [releases page](https://github.com/jeffmhopkins/JStream/releases), unzip it and run
@@ -129,8 +109,6 @@ To build from source by hand, see [Build from source](#build).
 
 <a id="agents"></a>
 ## For agents
-<!-- @section
--->
 
 There are two ways an agent meets JStream: **driving** a running JStream over MCP, or
 **building** JStream itself in this repo.
@@ -150,8 +128,6 @@ ADRs that govern each file are found and kept true, and the PR loop that lands a
 
 <a id="build"></a>
 ## Build from source
-<!-- @section
--->
 
 You need Rust through `rustup`; `rust-toolchain.toml` pins the version and
 adds the Windows and `wasm32` targets. The daemon runs live on Windows, macOS and 64-bit
@@ -181,8 +157,6 @@ JSTREAM_TOKEN_FILE=~/.config/jstream/token \
 
 <a id="status"></a>
 ## Status
-<!-- @section
--->
 
 JStream ships as numbered pre-releases on the
 [releases page](https://github.com/jeffmhopkins/JStream/releases), each with its notes and
@@ -191,14 +165,12 @@ new features and makes what the alphas ship dependable on Windows, macOS and Lin
 control protocol may still change between pre-releases, and a project saved by one may not
 open in the next.
 
-- [PROGRESS.md](PROGRESS.md): the release being built now, every roadmap item by
-  milestone, and what is left, generated from [`docs/progress.toml`](docs/progress.toml)
+- [`docs/progress.toml`](docs/progress.toml): every roadmap item by milestone and
+  release, and what each still needs
 - [ROADMAP.md](ROADMAP.md): the milestones, the releases, and what done means
 
 <a id="documentation"></a>
 ## Documentation
-<!-- @section
--->
 
 **Using JStream**
 
@@ -223,7 +195,7 @@ open in the next.
 - [CLAUDE.md](CLAUDE.md): the entry point for builder agents, and
   [REVIEW.md](REVIEW.md): the reviewer agent's brief; its verdict gates merges
 - [docs/RULES.md](docs/RULES.md): engineering rules, each with a permanent ID
-- [docs/DOCS.md](docs/DOCS.md): how docs stay accurate (hash-checked sections, history from git)
+- [docs/process/docs.md](docs/process/docs.md): how the docs work and what checks them
 - [docs/runbooks/release.md](docs/runbooks/release.md): versioning and publishing a release
 - [docs/runbooks/waves.md](docs/runbooks/waves.md): which wave branch a PR targets, and
   how a wave lands in `main`
@@ -235,8 +207,6 @@ open in the next.
 
 <a id="license"></a>
 ## License
-<!-- @section
--->
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT), at your option. Unless you explicitly state otherwise, any

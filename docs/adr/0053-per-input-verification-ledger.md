@@ -2,14 +2,15 @@
 id = "ADR-0053"
 title = "Per-input verification stamps in one ledger file"
 kind = "adr"
-status = "accepted"
+status = "superseded"
+superseded_by = "docs/adr/0321-short-current-state-docs-and-the-beta-process.md"
 tier = "agent"
 -->
 
 # ADR-0053: Per-input verification stamps in one ledger file
 
 <!-- @generated begin adr-status -->
-> **Status:** accepted
+> **Superseded** by [ADR-0321: Short current-state docs, a decisions page, and the beta process](0321-short-current-state-docs-and-the-beta-process.md). This decision no longer applies.
 <!-- @generated end adr-status -->
 
 Refines [ADR-0016](0016-docs-as-checked-graph-v2.md)'s point 2 (a section's verification is

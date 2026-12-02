@@ -1,11 +1,3 @@
-<!-- @doc
-id = "RUNBOOK-LINUX-TESTING"
-title = "Testing JStream on Linux"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # Testing JStream on Linux
 
 How a tester gets JStream on Linux before there is a package: one command builds it from
@@ -17,9 +9,6 @@ own copy of JStream, on request ([ADR-0140](../adr/0140-source-types-and-decodin
 
 <a id="tester"></a>
 ## For testers
-<!-- @section
-depends_on = ["docs/runbooks/linux-testing.md#script"]
--->
 
 You need 64-bit Linux, ideally Ubuntu 24.04 or later, or a maintained Fedora, with GNOME
 or KDE Plasma in a Wayland session (other desktops and distributions work, but aren't
@@ -64,10 +53,6 @@ and a desktop window (JStream runs in your browser instead).
 
 <a id="script"></a>
 ## The script
-<!-- @section
-covers = ["scripts/linux/**", "scripts/install-tools.txt", ".github/workflows/linux-install.yml"]
-depends_on = ["docs/adr/0060-linux-platform-support.md", "docs/adr/0095-browser-helper-on-linux.md", "docs/runbooks/mac-testing.md#script", "apps/jstream-daemon/README.md#purpose"]
--->
 
 `scripts/linux/install.sh` has the Mac installer's shape
 ([mac-testing › script](mac-testing.md#script)): the same order of steps, the same pins

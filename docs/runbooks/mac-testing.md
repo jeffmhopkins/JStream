@@ -1,11 +1,3 @@
-<!-- @doc
-id = "RUNBOOK-MAC-TESTING"
-title = "Testing JStream on a Mac"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # Testing JStream on a Mac
 
 How a tester gets JStream on a Mac before there is a packaged download: one command
@@ -20,9 +12,6 @@ JStream runs from Terminal, so macOS attributes its permission prompts to Termin
 
 <a id="tester"></a>
 ## For testers
-<!-- @section
-depends_on = ["docs/runbooks/mac-testing.md#script"]
--->
 
 You need macOS 14 (Sonoma) or later, on an Apple Silicon Mac (Intel Macs work, but
 aren't tested), and about 15 GB free. In Terminal, run:
@@ -77,10 +66,6 @@ Keychain prompt appears for the browser (ADR-0157).
 
 <a id="script"></a>
 ## The script
-<!-- @section
-covers = ["scripts/mac/**", "scripts/install-tools.txt", ".github/workflows/mac-install.yml"]
-depends_on = ["docs/adr/0063-macos-platform-support.md", "apps/jstream-daemon/README.md#purpose", "docs/security/threat-model.md#server"]
--->
 
 `scripts/mac/install.sh` does each step only when it is needed, so running it again
 updates what changed:

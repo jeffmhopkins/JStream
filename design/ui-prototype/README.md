@@ -1,11 +1,3 @@
-<!-- @doc
-id = "DESIGN-UI-PROTOTYPE"
-title = "UI prototype (workspace D)"
-kind = "reference"
-status = "active"
-review_every = "90d"
--->
-
 # UI prototype (workspace D)
 
 An interactive mock-up of the JStream editor UI, built to work out layout and interaction
@@ -19,8 +11,6 @@ survives outside that artifact.
 
 <a id="files"></a>
 ## Files
-<!-- @section
--->
 
 | File | What it is |
 |---|---|
@@ -40,8 +30,6 @@ the canvas, publish them back to the artifact (or a copy of it).
 
 <a id="standalone"></a>
 ## Standalone file
-<!-- @section
--->
 
 `jstream-prototype.html` is the whole prototype in one file, made to be shared: send it to
 someone, or have them download it from the repo, and they open it by double-click. It
@@ -63,8 +51,6 @@ file can't fetch web fonts offline.
 
 <a id="settles"></a>
 ## What the prototype proposes
-<!-- @section
--->
 
 ### Workspace
 - Dockable panels in eight zones: outer left/right full-height columns, top and bottom
@@ -139,8 +125,6 @@ horizontal or vertical (toggle in the Mixer's title bar; vertical by default in 
 
 <a id="simulated"></a>
 ## What is simulated
-<!-- @section
--->
 
 Rendering of filters, masks and 3D on the canvas (masks are only approximated), audio levels
 and loudness readings, YouTube data, capture devices and outputs. The prototype has no
@@ -148,8 +132,6 @@ engine behind it.
 
 <a id="follow-ups"></a>
 ## Follow-ups
-<!-- @section
--->
 
 These decisions belong in the docs, through PRs. The
 [decision register](decision-register.md) works through all of them (and more the

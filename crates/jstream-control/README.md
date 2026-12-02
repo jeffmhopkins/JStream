@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-control"
-title = "jstream-control"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-control
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-control/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-control"]
--->
 
 The `Control` trait: the one API through which every client talks to the engine
 ([ADR-0001](../../docs/adr/0001-library-first-engine.md)). The CLI, the MCP server, the
@@ -46,10 +34,6 @@ Contents (a first cut; [Design](#design) explains the choices):
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["crates/jstream-control/src/**", "crates/jstream-control/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#protocol", "docs/adr/0006-mcp-full-access.md", "docs/adr/0013-command-model.md"]
--->
 
 ### The trait
 

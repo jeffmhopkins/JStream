@@ -1,11 +1,3 @@
-<!-- @doc
-id = "RUNBOOK-WINDOWS-HW-PASS"
-title = "Windows hardware pass"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # Windows hardware pass
 
 Every open Windows hardware run, as one checklist for one session on the maintainer's
@@ -26,9 +18,6 @@ downloaded zip, with no build, and [the alpha.5 checklist](#alpha5) is what it a
 
 <a id="script"></a>
 ## The script
-<!-- @section
-covers = ["scripts/windows-pass.ps1", "scripts/windows-pass.bat"]
--->
 
 From a checkout on the Windows machine, in Windows PowerShell 5.1 or PowerShell 7:
 
@@ -102,9 +91,6 @@ scripts\windows-pass.bat -Unattended     # only the checks that need no one
 
 <a id="release-pass"></a>
 ## The release pass
-<!-- @section
-covers = ["scripts/release-pass.ps1", "scripts/release-pass.bat"]
--->
 
 `scripts\release-pass.ps1` checks a downloaded release instead of a build. It runs the
 release's own `jstream-daemon.exe` and `jstream-cli.exe`, so it needs no Rust, git or
@@ -158,8 +144,6 @@ scripts\release-pass.bat -ManualOnly -PtzController 192.168.1.20
 
 <a id="alpha5"></a>
 ## The alpha.5 checklist
-<!-- @section
--->
 
 What the alpha.5 run checks: the fifteen alpha.5 targets that wait on a Windows run
 (the progress table in PROGRESS.md, now under beta.1) and a real PTZ controller. Run it on the
@@ -300,8 +284,6 @@ Home goes back to the stored camera and the preset comes back. Packets counted a
 
 <a id="setup"></a>
 ## Setup
-<!-- @section
--->
 
 - **Machine:** Windows 11 with a DX12 GPU that has hardware H.264, HEVC and AV1
   encoders (the Radeon 780M used so far qualifies), a display, a microphone, speakers
@@ -321,8 +303,6 @@ Home goes back to the stored camera and the preset comes back. Packets counted a
 
 <a id="moot"></a>
 ## Already done: close without a run
-<!-- @section
--->
 
 These issues already passed on hardware and were left open only until their PR merged.
 Those PRs have since merged and landed in `main`, and the issues are closed, each with
@@ -339,8 +319,6 @@ set up an N-edition VM, so the issue stays open to keep the gap on record.
 
 <a id="main"></a>
 ## On main
-<!-- @section
--->
 
 Build `main` in release once: `cargo build --release -p jstream-daemon -p jstream-cli`.
 
@@ -454,8 +432,6 @@ Manager › Details › Handles) stays flat.
 
 <a id="m3-2"></a>
 ## From wave/m3-2, now on main
-<!-- @section
--->
 
 ### 5. NV12 encode targets into Media Foundation (closes #492)
 
@@ -476,8 +452,6 @@ Post the GPU, the driver version and the results on #492.
 
 <a id="prs"></a>
 ## On wave/m1-3 and open PR branches
-<!-- @section
--->
 
 Items 6, 7, 9, 10, 13 and 14 run from `wave/m1-3`, where their PRs have merged; it hasn't
 landed in `main`. The others run a PR that hasn't merged. Use the PR's branch, or its
@@ -654,8 +628,6 @@ Pass: every step does as described. Report on #1088.
 
 <a id="waiting"></a>
 ## Waiting on a fix
-<!-- @section
--->
 
 These reruns can't pass until an open bug is fixed. Run them in the next pass after the
 fix lands:

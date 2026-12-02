@@ -1,11 +1,3 @@
-<!-- @doc
-id = "ROADMAP"
-title = "Roadmap"
-kind = "plan"
-status = "active"
-review_every = "30d"
--->
-
 # Roadmap
 
 Windows first. Engine and MCP before the GUI ([ADR-0010](docs/adr/0010-headless-first-milestone.md)).
@@ -14,9 +6,6 @@ that runs from a clean checkout.
 
 <a id="m0"></a>
 ## M0: Foundation and risk spikes
-<!-- @section
-depends_on = ["docs/adr/0016-docs-as-checked-graph-v2.md", "docs/adr/0019-review-gate-v2.md"]
--->
 
 Two tracks run in parallel.
 
@@ -25,11 +14,8 @@ Two tracks run in parallel.
   from [R-GIT-003](docs/RULES.md#R-GIT-003): `fmt`, `clippy`, `test`, `doc`, `deny`,
   `lint-deps`, `docs`, `governance`, `pr-title`, `gate-test`. `macos` runs but isn't required.
   (`review-gate` exists already; see [REVIEW.md](REVIEW.md).)
-- `xtask docs` **MVP**: `@doc`/`@section`/`@rule` block and anchor parsing, link resolution (internal plus the
-  external registry), hash-bound verification, unmatched-glob errors, the uncovered-crate
-  report, generated-block drift, `docs for`, `docs verify`. Hashing ignores `uses:` pin
-  changes in covered workflow files, so Dependabot bumps don't stale REVIEW#output. It
-  replaces every `bootstrap` hash with a real one.
+- `xtask docs`: `@rule` block and anchor parsing, link resolution, generated-block drift,
+  facts and `docs for` ([the docs process](docs/process/docs.md)).
 - `xtask lint-deps` (layers, `unsafe` declarations, `links=` allowlist, workspace deps),
   `xtask governance` (must encode ADR-0056's pre-approval for Dependabot pin-only PRs).
 - `jstream-types`, `jstream-media`, first cut of `jstream-protocol` (edit/action
@@ -55,9 +41,6 @@ but needed one before the browser source is built).
 
 <a id="m1"></a>
 ## M1: Headless engine, driven by agents (Windows)
-<!-- @section
-depends_on = ["docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0066-portable-windows-distribution-v2.md"]
--->
 
 - **M1a Thin slice to YouTube:** WGC display capture → compositor (one scene) → MF H.264 +
   MF AAC (WASAPI mic + desktop loopback) → FLV → RTMPS to YouTube with a stream key. Minimal
@@ -102,9 +85,6 @@ virtual camera, then goes live on YouTube, all without a GUI.
 
 <a id="m2"></a>
 ## M2: UI
-<!-- @section
-depends_on = ["docs/adr/0045-leptos-web-ui.md"]
--->
 
 - Leptos confirmed ([ADR-0045](docs/adr/0045-leptos-web-ui.md)).
 - `jstream-ui`: scenes, sources, properties, mixer, outputs.
@@ -134,8 +114,6 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md"]
 
 <a id="m3"></a>
 ## M3: Depth and reach
-<!-- @section
--->
 
 - Full 3D transforms; WGSL effect packs with hot reload.
 - YouTube with no required OAuth client: a stream key with Studio's auto-start, and chat
@@ -171,9 +149,6 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md"]
 
 <a id="macos-unsigned"></a>
 ## macOS without signing: the plan
-<!-- @section
-depends_on = ["docs/adr/0063-macos-platform-support.md", "docs/adr/0144-the-desktop-app-on-macos.md"]
--->
 
 The maintainer's decision: **JStream on macOS stays unsigned for good.** There will be no
 Apple Developer Program membership, so no Developer ID signing and no notarisation. This
@@ -272,15 +247,12 @@ yet; the virtual camera is its own ADR.
 
 <a id="beta"></a>
 ## Beta: what the first beta needs
-<!-- @section
-depends_on = ["docs/runbooks/release.md#version", "docs/runbooks/windows-hardware-pass.md#setup"]
--->
 
 The alphas add features. The first beta, `0.1.0-beta.1`
 ([RUNBOOK-RELEASE › The version](docs/runbooks/release.md#version)), adds none: it is what
 the alphas ship, made dependable, and the first release with a desktop app for Windows,
 macOS and Linux. Its targets are the `beta.1` release in
-[`docs/progress.toml`](docs/progress.toml), which [PROGRESS.md](PROGRESS.md) shows. The
+[`docs/progress.toml`](docs/progress.toml). The
 maintainer set its scope:
 
 - **Windows, macOS and Linux.** Each release attaches the portable Windows zip (x64), an
@@ -307,8 +279,8 @@ maintainer orders it when the beta is gathered.
 - **The bench passes.** `jstream bench` passes on the Windows pass machine
   ([Setup](docs/runbooks/windows-hardware-pass.md#setup)), with the thread model and the
   seamless preview alpha.5 aims for.
-- **Every Windows run passes.** Each merged item marked *Windows run* in PROGRESS.md's
-  [What's left](PROGRESS.md#status) table passes it, in one acceptance pass on the candidate build rather
+- **Every Windows run passes.** Each merged item whose `needs` in
+  [`docs/progress.toml`](docs/progress.toml) names a Windows run passes it, in one acceptance pass on the candidate build rather
   than one run at a time.
 - **No known Windows bug breaks a core flow.** Going live, recording, the virtual camera,
   browser pages, media files and snapshots work, and stopping is graceful.
@@ -348,16 +320,12 @@ after it.
 
 <a id="endgame"></a>
 ## Endgame: what done means
-<!-- @section
-depends_on = ["docs/adr/0055-wave-branches.md#decision"]
--->
 
 The Rust implementation is **done** when every item of M0 to M3 in
 [`docs/progress.toml`](docs/progress.toml) is `done`: merged on `main`, with its Windows
 run passed where it needs one. Then each milestone's demo above runs from a clean checkout.
-An item leaves M3 only when the maintainer moves it to [Later](#later). The
-[What's left](PROGRESS.md#status) table in PROGRESS.md lists every unfinished item with the steps it still
-needs, from that file.
+An item leaves M3 only when the maintainer moves it to [Later](#later). Each unfinished
+item's `needs` in that file names the steps it still needs.
 
 The remaining work lands in this order. A step doesn't wait for the one before it to
 finish: builds, runs and decisions go on side by side, and the order is what lands first.
@@ -384,8 +352,6 @@ finish: builds, runs and decisions go on side by side, and the order is what lan
 
 <a id="later"></a>
 ## Later
-<!-- @section
--->
 
 - Replay buffer.
 - Virtual microphone (needs a kernel-driver ADR), SRT/WHIP outputs, OBS scene-collection import.

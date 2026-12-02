@@ -1,11 +1,3 @@
-<!-- @doc
-id = "RUNBOOK-RELEASE"
-title = "Release runbook"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # Release runbook
 
 How a JStream version is numbered, and how a tag becomes a downloadable release. What a
@@ -13,9 +5,6 @@ user does with the download is in [Getting started](../GETTING-STARTED.md).
 
 <a id="version"></a>
 ## The version
-<!-- @section
-covers = ["Cargo.toml"]
--->
 
 The release version is `[workspace.package] version` in the root `Cargo.toml`, following
 [SemVer](https://semver.org/spec/v2.0.0.html). The apps the portable zip ships take it
@@ -32,10 +21,6 @@ own PR (`chore: release 0.1.0-alpha.2`), with `Cargo.lock` updated by `cargo upd
 
 <a id="cut"></a>
 ## Cutting a release
-<!-- @section
-covers = [".github/workflows/release.yml"]
-depends_on = ["docs/ARCHITECTURE.md#packaging", "docs/adr/0066-portable-windows-distribution-v2.md"]
--->
 
 1. **Pick the commit.** A commit on `main` whose `after-review` run passed, so its
    `dist`, `dist-linux` and `macos-app` artifacts are the packages the release builds. Run the

@@ -1,17 +1,7 @@
-<!-- @doc
-id = "CONTRIBUTING"
-title = "Contributing"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # Contributing to JStream
 
 <a id="status"></a>
 ## Who works on JStream
-<!-- @section
--->
 
 Until its first release, JStream has **one developer**, the maintainer
 ([@jeffmhopkins](https://github.com/jeffmhopkins)), who works with AI builder and reviewer
@@ -32,9 +22,6 @@ and how to take outside contributions.
 
 <a id="how-changes-land"></a>
 ## How changes land
-<!-- @section
-depends_on = ["docs/RULES.md#R-GIT-001", "docs/RULES.md#R-GIT-002", "docs/RULES.md#R-GOV-003", "docs/RULES.md#R-GOV-005"]
--->
 
 This is how the maintainer and the agents work. It also tells an issue reporter what
 happens to a report.
@@ -53,14 +40,12 @@ happens to a report.
   public compatibility promises and spending. They are recorded as ADRs in
   [docs/adr/](docs/adr/), and an agent may only propose them. Agents decide and record
   everything else.
-- **Docs are checked like code.** [docs/DOCS.md](docs/DOCS.md) explains the
-  hash-verified sections and `cargo xtask docs check`.
+- **Docs are short, and a change fixes the docs it makes wrong.**
+  [docs/process/docs.md](docs/process/docs.md) explains how, and what
+  `cargo xtask docs check` checks.
 
 <a id="working-on-the-code"></a>
 ## Working on the code
-<!-- @section
-depends_on = ["docs/ARCHITECTURE.md#repo-layout", "docs/ARCHITECTURE.md#crate-map"]
--->
 
 **Find your way around.** [ARCH › Repository layout](docs/ARCHITECTURE.md#repo-layout)
 says what each top-level folder holds, and [ARCH › Crate map](docs/ARCHITECTURE.md#crate-map)
@@ -87,10 +72,9 @@ cargo deny check
 CI also lints the macOS crate for `aarch64-apple-darwin` and the web UI for `wasm32`, and
 builds the UI with `trunk`. Those jobs are listed in `ci.yml` with their exact commands.
 
-**When a check says a doc is stale**, re-read the section it names against your change,
-edit it if it's wrong, and record the re-read with `cargo xtask docs verify`
-([CLAUDE › Your documentation duty](CLAUDE.md#docs-duty),
-[DOCS › Hash-bound verification](docs/DOCS.md#verification)).
+**When your change makes a doc wrong**, fix the doc in the same pull request. No check
+finds it for you, so search the docs for what you changed
+([CLAUDE › Your documentation duty](CLAUDE.md#docs-duty)).
 
 **Testing on real hardware.** The fakes don't cover devices, encoders or the GPU interop.
 Each OS has a runbook for the checks only a real machine can run:
@@ -99,8 +83,6 @@ and [Linux](docs/runbooks/linux-testing.md).
 
 <a id="licensing"></a>
 ## Licensing
-<!-- @section
--->
 
 JStream is dual-licensed under Apache-2.0 or MIT, at your option (see
 [README › License](README.md#license)). Anything submitted for inclusion is licensed the

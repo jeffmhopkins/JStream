@@ -2,14 +2,15 @@
 id = "ADR-0042"
 title = "Narrow the hot architecture sections: manifest views, app entry points, threading model"
 kind = "adr"
-status = "accepted"
+status = "superseded"
+superseded_by = "docs/adr/0321-short-current-state-docs-and-the-beta-process.md"
 tier = "maintainer"
 -->
 
 # ADR-0042: Narrow the hot architecture sections: manifest views, app entry points, threading model
 
 <!-- @generated begin adr-status -->
-> **Status:** accepted
+> **Superseded** by [ADR-0321: Short current-state docs, a decisions page, and the beta process](0321-short-current-state-docs-and-the-beta-process.md). This decision no longer applies.
 <!-- @generated end adr-status -->
 
 Refines [ADR-0016](0016-docs-as-checked-graph-v2.md)'s point 2 (what a section's hash is

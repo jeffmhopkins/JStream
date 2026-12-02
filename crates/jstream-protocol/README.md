@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-protocol"
-title = "jstream-protocol"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-protocol
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-protocol/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-protocol"]
--->
 
 **The API.** Every capability of JStream is a command, query, event or stream defined
 here first ([R-ARCH-001](../../docs/RULES.md#R-ARCH-001)), and the engine, the web UI, the
@@ -54,9 +42,6 @@ Contents (a deliberately small first cut; [Design](#design) describes the whole 
 
 <a id="contents-commands"></a>
 ## Contents: commands
-<!-- @section
-covers = ["crates/jstream-protocol/src/command.rs"]
--->
 
 - **Commands** (`command.rs`): `Edit` (`scene.create`, `scene.create_variant`,
   `scene.rename`, `scene.delete`,
@@ -126,9 +111,6 @@ covers = ["crates/jstream-protocol/src/command.rs"]
 
 <a id="contents-state"></a>
 ## Contents: collection state
-<!-- @section
-covers = ["crates/jstream-protocol/src/filter.rs", "crates/jstream-protocol/src/output.rs", "crates/jstream-protocol/src/hotkey.rs", "crates/jstream-protocol/src/encoder.rs", "crates/jstream-protocol/src/mix.rs", "crates/jstream-protocol/src/audio.rs", "crates/jstream-protocol/src/organise.rs", "crates/jstream-protocol/src/query.rs"]
--->
 
 - **Filters** (`filter.rs`, [ADR-0026](../../docs/adr/0026-source-filter-chains.md)):
   `FilterOwner` (tagged `type`: `source`, `master`, `output`, `scene`, `item` and
@@ -202,9 +184,6 @@ covers = ["crates/jstream-protocol/src/filter.rs", "crates/jstream-protocol/src/
 
 <a id="contents-calls"></a>
 ## Contents: queries, kinds and events
-<!-- @section
-covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/keyframe.rs", "crates/jstream-protocol/src/youtube.rs", "crates/jstream-protocol/src/transition.rs", "crates/jstream-protocol/src/kind.rs", "crates/jstream-protocol/src/settings.rs", "crates/jstream-protocol/src/event.rs", "crates/jstream-protocol/src/plugin.rs", "crates/jstream-protocol/src/preview.rs", "crates/jstream-protocol/src/profile.rs", "crates/jstream-protocol/src/quality.rs", "crates/jstream-protocol/src/activity.rs"]
--->
 
 - **Queries** (`query.rs`): `state.get`, `scene.list`, `source.list`, `item.list`,
   `output.list`, `output.status`, `encoder.list`, `video_mix.list`, `bus.list`,
@@ -359,9 +338,6 @@ covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/k
 
 <a id="contents-errors"></a>
 ## Contents: errors, IDs and numbers
-<!-- @section
-covers = ["crates/jstream-protocol/src/error.rs", "crates/jstream-protocol/src/id.rs", "crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/finite.rs"]
--->
 
 - **Errors** (`error.rs`): `ProtocolError`, a `thiserror` enum whose variants have stable
   codes, `Blocker`, the `blockers` detail of a refused delete, and `WireError`, its wire
@@ -377,9 +353,6 @@ covers = ["crates/jstream-protocol/src/error.rs", "crates/jstream-protocol/src/i
 
 <a id="contents-geometry"></a>
 ## Contents: geometry
-<!-- @section
-covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/src/geometry/**"]
--->
 
 - **Geometry** (`geometry.rs`): [`ItemGeometry`](src/geometry.rs), `Canvas`,
   `PlacementForm` and the shared placement formula
@@ -432,9 +405,6 @@ covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/sr
 
 <a id="versions"></a>
 ## Protocol versions
-<!-- @section
-covers = ["crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/src/pack.rs"]
--->
 
 `PROTOCOL_VERSION` is 0.225 because `capture.targets` lists the Spout senders running on
 Windows (`CaptureTargetKind::Spout`, with `primary` for the active sender), which the new
@@ -960,9 +930,6 @@ take the same number conflict in git and the second to land takes the next one
 
 <a id="contents-schema"></a>
 ## Contents: schema and parity fixture
-<!-- @section
-covers = ["crates/jstream-protocol/src/schema.rs", "crates/jstream-protocol/src/parity.rs", "crates/jstream-protocol/src/fixtures.rs"]
--->
 
 - **Schema** (`schema.rs`): `json_schema()`, snapshot-tested in
   [`schema/protocol.snap`](schema/protocol.snap), with every fixture message's wire form in
@@ -1000,10 +967,6 @@ binding's labels, `label.members` of a missing label, and `item.set_source` and
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["crates/jstream-protocol/src/lib.rs", "crates/jstream-protocol/src/envelope.rs", "crates/jstream-protocol/src/version.rs"]
-depends_on = ["docs/RULES.md#R-API-001", "docs/RULES.md#R-API-002"]
--->
 
 This is the protocol's design. It is a proposal, so the maintainer can steer it: the open
 points are listed under [Open questions](#open-questions).
@@ -1072,10 +1035,6 @@ give useless parse errors and ambiguous schemas.
 
 <a id="calls"></a>
 ## Edits, actions and queries
-<!-- @section
-covers = ["crates/jstream-protocol/src/command.rs", "crates/jstream-protocol/src/envelope.rs", "crates/jstream-protocol/src/query.rs"]
-depends_on = ["docs/adr/0013-command-model.md", "docs/RULES.md#R-ARCH-006"]
--->
 
 Following [ADR-0013](../../docs/adr/0013-command-model.md), every command is exactly one
 of two classes ([R-ARCH-006](../../docs/RULES.md#R-ARCH-006)):
@@ -1134,9 +1093,6 @@ order with 0 at the bottom.
 
 <a id="placement"></a>
 ## Groups and placement addressing
-<!-- @section
-covers = ["crates/jstream-protocol/src/command.rs", "crates/jstream-protocol/src/keyframe.rs"]
--->
 
 [ADR-0024](../../docs/adr/0024-scene-structure.md) §1 makes a group a scene with
 `role: group` (protocol 0.12). `SceneRole` is `scene` or `group`. `scene.create` takes
@@ -1229,9 +1185,6 @@ keeps the addressing of the edit it undoes.
 
 <a id="audio"></a>
 ## Audio
-<!-- @section
-covers = ["crates/jstream-protocol/src/audio.rs"]
--->
 
 [ADR-0028](../../docs/adr/0028-audio-model-v2.md) makes audio part of the collection
 (0.19). An **audio source** is one whose kind has audio (`KindDescriptor.audio`), or a
@@ -1309,9 +1262,6 @@ integrated loudness, an action because it changes no collection state.
 
 <a id="kinds"></a>
 ## Kinds and settings
-<!-- @section
-covers = ["crates/jstream-protocol/src/kind.rs", "crates/jstream-protocol/src/settings.rs"]
--->
 
 [ADR-0025](../../docs/adr/0025-typed-settings-kind-descriptors.md) decides the shape. A
 `builtin` source's `kind` is a kind ID, and its settings travel beside it, as a
@@ -1438,9 +1388,6 @@ parameters), so a reader of 0.7 messages sees no change for those.
 
 <a id="filters"></a>
 ## Opacity, blend and filters
-<!-- @section
-covers = ["crates/jstream-protocol/src/filter.rs", "crates/jstream-protocol/src/finite.rs"]
--->
 
 All of this is added in 0.22. A placement has an `opacity`, from 0 to 1 an alpha multiplier (default 1), and from
 0.83 up to `MAX_OPACITY` (4) a gain on its light above 1: its colour is multiplied and its alpha by at most 1, so an
@@ -1522,9 +1469,6 @@ and parses back to itself.
 
 <a id="outputs"></a>
 ## Outputs and stream keys
-<!-- @section
-covers = ["crates/jstream-protocol/src/output.rs"]
--->
 
 Outputs are collection state too: `output.create` adds one, stopped, with its
 `OutputKind`; `output.set_target` changes where an RTMP output sends, from its next
@@ -1616,9 +1560,6 @@ never quote the key.
 
 <a id="encoder-profiles"></a>
 ## Encoder profiles
-<!-- @section
-covers = ["crates/jstream-protocol/src/encoder.rs"]
--->
 
 Encoder profiles (0.13) are collection state as well
 ([ADR-0080](../../docs/adr/0080-program-master-and-output-chains-v2.md)).
@@ -1640,9 +1581,6 @@ share one encoder session, and `output.status` reports the sharing.
 
 <a id="hotkeys"></a>
 ## Hotkeys
-<!-- @section
-covers = ["crates/jstream-protocol/src/hotkey.rs"]
--->
 
 Hotkey bindings (0.25) are collection state too
 ([ADR-0024 §5](../../docs/adr/0024-scene-structure.md),
@@ -1724,10 +1662,6 @@ shortcuts) and the web UI (in-page ones) dispatch them, and the headless daemon 
 
 <a id="ptz"></a>
 ## PTZ cameras
-<!-- @section
-covers = ["crates/jstream-protocol/src/ptz.rs"]
-depends_on = ["docs/adr/0146-ptz-cameras-shots-and-actions.md"]
--->
 
 PTZ cameras (0.111) are physical heads the engine drives over VISCA
 ([ADR-0146](../../docs/adr/0146-ptz-cameras-shots-and-actions.md)). The camera list,
@@ -1762,10 +1696,6 @@ are the head's own counts and speeds VISCA's steps.
 
 <a id="camera-aim"></a>
 ## A scene camera's live aim
-<!-- @section
-covers = ["crates/jstream-protocol/src/camera_aim.rs"]
-depends_on = ["docs/adr/0152-a-ptz-controller-drives-scene-cameras.md"]
--->
 
 A scene family's camera has a live aim (0.118,
 [ADR-0152](../../docs/adr/0152-a-ptz-controller-drives-scene-cameras.md)): a pan and a
@@ -1789,10 +1719,6 @@ scene names its family's camera.
 
 <a id="bindings"></a>
 ## Controller bindings
-<!-- @section
-covers = ["crates/jstream-protocol/src/binding.rs"]
-depends_on = ["docs/adr/0122-controller-input-midi-and-one-binding-system.md", "docs/adr/0178-value-bindings-drive-any-number.md"]
--->
 
 Controller bindings (0.96) are collection state beside the hotkeys
 ([ADR-0122](../../docs/adr/0122-controller-input-midi-and-one-binding-system.md)
@@ -1934,9 +1860,6 @@ controls into one live value, 0 to 1, that anything bindable follows, listed in
 
 <a id="organisation"></a>
 ## Folders, labels and scene options
-<!-- @section
-covers = ["crates/jstream-protocol/src/organise.rs", "crates/jstream-protocol/src/geometry/camera.rs"]
--->
 
 Folders, labels and organisation metadata are collection state too
 ([ADR-0024](../../docs/adr/0024-scene-structure.md) §3 and §4). They change no
@@ -2059,9 +1982,6 @@ while it has its default, so an older client reads the collection as before.
 
 <a id="video-mixes"></a>
 ## Video mixes
-<!-- @section
-covers = ["crates/jstream-protocol/src/mix.rs"]
--->
 
 Video mixes (0.28) are collection state too: what an output's video shows.
 `video_mix.create` and `video_mix.update` take a `mix_id`, a `name` and a `VideoMix`: an
@@ -2084,9 +2004,6 @@ over that (#1006).
 
 <a id="transitions"></a>
 ## Transitions and studio mode
-<!-- @section
-covers = ["crates/jstream-protocol/src/transition.rs"]
--->
 
 [ADR-0029](../../docs/adr/0029-transitions.md) and
 [ADR-0037](../../docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md) decide
@@ -2278,10 +2195,6 @@ the UI's preview of a transition and the engine's render agree.
 
 <a id="batches"></a>
 ## Batches, revisions and `expected_rev`
-<!-- @section
-covers = ["crates/jstream-protocol/src/command.rs"]
-depends_on = ["docs/RULES.md#R-API-004"]
--->
 
 Edits are only sent inside a `Batch`; a single edit is a batch of one.
 
@@ -2308,9 +2221,6 @@ Edits are only sent inside a `Batch`; a single edit is a batch of one.
 
 <a id="queries"></a>
 ## Queries
-<!-- @section
-covers = ["crates/jstream-protocol/src/query.rs", "crates/jstream-protocol/src/profile.rs", "crates/jstream-protocol/src/quality.rs", "crates/jstream-protocol/src/activity.rs"]
--->
 
 Queries read and never change `rev`. Those that read the collection state carry the
 `rev` they read, so a client can send its next batch with that `expected_rev`:
@@ -2843,9 +2753,6 @@ they gain fields, which older clients ignore.
 
 <a id="undo"></a>
 ## Undo
-<!-- @section
-covers = ["crates/jstream-protocol/src/history.rs"]
--->
 
 Undo is per client ([ADR-0013](../../docs/adr/0013-command-model.md)): each applied batch
 becomes one undo step on the history of the `client_id` that sent it. The protocol
@@ -2939,9 +2846,6 @@ exactly. A new edit that can't state its inverse in edits needs new edits first.
 
 <a id="live-values"></a>
 ## Live values
-<!-- @section
-covers = ["crates/jstream-protocol/src/live.rs"]
--->
 
 Live values (0.26) keep a drag, a fader move or a live dialog to one batch and one undo
 step ([ADR-0032](../../docs/adr/0032-live-edits-and-undo.md)). A client opens a **gesture**,
@@ -3012,9 +2916,6 @@ named by a `gesture_id` it chooses, and sends its values as it goes:
 
 <a id="events"></a>
 ## Events
-<!-- @section
-covers = ["crates/jstream-protocol/src/event.rs"]
--->
 
 After `welcome`, the server pushes every event to every client.
 
@@ -3224,9 +3125,6 @@ After `welcome`, the server pushes every event to every client.
 
 <a id="youtube"></a>
 ## YouTube
-<!-- @section
-covers = ["crates/jstream-protocol/src/youtube.rs"]
--->
 
 JStream signs in to one Google account, once, with the full `youtube` scope
 ([ADR-0058](../../docs/adr/0058-youtube-sign-in-with-a-jstream-client.md), keeping ADR-0041 §4), and every
@@ -3280,9 +3178,6 @@ untrusted and shown as plain text. Chat and the featured message come later.
 
 <a id="plugins"></a>
 ## Plugins
-<!-- @section
-covers = ["crates/jstream-protocol/src/plugin.rs"]
--->
 
 WASM automation plugins (0.35, [ADR-0069](../../docs/adr/0069-wasm-plugin-limits-and-capabilities.md)) call the API through
 a scoped `Control`, which checks every call against the plugin's grant before it reaches
@@ -3408,9 +3303,6 @@ not WASM plugins: the engine scans for `.clap` files and offers each effect as a
 
 <a id="agent-approval"></a>
 ## Agent approval
-<!-- @section
-covers = ["crates/jstream-protocol/src/agent.rs"]
--->
 
 Since 0.108 the desktop app with MCP on asks the person before a new agent's first
 connection ([ADR-0131](../../docs/adr/0131-ask-before-a-new-agent-connects.md)). The
@@ -3442,9 +3334,6 @@ holder.
 
 <a id="quarantine"></a>
 ## Effect quarantine
-<!-- @section
-covers = ["crates/jstream-protocol/src/pack.rs"]
--->
 
 A WGSL effect pack is validated, not bounded: a shader that loops too long can hang the
 GPU, and the OS resets the device (#349,
@@ -3499,9 +3388,6 @@ actions and queries, not edits: undo doesn't reach the disk, and there is no `re
 
 <a id="codec-downloads"></a>
 ## Codec downloads
-<!-- @section
-covers = ["crates/jstream-protocol/src/encoder.rs"]
--->
 
 Cisco's patent licence for H.264 covers only Cisco's own OpenH264 binary, downloaded
 straight to the user's machine, so on Linux the engine downloads it from Cisco when a
@@ -3524,9 +3410,6 @@ person asks, and never ships it
 
 <a id="shared-values"></a>
 ## Shared values
-<!-- @section
-covers = ["crates/jstream-protocol/src/values.rs"]
--->
 
 Since 0.78 a client can keep **shared values**: named JSON values the engine holds for
 browser source pages and agents to read
@@ -3559,9 +3442,6 @@ ADR-0032's live values either, which are a gesture's uncommitted edits.
 
 <a id="errors"></a>
 ## Errors
-<!-- @section
-covers = ["crates/jstream-protocol/src/error.rs"]
--->
 
 `ProtocolError` is a `thiserror` enum ([R-RS-003](../../docs/RULES.md#R-RS-003)). On the
 wire (`WireError`) it is its stable `code`, its detail fields, and a `message` for
@@ -3592,10 +3472,6 @@ read an `id` from) has no `id`.
 
 <a id="compatibility"></a>
 ## Schema and compatibility
-<!-- @section
-covers = ["crates/jstream-protocol/src/schema.rs", "crates/jstream-protocol/src/version.rs", "crates/jstream-protocol/schema/**"]
-depends_on = ["docs/RULES.md#R-API-001"]
--->
 
 `json_schema()` generates the JSON Schema (draft 2020-12) of every message from the
 Rust types with `schemars`. Each type is a named definition, so the MCP server can hand
@@ -3714,9 +3590,6 @@ after 1.0:
 
 <a id="motion"></a>
 ## Motion
-<!-- @section
-covers = ["crates/jstream-protocol/src/motion.rs"]
--->
 
 Since 0.81 an item carries continuous motion
 ([ADR-0099](../../docs/adr/0099-native-motion-modifiers-and-timelines.md), `motion.rs`):
@@ -3867,10 +3740,6 @@ disappearing one as its old scene said.
 
 <a id="timelines"></a>
 ## Timelines
-<!-- @section
-covers = ["crates/jstream-protocol/src/timeline.rs"]
-depends_on = ["docs/adr/0115-timelines-on-the-wire.md"]
--->
 
 Since 0.87 a scene holds timelines
 ([ADR-0099](../../docs/adr/0099-native-motion-modifiers-and-timelines.md) decision 4,
@@ -3953,10 +3822,6 @@ Since 0.87 a scene holds timelines
 
 <a id="shows"></a>
 ## Shows
-<!-- @section
-covers = ["crates/jstream-protocol/src/show.rs"]
-depends_on = ["docs/adr/0210-shows-a-run-order-with-bookmarks.md"]
--->
 
 A show (since 0.180, [ADR-0210](../../docs/adr/0210-shows-a-run-order-with-bookmarks.md))
 is a saved run order of scenes in show time, in milliseconds. `show.set` stores a whole
@@ -3995,9 +3860,6 @@ answer the run and overlay actions with `internal`, and `studio.get` reports no 
 
 <a id="media-clock"></a>
 ## Holding the media clock
-<!-- @section
-depends_on = ["docs/adr/0172-a-media-clock-a-client-can-hold-and-step.md"]
--->
 
 Since 0.134 a client can hold the engine's media clock and step it by hand, to render a
 scene frame by frame on a machine that can't draw it in real time
@@ -4018,9 +3880,6 @@ sources, `video.snapshot` and `video.frames` read. None of the three actions cha
 
 <a id="keyframe-tracks"></a>
 ## Keyframe tracks
-<!-- @section
-depends_on = ["docs/adr/0116-keyframe-tracks.md"]
--->
 
 Since 0.88 a scene placed in another switches its own keyframe
 ([ADR-0116](../../docs/adr/0116-keyframe-tracks.md)), so independent states (a
@@ -4047,10 +3906,6 @@ combination.
 
 <a id="geometry"></a>
 ## Item geometry
-<!-- @section
-covers = ["crates/jstream-protocol/src/geometry.rs", "crates/jstream-protocol/src/geometry/**"]
-depends_on = ["docs/RULES.md#R-API-001"]
--->
 
 [ADR-0022](../../docs/adr/0022-item-transform-and-canvas.md) defines an item's box as
 `ItemGeometry` ([`geometry.rs`](src/geometry.rs)): `center` and `size` in canvas pixels,
@@ -4229,9 +4084,6 @@ shipped with `events.dropped`, so they ship as 0.11, an additive minor under
 
 <a id="binary-streams"></a>
 ## Binary streams
-<!-- @section
-covers = ["crates/jstream-protocol/src/preview.rs"]
--->
 
 Preview video travels as WebSocket binary messages, one `BinaryFrame` each, alongside
 the JSON text messages of the same connection (0.20,
@@ -4398,8 +4250,6 @@ result. A binary snapshot frame would need a second channel those clients do not
 
 <a id="open-questions"></a>
 ## Open questions
-<!-- @section
--->
 
 Decisions for the maintainer. Until one is settled, the first cut does what is
 described above.

@@ -2,14 +2,15 @@
 id = "ADR-0039"
 title = "Doc hashes ignore metadata blocks; row-level crate-map dependencies"
 kind = "adr"
-status = "accepted"
+status = "superseded"
+superseded_by = "docs/adr/0321-short-current-state-docs-and-the-beta-process.md"
 tier = "maintainer"
 -->
 
 # ADR-0039: Doc hashes ignore metadata blocks; row-level crate-map dependencies
 
 <!-- @generated begin adr-status -->
-> **Status:** accepted
+> **Superseded** by [ADR-0321: Short current-state docs, a decisions page, and the beta process](0321-short-current-state-docs-and-the-beta-process.md). This decision no longer applies.
 <!-- @generated end adr-status -->
 
 Refines [ADR-0016](0016-docs-as-checked-graph-v2.md)'s point 2 (what a section's hash is

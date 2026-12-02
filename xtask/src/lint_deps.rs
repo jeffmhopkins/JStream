@@ -12,8 +12,6 @@
 //!   dependency (directly, or through a build helper one level down) is on
 //!   [`NATIVE_ALLOWLIST`].
 //! - R-DEP-003: member manifests take every dependency from `[workspace.dependencies]`.
-//!
-//! Docs: docs/DOCS.md#dependency-lint, docs/ARCHITECTURE.md#crate-map
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

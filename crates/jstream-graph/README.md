@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-graph"
-title = "jstream-graph"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-graph
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-graph/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-graph", "docs/ARCHITECTURE.md#data-model", "crates/jstream-protocol/README.md#design", "crates/jstream-protocol/README.md#calls", "crates/jstream-protocol/README.md#placement", "crates/jstream-protocol/README.md#batches"]
--->
 
 The scene graph of a collection, and the only code that changes it. Layer 2: plain data,
 no GPU, no I/O, no `unsafe`. It depends on
@@ -909,8 +897,6 @@ no error quotes a credential-like value placed where a number, key or tag belong
 
 <a id="follow-ups"></a>
 ## Not yet
-<!-- @section
--->
 
 Planned, and kept possible by the private fields of the model types:
 

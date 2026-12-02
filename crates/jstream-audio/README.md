@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-audio"
-title = "jstream-audio"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-audio
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-audio/src/**", "crates/jstream-audio/tests/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-audio", "docs/ARCHITECTURE.md#threading"]
--->
 
 The engine's real-time audio mixer. Layer 2: no I/O and no platform code. It depends
 on [`jstream-media`](../jstream-media/README.md) for formats and timestamps, and on
@@ -99,10 +87,6 @@ simulations need it to finish in seconds.
 
 <a id="realtime"></a>
 ## Real-time design
-<!-- @section
-covers = ["crates/jstream-audio/src/rt/**"]
-depends_on = ["docs/ARCHITECTURE.md#threading", "docs/RULES.md#R-RT-001", "docs/RULES.md#R-RT-003"]
--->
 
 Everything that runs on a real-time thread lives in `src/rt/`
 ([ARCH › Threads, clock and sync](../../docs/ARCHITECTURE.md#threading)). Each input's
@@ -399,10 +383,6 @@ build, mean: `input_push` about 200 µs at either rate (0.9% of the block period
 
 <a id="meters"></a>
 ## Meters
-<!-- @section
-covers = ["crates/jstream-audio/src/meter/**"]
-depends_on = ["docs/adr/0028-audio-model-v2.md#decision"]
--->
 
 `src/meter/` holds the broadcast meters
 [ADR-0028](../../docs/adr/0028-audio-model-v2.md) asks for, as pure DSP over interleaved
@@ -453,10 +433,6 @@ true-peak cases from files) are not run; they would add binary fixtures.
 
 <a id="filters"></a>
 ## Filters
-<!-- @section
-covers = ["crates/jstream-audio/src/filter/**"]
-depends_on = ["docs/adr/0028-audio-model-v2.md#decision"]
--->
 
 `src/filter/` holds the audio filter kernels
 [ADR-0028](../../docs/adr/0028-audio-model-v2.md) puts in source and bus filter chains,
@@ -506,8 +482,6 @@ The kernels' cost in the mixer is measured in
 
 <a id="follow-ups"></a>
 ## Not yet
-<!-- @section
--->
 
 - **State snapshots** ([ARCH › Threads](../../docs/ARCHITECTURE.md#threading)). Gains
   stay atomics, which is ARCH's "continuous parameters bypass snapshots". The input

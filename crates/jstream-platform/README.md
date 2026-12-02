@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-platform"
-title = "jstream-platform"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-platform
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-platform/src/**", "crates/jstream-platform/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-platform", "docs/ARCHITECTURE.md#threading", "docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0004-wgpu-with-native-interop.md", "docs/adr/0014-media-clock.md", "docs/adr/0066-portable-windows-distribution-v2.md", "crates/jstream-media/README.md#purpose"]
--->
 
 Layer-1 backend traits: the seam between the engine and the OS. Platform crates
 (`jstream-platform-windows` first, macOS and Linux later) implement them, and the engine
@@ -332,9 +320,6 @@ adapter LUID.
 
 <a id="gpu-frames"></a>
 ## GPU frames
-<!-- @section
-depends_on = ["docs/ARCHITECTURE.md#crate-map", "docs/ARCHITECTURE.md#gpu-pipeline", "docs/adr/0004-wgpu-with-native-interop.md", "docs/RULES.md#unsafe"]
--->
 
 The design for frames that stay on the GPU, which ARCH's pipeline needs (capture → wgpu
 → NV12 → encoder with no CPU copy). The types below are built in this crate, and the
@@ -513,8 +498,6 @@ the same reason.
 
 <a id="open-questions"></a>
 ## Open questions
-<!-- @section
--->
 
 - **GPU frames.** Designed and typed in [GPU frames](#gpu-frames) above. Windows capture
   delivers them, the engine composites them, and Windows' H.264 encoder takes encode

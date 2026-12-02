@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-types"
-title = "jstream-types"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-types
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-types/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-types"]
--->
 
 Layer-0 value types shared by every JStream crate. No dependencies on other JStream crates,
 and no `unsafe`.

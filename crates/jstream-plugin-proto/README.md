@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-plugin-proto"
-title = "jstream-plugin-proto"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-plugin-proto
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-plugin-proto/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-plugin-proto", "docs/adr/0035-clap-plugins-out-of-process.md#decision"]
--->
 
 Layer-0 contract between the engine's mixer and the out-of-process CLAP plugin host
 ([ADR-0035](../../docs/adr/0035-clap-plugins-out-of-process.md)): the shared-memory

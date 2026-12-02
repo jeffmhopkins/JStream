@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-crash"
-title = "jstream-crash"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-crash
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-crash/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-crash", "docs/adr/0067-shared-crash-reports.md", "docs/RULES.md#R-SEC-001", "docs/RULES.md#R-SEC-004", "docs/RULES.md#R-RS-008"]
--->
 
 Layer-2 crash reports for the apps, `jstream-daemon` and `jstream-desktop`
 ([ADR-0067](../../docs/adr/0067-shared-crash-reports.md)). Reports are written locally and

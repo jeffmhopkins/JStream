@@ -1,11 +1,3 @@
-<!-- @doc
-id = "RUNBOOK-GO-LIVE"
-title = "Go-live runbook"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # Go-live runbook
 
 How to take the headless daemon live on Windows by hand, and how to run the smoke script
@@ -15,9 +7,6 @@ and what to check.
 
 <a id="before"></a>
 ## Before you start
-<!-- @section
-depends_on = ["apps/jstream-daemon/README.md#usage"]
--->
 
 - **Windows with Media Foundation.** On an N or KN edition, install the Media Feature
   Pack first. Without it the daemon exits 3 and says what to install.
@@ -33,9 +22,6 @@ depends_on = ["apps/jstream-daemon/README.md#usage"]
 
 <a id="steps"></a>
 ## Going live by hand
-<!-- @section
-depends_on = ["apps/jstream-daemon/README.md#usage", "apps/jstream-cli/README.md#usage", "crates/jstream-server/README.md#design"]
--->
 
 The commands are PowerShell, run from the repository root. `$cli` is short for the CLI
 with its connection options:
@@ -102,10 +88,6 @@ $cli = 'target\release\jstream-cli.exe'
 
 <a id="smoke"></a>
 ## Smoke script
-<!-- @section
-covers = ["scripts/smoke.ps1"]
-depends_on = ["apps/jstream-daemon/README.md#usage", "apps/jstream-cli/README.md#usage"]
--->
 
 `scripts/smoke.ps1` runs the steps above against a daemon it starts itself. By default
 it streams to a local RTMP sink, an `ffmpeg -listen` process on `127.0.0.1`, with a
@@ -168,8 +150,6 @@ run there with exit 2 ("macOS: going live is checked by hand, #644").
 
 <a id="youtube"></a>
 ## YouTube
-<!-- @section
--->
 
 Going live to YouTube needs no sign-in and no Google OAuth client
 ([ADR-0058](../adr/0058-youtube-sign-in-with-a-jstream-client.md)): use a plain stream
@@ -207,8 +187,6 @@ This path has not yet been run on hardware: issue #337 holds its run, step by st
 
 <a id="results"></a>
 ## Reporting results
-<!-- @section
--->
 
 Each problem a run finds becomes its own issue, with:
 - the script's summary lines, or the manual step that failed and what you saw;

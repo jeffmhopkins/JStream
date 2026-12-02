@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-effects"
-title = "jstream-effects"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-effects
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-effects/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-effects", "crates/jstream-render/README.md#filters", "docs/adr/0025-typed-settings-kind-descriptors.md", "docs/adr/0035-clap-plugins-out-of-process.md", "docs/adr/0037-kind-descriptors-for-transitions-and-plugins.md", "docs/adr/0093-shader-sources-from-effect-packs.md", "docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md", "docs/adr/0297-shadertoy-cube-maps-mouse-and-keys.md"]
--->
 
 Layer-3 loader for third-party **WGSL effect packs** and their **shader sources**, the
 data-only extension point of

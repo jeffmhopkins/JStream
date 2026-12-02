@@ -1,11 +1,3 @@
-<!-- @doc
-id = "GETTING-STARTED"
-title = "Getting started"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # Getting started
 
 How to run a JStream release on Windows, build a first scene, go live, record, and use
@@ -14,9 +6,6 @@ expect rough edges, and keep a second way to stream for anything that matters.
 
 <a id="requirements"></a>
 ## What you need
-<!-- @section
-depends_on = ["docs/ARCHITECTURE.md#packaging", "apps/jstream-desktop/README.md#usage", "README.md#platforms"]
--->
 
 - **Windows 11, 64-bit** (build 22000<!--fact:min-windows-build--> or later), with a GPU
   that runs Direct3D 12 ([Platforms](../README.md#platforms)).
@@ -34,9 +23,6 @@ downloads when you ask
 
 <a id="install"></a>
 ## Download and first run
-<!-- @section
-depends_on = ["docs/ARCHITECTURE.md#packaging", "apps/jstream-desktop/README.md#usage"]
--->
 
 1. Download `jstream-v<version>-windows-x64.zip` from the
    [releases page](https://github.com/jeffmhopkins/JStream/releases). Each release lists
@@ -88,9 +74,6 @@ Opening one stops any output that is running, and each project keeps its own str
 
 <a id="scene"></a>
 ## Your first scene
-<!-- @section
-depends_on = ["docs/UI-FEATURES.md#header", "docs/UI-FEATURES.md#docking", "docs/UI-FEATURES.md#canvas", "docs/UI-FEATURES.md#menus", "docs/UI-FEATURES.md#dialogs", "docs/UI-FEATURES.md#scenes", "docs/UI-FEATURES.md#objects", "docs/UI-FEATURES.md#inspector", "docs/UI-FEATURES.md#transform", "docs/UI-FEATURES.md#mixer", "docs/UI-FEATURES.md#transitions"]
--->
 
 A new JStream starts empty, but for four sample labels (Intro / outro, Gameplay, Overlay
 and Sponsor) to rename, use or delete. What the program shows (and every output sends) is the scene
@@ -199,9 +182,6 @@ Properties or on their right-click menu.
 
 <a id="live"></a>
 ## Going live
-<!-- @section
-depends_on = ["apps/jstream-desktop/README.md#usage", "docs/UI-FEATURES.md#header", "docs/UI-FEATURES.md#outputs"]
--->
 
 JStream streams to any service that takes RTMP or RTMPS (YouTube, Twitch and most
 others) with the server address and stream key the service gives you.
@@ -247,9 +227,6 @@ same network, then press **Scan again**.
 
 <a id="record"></a>
 ## Recording
-<!-- @section
-depends_on = ["apps/jstream-desktop/README.md#usage", "docs/UI-FEATURES.md#header", "docs/UI-FEATURES.md#outputs"]
--->
 
 Press **Record** at the top. A new project already has a recording output,
 `recording`, which records into the `JStream` folder in your Videos folder (`Movies` on
@@ -267,9 +244,6 @@ the same way.
 
 <a id="show"></a>
 ## Run a show (optional)
-<!-- @section
-depends_on = ["docs/UI-FEATURES.md#show", "docs/UI-FEATURES.md#keyboard", "docs/adr/0210-shows-a-run-order-with-bookmarks.md"]
--->
 
 A show is a running order you build once and step through live. Pick the **Show** layout
 from the **Layout** menu, then press **+ New show** in the **Show** panel. In its Edit
@@ -289,9 +263,6 @@ rehearse first, since playing a show switches program.
 
 <a id="vcam"></a>
 ## The virtual camera (optional)
-<!-- @section
-depends_on = ["docs/adr/0066-portable-windows-distribution-v2.md", "apps/jstream-desktop/README.md#usage", "docs/adr/0156-linux-virtual-camera-through-v4l2loopback.md"]
--->
 
 The virtual camera lets video-call apps (Teams, Zoom, Meet in a browser) use the program
 as a webcam named **JStream Virtual Camera**. It needs a one-time setup that asks for
@@ -324,9 +295,6 @@ version": run the same command again to update the registered copy.
 
 <a id="agents"></a>
 ## Connect an agent (optional)
-<!-- @section
-depends_on = ["apps/jstream-desktop/README.md#usage", "apps/jstream-cli/README.md#usage"]
--->
 
 An AI agent such as Claude can build and run your scenes through MCP: it gets the same
 control you have in the window, except YouTube sign-in and installing plugins, and it
@@ -382,9 +350,6 @@ close JStream, delete the file and start JStream again, then restart the agent's
 
 <a id="trouble"></a>
 ## When something goes wrong
-<!-- @section
-depends_on = ["apps/jstream-desktop/README.md#usage", "docs/RULES.md#R-SEC-004"]
--->
 
 - **Logs.** `%APPDATA%\JStream\logs` (or `data\logs` in portable mode) holds
   `jstream-desktop.log`, the log of JStream's current or last run, and `cef.log`, the

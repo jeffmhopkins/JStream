@@ -1,17 +1,7 @@
-<!-- @doc
-id = "SECURITY"
-title = "Security policy"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # Security policy
 
 <a id="supported"></a>
 ## Supported versions
-<!-- @section
--->
 
 JStream has no release yet. Until the first release, only the `main` branch is
 supported, and fixes land there. This section will say which releases get security
@@ -19,8 +9,6 @@ fixes once there are releases.
 
 <a id="reporting"></a>
 ## Reporting a vulnerability
-<!-- @section
--->
 
 **Do not open a public issue.** Report privately through GitHub's private vulnerability
 reporting: [open a draft security advisory](https://github.com/jeffmhopkins/JStream/security/advisories/new)
@@ -40,9 +28,6 @@ advisory unless they ask not to be.
 
 <a id="scope"></a>
 ## What JStream promises
-<!-- @section
-depends_on = ["docs/RULES.md#R-SEC-001", "docs/RULES.md#R-SEC-002", "docs/RULES.md#R-SEC-003", "docs/RULES.md#R-SEC-004"]
--->
 
 A report is in scope when it breaks one of these. The rules they cite are the authority.
 

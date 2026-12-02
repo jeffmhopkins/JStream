@@ -1,11 +1,3 @@
-<!-- @doc
-id = "THREAT-MODEL"
-title = "Threat model"
-kind = "reference"
-status = "active"
-review_every = "90d"
--->
-
 # Threat model
 
 What JStream protects, from whom, where the trust boundaries are, and which controls
@@ -20,9 +12,6 @@ and what they leave open. Each open gap is a GitHub issue, listed in
 
 <a id="assets"></a>
 ## Assets
-<!-- @section
-depends_on = ["docs/RULES.md#R-SEC-001", "docs/RULES.md#R-SEC-004"]
--->
 
 | Asset | Why it matters | Where it lives |
 |---|---|---|
@@ -48,8 +37,6 @@ shown by the menu item. Nothing is downloaded or installed. That read is not tel
 
 <a id="attackers"></a>
 ## Who we defend against
-<!-- @section
--->
 
 | Attacker | What they start with | In scope? |
 |---|---|---|
@@ -67,8 +54,6 @@ shown by the menu item. Nothing is downloaded or installed. That read is not tel
 
 <a id="boundaries"></a>
 ## Trust boundaries
-<!-- @section
--->
 
 ```text
  user's browser ──┐                          ┌── RTMP(S) server, YouTube API (TLS verified)
@@ -97,21 +82,6 @@ Every arrow into the engine crosses one of seven boundaries:
 
 <a id="server"></a>
 ## Control server
-<!-- @section
-covers = [
-  "crates/jstream-server/src/lib.rs",
-  "crates/jstream-server/src/gate.rs",
-  "crates/jstream-server/src/config.rs",
-  "crates/jstream-server/src/listener.rs",
-  "crates/jstream-server/src/session.rs",
-  "apps/jstream-daemon/src/token.rs",
-  "apps/jstream-daemon/src/args.rs",
-  "crates/jstream-server/src/token_file.rs",
-  "crates/jstream-server/src/network.rs",
-  "crates/jstream-server/src/identity.rs",
-]
-depends_on = ["docs/RULES.md#R-SEC-002", "docs/adr/0006-mcp-full-access.md", "docs/adr/0104-network-listener-over-tls.md", "docs/adr/0130-browsers-keep-no-certificate-pin-v2.md"]
--->
 
 **Threats:** a foreign web page driving the API (CSRF, DNS rebinding), a network peer,
 a stolen token, local denial of service.
@@ -256,18 +226,6 @@ pairing, and the crash reports' DACL (#656), which hasn't run on Windows CI eith
 
 <a id="pairing"></a>
 ## Pairing and remote browsers
-<!-- @section
-covers = [
-  "crates/jstream-server/src/devices.rs",
-  "crates/jstream-server/src/admitted.rs",
-  "crates/jstream-server/src/pair.rs",
-  "crates/jstream-server/src/pair_page.rs",
-  "crates/jstream-server/src/asks.rs",
-  "crates/jstream-server/src/gate.rs",
-  "crates/jstream-server/src/announce.rs",
-]
-depends_on = ["docs/adr/0044-pairing-remote-browsers.md", "docs/adr/0047-browser-pairing-page-and-device-cookie.md", "docs/adr/0104-network-listener-over-tls.md", "docs/adr/0235-pair-a-device-by-approving-it-on-the-host.md"]
--->
 
 **Built:** codes, device tokens, and the browser pairing page and device cookie (#288),
 in [`jstream-server`](../../crates/jstream-server/README.md#design). `pairing.start`
@@ -356,19 +314,6 @@ hardware run (#546, for #344).
 
 <a id="browser"></a>
 ## Browser source
-<!-- @section
-covers = [
-  "crates/jstream-browser/src/request.rs",
-  "crates/jstream-browser/src/helper/mod.rs",
-  "crates/jstream-browser/src/helper/handlers.rs",
-  "crates/jstream-browser/src/permission.rs",
-  "crates/jstream-browser/src/page_api.rs",
-  "crates/jstream-browser/src/page_api.js",
-  "crates/jstream-browser/src/helper/page_api.rs",
-  "crates/jstream-sources/src/page_api.rs",
-]
-depends_on = ["docs/adr/0021-browser-source.md", "docs/adr/0048-sandboxed-browser-helper.md", "docs/adr/0060-linux-platform-support.md", "docs/adr/0095-browser-helper-on-linux.md", "docs/adr/0102-page-api-for-browser-sources.md", "docs/adr/0157-browser-sources-on-macos.md", "docs/runbooks/linux-testing.md#script"]
--->
 
 **Built** (C8, on Windows), as [ADR-0021](../adr/0021-browser-source.md) and
 [ADR-0048](../adr/0048-sandboxed-browser-helper.md) decide. Its first run on Windows
@@ -501,8 +446,6 @@ granted the scenes always gets the preview scene's name.
 
 <a id="files"></a>
 ## Files and decoders
-<!-- @section
--->
 
 **Threats:** a crafted collection or media file crashing the engine or exhausting
 memory; an asset path escaping its root; a recording overwriting a file; a path that
@@ -538,9 +481,6 @@ Windows hardware yet (#547).
 
 <a id="plugins"></a>
 ## Plugins
-<!-- @section
-depends_on = ["docs/RULES.md#R-SEC-003", "docs/adr/0035-clap-plugins-out-of-process.md", "crates/jstream-plugin-wasm/README.md#purpose"]
--->
 
 | Kind | Trust | On main | Boundary |
 |---|---|---|---|
@@ -607,9 +547,6 @@ with its dialog open, or grants with a list unanswered, acknowledges its latest 
 
 <a id="mcp"></a>
 ## MCP agents
-<!-- @section
-depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/adr/0131-ask-before-a-new-agent-connects.md", "docs/adr/0036-mcp-events-polling-tool.md", "docs/adr/0059-mcp-annotations-and-remote-text.md", "docs/adr/0085-capture-target-names-marked-as-remote-text.md", "docs/adr/0098-mcp-destructive-hint-for-what-undo-cant-take-back.md"]
--->
 
 **Threats:** an agent following instructions hidden in text it reads (prompt
 injection), and so using its full access against the user.
@@ -655,9 +592,6 @@ also asks before `output.list`; and whether a client asks at all is up to the cl
 
 <a id="secrets"></a>
 ## Secrets and the network
-<!-- @section
-depends_on = ["docs/RULES.md#R-SEC-001", "docs/RULES.md#R-SEC-004", "docs/adr/0071-linux-secret-store.md"]
--->
 
 **Threats:** a key in a file, log, event or reply; a key sent to the wrong host; an
 intercepted connection.
@@ -722,18 +656,6 @@ recorded as cleared, so the keyring's older copy is deleted rather than coming b
 
 <a id="vcam"></a>
 ## Virtual camera
-<!-- @section
-covers = [
-  "crates/jstream-vcam-proto/src/names.rs",
-  "crates/jstream-platform-windows/src/vcam/shared.rs",
-  "crates/jstream-platform-windows/src/vcam/sink.rs",
-  "crates/jstream-vcam-windows/src/trust.rs",
-  "crates/jstream-vcam-windows/src/win/session.rs",
-  "crates/jstream-vcam-windows/src/win/frames.rs",
-  "crates/jstream-platform-linux/src/v4l2/loopback.rs",
-]
-depends_on = ["docs/adr/0066-portable-windows-distribution-v2.md", "docs/adr/0156-linux-virtual-camera-through-v4l2loopback.md"]
--->
 
 **Threats:** another session's user reading the camera feed or injecting frames; a
 user-writable file loaded into Frame Server.
@@ -786,10 +708,6 @@ writers' frames can interleave.
 
 <a id="lan-inputs"></a>
 ## LAN inputs
-<!-- @section
-covers = ["crates/jstream-core/src/jtunnel/**"]
-depends_on = ["docs/adr/0123-lan-inputs-jtunnel-and-visca.md", "docs/RULES.md#R-SEC-002"]
--->
 
 **Threats:** a host on the LAN, or beyond it, injecting audio into a show, or flooding
 the socket; a sender answering for another; JStream announcing itself or sending
@@ -912,10 +830,6 @@ accepted only if they pick it.
 
 <a id="cast"></a>
 ## Cast output
-<!-- @section
-covers = ["crates/jstream-outputs/src/cast/**"]
-depends_on = ["docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md", "docs/RULES.md#R-SEC-002"]
--->
 
 **Threats:** someone on the LAN watching the program, or fetching it, while it plays on
 a Cast device; a request to the media server reaching anything but the stream; a host
@@ -949,8 +863,6 @@ second; it is not built.
 
 <a id="gaps"></a>
 ## Known gaps
-<!-- @section
--->
 
 Each is a GitHub issue. Severity is this model's estimate of impact on a default setup.
 
@@ -968,13 +880,11 @@ Each is a GitHub issue. Severity is this model's estimate of impact on a default
 
 <a id="upkeep"></a>
 ## Keeping this current
-<!-- @section
--->
 
 - A PR that adds a listener, a helper process, a file input, a plugin kind or a new
   source of third-party text updates the matching section here, and files an issue for
   any gap it leaves.
 - When an in-flight control merges, drop its **in flight** mark. When a gap's issue is
   closed, remove its row and the sentence that cites it.
-- Sections cite the rules and ADRs they rely on, so changing one of those makes the
-  section stale and asks for a re-read ([DOCS › Hash-bound verification](../DOCS.md#verification)).
+- Sections cite the rules they rely on. A change to one of those re-reads the section
+  ([R-DOC-004](../RULES.md#R-DOC-004)).

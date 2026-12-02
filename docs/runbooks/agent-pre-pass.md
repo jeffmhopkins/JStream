@@ -1,11 +1,3 @@
-<!-- @doc
-id = "RUNBOOK-AGENT-PRE-PASS"
-title = "The agent's pre-pass on a test machine"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # The agent's pre-pass on a test machine
 
 Before the maintainer runs a hardware checklist by hand, an agent signs in to the test
@@ -22,8 +14,6 @@ and the Mac one (#1356).
 
 <a id="session"></a>
 ## The session
-<!-- @section
--->
 
 The agent works in a Claude Code Remote Control session on the test machine, started
 by the maintainer, in a JStream checkout (a `git clone` of the repository, on `main`).
@@ -61,9 +51,6 @@ checklists ask.
 
 <a id="windows"></a>
 ## Windows
-<!-- @section
-depends_on = ["docs/runbooks/windows-hardware-pass.md#release-pass", "docs/runbooks/windows-hardware-pass.md#script"]
--->
 
 1. **Get the release.** Download the release zip and its `.sha256` from the release page
    into `Downloads` (`Invoke-WebRequest` with the assets' URLs), or use the `dist`
@@ -86,10 +73,6 @@ depends_on = ["docs/runbooks/windows-hardware-pass.md#release-pass", "docs/runbo
 
 <a id="linux"></a>
 ## Linux
-<!-- @section
-covers = ["scripts/release-pass.py"]
-depends_on = ["docs/runbooks/linux-testing.md#script"]
--->
 
 `scripts/release-pass.py` is the Linux release pass. It needs Python 3.8 or later and
 nothing to build for the package checks; ffmpeg and ffprobe for the stream, recording
@@ -140,8 +123,6 @@ failed.
 
 <a id="mac"></a>
 ## Mac
-<!-- @section
--->
 
 There is no Mac release pass script yet (#1356). By hand, the agent can check the
 download's SHA-256 (`shasum -a 256`), mount the disk image (`hdiutil attach -nobrowse`)

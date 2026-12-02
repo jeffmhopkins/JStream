@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-desktop"
-title = "jstream-desktop"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-desktop
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["apps/jstream-desktop/src/**", "apps/jstream-desktop/tests/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/apps/*"]
--->
 
 The desktop app ([ARCH › Shape](../../docs/ARCHITECTURE.md#shape)): a
 [Tauri](https://v2.tauri.app/) window that shows the web UI (`jstream-ui`), with a
@@ -152,9 +140,6 @@ linuxdeploy, an AppImage of the app
 
 <a id="usage"></a>
 ## Usage
-<!-- @section
-covers = ["apps/jstream-desktop/src/main.rs", "apps/jstream-desktop/src/app.rs", "apps/jstream-desktop/src/logs.rs", "apps/jstream-desktop/Cargo.toml"]
--->
 
 On Windows or macOS, with the UI built first:
 
@@ -406,10 +391,6 @@ folder, and its log `logs\cef.log`.
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["apps/jstream-desktop/src/**", "apps/jstream-desktop/build.rs", "apps/jstream-desktop/media_foundation.rs", "apps/jstream-desktop/tests/delay_load.rs", "apps/jstream-desktop/tauri.conf.json", "apps/jstream-desktop/Info.plist", "apps/jstream-desktop/entitlements.plist", "scripts/mac/bundle-app.sh"]
-depends_on = ["docs/adr/0045-leptos-web-ui.md", "docs/adr/0066-portable-windows-distribution-v2.md", "docs/adr/0144-the-desktop-app-on-macos.md", "docs/RULES.md#R-SEC-001", "docs/RULES.md#R-SEC-002"]
--->
 
 - **The engine behind the API.** The engine is served on `127.0.0.1`, on a port the OS
   picks, behind a 32-byte random token made at each start and kept only in memory: no

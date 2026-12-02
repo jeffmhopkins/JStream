@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-server"
-title = "jstream-server"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-server
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-server/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-server"]
--->
 
 The server: it puts the control API on an authenticated localhost WebSocket, so remote
 clients (the CLI, the web UI, a stdio MCP proxy) reach the engine through
@@ -132,10 +120,6 @@ stack (axum, hyper, tokio's network runtime), which neither the WASM-safe
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["crates/jstream-server/src/**", "crates/jstream-server/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#protocol", "docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-SEC-002", "crates/jstream-control/README.md#design"]
--->
 
 ### Listening and admission
 

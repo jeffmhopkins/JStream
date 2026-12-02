@@ -1,11 +1,3 @@
-<!-- @doc
-id = "DESIGN-UI-SPEC-WORKSPACE"
-title = "UI prototype spec: workspace"
-kind = "reference"
-status = "active"
-review_every = "90d"
--->
-
 # UI prototype spec: workspace
 
 What [`Docking.dc.html`](Docking.dc.html), the workspace of the [UI prototype](README.md) (direction D), does, written as requirements: the theme, the header, the dock zones, the canvas, the menus, the dialogs, the keyboard and the transition engine. Panel contents are in [the panels spec](spec-panels.md). [UI features](../../docs/UI-FEATURES.md) tracks which of these the real UI has.
@@ -14,8 +6,6 @@ Line references (`L123`) point into `Docking.dc.html` as committed. *Simulated* 
 
 <a id="theme-fonts-and-global-styling"></a>
 ## 0. Theme, fonts and global styling
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -40,8 +30,6 @@ Line references (`L123`) point into `Docking.dc.html` as committed. *Simulated* 
 
 <a id="header-bar"></a>
 ## 1. Header bar (left to right)
-<!-- @section
--->
 
 The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap: wrap`) with gap 10, padding `8px 14px`, bg `#16191E` and bottom border 1px `#262A31` (L45).
 
@@ -66,8 +54,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="dock-zones-and-docking"></a>
 ## 2. Dock zones and docking
-<!-- @section
--->
 
 ### 2.1 Zone geometry and DOM order
 
@@ -125,8 +111,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="canvas-structure-and-rendering"></a>
 ## 3. Canvas: structure and rendering
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -154,8 +138,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="canvas-interactions"></a>
 ## 4. Canvas: interactions
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -184,8 +166,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="context-menus-and-submenus"></a>
 ## 5. Context menus (right-click) and submenus
-<!-- @section
--->
 
 ### 5.1 Menu mechanics
 
@@ -226,8 +206,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="dialogs-and-floating-windows"></a>
 ## 6. Dialogs and floating windows
-<!-- @section
--->
 
 ### 6.1 Create new stream (YouTube)
 
@@ -311,8 +289,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="keyboard-shortcuts"></a>
 ## 7. Keyboard shortcuts (complete)
-<!-- @section
--->
 
 | # | Key | Scope | Effect | Lines |
 |---|---|---|---|---|
@@ -334,8 +310,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="scenes-keyframes-transitions"></a>
 ## 8. Scenes, keyframes, transitions (engine)
-<!-- @section
--->
 
 ### 8.1 Scene data
 
@@ -378,8 +352,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="sources-duplicates-and-groups"></a>
 ## 9. Sources, duplicates and groups (state the shell owns)
-<!-- @section
--->
 
 | # | Feature | Requirement | Lines |
 |---|---|---|---|
@@ -400,8 +372,6 @@ The header is `position: relative; z-index: 30`, a wrapping flex row (`flex-wrap
 
 <a id="simulated-or-non-functional"></a>
 ## 10. Simulated or non-functional (summary)
-<!-- @section
--->
 
 - File and Edit menu buttons, Studio mode and Record have no behaviour (L50-51, L82-83).
 - The header stats "60 fps / 0 dropped / CPU 3%" are static (L79).

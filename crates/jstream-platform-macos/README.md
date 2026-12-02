@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-platform-macos"
-title = "jstream-platform-macos"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-platform-macos
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-platform-macos/src/**", "crates/jstream-platform-macos/Cargo.toml"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-platform-macos", "docs/ARCHITECTURE.md#threading", "docs/adr/0063-macos-platform-support.md", "docs/adr/0144-the-desktop-app-on-macos.md", "docs/adr/0140-source-types-and-decoding-scope-v3.md", "docs/adr/0014-media-clock.md", "docs/RULES.md#unsafe", "crates/jstream-platform/README.md#purpose"]
--->
 
 The macOS implementations of the [`jstream-platform`](../jstream-platform/README.md#purpose)
 traits, as [ADR-0063](../../docs/adr/0063-macos-platform-support.md) lays them out, built

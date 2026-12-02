@@ -1,11 +1,3 @@
-<!-- @doc
-id = "DESIGN-UI-DECISIONS"
-title = "UI prototype: decision register"
-kind = "reference"
-status = "active"
-review_every = "90d"
--->
-
 # UI prototype: decision register
 
 What the UI prototype (direction D) forces on the engine, protocol and data model. Each
@@ -18,8 +10,6 @@ are as of the commit that added this register; use `git log` on this file to fin
 
 <a id="sources-read"></a>
 ## Sources read
-<!-- @section
--->
 
 - Prototype: `design/ui-prototype/README.md` (all), `Docking.dc.html` (script part, lines
   896–3506, and the header and canvas markup), `Panel.dc.html` (script part, lines
@@ -34,8 +24,6 @@ are as of the commit that added this register; use `git log` on this file to fin
 
 <a id="notation"></a>
 ## Notation
-<!-- @section
--->
 
 - **Status:** *covered* (docs or code already decide it), *gap* (the docs say nothing),
   or *conflict* (it contradicts an accepted ADR, ARCH text or the maintainer-set ROADMAP).
@@ -56,8 +44,6 @@ matter.
 
 <a id="summary-table"></a>
 ## Summary table
-<!-- @section
--->
 
 | ID | Decision | Status | Tier | Urgency |
 |---|---|---|---|---|
@@ -110,8 +96,6 @@ matter.
 
 <a id="a-scene-graph-and-item-model-m1b-shapes"></a>
 ## A. Scene graph and item model (M1b shapes)
-<!-- @section
--->
 
 ### D1. Item transform: size vs scale, rotation pivot, crop units, canvas size
 
@@ -473,8 +457,6 @@ in M1b.
 
 <a id="b-filters-and-the-render-pipeline"></a>
 ## B. Filters and the render pipeline
-<!-- @section
--->
 
 ### D9. Filter model: separate video and audio chains on sources, scenes, outputs and buses
 
@@ -773,8 +755,6 @@ targets.
 
 <a id="c-audio"></a>
 ## C. Audio
-<!-- @section
--->
 
 ### D17. Mixer UI (master + source faders) vs the ADR-0007 bus matrix
 
@@ -1016,8 +996,6 @@ long as D15's filter-latency reporting exists.
 
 <a id="d-transitions-and-studio"></a>
 ## D. Transitions and studio
-<!-- @section
--->
 
 ### D24. Transition presets, a default, and per-scene in/out overrides
 
@@ -1173,8 +1151,6 @@ program" (non-studio) or "click = set preview" (studio).
 
 <a id="e-sources"></a>
 ## E. Sources
-<!-- @section
--->
 
 ### D28. Source type list
 
@@ -1366,8 +1342,6 @@ even if only to clarify.
 
 <a id="f-protocol-and-clients"></a>
 ## F. Protocol and clients
-<!-- @section
--->
 
 ### D33. Continuous edits: scrubbing, drags, live dialogs with Cancel; undo granularity
 
@@ -1701,8 +1675,6 @@ then stays a plain inverse batch, and the edits stay narrow.
 
 <a id="proposed-adr-grouping"></a>
 ## Proposed ADR grouping
-<!-- @section
--->
 
 Numbers are provisional (the next free one is 0022).
 
@@ -1728,8 +1700,6 @@ Of these, 0023, 0028 and 0031 need the maintainer.
 
 <a id="architecture-md-and-roadmap-edits"></a>
 ## ARCHITECTURE.md and ROADMAP edits
-<!-- @section
--->
 
 ### Agent tier: write-ups of direction that is already accepted
 
@@ -1784,8 +1754,6 @@ above decides.
 
 <a id="things-not-decided-here-but-noticed"></a>
 ## Things not decided here, but noticed
-<!-- @section
--->
 
 - The prototype's loop check for scene-referencing filters is incomplete
   (`sceneChoices`, `D:2268-2285`, only excludes containing scenes). The engine check in

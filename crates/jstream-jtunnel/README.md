@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-jtunnel"
-title = "jstream-jtunnel"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-jtunnel
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-jtunnel/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-jtunnel"]
--->
 
 Layer-1 crate for JTunnel, the plugin that sends a DAW track's audio and MIDI over the
 LAN, which JStream receives natively

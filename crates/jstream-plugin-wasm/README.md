@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-plugin-wasm"
-title = "jstream-plugin-wasm"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-plugin-wasm
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-plugin-wasm/Cargo.toml", "crates/jstream-plugin-wasm/src/**", "crates/jstream-plugin-wasm/tests/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-plugin-wasm", "docs/adr/0035-clap-plugins-out-of-process.md#decision", "docs/RULES.md#R-SEC-003"]
--->
 
 Layer-3 host for sandboxed WASM automation plugins
 ([ADR-0035](../../docs/adr/0035-clap-plugins-out-of-process.md), which keeps ADR-0005's
@@ -130,9 +118,6 @@ show.
 
 <a id="abi"></a>
 ## Plugin ABI
-<!-- @section
-covers = ["crates/jstream-plugin-wasm/src/abi.rs", "crates/jstream-plugin-wasm/src/plugin.rs"]
--->
 
 Version 0, and **unstable**: no compatibility is promised for it until a later decision
 fixes the ABI plugins are written against. `src/abi.rs` holds its constants.

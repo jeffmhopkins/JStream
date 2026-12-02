@@ -1,19 +1,7 @@
-<!-- @doc
-id = "CRATE-jstream-daemon"
-title = "jstream-daemon"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-daemon
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["apps/jstream-daemon/src/**", "apps/jstream-daemon/tests/**", "apps/jstream-daemon/Info.plist", "apps/jstream-daemon/build.rs"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/apps/*"]
--->
 
 The headless engine host ([ARCH › Shape](../../docs/ARCHITECTURE.md#shape)): it runs a
 `jstream-core` `Engine` and serves it through `jstream-server`'s authenticated WebSocket
@@ -115,9 +103,6 @@ to the desktop app), and only an app may link both `jstream-core` and `jstream-s
 
 <a id="receiver-e2e"></a>
 ## Real-receiver end to end
-<!-- @section
-covers = ["apps/jstream-daemon/tests/receiver/**", "xtask/src/e2e_stream.rs"]
--->
 
 `tests/receiver/` streams to a real RTMP server and records to MP4, and checks what
 arrives, so going live and recording are tested end to end without a YouTube account.
@@ -219,9 +204,6 @@ real capture devices, or the platform GPU paths.
 
 <a id="usage"></a>
 ## Usage
-<!-- @section
-covers = ["apps/jstream-daemon/src/args.rs", "apps/jstream-daemon/src/main.rs", "apps/jstream-daemon/src/token.rs"]
--->
 
 ```sh
 jstream-daemon --token-file ~/.config/jstream/token --port 4460 --output out_1
@@ -490,10 +472,6 @@ A daemon built with the `heap-stats` feature, for perf runs only, also reads
 
 <a id="design"></a>
 ## Design
-<!-- @section
-covers = ["apps/jstream-daemon/src/**", "apps/jstream-daemon/Cargo.toml", "apps/jstream-daemon/build.rs"]
-depends_on = ["crates/jstream-server/README.md#design", "crates/jstream-core/README.md#design", "crates/jstream-core/README.md#snapshots", "crates/jstream-core/README.md#outputs", "crates/jstream-core/README.md#wasm-plugins", "crates/jstream-core/README.md#logging", "crates/jstream-core/README.md#audit-log", "docs/ARCHITECTURE.md#persistence"]
--->
 
 - **One engine, a session per connection.** `serve.rs` builds one `Engine` and hands
   the server a `Connector` that calls `Engine::connect()`, so every WebSocket client
