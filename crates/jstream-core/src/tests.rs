@@ -23,6 +23,7 @@ mod keyframe_tracks;
 mod keyframes;
 mod live_values;
 mod mute;
+mod nested_3d;
 mod packs;
 mod page_api;
 mod preview;

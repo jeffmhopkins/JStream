@@ -955,7 +955,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `src/tests/timelines.rs`, `src/tests/shows.rs`, `src/tests/ptz.rs`,
   `src/tests/remote_camera.rs`, `src/tests/warm_scenes.rs`,
   `src/tests/rendering.rs`, `src/tests/groups3d.rs`, `src/tests/ground.rs`,
-  `src/tests/clock.rs`,
+  `src/tests/nested_3d.rs`, `src/tests/clock.rs`,
   `src/tests/value_bindings.rs`, `src/tests/channels.rs`, `src/tests/mute.rs`,
   `src/tests/show_scene.rs`, `src/tests/cpu_pipeline/cast.rs`, `tests/mcp.rs`,
   `tests/scenarios.rs`):
@@ -1006,7 +1006,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   `src/tests/groups3d.rs`), a ground drawn below the horizon and under a scene's items,
   none for an environment light without one, a studio floor mirroring a card standing on
   it, and a depth fog fogging the far ground (`src/tests/ground.rs`, whose ignored
-  `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), the render
+  `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), a nested
+  3D scene with a size showing only its box, with its ground and a model's own layer
+  where the box has them (`src/tests/nested_3d.rs`), the render
   thread's output size (the primary display's capture filling the canvas with no
   scene, the program fitted from the canvas, a `display` source showing its capture,
   the same for a GPU capture of another size), a mix of another aspect ratio
@@ -2502,8 +2504,9 @@ onto the layer (`snapshot::drawn_small`, `layer_need`, `scale_items`;
 [ADR-0249](../../docs/adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)).
 A nested 2D scene with a `resolution` of its own has a layer of exactly that size wherever
 it is drawn below the program, read as texels or not, placed at the canvas's size with
-its items scaled onto it the same way, unless it is 3D, draws a view depth, reflection,
-surface buffer or shadow maps, or places a layer drawn in the canvas's pixels; it is
+its items scaled onto it the same way, unless it draws a view depth, reflection,
+surface buffer or shadow maps, or places a layer drawn in the canvas's pixels (a 3D
+scene's are below); it is
 never drawn straight into the scene that places it nor passed through as its one
 picture (`Shot::resolutions`, `snapshot::pinned`;
 [ADR-0298](../../docs/adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)). One with a
@@ -2512,6 +2515,17 @@ says otherwise, and its layer stands for the box of that size centred on the can
 `layout_of` gives the box and its top-left, which `scale_items` moves the items by
 before scaling them (`Shot::sizes`;
 [ADR-0306](../../docs/adr/0306-a-scene-can-have-a-size-of-its-own.md)).
+A nested 3D scene with either option, drawn this frame only nested (not the program, a
+mix's scene, the show scene or a running transition's end), is seen on pixels of its own
+(`Shot::seen`, `see_nested`, `OwnPixels`): its resolution or size, reshaped to its box's
+shape with as many pixels when the resolution has another, which its pass (its composite
+too, for its chain), view depth, sky, ground, floor mirror, surface buffer and its
+models' own layers have (`Shot::seen_size`, `Shot::seen_canvas`; `see_nested` gives its
+model items' boxes those pixels). Its items stay where they are in its space and are not
+scaled; its camera is framed on its box by `Lens` in `moved_camera` (the field of view's
+half-angle tangent times the box's height over the canvas's, the blur in its pixels),
+and `unlensed` reports the scene's own camera
+([ADR-0316](../../docs/adr/0316-a-nested-3d-scene-is-drawn-at-its-own-size.md)).
 Such a scene that only shows one capture, or one picture over no background, covering
 its canvas this frame (to a hundredth of a pixel, unturned or turned a half turn) has
 no layer at all: its key holds that picture's image, placed at the canvas's size

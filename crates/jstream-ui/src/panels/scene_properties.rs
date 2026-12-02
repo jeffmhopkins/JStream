@@ -1068,7 +1068,7 @@ fn SceneBody(
                                             draft.update(|d| d.size[1] = typed.trim().to_owned());
                                         }
                                     />
-                                    <Info text="Its own size, for example 1024 × 1024 for a square screen on a model. Where it's shown inside another scene, on a model's surface or by a filter, it's the box of this size in the middle of the canvas, outlined on the canvas while you edit it; what's outside the box isn't shown there. Blank uses the whole canvas. On program, in a projector and in a 3D scene it still shows the whole canvas." />
+                                    <Info text="Its own size, for example 1024 × 1024 for a square screen on a model. Where it's shown inside another scene, on a model's surface or by a filter, it's the box of this size in the middle of the canvas, outlined on the canvas while you edit it; what's outside the box isn't shown there. Blank uses the whole canvas. On program and in a projector it still shows the whole canvas. A 3D scene's camera sees the same box." />
                                 </div>
                             </div>
                         </Show>
@@ -1103,7 +1103,7 @@ fn SceneBody(
                                             draft.update(|d| d.resolution[1] = typed.trim().to_owned());
                                         }
                                     />
-                                    <Info text="The pixels it's drawn with where it's shown inside another scene, on a model's surface or by a filter, for example 512 × 512 for a small screen on a model. It's still laid out and placed at the canvas's size, and its filters work in these pixels. Blank draws it as sharp as it's shown, up to the canvas. A 3D scene, and the scene on program, always use the canvas's pixels." />
+                                    <Info text="The pixels it's drawn with where it's shown inside another scene, on a model's surface or by a filter, for example 512 × 512 for a small screen on a model. It's still laid out and placed at the canvas's size, and its filters work in these pixels. Blank draws it as sharp as it's shown, up to the canvas. The scene on program always uses the canvas's pixels. A 3D scene keeps its box's shape, with as many pixels." />
                                 </div>
                             </div>
                         </Show>
