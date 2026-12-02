@@ -98,3 +98,11 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "
 # Cisco's OpenH264 when the harness is given it). On macOS it runs on the daemon's own
 # macOS codecs and GPU fallback, so it needs nothing more.
 jstream-render.workspace = true
+# The fake Cast device (`tests/receiver/cast.rs`): the Cast v2 framing and mDNS names it
+# answers with, and its TLS listener on a self-signed certificate, as the network
+# listener makes one (`jstream-server`'s `tls`), and its mDNS socket, which shares port
+# 5353 with the system's responder.
+jstream-cast.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+socket2.workspace = true

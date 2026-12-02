@@ -31,6 +31,7 @@
 )]
 
 mod binary;
+mod cast;
 mod probe;
 #[cfg(target_os = "linux")]
 mod x264;
@@ -41,6 +42,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use cast::{Behaviour, FakeCastDevice};
 use futures_util::StreamExt;
 use jstream_control::Control;
 use jstream_control::protocol::{
@@ -530,6 +532,41 @@ impl Rig {
                 .is_some_and(|s| s.frames >= seconds * 30)
         })
         .await;
+    }
+
+    /// Reads `cast.devices` until it lists `device_id`, which starts scans as they
+    /// fall due.
+    async fn find_cast_device(&self, device_id: &str) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let response = self
+                .control
+                .call(Call::Query {
+                    query: Query::CastDevices,
+                })
+                .await
+                .expect("cast.devices");
+            if let CallResult::Query {
+                result: QueryResult::CastDevices { devices, .. },
+            } = response.result
+                && devices.iter().any(|d| d.id == device_id)
+            {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "cast.devices never listed the fake device"
+            );
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// How many `cast.devices_changed` events there have been.
+    fn cast_scans(&self) -> usize {
+        self.events()
+            .iter()
+            .filter(|e| matches!(e, Event::CastDevicesChanged {}))
+            .count()
     }
 
     /// `output.status`'s encoder for the output, and its state.
@@ -1129,4 +1166,149 @@ async fn a_recording_is_an_mp4_with_the_program_in_it() {
     assert!(near(rgb, [255, 0, 0]), "the recording is red: {rgb:?}");
     let volume = mean_volume(&path);
     assert!(volume > -25.0, "the microphone is in it: {volume} dB");
+}
+
+/// Starts the cast output `tv` to a new fake Cast device (`cast.rs`) and waits until
+/// the device plays it.
+async fn cast_to_fake_device(rig: &Rig, behaviour: Behaviour) -> FakeCastDevice {
+    rig.edit(red_scene_with_mic()).await;
+    let device = FakeCastDevice::start(behaviour);
+    rig.find_cast_device(device.id()).await;
+    rig.edit(json!([{
+        "type": "output.create",
+        "output_id": "tv",
+        "kind": {"type": "cast", "device_id": device.id(), "remote_device_name": "Fake TV"},
+    }]))
+    .await;
+    rig.start("tv").await;
+    rig.until("tv active", |rig| {
+        rig.state("tv") == Some(OutputState::Active)
+    })
+    .await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !device.seen().playing {
+        assert!(
+            Instant::now() < deadline,
+            "the device never played: {:?}; states: {:?}",
+            device.seen(),
+            rig.states("tv")
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    device
+}
+
+/// The output's latest failure reason, from its state events.
+fn failure(rig: &Rig, id: &str) -> Option<String> {
+    rig.events()
+        .into_iter()
+        .rev()
+        .find_map(|event| match event {
+            Event::OutputStateChanged {
+                output_id,
+                state: OutputState::Failed,
+                reason,
+                ..
+            } if output_id.as_str() == id => reason,
+            _ => None,
+        })
+}
+
+/// A cast to a fake Cast device (`cast.rs`), which answers mDNS, plays the Default Media
+/// Receiver on a real TLS channel and fetches the live HLS stream as a TV does: the
+/// device is listed, launches, loads and plays the stream, and keeps fetching segments.
+/// While it plays, with the device repeating its status every second as TVs do, the
+/// output goes `starting` and `active` once and stays there, and `cast.devices_changed`
+/// goes out only for the scan that listed the device (#1943). Stopping stops the app.
+#[ignore = "needs ffmpeg, a GPU adapter and the mDNS port: cargo xtask e2e-stream"]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cast_plays_on_a_fake_device_and_says_active_once() {
+    let dir = scratch("cast");
+    let rig = Rig::new(&dir).await;
+    let device = cast_to_fake_device(&rig, Behaviour::chatty("Fake TV")).await;
+    let scans_before = rig.cast_scans();
+    assert!(
+        scans_before >= 1,
+        "the scan that listed the device said it ended"
+    );
+    let playing = device.seen();
+    // Play on for a while, as the issue's TV did, with status every second.
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let seen = device.seen();
+    eprintln!("the fake device saw: {seen:?}");
+    assert_eq!(seen.launches, 1, "{seen:?}");
+    assert_eq!(seen.loads, 1, "{seen:?}");
+    assert!(
+        seen.url
+            .as_deref()
+            .is_some_and(|u| u.ends_with("/live.m3u8")),
+        "{seen:?}"
+    );
+    assert!(seen.fetch_errors.is_empty(), "{seen:?}");
+    assert!(seen.inits >= 1, "{seen:?}");
+    assert!(
+        seen.segments >= playing.segments + 4,
+        "the device keeps fetching new segments (2 s each): {playing:?} then {seen:?}"
+    );
+    assert!(
+        seen.pings >= 2 && seen.pongs >= 2,
+        "the heartbeat runs both ways: {seen:?}"
+    );
+    assert_eq!(
+        rig.states("tv"),
+        [OutputState::Starting, OutputState::Active],
+        "a healthy cast says starting and active once (#1943)"
+    );
+    assert_eq!(
+        rig.cast_scans(),
+        scans_before,
+        "no cast.devices_changed while the cast plays and nothing reads cast.devices (#1943)"
+    );
+
+    rig.stop("tv").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        device.seen().stops,
+        1,
+        "stopping stops the app on the device"
+    );
+}
+
+/// Someone else casting to the device ends the cast: the output fails, saying so.
+#[ignore = "needs ffmpeg, a GPU adapter and the mDNS port: cargo xtask e2e-stream"]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cast_fails_when_someone_else_casts_to_the_device() {
+    let dir = scratch("cast-replaced");
+    let rig = Rig::new(&dir).await;
+    let device = cast_to_fake_device(&rig, Behaviour::chatty("Fake TV")).await;
+    device.cast_elsewhere();
+    rig.until("tv failed", |rig| {
+        rig.state("tv") == Some(OutputState::Failed)
+    })
+    .await;
+    let reason = failure(&rig, "tv").unwrap_or_default();
+    assert!(reason.contains("someone else cast"), "{reason}");
+}
+
+/// A device that goes silent (powered off) fails the output once the channel has heard
+/// nothing for 15 s.
+#[ignore = "needs ffmpeg, a GPU adapter and the mDNS port: cargo xtask e2e-stream"]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cast_fails_when_the_device_stops_answering() {
+    let dir = scratch("cast-silent");
+    let rig = Rig::new(&dir).await;
+    let device = cast_to_fake_device(&rig, Behaviour::chatty("Fake TV")).await;
+    let off = Instant::now();
+    device.power_off();
+    rig.until("tv failed", |rig| {
+        rig.state("tv") == Some(OutputState::Failed)
+    })
+    .await;
+    let after = off.elapsed();
+    let reason = failure(&rig, "tv").unwrap_or_default();
+    assert!(reason.contains("stopped answering"), "{reason}");
+    assert!(
+        after >= Duration::from_secs(10) && after <= Duration::from_secs(25),
+        "it fails about 15 s after the device went quiet: {after:?}"
+    );
 }
