@@ -2,8 +2,8 @@
 //!
 //! Every timestamp is an integer tick count in an explicit time base, so arithmetic is
 //! exact and conversions round only where the caller says how. Media-clock timestamps
-//! (docs/adr/0014-media-clock.md) are carried as [`MediaTime`]; the clock's own unit is
-//! decided with spike S3 and `jstream-core`, not here.
+//! are carried as [`MediaTime`]; the clock's own unit is
+//! `jstream-core`'s to decide, not this crate's.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -25,7 +25,7 @@ pub struct Timebase {
 
 impl Timebase {
     /// One nanosecond: a convenient time base for clock values. It does not fix the
-    /// media clock's unit, which is decided with spike S3 and `jstream-core`.
+    /// media clock's unit, which `jstream-core` decides.
     pub const NANOS: Self = Self {
         num: 1,
         den: 1_000_000_000,

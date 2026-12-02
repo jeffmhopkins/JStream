@@ -1,4 +1,4 @@
-//! An input's tempo, as its MIDI clock gives it (ADR-0142 §3): the input thread runs
+//! An input's tempo, as its MIDI clock gives it: the input thread runs
 //! `jstream-midi`'s [`Tempo`] tracker in its [`MidiFeed`] and publishes what it reads
 //! into the input's [`MidiState`], where the `midi_beat` kind reads it.
 
@@ -39,7 +39,7 @@ pub struct TempoReading {
     pub beat: f64,
     /// The most beats [`Self::beat_at`] carries on past `beat` while playing: one
     /// timing clock for MIDI ([`MIDI_REACH`]), a few messages' worth for a DAW's own
-    /// clock (ADR-0304), so a source that goes quiet holds soon after.
+    /// clock, so a source that goes quiet holds soon after.
     pub reach: f64,
     /// Quarter notes in a bar: the time signature a DAW's clock sends (3 for 3/4, 3 for
     /// 6/8), or [`DEFAULT_BAR`] for MIDI clock, which carries none.
@@ -199,7 +199,7 @@ pub struct MidiFeed {
     own: Option<Arc<MidiState>>,
     any: Arc<MidiState>,
     /// What every bindable input feeds: this one's messages reach it only while its
-    /// own state is bindable (ADR-0123 §3).
+    /// own state is bindable.
     bound: Arc<MidiState>,
     tempo: Tempo,
     /// When the input's last timing clock came, in milliseconds.
@@ -268,7 +268,7 @@ impl MidiFeed {
     }
 
     /// Publishes `reading`, a tempo the input's sender gave other than by MIDI clock (a
-    /// DAW's own clock over JTunnel, ADR-0304), in the input's state and the every-input
+    /// DAW's own clock over JTunnel), in the input's state and the every-input
     /// one, as a MIDI clock's reading is published: the every-input state takes it while
     /// no other input's running clock holds it. Its `clock_ms` says whether it runs.
     pub fn publish_tempo(&self, reading: &TempoReading) {

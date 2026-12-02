@@ -3,7 +3,7 @@
 //!
 //! There is no shaping and no kerning: each character is its font's glyph for that
 //! code point, placed by its advance. Ligatures, kerning, complex scripts and
-//! right-to-left text need a shaper, which ADR-0140 leaves for when they are wanted.
+//! right-to-left text need a shaper, which is left for when they are wanted.
 
 use super::{Align, Style};
 use crate::{Limits, SourceError};
@@ -18,8 +18,7 @@ use std::ops::Range;
 pub(crate) struct Drawn {
     /// The frame's size in pixels.
     pub(crate) size: FrameSize,
-    /// The size the frame stands for: its size at a density of 1, which it is placed at
-    /// (ADR-0073).
+    /// The size the frame stands for: its size at a density of 1, which it is placed at.
     pub(crate) extent: FrameSize,
     /// Packed RGBA8, straight alpha.
     pub(crate) rgba: Vec<u8>,
@@ -28,16 +27,16 @@ pub(crate) struct Drawn {
 /// How many glyph raster pixels a text may draw for each pixel of its frame. Each glyph
 /// is rasterised over its own box, so text whose glyphs don't overlap draws about one
 /// per frame pixel; a font whose glyphs each span the whole frame would draw every one
-/// of them over all of it, and take seconds to (#1790).
+/// of them over all of it, and take seconds to.
 const RASTER_PER_PIXEL: u64 = 8;
 /// The glyph raster pixels any text may draw, however small its frame.
 const MIN_RASTER: u64 = 1 << 22;
 
-/// The most pixels a frame drawn at a density holds: a 4K canvas's (ADR-0079).
+/// The most pixels a frame drawn at a density holds: a 4K canvas's.
 const MAX_DENSE_PIXELS: f32 = 3840.0 * 2160.0;
 
 /// The widest or tallest a frame drawn at a density is: 8192 pixels, the largest
-/// texture side every GPU the compositor runs on takes (ADR-0079).
+/// texture side every GPU the compositor runs on takes.
 const MAX_DENSE_SIDE: f32 = 8192.0;
 
 /// The highest density, at least 1, that a text of `extent` draws at within
@@ -136,7 +135,7 @@ impl Layout {
         };
         // The bounds come from the outlines at a density of 1, so the extent is the
         // frame's size at 1 whatever the density: dividing the dense bounds back by it
-        // can land a pixel over (review B1 on #781).
+        // can land a pixel over.
         let plain = layout.pens(font, style, 1.0);
 
         // The frame holds the text box with its padding, and every glyph's ink with the
@@ -795,7 +794,7 @@ mod tests {
     use jstream_media::FrameSize;
 
     /// `stack` counts its output and the blocks it still holds against
-    /// `max_decoded_bytes` (review B1 on #363).
+    /// `max_decoded_bytes`.
     #[test]
     fn stack_counts_its_output_and_its_blocks() {
         let block = (FrameSize::new(10, 10).expect("size"), vec![255; 400]);

@@ -1,5 +1,5 @@
 //! Where a ray first meets a model's surface, on the CPU: what a camera's autofocus
-//! measures a model by (ADR-0176 decision 5, as amended by ADR-0218).
+//! measures a model by.
 //!
 //! The surface is the one the model draws: a triangle of a blended material is passed
 //! over (it is seen through), a masked one counts as opaque, and a single-sided

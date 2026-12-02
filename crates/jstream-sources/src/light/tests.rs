@@ -86,7 +86,7 @@ fn every_setting_changes_live_and_a_bad_one_is_refused() {
     );
 }
 
-/// ADR-0151 decision 3: a light casts shadows when asked, with its softness; settings
+/// A light casts shadows when asked, with its softness; settings
 /// saved before shadows existed have none.
 #[test]
 fn a_light_casts_shadows_when_asked() {
@@ -107,7 +107,7 @@ fn a_light_casts_shadows_when_asked() {
     assert!((light.shadow_softness - 0.3).abs() < 1e-6);
 }
 
-/// ADR-0151 decision 9: an environment light carries its sky, the defaults when its
+/// An environment light carries its sky, the defaults when its
 /// settings predate it, and the source named as its panorama; another kind has none.
 #[test]
 fn an_environment_light_carries_its_sky() {
@@ -155,7 +155,7 @@ fn an_environment_light_carries_its_sky() {
     );
 }
 
-/// ADR-0167: an environment light carries whether it is drawn as a backdrop and its
+/// An environment light carries whether it is drawn as a backdrop and its
 /// stars; settings that predate them read as no backdrop and no stars, and a value out
 /// of range is refused.
 #[test]
@@ -199,7 +199,7 @@ fn an_environment_light_carries_its_backdrop_and_stars() {
     }
 }
 
-/// ADR-0167: an environment light carries its backdrop's deep sky and warp; settings
+/// An environment light carries its backdrop's deep sky and warp; settings
 /// that predate them read as none, still, seed 0 and the default colours.
 #[test]
 fn an_environment_light_carries_its_deep_sky_and_warp() {
@@ -226,10 +226,10 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
     assert_eq!(sky.sky_seed, 42);
     assert!((sky.warp - 0.75).abs() < 1e-6);
     assert!((sky.warp_ramp_s - 3.0).abs() < 1e-6);
-    // ADR-0187: the warp's aim and how far it may look.
+    // The warp's aim and how far it may look.
     assert_eq!(sky.warp_aim, crate::WarpAim::Ahead);
     assert!((sky.warp_look_deg - 25.0).abs() < 1e-6);
-    // ADR-0188: the arrival pictures.
+    // The arrival pictures.
     assert_eq!(
         sky.sky_pictures,
         Some(jstream_protocol::SceneId::new("arrivals"))
@@ -294,7 +294,7 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
     }
 }
 
-/// ADR-0308: an environment light lays no ground unless asked; one asked for carries its
+/// An environment light lays no ground unless asked; one asked for carries its
 /// surface, height, pattern size, distance, tint and reflection; settings that predate it read as
 /// none; and a surface or number out of range is refused.
 #[test]

@@ -1,9 +1,9 @@
-//! 3D models on the CPU (ADR-0107): triangle meshes, metallic-roughness materials and
+//! 3D models on the CPU: triangle meshes, metallic-roughness materials and
 //! their textures, in the scene's axes, ready for a GPU upload.
 //!
 //! A [`Model`] is built off the render thread (a loader or [`shapes`]) and checked once:
-//! its indices are in range, its materials and textures exist, and it fits the caps of
-//! ADR-0107 decision 2. Its axes are a scene's: x right, y down, z toward the viewer.
+//! its indices are in range, its materials and textures exist, and it fits the model
+//! caps. Its axes are a scene's: x right, y down, z toward the viewer.
 //! A front face's vertices `a`, `b`, `c` wind so that `(b − a) × (c − a)` points out of
 //! it, which is clockwise on the y-down canvas when it faces the viewer.
 
@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use thiserror::Error;
 
-/// The most triangles any model may have (ADR-0107 decision 2): the ceiling of what a
+/// The most triangles any model may have: the ceiling of what a
 /// loader's [`ModelLimits`] may allow.
 pub const MAX_TRIANGLES: usize = 20_000_000;
 /// The most textures any model may have: the ceiling of [`ModelLimits::textures`].
@@ -32,8 +32,8 @@ pub const MAX_MODEL_BYTES: u64 = 8 << 30;
 /// How large a model a loader builds (the engine's 3D rendering settings set them):
 /// past any of them a file is refused, but for its textures' side, which a loader
 /// scales down to fit. Each is at most its `MAX_` ceiling, which [`Model::new`] holds
-/// every model to. With them, whether the loader block compresses the textures
-/// (ADR-0269), which sets what they take of the memory limit.
+/// every model to. With them, whether the loader block compresses the textures,
+/// which sets what they take of the memory limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ModelLimits {
     /// The most GPU memory: vertex and index data and textures with their mips.
@@ -138,7 +138,7 @@ pub enum ModelError {
         /// The primitive.
         primitive: usize,
     },
-    /// The model is past one of ADR-0107's caps.
+    /// The model is past one of the model caps.
     #[error("the model has {got} {what}, more than the {limit} a model may have")]
     TooLarge {
         /// What is counted.
@@ -162,8 +162,7 @@ pub enum ModelError {
         /// How many slots the rig has, 0 with none.
         slots: usize,
     },
-    /// A primitive's morph targets don't match its rig's weights or its vertices
-    /// (ADR-0278).
+    /// A primitive's morph targets don't match its rig's weights or its vertices.
     #[error("primitive {primitive}'s morph targets don't match its rig's weights or its vertices")]
     Morph {
         /// The primitive.
@@ -188,7 +187,7 @@ pub struct ModelVertex {
     pub uv1: [f32; 2],
     /// Vertex colour, linear and straight, multiplying the base colour.
     pub color: [f32; 4],
-    /// The rig's palette slots that place it (ADR-0151 decision 7), with `weights`.
+    /// The rig's palette slots that place it, with `weights`.
     pub joints: [u16; 4],
     /// How much each of `joints` places it. All zero for a vertex of a model without a
     /// rig, which stands where `position` says.
@@ -333,7 +332,7 @@ impl Default for Material {
     }
 }
 
-/// How a model is lit (ADR-0107 decision 4).
+/// How a model is lit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Lighting {
     /// The studio rig, fixed to the camera: a key light above and to the left, a fill
@@ -342,8 +341,7 @@ pub enum Lighting {
     Studio,
     /// Base colour and emission as authored.
     Unlit,
-    /// The lights of the 3D scene it is placed in, in place of the studio rig (ADR-0143
-    /// decision 3). In a 2D scene, which has no shared space for lights, it is
+    /// The lights of the 3D scene it is placed in, in place of the studio rig. In a 2D scene, which has no shared space for lights, it is
     /// [`Lighting::Studio`].
     Scene,
 }
@@ -375,7 +373,7 @@ pub enum TextureColor {
     Linear,
 }
 
-/// How a texture's levels hold their texels (ADR-0269).
+/// How a texture's levels hold their texels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextureEncoding {
     /// Straight RGBA8, four bytes a texel.
@@ -425,7 +423,7 @@ pub enum TextureUse {
 }
 
 /// A texture with its mips, built off the render thread: straight RGBA8, or block
-/// compressed once [`ModelTexture::compress`] holds it so (ADR-0269).
+/// compressed once [`ModelTexture::compress`] holds it so.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelTexture {
     width: u32,
@@ -592,7 +590,7 @@ impl ModelTexture {
         self.levels.iter().map(|level| level.len() as u64).sum()
     }
 
-    /// Block compresses an RGBA8 texture for `usage` (ADR-0269): BC5 for a normal map,
+    /// Block compresses an RGBA8 texture for `usage`: BC5 for a normal map,
     /// else BC1 when every texel is opaque and BC3 when not. False, changing nothing,
     /// when it is compressed already or its sides aren't whole blocks (a GPU takes a
     /// compressed texture only in whole blocks at level 0).
@@ -756,16 +754,16 @@ pub struct Primitive {
     /// Its material's index in [`Model::materials`].
     pub material: usize,
     /// The names, in the file, of the node and the mesh it is drawn for, when they have
-    /// one: what a live texture names it by besides its material's (ADR-0250).
+    /// one: what a live texture names it by besides its material's.
     pub names: Vec<String>,
-    /// Its morph targets a clip's weights blend in as it plays (ADR-0278). `None` for a
+    /// Its morph targets a clip's weights blend in as it plays. `None` for a
     /// primitive whose shape only its rig's slots move: its targets, if it had any, were
     /// blended in at their default weights when it was built.
     pub morph: Option<Morph>,
 }
 
-/// A primitive's morph targets, blended in by one of its rig's morph weight sets
-/// (ADR-0278): a vertex stands at its own position plus each target's delta times that
+/// A primitive's morph targets, blended in by one of its rig's morph weight sets:
+/// a vertex stands at its own position plus each target's delta times that
 /// target's weight, before its slots place it, and its normal and tangent move the same
 /// way. The vertices hold the shape with every weight 0.
 #[derive(Clone, Debug, PartialEq)]
@@ -851,7 +849,7 @@ pub struct Object {
     pub bounds: Bounds,
 }
 
-/// Where one named object of a model stands within it (ADR-0268): turned about its box
+/// Where one named object of a model stands within it: turned about its box
 /// centre by `rotation_deg`, about z, then y, then x as an item's `rotation_deg`,
 /// `turn_deg` and `tilt_deg` turn it, then moved by `offset` in the model's own units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -890,7 +888,7 @@ impl ObjectPose {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     /// Shared with each model [`Model::with_materials`] makes of it, as they are the
-    /// most of its memory and it changes neither (ADR-0269).
+    /// most of its memory and it changes neither.
     primitives: Arc<[Primitive]>,
     materials: Vec<Material>,
     textures: Arc<[ModelTexture]>,
@@ -906,7 +904,7 @@ impl Model {
     ///
     /// # Errors
     /// A [`ModelError`] naming the first problem: an index, material or texture out of
-    /// range, a vertex that isn't finite, no triangles at all, or a cap of ADR-0107.
+    /// range, a vertex that isn't finite, no triangles at all, or a model cap.
     pub fn new(
         primitives: Vec<Primitive>,
         materials: Vec<Material>,
@@ -915,7 +913,7 @@ impl Model {
         Self::rigged(primitives, materials, textures, None)
     }
 
-    /// Checks and builds a model whose vertices `rig` places (ADR-0151 decision 7): its
+    /// Checks and builds a model whose vertices `rig` places: its
     /// bounds are those of its rest pose.
     ///
     /// # Errors
@@ -1089,7 +1087,7 @@ impl Model {
         &self.objects
     }
 
-    /// Its rig, for a model that can be posed (ADR-0151 decision 7).
+    /// Its rig, for a model that can be posed.
     pub fn rig(&self) -> Option<&Arc<rig::Rig>> {
         self.rig.as_ref()
     }
@@ -1111,7 +1109,7 @@ impl Model {
     }
 
     /// The same model with some of its named objects moved and turned, under a new
-    /// version (ADR-0268): each primitive drawn for an object `poses` names (by the first
+    /// version: each primitive drawn for an object `poses` names (by the first
     /// name it is drawn for, as [`Self::objects`] groups them) is turned about that
     /// object's box centre and then moved, its normals and tangents turned with it. The
     /// bounds and the objects' boxes stay the file's, so the item that places the model

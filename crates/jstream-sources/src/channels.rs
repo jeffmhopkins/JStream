@@ -1,4 +1,4 @@
-//! Channels' values (ADR-0183): one lock-free cell per channel, which the engine's
+//! Channels' values: one lock-free cell per channel, which the engine's
 //! channel ticker stores and the render thread, value bindings and other channels load.
 //!
 //! Planning asks for a channel's [`ChannelCell`] by ID with [`ChannelLevels::cell`]; the

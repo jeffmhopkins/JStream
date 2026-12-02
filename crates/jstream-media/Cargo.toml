@@ -1,7 +1,7 @@
 [package]
 name = "jstream-media"
 version = "0.0.0"
-description = "Media value types: timestamps, pixel formats, video frames, audio buffers, encoded packets."
+description = "Media value types: timestamps, pixel formats, video frames, audio buffers, encoded packets and 3D models."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 0
-summary = "Frame, packet and audio-buffer types, pixel formats, timestamps"
+summary = "Frame, packet and audio-buffer types, pixel formats, timestamps, 3D models and rigs"
 unsafe_allowed = false
 
 [lints]

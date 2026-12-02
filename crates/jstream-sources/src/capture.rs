@@ -5,8 +5,8 @@
 //! render thread, as CPU frames or as textures shared with the compositor. A capture source only says what to capture
 //! ([`Source::capture`]); the engine starts and reads the capture.
 //!
-//! A `webcam` source has audio too (ADR-0140: a video capture device comes with its
-//! paired audio stream): the input the platform pairs with its device, a webcam's
+//! A `webcam` source has audio too (a video capture device comes
+//! with its paired audio stream): the input the platform pairs with its device, a webcam's
 //! microphone or a capture card's HDMI audio. The engine records it as it records an
 //! audio input ([`webcam_device`] says which device's pair).
 
@@ -58,15 +58,15 @@ pub enum CaptureSpec {
     /// with what the [`DeviceFormatWant`] asks for.
     Device(Option<String>, DeviceFormatWant),
     /// A device's camera fed over its protocol connection, for a `remote_camera`
-    /// source (ADR-0283): the engine's feed for the source it is captured for.
+    /// source: the engine's feed for the source it is captured for.
     Remote,
-    /// A Spout sender, another Windows program's video shared as a GPU texture
-    /// (ADR-0317): the one whose capture-backend target ID is given, or the active sender
+    /// A Spout sender, another Windows program's video shared as a GPU texture:
+    /// the one whose capture-backend target ID is given, or the active sender
     /// when `None`, its alpha read as the [`SpoutAlpha`] says.
     Spout(Option<String>, SpoutAlpha),
 }
 
-/// How a `spout` source reads its sender's alpha (ADR-0317).
+/// How a `spout` source reads its sender's alpha.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SpoutAlpha {
     /// Ignored: every pixel is opaque, as other captures are.
@@ -164,7 +164,7 @@ impl CaptureKind {
         Self::new(WEBCAM, "Webcam", Flavor::Device)
     }
 
-    /// The `spout` kind (ADR-0317): a Spout sender on Windows. An empty `target`
+    /// The `spout` kind: a Spout sender on Windows. An empty `target`
     /// receives the active sender.
     pub(crate) fn spout() -> Self {
         Self::new("spout", "Spout input", Flavor::Spout)
@@ -388,7 +388,7 @@ fn format_params(target: &str) -> Vec<jstream_protocol::ParamDescriptor> {
     ]
 }
 
-/// A `webcam`'s camera controls (#1196): set on the device as they change, live, so a
+/// A `webcam`'s camera controls: set on the device as they change, live, so a
 /// change never restarts the capture.
 fn controls_param(target: &str) -> jstream_protocol::ParamDescriptor {
     let mut p = param(

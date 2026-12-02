@@ -106,7 +106,7 @@ lower layers.
 | 0 | [`jstream-aac`](../crates/jstream-aac/README.md) | JStream's AAC-LC encoder in safe Rust: MPEG-2 AAC LC tools only, encode only. | no |
 | 0 | [`jstream-anim`](../crates/jstream-anim/README.md) | The JStream keyframe-scene and motion model: a variant's overrides with their inverses, effective values over the live parent, the plan for a switch between keyframes, motion modifiers and timelines. | no |
 | 0 | [`jstream-cast`](../crates/jstream-cast/README.md) | Google Cast sender pieces for the cast output: the Cast v2 message framing, the sender session, the mDNS records that find devices, and the live HLS playlist. | no |
-| 0 | [`jstream-media`](../crates/jstream-media/README.md) | Media value types: timestamps, pixel formats, video frames, audio buffers, encoded packets. | no |
+| 0 | [`jstream-media`](../crates/jstream-media/README.md) | Media value types: timestamps, pixel formats, video frames, audio buffers, encoded packets and 3D models. | no |
 | 0 | [`jstream-midi`](../crates/jstream-midi/README.md) | JStream's MIDI model: parsing MIDI 1.0 messages, and the tempo and transport a MIDI clock gives. | no |
 | 0 | [`jstream-plugin-proto`](../crates/jstream-plugin-proto/README.md) | The versioned shared-memory contract between the JStream mixer and its out-of-process CLAP plugin host. | no |
 | 0 | [`jstream-types`](../crates/jstream-types/README.md) | Core value types: IDs, math, color, rational time, units. | no |
@@ -135,7 +135,7 @@ lower layers.
 | 3 | [`jstream-ui`](../crates/jstream-ui/README.md) | The JStream web UI: a Leptos app compiled to WASM that drives the engine over its WebSocket API. | no |
 | 4 | [`jstream-outputs`](../crates/jstream-outputs/README.md) | Stream outputs: the RTMP publish client, the recording file sink and the cast output's sockets. | no |
 | 4 | [`jstream-server`](../crates/jstream-server/README.md) | The JStream HTTP/WebSocket server: serves the control API over an authenticated localhost WebSocket, in front of any `Control` session. | no |
-| 4 | [`jstream-sources`](../crates/jstream-sources/README.md) | Source kinds: the `Source` trait, the kind registry that supplies descriptors to the engine, and the built-in colour, image, text, media file, audio waveform, audio spectrum and MIDI visualization sources. | no |
+| 4 | [`jstream-sources`](../crates/jstream-sources/README.md) | Source kinds: the `Source` trait, the kind registry that supplies descriptors to the engine, and every built-in kind. | no |
 | 5 | [`jstream-core`](../crates/jstream-core/README.md) | The JStream engine: owns the scene graph, executes protocol calls and serves them in-process through `InProcessControl`. | no |
 | 6 | [`jstream-browser-helper`](../apps/jstream-browser-helper/README.md) | The browser helper: the DLL CEF's bootstrap exe loads on Windows, and an executable on Linux and macOS, running CEF's browser process for browser sources with the sandbox on. | **yes** |
 | 6 | [`jstream-cli`](../apps/jstream-cli/README.md) | The JStream command-line client: drives an engine through the Control trait. | no |

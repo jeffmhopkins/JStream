@@ -1,5 +1,5 @@
 //! What N `browser` pages granted one busy JTunnel sender's live data cost the sources
-//! thread per page frame (ADR-0171 decision 10). Run on the machine the numbers are for,
+//! thread per page frame. Run on the machine the numbers are for,
 //! and state that machine with them:
 //!
 //! ```text

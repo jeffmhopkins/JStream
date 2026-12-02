@@ -1,5 +1,4 @@
-//! The built-in source kinds' descriptors, snapshot-tested (ADR-0025, "Kinds get their
-//! own snapshot"): adding or changing a kind changes no protocol schema, so this diff is
+//! The built-in source kinds' descriptors, snapshot-tested: adding or changing a kind changes no protocol schema, so this diff is
 //! where a kind's settings are reviewed like an API. Regenerate it with
 //! `INSTA_UPDATE=always cargo test -p jstream-sources --test kinds`.
 
