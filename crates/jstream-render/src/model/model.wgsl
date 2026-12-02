@@ -190,9 +190,13 @@ fn base_uv(uv: vec4<f32>) -> vec2<f32> {
 @group(1) @binding(4) var normal_tex: texture_2d<f32>;
 @group(1) @binding(5) var occlusion_tex: texture_2d<f32>;
 @group(1) @binding(6) var emissive_tex: texture_2d<f32>;
-// The sampler of every map but the base colour: less anisotropy, as their detail shapes
-// the light and is lost in it across a grazing surface.
+// The samplers of the maps but the base colour, each with its own texture's wrap modes:
+// less anisotropy, as their detail shapes the light and is lost in it across a grazing
+// surface.
 @group(1) @binding(7) var detail_sampler: sampler;
+@group(1) @binding(8) var normal_sampler: sampler;
+@group(1) @binding(9) var occlusion_sampler: sampler;
+@group(1) @binding(10) var emissive_sampler: sampler;
 // A rigged model's palette (ADR-0151 decision 7): a vertex stands at the weighted sum of
 // its joints' matrices times its position. A model without a rig weighs none of it.
 @group(2) @binding(0) var<storage, read> pose: array<mat4x4<f32>>;
@@ -806,7 +810,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
     } else if mode < 0.5 {
         base.a = 1.0;
     }
-    var emitted = material.emissive.rgb * textureSample(emissive_tex, detail_sampler, tex_uv(4u, in.uv)).rgb;
+    var emitted = material.emissive.rgb * textureSample(emissive_tex, emissive_sampler, tex_uv(4u, in.uv)).rgb;
     if card {
         emitted = material.emissive.rgb * base.rgb;
     }
@@ -835,7 +839,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
             // Only red and green are read, and z made from them: a BC5 normal map holds
             // no blue (ADR-0269), and an RGBA8 one's blue is the same z.
-            var held = textureSampleBias(normal_tex, detail_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS);
+            var held = textureSampleBias(normal_tex, normal_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS);
             if material.card.z > 0.5 {
                 held = vec4<f32>(live_normal(held), 1.0);
             }
@@ -903,7 +907,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
             reflected = probed(probe, ambient * environment(blurred)) * brdf;
         }
         lit += reflected;
-        let occlusion = mix(1.0, textureSample(occlusion_tex, detail_sampler, tex_uv(3u, in.uv)).r, material.surface.w);
+        let occlusion = mix(1.0, textureSample(occlusion_tex, occlusion_sampler, tex_uv(3u, in.uv)).r, material.surface.w);
         color = lit * occlusion + emitted;
         out.n = n;
         out.roughness = roughness;
@@ -976,13 +980,17 @@ fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     if below_floor(in.seen) {
         discard;
     }
-    let base = material.base * textureSample(base_tex, tex_sampler, base_uv(in.uv)) * in.color;
+    // An opaque material's alpha is 1 whatever its texture holds, so it samples none
+    // (#1983).
     let mode = material.flags.x;
     var alpha = 1.0;
-    if mode > 1.5 {
-        alpha = base.a;
-    } else if mode > 0.5 && base.a < material.flags.y {
-        alpha = 0.0;
+    if mode > 0.5 {
+        let base = material.base * textureSample(base_tex, tex_sampler, base_uv(in.uv)) * in.color;
+        if mode > 1.5 {
+            alpha = base.a;
+        } else if base.a < material.flags.y {
+            alpha = 0.0;
+        }
     }
     let p = frame.params.x;
     let w = (p - in.seen.z) / max(p, 1e-6);

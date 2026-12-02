@@ -24,7 +24,7 @@ const SHOWN: &[(&str, &str, &str)] = &[
         "[agent.approve] [agent.forget] [audio.reset_loudness] [bus.mute] \
          [camera.attach] [camera.detach] [camera.report_controls] [channel.nudge] [channel.set_value] [channel.switch] [clock.hold] \
          [clock.release] [clock.step] [codec.delete] [codec.download] \
-         [collection.new] [collection.open] [collection.save_as] \
+         [collection.new] [collection.open] [collection.revert] [collection.save] [collection.save_as] \
          [device.revoke] [effect.enable] [item.hide] [item.show] [item.toggle] \
          [item.trigger_motion] [live.cancel] [live.set] [output.clear_key] \
          [output.set_key] [output.start] [output.stop] [output.toggle] \
@@ -270,12 +270,13 @@ const SHOWN: &[(&str, &str, &str)] = &[
         "autofocus blur_px depth_sort fixed_aperture focus_px fov_deg position \
          roll_deg target",
     ),
+    ("PixelSize", "Scene properties: Resolution", "height width"),
     (
         "SceneInfo",
         "Scenes panel, Inspector (scene), Scene properties, Automation tab",
         "background camera camera_anchor camera_follow camera_motion color \
          favourite filters folder icon include_audio items keep_warm labels \
-         name overrides ptz_shots reflections role scene_id share_space \
+         name overrides ptz_shots reflections resolution role scene_id share_space \
          show_in_multiview timelines transition_in transition_out variant_of",
     ),
     ("SendInfo", "Mixer panel: sends", "bus_id gain_db source_id"),

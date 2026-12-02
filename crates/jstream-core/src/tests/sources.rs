@@ -1735,6 +1735,7 @@ fn a_media_file_loaded_before_the_media_backend_plays_once_it_is_injected() {
             ]),
         )
         .expect("created");
+        engine.save_collection_file().expect("saved");
     }
 
     // The next run loads it before the media files are injected, as a host does.

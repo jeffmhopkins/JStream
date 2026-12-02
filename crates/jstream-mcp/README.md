@@ -30,7 +30,10 @@ Contents (a first cut; [Design](#design) explains the choices):
   (`Server::handle`), with `MODERN_VERSION` and `LEGACY_VERSIONS`, the MCP revisions it
   serves. `serverInfo.version` is the workspace release version (`build.rs` reads
   `[workspace.package] version`; this crate stays at `0.0.0`), not `0.0.0` (#1189).
-  Its instructions end with how to run a show (`SHOWS`: the `show` actions, binding
+  Its instructions say that edits stay unsaved until `collection.save`, to save only
+  when the user asks, and to ask the user before `discard_unsaved` drops changes
+  ([ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)). They end
+  with how to run a show (`SHOWS`: the `show` actions, binding
   `show.continue` and `show.go_to_number` to keys or MIDI, and rehearsing before playing one
   live), then the design guidance in `design.rs`. A `video.snapshot`, `video.frames` or `scene.switch_and_watch` result leads with
   an image content block, the only place its PNG appears (`IMAGE_RESULTS`).
@@ -159,7 +162,8 @@ of queries only (and `describe_api`, `events`) is `readOnlyHint`. Any other tool
 history call
 ([ADR-0098](../../docs/adr/0098-mcp-destructive-hint-for-what-undo-cant-take-back.md)):
 today `collection` (an open or a new stops every output and clears every client's undo,
-[ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md)), `device`, `history`,
+[ADR-0121](../../docs/adr/0121-projects-open-new-and-save-as.md), and a save writes over
+the project file, [ADR-0299](../../docs/adr/0299-a-project-file-changes-only-when-saved.md)), `device`, `history`,
 `output`, `pack` (whose writes and deletes change files on
 disk that undo never reaches), `pairing`, `ptz` (which moves physical cameras, and whose
 `ptz.store` overwrites a preset in the camera, ADR-0146), `ui_settings`, `values` (whose values a
@@ -259,7 +263,7 @@ title-safe area, alignment and spacing, a `backdrop` source rather than a flat c
 `text` faces, sizes, letter spacing and shadow to use, restrained colour and contrast,
 recipes for a lower third, a ticker (`scroll` with a negative speed and a `gap_x`) and
 a countdown or clock (`timer`, one size whatever it shows), grouping a multi-part graphic as a nested scene whose item's
-effects clip and shadow it as one, fitting an item to its text's `source.sizes`, a look no built-in filter makes as a custom shader the Filters window's shader editor opens (pack `custom-<word>`, effect `shader` in `shader.wgsl`, a `// @name` line and a `// @param` line per setting matching the manifest, and a `// @renamed <old> <new>` line with a version bump and `renames` for a renamed setting, #1232, #1295), and a generated picture as a shader source the same editor opens from Properties (one `[[source]] shader` with one pass `previous`, and the `@size`, `@feedback`, `@audio` and `scene` lines, ADR-0135),
+effects clip and shadow it as one, fitting an item to its text's `source.sizes`, a look no built-in filter makes as a custom shader the Filters window's shader editor opens (pack `custom-<word>`, effect `shader` in `shader.wgsl`, a `// @name` line and a `// @param` line per setting matching the manifest, and a `// @renamed <old> <new>` line with a version bump and `renames` for a renamed setting, #1232, #1295), and a generated picture as a shader source the same editor opens from Properties (one `[[source]] shader` with one pass `previous`, and the `@size`, `@feedback`, `@audio` and `scene` lines, ADR-0135, or a Shadertoy shader pasted as `shader.glsl` with `@iChannel<n>` lines, and multi-buffer ones as `.glsl` passes, ADR-0301, with `@mouse`, `@key` and `keyboard`, and `cubes` in a pack, ADR-0297),
 animating with keyframe scenes, a `move` preset, crop reveals and staggered
 `delay_ms`, 3D placement (`tilt_deg`, `turn_deg`, `depth_px`, `perspective_px`) in
 keyframe variants and blend modes (`item.set_blend`), the light and framing filters
@@ -300,7 +304,10 @@ the light's item may drive its numbers and colours)
 ahead of a vehicle whose sky turns (`warp_aim`, `warp_look_deg`,
 [ADR-0187](../../docs/adr/0187-a-warp-can-travel-straight-ahead.md)) and arrive at a
 picture pinned in its sky after each warp (`sky_pictures`,
-[ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)), a rig moved as one by a group
+[ADR-0188](../../docs/adr/0188-a-backdrop-arrives-at-pictures-pinned-in-its-sky.md)), a ground
+under it from the same light (`ground_surface` and its height, pattern size, tint,
+distance and how strongly it mirrors the items,
+[ADR-0308](../../docs/adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)), a rig moved as one by a group
 that shares the set's space (`share_space`), and a camera riding with it
 (`scene.set_camera_anchor`, ignored under a follow camera,
 [ADR-0164](../../docs/adr/0164-3d-groups-share-their-scenes-space.md)), a camera that moves on its

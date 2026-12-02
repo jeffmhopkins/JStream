@@ -119,7 +119,11 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   click, Space, Up and Down fill Location and pick that row; a typed path picks none;
   the list is one tab stop, the picked row or else the first; a double-click or Enter
   sends one `collection.open` with the row's path and closes the dialog. New project…
-  and Save project as… show no list and start beside the open project.
+  and Save project as… show no list and start beside the open project. A project with
+  unsaved changes (ADR-0299) shows "· unsaved" on the File menu; Open recent first asks
+  "Save changes to …?", where Cancel sends nothing and Don't save sends
+  `collection.open` with `discard_unsaved`; Ctrl+S sends `collection.save`, which clears
+  the mark; and New project… on a saved project opens its dialog without asking.
 - **Scenes and sources** (`scenes.spec.js`): the seed's scenes in order with the
   program scene's "program" badge, selected, and its item listed under the scene's
   caption; a click putting a scene on program, which a second client follows, and in
@@ -780,7 +784,10 @@ covers = ["crates/jstream-ui/tests/e2e/specs/**"]
   "medium" as taken and keeps "Studio PC"; a further change is saved over it, Rename…
   makes it "Laptop", and after High is chosen and the dialog reopened, the page shows
   High and Laptop applies again; Delete asks first, then the dropdown reads Custom and
-  the settings stay.
+  the settings stay. Two clients (a second browser context) with the page open at once
+  each save a profile, and both are kept: the second's save lists the first's, and the
+  first, reopened, lists both and still shows its own choice; a name the other client
+  took since is refused.
 
 <a id="running"></a>
 ## Running them

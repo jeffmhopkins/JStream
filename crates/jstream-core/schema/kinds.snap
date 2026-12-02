@@ -3180,6 +3180,128 @@ source: crates/jstream-core/src/kinds.rs
           "equals": "environment"
         },
         "live": true
+      },
+      {
+        "id": "ground_surface",
+        "type": "enum",
+        "options": [
+          {
+            "value": "none",
+            "label": "None"
+          },
+          {
+            "value": "grass",
+            "label": "Grass"
+          },
+          {
+            "value": "sand",
+            "label": "Sand"
+          },
+          {
+            "value": "water",
+            "label": "Water"
+          },
+          {
+            "value": "rock",
+            "label": "Rock"
+          },
+          {
+            "value": "snow",
+            "label": "Snow"
+          },
+          {
+            "value": "studio",
+            "label": "Studio floor"
+          },
+          {
+            "value": "grid",
+            "label": "Grid"
+          }
+        ],
+        "default": "none",
+        "label": "Ground surface",
+        "description": "A ground under a 3D scene: a level plane at the ground height, infinitely wide, covered with grass, sand, water, rock, snow, a glossy studio floor or a glowing grid. It is lit by the scene's lights and this sky, takes the shadows of lights that cast them, and far away hazes into the backdrop's horizon and fades out. It draws over the backdrop and under every item, so it hides nothing placed above it. None draws no ground.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_height_px",
+        "type": "float",
+        "min": -1000000.0,
+        "max": 1000000.0,
+        "step": 1.0,
+        "unit": "px",
+        "default": 1080.0,
+        "label": "Ground height",
+        "description": "Where the ground is: how far down the scene it lies, in scene pixels (y runs down), so the canvas height puts it along the canvas's bottom edge. A camera below it sees no ground.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_scale_px",
+        "type": "float",
+        "min": 10.0,
+        "max": 100000.0,
+        "step": 1.0,
+        "unit": "px",
+        "default": 300.0,
+        "label": "Ground pattern size",
+        "description": "How big the ground's pattern is: about a metre of grass, sand, water, rock or snow, or one cell of the grid, in scene pixels.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_tint",
+        "type": "color",
+        "alpha": false,
+        "default": "#ffffff",
+        "label": "Ground tint",
+        "description": "What the ground's colours are multiplied by: white leaves them as they are, and it colours the grid's lines too.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_fade_px",
+        "type": "float",
+        "min": 1000.0,
+        "max": 10000000.0,
+        "step": 100.0,
+        "unit": "px",
+        "default": 60000.0,
+        "label": "Ground distance",
+        "description": "How far away the ground reaches, in scene pixels: it hazes into the horizon on the way and has faded out by then.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
+        "id": "ground_reflection",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+        "default": 1.0,
+        "label": "Ground reflection",
+        "description": "How strongly a glossy ground (water, the studio floor or the grid) mirrors the scene's items standing above it, rippled and blurred as its surface is. Mirroring draws the scene a second time each frame; 0 mirrors only the sky and skips that.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
       }
     ]
   },
@@ -4111,7 +4233,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture",
-        "description": "A source whose picture, live and after its own filters, replaces the base-colour texture: a webcam, a browser page, a shader, a scene. Not another model, whose picture is drawn only where an item places it. Missing or not yet drawing, it reads transparent. Texture 2 to 16 put more pictures on other parts of the same model.",
+        "description": "A source whose picture, live and after its own filters, replaces the base-colour texture (or, by Texture map, the emissive or normal map): a webcam, a browser page, a shader, a scene. Not another model, whose picture is drawn only where an item places it. Missing or not yet drawing, it reads transparent. Texture 2 to 16 put more pictures on other parts, or other maps, of the same model.",
         "group": "Textures",
         "live": true
       },
@@ -4166,7 +4288,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 2",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 2 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 2 map names), as Texture does, on the part Texture 2 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4221,7 +4343,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 3",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 3 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 3 map names), as Texture does, on the part Texture 3 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4276,7 +4398,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 4",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 4 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 4 map names), as Texture does, on the part Texture 4 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4331,7 +4453,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 5",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 5 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 5 map names), as Texture does, on the part Texture 5 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4386,7 +4508,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 6",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 6 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 6 map names), as Texture does, on the part Texture 6 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4441,7 +4563,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 7",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 7 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 7 map names), as Texture does, on the part Texture 7 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4496,7 +4618,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 8",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 8 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 8 map names), as Texture does, on the part Texture 8 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4551,7 +4673,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 9",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 9 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 9 map names), as Texture does, on the part Texture 9 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4606,7 +4728,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 10",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 10 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 10 map names), as Texture does, on the part Texture 10 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4661,7 +4783,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 11",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 11 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 11 map names), as Texture does, on the part Texture 11 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4716,7 +4838,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 12",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 12 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 12 map names), as Texture does, on the part Texture 12 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4771,7 +4893,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 13",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 13 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 13 map names), as Texture does, on the part Texture 13 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4826,7 +4948,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 14",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 14 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 14 map names), as Texture does, on the part Texture 14 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4881,7 +5003,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 15",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 15 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 15 map names), as Texture does, on the part Texture 15 on names.",
         "group": "Textures",
         "live": true
       },
@@ -4936,7 +5058,7 @@ source: crates/jstream-core/src/kinds.rs
         "media": "video",
         "default": null,
         "label": "Texture 16",
-        "description": "Another source whose picture replaces a base-colour texture, as Texture does, on the part Texture 16 on names.",
+        "description": "Another source whose picture replaces a base-colour texture (or the map Texture 16 map names), as Texture does, on the part Texture 16 on names.",
         "group": "Textures",
         "live": true
       },
@@ -5000,6 +5122,28 @@ source: crates/jstream-core/src/kinds.rs
         "default": false,
         "label": "Double-sided",
         "description": "Draw a shape's back faces too. A file's materials keep their own.",
+        "live": true
+      },
+      {
+        "id": "transparency",
+        "type": "enum",
+        "options": [
+          {
+            "value": "opaque",
+            "label": "Opaque"
+          },
+          {
+            "value": "blend",
+            "label": "Blend"
+          },
+          {
+            "value": "cutout",
+            "label": "Cutout"
+          }
+        ],
+        "default": "opaque",
+        "label": "Transparency",
+        "description": "How a shape shows the alpha of its colour and its texture's picture: opaque ignores it; blend shows partial alpha, drawn after the solid parts of its scene, far to near; cutout shows a pixel at half alpha or more and hides the rest, and sorts with the solid parts. A file's materials keep their own.",
         "live": true
       },
       {
@@ -6976,6 +7120,14 @@ source: crates/jstream-core/src/kinds.rs
         "label": "Device",
         "description": "The ID of the webcam or capture card, as `capture.targets` lists it. Empty captures the first device listed.",
         "live": false
+      },
+      {
+        "id": "keep_open",
+        "type": "bool",
+        "default": true,
+        "label": "Keep the device open",
+        "description": "Open the webcam or capture card as soon as the project opens, and keep it running while the project is open, so the source shows at once the first time it is shown. Off, the device opens only while the source is shown, and its light stays off until then.",
+        "live": true
       },
       {
         "id": "resolution",

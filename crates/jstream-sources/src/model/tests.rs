@@ -100,6 +100,7 @@ fn bad_settings_are_refused() {
         json!({ "shape": "cube", "roughness": 2.0 }),
         json!({ "shape": "cube", "lighting": "noir" }),
         json!({ "shape": "cube", "color": "red" }),
+        json!({ "shape": "cube", "transparency": "glass" }),
     ] {
         assert!(
             matches!(
@@ -108,6 +109,29 @@ fn bad_settings_are_refused() {
             ),
             "{bad}"
         );
+    }
+}
+
+/// A shape's `transparency` is its material's alpha mode, live: opaque (as shapes were
+/// drawn, and what settings saved before it read as), blend or a cutout at half alpha.
+#[test]
+fn a_shapes_transparency_is_its_alpha_mode() {
+    use jstream_media::model::AlphaMode;
+    let mode =
+        |source: &dyn Source| source.model().expect("a model").model.materials()[0].alpha_mode;
+    let mut source = create(json!({ "shape": "plane" }), &Context::default()).expect("a plane");
+    assert_eq!(mode(source.as_ref()), AlphaMode::Opaque);
+    for (value, want) in [
+        ("blend", AlphaMode::Blend),
+        ("cutout", AlphaMode::Mask { cutoff: 0.5 }),
+        ("opaque", AlphaMode::Opaque),
+    ] {
+        source
+            .update(&settings(
+                json!({ "shape": "plane", "transparency": value }),
+            ))
+            .expect("live");
+        assert_eq!(mode(source.as_ref()), want, "{value}");
     }
 }
 

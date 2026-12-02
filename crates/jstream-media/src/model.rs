@@ -238,7 +238,28 @@ pub struct TextureRef {
     /// `KHR_texture_transform`): a 2 × 3 matrix by rows, `u' = m[0]·u + m[1]·v + m[2]`
     /// and `v' = m[3]·u + m[4]·v + m[5]`. [`UV_IDENTITY`] leaves them as they are.
     pub transform: [f32; 6],
+    /// How it is read outside 0 to 1 along u, then v (a glTF sampler's `wrapS` and
+    /// `wrapT`).
+    pub wrap: [Wrap; 2],
 }
+
+/// How a texture is read at coordinates outside 0 to 1, along one axis (glTF's sampler
+/// wrap modes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Wrap {
+    /// It tiles: glTF's default.
+    #[default]
+    Repeat,
+    /// Its edge texels stretch on, and filtering at an edge reads no texel of the
+    /// opposite one.
+    Clamp,
+    /// It tiles, every other tile mirrored.
+    Mirror,
+}
+
+/// The alpha, out of 255, under which [`ModelTexture::fill_transparent`] mixes a texel's
+/// colour with the colour that shows near it: alpha 0 takes all of the latter.
+pub const NEARLY_TRANSPARENT: u32 = 16;
 
 /// A [`TextureRef::transform`] that moves nothing.
 pub const UV_IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
@@ -250,6 +271,7 @@ impl TextureRef {
             texture,
             set: 0,
             transform: UV_IDENTITY,
+            wrap: [Wrap::Repeat; 2],
         }
     }
 }
@@ -383,6 +405,16 @@ impl TextureEncoding {
     }
 }
 
+/// What a texture's alpha is, which sets how its mips average its colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureAlpha {
+    /// How much of each texel shows (a blended or masked base colour): a mip weighs
+    /// each colour by it, so a transparent texel's colour lends nothing.
+    Coverage,
+    /// Read by nothing: every texel's colour counts alike.
+    Ignored,
+}
+
 /// What a texture is for, which sets how [`ModelTexture::compress`] holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextureUse {
@@ -419,6 +451,23 @@ impl ModelTexture {
         rgba: Vec<u8>,
         color: TextureColor,
     ) -> Result<Self, ModelError> {
+        Self::with_alpha(width, height, rgba, color, TextureAlpha::Coverage)
+    }
+
+    /// As [`Self::new`], its mips weighing each texel's colour by its alpha only when
+    /// `alpha` is [`TextureAlpha::Coverage`]. A texture whose alpha nothing reads (an
+    /// opaque material's base colour, emissive, data, normals) averages every texel's
+    /// colour alike, as it is drawn.
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn with_alpha(
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        color: TextureColor,
+        alpha: TextureAlpha,
+    ) -> Result<Self, ModelError> {
         let expected = u64::from(width) * u64::from(height) * 4;
         if width == 0
             || height == 0
@@ -438,7 +487,7 @@ impl ModelTexture {
         while w > 1 || h > 1 {
             let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
             let above = levels.last().map(Vec::as_slice).unwrap_or_default();
-            levels.push(downsample(above, w, h, nw, nh, color));
+            levels.push(downsample(above, (w, h), (nw, nh), color, alpha));
             (w, h) = (nw, nh);
         }
         Ok(Self {
@@ -448,6 +497,47 @@ impl ModelTexture {
             encoding: TextureEncoding::Rgba8,
             levels,
         })
+    }
+
+    /// Gives each fully transparent texel of every level the colour of the texel over
+    /// it one level smaller, the level smallest first, so it takes the mean colour of
+    /// the nearest texels that show. A nearly transparent texel (alpha under
+    /// [`NEARLY_TRANSPARENT`]) takes that colour mixed with its own by its alpha. For a base colour whose alpha is coverage (a
+    /// blended or masked material): a sampler filters straight colour, so a transparent
+    /// texel's colour, which a file may hold as anything, would otherwise tint the
+    /// edges it is filtered into. An opaque material shows the colour such a texel
+    /// holds, so its textures keep it. Only RGBA8 levels change: call it before
+    /// [`Self::compress`].
+    pub fn fill_transparent(&mut self) {
+        if self.encoding != TextureEncoding::Rgba8 {
+            return;
+        }
+        for level in (0..self.levels.len().saturating_sub(1)).rev() {
+            let (w, h) = self.level_size(level);
+            let (nw, nh) = self.level_size(level + 1);
+            let (fine, coarse) = self.levels.split_at_mut(level + 1);
+            let (fine, coarse) = (&mut fine[level], &coarse[0]);
+            for y in 0..h {
+                for x in 0..w {
+                    let at = ((y * w + x) * 4) as usize;
+                    let alpha = u32::from(fine[at + 3]);
+                    if alpha >= NEARLY_TRANSPARENT {
+                        continue;
+                    }
+                    // As `downsample` reads it: an odd side's last row or column is left
+                    // out, so it takes the one before's.
+                    let (cx, cy) = ((x / 2).min(nw - 1), (y / 2).min(nh - 1));
+                    let from = ((cy * nw + cx) * 4) as usize;
+                    // A nearly transparent texel keeps its own colour in proportion to
+                    // its alpha, so filtering lends its colour about as much as it shows.
+                    for c in 0..3 {
+                        let own = u32::from(fine[at + c]) * alpha;
+                        let near = u32::from(coarse[from + c]) * (NEARLY_TRANSPARENT - alpha);
+                        fine[at + c] = ((own + near) / NEARLY_TRANSPARENT) as u8;
+                    }
+                }
+            }
+        }
     }
 
     /// Width of level 0.
@@ -598,7 +688,14 @@ fn encode_srgb(c: f32) -> u8 {
     thresholds.partition_point(|t| *t <= c) as u8
 }
 
-fn downsample(above: &[u8], w: u32, h: u32, nw: u32, nh: u32, color: TextureColor) -> Vec<u8> {
+fn downsample(
+    above: &[u8],
+    (w, h): (u32, u32),
+    (nw, nh): (u32, u32),
+    color: TextureColor,
+    alpha: TextureAlpha,
+) -> Vec<u8> {
+    let weighted = alpha == TextureAlpha::Coverage;
     // Each of a byte's 256 values once, not a `powf` for every texel read.
     let decoded: [f32; 256] = std::array::from_fn(|v| {
         let c = f32::from(v as u8) / 255.0;
@@ -618,21 +715,29 @@ fn downsample(above: &[u8], w: u32, h: u32, nw: u32, nh: u32, color: TextureColo
         for x in 0..nw {
             let mut sum = [0.0f32; 4];
             let mut count = 0.0;
+            let mut weights = 0.0;
             for sy in (y * 2)..((y * 2 + 2).min(h)) {
                 for sx in (x * 2)..((x * 2 + 2).min(w)) {
                     let at = ((sy * w + sx) * 4) as usize;
                     let a = f32::from(above[at + 3]) / 255.0;
-                    // Weighted by alpha, so a transparent texel's colour doesn't bleed.
+                    // Weighted by alpha, so a transparent texel's colour doesn't bleed;
+                    // alike when its alpha is not coverage.
+                    let weight = if weighted { a } else { 1.0 };
                     for c in 0..3 {
-                        sum[c] += decode(above[at + c]) * a;
+                        sum[c] += decode(above[at + c]) * weight;
                     }
                     sum[3] += a;
+                    weights += weight;
                     count += 1.0;
                 }
             }
             let alpha = sum[3] / count;
-            for c in 0..3 {
-                let value = if sum[3] > 0.0 { sum[c] / sum[3] } else { 0.0 };
+            for channel in &sum[..3] {
+                let value = if weights > 0.0 {
+                    channel / weights
+                } else {
+                    0.0
+                };
                 out.push(encode(value));
             }
             out.push((alpha * 255.0 + 0.5) as u8);
@@ -1438,6 +1543,54 @@ mod tests {
         let rgba = vec![255, 0, 0, 0, 0, 0, 255, 255];
         let texture = ModelTexture::new(2, 1, rgba, TextureColor::Linear).unwrap();
         assert_eq!(texture.levels()[1], vec![0, 0, 255, 128]);
+    }
+
+    /// A transparent texel takes the colour of the texels that show near it, on every
+    /// level, so filtering into it from them adds no other colour; its alpha stays 0.
+    #[test]
+    fn a_transparent_texel_takes_the_colour_that_shows_near_it() {
+        // 4x2: opaque red, then transparent green; the right half wholly transparent.
+        let red = [255, 0, 0, 255];
+        let junk = [0, 255, 0, 0];
+        let rgba = [red, junk, junk, junk, red, red, junk, junk].concat();
+        let mut texture = ModelTexture::new(4, 2, rgba, TextureColor::Srgb).unwrap();
+        texture.fill_transparent();
+        let levels = texture.levels();
+        for (level, texels) in levels.iter().enumerate() {
+            for texel in texels.chunks_exact(4) {
+                assert_eq!(texel[..3], [255, 0, 0], "level {level}: {texels:?}");
+            }
+        }
+        assert_eq!(levels[0][7], 0, "alpha is kept");
+        assert_eq!(levels[1], vec![255, 0, 0, 191, 255, 0, 0, 0]);
+        // Wholly transparent: nothing to take, and nothing shows.
+        let mut clear = ModelTexture::new(2, 2, junk.repeat(4), TextureColor::Srgb).unwrap();
+        clear.fill_transparent();
+        assert!(clear.levels()[0].chunks_exact(4).all(|t| t == [0, 0, 0, 0]));
+    }
+
+    /// A nearly transparent texel keeps its own colour only as much as it shows.
+    #[test]
+    fn a_nearly_transparent_texel_mixes_its_colour_by_its_alpha() {
+        let rgba = [[255, 0, 0, 255], [0, 255, 0, 8]].concat();
+        let mut texture = ModelTexture::new(2, 1, rgba, TextureColor::Srgb).unwrap();
+        texture.fill_transparent();
+        // Level 1 is red with 3% green in linear light (sRGB 252, 49); at alpha 8 of
+        // 16 the texel keeps half its own green and takes half of that.
+        let level = &texture.levels()[0];
+        assert_eq!(texture.levels()[1][..3], [252, 49, 0]);
+        assert_eq!(level[4..8], [126, 152, 0, 8], "{level:?}");
+    }
+
+    /// A texture whose alpha nothing reads averages every texel's colour alike: a
+    /// transparent texel's colour is what an opaque material shows.
+    #[test]
+    fn a_mip_of_a_texture_whose_alpha_is_ignored_counts_every_colour() {
+        let rgba = vec![255, 0, 0, 0, 0, 0, 255, 255];
+        let texture =
+            ModelTexture::with_alpha(2, 1, rgba, TextureColor::Linear, TextureAlpha::Ignored)
+                .unwrap();
+        assert_eq!(texture.levels()[1], vec![128, 0, 128, 128]);
     }
 
     #[test]

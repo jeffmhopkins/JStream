@@ -90,7 +90,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         objects: Vec<crate::ModelObject>,
         /// Its materials' textures, as
-        /// [`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.221).
+        /// [`SourceSize::textures`](crate::SourceSize::textures) reports them (since 0.222).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         textures: Vec<crate::MaterialTexture>,
         /// Why it shows nothing, as [`SourceSize::error`](crate::SourceSize::error)
@@ -453,6 +453,16 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<RequestId>,
     },
+    /// The open project's unsaved changes came or went (0.220, ADR-0299): an edit, undo
+    /// or redo made the collection differ from the project file, or one made them the
+    /// same again, or `collection.save` wrote it. A switch to another project says so
+    /// with `collection.file_changed` instead; `collection.info` then answers whether the
+    /// new one is unsaved.
+    #[serde(rename = "collection.unsaved_changed")]
+    CollectionUnsavedChanged {
+        /// Whether the collection now differs from the project file.
+        unsaved: bool,
+    },
     /// The kinds `kind.list` and `kind.describe` answer changed without an edit (0.107,
     /// #1328): a CLAP scan found an effect or a changed one, or an effect pack was
     /// added, changed or removed, or one of its effects was quarantined or re-enabled.
@@ -593,6 +603,7 @@ impl Event {
             Event::TimelineCueFired { .. } => Some("timeline.cue_fired"),
             Event::ShowChanged { .. } => Some("show.changed"),
             Event::CollectionFileChanged { .. } => Some("collection.file_changed"),
+            Event::CollectionUnsavedChanged { .. } => Some("collection.unsaved_changed"),
             Event::KindsChanged { .. } => Some("kinds.changed"),
             Event::AgentApprovalRequested { .. } => Some("agent.approval_requested"),
             Event::AgentApprovalResolved { .. } => Some("agent.approval_resolved"),
@@ -615,7 +626,8 @@ impl Event {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CollectionCause {
-    /// `collection.open`: another collection was loaded.
+    /// `collection.open`: another collection was loaded. Also `collection.revert`
+    /// (0.220, ADR-0299), which loads the open file again without its unsaved changes.
     Open,
     /// `collection.new`: an empty collection was created.
     New,

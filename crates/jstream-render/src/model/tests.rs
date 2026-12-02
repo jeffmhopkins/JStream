@@ -500,6 +500,7 @@ fn golden_model_a_texture_reads_its_set_through_its_transform() {
                 texture: 0,
                 set,
                 transform,
+                wrap: Default::default(),
             }),
             unlit: true,
             ..plane.materials()[0].clone()
@@ -6074,6 +6075,64 @@ fn a_shared_pass_submits_its_steps_together() {
     }
 }
 
+/// #1865: a shared pass records one render pass for each of its phases, not one for
+/// each step: eight opaque models are two (every prepass, then every shading), and
+/// fading every other one adds one for their transparent primitives, however many runs
+/// of one model's they make. Each is still drawn.
+#[test]
+fn a_shared_pass_draws_each_phase_in_one_render_pass() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let grid = |faded: bool| -> Vec<SharedModel<'_>> {
+        (0..8)
+            .map(|i| {
+                let mut model = turned_pair(&cube, camera)[0];
+                model.draw.geometry = boxed(
+                    20.0 + 40.0 * (i % 4) as f32,
+                    25.0 + 50.0 * (i / 4) as f32,
+                    16.0,
+                );
+                if faded && i % 2 == 1 {
+                    model.opacity = 0.5;
+                }
+                model
+            })
+            .collect()
+    };
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let passes = || super::SHARED_RENDER_PASSES.with(std::cell::Cell::get);
+    for (faded, expected) in [(false, 2), (true, 3)] {
+        let models = grid(faded);
+        let (before, submits) = (passes(), crate::submits_on_this_thread());
+        compositor
+            .draw_shared_models(&layer, &models)
+            .expect("the models draw");
+        assert_eq!(passes() - before, expected, "render passes, faded: {faded}");
+        assert!(
+            crate::submits_on_this_thread() - submits <= 2,
+            "one submit for the steps"
+        );
+        let items = [crate::tests::item(
+            &layer,
+            Placement::Legacy(crate::LegacyTransform::IDENTITY),
+            Crop::NONE,
+            1.0,
+        )];
+        let shot = render(compositor, &items);
+        for i in 0..8u32 {
+            let (x, y) = (20 + 40 * (i % 4), 25 + 50 * (i / 4));
+            assert!(
+                rgb(&shot, x, y).iter().any(|&c| c > 40),
+                "cube {i} at ({x}, {y}) is drawn, faded: {faded}"
+            );
+        }
+    }
+}
+
 /// ADR-0284: a still scene under the temporal pass settles and stays settled: once its
 /// history has filled, no texel changes by more than 8 levels from one frame to the
 /// next, though each frame's samples move (before the still texels' rule, 338 of the
@@ -6650,4 +6709,102 @@ fn a_glint_on_detail_a_texel_wide_holds_as_the_model_turns() {
         "the bright light jitters {jitter} a frame against a mean of {mean}"
     );
     assert!(blinks < 3.0, "{blinks} pixels a frame light for one frame");
+}
+
+/// #1983: many models' view depth drawn together is one submit, and holds what drawing
+/// each on its own wrote, overlapping ones included (the depth test only rejects what the
+/// blend would not have kept). More models than one pass holds take a submit a slotful.
+#[test]
+fn many_models_depth_draws_in_one_submit_as_one_at_a_time() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    // Overlapping cubes at different sizes and turns, so near and far faces cross.
+    let draws: Vec<ModelDraw<'_>> = (0..12)
+        .map(|i| {
+            let mut geometry = boxed(
+                20.0 + 12.0 * i as f32,
+                30.0 + 4.0 * (i % 5) as f32,
+                30.0 + 3.0 * (i % 4) as f32,
+            );
+            geometry.rotation_deg = finite(17.0 * i as f32);
+            geometry.turn_deg = finite(11.0 * i as f32);
+            ModelDraw {
+                model: &cube,
+                geometry,
+                camera: Some(camera),
+                lighting: Lighting::Unlit,
+                lights: None,
+                shadows: &[],
+                environment: None,
+                floor: None,
+                materials: &[],
+                textures: &[],
+                reflection: None,
+                probe: None,
+            }
+        })
+        .collect();
+    let empty = Scene {
+        canvas: FrameSize::new(WIDTH, HEIGHT).expect("non-zero"),
+        background: Color::TRANSPARENT,
+        items: &[],
+    };
+    let read = |compositor: &mut Compositor, depth: &crate::Image| {
+        let items = [crate::tests::item(
+            depth,
+            Placement::IDENTITY,
+            Crop::NONE,
+            1.0,
+        )];
+        render(compositor, &items)
+    };
+    let alone = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_view_depth(&empty, &alone)
+        .expect("it clears");
+    for draw in &draws {
+        compositor
+            .draw_model_depth(draw, &alone)
+            .expect("the depth draws");
+    }
+    let together = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_view_depth(&empty, &together)
+        .expect("it clears");
+    let models: Vec<_> = draws
+        .iter()
+        .map(|&draw| crate::ModelDepth {
+            draw,
+            blended_only: false,
+        })
+        .collect();
+    let before = crate::submits_on_this_thread();
+    compositor
+        .draw_models_depth(&models, &together)
+        .expect("the depths draw");
+    assert_eq!(crate::submits_on_this_thread() - before, 1, "one submit");
+    assert_eq!(together.content(), alone.content(), "the same box");
+    let (alone, together) = (read(compositor, &alone), read(compositor, &together));
+    assert!(
+        (0..HEIGHT).any(|y| (0..WIDTH).any(|x| rgb(&alone, x, y)[0] > 0)),
+        "the cubes have depth"
+    );
+    assert_eq!(together.rgba(), alone.rgba(), "the same depth");
+
+    // Past what one pass holds: every model is drawn, a submit for each slotful.
+    let many: Vec<_> = (0..120).map(|i| models[i % models.len()]).collect();
+    let more = compositor.depth_layer(WIDTH, HEIGHT).expect("a layer");
+    compositor
+        .render_view_depth(&empty, &more)
+        .expect("it clears");
+    let before = crate::submits_on_this_thread();
+    compositor
+        .draw_models_depth(&many, &more)
+        .expect("the depths draw");
+    assert_eq!(crate::submits_on_this_thread() - before, 2, "two submits");
+    assert_eq!(read(compositor, &more).rgba(), together.rgba());
 }

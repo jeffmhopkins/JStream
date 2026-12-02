@@ -181,6 +181,9 @@ pub(crate) struct Program {
     /// The scope it hears, for a shader source that hears audio: measured each frame
     /// it draws.
     pub(crate) heard: Option<Heard>,
+    /// What it reads the DAW data image from, for a shader source that reads one
+    /// (ADR-0304): read each frame it draws.
+    pub(crate) daw: Option<crate::daw::DawFeed>,
 }
 
 /// The audio scope a program hears. Two are equal when they are the same scope.
@@ -301,6 +304,12 @@ impl Chain {
                     .heard()
                     .get(source.id())
                     .map(|scope| Heard(Arc::clone(scope))),
+                daw: program.reads_daw().then(|| {
+                    crate::daw::DawFeed::new(
+                        assets.data(),
+                        assets.tempo().map(|tempo| tempo.0.as_ref()),
+                    )
+                }),
             }),
         };
         let mut chain = chain.unwrap_or(Self {
@@ -417,11 +426,22 @@ impl Chain {
 
     /// The floor the first of its filters that mirrors its scene mirrors it in (ADR-0151
     /// decision 4), so the scene's composite draws the scene mirrored there for it.
-    pub(crate) fn reflection_floor(&self) -> Option<f32> {
+    /// With it, how many times smaller than the canvas, each way, that filter's mirror is
+    /// drawn (ADR-0310 decision 3).
+    pub(crate) fn reflection(&self) -> Option<(f32, u32)> {
         self.filters.iter().find_map(|filter| {
             (filter.effect.is_none() && filter.program.is_none())
                 .then(|| {
                     jstream_render::video_filter_reflection_floor(&filter.kind, &filter.settings)
+                        .map(|floor| {
+                            (
+                                floor,
+                                jstream_render::video_filter_reflection_divisor(
+                                    &filter.kind,
+                                    &filter.settings,
+                                ),
+                            )
+                        })
                 })
                 .flatten()
         })
@@ -675,6 +695,9 @@ struct Running {
     /// What measures a program's audio: made with the filter, or when it starts to hear
     /// some, so on a chain or settings change and never while a steady frame draws.
     meter: Option<Box<AudioMeter>>,
+    /// What reads a program's DAW data (ADR-0304): made with the filter, or when its
+    /// feed changes, so on a chain change and never while a steady frame draws.
+    daw: Option<Box<crate::daw::DawReader>>,
     filter: VideoFilter,
     /// The version of the asset whose image `filter` reads, if any.
     reference: Option<u64>,
@@ -1034,6 +1057,9 @@ pub(crate) struct Chains {
     /// The follow cameras the scenes it draws glide through (ADR-0113 §3): state the
     /// frames carry, like a stateful filter's.
     cameras: std::cell::RefCell<crate::follow::Cameras>,
+    /// What the shot being composed looks like now, worked out once a composition
+    /// (#1982): its passes' cameras, its scenes' lights and its layers' poses.
+    pub(crate) frame: std::cell::RefCell<crate::snapshot::frame::SceneFrame>,
     /// The owners whose chain failed to draw this frame, which draw nothing.
     failed: BTreeSet<ChainOwner>,
     /// The model items whose surface was drawn with their layer since the chains last
@@ -1053,6 +1079,19 @@ pub(crate) struct Chains {
     /// The frame of the cache the chains last ran in. Every mix a tick draws shares one
     /// frame, and the chains run once in it, so a stateful filter sees each tick once.
     ran: Option<u64>,
+    /// The owners whose filters were synced with a shot in the frame `ran` names: a
+    /// later shot of that frame (a monitored scene the program stage draws after the
+    /// mixes) syncs only the chains no earlier shot had.
+    synced: BTreeSet<ChainOwner>,
+    /// The chains run, and the item boxes drawn, in the frame `ran` names, so a later
+    /// shot of that frame runs and draws only the ones no earlier shot did.
+    stepped: BTreeSet<(bool, ChainOwner)>,
+    /// The owners every shot drawn in the frame `wanted_in` names has, as the caller
+    /// said before drawing them ([`Self::want`]): the frame's first shot keeps their
+    /// filters for the later ones instead of retiring them.
+    wanted: BTreeSet<ChainOwner>,
+    /// The frame [`Self::wanted`] is for.
+    wanted_in: Option<u64>,
     /// The output stage's images drawn in the frame `ran` names: each mix's
     /// [`GpuKey::Mixed`] once its master chain ran, and each output's chain output, so
     /// a mix two outputs draw at different sizes is composited and filtered once.
@@ -1104,6 +1143,13 @@ pub(crate) struct Chains {
     /// [`GpuKey::Sky`] layer and the one that last drew its
     /// [`GpuKey::SkyLeaving`] layer, as a scene places each only in the frame that drew it.
     pub(crate) skies_drawn: std::cell::RefCell<BTreeMap<jstream_protocol::SceneId, SkyDrawn>>,
+    /// The cache frame that last drew each scene's [`GpuKey::Ground`] layer (ADR-0308),
+    /// as a scene places it only in the frame that drew it.
+    pub(crate) grounds_drawn: BTreeMap<jstream_protocol::SceneId, u64>,
+    /// The cache frame that last drew each scene mirrored in its ground's plane
+    /// (ADR-0312) into its [`GpuKey::Reflection`], with that plane's height: a
+    /// `floor_reflection` mirroring in the same plane that frame reads it as it is.
+    pub(crate) ground_mirrors: BTreeMap<jstream_protocol::SceneId, (u64, f32)>,
     /// The average colour of each arrival picture a backdrop shows now (ADR-0188),
     /// straight sRGB, with the version of the frame it was taken from: the colour its
     /// light shines in. A picture no longer shown is let go.
@@ -1179,9 +1225,11 @@ impl Chains {
     /// Starts a frame of the chains in `chains`, between the caller's
     /// [`ResourceCache::begin_frame`] and [`ResourceCache::end_frame`]: keeps a
     /// [`VideoFilter`] for each of their filters, retiring the ones no chain runs any
-    /// more. Returns `false` when they already ran in the cache's current frame, so the
-    /// caller runs none of them again: every mix a tick draws shares one frame, and a
-    /// stateful filter sees each tick once. Each chain then runs with [`Self::run_one`].
+    /// more. Returns `false` when a shot already began the cache's current frame: every
+    /// mix a tick draws shares one frame, and a stateful filter sees each tick once. The
+    /// chains of this shot that no earlier shot of the frame had are synced then too, so
+    /// the caller runs those ([`Self::first_step`]) and reads the others' output. Each
+    /// chain runs with [`Self::run_one`].
     /// `stages` are the output stage's chains (ADR-0080), kept the same way, which
     /// [`Self::stage`] runs once each per frame. `blended` holds, for a chain whose item
     /// a Move blends between two looks (ADR-0127), the settings each of its filters
@@ -1196,6 +1244,11 @@ impl Chains {
     ) -> bool {
         let frame = cache.frame();
         if self.ran == Some(frame) {
+            // A later shot of the frame: the chains no earlier shot had join it.
+            self.sync_all(compositor, chains, stages, blended);
+            for filter in self.retired.drain(..) {
+                cache.retire_filter(filter);
+            }
             return false;
         }
         // A view depth the last run didn't draw is let go with the cache's images.
@@ -1238,33 +1291,76 @@ impl Chains {
                 },
             );
         }
+        self.synced.clear();
+        self.stepped.clear();
+        // A chain a later shot of this frame has is kept for it, not retired here and
+        // made again there (which would lose a stateful filter's frames every tick).
+        let wanted = (self.wanted_in == Some(frame)).then_some(&self.wanted);
         let retired = &mut self.retired;
         self.running.retain(|source, running| {
-            let keep = chains.contains_key(source) || stages.contains_key(source);
+            let keep = chains.contains_key(source)
+                || stages.contains_key(source)
+                || wanted.is_some_and(|wanted| wanted.contains(source));
             if !keep {
                 retired.extend(running.drain(..).map(|r| r.filter));
             }
             keep
         });
-        for (source, chain) in chains.iter().chain(stages) {
-            if !self.running.contains_key(source) {
-                self.running.insert(source.clone(), Vec::new());
-            }
-            if let Some(running) = self.running.get_mut(source) {
-                let blend = blended
-                    .iter()
-                    .find(|(owner, _)| *owner == source)
-                    .map(|(_, settings)| settings.as_slice());
-                sync(source, running, &chain.filters, blend, &mut self.retired);
-                for (r, f) in running.iter_mut().zip(&chain.filters) {
-                    refer(compositor, source, r, f, &mut self.retired);
-                }
-            }
-        }
+        self.sync_all(compositor, chains, stages, blended);
         for filter in self.retired.drain(..) {
             cache.retire_filter(filter);
         }
         true
+    }
+
+    /// Syncs each chain of `chains` and `stages` that no shot has synced in this frame
+    /// yet ([`sync`]), with `blended`'s settings where it has some, and hands it the
+    /// assets and scene layers it reads ([`refer`]).
+    fn sync_all(
+        &mut self,
+        compositor: &mut Compositor,
+        chains: &BTreeMap<ChainOwner, Chain>,
+        stages: &BTreeMap<ChainOwner, Chain>,
+        blended: &[(&ChainOwner, Vec<Settings>)],
+    ) {
+        for (source, chain) in chains.iter().chain(stages) {
+            if !self.synced.insert(source.clone()) {
+                continue;
+            }
+            let running = self.running.entry(source.clone()).or_default();
+            let blend = blended
+                .iter()
+                .find(|(owner, _)| *owner == source)
+                .map(|(_, settings)| settings.as_slice());
+            sync(source, running, &chain.filters, blend, &mut self.retired);
+            for (r, f) in running.iter_mut().zip(&chain.filters) {
+                refer(compositor, source, r, f, &mut self.retired);
+            }
+        }
+    }
+
+    /// Says that a shot drawn in cache frame `frame` has the chains of `owners`, before
+    /// any shot of that frame is drawn: the frame's first [`Self::begin`] keeps their
+    /// filters for it. The program stage calls this for every picture of a tick, since
+    /// a monitored scene's shot is drawn after the mixes' in the same frame and has
+    /// chains of its own (ADR-0117 §6).
+    pub(crate) fn want<'o>(
+        &mut self,
+        frame: u64,
+        owners: impl IntoIterator<Item = &'o ChainOwner>,
+    ) {
+        if self.wanted_in != Some(frame) {
+            self.wanted.clear();
+            self.wanted_in = Some(frame);
+        }
+        self.wanted.extend(owners.into_iter().cloned());
+    }
+
+    /// Whether `owner`'s chain (`boxed` false) or item box (`boxed` true) is still to
+    /// run in this frame, marking it run: an earlier shot of the frame that had it ran
+    /// it already, and the later one reads its output.
+    pub(crate) fn first_step(&mut self, owner: &ChainOwner, boxed: bool) -> bool {
+        self.stepped.insert((boxed, owner.clone()))
     }
 
     /// Runs `source`'s `chain` at `at`, after [`Self::begin`] started the frame, once its
@@ -1278,7 +1374,7 @@ impl Chains {
         compositor: &mut Compositor,
         cache: &mut ResourceCache<GpuKey>,
         (source, chain): (&ChainOwner, &Chain),
-        (at, beat): (MediaTime, f64),
+        (at, song): (MediaTime, crate::tempo::Song),
     ) {
         let Some(running) = self.running.get_mut(source) else {
             return;
@@ -1337,6 +1433,9 @@ impl Chains {
             {
                 hear(r, heard, at);
             }
+            if let Some(reader) = r.daw.as_mut() {
+                r.filter.set_daw(reader.read(at));
+            }
             // A depth-aware filter reads its scene's view depth drawn this run, and
             // anywhere else has none, so it passes its input through (ADR-0143).
             if r.filter.reads_depth() {
@@ -1360,7 +1459,10 @@ impl Chains {
         }
         let clock = FilterClock {
             seconds: at.as_secs_f64(),
-            beat,
+            beat: song.beat,
+            bpm: song.bpm,
+            bar: song.bar,
+            playing: song.playing,
         };
         let cache = &*cache;
         let mut input = &chain.input;
@@ -1684,6 +1786,9 @@ impl Chains {
         }
         // The old upload goes first, so two versions are never held at once.
         self.models.remove(source);
+        // A new upload may take the old one's place, which a pose this composition
+        // was counted by: it is posed again when next drawn.
+        self.frame.get_mut().forget_posed();
         let uploaded = compositor.upload_model(model)?;
         self.models
             .insert(source.clone(), (model.version(), uploaded));
@@ -1785,6 +1890,7 @@ fn sync(
                     program: f.program.as_ref().map(|p| (p.source.clone(), p.shown)),
                     slots: Vec::new(),
                     meter: meter_for(f),
+                    daw: daw_for(f),
                     filter,
                     reference: None,
                     scene: None,
@@ -1836,6 +1942,7 @@ fn update(
         if running.meter.is_none() {
             running.meter = meter_for(filter);
         }
+        running.daw = daw_for(filter);
         return;
     }
     if let (Some((_, shown)), Some((_, now))) = (&mut running.program, &program)
@@ -1851,6 +1958,25 @@ fn update(
     if running.meter.is_none() {
         running.meter = meter_for(filter);
     }
+    let feed = filter.program.as_ref().and_then(|p| p.daw.as_ref());
+    let stale = match (&running.daw, feed) {
+        (Some(reader), Some(feed)) => !reader.reads(feed),
+        (None, None) => false,
+        _ => true,
+    };
+    if stale {
+        running.daw = daw_for(filter);
+    }
+}
+
+/// A reader of the DAW data `filter` reads, when it is a program that reads some
+/// (ADR-0304).
+fn daw_for(filter: &ChainFilter) -> Option<Box<crate::daw::DawReader>> {
+    filter
+        .program
+        .as_ref()
+        .and_then(|p| p.daw.clone())
+        .map(|feed| Box::new(crate::daw::DawReader::new(feed)))
 }
 
 /// A meter for `filter` when it is a program that hears a scope: its FFT is planned and
@@ -2243,6 +2369,49 @@ mod tests {
         assert_eq!((chains.runs, chains.len()), (2, 0), "the filter is retired");
     }
 
+    /// A shot drawn after another in the same frame of the cache (a monitored scene,
+    /// after the program's mixes) runs the chains only it has, so its filters show
+    /// rather than an empty layer, and once wanted for the frame they are kept from
+    /// frame to frame instead of retired by the first shot and made again.
+    #[test]
+    fn a_later_shot_of_the_frame_runs_its_own_chains() {
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let plain = shot(&graph(&[]));
+        let filtered = shot(&graph(&[("cam", true)]));
+        let canvas = filtered.canvas().expect("canvas");
+        let at = MediaTime::zero(Timebase::MILLIS);
+        for frame in 0..3 {
+            cache.begin_frame();
+            snapshot::want_chains(&mut chains, &cache, &plain);
+            snapshot::want_chains(&mut chains, &cache, &filtered);
+            let mut pixels = Vec::new();
+            for shot in [&plain, &filtered] {
+                let output = snapshot::compose(
+                    &mut compositor,
+                    (&mut cache, &mut chains),
+                    (shot, at),
+                    snapshot::View::default(),
+                    &LiveParams::default(),
+                    &NoCaptures,
+                    snapshot::DrawAt::read(canvas),
+                )
+                .expect("compose");
+                pixels.push(output.pixels().expect("read back").pixel(1, 1));
+            }
+            drop(cache.end_frame(&compositor));
+            assert_eq!(
+                pixels,
+                [Some(WHITE), Some(RED)],
+                "frame {frame}: the program plain, the later shot filtered"
+            );
+            assert_eq!(chains.len(), 1, "frame {frame}: the chain is kept");
+        }
+        assert_eq!(chains.runs, 3, "one run per frame");
+    }
+
     /// A filter of an effect pack's kind is bypassed until its pack loads, then draws
     /// like a built-in kind; a reloaded effect draws its new shader on the next frame.
     #[test]
@@ -2539,6 +2708,81 @@ mod tests {
         scope.push(48_000, &samples);
         let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
         assert_eq!(pixel, WHITE, "the tone");
+    }
+
+    /// A shader source that reads the DAW data image (ADR-0304) reads the Mods from the
+    /// live data and the notes from the bindable MIDI each frame it draws.
+    #[test]
+    fn a_shader_source_reads_the_daw_data() {
+        use crate::effect_packs::test_pack::{self, Temp};
+        use jstream_midi::{Channel, Message};
+
+        let _gpu = crate::tests::one_gpu_test_at_a_time();
+        let Some(mut compositor) = gpu() else { return };
+        let temp = Temp::new("chain-pad");
+        let pad = test_pack::pad(&temp);
+        assert!(pad.reads_daw());
+        let data = jstream_sources::LiveData::new();
+        let midi = Arc::new(jstream_sources::MidiInputs::new());
+        let assets = FilterAssets::new()
+            .with_sources(Arc::new(
+                [(test_pack::PAD_KIND.to_owned(), pad.clone())]
+                    .into_iter()
+                    .collect(),
+            ))
+            .with_data(data.clone())
+            .with_tempo(crate::tempo::Tempo(Arc::clone(&midi)));
+        let mut graph = graph(&[]).with_kinds([pad.descriptor()]);
+        apply(
+            &mut graph,
+            vec![
+                Edit::SourceCreate {
+                    source_id: SourceId::new("pad"),
+                    name: "Pad".into(),
+                    kind: SourceKind::Builtin {
+                        kind: test_pack::PAD_KIND.into(),
+                    },
+                    settings: Settings::default(),
+                    duplicated_from: None,
+                },
+                Edit::ItemAdd {
+                    scene_id: SceneId::new("main"),
+                    item_id: ItemId::new("pad"),
+                    source_id: SourceId::new("pad"),
+                    transform: None,
+                    geometry: None,
+                    opacity: None,
+                    blend: None,
+                },
+            ],
+        );
+        let shot = shot_with(&graph, &assets);
+        assert_eq!(
+            shot,
+            shot_with(&graph, &assets),
+            "the same feed plans the same"
+        );
+        let mut cache = ResourceCache::new();
+        let mut chains = Chains::default();
+        let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
+        assert_eq!(pixel, BLACK, "nothing moving");
+        let mut values = vec![0.0; 32];
+        values[2] = 0.9;
+        let json = serde_json::to_vec(&serde_json::json!({ "values": values })).expect("json");
+        data.put("Bitwig", "params", &json, 0).expect("put");
+        midi.set_bindable(["pads".to_owned()]);
+        let channel = Channel::new(9).expect("a channel");
+        midi.push(
+            "pads",
+            0,
+            &Message::NoteOn {
+                channel,
+                key: 36,
+                velocity: 127,
+            },
+        );
+        let pixel = draw(&mut compositor, (&mut cache, &mut chains), &shot, 1);
+        assert_eq!(pixel, WHITE, "Mod 3 up and the pad struck");
     }
 
     /// Applies `edits` to `graph`.
@@ -4568,6 +4812,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                ground_plane: None,
             }),
         };
         let Some(tinted) = lit_centre(&graph, sky(None)) else {
@@ -4846,6 +5091,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                ground_plane: None,
             }),
         };
         let white = Frame::new(4, 4, &[255; 4 * 4 * 4], 2).expect("invariant: 4x4 RGBA8");
@@ -5214,6 +5460,7 @@ mod tests {
                 sky_pictures: Some(arrivals.clone()),
                 sky_picture_deg: 60.0,
                 sky_picture_light: 2.0,
+                ground_plane: None,
             }),
         };
         let white = Frame::new(4, 4, &[255; 4 * 4 * 4], 2).expect("invariant: 4x4 RGBA8");
@@ -5465,6 +5712,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                ground_plane: None,
             }),
         };
         let white = Frame::new(4, 4, &[255; 4 * 4 * 4], 2).expect("invariant: 4x4 RGBA8");
@@ -6061,6 +6309,21 @@ mod tests {
             mirrored(&graph).expect("an adapter"),
             Some((30.0, CANVAS.0, CANVAS.1)),
             "the scene mirrored in the floor reaches the filter"
+        ); // ADR-0310 decision 3: a blurred floor gets its mirror at half the canvas each way.
+        apply(
+            &mut graph,
+            vec![Edit::FilterSetSettings {
+                owner: FilterOwner::Scene {
+                    scene_id: SceneId::new("main"),
+                },
+                filter_id: FilterId::new("mirror"),
+                patch: [("blur_px", serde_json::json!(4.0))].into_iter().collect(),
+            }],
+        );
+        assert_eq!(
+            mirrored(&graph).expect("an adapter"),
+            Some((30.0, CANVAS.0.div_ceil(2), CANVAS.1.div_ceil(2))),
+            "a blurred floor's mirror is drawn at half the canvas"
         );
     }
 
@@ -6200,7 +6463,7 @@ mod tests {
         .expect("valid");
         floor.fit_mode = jstream_protocol::FitMode::Stretch;
         floor.tilt_deg = jstream_protocol::Finite32::new(90.0).expect("finite");
-        let mirror = |strength: f32| Edit::FilterAdd {
+        let mirror = |strength: f32, blur: f32| Edit::FilterAdd {
             owner: FilterOwner::Scene {
                 scene_id: SceneId::new("main"),
             },
@@ -6210,6 +6473,7 @@ mod tests {
             settings: [
                 ("floor_y_px", serde_json::json!(30.0)),
                 ("strength", serde_json::json!(strength)),
+                ("blur_px", serde_json::json!(blur)),
             ]
             .into_iter()
             .collect(),
@@ -6272,11 +6536,21 @@ mod tests {
             bare[0].abs_diff(bare[1]) < 8,
             "the floor alone is grey under the card: {bare:?}"
         );
-        apply(&mut graph, vec![mirror(1.0)]);
+        let mut blurred = graph.clone();
+        apply(&mut graph, vec![mirror(1.0, 0.0)]);
         let reflected = under(&graph).expect("an adapter");
         assert!(
             reflected[0] > reflected[1] + 40,
             "the red card is reflected in the floor under it: {reflected:?}"
+        );
+        // ADR-0310 decision 3: a blurred mirror is drawn at half the canvas each way, and
+        // the floor shows it in the same place.
+        apply(&mut blurred, vec![mirror(1.0, 2.0)]);
+        let reflected = under(&blurred).expect("an adapter");
+        assert!(
+            reflected[0] > reflected[1] + 40,
+            "the red card is reflected in the floor under it from a half-size mirror: \
+             {reflected:?}"
         );
     }
 
@@ -6410,15 +6684,28 @@ mod tests {
                 (&shot, &LiveParams::default()),
                 &points,
             );
+            let frame = chains.frame.borrow();
+            let (worked, asked) = (frame.worked, frame.asked);
+            drop(frame);
             Some((
                 read,
                 chains.mirrored_model_draws.get(),
                 chains.mirror_depth_draws.get(),
+                (worked, asked),
             ))
         };
-        let Some((mirrored, draws, depth_draws)) = draw(&graph) else {
+        let Some((mirrored, draws, depth_draws, (worked, asked))) = draw(&graph) else {
             return;
         };
+        // #1982: the scene pass, its view depth and the mirror each read the camera and
+        // each layer's pose, worked out once a composition: the scene's four layers,
+        // posed once each, however many of those draws asked.
+        assert!(worked.poses <= 4, "each layer posed once: {worked:?}");
+        assert!(
+            asked.poses > worked.poses,
+            "the draws share them: {asked:?}"
+        );
+        assert!(asked.cameras > worked.cameras, "and the camera: {asked:?}");
         if let Some(dir) = std::env::var_os("JSTREAM_DUMP_SSR") {
             let bytes: Vec<u8> = mirrored.iter().flatten().copied().collect();
             std::fs::write(std::path::Path::new(&dir).join("mirror"), bytes).expect("dump");
@@ -6453,7 +6740,7 @@ mod tests {
                 enabled: false,
             }],
         );
-        let (unmirrored, none, _) = draw(&plain).expect("an adapter");
+        let (unmirrored, none, _, _) = draw(&plain).expect("an adapter");
         assert_eq!(none, 0, "no mirror without the filter");
         for (at, (a, b)) in mirrored.iter().zip(&unmirrored).enumerate() {
             let (x, y) = (at as u32 % CANVAS.0, at as u32 / CANVAS.0);
@@ -6743,6 +7030,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 100.0,
                 sky_picture_light: 0.6,
+                ground_plane: None,
             }),
         };
         let lamp = jstream_sources::ShownLight {
@@ -8544,6 +8832,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 100.0,
                 sky_picture_light: 0.6,
+                ground_plane: None,
             }),
         };
         let lamp = jstream_sources::ShownLight {

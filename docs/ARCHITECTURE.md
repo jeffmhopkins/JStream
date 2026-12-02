@@ -1001,6 +1001,11 @@ The wire format, versioning, error codes and compatibility policy are designed i
   collection's, with `state.changed` so an older client reads the state again. A path is
   absolute and follows the `absolute` asset path rules. They answer `unsupported` when
   the host named no collection file; no plugin is granted them and no hotkey binds them.
+  Since protocol 0.220 ([ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md))
+  the file changes only when it is saved: `collection.save` writes it,
+  `collection.revert` drops the unsaved changes, `collection.info` and the event
+  `collection.unsaved_changed` say whether there are any, and an open or a new refuses
+  to drop them unless `discard_unsaved` says so.
 - **UI settings** (protocol 0.52, [ADR-0084](adr/0084-ui-settings-kept-by-the-server.md)):
   the action `ui_settings.set` keeps an opaque JSON value under a key and the query
   `ui_settings.get` reads it back, so the web UI's dock follows the person from the
@@ -1140,9 +1145,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   size, runtime state ([ADR-0022](adr/0022-item-transform-and-canvas.md) §4), and a
   3D model's depth (0.157, [ADR-0107](adr/0107-3d-models.md) decision 8) and a media
   file's length once known (`duration_ms`, 0.177), its named objects (0.198) and its
-  named materials' textures (0.221,
+  named materials' textures (0.222,
   [ADR-0300](adr/0300-a-models-textures-are-layers-of-their-own.md)), their emissive and
-  normal maps too, each saying which map it is (0.224,
+  normal maps too, each saying which map it is (0.223,
   [ADR-0309](adr/0309-a-models-emissive-and-normal-maps-are-layers-too.md));
   `activity.list` (protocol 0.51) → the engine's last 100 audit entries, each with a
   sentence saying what it did ([ADR-0083](adr/0083-activity-log-over-the-protocol.md));
@@ -1352,7 +1357,9 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **Annotations and third-party text:** every tool carries MCP tool annotations derived
   from its ops (`readOnlyHint` for queries only; `destructiveHint` for a tool with an
   action undo can't take back or a history call, today `collection` (an open stops
-  every output and clears undo, [ADR-0121](adr/0121-projects-open-new-and-save-as.md)),
+  every output and clears undo, [ADR-0121](adr/0121-projects-open-new-and-save-as.md), and
+  a save writes over the project file,
+  [ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)),
   `device`, `history`, `output`,
   `pack` (writes and deletes files undo never reaches), `pairing`, `ptz` (moves physical
   cameras, [ADR-0146](adr/0146-ptz-cameras-shots-and-actions.md)), `timeline` (its cues
@@ -1404,7 +1411,8 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
 - **Design guidance:** the server instructions end with how to build graphics that look
   finished (the title-safe area, backdrops, shapes, type, colour, lower-third, ticker,
   countdown and grouping recipes, fitting boxes to text, a custom shader or shader
-  source the UI's shader editor opens, animating with keyframe
+  source the UI's shader editor opens, a Shadertoy shader as a source's `.glsl` pass
+  (ADR-0301) with its cube maps, mouse and keys (ADR-0297), animating with keyframe
   scenes, continuous motion with `item.set_motion` (an `audio` modifier to follow sound, a
   `midi` one to follow a controller, a `data` one to follow a sender's live data, and a
   value binding, `binding.set_value`, for a filter's or source's setting, a fader, a send
@@ -1619,7 +1627,21 @@ and procedural stars laid out about the direction of travel,
 which at warp streak away from it as the render thread's per-scene travel advances, and
 its layer is placed under every item, through no camera, so it sorts with nothing and
 has no view depth. The pass is skipped while the layer still holds the sky asked for, so a
-still camera pays for it once. Its
+still camera pays for it once. The same light can lay a ground
+([ADR-0308](adr/0308-a-3d-scenes-environment-can-lay-a-ground.md)): one more full-canvas
+pass meets each pixel's ray with a level plane and shades a procedural surface there
+(grass, sand, water, rock, snow, a studio floor or a grid) with the scene's lights,
+shadow maps and sky, hazing into the horizon and fading out far away, into a layer placed
+over the sky and under every item. Unlike the sky it is in the view depth
+([ADR-0313](adr/0313-the-ground-is-in-the-view-depth.md)): where it is at least half
+opaque its `1 / w` is max-blended in after the items', so fog, ambient occlusion and
+`floor_reflection` see it as they see a card, and through a camera with depth of field it
+is blurred by its own distance with the passes a model's layer is. It is skipped while
+its layer holds the ground asked for, and water redraws each frame. Water, the studio
+floor and the grid also mirror the scene's items
+([ADR-0312](adr/0312-a-glossy-ground-mirrors-the-scene.md)): the engine draws the scene through its
+camera mirrored in the ground's plane, as for `floor_reflection`, and the ground reads that
+picture at each pixel's mirror pixel, rippled and blurred by its surface. Its
 model-to-clip map is composed in `f64` relative to the camera, so a far camera doesn't
 jitter, and the GPU's own near clip is ADR-0050's near plane. A scene filter that reads depth
 ([ADR-0143](adr/0143-scene-lights-and-depth-aware-scene-filters.md), `depth_fog` first)
@@ -1677,7 +1699,10 @@ frame (a 1080p webcam shown as a small picture), and a nested 2D scene that only
 items or a model's texture show draws into a layer of the size they show it at, on a
 3D card or a model as the camera sees it, and one that only shows one capture over its
 canvas is placed as that capture with no layer
-([ADR-0249](adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)), and a still image keeps
+([ADR-0249](adr/0249-a-nested-scene-is-drawn-at-the-size-it-is-shown.md)), while a
+2D scene with a `resolution` of its own is drawn with exactly those pixels wherever it
+is nested, its filters included
+([ADR-0298](adr/0298-a-scene-can-be-drawn-with-pixels-of-its-own.md)), and a still image keeps
 no decoded copy once the program stage has uploaded it: the `jstream-stills` thread lets
 go of it then and decodes the file again when a draw needs it, so a render tick never
 decodes, and the program stage's cache keeps the still's texture while no mix draws it,
@@ -1996,19 +2021,27 @@ depends_on = ["docs/RULES.md#R-API-003", "docs/RULES.md#R-SEC-001", "docs/adr/00
   Version 25 (ADR-0276) holds the default audio as sources: a file with no audio-only
   source gains the Microphone and Desktop audio sources a new collection starts with,
   which an older engine recorded with no source, so it sounds as it did.
+  Version 26 (ADR-0298) adds a scene's `resolution`, which a version 25 file refuses.
   A chord or trigger
   with several actions (ADR-0208) is stored as one entry per action with no version
   bump: an older file loads as before, and an older engine refuses a newer file that
   repeats a chord with `already_exists`, as it does any collection it can't rebuild.
   `jstream-core`
-  loads the file the host names and replaces it atomically after every change. A
-  project is one such file: `collection.open`, `collection.new` and
-  `collection.save_as` switch the file it saves to
+  loads the file the host names and replaces it atomically only when it is saved
+  (`collection.save`, [ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)).
+  A project is one such file: `collection.open`, `collection.new` and
+  `collection.save_as` switch the open project
   ([ADR-0121](adr/0121-projects-open-new-and-save-as.md)), and a save as rewrites
   asset references so they keep naming the same files. New and save as only ever make
   a new file. Nothing in the file says where its outputs' stream keys are stored: the
   engine scopes them by the file's path on this machine, so two projects that share an
   output ID never share a key, and a shared file reaches no one's keys.
+- **Unsaved changes:** `recovery/<scope>.json` in the data directory, one per project
+  with unsaved changes, named by the hash of the project's path, written after each
+  change while the collection differs from the project file and removed once it doesn't
+  ([ADR-0299](adr/0299-a-project-file-changes-only-when-saved.md)). The next open of that
+  project restores it, unsaved, so a crash loses nothing that wasn't saved. The desktop
+  app and the daemon both keep it there.
 - **Recent projects:** `recent-collections.json` (version 1) in the data directory, up
   to ten project files, most recent first, which `jstream-core` updates on every open,
   new and save as. The desktop app opens the first at startup if it still loads, and

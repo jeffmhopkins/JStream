@@ -23,13 +23,15 @@ use crate::filter::pass::{Ctx, ShaderRef};
 use crate::image::{self, Image};
 
 /// The WGSL every shader-source pass starts with: the vertex stage, `sys`, the samplers,
-/// and the colour and noise helpers. Shader-source packs validate against it.
+/// and the colour, noise and sky helpers. Shader-source packs validate against it.
 pub const PROGRAM_PRELUDE: &str = concat!(
     include_str!("prelude.wgsl"),
     "\n",
     include_str!("../colour.wgsl"),
     "\n",
-    include_str!("noise.wgsl")
+    include_str!("noise.wgsl"),
+    "\n",
+    include_str!("sky.wgsl")
 );
 
 /// The most passes a program has.
@@ -50,7 +52,7 @@ pub const FIRST_INPUT_BINDING: u32 = 4;
 pub const MAX_PROGRAM_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Bytes of the `System` uniform in the program prelude.
-const SYSTEM_BYTES: usize = 96;
+pub(crate) const SYSTEM_BYTES: usize = 112;
 
 /// `sys.clock` is media-clock seconds wrapped to this, so an `f32` keeps better than a
 /// millisecond.
@@ -70,6 +72,80 @@ pub enum ProgramInput {
     /// and row 1 the waveform as `0.5 + 0.5 * sample`, each in every channel with alpha
     /// 1, from [`super::VideoFilter::set_audio`]; silence until the first.
     Audio,
+    /// The DAW data image (ADR-0304): [`DAW_WIDTH`] by 3 texels from
+    /// [`super::VideoFilter::set_daw`], as [`ProgramDaw`] lays them out; all 0 until the
+    /// first.
+    Daw,
+}
+
+/// The DAW data image's width: one texel per MIDI note or controller.
+pub const DAW_WIDTH: usize = 128;
+
+/// How many modulation values the DAW data image's first row holds: a JTunnel sender's
+/// Mods.
+pub const DAW_MODS: usize = 32;
+
+/// The DAW data image's bytes: 3 rows of [`DAW_WIDTH`] `f16` RGBA texels.
+const DAW_BYTES: usize = DAW_WIDTH * 3 * 8;
+
+/// What a DAW or MIDI controller is doing for a frame (ADR-0304), each value 0 to 1, as
+/// the DAW data image ([`ProgramInput::Daw`]) holds it:
+/// - row 0: the [`DAW_MODS`] modulation values from texel 0, then pitch bend (0.5 at
+///   rest) at 32 and channel pressure at 33, each in every colour channel;
+/// - row 1: by MIDI note, its held velocity in red and its hit (its velocity when it
+///   last went down, halving every 100 ms) in green;
+/// - row 2: by MIDI controller, its value in every colour channel.
+///
+/// Alpha is 1 everywhere.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgramDaw {
+    /// The modulation values.
+    pub mods: [f32; DAW_MODS],
+    /// Pitch bend, −1 to 1.
+    pub bend: f32,
+    /// Channel pressure.
+    pub pressure: f32,
+    /// Each note's held velocity, 0 while up.
+    pub held: [f32; DAW_WIDTH],
+    /// Each note's hit.
+    pub hit: [f32; DAW_WIDTH],
+    /// Each controller's value.
+    pub controllers: [f32; DAW_WIDTH],
+}
+
+impl Default for ProgramDaw {
+    /// Nothing moving.
+    fn default() -> Self {
+        Self {
+            mods: [0.0; DAW_MODS],
+            bend: 0.0,
+            pressure: 0.0,
+            held: [0.0; DAW_WIDTH],
+            hit: [0.0; DAW_WIDTH],
+            controllers: [0.0; DAW_WIDTH],
+        }
+    }
+}
+
+/// `daw`'s data image bytes ([`ProgramInput::Daw`]), in a fixed array.
+fn daw_bytes(daw: &ProgramDaw, bytes: &mut [u8; DAW_BYTES]) {
+    let mut put = |x: usize, row: usize, rgb: [f32; 3]| {
+        let at = (row * DAW_WIDTH + x) * 8;
+        for (channel, value) in rgb.into_iter().chain([1.0]).enumerate() {
+            image::unit_f16_bytes(value, &mut bytes[at + channel * 2..at + channel * 2 + 2]);
+        }
+    };
+    for x in 0..DAW_WIDTH {
+        let first = match x {
+            _ if x < DAW_MODS => daw.mods[x],
+            32 => 0.5 + 0.5 * daw.bend,
+            33 => daw.pressure,
+            _ => 0.0,
+        };
+        put(x, 0, [first; 3]);
+        put(x, 1, [daw.held[x], daw.hit[x], 0.0]);
+        put(x, 2, [daw.controllers[x]; 3]);
+    }
 }
 
 /// The bands of a program's spectrum, and the samples of its waveform, in the audio data
@@ -188,6 +264,12 @@ pub(crate) struct Program {
     /// `audio` changed since it was written.
     audio_image: Option<Image>,
     audio_written: bool,
+    /// The DAW data image's bytes as last handed over, when a pass reads
+    /// [`ProgramInput::Daw`], the image, and whether the bytes changed since it was
+    /// written.
+    daw: Option<Box<[u8; DAW_BYTES]>>,
+    daw_image: Option<Image>,
+    daw_written: bool,
     /// Each pass's picture this frame, and one pass's inputs: kept, so a steady frame
     /// allocates no list.
     drawn: Vec<Option<Image>>,
@@ -236,6 +318,12 @@ impl Program {
             audio: ProgramAudio::default(),
             audio_image: None,
             audio_written: false,
+            daw: passes
+                .iter()
+                .any(|p| p.inputs.contains(&ProgramInput::Daw))
+                .then(|| Box::new([0; DAW_BYTES])),
+            daw_image: None,
+            daw_written: false,
             drawn: Vec::with_capacity(passes.len()),
             inputs: Vec::with_capacity(MAX_INPUTS),
             program,
@@ -299,6 +387,22 @@ impl Program {
             image::rewrite_unit_f16(ctx.gpu, audio, &audio_bytes(&self.audio));
             self.audio_written = true;
         }
+        if self.daw.is_some() && self.daw_image.as_ref().is_none_or(stale) {
+            let rest = [[0.0, 0.0, 0.0, 1.0]; DAW_WIDTH * 3];
+            self.daw_image = Some(image::upload_unit_f16(
+                &ctx.maker,
+                DAW_WIDTH as u32,
+                3,
+                &rest,
+            )?);
+            self.daw_written = false;
+        }
+        if let (Some(image), Some(bytes)) = (&self.daw_image, &self.daw)
+            && !self.daw_written
+        {
+            image::rewrite_unit_f16(ctx.gpu, image, &bytes[..]);
+            self.daw_written = true;
+        }
         Ok(())
     }
 
@@ -333,6 +437,7 @@ impl Program {
         pass: (u32, u32),
         time: f64,
         clock: f64,
+        song: [f32; 6],
         alpha: &[f32; MAX_INPUTS],
     ) -> [u8; SYSTEM_BYTES] {
         let mut bytes = [0u8; SYSTEM_BYTES];
@@ -351,10 +456,13 @@ impl Program {
         put(self.audio.level.to_le_bytes());
         put(self.audio.peak.to_le_bytes());
         put(self.audio.onset.to_le_bytes());
-        // `_pad`.
-        put([0; 4]);
-        put([0; 4]);
+        let [beat, beat_phase, bar_phase, bar, bpm, playing] = song;
+        put(beat.to_le_bytes());
+        put(beat_phase.to_le_bytes());
         for value in alpha {
+            put(value.to_le_bytes());
+        }
+        for value in [bar_phase, bar, bpm, playing] {
             put(value.to_le_bytes());
         }
         debug_assert_eq!(at, SYSTEM_BYTES);
@@ -386,6 +494,17 @@ impl super::pass::Pass for Program {
         if audio != self.audio {
             self.audio = audio;
             self.audio_written = false;
+        }
+    }
+
+    fn set_daw(&mut self, daw: &ProgramDaw) {
+        if let Some(bytes) = self.daw.as_mut() {
+            let mut fresh = [0u8; DAW_BYTES];
+            daw_bytes(daw, &mut fresh);
+            if fresh != **bytes {
+                **bytes = fresh;
+                self.daw_written = false;
+            }
         }
     }
 
@@ -495,6 +614,7 @@ impl Program {
                         .and_then(Option::as_ref)
                         .map(|i| Image::clone(i)),
                     ProgramInput::Audio => self.audio_image.clone(),
+                    ProgramInput::Daw => self.daw_image.clone(),
                 };
                 let image = match image {
                     Some(image) => image,
@@ -509,7 +629,7 @@ impl Program {
             for (slot, input) in alpha.iter_mut().zip(inputs.iter()) {
                 *slot = input.alpha().shader_mode();
             }
-            let system = self.system(size, time, now, &alpha);
+            let system = self.system(size, time, now, ctx.clock().song(), &alpha);
             let shader = ShaderRef {
                 label: &self.labels[n],
                 source: &pass.wgsl,
@@ -555,8 +675,8 @@ fn clamp_size((width, height): (u32, u32)) -> (u32, u32) {
 
 /// The `sys` uniform of the program prelude a shader is drawn with into `target`: the
 /// sizes, and how each of its inputs stores alpha.
-pub(crate) fn system(input: &Image, target: &Image, inputs: &[Image]) -> [u8; 96] {
-    let mut bytes = [0u8; 96];
+pub(crate) fn system(input: &Image, target: &Image, inputs: &[Image]) -> [u8; SYSTEM_BYTES] {
+    let mut bytes = [0u8; SYSTEM_BYTES];
     let size = [input.width() as f32, input.height() as f32];
     let pass = [target.width() as f32, target.height() as f32];
     for (at, value) in [size[0], size[1], pass[0], pass[1]].iter().enumerate() {

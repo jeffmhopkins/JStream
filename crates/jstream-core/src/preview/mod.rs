@@ -189,12 +189,14 @@ pub(crate) trait PreviewSource: Send + Sync {
     }
 }
 
-/// Draws one picture for the hub: `shot` with `live` applied and the latest frame of
-/// each display and window it shows from `captures`, at `size` and media time `at` (a
-/// running transition samples it), read back as straight RGBA8 into `out` (replacing
-/// what it held). Opened on the hub thread and kept there.
+/// Draws one picture for the hub's stream `stream` (its [`PreviewStream::id`]): `shot`
+/// with `live` applied and the latest frame of each display and window it shows from
+/// `captures`, at `size` and media time `at` (a running transition samples it), read
+/// back as straight RGBA8 into `out` (replacing what it held). Opened on the hub thread
+/// and kept there.
 pub(crate) type PreviewDraw = Box<
     dyn FnMut(
+        u64,
         &Shot,
         &LiveParams,
         &dyn Captures,
@@ -208,11 +210,82 @@ pub(crate) type PreviewDraw = Box<
 /// Opens the hub's [`PreviewDraw`], on the hub thread.
 pub(crate) type OpenPreviewDraw = Arc<dyn Fn() -> Result<PreviewDraw, String> + Send + Sync>;
 
+/// How long a stream's own cache and chains ([`StreamDraws`]) are kept after its last
+/// picture: a stream that ended, or draws no more, lets them go after it.
+const STREAM_DRAW_IDLE: Duration = Duration::from_secs(10);
+
+/// What the hub draws each stream with, kept per stream: each draw is a frame of its
+/// stream's own cache, so drawing one stream never retires another's uploads, layers or
+/// filters (which a cache and [`Chains`] shared by every stream did, each draw making
+/// them again and a stateful filter losing its frames, #2011). A stream's state is let
+/// go of once it has drawn nothing for [`STREAM_DRAW_IDLE`].
+struct StreamDraws<T> {
+    streams: BTreeMap<u64, (T, Instant)>,
+}
+
+impl<T> Default for StreamDraws<T> {
+    fn default() -> Self {
+        Self {
+            streams: BTreeMap::new(),
+        }
+    }
+}
+
+impl<T: Default> StreamDraws<T> {
+    /// Stream `stream`'s state, made now if it has none, marked used at `now`. The
+    /// states idle for longer than [`STREAM_DRAW_IDLE`] are handed to `forget` first.
+    fn get(&mut self, stream: u64, now: Instant, mut forget: impl FnMut(T)) -> &mut T {
+        if self
+            .streams
+            .values()
+            .any(|(_, used)| now.saturating_duration_since(*used) > STREAM_DRAW_IDLE)
+        {
+            let streams = std::mem::take(&mut self.streams);
+            for (id, (state, used)) in streams {
+                if id != stream && now.saturating_duration_since(used) > STREAM_DRAW_IDLE {
+                    forget(state);
+                } else {
+                    self.streams.insert(id, (state, used));
+                }
+            }
+        }
+        let (state, used) = self
+            .streams
+            .entry(stream)
+            .or_insert_with(|| (T::default(), now));
+        *used = now;
+        state
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.streams.len()
+    }
+}
+
+/// One stream's cache and chains, for [`StreamDraws`].
+struct StreamGpu {
+    cache: ResourceCache<GpuKey>,
+    chains: Chains,
+}
+
+impl Default for StreamGpu {
+    fn default() -> Self {
+        let mut cache = ResourceCache::<GpuKey>::new();
+        // A still drawn small holds only the texels it is drawn with (#1139).
+        cache.draw_uploads_small(true);
+        Self {
+            cache,
+            chains: Chains::default(),
+        }
+    }
+}
+
 /// The hub's draw: a wgpu compositor on the engine's GPU context (ADR-0117 §5), so it
 /// draws the browser pages painted there, or, when the engine has none, on a device of
 /// its own, hardware adapter first with the software one as the fallback
 /// (`OpenOptions::hardware`). It draws the program mix with [`snapshot::compose`] and the
-/// hub's captures.
+/// hub's captures, each stream with a cache and chains of its own ([`StreamDraws`]).
 pub(crate) fn gpu_draw(gpu: Option<Arc<SharedGpu>>) -> OpenPreviewDraw {
     Arc::new(move || {
         let context = gpu.as_ref().and_then(|gpu| gpu.context());
@@ -226,32 +299,33 @@ pub(crate) fn gpu_draw(gpu: Option<Arc<SharedGpu>>) -> OpenPreviewDraw {
             shared = context.is_some(),
             "preview compositor opened"
         );
-        let mut cache = ResourceCache::<GpuKey>::new();
-        // A still drawn small holds only the texels it is drawn with (#1139).
-        cache.draw_uploads_small(true);
-        let mut chains = Chains::default();
-        let draw: PreviewDraw = Box::new(move |shot, live, captures, size, at, out, meter| {
-            cache.begin_frame();
-            let output = snapshot::compose_metered(
-                &mut compositor,
-                (&mut cache, &mut chains, &mut *meter),
-                (shot, at),
-                // A preview stream shows the program mix, never a video mix.
-                snapshot::View::default(),
-                live,
-                captures,
-                snapshot::DrawAt::read(size),
-            );
-            drop(cache.end_frame(&compositor));
-            let output = output.map_err(|err| err.to_string())?;
-            let pixels = output
-                .pixels()
-                .ok_or("the compositor returned no pixels")?
-                .rgba();
-            out.clear();
-            out.extend_from_slice(pixels);
-            Ok(())
-        });
+        let mut draws = StreamDraws::<StreamGpu>::default();
+        let draw: PreviewDraw =
+            Box::new(move |stream, shot, live, captures, size, at, out, meter| {
+                let StreamGpu { cache, chains } = draws.get(stream, Instant::now(), |mut idle| {
+                    drop(idle.cache.drain());
+                });
+                cache.begin_frame();
+                let output = snapshot::compose_metered(
+                    &mut compositor,
+                    (&mut *cache, &mut *chains, &mut *meter),
+                    (shot, at),
+                    // A preview stream shows the program mix, never a video mix.
+                    snapshot::View::default(),
+                    live,
+                    captures,
+                    snapshot::DrawAt::read(size),
+                );
+                drop(cache.end_frame(&compositor));
+                let output = output.map_err(|err| err.to_string())?;
+                let pixels = output
+                    .pixels()
+                    .ok_or("the compositor returned no pixels")?
+                    .rgba();
+                out.clear();
+                out.extend_from_slice(pixels);
+                Ok(())
+            });
         Ok(draw)
     })
 }
@@ -260,7 +334,7 @@ pub(crate) fn gpu_draw(gpu: Option<Arc<SharedGpu>>) -> OpenPreviewDraw {
 /// machine with no adapter ([`Engine::with_cpu_compositor`](crate::Engine::with_cpu_compositor)).
 pub(crate) fn cpu_draw() -> OpenPreviewDraw {
     Arc::new(|| {
-        let draw: PreviewDraw = Box::new(|_, _, _, size, _, out, _| {
+        let draw: PreviewDraw = Box::new(|_, _, _, _, size, _, out, _| {
             out.clear();
             out.resize(size.width() as usize * size.height() as usize * 4, 0);
             Ok(())
@@ -2390,7 +2464,7 @@ fn serve(
     }
     let drawing = draw.as_mut()?;
     let started = Instant::now();
-    let drawn = drawing(shot, live, captures, size, at, rgba, meter);
+    let drawn = drawing(stream.id, shot, live, captures, size, at, rgba, meter);
     if drawn.is_ok() {
         meter.submitted(jstream_render::submits_on_this_thread());
         meter.end_frame(started.elapsed(), Instant::now(), drop);
@@ -2927,5 +3001,44 @@ mod rate_tests {
         assert_eq!(preview_kbps(full, 60, MAX_HARDWARE_H264_KBPS), 62_208);
         assert_eq!(preview_kbps((640, 360), 15, MAX_H264_KBPS), 1_728);
         assert_eq!(preview_kbps((16, 16), 1, MAX_H264_KBPS), 100, "a floor");
+    }
+}
+
+#[cfg(test)]
+mod stream_draw_tests {
+    use std::time::{Duration, Instant};
+
+    use super::{STREAM_DRAW_IDLE, StreamDraws};
+
+    /// Each stream draws with a state of its own, so drawing one never touches another's
+    /// (#2011: a shared cache and chains retired the other streams' filters every draw);
+    /// a stream that draws no more lets its state go once idle, and a drawing stream
+    /// never does.
+    #[test]
+    fn each_stream_keeps_its_own_draw_state_until_idle() {
+        let mut draws = StreamDraws::<Vec<u32>>::default();
+        let start = Instant::now();
+        let mut forgot = Vec::new();
+        draws.get(1, start, |state| forgot.push(state)).push(10);
+        draws.get(2, start, |state| forgot.push(state)).push(20);
+        for tick in 1..5u32 {
+            let at = start + Duration::from_millis(u64::from(tick) * 33);
+            draws.get(1, at, |state| forgot.push(state)).push(10 + tick);
+            draws.get(2, at, |state| forgot.push(state)).push(20 + tick);
+        }
+        let at = start + Duration::from_millis(200);
+        assert_eq!(
+            draws.get(1, at, |state| forgot.push(state)),
+            &vec![10, 11, 12, 13, 14],
+            "stream 2's draws left stream 1's state alone"
+        );
+        assert_eq!(draws.len(), 2);
+        assert!(forgot.is_empty());
+
+        // Stream 2 ends; stream 1 draws on past the idle time and keeps its own.
+        let later = at + STREAM_DRAW_IDLE + Duration::from_millis(1);
+        assert_eq!(draws.get(1, later, |state| forgot.push(state)).len(), 5);
+        assert_eq!(draws.len(), 1);
+        assert_eq!(forgot, vec![vec![20, 21, 22, 23, 24]]);
     }
 }

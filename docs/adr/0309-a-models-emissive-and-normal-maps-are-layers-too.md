@@ -46,7 +46,7 @@ channel `0..1` mapped to `-1..1`).
    the flat normal. A material with no normal map of its own takes it at full scale.
 4. **The maps are listed and layered.** `source.sizes` and `source.size_changed` list each
    material's emissive and normal maps after its base colour's, and each
-   `MaterialTexture` says which map it is (`map`, `TextureMap`, protocol 0.224). The
+   `MaterialTexture` says which map it is (`map`, `TextureMap`, protocol 0.223). The
    `model_texture` source gains a `map` setting that picks which of the material's maps it
    shows, each as the file holds it (a normal map's bytes as they are). The Sources panel
    lists every map as a row of its own under the model's (`hull`, `hull · emissive`,
@@ -67,7 +67,7 @@ channel `0..1` mapped to `-1..1`).
 - **A slot each.** Each layered map takes one of the model's sixteen slots.
 - **Other maps stay the file's.** Metal and roughness, and occlusion, are not replaced or
   listed; the same setting could take them later.
-- **Protocol 0.224.** `MaterialTexture` gains `map`; a client older than 0.224 ignores it
+- **Protocol 0.223.** `MaterialTexture` gains `map`; a client older than 0.223 ignores it
   and the emissive and normal entries read to it as more base colours of the same
-  material, which it would offer twice. A server older than 0.224 sends no `map`, which
+  material, which it would offer twice. A server older than 0.223 sends no `map`, which
   reads as `base_color`.

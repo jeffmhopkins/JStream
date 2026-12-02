@@ -32,7 +32,7 @@ fn slot_ids(n: usize) -> (String, String, String) {
 }
 
 /// The map a slot's `map` setting names: the base colour's when it has none, as a slot
-/// saved before 0.224 does.
+/// saved before 0.223 does.
 fn slot_map(settings: &Settings, id: &str) -> Option<TextureMap> {
     match settings.get(id) {
         None | Some(Value::Null) => Some(TextureMap::BaseColor),

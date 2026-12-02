@@ -17,6 +17,7 @@ mod downscale;
 mod error;
 mod filter;
 mod gpu;
+mod ground;
 mod image;
 mod ingest;
 mod mips;
@@ -42,21 +43,24 @@ pub use error::{NO_ADAPTER_HINT, RenderError};
 pub use filter::{
     DepthReflection, DepthShadow, DepthSurface, ExternalFilter, ExternalProgram,
     FIRST_INPUT_BINDING, FilterClock, Lut, LutError, MAX_PROGRAM_BYTES, PRELUDE as FILTER_PRELUDE,
-    PROGRAM_AUDIO_BANDS, PROGRAM_MAX_INPUTS, PROGRAM_MAX_PASSES, PROGRAM_PARAMS_BINDING,
-    PROGRAM_PRELUDE, ProgramAudio, ProgramImage, ProgramInput, ProgramPass,
-    SCREEN_REFLECTIONS_KIND, VideoFilter, ViewDepth, depth_descriptors as depth_filter_descriptors,
+    PROGRAM_AUDIO_BANDS, PROGRAM_DAW_MODS, PROGRAM_DAW_WIDTH, PROGRAM_MAX_INPUTS,
+    PROGRAM_MAX_PASSES, PROGRAM_PARAMS_BINDING, PROGRAM_PRELUDE, ProgramAudio, ProgramDaw,
+    ProgramImage, ProgramInput, ProgramPass, SCREEN_REFLECTIONS_KIND, SONG_WRAP_BEATS, VideoFilter,
+    ViewDepth, depth_descriptors as depth_filter_descriptors,
     descriptors as video_filter_descriptors, lut_image, outset as video_filter_outset,
     reads_depth as video_filter_reads_depth, reads_shadows as video_filter_reads_shadows,
-    reads_surface as video_filter_reads_surface, reflection_floor as video_filter_reflection_floor,
-    screen_reflections_descriptor,
+    reads_surface as video_filter_reads_surface,
+    reflection_divisor as video_filter_reflection_divisor,
+    reflection_floor as video_filter_reflection_floor, screen_reflections_descriptor,
 };
 pub use gpu::{OpenOptions, adapter_available, context_lost, submits_on_this_thread};
+pub use ground::{GroundDraw, GroundSurface};
 pub use image::{Image, Outline, Seen, Window};
 pub use jstream_protocol::BlendMode;
 pub use model::{
     CardDraw, Environment, GpuModel, LightKind, Lighting, LiveTexture, MAX_EMISSIVE_STRENGTH,
-    MAX_SCENE_LIGHTS, MAX_SHADOW_MAPS, MaterialDrive, ModelDraw, PostAntialiasing, ProbeLookup,
-    SHADOW_MAP_PX, SceneLight, SeenModel, ShadowMap, SharedModel, TextureMap,
+    MAX_SCENE_LIGHTS, MAX_SHADOW_MAPS, MaterialDrive, ModelDepth, ModelDraw, PostAntialiasing,
+    ProbeLookup, SHADOW_MAP_PX, SceneLight, SeenModel, ShadowMap, SharedModel, TextureMap,
 };
 pub use pipelines::{PipelineWaits, waits_on_this_thread as pipeline_waits_on_this_thread};
 pub use probe::ProbeFace;
