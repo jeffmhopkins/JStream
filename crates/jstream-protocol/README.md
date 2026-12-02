@@ -412,7 +412,7 @@ rename the major. What each version changed for a client is one line in
 [CHANGELOG.md](CHANGELOG.md), newest first. A bump adds its line at the top, and the test
 `the_changelog_opens_on_the_current_version` holds that line to the number, so two PRs
 that take the same number conflict in git and the second to land takes the next one
-([waves › Protocol versions](../../docs/runbooks/waves.md#protocol)).
+([branches › Protocol versions](../../docs/process/branches.md#protocol)).
 
 <a id="contents-schema"></a>
 ## Contents: schema and parity fixture

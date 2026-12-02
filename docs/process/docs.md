@@ -13,6 +13,7 @@ or is generated from the code.
 | Anyone changing code | `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/RULES.md`, the README of the crate |
 | The reviewer agent | `REVIEW.md` |
 | Anyone asking why | `docs/DECISIONS.md` |
+| The maintainer, and release work | `docs/process/`: this page, [branches](branches.md), [releasing](release.md), [triage](triage.md), the [hardware pass](hardware-pass.md) and the [agent's pre-pass](agent-pre-pass.md) |
 
 A doc has no metadata block, no history and no decision-record or pull request numbers
 ([R-DOC-005](../RULES.md#R-DOC-005)). A heading can be linked by the anchor GitHub gives
@@ -49,7 +50,7 @@ It reads every Markdown file git tracks, except those under `.github/` and the l
 | A git conflict marker, a duplicate `<a id>`, a leftover `@doc` or `@section` block | yes |
 | A link to a file or anchor in the repository that does not resolve | warns |
 | A doc over its line budget, or a line over 120 characters outside tables, code and links | warns |
-| A history marker: `ADR-` and digits, or `(#123)` | warns |
+| A history marker: `ADR-` and digits, or an issue or pull request number in parentheses | warns |
 
 The last three only warn while the docs are rewritten to fit them. The summary line counts
 them, and `cargo xtask docs check --all` lists them. The decision records under

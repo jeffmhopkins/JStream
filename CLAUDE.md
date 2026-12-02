@@ -31,7 +31,7 @@ How the docs work is in [docs/process/docs.md](docs/process/docs.md). In short:
 - Delivering or advancing a roadmap item: update its entry in `docs/progress.toml` (PR
   number, then `status`).
 - To bring the base branch into yours, merge it with `git merge`. Which branch a PR
-  targets, and how waves land, is in [docs/runbooks/waves.md](docs/runbooks/waves.md).
+  targets, and how waves land, is in [docs/process/branches.md](docs/process/branches.md).
 
 <a id="pr-loop"></a>
 ## The PR loop (you are a builder)

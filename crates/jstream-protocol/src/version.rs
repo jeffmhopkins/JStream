@@ -53,7 +53,7 @@ mod tests {
 
     /// The changelog's top entry is the current number, so every bump adds its line in the
     /// same place. Two PRs that take the same number then conflict in git, and the second
-    /// to land has to take the next one (docs/runbooks/waves.md#protocol).
+    /// to land has to take the next one (docs/process/branches.md#protocol).
     #[test]
     fn the_changelog_opens_on_the_current_version() {
         let changelog = include_str!("../CHANGELOG.md");
