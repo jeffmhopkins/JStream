@@ -28,8 +28,10 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     c = c * mix(1.0, 0.35 + 0.65 * scan, p.scanlines);
     // Aperture grille: red, green and blue stripes, three to a column of pixels.
     let column = u32(in.pos.x) % 3u;
-    var m = vec3<f32>(1.0 - p.mask);
-    m[column] = 1.0;
+    // A select per channel, as a dynamic index into a vector doesn't compile on every
+    // Windows shader compiler.
+    let lit = vec3<u32>(0u, 1u, 2u) == vec3<u32>(column);
+    let m = select(vec3<f32>(1.0 - p.mask), vec3<f32>(1.0), lit);
     c = c * m * (1.0 + p.mask * 0.6);
     let v = 1.0 - p.vignette * smoothstep(0.4, 1.4, length(d));
     return vec4<f32>(c * v, 1.0);
